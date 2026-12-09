@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Universal links: the Mac's pairing link (https://gettrail.dev/pair#…) opens this app.
+	     The website serves the apple-app-site-association file under /.well-known/. Needs the Associated
+	     Domains capability on the App ID, so a build on another team (a contributor's free
+	     personal team) overrides it: `CODE_SIGN_ENTITLEMENTS=` on the xcodebuild command line. -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:gettrail.dev</string>
+	</array>
+</dict>
+</plist>

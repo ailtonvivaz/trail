@@ -1,0 +1,29 @@
+import Foundation
+import TrailIOSAccessibility
+import TrailRuntime
+
+/// Reads the accessibility surface of one booted Simulator. Implemented in
+/// `TrailIOSSimulatorTools` over AXPTranslator; injected so this module stays free of it.
+///
+/// The pure targeting rules for a grounded element (`IOSAccessibilityElementTargeting`) live in
+/// `TrailIOSAccessibility`, shared with the physical iPhone.
+public protocol IOSAccessibilitySurfaceReading: Sendable {
+    /// Geometry is passed in rather than read here: the Session already owns the authority on
+    /// which panel is lit and how it is rotated, and a second reader would be a second truth.
+    func surface(
+        deviceID: String,
+        geometry: ScreenGeometry
+    ) async throws -> IOSAccessibilitySurface
+    /// The same read, as a tree with its process and truncation evidence: Perception's source.
+    func perceptionTree(
+        deviceID: String,
+        geometry: ScreenGeometry
+    ) async throws -> IOSAccessibilityTree
+    /// What is actually on top at this point. The accessibility tree has no `isHittable`, so
+    /// this is the only way to learn that something covers the element.
+    func elementAtPoint(
+        deviceID: String,
+        point: NormalizedPoint,
+        geometry: ScreenGeometry
+    ) async throws -> IOSAccessibilityCandidate?
+}

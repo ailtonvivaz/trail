@@ -1,0 +1,4 @@
+name: x
+app: a.b
+steps:
+  - tap: { label: Ok, role: buton }

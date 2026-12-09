@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">Trail Helper</string>
+  <string name="instrumentation_name">Trail Helper Instrumentation</string>
+  <string name="runner_ready">Trail Helper is ready</string>
+  <string name="runner_description">Controlled by Trail while an Android Emulator session is active.</string>
+</resources>

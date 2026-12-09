@@ -1,0 +1,685 @@
+import CoreGraphics
+import TrailIOSShared
+import Foundation
+import Synchronization
+import Testing
+import TrailIOSAccessibility
+import TrailRuntime
+
+@testable import TrailIOSDevice
+
+/// A clock whose sleeps return at once, advancing its own reading: gestures and focus waits run without waiting.
+final class ElementImmediateClock: RuntimeClock, Sendable {
+    private let reading = Mutex<UInt64>(0)
+
+    func now() -> UInt64 { reading.withLock { $0 } }
+
+    func sleep(untilMonotonicNanoseconds deadline: UInt64) async throws {
+        try Task.checkCancellation()
+        reading.withLock { $0 = max($0, deadline) }
+    }
+}
+
+/// A connection over a fake generation and a scripted accessibility service with one small screen: a button, an
+/// email field, a password field, and a banner that covers the button when asked.
+final class ElementInputRig: @unchecked Sendable {
+    static let udid = "00008130-001A2B3C4D5E6F78"
+    static let bundleID = "com.example.app"
+    static let bundlePath = "/private/var/containers/Bundle/Application/ABC/Example.app"
+    static let appPID: UInt32 = 4242
+    // swiftlint:disable:next force_try
+    static let deviceID = try! DeviceID(namespace: .iOSDevice, nativeIdentifier: udid)
+
+    struct Frames {
+        var root: CGRect
+        var pay: CGRect
+        var email: CGRect
+        var password: CGRect
+        var banner: CGRect
+        var far: CGRect
+
+        static let portrait = Frames(
+            root: CGRect(x: 0, y: 0, width: 402, height: 874),
+            pay: CGRect(x: 20, y: 100, width: 120, height: 44),
+            email: CGRect(x: 20, y: 300, width: 300, height: 40),
+            password: CGRect(x: 20, y: 360, width: 300, height: 40),
+            banner: CGRect(x: 0, y: 80, width: 402, height: 100),
+            far: CGRect(x: 20, y: 1000, width: 100, height: 44))
+        static let landscape = Frames(
+            root: CGRect(x: 0, y: 0, width: 874, height: 402),
+            pay: CGRect(x: 100, y: 50, width: 120, height: 44),
+            email: CGRect(x: 100, y: 150, width: 300, height: 40),
+            password: CGRect(x: 100, y: 200, width: 300, height: 40),
+            banner: CGRect(x: 0, y: 30, width: 874, height: 100),
+            far: CGRect(x: 100, y: 900, width: 100, height: 44))
+    }
+
+    let connection: IOSDeviceSessionConnection
+    let generation: FakeGeneration
+    let ax: FakeRemoteAXService
+    let frames: Frames
+    private final class Flag: Sendable { let on = Mutex(false) }
+    private let overlay = Flag()
+
+    /// The deletes the fake field has seen (a down edge of the Delete key), by the keys the connection sent.
+    var deleteCount: Int { generation.edges.filter { $0.usage == 0x2A && $0.edge == .down }.count }
+
+    init(
+        landscape: Bool = false, fieldValue: String = "old", fieldKeepsValue: Bool = false,
+        fieldStartsFocused: Bool = false, secretValue: String = "hunter2", locked: Bool = false,
+        voiceOver: Bool = false, voiceOverReadsHostTouch: Bool = true
+    ) {
+        let frames = landscape ? Frames.landscape : Frames.portrait
+        self.frames = frames
+        let generation = FakeGeneration(transport: .usb, lock: locked ? .locked : .unlocked, events: { _ in })
+        if landscape {
+            generation.currentOrientation = IOSDeviceOrientationState(
+                orientation: .landscapeLeft, nonFlatOrientation: .landscapeLeft, locked: false)
+        }
+        let services = FakeIOSDeviceServices(
+            .init(
+                apps: [IOSDeviceInstalledApp(bundleIdentifier: Self.bundleID, name: "Example", path: Self.bundlePath)],
+                foregroundProcesses: [
+                    IOSDeviceForegroundProcess(
+                        pid: Self.appPID, name: "Example",
+                        realAppName: Self.bundlePath + "/Example", isApplication: true, foregroundRunning: true)
+                ],
+                // The configuration service's answer to getvoiceover.
+                invokeOutput: try! PropertyListSerialization.data(
+                    fromPropertyList: ["voiceOverConfiguration": ["enabled": voiceOver]], format: .binary, options: 0)))
+        let ax = FakeRemoteAXService(pid: Int64(Self.appPID))
+        func frame(_ rect: CGRect) -> (Double, Double, Double, Double) {
+            (rect.minX, rect.minY, rect.width, rect.height)
+        }
+        ax.add(
+            1,
+            .init(
+                label: "Example", frame: frame(frames.root), children: [2, 4, 5],
+                automationType: Int64(IOSAutomationElementType.application.rawValue)))
+        ax.add(
+            2,
+            .init(
+                label: "Pay", identifier: "pay", frame: frame(frames.pay),
+                automationType: Int64(IOSAutomationElementType.button.rawValue)))
+        // The email field: its value drops one character per Delete the connection pressed (unless it is stuck),
+        // and it has focus once the finger touched the screen (or from the start).
+        var email = FakeRemoteAXService.Element(
+            label: "Email", identifier: "email", frame: frame(frames.email),
+            automationType: Int64(IOSAutomationElementType.textField.rawValue))
+        email.traits = 1 << 21
+        email.valueProvider = { [generation] in
+            let deletes = generation.edges.filter { $0.usage == 0x2A && $0.edge == .down }.count
+            return fieldKeepsValue ? fieldValue : String(fieldValue.dropLast(deletes))
+        }
+        email.isFocusedProvider = { [generation] in fieldStartsFocused || !generation.touches.isEmpty }
+        ax.add(4, email)
+        ax.add(
+            5,
+            .init(
+                label: "Password", identifier: "password", frame: frame(frames.password),
+                automationType: Int64(IOSAutomationElementType.secureTextField.rawValue), value: secretValue))
+        ax.add(
+            7,
+            .init(
+                label: "Banner", frame: frame(frames.banner),
+                automationType: Int64(IOSAutomationElementType.button.rawValue)))
+        ax.add(
+            8,
+            .init(
+                label: "Far", identifier: "far", frame: frame(frames.far),
+                automationType: Int64(IOSAutomationElementType.button.rawValue)))
+        ax.setAppRoot(1)
+        generation.attach(services: services)
+        generation.attach(remoteAX: ax)
+        let clock = ElementImmediateClock()
+        let connection = IOSDeviceSessionConnection(
+            deviceID: Self.deviceID,
+            udid: Self.udid,
+            generation: generation,
+            lockSignals: IOSSignalBroadcast(),
+            screenStream: IOSDeviceScreenStreamHub(
+                generation: generation,
+                deviceID: Self.deviceID,
+                marker: IOSDeviceMediaMarker(directory: nil, udid: Self.udid),
+                clock: clock,
+                screenGeometry: {
+                    try await IOSDeviceDisplayGeometry.resolve(generation: generation, deviceID: Self.deviceID)
+                }
+            ),
+            clock: clock,
+            onShutdown: {},
+            remoteAXTimeouts: (.milliseconds(500), .milliseconds(500)),
+            voiceOverReadsHostTouch: voiceOverReadsHostTouch)
+        connection.bindSession(
+            SessionConnectionContext(selectedApplicationID: { Self.bundleID }, requireConfirmation: { _ in }))
+        self.connection = connection
+        self.generation = generation
+        self.ax = ax
+        ax.setHit { [overlay] point in
+            if overlay.on.withLock({ $0 }), frames.banner.contains(point) { return 7 }
+            if frames.pay.contains(point) { return 2 }
+            if frames.email.contains(point) { return 4 }
+            if frames.password.contains(point) { return 5 }
+            if frames.far.contains(point) { return 8 }
+            return nil
+        }
+    }
+
+    /// Puts the banner over the button.
+    func coverButton() { overlay.on.withLock { $0 = true } }
+
+    func stop() async { _ = await connection.shutdown() }
+
+    // MARK: Grounded elements
+
+    func grounded(
+        _ id: String, role: PerceptionRole, type: IOSAutomationElementType, label: String, identifier: String? = nil,
+        value: String? = nil, frame: CGRect, activationPoint: CGPoint? = nil,
+        enabled: Bool = true, focused: Bool? = nil, keyboardShown: Bool? = nil
+    ) throws -> GroundedElement {
+        GroundedElement(
+            elementID: id,
+            signature: ElementSignature(
+                role: role, platformRole: "automation:\(type.rawValue)/role:0", accessibilityIdentifier: identifier,
+                label: label, value: value,
+                frameInScreenPoints: try ScreenRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height)),
+            activationPointInScreenPoints: try activationPoint.map { try ScreenPoint(x: $0.x, y: $0.y) },
+            enabled: enabled, focused: focused, placeholder: nil, descendants: [], keyboardShown: keyboardShown)
+    }
+
+    func pay(enabled: Bool = true, frame: CGRect? = nil) throws -> GroundedElement {
+        try grounded(
+            "pay", role: .button, type: .button, label: "Pay", identifier: "pay", frame: frame ?? frames.pay,
+            enabled: enabled)
+    }
+
+    func email(value: String? = nil, focused: Bool? = nil, keyboardShown: Bool? = nil) throws -> GroundedElement {
+        try grounded(
+            "email", role: .textField, type: .textField, label: "Email", identifier: "email", value: value,
+            frame: frames.email, focused: focused, keyboardShown: keyboardShown)
+    }
+
+    func password() throws -> GroundedElement {
+        try grounded(
+            "password", role: .secureTextField, type: .secureTextField, label: "Password", identifier: "password",
+            frame: frames.password, focused: false)
+    }
+
+    func far() throws -> GroundedElement {
+        try grounded("far", role: .button, type: .button, label: "Far", identifier: "far", frame: frames.far)
+    }
+
+    // MARK: Requests
+
+    static func request(
+        _ action: PlatformElementInputAction, _ grounding: GroundedElement?, id: String = "action-1"
+    ) -> PlatformInputActionRequest {
+        PlatformInputActionRequest(actionID: id, action: .element(action), grounding: grounding)
+    }
+
+    static func target(_ identifier: String) throws -> ElementTarget {
+        try ElementTarget(accessibilityIdentifier: identifier)
+    }
+
+    func perform(_ action: PlatformElementInputAction, _ grounding: GroundedElement?) async throws -> PlatformActionResult {
+        try await connection.performInput(Self.request(action, grounding))
+    }
+
+    /// A point in points of the UI, normalized by its viewport.
+    func normalized(_ point: CGPoint, in viewport: CGRect) throws -> NormalizedPoint {
+        try NormalizedPoint(x: (point.x - viewport.minX) / viewport.width, y: (point.y - viewport.minY) / viewport.height)
+    }
+
+    static func center(_ rect: CGRect) -> CGPoint { CGPoint(x: rect.midX, y: rect.midY) }
+
+    /// Whether a hit test was asked at `point`, give or take the float noise of a normalized round trip.
+    func hitTested(near point: CGPoint) -> Bool {
+        ax.hitPoints.contains { abs($0.x - point.x) < 1e-6 && abs($0.y - point.y) < 1e-6 }
+    }
+}
+
+@Suite("Physical iOS device element input (X-10)", .timeLimit(.minutes(1)))
+struct IOSDeviceElementInputTests {
+    private static func reason(_ error: TrailError) -> String? { error.details.first { $0.key == "reason" }?.value }
+
+    private func panel(_ x: Double, _ y: Double) throws -> IOSDevicePanelPoint {
+        IOSDevicePanelPoint(normalized: try NormalizedPoint(x: x, y: y))
+    }
+
+    @Test("The Runtime grounds element input on this provider")
+    func grounding() async throws {
+        let rig = ElementInputRig()
+        #expect(rig.connection.elementGrounding == .runtime)
+        await rig.stop()
+    }
+
+    @Test("On iOS 26 with VoiceOver on, element input runs and the reader state says touches bypass the reader")
+    func elementInputOnIOS26WithVoiceOverRunsAndMarksReceipt() async throws {
+        let rig = ElementInputRig(voiceOver: true, voiceOverReadsHostTouch: false)
+        let result = try await rig.perform(
+            .tap(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("pay")), try rig.pay())
+        #expect(!rig.generation.touches.isEmpty)
+        #expect(!result.touches.isEmpty)
+        let state = try #require(try await rig.connection.screenReaderState())
+        #expect(state.enabled)
+        #expect(state.reader == .voiceOver)
+        #expect(state.touchReachesReader == false)
+        await rig.stop()
+    }
+
+    @Test("On iOS 27 with VoiceOver on, the reader state carries no touchReachesReader and the refusal stays")
+    func iOS27WithVoiceOverKeepsRefusal() async throws {
+        let rig = ElementInputRig(voiceOver: true, voiceOverReadsHostTouch: true)
+        let state = try #require(try await rig.connection.screenReaderState())
+        #expect(state.enabled)
+        #expect(state.touchReachesReader == nil)
+        do {
+            _ = try await rig.perform(
+                .tap(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("pay")), try rig.pay())
+            Issue.record("a tap went through with VoiceOver on")
+        } catch let error as TrailError {
+            #expect(error.details.contains { $0.key == "reason" && $0.value == "screen_reader_active" })
+        }
+        #expect(rig.generation.touches.isEmpty)
+        await rig.stop()
+    }
+
+    @Test("A tap lands at the centre of the frame, after a hit test there, and is reported upright")
+    func tapPortrait() async throws {
+        let rig = ElementInputRig()
+        let result = try await rig.perform(
+            .tap(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("pay")), try rig.pay())
+        let center = ElementInputRig.center(rig.frames.pay)
+        let ui = try rig.normalized(center, in: rig.frames.root)
+        let point = IOSDevicePanelPoint(normalized: ui)
+        #expect(rig.generation.touches == [.init(phase: .down, point: point), .init(phase: .up, point: point)])
+        #expect(rig.ax.hitPoints == [center])
+        #expect(result.touches == [PerformedTouch.tap(at: ui)])
+        #expect(result.resolution?.method == .liveResolvedPoint)
+        #expect(result.resolution?.point == ui)
+        await rig.stop()
+    }
+
+    @Test("A supplied activation point wins over the frame centre and is hit-tested before touch")
+    func tapActivationPoint() async throws {
+        let rig = ElementInputRig()
+        let activation = CGPoint(x: rig.frames.pay.maxX - 8, y: rig.frames.pay.midY)
+        let grounded = try rig.grounded(
+            "pay", role: .button, type: .button, label: "Pay", identifier: "pay",
+            frame: rig.frames.pay, activationPoint: activation)
+
+        let result = try await rig.perform(
+            .tap(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("pay")), grounded)
+        let ui = try rig.normalized(activation, in: rig.frames.root)
+        let point = IOSDevicePanelPoint(normalized: ui)
+        #expect(rig.generation.touches == [.init(phase: .down, point: point), .init(phase: .up, point: point)])
+        #expect(rig.ax.hitPoints == [activation])
+        #expect(result.touches == [PerformedTouch.tap(at: ui)])
+        await rig.stop()
+    }
+
+    @Test("In landscape-left the UI point goes to the portrait panel as (1 - y, x), and the hit test is in UI points")
+    func tapLandscapeLeft() async throws {
+        let rig = ElementInputRig(landscape: true)
+        let result = try await rig.perform(
+            .tap(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("pay")), try rig.pay())
+        let center = ElementInputRig.center(rig.frames.pay)
+        let ui = try rig.normalized(center, in: rig.frames.root)
+        let expected = try panel(1 - ui.y, ui.x)
+        #expect(rig.generation.touches == [.init(phase: .down, point: expected), .init(phase: .up, point: expected)])
+        #expect(rig.ax.hitPoints == [center])
+        // The overlay of the mirror draws the UI's own upright space.
+        #expect(result.touches == [PerformedTouch.tap(at: ui)])
+        await rig.stop()
+    }
+
+    @Test("VoiceOver gesture contacts are in the UI's space: landscape-left turns them to the portrait panel too (B24)")
+    func voiceOverContactsLandscapeLeft() async throws {
+        let rig = ElementInputRig(landscape: true)
+        // `screen-reader next` flicks left to right across the UI; the panel is portrait, so on its side that is
+        // a move along the panel's y axis, or VoiceOver sees a vertical swipe (it scrolled, the focus stayed).
+        let start = IOSDeviceTouchContact(id: 2, touching: true, point: try panel(0.2, 0.5))
+        let end = IOSDeviceTouchContact(id: 2, touching: true, point: try panel(0.8, 0.5))
+        try await rig.connection.sendTouchContacts([start])
+        try await rig.connection.sendTouchContacts([end])
+        // One finger: the plain touch. The panel is 0...65535 per axis: a round trip through the normalized point may
+        // land one unit off.
+        let sent = rig.generation.touches
+        #expect(sent.map(\.phase) == [.down, .move])
+        let expected = [(0.5, 0.2), (0.5, 0.8)].map { (Double(UInt16.max) * $0.0, Double(UInt16.max) * $0.1) }
+        for (touch, want) in zip(sent, expected) {
+            #expect(abs(Double(touch.point.x) - want.0) <= 1.5 && abs(Double(touch.point.y) - want.1) <= 1.5, "\(touch)")
+        }
+        #expect(rig.generation.multitouchFrames.isEmpty)
+        await rig.stop()
+    }
+
+    @Test("A VoiceOver down the device refuses as a stale contact is released and sent again (B33)")
+    func voiceOverStaleContactIsReleased() async throws {
+        let rig = ElementInputRig()
+        rig.generation.failTouch(at: 0, with: .rejected("invalid HID state transition: touch contact is already down"))
+        let down = IOSDeviceTouchContact(id: 2, touching: true, point: try panel(0.5, 0.5))
+        let up = IOSDeviceTouchContact(id: 2, touching: false, point: try panel(0.5, 0.5))
+        try await rig.connection.sendTouchContacts([down])
+        try await rig.connection.sendTouchContacts([up])
+        #expect(rig.generation.touches.map(\.phase) == [.down, .cancel, .down, .up])
+        await rig.stop()
+    }
+
+    @Test("A VoiceOver frame that fails releases the contact it may have left down, and the next gesture starts clean (B33)")
+    func voiceOverFailedFrameReleasesContact() async throws {
+        let rig = ElementInputRig()
+        let down = IOSDeviceTouchContact(id: 2, touching: true, point: try panel(0.5, 0.5))
+        let move = IOSDeviceTouchContact(id: 2, touching: true, point: try panel(0.6, 0.5))
+        try await rig.connection.sendTouchContacts([down])
+        rig.generation.failTouch(at: 1, with: .other("transient"))
+        await #expect(throws: TrailError.self) { try await rig.connection.sendTouchContacts([move]) }
+        // The failed move is followed by a cancel; the next gesture begins with a fresh down.
+        #expect(rig.generation.touches.map(\.phase) == [.down, .move, .cancel])
+        try await rig.connection.sendTouchContacts([down])
+        #expect(rig.generation.touches.map(\.phase) == [.down, .move, .cancel, .down])
+        await rig.stop()
+    }
+
+    @Test("A failed multi-finger VoiceOver frame lifts its fingers (B33)")
+    func voiceOverFailedMultiFingerFrameLifts() async throws {
+        let rig = ElementInputRig()
+        let fingers = [
+            IOSDeviceTouchContact(id: 2, touching: true, point: try panel(0.4, 0.5)),
+            IOSDeviceTouchContact(id: 3, touching: true, point: try panel(0.6, 0.5)),
+        ]
+        rig.generation.failMultiTouch(at: 0, with: .other("transient"))
+        await #expect(throws: TrailError.self) { try await rig.connection.sendTouchContacts(fingers) }
+        let frames = rig.generation.multitouchFrames
+        #expect(frames.count == 2)
+        #expect(frames.last?.allSatisfy { !$0.touching } == true)
+        await rig.stop()
+    }
+
+    @Test("A failed VoiceOver lift releases the contact it leaves down (B33)")
+    func voiceOverFailedLiftReleasesContact() async throws {
+        let rig = ElementInputRig()
+        let down = IOSDeviceTouchContact(id: 2, touching: true, point: try panel(0.5, 0.5))
+        let up = IOSDeviceTouchContact(id: 2, touching: false, point: try panel(0.5, 0.5))
+        try await rig.connection.sendTouchContacts([down])
+        rig.generation.failTouch(at: 1, with: .other("transient"))
+        await #expect(throws: TrailError.self) { try await rig.connection.sendTouchContacts([up]) }
+        #expect(rig.generation.touches.map(\.phase) == [.down, .up, .cancel])
+        await rig.stop()
+    }
+
+    @Test("A stale multi-finger contact is released and the gesture sent again (B33)")
+    func voiceOverStaleMultiFingerContact() async throws {
+        let rig = ElementInputRig()
+        let fingers = [
+            IOSDeviceTouchContact(id: 2, touching: true, point: try panel(0.4, 0.5)),
+            IOSDeviceTouchContact(id: 3, touching: true, point: try panel(0.6, 0.5)),
+        ]
+        rig.generation.failMultiTouch(at: 0, with: .rejected("invalid HID state transition: touch contact is already down"))
+        try await rig.connection.sendTouchContacts(fingers)
+        let frames = rig.generation.multitouchFrames
+        #expect(frames.count == 3)
+        #expect(frames[1].allSatisfy { !$0.touching })
+        #expect(frames[2].allSatisfy { $0.touching })
+        await rig.stop()
+    }
+
+    @Test("A portrait-only app with the device on its side is the identity")
+    func tapPortraitOnlyAppOnItsSide() async throws {
+        let rig = ElementInputRig()
+        rig.generation.currentOrientation = IOSDeviceOrientationState(
+            orientation: .landscapeLeft, nonFlatOrientation: .landscapeLeft, locked: false)
+        _ = try await rig.perform(
+            .tap(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("pay")), try rig.pay())
+        let ui = try rig.normalized(ElementInputRig.center(rig.frames.pay), in: rig.frames.root)
+        let point = IOSDevicePanelPoint(normalized: ui)
+        #expect(rig.generation.touches == [.init(phase: .down, point: point), .init(phase: .up, point: point)])
+        await rig.stop()
+    }
+
+    @Test("With VoiceOver on, element input is refused screen_reader_active before anything is touched")
+    func voiceOverOn() async throws {
+        let rig = ElementInputRig(voiceOver: true)
+        do {
+            _ = try await rig.perform(
+                .tap(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("pay")), try rig.pay())
+            Issue.record("a tap went through with VoiceOver on")
+        } catch let error as TrailError {
+            #expect(error.code == .inputUnsupported)
+            #expect(error.details.contains { $0.key == "reason" && $0.value == "screen_reader_active" })
+        }
+        #expect(rig.generation.touches.isEmpty)
+        #expect(rig.ax.hitPoints.isEmpty)
+        await rig.stop()
+    }
+
+    @Test("A covered target is refused with no touch")
+    func covered() async throws {
+        let rig = ElementInputRig()
+        rig.coverButton()
+        do {
+            _ = try await rig.perform(
+                .tap(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("pay")), try rig.pay())
+            Issue.record("the tap went through a banner")
+        } catch let error as TrailError {
+            #expect(error.code == .targetNotActionable)
+            #expect(Self.reason(error) == "target_covered")
+            #expect(error.details.first { $0.key == "cause" }?.value == "Banner")
+            #expect(error.details.first { $0.key == "elementId" }?.value == "pay")
+        }
+        #expect(rig.generation.touches.isEmpty)
+        #expect(rig.generation.digitizers.isEmpty)
+        await rig.stop()
+    }
+
+    @Test("A disabled target is refused with no hit test and no touch")
+    func disabled() async throws {
+        let rig = ElementInputRig()
+        do {
+            _ = try await rig.perform(
+                .tap(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("pay")),
+                try rig.pay(enabled: false))
+            Issue.record("a disabled element was tapped")
+        } catch let error as TrailError {
+            #expect(error.code == .targetNotActionable)
+            #expect(Self.reason(error) == "target_not_hittable")
+        }
+        #expect(rig.generation.touches.isEmpty)
+        #expect(rig.ax.hitPoints.isEmpty)
+        await rig.stop()
+    }
+
+    @Test("A target off screen is refused offscreen, saying where, with no touch")
+    func offscreen() async throws {
+        let rig = ElementInputRig()
+        do {
+            _ = try await rig.perform(
+                .tap(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("far")), try rig.far())
+            Issue.record("an off-screen element was tapped")
+        } catch let error as TrailError {
+            #expect(error.code == .targetNotActionable)
+            #expect(Self.reason(error) == "target_not_hittable")
+            #expect(error.details.contains { $0.key == "y" })
+        }
+        #expect(rig.generation.touches.isEmpty)
+        #expect(rig.ax.hitPoints.isEmpty)
+        await rig.stop()
+    }
+
+    @Test("A grounding is required: an ungrounded element action is an internal error")
+    func ungrounded() async throws {
+        let rig = ElementInputRig()
+        do {
+            _ = try await rig.perform(
+                .tap(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("pay")), nil)
+            Issue.record("an ungrounded element action ran")
+        } catch let error as TrailError {
+            #expect(error.code == .internal)
+        }
+        #expect(rig.generation.touches.isEmpty)
+        await rig.stop()
+    }
+
+    @Test("A double tap is two taps at the element's point")
+    func doubleTap() async throws {
+        let rig = ElementInputRig()
+        let result = try await rig.perform(
+            .doubleTap(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("pay")), try rig.pay())
+        #expect(rig.generation.touches.map(\.phase) == [.down, .up, .down, .up])
+        #expect(Set(rig.generation.touches.map(\.point)).count == 1)
+        #expect(result.touches.map(\.kind) == [.doubleTap])
+        await rig.stop()
+    }
+
+    @Test("A long press holds at the element's point, then lifts")
+    func longPress() async throws {
+        let rig = ElementInputRig()
+        let result = try await rig.perform(
+            .longPress(
+                applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("pay"),
+                duration: try InputDuration(milliseconds: 800)),
+            try rig.pay())
+        #expect(rig.generation.touches.map(\.phase) == [.down, .up])
+        #expect(result.touches.map(\.kind) == [.longPress])
+        #expect(result.touches.first?.durationMilliseconds == 800)
+        await rig.stop()
+    }
+
+    // MARK: Type
+
+    @Test("Typing into a field that already has focus and the keyboard up does not tap it")
+    func typeFocusedField() async throws {
+        let rig = ElementInputRig(fieldStartsFocused: true)
+        let result = try await rig.perform(
+            .type(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("email"), text: "ab"),
+            try rig.email(focused: true, keyboardShown: true))
+        #expect(rig.generation.touches.isEmpty)
+        #expect(result.touches.isEmpty)
+        let strokes = try #require(try? IOSDeviceKeyMap.strokes(for: "ab").get())
+        let down = rig.generation.edges.filter { $0.edge == .down }.map(\.usage)
+        #expect(down == strokes.map(\.usage))
+        await rig.stop()
+    }
+
+    @Test("Typing into a field without focus taps it, waits for focus, then types")
+    func typeTapsFirst() async throws {
+        let rig = ElementInputRig()
+        let result = try await rig.perform(
+            .type(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("email"), text: "a"),
+            try rig.email(focused: false, keyboardShown: false))
+        #expect(rig.generation.touches.map(\.phase) == [.down, .up])
+        #expect(result.touches.map(\.kind) == [.tap])
+        let strokes = try #require(try? IOSDeviceKeyMap.strokes(for: "a").get())
+        #expect(rig.generation.edges.filter { $0.edge == .down }.map(\.usage) == strokes.map(\.usage))
+        await rig.stop()
+    }
+
+    @Test("A character the keyboard cannot type is refused before anything is touched")
+    func typeUntypeable() async throws {
+        let rig = ElementInputRig()
+        do {
+            _ = try await rig.perform(
+                .type(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("email"), text: "😀"),
+                try rig.email(focused: false, keyboardShown: false))
+            Issue.record("an emoji was typed")
+        } catch let error as TrailError {
+            #expect(error.code == .inputUnsupported)
+            #expect(Self.reason(error) == "character_untypeable")
+        }
+        #expect(rig.generation.touches.isEmpty)
+        #expect(rig.generation.edges.isEmpty)
+        await rig.stop()
+    }
+
+    // MARK: Fill
+
+    @Test("Fill taps the caret at the field's bottom-right, deletes what it holds, reads it back and types")
+    func fillReadBackOK() async throws {
+        let rig = ElementInputRig(fieldValue: "old")
+        _ = try await rig.perform(
+            .fill(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("email"), text: "new"),
+            try rig.email(value: "old", focused: false, keyboardShown: false))
+        // The caret: just inside the bottom-right corner of the frame (8 pt in from the right, 6 pt up).
+        let corner = CGPoint(x: rig.frames.email.maxX - 8, y: rig.frames.email.maxY - 6)
+        #expect(rig.hitTested(near: corner))
+        let ui = try rig.normalized(corner, in: rig.frames.root)
+        let point = IOSDevicePanelPoint(normalized: ui)
+        #expect(rig.generation.touches == [.init(phase: .down, point: point), .init(phase: .up, point: point)])
+        // 3 characters + the margin of 4 on the first pass; the read-back finds it empty, so no second pass.
+        #expect(rig.deleteCount == 3 + IOSAccessibilityFill.deleteMargin)
+        let typed = try #require(try? IOSDeviceKeyMap.strokes(for: "new").get())
+        let downs = rig.generation.edges.filter { $0.edge == .down }.map(\.usage)
+        #expect(downs.suffix(typed.count) == typed.map(\.usage)[...])
+        await rig.stop()
+    }
+
+    @Test("Fill that cannot empty the field after its passes does not type, and does not fail")
+    func fillLeftover() async throws {
+        let rig = ElementInputRig(fieldValue: "stuck", fieldKeepsValue: true)
+        _ = try await rig.perform(
+            .fill(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("email"), text: "new"),
+            try rig.email(value: "stuck", focused: false, keyboardShown: false))
+        let passes = 1 + IOSAccessibilityFill.maximumExtraPasses
+        #expect(rig.deleteCount == passes * ("stuck".count + IOSAccessibilityFill.deleteMargin))
+        // Only Delete keys: nothing typed on top of what is left.
+        #expect(rig.generation.edges.allSatisfy { $0.usage == 0x2A })
+        await rig.stop()
+    }
+
+    @Test("Fill of an empty text clears the field and types nothing")
+    func fillEmptyText() async throws {
+        let rig = ElementInputRig(fieldValue: "ab")
+        _ = try await rig.perform(
+            .fill(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("email"), text: ""),
+            try rig.email(value: "ab", focused: false, keyboardShown: false))
+        #expect(rig.generation.edges.allSatisfy { $0.usage == 0x2A })
+        #expect(rig.deleteCount == 2 + IOSAccessibilityFill.deleteMargin)
+        await rig.stop()
+    }
+
+    @Test("A secure field is cleared by one blind pass and its value is never read or echoed")
+    func fillSecure() async throws {
+        let rig = ElementInputRig(secretValue: "hunter2")
+        let request = ElementInputRig.request(
+            .fill(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("password"), text: "pw"),
+            try rig.password())
+        let result = try await rig.connection.performInput(request)
+        #expect(rig.deleteCount == IOSAccessibilityFill.secureDeleteCount)
+        let typed = try #require(try? IOSDeviceKeyMap.strokes(for: "pw").get())
+        #expect(rig.generation.edges.filter { $0.edge == .down }.map(\.usage).suffix(typed.count) == typed.map(\.usage)[...])
+        #expect(!String(describing: result).contains("hunter2"))
+        await rig.stop()
+    }
+
+    @Test("What the tree says of a secure field never carries its value")
+    func secureNodeNeverEchoes() throws {
+        let node = IOSDeviceAXNode(
+            object: AXPTranslationObject(pid: 1, objectID: 5, isApplicationElement: false), parentIndex: nil, depth: 0,
+            label: "Password", value: "hunter2", placeholder: "", valueDescription: "", identifier: "password",
+            frame: CGRect(x: 0, y: 0, width: 100, height: 40),
+            automationType: IOSAutomationElementType.secureTextField.rawValue, role: 0, traits: 0, isElement: true,
+            isEnabled: true, isSelected: false, isFocused: true, isVisible: true, isRemote: false, remotePID: 0,
+            childCount: 0)
+        #expect(IOSDeviceElementReading.signature(of: node)?.value == nil)
+        let candidate = IOSDeviceElementReading.candidate(of: node)
+        #expect(candidate.value == nil)
+        #expect(candidate.secure)
+        #expect(IOSAccessibilityFill.isTextEntry(candidate))
+    }
+
+    @Test("Fill of something that is not a text field is refused")
+    func fillNotAField() async throws {
+        let rig = ElementInputRig()
+        do {
+            _ = try await rig.perform(
+                .fill(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("pay"), text: "x"),
+                try rig.pay())
+            Issue.record("a button was filled")
+        } catch let error as TrailError {
+            #expect(error.code == .targetNotActionable)
+        }
+        #expect(rig.generation.touches.isEmpty)
+        #expect(rig.generation.edges.isEmpty)
+        await rig.stop()
+    }
+}

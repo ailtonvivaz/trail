@@ -1,0 +1,2 @@
+4:14 `until: hasText` needs "text"
+5:46 `text` only applies to `until: hasText`

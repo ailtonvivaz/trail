@@ -1,0 +1,44 @@
+name: Every verb
+description: One step per verb, in long and short forms.
+app: com.example.app
+platform: ios
+env:
+  QUERY: { default: pão }
+  TOKEN: { required: true, secret: true }
+  EMPTY:
+steps:
+  - launch
+  - launch: com.example.other
+  - launch: { clearState: true, relaunch: true }
+  - terminate
+  - terminate: com.example.other
+  - clearData
+  - clearData: { app: com.example.other }
+  - openUrl: "myapp://search?q=${QUERY}"
+  - tap: Salvar
+    id: save
+    title: Save the form
+    timeout: 1500ms
+  - tap: { label: Entrar, role: button }
+  - doubleTap: { id: photo }
+  - longPress: { label: Item, index: 2, duration: 2s }
+  - longPress: Item
+  - fill: { id: token, text: "${TOKEN}" }
+  - fill: { id: notes, text: "" }
+  - type: hello
+  - type: { id: search, text: "${QUERY}" }
+  - clear: { id: search }
+  - pressKey: return
+  - back
+  - home
+  - swipe: { from: [0.5, 0.8], to: { x: 0.5, y: 0.2 }, duration: 250ms }
+  - scroll
+  - scroll: down
+  - scroll: { label: Footer, until: actionable, direction: down, within: list, maxSwipes: 20 }
+  - scroll: { id: price, until: hasText, text: "10" }
+  - waitFor: Home
+  - waitFor: { id: spinner, until: disappears }
+    timeout: 30s
+  - assertVisible: { accessibilityIdentifier: done }
+  - assertNotVisible: Error
+  - assertText: { id: total, text: "R$ 10,00" }

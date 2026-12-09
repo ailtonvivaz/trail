@@ -1,0 +1,72 @@
+# Third-party notices
+
+## Baguette
+
+The iOS Simulator HID recipe in `TrailIOSSimulator/Input/IOSSimulatorHID.swift` is derived from
+Baguette 0.1.77 at pinned commit `acbe952d41015a00e1c6202036f8aab17eaf210e`, licensed under the
+Apache License 2.0. Trail's implementation is independently organized around its session-scoped
+runtime and completion-aware dispatch, while retaining this attribution as required by the
+license.
+
+The foldable (iPhone Duo) hinge and guest key recipe — the `HIDVirtualEventService` service
+shapes, the Device Hub hinge payload encoding and the `CMAngleManager` reading, implemented in
+`TrailIOSSimulator/CoreDevice/IOSCoreDeviceMotion.swift`
+— and the per-panel digitizer target in `IOSSimulatorHID.swift` are derived from Baguette's
+`Injected/HingeControl` and `docs/features/iphone-duo` at commit
+`458044cceadd25a1366619b3747311ad7d959f94`, licensed under the Apache License 2.0.
+
+## scrcpy
+
+The mirror of a physical Android device (`TrailAndroidDevice/Stream`) runs the unmodified
+scrcpy server 5.0.1 by Genymobile (Copyright (C) 2018 Genymobile, Copyright (C) 2018-2026 Romain
+Vimont), licensed under the Apache License 2.0. Trail does not ship the server: it downloads the
+release asset `scrcpy-server-v5.0.1` from `github.com/Genymobile/scrcpy`, admits it only when its
+SHA-256 is `764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536`, and pushes it to the
+device for the Session. Trail's client side of the video and control sockets is its own
+implementation of the subset of the scrcpy wire protocol it uses.
+
+## idevice (physical iPhone transport)
+
+`native/vendor/idevice` is the `idevice` crate v0.1.68 (<https://github.com/jkcoxson/idevice>),
+Copyright (c) Jackson Coxson, licensed under the MIT License (`native/vendor/idevice/LICENSE-idevice.txt`).
+It is linked into `libtrail_idevice.a` (`native/TrailIDevice`). Modifications are listed in
+`native/vendor/idevice/PATCHES.md` and recorded in full in `native/vendor/idevice/trail.patch`.
+
+## device-hub-ios idevice patch
+
+The idevice patch from device-hub-ios (JaviSoto), licensed under the MIT License
+(`native/vendor/idevice/LICENSE-device-hub-ios.txt`), is applied to the vendored idevice (HEVC display
+stream, HID). Conflict resolutions against v0.1.68 are described in `native/vendor/idevice/PATCHES.md`.
+
+## pinky (remoteAXService protocol)
+
+The AXPTranslator-over-DTX client for `com.apple.accessibility.axAuditDaemon.remoteAXService`
+(request/attribute numbers, archive keys, bring-up sequence) is reimplemented from pinky
+(<https://github.com/DIYgod/pinky>, `internal/driver/ios/{rax,axp,observe_rax}.go`), licensed under the
+Apache License 2.0. Files derived from it state so at the top and are modified for Trail's runtime: the
+Trail iPhone probe's `rax.rs` and the Swift client of the `TrailIOSDevice` target.
+Apache License 2.0: <https://www.apache.org/licenses/LICENSE-2.0>.
+
+## go-ios (DTX framing)
+
+The DTX message framing used by the remoteAXService client follows go-ios `ios/dtx_codec`
+(<https://github.com/danielpaulus/go-ios>), Copyright (c) 2019 danielpaulus, licensed under the MIT License.
+
+## Rust crates linked into libtrail_idevice.a
+
+128 crates in the normal dependency graph (126 third-party, plus the vendored `idevice` and Trail's own
+`trail-idevice`), all under permissive licenses (MIT, Apache-2.0, ISC, BSD-2/3-Clause, Zlib, CC0-1.0, 0BSD,
+Unicode-3.0, Unlicense); none copyleft. Holders and the full license texts are in
+`THIRD_PARTY_LICENSES.txt` (the same text as `Credits.rtf` in the About panel); the per-crate license
+expressions, including the build-only crates, are in `native/TrailIDevice/LICENSES.md`.
+`aws-lc-rs`/`aws-lc-sys` (AWS-LC) carry ISC, Apache-2.0, MIT and BSD-3-Clause terms; AWS-LC 0.47 relicensed
+its former OpenSSL-derived code under Apache-2.0, so no OpenSSL/SSLeay notice is owed for it. The
+OpenSSL/SSLeay license text is reproduced for `swift-nio-ssl` (BoringSSL sources), the only component that
+needs it.
+
+## lochness
+
+`.claude/skills/localize-ui-text/scripts/lochness` is lochness 0.2.0 by Rony Fadel
+(<https://github.com/ronyfadel/lochness>, commit `6c39fa580980122b6b34736dceaa44d6feac532d`), licensed under the
+MIT License (`LICENSE` in that folder). It is a development tool for translating the apps and is not part of
+Trail's builds.

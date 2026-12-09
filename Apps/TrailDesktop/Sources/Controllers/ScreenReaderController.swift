@@ -1,0 +1,402 @@
+import Foundation
+import Observation
+import TrailClient
+
+/// One row of the Speech list: one piece of the reader's feedback, its phrases in order (an
+/// element's name and role; its hint is the next row). Why it spoke is not known.
+struct ScreenReaderSpeechEntry: Identifiable, Hashable, Sendable {
+    let id: String
+    /// The reader's group id; nil when it gives none (each phrase is then its own row).
+    let group: String?
+    var phrases: [String]
+    let timestamp: Date
+    /// Where the row's first phrase came from; nil when the device does not tell.
+    let origin: ScreenReaderUtteranceOrigin?
+    /// A phrase was cut by the next one before it ended.
+    var interrupted: Bool
+}
+
+/// The device's real screen reader in the inspector: its state, the element under
+/// its cursor, the commands and what it says. State, cursor and speech come by observation topic
+/// while the tool is open: a switch, a command or a touch made anywhere (CLI,
+/// MCP, another Desktop, the device) shows here without a read. Command receipts add their phrases
+/// at once and move the mark; the same phrases come again by topic and are skipped, so a phrase
+/// never shows twice. Phrases of one group join one row.
+@MainActor
+@Observable
+final class ScreenReaderController {
+    enum Availability: Equatable {
+        case idle
+        case loading
+        /// The device has no reader (an Android image without TalkBack).
+        case noReader
+        /// The device has a reader Trail does not drive yet (VoiceOver until the iOS provider).
+        case unsupported
+        case ready
+        case failed(PresentationError)
+    }
+
+    private(set) var availability: Availability = .idle
+    private(set) var state: ScreenReaderState?
+    /// The value the switch was moved to while the device applies it.
+    private(set) var pendingEnabled: Bool?
+    private(set) var cursor: ScreenReaderCursor?
+    /// The Elements tree's node under the cursor, for its role icon and identifier.
+    private(set) var cursorNode: DesktopAccessibilityNode?
+    /// Newest first.
+    private(set) var speech: [ScreenReaderSpeechEntry] = []
+    /// The rotor (reading control) option: VoiceOver's own, read with the cursor; TalkBack's as it
+    /// last said it (TalkBack does not report it, so it is unknown until the first change).
+    private(set) var rotorOption: String?
+    private(set) var runningCommand: ScreenReaderCommand?
+    /// The reader's speech rate on the device, in its own scale; nil where it cannot be read or set.
+    private(set) var speechRate: ScreenReaderSpeechRate?
+    /// The rate the slider was released on while the device applies it.
+    private(set) var pendingSpeechRate: Double?
+    private(set) var lastError: PresentationError?
+    /// The last command's receipt says the reader did not react (`effect` `none`): neither the
+    /// cursor nor the speech changed, so it may not have received the command.
+    private(set) var lastCommandHadNoEffect = false
+
+    var isEnabled: Bool { state?.enabled == true }
+
+    static let speechLimit = 200
+
+    private let deviceID: String
+    private let service: any DesktopScreenReaderServicing & DesktopAccessibilityServicing
+    /// A physical iPhone: commands run as VoiceOver gestures, while cursor and speech reading
+    /// are unavailable and must not be subscribed or read back.
+    let isPhysical: Bool
+    /// Follows the `screenReader` topic while the tool is shown.
+    private var stateTask: Task<Void, Never>?
+    /// Follow the `screenReaderSpeech` and `screenReaderCursor` topics while the reader is on.
+    private var speechTask: Task<Void, Never>?
+    private var cursorTask: Task<Void, Never>?
+    private var speechMark: UInt64?
+    /// The highest mark the speech topic delivered. A topic mark below it means the device's journal
+    /// started over (helper or Runner restarted: marks begin at 1 again); a command receipt repeats
+    /// phrases the topic also delivers, so it cannot tell.
+    private var topicMark: UInt64?
+    private var lifecycleRevision: UInt64 = 0
+    /// Writes the newest released rate; a release during a write only replaces the next value.
+    private var speechRateTask: Task<Void, Never>?
+    private var nextSpeechRate: Double?
+    /// The newest rate the topic pushed while a write ran: adopted when the writes end, so a failed
+    /// write or a change made meanwhile never leaves the slider on a stale value.
+    private var observedSpeechRateDuringWrite: ScreenReaderSpeechRate??
+    private static let logger = DesktopLog.tools
+
+    init(
+        deviceID: String,
+        service: any DesktopScreenReaderServicing & DesktopAccessibilityServicing,
+        isPhysical: Bool = false
+    ) {
+        self.deviceID = deviceID
+        self.service = service
+        self.isPhysical = isPhysical
+    }
+
+    /// The tool is shown: follow the reader's state and, with the reader on, its cursor and speech.
+    func activate() async {
+        guard availability == .idle || isFailed else { return }
+        await stopFollowingState()
+        lifecycleRevision &+= 1
+        let revision = lifecycleRevision
+        availability = .loading
+        let observation = await service.observeScreenReader(deviceID: deviceID)
+        guard revision == lifecycleRevision else { return }
+        stateTask = Task { [weak self] in
+            do {
+                for try await observed in observation {
+                    guard let self, revision == self.lifecycleRevision else { return }
+                    await self.observedState(observed, revision: revision)
+                }
+            } catch {
+                Self.logger.debug("screen_reader_state_follow_ended error=\(error: error)")
+            }
+        }
+    }
+
+    /// The tool is hidden or the device goes away. The reader stays as it is.
+    func stop() async {
+        lifecycleRevision &+= 1
+        await stopFollowingState()
+        await stopFollowing()
+        availability = .idle
+        pendingEnabled = nil
+        pendingSpeechRate = nil
+        nextSpeechRate = nil
+        observedSpeechRateDuringWrite = nil
+        speechRateTask?.cancel()
+        speechRateTask = nil
+        runningCommand = nil
+        lastCommandHadNoEffect = false
+    }
+
+    /// The slider was released on `value` (the reader's scale). The device gets only the newest
+    /// value: one released while a write runs waits for it and replaces any value still waiting.
+    func setSpeechRate(_ value: Double) {
+        guard let speechRate else { return }
+        let value = min(max(value, speechRate.minimum), speechRate.maximum)
+        pendingSpeechRate = value
+        nextSpeechRate = value
+        lastError = nil
+        guard speechRateTask == nil else { return }
+        let revision = lifecycleRevision
+        speechRateTask = Task { [weak self] in
+            while let self, revision == self.lifecycleRevision, let value = self.nextSpeechRate {
+                self.nextSpeechRate = nil
+                do {
+                    let reading = try await self.service.setScreenReaderSpeechRate(
+                        deviceID: self.deviceID,
+                        value: value
+                    )
+                    guard revision == self.lifecycleRevision else { return }
+                    if self.nextSpeechRate == nil { self.observedSpeechRateDuringWrite = .some(reading.speechRate) }
+                } catch {
+                    guard revision == self.lifecycleRevision else { return }
+                    self.lastError = PresentationError.map(error)
+                }
+            }
+            guard let self, revision == self.lifecycleRevision else { return }
+            // The device's newest word wins: the write's answer, or what the topic pushed after it.
+            if let observed = self.observedSpeechRateDuringWrite { self.speechRate = observed }
+            self.observedSpeechRateDuringWrite = nil
+            self.pendingSpeechRate = nil
+            self.speechRateTask = nil
+        }
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        guard pendingEnabled == nil, state?.enabled != enabled else { return }
+        pendingEnabled = enabled
+        lastError = nil
+        let revision = lifecycleRevision
+        Task {
+            defer { if revision == self.lifecycleRevision { self.pendingEnabled = nil } }
+            do {
+                let reading = try await DeviceEffectConfirmation.run(confirmed: true) {
+                    try await service.screenReaderState(deviceID: deviceID, enabled: enabled)
+                }
+                guard revision == lifecycleRevision else { return }
+                await adopt(reading, revision: revision)
+            } catch {
+                guard revision == lifecycleRevision else { return }
+                lastError = PresentationError.map(error)
+            }
+        }
+    }
+
+    func perform(_ command: ScreenReaderCommand) {
+        guard isEnabled, runningCommand == nil else { return }
+        runningCommand = command
+        lastError = nil
+        lastCommandHadNoEffect = false
+        let revision = lifecycleRevision
+        Task {
+            defer { if revision == self.lifecycleRevision { self.runningCommand = nil } }
+            do {
+                let receipt = try await service.performScreenReaderCommand(deviceID: deviceID, command: command)
+                guard revision == lifecycleRevision else { return }
+                guard !isPhysical else { return }
+                lastCommandHadNoEffect = receipt.effect == ScreenReaderCommandEffect.none
+                append(receipt.utterances)
+                if command == .rotorNext || command == .rotorPrevious, let option = receipt.utterances.last?.text {
+                    rotorOption = option
+                }
+                await updateCursor(receipt.cursor, revision: revision)
+            } catch {
+                guard revision == lifecycleRevision else { return }
+                lastError = PresentationError.map(error)
+            }
+        }
+    }
+
+    func clearSpeech() {
+        speech.removeAll()
+    }
+
+    // MARK: Following
+
+    private var isFailed: Bool {
+        if case .failed = availability { return true }
+        return false
+    }
+
+    private func observedState(
+        _ observed: DesktopObserved<Result<DesktopScreenReaderReading, any Error>>,
+        revision: UInt64
+    ) async {
+        switch observed {
+        case let .value(.success(reading)):
+            availability = .ready
+            // The switch owns the state while it applies a change; its answer is adopted then.
+            guard pendingEnabled == nil else { return }
+            await adopt(reading, revision: revision)
+        case let .value(.failure(error)):
+            // A reading that fails is a fact about the device now; the next reading may bring it back.
+            availability = Self.unavailability(error) ?? .failed(PresentationError.map(error))
+            await stopFollowing()
+        case let .stale(error):
+            Self.logger.debug("screen_reader_state_stale error=\(error: error)")
+        case .current, .gap:
+            break
+        }
+    }
+
+    private func adopt(_ reading: DesktopScreenReaderReading, revision: UInt64) async {
+        let state = reading.state
+        if state != self.state { lastCommandHadNoEffect = false }
+        self.state = state
+        // The slider owns the rate while a released value applies; the newest reading waits for it.
+        if pendingSpeechRate == nil {
+            speechRate = reading.speechRate
+        } else {
+            observedSpeechRateDuringWrite = .some(reading.speechRate)
+        }
+        if state.enabled {
+            await startFollowing(revision: revision)
+        } else {
+            await stopFollowing()
+        }
+    }
+
+    /// Speech from now on: older phrases belong to before the reader was followed.
+    private func startFollowing(revision: UInt64) async {
+        guard !isPhysical else { return }
+        guard speechTask == nil, cursorTask == nil else { return }
+        resetSpeechMarks()
+        let speech = await service.observeScreenReaderSpeech(deviceID: deviceID)
+        let cursor = await service.observeScreenReaderCursor(deviceID: deviceID)
+        guard revision == lifecycleRevision, isEnabled, speechTask == nil, cursorTask == nil else { return }
+        speechTask = Task { [weak self] in
+            do {
+                for try await observed in speech {
+                    guard let self, revision == self.lifecycleRevision else { return }
+                    switch observed {
+                    case let .value(utterance): self.append([utterance], fromTopic: true)
+                    case .gap: Self.logger.debug("screen_reader_speech_gap")
+                    case .stale, .current: break
+                    }
+                }
+            } catch {
+                Self.logger.debug("screen_reader_speech_follow_ended error=\(error: error)")
+            }
+        }
+        cursorTask = Task { [weak self] in
+            do {
+                for try await observed in cursor {
+                    guard let self, revision == self.lifecycleRevision else { return }
+                    switch observed {
+                    case let .value(.success(cursor)): await self.updateCursor(cursor, revision: revision)
+                    case let .value(.failure(error)):
+                        // Off, or the reader moving between states: no cursor to show now.
+                        Self.logger.debug("screen_reader_cursor_unavailable error=\(error: error)")
+                        await self.updateCursor(nil, revision: revision)
+                    case .gap, .stale, .current: break
+                    }
+                }
+            } catch {
+                Self.logger.debug("screen_reader_cursor_follow_ended error=\(error: error)")
+            }
+        }
+    }
+
+    private func stopFollowingState() async {
+        let task = stateTask
+        stateTask = nil
+        task?.cancel()
+        await task?.value
+    }
+
+    private func stopFollowing() async {
+        let speech = speechTask
+        let cursor = cursorTask
+        speechTask = nil
+        cursorTask = nil
+        speech?.cancel()
+        cursor?.cancel()
+        await speech?.value
+        await cursor?.value
+        self.cursor = nil
+        cursorNode = nil
+        resetSpeechMarks()
+    }
+
+    private func resetSpeechMarks() {
+        speechMark = nil
+        topicMark = nil
+    }
+
+    private func append(_ utterances: [ScreenReaderUtterance], fromTopic: Bool = false) {
+        if fromTopic, let last = utterances.last {
+            if let topicMark, last.mark < topicMark {
+                Self.logger.debug(
+                    "screen_reader_speech_journal_restarted mark=\(last.mark, privacy: .public) previous=\(topicMark, privacy: .public)"
+                )
+                resetSpeechMarks()
+            }
+            topicMark = max(topicMark ?? 0, last.mark)
+        }
+        let fresh = utterances.filter { mark in speechMark.map { mark.mark > $0 } ?? true }
+        guard let last = fresh.last else { return }
+        speechMark = last.mark
+        for utterance in fresh {
+            // Newest first: a phrase of the newest row's group joins it.
+            if let group = utterance.group, var newest = speech.first, newest.group == group {
+                newest.phrases.append(utterance.text)
+                newest.interrupted = newest.interrupted || utterance.interrupted == true
+                speech[0] = newest
+            } else {
+                speech.insert(
+                    ScreenReaderSpeechEntry(
+                        id: "s\(utterance.mark)",
+                        group: utterance.group,
+                        phrases: [utterance.text],
+                        timestamp: utterance.timestamp,
+                        origin: utterance.origin,
+                        interrupted: utterance.interrupted == true
+                    ),
+                    at: 0
+                )
+            }
+        }
+        if speech.count > Self.speechLimit { speech.removeLast(speech.count - Self.speechLimit) }
+    }
+
+    private func updateCursor(_ cursor: ScreenReaderCursor?, revision: UInt64) async {
+        // VoiceOver says its rotor option with the cursor; TalkBack only when it changes.
+        if let rotor = cursor?.rotor { rotorOption = rotor }
+        let changed = cursor?.elementID != self.cursor?.elementID
+        self.cursor = cursor
+        guard changed else { return }
+        cursorNode = nil
+        guard let index = cursor?.elementID.flatMap(Self.nodeIndex) else { return }
+        do {
+            // Every layer: the reader's cursor can sit on the keyboard, the status bar or past the
+            // screen, which the lean tree leaves out.
+            let observation = try await service.captureAccessibilityObservation(
+                deviceID: deviceID,
+                include: Set(AccessibilityTreeLayer.allCases)
+            )
+            guard revision == lifecycleRevision, self.cursor?.elementID == cursor?.elementID else { return }
+            cursorNode = observation.nodes.first { $0.index == index }
+        } catch {
+            Self.logger.debug("screen_reader_cursor_node_failed error=\(error: error)")
+        }
+    }
+
+    /// `e12` is node 12 of the accessibility tree.
+    nonisolated static func nodeIndex(_ elementID: String) -> Int? {
+        guard elementID.hasPrefix("e") else { return nil }
+        return Int(elementID.dropFirst())
+    }
+
+    /// A refusal that is a fact about the device, not a failure: no reader on it (the provider says
+    /// `reason` `talkback_not_installed`), or none Trail drives yet (any other capability refusal).
+    nonisolated static func unavailability(_ error: any Error) -> Availability? {
+        guard let error = error as? TrailClientError, error.code == .capabilityUnavailable else { return nil }
+        let reason = error.details.first { $0.key == "reason" }?.value
+        return reason == "talkback_not_installed" ? .noReader : .unsupported
+    }
+}

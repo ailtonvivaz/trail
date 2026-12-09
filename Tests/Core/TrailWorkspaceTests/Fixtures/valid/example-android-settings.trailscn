@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=trail-scenario.schema.json
+# Runs against the Settings app of an Android Emulator.
+name: Settings — scroll to About and back
+app: com.android.settings
+platform: android
+steps:
+  - launch: { relaunch: true }
+  - scroll: { value: About emulated device, until: actionable, direction: down, within: { id: "com.android.settings:id/main_content_scrollable_container" } }
+    timeout: 30s
+  - tap: About emulated device
+  - waitFor: { value: Device name }
+  - back
+  - swipe: { from: [0.5, 0.3], to: [0.5, 0.8], duration: 300ms }
+  - home

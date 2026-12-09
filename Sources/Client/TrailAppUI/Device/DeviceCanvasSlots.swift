@@ -1,0 +1,112 @@
+import SwiftUI
+import TrailMedia
+import TrailMirror
+
+/// What each app puts in the shared canvas that the other has no counterpart for (yet): the
+/// canvas decides where each slot sits and when it shows, the app only what it holds. A slot
+/// becomes shared once the paired client has the capability too (canvas plan §5.6), never by
+/// checking the platform. Every slot defaults to nothing.
+@MainActor
+public protocol DeviceCanvasSlots {
+    associatedtype Header: View = EmptyView
+    associatedtype Status: View = EmptyView
+    associatedtype Notice: View = EmptyView
+    associatedtype SurfaceAccessory: View = EmptyView
+    associatedtype OffActions: View = EmptyView
+    associatedtype UseActions: View = EmptyView
+    associatedtype ScreenOverlay: View = EmptyView
+    associatedtype TrailingPills: View = EmptyView
+    associatedtype ScreenInput: View = EmptyView
+    associatedtype FoldInput: View = EmptyView
+
+    /// Above the device (the Desktop: the app pill).
+    @ViewBuilder func header() -> Header
+    /// The pill at the top of a live screen (the Desktop: a link opening, enrollment, a crash).
+    @ViewBuilder func status() -> Status
+    /// The app's own notices under the device's ladder. Always in the canvas so their state and
+    /// work outlive a notice of the ladder over them; `coveredByDevice` says to show nothing.
+    @ViewBuilder func notice(coveredByDevice: Bool) -> Notice
+    /// In a notice of the ladder, between its words and its actions (the Desktop: a failure's
+    /// Details and Copy).
+    @ViewBuilder func surfaceAccessory(_ surface: DeviceSurface) -> SurfaceAccessory
+    /// Above Start on the device-off notice (the Desktop: the Simulator services switch).
+    @ViewBuilder func offActions() -> OffActions
+    /// Above Use on a physical device's notice, for the route it is reached by.
+    @ViewBuilder func useActions(route: DeviceSurfaceRoute) -> UseActions
+    /// Over the live 2D screen, above its input and the touches (the Desktop: the inspectors'
+    /// marks and the protected screen's notice). Laid out over the whole screen viewport.
+    @ViewBuilder func screenOverlay(_ screen: CanvasScreenContext) -> ScreenOverlay
+    /// After the device controls, in their glass container (the Desktop: the capture pill).
+    @ViewBuilder func trailingPills(glass: Namespace.ID) -> TrailingPills
+    /// The layer that takes input over the live 2D screen, as big as its viewport (the Desktop:
+    /// pointer, keyboard and the inspectors' hover). The canvas draws the touch it leaves.
+    @ViewBuilder func screenInput(_ screen: CanvasScreenContext) -> ScreenInput
+    /// The layer that takes input over the 3D mirror of a foldable, as big as the canvas.
+    @ViewBuilder func foldInput(_ fold: CanvasFoldContext) -> FoldInput
+}
+
+/// The live 2D screen as a slot sees it: the viewport the picture is fitted in, where it lands,
+/// and the touch the canvas draws.
+public struct CanvasScreenContext {
+    /// The screen's viewport: the display opening inside a shell, the whole mirror area without.
+    public let viewport: CGSize
+    /// Maps the picture to the viewport; nil until the stream reports its geometry.
+    public let transform: ScreenCoordinateTransform?
+    /// Whether a shell is drawn around the screen.
+    public let hasShell: Bool
+    /// The touch under the pointer or finger, drawn by the canvas over the picture.
+    public let touch: Binding<TouchTrail>
+
+    /// The upright normalized device point under a viewport point; nil off the picture.
+    public func devicePoint(at location: CGPoint) -> CGPoint? {
+        transform?.normalizedDevicePoint(fromViewPoint: location)
+    }
+}
+
+/// The 3D mirror of a foldable as its input slot sees it.
+public struct CanvasFoldContext {
+    /// The device's fold driver; its `mirror` maps view points to the lit screen.
+    public let driver: FoldDeviceDriver
+    /// The touch the canvas draws onto the lit screen.
+    public let touch: Binding<TouchTrail>
+}
+
+extension DeviceCanvasSlots where Header == EmptyView {
+    public func header() -> EmptyView { EmptyView() }
+}
+
+extension DeviceCanvasSlots where Status == EmptyView {
+    public func status() -> EmptyView { EmptyView() }
+}
+
+extension DeviceCanvasSlots where Notice == EmptyView {
+    public func notice(coveredByDevice: Bool) -> EmptyView { EmptyView() }
+}
+
+extension DeviceCanvasSlots where SurfaceAccessory == EmptyView {
+    public func surfaceAccessory(_ surface: DeviceSurface) -> EmptyView { EmptyView() }
+}
+
+extension DeviceCanvasSlots where OffActions == EmptyView {
+    public func offActions() -> EmptyView { EmptyView() }
+}
+
+extension DeviceCanvasSlots where UseActions == EmptyView {
+    public func useActions(route: DeviceSurfaceRoute) -> EmptyView { EmptyView() }
+}
+
+extension DeviceCanvasSlots where ScreenOverlay == EmptyView {
+    public func screenOverlay(_ screen: CanvasScreenContext) -> EmptyView { EmptyView() }
+}
+
+extension DeviceCanvasSlots where TrailingPills == EmptyView {
+    public func trailingPills(glass: Namespace.ID) -> EmptyView { EmptyView() }
+}
+
+extension DeviceCanvasSlots where ScreenInput == EmptyView {
+    public func screenInput(_ screen: CanvasScreenContext) -> EmptyView { EmptyView() }
+}
+
+extension DeviceCanvasSlots where FoldInput == EmptyView {
+    public func foldInput(_ fold: CanvasFoldContext) -> EmptyView { EmptyView() }
+}

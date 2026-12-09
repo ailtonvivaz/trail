@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "trail": {
+      "command": ".build/out/Products/Debug/trail",
+      "args": ["mcp", "--profile", "all"]
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "snapshotId": "snapshot-01JZ1",
+  "applicationId": "app.vivaz.trail.sample",
+  "geometry": {
+    "viewportInScreenPoints": { "x": 0, "y": 0, "width": 393, "height": 852 },
+    "scale": 3,
+    "orientation": "portrait",
+    "devicePhysicalOrientation": "portrait"
+  },
+  "quality": "complete",
+  "truncated": false,
+  "elements": [
+    {
+      "elementId": "node-0",
+      "index": 0,
+      "depth": 0,
+      "role": "application",
+      "platformRole": "Application",
+      "accessibilityIdentifier": "",
+      "label": "Trail Sample",
+      "frameInScreenPoints": { "x": 0, "y": 0, "width": 393, "height": 852 },
+      "enabled": true
+    },
+    {
+      "elementId": "node-1",
+      "parentElementId": "node-0",
+      "index": 1,
+      "depth": 1,
+      "role": "button",
+      "platformRole": "Button",
+      "accessibilityIdentifier": "continue-button",
+      "label": "Continue",
+      "frameInScreenPoints": { "x": 24, "y": 700, "width": 345, "height": 48 },
+      "enabled": true,
+      "focused": false,
+      "selected": false
+    }
+  ],
+  "sessionId": "session-01JZ1",
+  "generation": 1,
+  "capturedAtMonotonicNanoseconds": 54000000,
+  "metadata": {
+    "protocolVersion": { "major": 1, "minor": 1 },
+    "correlationId": "corr-snapshot-01JZ1"
+  }
+}

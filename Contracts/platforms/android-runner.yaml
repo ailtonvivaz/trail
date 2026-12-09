@@ -1,0 +1,46 @@
+contractVersion: 1
+status: runtime-input
+platform: android
+implementationLanguage: kotlin
+visibleApplication:
+  name: Trail Helper
+  package: app.vivaz.trail.runner
+internalComponents:
+  instrumentation:
+    package: app.vivaz.trail.runner
+    visibility: internal
+  metadataProvider:
+    authority: app.vivaz.trail.runner.metadata
+    process: ":metadata"
+    visibility: internal
+sessionBoundary:
+  publicOwner: TrailAndroidEmulator
+  requiredSemantics:
+    - lifecycle-is-private-to-adapter
+    - authenticated-handshake
+    - product-and-platform-validation
+    - protocol-version-validation
+    - artifact-generation-validation
+    - device-boot-identity-validation
+    - one-runner-per-device-generation
+    - functional-ping-before-ready
+    - deterministic-teardown
+    - screen-geometry-over-authenticated-runner
+    - binary-screenshot-over-adb-exec-out
+    - app-scoped-perception-over-authenticated-runner
+    - sensitive-content-redaction-before-serialization
+    - bounded-deterministic-perception
+    - complete-r3-input-union-over-authenticated-runner
+    - action-ack-after-successful-dispatch
+    - no-action-retry-or-runner-deduplication-cache
+  privateProtocol:
+    source: android/Protocol/runner-protocol.yaml
+    transport: tcp-over-adb-forward
+    framing: uint32-big-endian
+  forbiddenInR6E:
+    - placeholder-adapter
+    - placeholder-apk
+    - hooks
+    - camera
+    - stream
+    - android-tools

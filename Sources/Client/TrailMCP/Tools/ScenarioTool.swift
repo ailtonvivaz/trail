@@ -1,0 +1,408 @@
+import Foundation
+import MCP
+import TrailClient
+
+/// Scenario files (`.trailscn`) over MCP, the same calls the CLI makes:
+/// the daemon validates and runs; this tool only reads the file and gathers variables.
+enum ScenarioTool {
+    fileprivate enum Operation: String, Decodable, Sendable {
+        case validate
+        case schema
+        case read
+        case run
+        case cancel
+    }
+
+    private struct EnvEntry: Decodable, Sendable {
+        let name: String
+        let value: String
+    }
+
+    private struct Arguments: Decodable, Sendable {
+        let operation: Operation
+        let deviceID: String?
+        let path: String?
+        let source: String?
+        let fileName: String?
+        let env: [EnvEntry]?
+        let runID: String?
+        let waitSeconds: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case operation
+            case deviceID = "deviceId"
+            case path
+            case source
+            case fileName
+            case env
+            case runID = "runId"
+            case waitSeconds
+        }
+    }
+
+    /// How long `run` follows the Run before answering with it still running (then `read` it).
+    static let defaultWaitSeconds = 300
+    static let maximumWaitSeconds = 1800
+
+    static func definitions(
+        client: any TrailMCPClient,
+        environmentDeviceID: String?
+    ) -> [TrailMCPToolDefinition] {
+        TrailMCPToolSplitter.split(
+            only: unsplitDefinitions(client: client, environmentDeviceID: environmentDeviceID),
+            into: [
+                .readOnly(
+                    name: "get_scenario",
+                    title: "Get a Scenario or a Run",
+                    description: "Validates a Scenario file (.trailscn, YAML) with line:column errors, reads a Run by id, or returns the Scenario JSON Schema. Run one with run_scenario.",
+                    operations: ["validate", "read", "schema"]
+                ),
+                .mutating(
+                    name: "run_scenario",
+                    title: "Run a Scenario",
+                    description: "Runs a Scenario file on the device step by step (verbs and selectors of tap, swipe, scroll, type_text, the waits and launch_app) and returns the Run: verdict per step, failure reason, evidence folder.",
+                    operations: ["run"],
+                    destructive: false,
+                    idempotent: false
+                ),
+                .mutating(
+                    name: "cancel_scenario",
+                    title: "Cancel a Scenario Run",
+                    description: "Cancels a running Scenario Run by runId. Find it with get_scenario.",
+                    operations: ["cancel"],
+                    destructive: false,
+                    idempotent: true
+                ),
+            ]
+        )
+    }
+
+    static func unsplitDefinitions(
+        client: any TrailMCPClient,
+        environmentDeviceID: String?
+    ) -> [TrailMCPToolDefinition] {
+        [
+            TrailMCPToolDefinition(
+                tool: Tool(
+                    name: "trail_scenario",
+                    title: "Scenario",
+                    description: "Validates, runs and reads Scenario files (.trailscn).",
+                    inputSchema: ScenarioSchemas.input,
+                    annotations: nil,
+                    outputSchema: ScenarioSchemas.output
+                ),
+                handler: { arguments in
+                    let decoded = try decode(arguments)
+                    switch decoded.operation {
+                    case .schema:
+                        let data = try await client.scenarioSchema()
+                        return try TrailMCPResult.success(
+                            text: "The Scenario JSON Schema (draft 2020-12) is in `schemaJSON`.",
+                            output: ScenarioSchemaOutput(schemaJSON: String(decoding: data, as: UTF8.self))
+                        )
+                    case .validate:
+                        let (source, fileName) = try sourceAndName(decoded)
+                        let result = try await client.validateScenario(source: source, fileName: fileName)
+                        let text = result.valid
+                            ? "\(fileName) is a valid Scenario (\(result.summary?.steps ?? 0) steps)."
+                            : result.diagnostics.map { $0.formatted(fileName: fileName) }.joined(separator: "\n")
+                        return try TrailMCPResult.success(text: text, output: result)
+                    case .read:
+                        let result = try await client.readScenarioRun(runID: try runID(decoded))
+                        return try TrailMCPResult.success(text: summary(result), output: result)
+                    case .cancel:
+                        let result = try await client.cancelScenarioRun(runID: try runID(decoded))
+                        return try TrailMCPResult.success(text: summary(result), output: result)
+                    case .run:
+                        let (source, fileName) = try sourceAndName(decoded)
+                        let validation = try await client.validateScenario(source: source, fileName: fileName)
+                        guard validation.valid, let scenario = validation.summary else {
+                            return try TrailMCPResult.success(
+                                text: validation.diagnostics.map { $0.formatted(fileName: fileName) }.joined(separator: "\n"),
+                                output: validation
+                            )
+                        }
+                        let deviceID = try TrailMCPToolSupport.selectedDevice(
+                            explicitDeviceID: decoded.deviceID,
+                            environmentDeviceID: environmentDeviceID,
+                            client: client
+                        )
+                        // Only what the agent passed: the MCP process environment is the user's
+                        // (tokens, keys) and a Scenario could name any of it and type it into an app.
+                        let values = try TrailScenarioEnvironment.gather(
+                            variables: scenario.variables,
+                            explicit: Dictionary(
+                                (decoded.env ?? []).map { ($0.name, $0.value) },
+                                uniquingKeysWith: { _, last in last }
+                            ),
+                            process: [:]
+                        )
+                        let started = try await client.startScenarioRun(
+                            deviceID: deviceID,
+                            source: source,
+                            fileName: fileName,
+                            environment: values
+                        )
+                        guard let run = started.run else {
+                            return try TrailMCPResult.success(
+                                text: started.diagnostics.map { $0.formatted(fileName: fileName) }.joined(separator: "\n"),
+                                output: started
+                            )
+                        }
+                        let wait = min(decoded.waitSeconds ?? defaultWaitSeconds, maximumWaitSeconds)
+                        let result = try await client.followScenarioRun(
+                            deviceID: deviceID,
+                            runID: run.id,
+                            deadline: .now + .seconds(wait),
+                            progress: { _ in }
+                        )
+                        var text = summary(result)
+                        if !result.run.isFinished {
+                            text += "\nStill running after \(wait) s: read it with get_scenario operation=read runId=\(run.id)."
+                        }
+                        return try TrailMCPResult.success(text: text, output: result)
+                    }
+                }
+            )
+        ]
+    }
+
+    /// One line per finished step and the verdict, for the model to read before the JSON.
+    static func summary(_ result: TrailScenarioRunResult) -> String {
+        let run = result.run
+        var lines = ["\(run.verdict) \(run.scenario.name) on \(run.device.name ?? run.device.id) — run \(run.id)"]
+        for step in run.steps where step.verdict != "pending" {
+            var line = "\(step.index + 1). [\(step.verdict)] \(step.title ?? step.summary)"
+            if let code = step.code { line += " — \(code): \(step.message ?? "")" }
+            lines.append(line)
+        }
+        if let error = run.error { lines.append("\(error.code): \(error.message)") }
+        lines.append("Evidence: \(result.runDirectory)")
+        return lines.joined(separator: "\n")
+    }
+
+    private static func sourceAndName(_ arguments: Arguments) throws -> (String, String) {
+        switch (arguments.path, arguments.source) {
+        case let (path?, nil):
+            let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).resolvingSymlinksInPath()
+            return (try readScenarioFile(url, requested: path), arguments.fileName ?? url.lastPathComponent)
+        case let (nil, source?):
+            return (source, arguments.fileName ?? "scenario.trailscn")
+        default:
+            throw TrailMCPArgumentError(message: "Pass exactly one of path or source.")
+        }
+    }
+
+    static let readableExtensions: Set<String> = ["trailscn"]
+    static let maximumFileBytes = 1_024 * 1_024
+
+    /// A Scenario file only: its extension (after symlinks), a regular file, at most 1 MiB. The tool
+    /// never reads other files on the machine, whose text could come back in diagnostics.
+    private static func readScenarioFile(_ url: URL, requested: String) throws -> String {
+        guard readableExtensions.contains(url.pathExtension.lowercased()) else {
+            throw TrailMCPArgumentError(message: "path must be a .trailscn Scenario file; pass JSON text as source.")
+        }
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        guard attributes?[.type] as? FileAttributeType == .typeRegular,
+              let size = attributes?[.size] as? Int, size <= maximumFileBytes
+        else {
+            throw TrailMCPArgumentError(message: "\(requested) is not a readable Scenario file of at most 1 MiB.")
+        }
+        do {
+            return try String(contentsOf: url, encoding: .utf8)
+        } catch {
+            throw TrailMCPArgumentError(message: "Cannot read \(requested) as UTF-8 text.")
+        }
+    }
+
+    private static func runID(_ arguments: Arguments) throws -> String {
+        guard let runID = arguments.runID, !runID.isEmpty else {
+            throw TrailMCPArgumentError(message: "This operation needs runId.")
+        }
+        return runID
+    }
+
+    private static func decode(_ arguments: [String: Value]) throws -> Arguments {
+        guard case .string(let rawValue)? = arguments["operation"],
+              let operation = Operation(rawValue: rawValue)
+        else {
+            throw TrailMCPArgumentError(message: "Scenario operation must be validate, schema, read, run or cancel.")
+        }
+        let allowedKeys: Set<String> = switch operation {
+        case .schema: ["operation"]
+        case .validate: ["operation", "path", "source", "fileName"]
+        case .read, .cancel: ["operation", "runId"]
+        case .run: ["operation", "deviceId", "path", "source", "fileName", "env", "waitSeconds"]
+        }
+        return try TrailMCPArgumentDecoder.decode(Arguments.self, from: arguments, allowedKeys: allowedKeys)
+    }
+}
+
+private struct ScenarioSchemaOutput: Codable, Sendable {
+    let schemaJSON: String
+}
+
+private enum ScenarioSchemas {
+    static let file: [String: Value] = [
+        "path": TrailMCPSchema.string(description: "Path of a .trailscn file on this machine, at most 1 MiB."),
+        "source": TrailMCPSchema.string(description: "The Scenario text itself (YAML or JSON), instead of path."),
+        "fileName": TrailMCPSchema.string(description: "Name shown in diagnostics; defaults to the path's name."),
+    ]
+
+    static let input = TrailMCPSchema.rootOneOf([
+        operationInput(.validate, properties: file),
+        operationInput(.read, properties: ["runId": TrailMCPSchema.string()], required: ["runId"]),
+        operationInput(.schema),
+        operationInput(
+            .run,
+            properties: file.merging([
+                "deviceId": TrailMCPSchema.string(),
+                "env": TrailMCPSchema.array(
+                    items: TrailMCPSchema.object(
+                        properties: ["name": TrailMCPSchema.string(), "value": TrailMCPSchema.string()],
+                        required: ["name", "value"]
+                    ),
+                    description: "Values of the Scenario's declared variables. Only these are sent: the MCP process environment is never read."
+                ),
+                "waitSeconds": TrailMCPSchema.integer(minimum: 1, maximum: ScenarioTool.maximumWaitSeconds),
+            ]) { _, replacement in replacement }
+        ),
+        operationInput(.cancel, properties: ["runId": TrailMCPSchema.string()], required: ["runId"]),
+    ])
+
+    static let diagnostic = TrailMCPSchema.object(
+        properties: [
+            "line": TrailMCPSchema.integer(minimum: 1),
+            "column": TrailMCPSchema.integer(minimum: 1),
+            "path": TrailMCPSchema.string(),
+            "code": TrailMCPSchema.string(),
+            "message": TrailMCPSchema.string(),
+        ],
+        required: ["line", "column", "path", "code", "message"]
+    )
+
+    static let diagnostics = TrailMCPSchema.array(items: diagnostic)
+
+    static let summary = TrailMCPSchema.object(
+        properties: [
+            "name": TrailMCPSchema.string(),
+            "app": TrailMCPSchema.string(),
+            "platform": TrailMCPSchema.string(),
+            "steps": TrailMCPSchema.integer(minimum: 1),
+            "variables": TrailMCPSchema.array(items: TrailMCPSchema.object(
+                properties: [
+                    "name": TrailMCPSchema.string(),
+                    "required": TrailMCPSchema.boolean(),
+                    "secret": TrailMCPSchema.boolean(),
+                    "hasDefault": TrailMCPSchema.boolean(),
+                ],
+                required: ["name", "required", "secret"]
+            )),
+        ],
+        required: ["name", "app", "steps", "variables"]
+    )
+
+    static let point = TrailMCPSchema.object(
+        properties: ["x": TrailMCPSchema.number(), "y": TrailMCPSchema.number()],
+        required: ["x", "y"]
+    )
+
+    static let rect = TrailMCPSchema.object(
+        properties: [
+            "x": TrailMCPSchema.number(), "y": TrailMCPSchema.number(),
+            "width": TrailMCPSchema.number(), "height": TrailMCPSchema.number(),
+        ],
+        required: ["x", "y", "width", "height"]
+    )
+
+    static let step = TrailMCPSchema.object(
+        properties: [
+            "index": TrailMCPSchema.integer(minimum: 0),
+            "id": TrailMCPSchema.string(),
+            "title": TrailMCPSchema.string(),
+            "verb": TrailMCPSchema.string(),
+            "summary": TrailMCPSchema.string(),
+            "line": TrailMCPSchema.integer(minimum: 1),
+            "column": TrailMCPSchema.integer(minimum: 1),
+            "verdict": TrailMCPSchema.string(enum: ["pending", "running", "passed", "failed", "skipped"]),
+            "code": TrailMCPSchema.string(),
+            "message": TrailMCPSchema.string(),
+            "durationMilliseconds": TrailMCPSchema.integer(minimum: 0),
+            "resolved": TrailMCPSchema.object(properties: ["point": point, "frameInScreenPoints": rect]),
+            "evidence": TrailMCPSchema.object(properties: [
+                "screenshot": TrailMCPSchema.string(),
+                "snapshot": TrailMCPSchema.string(),
+                "error": TrailMCPSchema.string(),
+            ]),
+        ],
+        required: ["index", "verb", "summary", "verdict"]
+    )
+
+    static let run = TrailMCPSchema.object(
+        properties: [
+            "id": TrailMCPSchema.string(),
+            "scenario": TrailMCPSchema.object(
+                properties: [
+                    "name": TrailMCPSchema.string(),
+                    "fileName": TrailMCPSchema.string(),
+                    "sha256": TrailMCPSchema.string(),
+                ],
+                required: ["name", "fileName", "sha256"]
+            ),
+            "device": TrailMCPSchema.object(
+                properties: [
+                    "id": TrailMCPSchema.string(),
+                    "platform": TrailMCPSchema.string(),
+                    "name": TrailMCPSchema.string(),
+                ],
+                required: ["id", "platform"]
+            ),
+            "app": TrailMCPSchema.string(),
+            "startedAt": TrailMCPSchema.string(),
+            "finishedAt": TrailMCPSchema.string(),
+            "verdict": TrailMCPSchema.string(enum: ["running", "passed", "failed", "cancelled"]),
+            "error": TrailMCPSchema.object(
+                properties: ["code": TrailMCPSchema.string(), "message": TrailMCPSchema.string()],
+                required: ["code", "message"]
+            ),
+            "steps": TrailMCPSchema.array(items: step),
+        ],
+        required: ["id", "scenario", "device", "app", "startedAt", "verdict", "steps"]
+    )
+
+    static let output = TrailMCPSchema.rootAnyOf([
+        // validate (and run of an invalid file)
+        TrailMCPSchema.object(
+            properties: ["valid": TrailMCPSchema.boolean(), "diagnostics": diagnostics, "summary": summary],
+            required: ["valid", "diagnostics"]
+        ),
+        // run, read, cancel
+        TrailMCPSchema.object(
+            properties: ["run": run, "runDirectory": TrailMCPSchema.string()],
+            required: ["run", "runDirectory"]
+        ),
+        // run refused by the daemon's validation
+        TrailMCPSchema.object(
+            properties: ["diagnostics": diagnostics, "run": run, "runDirectory": TrailMCPSchema.string()],
+            required: ["diagnostics"]
+        ),
+        // schema
+        TrailMCPSchema.object(
+            properties: ["schemaJSON": TrailMCPSchema.string()],
+            required: ["schemaJSON"]
+        ),
+    ])
+
+    private static func operationInput(
+        _ operation: ScenarioTool.Operation,
+        properties: [String: Value] = [:],
+        required: [String] = []
+    ) -> Value {
+        TrailMCPSchema.object(
+            properties: [
+                "operation": TrailMCPSchema.constantString(operation.rawValue),
+            ].merging(properties) { _, replacement in replacement },
+            required: ["operation"] + required
+        )
+    }
+}

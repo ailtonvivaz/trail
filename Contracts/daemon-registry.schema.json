@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gettrail.dev/contracts/daemon-registry-v1.schema.json",
+  "title": "Trail daemon registry v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "protocolVersion",
+    "pid",
+    "processStartIdentity",
+    "daemonBootId",
+    "baseUrl",
+    "canonicalHost",
+    "tokenRelativePath",
+    "createdAt",
+    "readyAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "protocolVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["major", "minor"],
+      "properties": {
+        "major": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "minor": { "type": "integer", "minimum": 0, "maximum": 65535 }
+      }
+    },
+    "pid": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "processStartIdentity": {
+      "type": "string",
+      "minLength": 1
+    },
+    "daemonBootId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "baseUrl": {
+      "type": "string",
+      "pattern": "^http://127\\.0\\.0\\.1:[0-9]+/?$"
+    },
+    "canonicalHost": {
+      "type": "string",
+      "pattern": "^127\\.0\\.0\\.1:[0-9]+$"
+    },
+    "tokenRelativePath": {
+      "type": "string",
+      "pattern": "^credentials/[A-Za-z0-9._-]+\\.token$"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "readyAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

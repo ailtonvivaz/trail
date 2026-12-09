@@ -1,0 +1,14 @@
+{
+  "ok": false,
+  "error": {
+    "code": "protocol_mismatch",
+    "message": "The requested Trail protocol major is not supported.",
+    "retryable": false,
+    "correlationId": "corr-protocol-01JZ1",
+    "details": [
+      { "key": "requested", "value": "2.0" },
+      { "key": "supported", "value": "1.1" }
+    ],
+    "causes": []
+  }
+}

@@ -1,0 +1,253 @@
+name: TrailDesktop
+
+options:
+  bundleIdPrefix: app.vivaz.trail
+  createIntermediateGroups: true
+  deploymentTarget:
+    macOS: "26.3"
+
+packages:
+  Trail:
+    path: ../..
+  # `traild` and `trail`: they link the ONE TrailKit framework, never the modules (shared-framework).
+  Executables:
+    path: ../../Executables
+  # In-app updates (MIT). The release workflow signs each DMG with the same Sparkle's sign_update,
+  # so bump both together (.github/workflows/release.yml, SPARKLE_VERSION).
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
+
+# Debug builds carry a bundle id of their worktree's own, `app.vivaz.Trail.dev.<slug>`: builds from
+# different worktrees stop sharing UserDefaults, saved state and the TCC row with each other and with
+# the release app. The slug is per worktree, never per build (scripts/worktree-slug.sh), and
+# scripts/generate-project.sh writes it to Generated/Worktree.xcconfig. Release is `<prefix>.Trail`.
+# Both configurations also include Apps/Signing.xcconfig (team and bundle id prefix).
+configFiles:
+  Debug: Generated/Worktree.xcconfig
+  Release: Generated/Release.xcconfig
+
+settings:
+  configs:
+    Debug:
+      TRAIL_APP_BUNDLE_ID: $(TRAIL_BUNDLE_ID_PREFIX).Trail.dev.$(TRAIL_WORKTREE_SLUG)
+    Release:
+      TRAIL_APP_BUNDLE_ID: $(TRAIL_BUNDLE_ID_PREFIX).Trail
+      # Sparkle reads these from Info.plist. Debug leaves them empty and the updater stays off: a
+      # worktree build has its own bundle id and no feed of its own.
+      TRAIL_SPARKLE_FEED_URL: https://github.com/ailtonvivaz/trail/releases/latest/download/appcast.xml
+      TRAIL_SPARKLE_PUBLIC_KEY: JYCjNRO7bktdlT6yiiljqkBdzhJB+muI+g3dqATe9dA=
+  base:
+    SWIFT_VERSION: 6.0
+    SWIFT_STRICT_CONCURRENCY: complete
+    MACOSX_DEPLOYMENT_TARGET: "26.3"
+    CLANG_ENABLE_MODULES: YES
+
+targets:
+  TrailDesktop:
+    type: application
+    platform: macOS
+    deploymentTarget: "26.3"
+    sources:
+      - path: Sources
+      - path: Resources
+        buildPhase: resources
+      # About › Acknowledgments: generated from THIRD_PARTY_LICENSES.txt by scripts/generate-credits.py,
+      # the same file Trail Remote bundles.
+      - path: ../Shared/Acknowledgments.json
+        buildPhase: resources
+    dependencies:
+      # Every Trail module the app, the daemon and the CLI use travels in this one framework,
+      # embedded in Contents/Frameworks. The helpers below link it too, through their rpath.
+      - package: Trail
+        product: TrailKit
+        embed: true
+      # Built as dependencies so scripts/bundle-traild.sh finds them in BUILT_PRODUCTS_DIR; the app
+      # neither links nor embeds them.
+      # A binary (xcframework) package product: Xcode embeds Sparkle.framework on its own when it is
+      # linked; `embed: true` made xcodegen copy a "Sparkle-product" wrapper that does not exist.
+      - package: Sparkle
+        product: Sparkle
+      - package: Executables
+        product: traild
+        link: false
+        embed: false
+      - package: Executables
+        product: trail
+        link: false
+        embed: false
+      - target: TrailQuickLookThumbnail
+        embed: true
+        # Copied with the signature its own target produced, not re-signed on the way in.
+        # Re-signing on copy regenerates the extension's entitlements and puts
+        # `com.apple.security.get-task-allow` back: the standalone .appex
+        # carried only `app-sandbox` while the embedded copy carried both, and notarization
+        # refused the archive over that one file.
+        codeSign: false
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Trail
+        CFBundleName: Trail
+        # Debug: the worktree this build comes from (the menu bar item and the "in use by another
+        # Trail" notice name it); empty in Release, where Generated/Worktree.xcconfig is not read.
+        TrailWorktree: $(TRAIL_WORKTREE_SLUG)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # In-app updates (Sparkle). Empty in Debug, where the updater is off.
+        SUFeedURL: $(TRAIL_SPARKLE_FEED_URL)
+        SUPublicEDKey: $(TRAIL_SPARKLE_PUBLIC_KEY)
+        # Without it Sparkle allows background downloads only after the person accepts automatic checks,
+        # and `trail update --confirm` would find the update and never fetch it.
+        SUAllowsAutomaticUpdates: true
+        CFBundleURLTypes:
+          - CFBundleURLName: app.vivaz.Trail.device
+            CFBundleURLSchemes:
+              - trail
+        # A Capture is a `.trailcapture` package:
+        # Finder shows it as one file and opens it in Trail.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: app.vivaz.trail.capture
+            UTTypeDescription: Trail Capture
+            UTTypeConformsTo:
+              - com.apple.package
+              - public.composite-content
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - trailcapture
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Trail Capture
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSTypeIsPackage: true
+            LSItemContentTypes:
+              - app.vivaz.trail.capture
+        LSApplicationCategoryType: public.app-category.developer-tools
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSHighResolutionCapable: true
+        NSPrincipalClass: NSApplication
+        # The daemon (iOS webcam source, iOS 26 USB CoreMediaIO mirroring) and the Android Emulator
+        # it starts read macOS capture devices as Trail's children, so Trail carries the grant.
+        # Translations: Resources/InfoPlist.xcstrings.
+        NSCameraUsageDescription: Trail uses camera access to stream a Mac webcam to simulators or emulators and to mirror iOS 26 devices over USB.
+        # The adb server Trail starts (and the daemon's connections to a phone over Wi-Fi) are Trail's
+        # children: macOS asks for Local Network on Trail's behalf, and without the grant adb answers
+        # "No route to host" to a phone on the same network.
+        # Translations: Resources/InfoPlist.xcstrings.
+        NSLocalNetworkUsageDescription: Trail finds your iPhone and Android devices on your local network and connects to them over Wi-Fi.
+        # Every Bonjour type the daemon browses or announces. Once this key exists, mDNSResponder refuses
+        # any type left out with kDNSServiceErr_NoAuth (-65555), so a new type goes here in the same change:
+        # - `_apple-mobdev2._tcp`, `_adb-tls-connect._tcp`: browsed after the user's Wi-Fi gesture
+        #   (LocalNetworkIntent): iPhones and Wireless debugging phones;
+        # - `_trail._tcp`: announced while remote access is on (RemoteBonjourAdvertiser), so Trail Remote
+        #   finds this Mac.
+        NSBonjourServices:
+          - _apple-mobdev2._tcp
+          - _adb-tls-connect._tcp
+          - _trail._tcp
+    entitlements:
+      path: Generated/TrailDesktop.entitlements
+      properties:
+        # Hardened runtime blocks the camera without it, even after the user allows access.
+        com.apple.security.device.camera: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(TRAIL_APP_BUNDLE_ID)
+        PRODUCT_NAME: Trail
+        # The bundle is Trail.app, but its executable is NOT `Trail`: the CLI ships
+        # beside it as `trail`, and APFS is case-insensitive by default, so the two names
+        # are one file. Installing the CLI silently overwrote the app's own executable, and
+        # every check still passed — `Contents/MacOS/trail` existed and was signed, because
+        # it WAS the app's slot.
+        EXECUTABLE_NAME: TrailDesktop
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        PRODUCT_MODULE_NAME: TrailDesktop
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+        COMBINE_HIDPI_IMAGES: YES
+      configs:
+        # Debug is ad-hoc signed under the hardened runtime, and library validation refuses an ad-hoc
+        # TrailKit.framework there: Debug adds disable-library-validation. Release (Developer ID) is
+        # unchanged. The helpers get the same policy in scripts/bundle-traild.sh.
+        Debug:
+          CODE_SIGN_ENTITLEMENTS: Entitlements/TrailDesktop.Debug.entitlements
+    preBuildScripts:
+      - name: Check worktree slug
+        path: scripts/check-worktree-slug.sh
+        basedOnDependencyAnalysis: false
+    postBuildScripts:
+      - name: Bundle traild helper
+        path: scripts/bundle-traild.sh
+        basedOnDependencyAnalysis: false
+
+  # Finder thumbnails of a `.trailcapture`: hands back the PNG the package carries.
+  TrailQuickLookThumbnail:
+    type: app-extension
+    platform: macOS
+    deploymentTarget: "26.3"
+    sources:
+      - path: QuickLookThumbnail
+    info:
+      path: Generated/QuickLookThumbnail-Info.plist
+      properties:
+        CFBundleDisplayName: Trail Capture Thumbnail
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.quicklook.thumbnail
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ThumbnailProvider
+          NSExtensionAttributes:
+            QLSupportedContentTypes:
+              - app.vivaz.trail.capture
+            QLThumbnailMinimumDimension: 0
+    entitlements:
+      path: Generated/QuickLookThumbnail.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+    settings:
+      base:
+        # An extension's id starts with its app's.
+        PRODUCT_BUNDLE_IDENTIFIER: $(TRAIL_APP_BUNDLE_ID).quicklook-thumbnail
+        PRODUCT_NAME: TrailQuickLookThumbnail
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+
+  TrailDesktopTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "26.3"
+    sources:
+      - path: Tests
+    dependencies:
+      # The test bundle uses the package modules from its host via BUNDLE_LOADER.
+      - target: TrailDesktop
+      # The modules now live in TrailKit.framework, not in the host executable: the tests link it
+      # (the app embeds the same copy) so `@testable import TrailAppUI` still resolves.
+      - package: Trail
+        product: TrailKit
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(TRAIL_APP_BUNDLE_ID).tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Trail.app/Contents/MacOS/TrailDesktop
+        BUNDLE_LOADER: $(TEST_HOST)
+
+schemes:
+  TrailDesktop:
+    build:
+      targets:
+        TrailDesktop: all
+        TrailDesktopTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - TrailDesktopTests

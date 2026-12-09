@@ -1,0 +1,56 @@
+[package]
+name = "trail-idevice"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "Trail's C ABI over the vendored idevice crate (physical iPhone transport, I1)."
+
+[lib]
+name = "trail_idevice"
+crate-type = ["staticlib"]
+
+[dependencies]
+# Only what the I1 slices use: usbmuxd + lockdown + CoreDeviceProxy tunnel + RSD + display stream + HID
+# + notification proxy + os_trace. No remote_pairing, no DDI download.
+idevice = { path = "../vendor/idevice", default-features = false, features = [
+  "aws-lc",
+  "usbmuxd",
+  "tcp",
+  "heartbeat",
+  "pair",
+  "core_device_proxy",
+  "tunnel_tcp_stack",
+  "rsd",
+  "core_device",
+  "display_stream",
+  "installation_proxy",
+  "afc",
+  "notification_proxy",
+  "syslog_relay",
+  # T2: instruments hub (location simulation, sysmontap, graphics, device info); the pasteboard and the
+  # configuration service come with `core_device`.
+  "dvt",
+  "location_simulation",
+  "device_info",
+  "sysmontap",
+  "graphics",
+  # I3: read-only DDI status (copy_devices, query_developer_mode_status); no `tss`, nothing is mounted.
+  "mobile_image_mounter",
+] }
+plist = "1.8"
+futures = "0.3"
+serde_json = "1"
+uuid = { version = "1.18", features = ["v4"] }
+tokio = { version = "1.43", features = ["rt-multi-thread", "net", "sync", "time", "macros"] }
+
+[dev-dependencies]
+# Simulated (paused) time for the serve loop's tests.
+tokio = { version = "1.43", features = ["test-util"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+debug = false

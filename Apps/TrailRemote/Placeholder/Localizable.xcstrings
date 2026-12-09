@@ -1,0 +1,20 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "placeholder.message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Mirror and control the devices of Trail on your Mac." } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Espelhe e controle os dispositivos do Trail no seu Mac." } }
+      }
+    },
+    "placeholder.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Trail" } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Trail" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

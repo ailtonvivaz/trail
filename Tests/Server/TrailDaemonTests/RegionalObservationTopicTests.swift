@@ -1,0 +1,90 @@
+import Foundation
+import Testing
+import TrailRuntime
+import TrailRuntimeTestSupport
+import TrailTools
+@testable import TrailDaemon
+
+@Suite("Regional observation topic", .timeLimit(.minutes(1)))
+struct RegionalObservationTopicTests {
+    @Test("The topic is a device state topic")
+    func registered() throws {
+        let (application, _) = try Self.makeApplication()
+        let registry = ObservationTopicRegistry.standard(application: application)
+        let descriptor = try #require(registry.descriptor(named: "regional"))
+        #expect(descriptor.topicClass == .state)
+        #expect(descriptor.scope == .device)
+    }
+
+    @Test("An apply through the daemon signals that device")
+    func applySignals() async throws {
+        let (application, deviceID) = try Self.makeApplication()
+        let own = application.regionalChanges(deviceID: deviceID)
+        let owner = try SessionOwnerRequest(
+            clientKind: .unknown,
+            clientInstanceID: "regional-topic-test",
+            operation: "tools.regional.set",
+            correlationID: "regional-topic-test"
+        )
+        // The fake device has no regional provider, so the apply fails: the signal still fires
+        // (a partial apply moves the device) and the re-read drops an unchanged reading.
+        _ = try? await application.applyRegionalChanges(
+            RegionalChanges(languages: ["en-US"]),
+            relaunchArguments: [],
+            deviceID: deviceID,
+            owner: owner
+        )
+        var ownIterator = own.makeAsyncIterator()
+        #expect(await ownIterator.next() != nil)
+    }
+
+    @Test("The topic signal merges the daemon's changes and survives a device with no platform signal")
+    func mergedSignalKeepsOwnChanges() async throws {
+        let (application, deviceID) = try Self.makeApplication()
+        let owner = try SessionOwnerRequest(
+            clientKind: .unknown,
+            clientInstanceID: "regional-topic-test",
+            operation: "tools.regional.set",
+            correlationID: "regional-topic-test"
+        )
+        let observer = try SessionOwnerRequest(
+            clientKind: .unknown,
+            clientInstanceID: "regional-topic-observer",
+            operation: "regional.observe-changes",
+            correlationID: "regional-topic-observer"
+        )
+        // The fake connection has no regional signal: the platform source fails and is left out
+        // (logged), the daemon's own signal still reaches the topic.
+        let merged = application.observeRegionalChanges(deviceID: deviceID, owner: observer)
+        _ = try? await application.applyRegionalChanges(
+            RegionalChanges(languages: ["en-US"]),
+            relaunchArguments: [],
+            deviceID: deviceID,
+            owner: owner
+        )
+        var iterator = merged.makeAsyncIterator()
+        #expect(await iterator.next() != nil)
+    }
+
+    private static func makeApplication() throws -> (application: DaemonApplication, deviceID: DeviceID) {
+        let deviceID = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: UUID().uuidString)
+        let device = try DeviceDescriptor(
+            deviceID: deviceID,
+            platform: .iOS,
+            environment: .simulator,
+            name: "Regional iPhone",
+            runtime: "iOS Test",
+            observedState: .started,
+            bootIdentity: UUID().uuidString,
+            observedMonotonicNanoseconds: 1
+        )
+        let clock = FakeRuntimeClock(now: 1_000)
+        let service = try DaemonRuntimeService(
+            daemonBootID: UUID().uuidString,
+            adapters: [FakeSessionAdapter(devices: [device])],
+            clock: clock,
+            idGenerator: FakeIDGenerator()
+        )
+        return (DaemonApplication(runtimeService: service, screenStreamClock: clock), deviceID)
+    }
+}

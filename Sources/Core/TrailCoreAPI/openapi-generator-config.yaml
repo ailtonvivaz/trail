@@ -1,0 +1,84 @@
+generate:
+  - types
+  - client
+accessModifier: package
+namingStrategy: idiomatic
+typeOverrides:
+  schemas:
+    ScreenStreamPositiveInteger64: Swift.UInt64
+    ScreenStreamUnsignedInteger64: Swift.UInt64
+additionalFileComments:
+  - "swift-format-ignore-file"
+filter:
+  operations:
+    - getHealth
+    - getScreenInfo
+    - getDeviceFold
+    - changeDeviceFold
+    - setDeviceRotationLock
+    - performInputAction
+    - resolveDeviceFrame
+    - readDeviceFrameAsset
+    - resolveDeviceModel
+    - readDeviceModelAsset
+    - startDevice
+    - stopDevice
+    - restartDevice
+    - takeOverDevice
+    - useDevice
+    - releaseDevice
+    - useDeviceOverWifi
+    - restartADBServer
+    - submitRemotePairing
+    - submitNearbyPairing
+    - revealNearbyPairing
+    - readRemotePairing
+    - renewRemoteClientCertificate
+  schemas:
+    - DeviceListResponse
+    - DeviceDriversResponse
+    - DeviceRotationLockResponse
+    - DeviceFoldResponse
+    - PhysicalDevicePreferencesResponse
+    - ClientKind
+    - SessionHoldAcquire
+    - SessionHoldRelease
+    - SessionAcquiredEvent
+    - SessionReleasedEvent
+    - SessionErrorEvent
+    - ErrorEnvelope
+    - TrailError
+    - ScreenStreamProtocolVersion
+    - ScreenStreamRequestId
+    - ScreenStreamPositiveInteger64
+    - ScreenStreamUnsignedInteger64
+    - ScreenStreamOpen
+    - ScreenStreamRequestKeyframe
+    - ScreenStreamPing
+    - ScreenStreamPointerPhase
+    - ScreenStreamPointerContact
+    - ScreenStreamPointer
+    - ScreenStreamCommandKind
+    - ScreenStreamCommand
+    - ScreenStreamClose
+    - ScreenStreamDurationHistogram
+    - ScreenStreamProducerStatistics
+    - ScreenStreamSubscriberStatistics
+    - ScreenStreamTransportStatistics
+    - ScreenStreamStatisticsPayload
+    - ScreenStreamEventBase
+    - ScreenStreamOpenedEvent
+    - ScreenStreamKeyframeRequestedEvent
+    - ScreenStreamPongEvent
+    - ScreenStreamPointerAcceptedEvent
+    - ScreenStreamPointerRejectedEvent
+    - ScreenStreamCommandAcceptedEvent
+    - ScreenStreamCommandRejectedEvent
+    - ScreenStreamStatisticsEvent
+    - ScreenStreamTouchKind
+    - ScreenStreamTouchDriver
+    - ScreenStreamTouchPoint
+    - ScreenStreamTouchEvent
+    - ScreenStreamClosedEvent
+    - ScreenStreamPreOpenErrorEvent
+    - ScreenStreamActiveErrorEvent

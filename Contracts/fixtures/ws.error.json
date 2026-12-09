@@ -1,0 +1,14 @@
+{
+  "version": { "major": 1, "minor": 1 },
+  "sequence": 2,
+  "type": "error",
+  "correlationId": "corr-hold-01JZ1",
+  "error": {
+    "code": "device_not_ready",
+    "message": "The selected device is not already started.",
+    "retryable": true,
+    "correlationId": "corr-hold-01JZ1",
+    "details": [],
+    "causes": []
+  }
+}

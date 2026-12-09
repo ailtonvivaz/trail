@@ -1,0 +1,592 @@
+protocol: trail-runner-android
+version:
+  major: 0
+  minor: 1
+identity:
+  product: app.vivaz.trail.runner
+  platform: android-emulator
+transport:
+  direction: adapter-to-runner
+  network: tcp-over-adb-forward
+  framing:
+    lengthPrefix: uint32-big-endian
+    payload: utf8-json
+    maximumControlBytes: 1048576
+    maximumPerceptionResponseBytes: 8388608
+    maximumToolBytes: 8388608
+    hardInboundBytes: 8388612
+  limits:
+    maximumIdentityFieldBytes: 512
+    maximumRequestIDBytes: 128
+    maximumRunnerErrorBytes: 16384
+    maximumPerceptionNodes: 10000
+    maximumPerceptionApplicationIDBytes: 255
+    maximumPerceptionPlatformRoleBytes: 255
+    maximumPerceptionTextBytesPerField: 16384
+    maximumPerceptionAggregateTextBytes: 2097152
+    maximumAccessibilityNodes: 3000
+    maximumAccessibilityDepth: 60
+    maximumAccessibilityTextBytesPerField: 16384
+    maximumAccessibilityAggregateTextBytes: 2097152
+    maximumClipboardTextBytes: 4194304
+    maximumInputApplicationIDBytes: 255
+    maximumInputSelectorBytes: 16384
+    maximumInputTextBytes: 16384
+    maximumInputDurationMilliseconds: 10000
+authentication:
+  algorithm: HMAC-SHA256
+  minimumSecretBytes: 32
+  input: sorted-key compact JSON of payload.claims
+  encoding: base64
+  # Mutual (S-1): the Runner binds a fresh random challenge to every accepted
+  # connection and serves only a client that answers it with the one-shot secret.
+  acceptedProof:
+    algorithm: HMAC-SHA256
+    domain: trail.android-runner.accepted.v1
+    input: "UTF-8 bytes of domain || 0x00 || payload.claims.runnerChallenge || 0x00 || payload.claims.runnerInstanceID || 0x00 || payload.claims.nonce"
+    encoding: base64
+    comparison: constant-time
+    challenge: at least 16 random bytes (SecureRandom, 32 sent), base64, new for every accepted connection
+    refusal: the Runner closes the socket, logs it, and returns to accept; at most 32 refusals per generation; a peer silent for 5 seconds is refused
+instrumentationArguments:
+  required:
+    port: device-local TCP listener port
+    secret: base64 one-shot secret with at least 256 bits
+    nonce: one-shot challenge
+    daemonBootID: daemon process boot identity
+    deviceID: canonical Trail Android Emulator device ID
+    bootIdentity: adapter-proven Android boot identity
+    sessionID: Runtime session identity
+    generationOrdinal: positive signed 64-bit Runtime generation ordinal
+    artifactGeneration: immutable APK artifact generation
+    buildIdentity: verified APK build identity
+messages:
+  - type: runner.handshake
+    direction: runner-to-adapter
+    requestID: forbidden
+    fields:
+      - version
+      - payload.claims.product
+      - payload.claims.platform
+      - payload.claims.protocolVersion
+      - payload.claims.buildIdentity
+      - payload.claims.artifactGeneration
+      - payload.claims.daemonBootID
+      - payload.claims.deviceID
+      - payload.claims.bootIdentity
+      - payload.claims.sessionID
+      - payload.claims.generationOrdinal
+      - payload.claims.runnerInstanceID
+      - payload.claims.nonce
+      - payload.claims.runnerChallenge
+      - payload.authentication
+  - type: runner.accepted
+    direction: adapter-to-runner
+    requestID: forbidden
+    requiredFields: [payload.proof]
+  - type: runner.ping
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+  - type: runner.pong
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID]
+  - type: runner.shutdown
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+  - type: runner.closing
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID]
+  - type: runner.screen.get
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+  - type: runner.screen
+    direction: runner-to-adapter
+    requiredFields:
+      - requestID
+      - payload.runnerInstanceID
+      - payload.geometry.viewportInScreenPoints
+      - payload.geometry.pixelSize
+      - payload.geometry.scale
+      - payload.geometry.orientation
+    responseLimitBytes: 1048576
+    validation:
+      - "payload.geometry.cornerRadii (since 1.23): optional {topLeft, topRight, bottomRight, bottomLeft}, non-negative integer pixels of the picture as drawn at the current rotation (Display.getRoundedCorner, API 31+); absent when the guest reports none"
+      - "payload.geometry.surfaceRotation (since 1.20): Display.getRotation() of the default display, 0...3; the interface's turn on the panel, independent of how the device is held"
+  - type: runner.perception.snapshot
+    direction: adapter-to-runner
+    requiredFields: [requestID, payload.applicationID]
+    payload:
+      applicationID: valid PerceptionRequest application identifier
+  - type: runner.perception.snapshot-result
+    direction: runner-to-adapter
+    requiredFields:
+      - requestID
+      - payload.runnerInstanceID
+      - payload.applicationID
+      - payload.geometry
+      - payload.nodes
+      - payload.truncated
+    responseLimitBytes: 8388608
+    validation:
+      - payload.applicationID exactly equals the request applicationID
+      - payload.nodes is non-empty flat depth-first preorder with contiguous indices
+      - every payload.nodes[].role is a Trail PerceptionRole
+      - payload.nodes length is at most 10000
+      - each perception text field is at most 16384 UTF-8 bytes and all perception text fields together are at most 2097152 UTF-8 bytes
+      - aggregate perception text includes every nodes[].platformRole, nodes[].accessibilityIdentifier, nodes[].label, nodes[].title, nodes[].value, nodes[].placeholder, and truncationReason when present
+      - truncated true requires bounded non-empty truncationReason
+      - truncated false forbids truncationReason
+      - nodes[].heading, nodes[].checkable and nodes[].checked are optional booleans; absent means not observed (heading needs API 28) and they never enter identity or fingerprint
+      - nodes[].checked requires nodes[].checkable true
+      - nodes[].scrollable, nodes[].canScrollForward and nodes[].canScrollBackward are optional booleans (J3); canScroll* say whether ACTION_SCROLL_FORWARD/DOWN/RIGHT or ACTION_SCROLL_BACKWARD/UP/LEFT is offered now, appear only on a node whose scrollable is true, and never enter identity or fingerprint
+      - keyboardVisible is true when an input method window with an area is up; Android draws the keyboard in its own window, never in the application's nodes
+      - nodes[].systemOwner is the package of a system dialog (permission controller, package installer, android) and appears only on a synthetic window node; that window's subtree is the dialog. While such a dialog covers the application, Android omits the application window, so a snapshot may hold only the application root and the dialog window
+  - type: runner.action.perform
+    direction: adapter-to-runner
+    requiredFields: [requestID, payload.actionID, payload.scope, payload.kind]
+    responseLimitBytes: 1048576
+    payload:
+      actionID: canonical lowercase UUID used only for correlation
+      scope: physical | element
+      kind: tap | doubleTap | longPress | swipe | drag | type | fill | pressKey | home | back | appSwitcher
+      applicationID: present only for element actions
+      target: present only for element tap, doubleTap, longPress, type and fill
+      point: present only for physical pointer actions
+      endPoint: present only for physical swipe and drag
+      durationMilliseconds: present only for longPress, swipe and drag
+      holdDurationMilliseconds: present only for drag
+      key: present only for physical pressKey
+      text: present only for physical or element type and element fill; only fill may be empty (the clear)
+    validation:
+      - payload is a strict union selected by scope and kind; fields outside that variant are forbidden
+      - Back is a physical action and dispatches one Android KEYCODE_BACK key press
+      - element actions revalidate the exact application package and active/focused window immediately before mutation; drift returns application_context_changed
+      - normalized points are finite and inside 0...1; swipe and drag endpoints differ
+      - application IDs, selectors, text and durations are bounded before dispatch
+      - actionID is correlation only; the Runner keeps no deduplication cache
+  - type: runner.action.performed
+    direction: runner-to-adapter
+    requiredFields:
+      - requestID
+      - payload.runnerInstanceID
+      - payload.actionID
+      - payload.scope
+      - payload.kind
+      - payload.resolutionNanoseconds
+      - payload.dispatchNanoseconds
+      - payload.touches
+    responseLimitBytes: 1048576
+    payload:
+      resolution: nullable observed explicitPoint or nativeElement resolution; no typed text is echoed
+      touches: >-
+        every finger the Runner put on the screen for the action, in order: kind
+        tap|longPress|swipe|drag, 1-3 normalized points with ms from the finger going down,
+        durationMilliseconds, startMilliseconds from the dispatch. Includes the element's own
+        tap and the focus tap before typing; empty for keys and text
+    validation:
+      - requestID, runnerInstanceID, actionID, scope and kind exactly match the request
+      - physical pointer actions return explicitPoint resolution and observed geometry
+      - physical type, key, Home and Back return no resolution
+      - element tap, doubleTap, longPress, type and fill return nativeElement target and frame
+      - element fill selects all (ACTION_SET_SELECTION 0..length) and deletes, falling back to length+8 DEL and FORWARD_DEL by key, then inserts like type; the host verifies the final value
+      - an ACK exists only after the complete mutation returns successfully
+  - type: runner.pointer.perform
+    direction: adapter-to-runner
+    requiredFields:
+      - requestID
+      - payload.gestureID
+      - payload.sequence
+      - payload.phase
+      - payload.point
+    responseLimitBytes: 1048576
+    payload:
+      gestureID: bounded connection-scoped gesture identity
+      sequence: positive signed 64-bit integer, strictly contiguous inside one gesture
+      phase: began | moved | ended | cancelled
+      point: normalized finite x and y inside 0...1
+    validation:
+      - exactly one pointer gesture may be active per Runner generation
+      - began injects ACTION_DOWN immediately and creates the active gesture
+      - moved injects ACTION_MOVE immediately for the matching next sequence
+      - ended and cancelled inject ACTION_UP or ACTION_CANCEL and clear the active gesture
+      - validation failures occur before injection; uncertain injection poisons the Runner generation
+  - type: runner.pointer.performed
+    direction: runner-to-adapter
+    requiredFields:
+      - requestID
+      - payload.runnerInstanceID
+      - payload.gestureID
+      - payload.sequence
+      - payload.phase
+    responseLimitBytes: 1048576
+    validation:
+      - requestID, runnerInstanceID, gestureID, sequence and phase exactly match the request
+      - an ACK exists only after the individual pointer phase is injected successfully
+  - type: runner.accessibility.tree
+    direction: adapter-to-runner
+    requiredFields:
+      - requestID
+      - payload.maximumNodeCount
+      - payload.maximumDepth
+    payload:
+      maximumNodeCount: exactly 3000
+      maximumDepth: exactly 60
+    validation:
+      - payload is strict and contains no other fields
+  - type: runner.accessibility.tree-result
+    direction: runner-to-adapter
+    requiredFields:
+      - requestID
+      - payload.runnerInstanceID
+      - payload.geometry
+      - payload.nodes
+    optionalFields:
+      - payload.applicationID package of the active window
+      - payload.truncationReason node_limit or depth_limit when a bound cut the capture or the projection; absent when complete
+    responseLimitBytes: 8388608
+    validation:
+      - payload.nodes is a non-empty flat depth-first preorder with contiguous indices
+      - every non-root parentIndex points to the immediate ancestor at depth minus one
+      - payload.nodes length is at most 3000 and depth is at most 60
+      - capture is a deterministic bounded preorder prefix; a node at depth 60 is preserved without children and nodes after the 3000th observation are omitted
+      - each accessibility text field is at most 16384 UTF-8 bytes and all accessibility text fields together are at most 2097152 UTF-8 bytes
+      - aggregate accessibility text includes role, subrole, label, identifier, value, help, placeholder, roleDescription, className and packageName when present
+      - className and packageName are the AccessibilityNodeInfo class name and package; absent when Android did not report them
+      - secure true forbids value
+      - heading, checkable and checked are optional booleans; absent means not observed (heading needs API 28)
+      - checked requires checkable true
+      - the tree is TalkBack focus projection and remains separate from Perception
+  - type: runner.accessibility.hit-test
+    direction: adapter-to-runner
+    requiredFields:
+      - requestID
+      - payload.x
+      - payload.y
+      - payload.maximumNodeCount
+      - payload.maximumDepth
+    payload:
+      x: finite normalized coordinate inside 0...1
+      y: finite normalized coordinate inside 0...1
+      maximumNodeCount: exactly 3000
+      maximumDepth: exactly 60
+    validation:
+      - payload is strict and contains no other fields
+      - the last preorder node containing the point wins among nodes with a non-empty label or clickable native state
+      - when no significant node contains the point the last raw containing focus node wins
+  - type: runner.accessibility.hit-test-result
+    direction: runner-to-adapter
+    requiredFields:
+      - requestID
+      - payload.runnerInstanceID
+      - payload.geometry
+    responseLimitBytes: 8388608
+    payload:
+      node: absent when no accessibility focus node contains the point; otherwise one node from the bounded tree with its original index, parentIndex and depth
+  - type: runner.clipboard.support
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+    requestLimitBytes: 1048576
+  - type: runner.clipboard.support-result
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.read, payload.write]
+    responseLimitBytes: 1048576
+    validation:
+      - read and write are booleans
+      - write is true only when the guest supports bounded stdin clipboard writes
+  - type: runner.clipboard.read
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+  - type: runner.clipboard.read-result
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.textBase64]
+    responseLimitBytes: 8388608
+    validation:
+      - textBase64 is canonical base64 of strict UTF-8 text whose decoded size is at most 4194304 bytes
+  - type: runner.clipboard.write
+    direction: adapter-to-runner
+    requiredFields: [requestID, payload.textBase64]
+    requestLimitBytes: 8388608
+    validation:
+      - payload is strict and contains no other fields
+      - textBase64 is canonical base64 of strict UTF-8 text whose decoded size is at most 4194304 bytes
+  - type: runner.clipboard.write-result
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.byteCount]
+    responseLimitBytes: 1048576
+    validation:
+      - byteCount is the exact UTF-8 byte count accepted by ClipboardManager
+  - type: runner.regional.locales.read
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+    since: 1.19
+  - type: runner.regional.locales.read-result
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.languages]
+    since: 1.19
+    validation:
+      - languages are the system locales as BCP 47 tags, in preference order
+  - type: runner.regional.locales.write
+    direction: adapter-to-runner
+    requiredFields: [requestID, payload.languages]
+    since: 1.19
+    validation:
+      - payload is strict and contains no other fields
+      - languages holds 1 to 16 tags, each matching ^[A-Za-z0-9-]{1,64}$
+  - type: runner.regional.locales.write-result
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.languages]
+    since: 1.19
+    validation:
+      - languages are the system locales as the device reads them back after the write
+  - type: runner.regional.supported.read
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+    since: 1.26
+  - type: runner.regional.supported.read-result
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.languages, payload.timeZones]
+    since: 1.26
+    validation:
+      - languages are the BCP 47 tags the system is translated to (AssetManager locales), without Unicode extensions or pseudo-locales, sorted
+      - timeZones are the ICU canonical-location ids, sorted
+  - type: runner.location.fused-mock.set
+    direction: adapter-to-runner
+    requiredFields: [requestID, payload.latitude, payload.longitude]
+    since: 1.25
+    validation:
+      - payload is strict and contains no other fields
+      - latitude is in -90..90 and longitude in -180..180 degrees
+      - the Runner becomes the mock location app (own android:mock_location app op and location permissions), turns the Play Services fused provider's mock mode on and feeds the place every second; a later set only moves it
+  - type: runner.location.fused-mock.set-result
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.active]
+    since: 1.25
+    validation:
+      - active is true while the fused provider reports only the simulated place
+      - reason (optional, when not active) is play_services_unavailable or mock_mode_refused
+  - type: runner.location.fused-mock.clear
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+    since: 1.25
+    validation:
+      - idempotent; mock mode off and the Runner's app op back to default; also runs when the connection closes
+  - type: runner.location.fused-mock.clear-result
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.active]
+    since: 1.25
+  - type: runner.screen-reader.events # 1.17
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    requestLimitBytes: 1048576
+    payload:
+      since: optional mark; only entries after it (absent = the whole ring)
+  - type: runner.screen-reader.events-result
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.entries, payload.next]
+    responseLimitBytes: 8388608
+    validation:
+      - entries come from a ring of 512 in strictly increasing mark order, each with mark, kind, text and timeMs
+      - kind is utterance, announcement, liveRegion, paneTitle, screenChanged or focus; group (the reader's id for one piece of feedback; utterances only), priority (polite or assertive), packageName and interrupted are optional
+      - next is the last returned mark, or since when nothing came
+      - focus is the accessibility focus node (bounds in pixels, text, viewID, packageName), absent when none
+  - type: runner.screen-reader.focus # lane fix/samsung-talkback
+    direction: adapter-to-runner
+    requiredFields: [requestID, payload.x, payload.y]
+    payload:
+      x: normalized 0...1 of the screen
+      y: normalized 0...1 of the screen
+    validation:
+      - accessibility focus (ACTION_ACCESSIBILITY_FOCUS) on the deepest node under the point that TalkBack focuses, topmost window first; TalkBack speaks the focus event
+      - the cursor move on a physical device, where an injected finger skips TalkBack's touch exploration
+  - type: runner.screen-reader.focus-result
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.focused]
+    validation:
+      - focused is false when no node TalkBack focuses is under the point
+  - type: runner.ui.subscribe
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+    since: 1.18
+    validation:
+      - from the answer on, the Runner may send runner.ui.changed at any time between responses
+  - type: runner.ui.subscribed
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID]
+    since: 1.18
+  - type: runner.ui.changed
+    direction: runner-to-adapter
+    requestID: forbidden
+    requiredFields: [payload.runnerInstanceID]
+    responseLimitBytes: 1024
+    since: 1.18
+    validation:
+      - unsolicited; carries no screen content, only that what is on screen may have changed
+      - sent from UiAutomation accessibility events, at most once per 100 ms burst
+      - never sent before runner.ui.subscribe
+      - the adapter's reader separates it from responses; it never answers a request
+  - type: runner.permissions.subscribe
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+    since: 1.18
+    validation:
+      - the Runner registers PackageManager.addOnPermissionsChangeListener, adopting the shell's OBSERVE_GRANT_REVOKE_PERMISSIONS only to register (API 29+)
+  - type: runner.permissions.subscribed
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID]
+    since: 1.18
+  - type: runner.permissions.changed
+    direction: runner-to-adapter
+    requestID: forbidden
+    requiredFields: [payload.runnerInstanceID]
+    responseLimitBytes: 1024
+    since: 1.18
+    validation:
+      - unsolicited; a runtime permission of some app was granted or revoked (a burst within 100 ms is one push)
+      - never sent before runner.permissions.subscribe
+  - type: runner.packages.subscribe
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+    since: 1.18
+  - type: runner.packages.subscribed
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID]
+    since: 1.18
+  - type: runner.packages.changed
+    direction: runner-to-adapter
+    requestID: forbidden
+    requiredFields: [payload.runnerInstanceID]
+    responseLimitBytes: 1024
+    since: 1.18
+    validation:
+      - unsolicited; an application was installed, updated, changed or removed (package broadcasts; a burst within 100 ms is one push)
+      - never sent before runner.packages.subscribe
+  - type: runner.regional.subscribe
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+    since: 1.19
+  - type: runner.regional.subscribed
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID]
+    since: 1.19
+  - type: runner.regional.changed
+    direction: runner-to-adapter
+    requestID: forbidden
+    requiredFields: [payload.runnerInstanceID]
+    responseLimitBytes: 1024
+    since: 1.19
+    validation:
+      - unsolicited; language, region, time zone or time changed (locale, time zone and time broadcasts; a burst within 100 ms is one push)
+      - never sent before runner.regional.subscribe
+  - type: runner.settings.subscribe
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+    since: 1.21
+  - type: runner.settings.subscribed
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID]
+    since: 1.21
+  - type: runner.settings.changed
+    direction: runner-to-adapter
+    requestID: forbidden
+    requiredFields: [payload.runnerInstanceID]
+    responseLimitBytes: 1024
+    since: 1.21
+    validation:
+      - unsolicited; an accessibility, display or screen reader setting changed (content observers on the system, secure and global settings tables, filtered to the keys the host reads, or a change with no key; since 1.24 the keys include accelerometer_rotation and user_rotation, the rotation lock; a burst within 100 ms is one push)
+      - never sent before runner.settings.subscribe
+  - type: runner.hinge.subscribe
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+    since: 1.22
+  - type: runner.hinge.subscribed
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID]
+    since: 1.22
+  - type: runner.hinge.changed
+    direction: runner-to-adapter
+    requestID: forbidden
+    requiredFields: [payload.runnerInstanceID]
+    responseLimitBytes: 1024
+    since: 1.22
+    validation:
+      - unsolicited; the hinge angle moved by at least one degree (Sensor.TYPE_HINGE_ANGLE; the first reading after subscribing is the base; a burst within 100 ms is one push); subscribe answers capability_unavailable on a device without a hinge sensor
+      - never sent before runner.hinge.subscribe
+  - type: runner.location.subscribe
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+    since: 1.22
+  - type: runner.location.subscribed
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID]
+    since: 1.22
+  - type: runner.location.changed
+    direction: runner-to-adapter
+    requestID: forbidden
+    requiredFields: [payload.runnerInstanceID]
+    responseLimitBytes: 1024
+    since: 1.22
+    validation:
+      - unsolicited; the GPS fix moved by at least 0.5 m, or the GPS provider turned on or off (LocationManager GPS provider; the Runner grants itself the location permissions through its UiAutomation; the first fix after subscribing is the base; a burst within 100 ms is one push)
+      - never sent before runner.location.subscribe
+  - type: runner.screen-reader.subscribe
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+    since: 1.22
+  - type: runner.screen-reader.subscribed
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID]
+    since: 1.22
+  - type: runner.screen-reader.changed
+    direction: runner-to-adapter
+    requestID: forbidden
+    requiredFields: [payload.runnerInstanceID]
+    responseLimitBytes: 1024
+    since: 1.22
+    validation:
+      - unsolicited; the screen reader journal has a new entry (speech, announcement, live region, pane title, screen change) or the reader focus moved; the host reads runner.screen-reader.events from its mark (a burst within 50 ms is one push)
+      - never sent before runner.screen-reader.subscribe
+  - type: runner.error
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.code, payload.message]
+    responseLimitBytes: 1048576
+    allowedCodes:
+      - invalid_argument
+      - application_not_foreground
+      - application_context_changed
+      - capability_unavailable
+      - target_not_found
+      - target_ambiguous
+      - target_not_actionable
+      - input_unsupported
+      - timeout
+      - system_overlay_present
+    actionSemantics:
+      - action errors are emitted only for failures proven to occur before the first mutation primitive
+      - action_outcome_unknown is host-owned and is never emitted by the Runner
+      - system_overlay_present (1.10 as system_alert_present, renamed in 1.15) answers an element action while a system dialog covers the application and the target is not in that dialog; a target inside the dialog resolves there
+lifecycle:
+  firstMessage: runner.handshake
+  readyAfter: authenticated runner.pong for expected Runtime generation and artifact generation
+  terminalMessage: runner.closing
+  requestGate: single-in-flight
+  reconnect: forbidden
+  secretReuse: forbidden
+scopeExcluded:
+  - screenshot-attachment
+  - synchronization
+  - stream
+  - camera

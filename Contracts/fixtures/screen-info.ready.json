@@ -1,0 +1,16 @@
+{
+  "geometry": {
+    "viewportInScreenPoints": { "x": 0, "y": 0, "width": 393, "height": 852 },
+    "pixelSize": { "width": 1179, "height": 2556 },
+    "scale": 3,
+    "orientation": "portrait",
+    "devicePhysicalOrientation": "portrait"
+  },
+  "sessionId": "session-01JZ1",
+  "generation": 1,
+  "capturedAtMonotonicNanoseconds": 52000000,
+  "metadata": {
+    "protocolVersion": { "major": 1, "minor": 1 },
+    "correlationId": "corr-screen-01JZ1"
+  }
+}

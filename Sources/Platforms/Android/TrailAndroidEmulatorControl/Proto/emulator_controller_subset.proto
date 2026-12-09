@@ -1,0 +1,449 @@
+// Subset of the Android Emulator gRPC contract (`emulator/lib/emulator_controller.proto`,
+// Android Emulator 37.2, AOSP `platform/external/qemu`), Apache License 2.0.
+//
+// Only the calls Trail uses (plus GPS, fingerprint, sensor, logcat and status): the back camera scene (switched without a reboot), the GPS fix
+// the device reports, the host-composited screen (which, unlike any capture inside the
+// guest, includes FLAG_SECURE windows such as the lock-screen bouncer), and a foldable's
+// physical model (hinge angle, posture, device rotation) with the posture notifications, and
+// touch and key input for a device whose Runner is not ready (a locked screen). Package, service,
+// method and field numbers are copied unchanged, so the wire format is the Emulator's own.
+// Regenerate with `scripts/generate-android-emulator-grpc.sh`.
+syntax = "proto3";
+
+package android.emulation.control;
+
+import "google/protobuf/empty.proto";
+
+service EmulatorController {
+    // Replaces `<avd>/environment.ini` and reloads the environment scene while the camera runs.
+    rpc setEnvironment(Environment) returns (google.protobuf.Empty) {}
+
+    // The environment the Emulator currently renders.
+    rpc getEnvironment(google.protobuf.Empty) returns (Environment) {}
+
+    // Video cameras connected to the host, with their stable OS identifier.
+    rpc getHostCameras(google.protobuf.Empty) returns (CameraList) {}
+
+    // The GPS fix the emulated device reports now.
+    rpc getGps(google.protobuf.Empty) returns (GpsState) {}
+
+    // Sends a key event (or a series of characters) to the emulator.
+    rpc sendKey(KeyboardEvent) returns (google.protobuf.Empty) {}
+
+    // Sends touch events to the emulator for the given display.
+    rpc sendTouch(TouchEvent) returns (google.protobuf.Empty) {}
+
+    // One frame of the display as the Emulator composited it, scaled to fit `width`×`height`
+    // (0 = the display's size, never larger), oriented by the coarse device rotation.
+    rpc getScreenshot(ImageFormat) returns (Image) {}
+
+    // A frame whenever the guest posts a new one (or a sensor changes the rotation). The first
+    // frame, and every frame while the display is inactive, may be empty (0×0).
+    rpc streamScreenshot(ImageFormat) returns (stream Image) {}
+
+    // Sets one physical model value (hinge angle, device rotation, posture); asynchronous.
+    rpc setPhysicalModel(PhysicalModelValue) returns (google.protobuf.Empty) {}
+
+    // The current value of one physical model target, read on the host (no guest lag).
+    rpc getPhysicalModel(PhysicalModelValue) returns (PhysicalModelValue) {}
+
+    // Emulator state changes; the current posture is sent on subscription. Trail reads only the
+    // posture, so the other notification kinds stay out of this subset (skipped on decode).
+    rpc streamNotification(google.protobuf.Empty) returns (stream Notification) {}
+
+    // Sets a foldable's posture; the Emulator moves the hinge to match. Asynchronous.
+    rpc setPosture(Posture) returns (google.protobuf.Empty) {}
+
+    // Sets the GPS fix the emulated device reports; asynchronous (the guest samples at 1 Hz).
+    rpc setGps(GpsState) returns (google.protobuf.Empty) {}
+
+    // Touches or releases the fingerprint sensor with the registered fingerprint `touchId`.
+    rpc sendFingerprint(Fingerprint) returns (google.protobuf.Empty) {}
+
+    // The current value of one sensor (`target`), read on the host.
+    rpc getSensor(SensorValue) returns (SensorValue) {}
+
+    // Overrides one sensor's value; asynchronous.
+    rpc setSensor(SensorValue) returns (google.protobuf.Empty) {}
+
+    // Documented upstream as unimplemented in the controller; kept to probe what an Emulator does.
+    rpc streamSensor(SensorValue) returns (stream SensorValue) {}
+
+    // Documented upstream as unimplemented in the controller; kept to probe what an Emulator does.
+    rpc streamPhysicalModel(PhysicalModelValue) returns (stream PhysicalModelValue) {}
+
+    // Guest logcat in real time (`sort` Parsed fills `entries`, Text fills `contents`).
+    rpc streamLogcat(LogMessage) returns (stream LogMessage) {}
+
+    // The guest's audio output in real time, as the volume the person hears (PCM; `MODE_REAL_TIME`).
+    rpc streamAudio(AudioFormat) returns (stream AudioPacket) {}
+
+    // Version, uptime, boot completion and guest heartbeat.
+    rpc getStatus(google.protobuf.Empty) returns (EmulatorStatus) {}
+}
+
+message Fingerprint {
+    // True while the sensor is touched.
+    bool isTouching = 1;
+    // The identifier of the registered fingerprint.
+    int32 touchId = 2;
+}
+
+message SensorValue {
+    enum State {
+        OK = 0;
+        NO_SERVICE = -3;
+        DISABLED = -2;
+        UNKNOWN = -1;
+    }
+
+    enum SensorType {
+        ACCELERATION = 0;
+        GYROSCOPE = 1;
+        MAGNETIC_FIELD = 2;
+        ORIENTATION = 3;
+        TEMPERATURE = 4;
+        PROXIMITY = 5;
+        LIGHT = 6;
+        PRESSURE = 7;
+        HUMIDITY = 8;
+        MAGNETIC_FIELD_UNCALIBRATED = 9;
+        GYROSCOPE_UNCALIBRATED = 10;
+        HEART_RATE = 14;
+        RGBC_LIGHT = 15;
+        ACCELERATION_UNCALIBRATED = 17;
+        HEADING = 18;
+    }
+
+    SensorType target = 1;
+    // [Output Only]
+    State status = 2;
+    // Meaning depends on `target` (acceleration: x, y, z in m/s2).
+    ParameterValue value = 3;
+}
+
+message LogMessage {
+    // [Output Only] Raw log line, when `sort` is Text.
+    string contents = 1;
+    int64 start = 2 [deprecated = true];
+    int64 next = 3 [deprecated = true];
+    LogType sort = 4;
+    // [Output Only] Parsed entries, when `sort` is Parsed.
+    repeated LogcatEntry entries = 5;
+
+    enum LogType {
+        Text = 0;
+        Parsed = 1;
+    }
+}
+
+message LogcatEntry {
+    enum LogLevel {
+        UNKNOWN = 0;
+        DEFAULT = 1;
+        VERBOSE = 2;
+        DEBUG = 3;
+        INFO = 4;
+        WARN = 5;
+        ERR = 6;
+        FATAL = 7;
+        SILENT = 8;
+    }
+
+    // Unix time in milliseconds.
+    uint64 timestamp = 1;
+    uint32 pid = 2;
+    uint32 tid = 3;
+    LogLevel level = 4;
+    string tag = 5;
+    string msg = 6;
+}
+
+// Only the fields Trail reads; the others (`vmConfig`, `hardwareConfig`) decode as unknown.
+message EmulatorStatus {
+    string version = 1;
+    // Milliseconds the Emulator has been active.
+    uint64 uptime = 2;
+    bool booted = 3;
+    // Increments about once a second while the guest runs.
+    uint64 heartbeat = 6;
+    map<string, string> guestConfig = 7;
+    map<string, string> platformConfig = 8;
+}
+
+message Environment {
+    // Key/value pairs corresponding to the contents of the environment.ini file.
+    map<string, string> environment = 1;
+}
+
+message Camera {
+    string display_name = 1;
+    string id = 2;
+}
+
+message CameraList {
+    repeated Camera cameras = 1;
+}
+
+message GpsState {
+    bool passiveUpdate = 1;
+    double latitude = 2;
+    double longitude = 3;
+    double speed = 4;
+    double bearing = 5;
+    double altitude = 6;
+    int32 satellites = 7;
+}
+
+message ImageTransport {
+    enum TransportChannel {
+        TRANSPORT_CHANNEL_UNSPECIFIED = 0;
+        // Pixels are written into the shared memory region named by `handle`.
+        MMAP = 1;
+    }
+
+    TransportChannel channel = 1;
+
+    // A shm region name or a `file:///` URL the client creates and owns.
+    string handle = 2;
+}
+
+message FoldedDisplay {
+    uint32 width = 1;
+    uint32 height = 2;
+    uint32 xOffset = 3;
+    uint32 yOffset = 4;
+}
+
+enum DisplayModeValue {
+    PHONE = 0;
+    FOLDABLE = 1;
+    TABLET = 2;
+    DESKTOP = 3;
+}
+
+message ImageFormat {
+    enum ImgFormat {
+        PNG = 0;
+        // 4 bytes per pixel.
+        RGBA8888 = 1;
+        // 3 bytes per pixel.
+        RGB888 = 2;
+    }
+
+    ImgFormat format = 1;
+
+    // [Output Only] The coarse device rotation the image is oriented by.
+    Rotation rotation = 2;
+
+    // Desired size on input (aspect ratio kept); actual size on output.
+    uint32 width = 3;
+    uint32 height = 4;
+
+    // 0 is the main display.
+    uint32 display = 5;
+
+    ImageTransport transport = 6;
+
+    // [Output Only] Present when a foldable is folded.
+    FoldedDisplay foldedDisplay = 7;
+
+    // [Output Only]
+    DisplayModeValue displayMode = 8;
+}
+
+message Image {
+    ImageFormat format = 1;
+
+    uint32 width = 2 [deprecated = true];
+    uint32 height = 3 [deprecated = true];
+
+    // The upstream comment says bottom-up; Emulator 37.2 sends rows top-down. Empty with MMAP.
+    bytes image = 4;
+
+    // [Output Only] Monotonic, not contiguous: gaps are dropped frames. 0 for a single shot.
+    uint32 seq = 5;
+
+    // [Output Only] Unix time in microseconds when the Emulator estimates the frame was
+    // produced, before it is copied and transformed.
+    uint64 timestampUs = 6;
+}
+
+message Rotation {
+    enum SkinRotation {
+        PORTRAIT = 0;
+        LANDSCAPE = 1;
+        REVERSE_PORTRAIT = 2;
+        REVERSE_LANDSCAPE = 3;
+    }
+
+    SkinRotation rotation = 1;
+
+    // Degrees, [-180, 180].
+    double xAxis = 2;
+    double yAxis = 3;
+    double zAxis = 4;
+}
+
+message ParameterValue {
+    repeated float data = 1 [packed = true];
+}
+
+message PhysicalModelValue {
+    enum State {
+        OK = 0;
+        NO_SERVICE = -3;
+        DISABLED = -2;
+        UNKNOWN = -1;
+    }
+
+    enum PhysicalType {
+        POSITION = 0;
+        // Device rotation in degrees around x, y, z.
+        ROTATION = 1;
+        MAGNETIC_FIELD = 2;
+        TEMPERATURE = 3;
+        PROXIMITY = 4;
+        LIGHT = 5;
+        PRESSURE = 6;
+        HUMIDITY = 7;
+        VELOCITY = 8;
+        AMBIENT_MOTION = 9;
+        // Hinge angle sensors, in degrees.
+        HINGE_ANGLE0 = 10;
+        HINGE_ANGLE1 = 11;
+        HINGE_ANGLE2 = 12;
+        ROLLABLE0 = 13;
+        ROLLABLE1 = 14;
+        ROLLABLE2 = 15;
+        // The posture, as a `Posture.PostureValue` number.
+        POSTURE = 16;
+        HEART_RATE = 17;
+        RGBC_LIGHT = 18;
+        WRIST_TILT = 19;
+    }
+    PhysicalType target = 1;
+    State status = 2;
+    ParameterValue value = 3;
+
+    // SMOOTH (the default) lets the Emulator ease toward the value; STEP applies it at once.
+    enum Interpolation {
+        SMOOTH = 0;
+        STEP = 1;
+    }
+    Interpolation interpolation = 4;
+}
+
+message Posture {
+    enum PostureValue {
+        POSTURE_UNKNOWN = 0;
+        POSTURE_CLOSED = 1;
+        POSTURE_HALF_OPENED = 2;
+        POSTURE_OPENED = 3;
+        POSTURE_FLIPPED = 4;
+        POSTURE_TENT = 5;
+        POSTURE_MAX = 6;
+    }
+    PostureValue value = 3;
+}
+
+// Only the posture case of the Emulator's notification oneof; the other cases keep their
+// numbers on the wire and decode as unknown fields.
+message Notification {
+    oneof type {
+        Posture posture = 4;
+    }
+}
+
+message KeyboardEvent {
+    enum KeyCodeType {
+        Usb = 0;
+        Evdev = 1;
+        XKB = 2;
+        Win = 3;
+        Mac = 4;
+    }
+    enum KeyEventType {
+        // Key down (evdev with bit 0x400 set).
+        keydown = 0;
+        keyup = 1;
+        // Key down immediately followed by key up.
+        keypress = 2;
+    }
+    KeyCodeType codeType = 1;
+    KeyEventType eventType = 2;
+    // A physical key in `codeType`; `key` and `text` are ignored when set.
+    int32 keyCode = 3;
+    // A w3c `KeyboardEvent.key` value ("Enter", "Backspace", "GoHome", "GoBack", "AppSwitch").
+    string key = 4;
+    // UTF-8 characters sent as key presses; printable ASCII [32, 127) translates reliably.
+    string text = 5;
+}
+
+message Touch {
+    // The physical location on the screen, in display pixels.
+    int32 x = 1;
+    int32 y = 2;
+    // Tracks one finger across events; mapped to the next free internal slot.
+    int32 identifier = 3;
+    // Non-zero while touching; 0 ends the touch and frees the identifier.
+    int32 pressure = 4;
+    int32 touch_major = 5;
+    int32 touch_minor = 6;
+    enum EventExpiration {
+        // The slot expires after 120 s without an update.
+        EVENT_EXPIRATION_UNSPECIFIED = 0;
+        // Never expires: the touch must be ended with pressure 0.
+        NEVER_EXPIRE = 1;
+    }
+    EventExpiration expiration = 7;
+    int32 orientation = 8;
+}
+
+message TouchEvent {
+    repeated Touch touches = 1;
+    // 0 is the main display.
+    int32 display = 2;
+}
+
+message AudioFormat {
+    enum SampleFormat {
+        AUD_FMT_U8 = 0;   // Unsigned 8 bit
+        AUD_FMT_S16 = 1;  // Signed 16 bit (little endian)
+    }
+
+    enum Channels {
+        Mono = 0;
+        Stereo = 1;
+    }
+
+    enum DeliveryMode {
+        // The audio queue will block and wait until the emulator requests
+        // packets. The client does not have to throttle and can push packets at
+        // will. This can result in the client falling behind.
+        MODE_UNSPECIFIED = 0;
+        // Audio packets will be delivered in real time (when possible). The
+        // audio queue will be overwritten with incoming data if data is made
+        // available. This means the client needs to control timing properly, or
+        // packets will get overwritten.
+        MODE_REAL_TIME = 1;
+    }
+    // Sampling rate to use, defaulting to 44100 if this is not set.
+    uint64 samplingRate = 1;
+    Channels channels = 2;
+    SampleFormat format = 3;
+
+    // [Input Only]
+    // The mode used when delivering audio packets.
+    DeliveryMode mode = 4;
+}
+
+message AudioPacket {
+    AudioFormat format = 1;
+
+    // Unix epoch in us when this frame was captured.
+    uint64 timestamp = 2;
+
+    // Contains a sample in the given audio format.
+    bytes audio = 3;
+}

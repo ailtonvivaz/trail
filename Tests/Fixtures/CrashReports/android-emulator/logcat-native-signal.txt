@@ -1,0 +1,22 @@
+--------- beginning of main
+11-07 14:00:49.204  4890  4890 F libc    : Fatal signal 11 (SIGSEGV), code 0 (SI_USER from pid 4890, uid 10190) in tid 4890 (e.nativeandroid), pid 4890 (e.nativeandroid)
+--------- beginning of system
+11-07 14:00:49.388   598   871 I ActivityManager: Process com.trail.sample.nativeandroid (pid 4890) has died: fg  TOP 
+--------- beginning of crash
+11-07 14:00:52.101  5012  5012 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+11-07 14:00:52.101  5012  5012 F DEBUG   : Build fingerprint: 'google/sdk_gphone64_arm64/emu64a:16/BP22.250325.006/13344233:userdebug/dev-keys'
+11-07 14:00:52.101  5012  5012 F DEBUG   : Revision: '0'
+11-07 14:00:52.101  5012  5012 F DEBUG   : ABI: 'arm64'
+11-07 14:00:52.101  5012  5012 F DEBUG   : Timestamp: 2026-11-07 14:00:49.204381900-0300
+11-07 14:00:52.101  5012  5012 F DEBUG   : Process uptime: 4s
+11-07 14:00:52.101  5012  5012 F DEBUG   : Cmdline: com.trail.sample.nativeandroid
+11-07 14:00:52.101  5012  5012 F DEBUG   : pid: 4890, tid: 4890, name: e.nativeandroid  >>> com.trail.sample.nativeandroid <<<
+11-07 14:00:52.101  5012  5012 F DEBUG   : uid: 10190
+11-07 14:00:52.101  5012  5012 F DEBUG   : signal 11 (SIGSEGV), code 0 (SI_USER from pid 4890, uid 10190), fault addr --------
+11-07 14:00:52.101  5012  5012 F DEBUG   :     x0  0000000000001316  x1  0000000000001316  x2  000000000000000b  x3  0000000000000000
+11-07 14:00:52.102  5012  5012 F DEBUG   : 4 total frames
+11-07 14:00:52.102  5012  5012 F DEBUG   : backtrace:
+11-07 14:00:52.102  5012  5012 F DEBUG   :       #00 pc 00000000000a1b2c  /apex/com.android.runtime/lib64/bionic/libc.so (kill+12) (BuildId: 1f2e3d4c5b6a79880011223344556677)
+11-07 14:00:52.102  5012  5012 F DEBUG   :       #01 pc 0000000000397c70  /apex/com.android.art/lib64/libart.so (art_quick_generic_jni_trampoline+144) (BuildId: 2a3b4c5d6e7f80910011223344556677)
+11-07 14:00:52.102  5012  5012 F DEBUG   :       #02 pc 000000000037a3d4  /apex/com.android.art/lib64/libart.so (art_quick_invoke_static_stub+612) (BuildId: 2a3b4c5d6e7f80910011223344556677)
+11-07 14:00:52.102  5012  5012 F DEBUG   :       #03 pc 0000000000123456  /data/app/~~Qx1abc==/com.trail.sample.nativeandroid-Ab12==/oat/arm64/base.odex

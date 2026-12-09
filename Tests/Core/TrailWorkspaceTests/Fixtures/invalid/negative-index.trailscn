@@ -1,0 +1,4 @@
+name: x
+app: a.b
+steps:
+  - tap: { label: Item, index: -1 }

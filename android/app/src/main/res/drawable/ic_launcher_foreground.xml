@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Trail signpost (pole + two arrows) from the Desktop AppIcon, in the 1024-unit space of that
+     icon, scaled into the 108dp adaptive canvas so it stays inside the 66dp safe zone. Also the
+     monochrome layer of the themed icon: only the alpha matters there. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="108dp"
+  android:height="108dp"
+  android:viewportWidth="108"
+  android:viewportHeight="108">
+  <group
+    android:scaleX="0.075"
+    android:scaleY="0.075"
+    android:translateX="15.6"
+    android:translateY="15.6">
+    <!-- Pole: 64 x 768, rounded ends, centered. -->
+    <path
+      android:fillColor="#FFFFFF"
+      android:pathData="M512,128C529.7,128 544,142.3 544,160L544,864C544,881.7 529.7,896 512,896C494.3,896 480,881.7 480,864L480,160C480,142.3 494.3,128 512,128Z" />
+    <!-- Left arrow, 574 x 192, top-left at (225, 256). -->
+    <group
+      android:translateX="225"
+      android:translateY="256">
+      <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M10.6551,119.467C-3.55115,106.748 -3.55113,84.5051 10.6551,71.7858L81.7199,8.15931C87.5883,2.90516 95.1884,0 103.065,0H540.8C570.107,0 583.996,36.1234 562.238,55.7573L544.281,71.9615C530.235,84.6362 530.193,106.664 544.189,119.393L562.681,136.21C584.334,155.902 570.374,191.925 541.106,191.884L103.039,191.27C95.1781,191.259 87.5959,188.355 81.739,183.111L10.6551,119.467Z" />
+    </group>
+    <!-- Right arrow, 574 x 192, top-left at (225, 512). -->
+    <group
+      android:translateX="225"
+      android:translateY="512">
+      <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M562.561,119.467C576.767,106.748 576.767,84.5051 562.561,71.7858L491.496,8.15931C485.628,2.90516 478.027,0 470.151,0H32.4157C3.10883,0 -10.7803,36.1234 10.9775,55.7573L28.9348,71.9615C42.9806,84.6362 43.0232,106.664 29.0266,119.393L10.5349,136.21C-11.1181,155.902 2.84155,191.925 32.1096,191.884L470.176,191.27C478.038,191.259 485.62,188.355 491.477,183.111L562.561,119.467Z" />
+    </group>
+  </group>
+</vector>

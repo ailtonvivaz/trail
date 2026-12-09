@@ -1,0 +1,6 @@
+{
+  "id": "settings-about-ios",
+  "platform": "ios",
+  "prompt": "Use the device named {device}. Open Settings (com.apple.Preferences), go to General > About, and answer ONLY with the iOS version.",
+  "check": {"contains": "{expect}"}
+}

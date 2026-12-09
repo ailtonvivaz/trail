@@ -1,0 +1,6 @@
+name: x
+app: a.b
+env:
+  TOKEN: {}
+steps:
+  - type: "${token}"

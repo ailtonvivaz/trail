@@ -1,0 +1,357 @@
+import Foundation
+import Testing
+import TrailClient
+@testable import TrailDesktop
+
+@Suite("Desktop Screen Reader controller")
+struct ScreenReaderControllerTests {
+    @MainActor
+    @Test("Physical iPhone skips speech/cursor observation and performs commands without reading focus")
+    func physicalIPhonePerformsCommandsWithoutCursorOrSpeech() async throws {
+        let service = ScreenReaderServiceSpy(
+            state: ScreenReaderState(enabled: true, reader: .voiceOver),
+            commandResult: try decodeCommandResult(command: .next)
+        )
+        let controller = ScreenReaderController(
+            deviceID: "ios-device:00008150-001",
+            service: service,
+            isPhysical: true
+        )
+
+        await controller.activate()
+        #expect(await eventually { controller.availability == .ready && controller.isEnabled })
+        #expect(await service.snapshot().speechSubscriptions == 0)
+        #expect(await service.snapshot().cursorSubscriptions == 0)
+
+        controller.perform(.next)
+        #expect(await eventually {
+            let snapshot = await service.snapshot()
+            return controller.runningCommand == nil && snapshot.commands == [.next]
+        })
+        #expect(controller.runningCommand == nil)
+        #expect(controller.lastError == nil)
+        #expect(controller.cursor == nil)
+        #expect(controller.speech.isEmpty)
+        #expect(await service.snapshot().accessibilityCaptures == 0)
+
+        await controller.stop()
+    }
+
+    @MainActor
+    @Test("Physical iPhone surfaces command errors on lastError")
+    func physicalIPhoneSurfacesCommandError() async {
+        let service = ScreenReaderServiceSpy(
+            state: ScreenReaderState(enabled: true, reader: .voiceOver),
+            commandError: TrailClientError(code: .timeout, message: "Timed out")
+        )
+        let controller = ScreenReaderController(
+            deviceID: "ios-device:00008150-001",
+            service: service,
+            isPhysical: true
+        )
+
+        await controller.activate()
+        #expect(await eventually { controller.availability == .ready && controller.isEnabled })
+
+        controller.perform(.magicTap)
+        #expect(await eventually { controller.lastError != nil && controller.runningCommand == nil })
+        #expect(controller.lastError?.technicalCode == "timeout")
+
+        await controller.stop()
+    }
+
+    @MainActor
+    @Test("Simulator observes speech and cursor and adopts command utterances")
+    func simulatorObservesSpeechAndCursor() async throws {
+        let service = ScreenReaderServiceSpy(
+            state: ScreenReaderState(enabled: true, reader: .voiceOver),
+            commandResult: try decodeCommandResult(
+                command: .rotorNext,
+                utterances: [
+                    UtterancePayload(
+                        text: "Headings",
+                        timestamp: .now,
+                        mark: 1,
+                        group: "g1",
+                        interrupted: false
+                    ),
+                ]
+            )
+        )
+        let controller = ScreenReaderController(
+            deviceID: "ios:sim-1",
+            service: service,
+            isPhysical: false
+        )
+
+        await controller.activate()
+        #expect(await eventually {
+            let snapshot = await service.snapshot()
+            return snapshot.speechSubscriptions == 1 && snapshot.cursorSubscriptions == 1
+        })
+
+        controller.perform(.rotorNext)
+        #expect(await eventually {
+            controller.rotorOption == "Headings" && controller.runningCommand == nil
+        })
+        #expect(controller.lastError == nil)
+        #expect(controller.speech.count == 1)
+
+        await controller.stop()
+    }
+
+    @MainActor
+    @Test("Speech rate comes with the reading, is written in the reader's scale and clamped to its range")
+    func speechRateReadAndWritten() async {
+        let rate = ScreenReaderSpeechRate(value: 50, scale: .percent, minimum: 0, maximum: 100, step: 5, defaultValue: 50)
+        let service = ScreenReaderServiceSpy(
+            state: ScreenReaderState(enabled: false, reader: .voiceOver),
+            speechRate: rate
+        )
+        let controller = ScreenReaderController(deviceID: "ios:sim-1", service: service, isPhysical: false)
+
+        await controller.activate()
+        #expect(await eventually { controller.speechRate == rate })
+
+        controller.setSpeechRate(70)
+        #expect(await eventually { controller.pendingSpeechRate == nil && controller.speechRate?.value == 70 })
+        controller.setSpeechRate(140)
+        #expect(await eventually { controller.pendingSpeechRate == nil && controller.speechRate?.value == 100 })
+        #expect(await service.snapshot().speechRateWrites == [70, 100])
+        #expect(controller.lastError == nil)
+
+        await controller.stop()
+    }
+
+    @MainActor
+    @Test("A failed write leaves the slider on the device's rate and says why")
+    func failedSpeechRateWrite() async {
+        let rate = ScreenReaderSpeechRate(value: 1, scale: .multiplier, minimum: 0.1, maximum: 6, step: 0.1, defaultValue: 1)
+        let service = ScreenReaderServiceSpy(
+            state: ScreenReaderState(enabled: true, reader: .talkBack),
+            speechRate: rate,
+            speechRateError: TrailClientError(code: .timeout, message: "Timed out")
+        )
+        let controller = ScreenReaderController(deviceID: "android-emulator:a", service: service, isPhysical: false)
+
+        await controller.activate()
+        #expect(await eventually { controller.speechRate == rate })
+        controller.setSpeechRate(2)
+        #expect(await eventually { controller.pendingSpeechRate == nil && controller.lastError != nil })
+        #expect(controller.speechRate == rate)
+
+        await controller.stop()
+    }
+
+    @MainActor
+    @Test("A device without a speech rate offers none to write")
+    func noSpeechRate() async {
+        let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: .voiceOver))
+        let controller = ScreenReaderController(deviceID: "ios-device:1", service: service, isPhysical: true)
+
+        await controller.activate()
+        #expect(await eventually { controller.availability == .ready })
+        controller.setSpeechRate(60)
+        #expect(controller.pendingSpeechRate == nil)
+        #expect(await service.snapshot().speechRateWrites.isEmpty)
+
+        await controller.stop()
+    }
+}
+
+private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAccessibilityServicing {
+    struct Snapshot: Sendable {
+        let speechSubscriptions: Int
+        let cursorSubscriptions: Int
+        let commands: [ScreenReaderCommand]
+        let accessibilityCaptures: Int
+        let speechRateWrites: [Double]
+    }
+
+    private let state: ScreenReaderState
+    private var speechRate: ScreenReaderSpeechRate?
+    private var speechRateWrites: [Double] = []
+    private let speechRateError: (any Error)?
+    private let commandResult: ScreenReaderCommandResult?
+    private let commandError: (any Error)?
+    private var speechSubscriptions = 0
+    private var cursorSubscriptions = 0
+    private var commands: [ScreenReaderCommand] = []
+    private var accessibilityCaptures = 0
+
+    init(
+        state: ScreenReaderState,
+        speechRate: ScreenReaderSpeechRate? = nil,
+        speechRateError: (any Error)? = nil,
+        commandResult: ScreenReaderCommandResult? = nil,
+        commandError: (any Error)? = nil
+    ) {
+        self.state = state
+        self.speechRate = speechRate
+        self.speechRateError = speechRateError
+        self.commandResult = commandResult
+        self.commandError = commandError
+    }
+
+    func screenReaderState(deviceID: String, enabled: Bool?) async throws -> DesktopScreenReaderReading {
+        DesktopScreenReaderReading(state: state, speechRate: speechRate)
+    }
+
+    func setScreenReaderSpeechRate(deviceID: String, value: Double) async throws -> DesktopScreenReaderReading {
+        speechRateWrites.append(value)
+        if let speechRateError { throw speechRateError }
+        speechRate = speechRate?.with(value)
+        return DesktopScreenReaderReading(state: state, speechRate: speechRate)
+    }
+
+    func performScreenReaderCommand(
+        deviceID: String,
+        command: ScreenReaderCommand
+    ) async throws -> ScreenReaderCommandResult {
+        commands.append(command)
+        if let commandError {
+            throw commandError
+        }
+        if let commandResult {
+            return commandResult
+        }
+        return try decodeCommandResult(command: command)
+    }
+
+    func observeScreenReader(
+        deviceID: String
+    ) async -> AsyncThrowingStream<DesktopObserved<Result<DesktopScreenReaderReading, any Error>>, any Error> {
+        let reading = DesktopScreenReaderReading(state: state, speechRate: speechRate)
+        return AsyncThrowingStream { continuation in
+            continuation.yield(.value(.success(reading)))
+        }
+    }
+
+    func observeScreenReaderCursor(
+        deviceID: String
+    ) async -> AsyncThrowingStream<DesktopObserved<Result<ScreenReaderCursor?, any Error>>, any Error> {
+        cursorSubscriptions += 1
+        return AsyncThrowingStream { _ in }
+    }
+
+    func observeScreenReaderSpeech(
+        deviceID: String
+    ) async -> AsyncThrowingStream<DesktopObserved<ScreenReaderUtterance>, any Error> {
+        speechSubscriptions += 1
+        return AsyncThrowingStream { _ in }
+    }
+
+    func accessibilityCapability(deviceID: String) async throws -> DesktopAccessibilityCapability {
+        let unavailable = DesktopToolOperationAvailability(status: .unavailable, diagnostic: nil)
+        return DesktopAccessibilityCapability(
+            tree: unavailable,
+            hitTest: unavailable,
+            settingsRead: unavailable,
+            settingsSet: unavailable,
+            settingsRestore: unavailable
+        )
+    }
+
+    func observeAccessibilityTree(
+        deviceID: String,
+        include: Set<AccessibilityTreeLayer>,
+        intervalMilliseconds: Int
+    ) async -> AsyncThrowingStream<DesktopObserved<DesktopAccessibilityReading>, any Error> {
+        AsyncThrowingStream { $0.finish() }
+    }
+
+    func captureAccessibilityObservation(
+        deviceID: String,
+        include: Set<AccessibilityTreeLayer>
+    ) async throws -> DesktopAccessibilityObservation {
+        accessibilityCaptures += 1
+        throw TrailClientError(code: .capabilityUnavailable, message: "No tree")
+    }
+
+    func accessibilitySettings(deviceID: String) async throws -> DesktopAccessibilitySettings {
+        throw TrailClientError(code: .capabilityUnavailable, message: "No settings")
+    }
+
+    func applyAccessibilitySetting(
+        deviceID: String,
+        key: DesktopAccessibilitySettingKey,
+        value: String
+    ) async throws -> DesktopAccessibilitySettingMutation {
+        throw TrailClientError(code: .capabilityUnavailable, message: "No settings")
+    }
+
+    func restoreAccessibilitySettings(
+        deviceID: String,
+        settings: DesktopAccessibilitySettings
+    ) async throws -> DesktopAccessibilitySettings {
+        throw TrailClientError(code: .capabilityUnavailable, message: "No settings")
+    }
+
+    func restartAccessibilityService(deviceID: String) async throws -> Bool {
+        throw TrailClientError(code: .capabilityUnavailable, message: "No restart")
+    }
+
+    func snapshot() -> Snapshot {
+        Snapshot(
+            speechSubscriptions: speechSubscriptions,
+            cursorSubscriptions: cursorSubscriptions,
+            commands: commands,
+            accessibilityCaptures: accessibilityCaptures,
+            speechRateWrites: speechRateWrites
+        )
+    }
+}
+
+private struct UtterancePayload: Encodable {
+    let text: String
+    let timestamp: Date
+    let mark: UInt64
+    let group: String?
+    let interrupted: Bool?
+}
+
+private func decodeCommandResult(
+    command: ScreenReaderCommand,
+    utterances: [UtterancePayload] = []
+) throws -> ScreenReaderCommandResult {
+    struct Payload: Encodable {
+        let deviceId: String
+        let sessionId: String
+        let generation: UInt64
+        let command: ScreenReaderCommand
+        let path: ScreenReaderCommandPath
+        let cursor: ScreenReaderCursor?
+        let utterances: [UtterancePayload]
+        let elapsedMs: Double
+        let metadata: ResponseMetadata
+    }
+
+    let payload = Payload(
+        deviceId: "device-1",
+        sessionId: "session-1",
+        generation: 1,
+        command: command,
+        path: .gesture,
+        cursor: nil,
+        utterances: utterances,
+        elapsedMs: 12,
+        metadata: ResponseMetadata(protocolVersion: TrailProtocolVersion(major: 0, minor: 1), correlationID: "c1")
+    )
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    return try decoder.decode(ScreenReaderCommandResult.self, from: try encoder.encode(payload))
+}
+
+@MainActor
+private func eventually(
+    attempts: Int = 20_000,
+    _ predicate: @MainActor () async -> Bool
+) async -> Bool {
+    for _ in 0..<attempts {
+        if await predicate() { return true }
+        await Task.yield()
+    }
+    return false
+}

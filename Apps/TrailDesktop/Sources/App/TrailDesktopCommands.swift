@@ -1,0 +1,174 @@
+import SwiftUI
+import TrailClient
+
+struct TrailDesktopCommands: Commands {
+    let state: DesktopAppState
+    let showCaptures: () -> Void
+    let showWelcome: () -> Void
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        // The menu bar's commands exist from launch, the main window's views may not (a launch that
+        // keeps its window closed, the onboarding's or a capture's, never builds them): the bridge
+        // gets the scene's `openWindow` from here too, so the main window can always be opened.
+        let _ = MainWindowBridge.shared.install(openWindow: { [openWindow] in openWindow(id: MainWindowScene.id) })
+        CommandGroup(replacing: .appInfo) {
+            Button("about.title") {
+                openWindow(id: AboutWindowScene.about)
+            }
+        }
+
+        CommandGroup(after: .help) {
+            Button("command.welcome") { showWelcome() }
+            Button("command.export_diagnostics") {
+                state.diagnostics.export()
+            }
+            .disabled(!state.diagnostics.isAvailable)
+        }
+
+        #if DEBUG
+        CommandMenu("Debug") {
+            Button {
+                RemotePairingNotifier.shared.notifyPaired(deviceName: "iPhone de Ada", clientID: "debug-fake-client")
+            } label: {
+                Text(verbatim: "Simulate Paired Notice")
+            }
+        }
+        #endif
+
+        CommandGroup(before: .windowList) {
+            Button("captures.title") {
+                showCaptures()
+            }
+            .keyboardShortcut("2", modifiers: [.command, .shift])
+            Divider()
+        }
+
+        CommandGroup(after: .sidebar) {
+            // The shown context's inspector: the device's tools, or the Captures' preview and facts.
+            Button("toolbar.inspector_help") {
+                if state.showsGallery { state.isCapturesInspectorShown.toggle() } else { state.isInspectorShown.toggle() }
+            }
+            .keyboardShortcut("i", modifiers: [.command, .option])
+        }
+
+        CommandMenu("command.device_menu") {
+            if TrailClientFeatures.androidWirelessPairing {
+                Button("pairing.menu") {
+                    MainWindowBridge.shared.show()
+                    Task { await state.pairing.presentPairing() }
+                }
+
+                Divider()
+            }
+
+            Button("command.previous_device") {
+                state.selectPreviousDevice()
+            }
+            .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+            .disabled(state.devices.isEmpty)
+
+            Button("command.next_device") {
+                state.selectNextDevice()
+            }
+            .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+            .disabled(state.devices.isEmpty)
+
+            Divider()
+
+            Button("command.screenshot") {
+                Self.captureScreenshot(in: state)
+            }
+            .keyboardShortcut("s", modifiers: .command)
+            .disabled(state.commandWorkspace?.acceptsInput != true)
+
+            Button("command.screenshot_save_as") {
+                state.commandWorkspace?.captureScreenshot(askingWhere: true)
+            }
+            .keyboardShortcut("s", modifiers: [.command, .option])
+            .disabled(state.commandWorkspace?.acceptsInput != true)
+
+            Button(Self.isRecording(state) ? LocalizedStringResource("command.stop_recording") : "command.record_screen") {
+                guard let deviceID = state.commandWorkspace?.device.id else { return }
+                Task {
+                    if let error = await state.captures.toggleRecording(deviceID: deviceID) {
+                        state.commandWorkspace?.presentedError = error
+                    }
+                }
+            }
+            .keyboardShortcut("r", modifiers: [.command, .option])
+            .disabled(!state.captures.isAvailable || (state.commandWorkspace?.acceptsInput != true && !Self.isRecording(state)))
+
+            Divider()
+
+            Button("command.home") {
+                state.commandWorkspace?.home()
+            }
+            .keyboardShortcut("h", modifiers: [.command, .shift])
+            .disabled(state.commandWorkspace?.acceptsInput != true)
+
+            Button("command.back") {
+                state.commandWorkspace?.back()
+            }
+            .keyboardShortcut("[", modifiers: .command)
+            .disabled(state.commandWorkspace?.acceptsInput != true)
+
+            DeviceButtonsMenu(workspace: state.commandWorkspace)
+
+            Divider()
+
+            // One button whose title and shortcut follow the target: an `if`/`else` of two buttons
+            // left the detach item enabled with no target (its `disabled` never refreshed).
+            let target = state.commandWorkspace?.device.id
+            let isDetached = target.map(state.isDetached) ?? false
+            Button(isDetached ? "window.attach" : "window.detach") {
+                guard let target else { return }
+                if isDetached { state.attachDevice(target) } else { state.detachDevice(target) }
+            }
+            .keyboardShortcut(isDetached ? nil : KeyboardShortcut("d", modifiers: [.command, .shift]))
+            .disabled(target == nil)
+
+            Divider()
+
+            Button("workspace.show_device") {
+                state.commandWorkspace?.showDevice()
+            }
+            .disabled(state.commandWorkspace?.canShowDevice != true)
+
+            Divider()
+
+            Button("command.restart_device") {
+                state.commandWorkspace?.requestDeviceRestartConfirmation()
+            }
+            .disabled(state.commandWorkspace?.canRestartDevice != true)
+
+            Button("command.shutdown_device") {
+                state.commandWorkspace?.requestDeviceStopConfirmation()
+            }
+            .disabled(state.commandWorkspace?.canStopDevice != true)
+
+            Divider()
+
+            // The sidebar menu's Delete, for the keyboard and AX (A6); the confirmation is the window's.
+            let deletable = target.flatMap { id in
+                state.devices.first { $0.id == id && $0.canDelete && !state.deletingDeviceIDs.contains(id) }
+            }
+            Button("device.delete.action") {
+                guard let deletable else { return }
+                MainWindowBridge.shared.show()
+                state.requestDeleteDevice(deletable.id)
+            }
+            .disabled(deletable == nil)
+        }
+    }
+
+    @MainActor
+    static func captureScreenshot(in state: DesktopAppState) {
+        state.commandWorkspace?.captureScreenshot()
+    }
+
+    @MainActor
+    private static func isRecording(_ state: DesktopAppState) -> Bool {
+        state.commandWorkspace.map { state.captures.isRecording(deviceID: $0.device.id) } ?? false
+    }
+}

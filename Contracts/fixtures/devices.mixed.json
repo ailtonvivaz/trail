@@ -1,0 +1,30 @@
+{
+  "devices": [
+    {
+      "deviceId": "ios-simulator:11111111-2222-3333-4444-555555555555",
+      "platform": "ios",
+      "environment": "simulator",
+      "name": "iPhone 17 Pro",
+      "runtime": "iOS 27.2",
+      "observedState": "started",
+      "bootIdentity": "boot-01JZ1IOS",
+      "sessionReadiness": "notProbed",
+      "observedMonotonicNanoseconds": 45000000
+    },
+    {
+      "deviceId": "android-emulator:emulator-5554",
+      "platform": "android",
+      "environment": "emulator",
+      "name": "Pixel 9",
+      "runtime": "Android 16",
+      "observedState": "stopped",
+      "sessionReadiness": "notProbed",
+      "observedMonotonicNanoseconds": 46000000
+    }
+  ],
+  "diagnostics": [],
+  "metadata": {
+    "protocolVersion": { "major": 1, "minor": 1 },
+    "correlationId": "corr-devices-01JZ1"
+  }
+}

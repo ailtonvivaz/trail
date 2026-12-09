@@ -1,0 +1,14 @@
+{
+  "status": "ready",
+  "daemonBootId": "daemon-boot-01JZ1",
+  "adapters": [
+    {
+      "adapterId": "ios-simulator",
+      "status": "ready"
+    }
+  ],
+  "metadata": {
+    "protocolVersion": { "major": 1, "minor": 1 },
+    "correlationId": "corr-health-01JZ1"
+  }
+}

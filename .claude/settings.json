@@ -1,0 +1,6 @@
+{
+  "enabledMcpjsonServers": ["trail"],
+  "permissions": {
+    "allow": ["mcp__trail"]
+  }
+}

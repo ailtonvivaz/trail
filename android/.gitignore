@@ -1,0 +1,9 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+
+# Signing keys never enter the repository: local builds use the per-machine debug key, releases use CI secrets.
+*.keystore
+*.jks

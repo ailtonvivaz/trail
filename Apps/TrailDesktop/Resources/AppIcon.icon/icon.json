@@ -1,0 +1,119 @@
+{
+  "features" : [
+    "refractivity"
+  ],
+  "fill" : {
+    "solid" : "srgb:0.07059,0.07843,0.09412,1.00000"
+  },
+  "groups" : [
+    {
+      "blur-material" : 0.01,
+      "hidden" : false,
+      "layers" : [
+        {
+          "glass" : true,
+          "image-name" : "signpost-arrow-left.svg",
+          "name" : "signpost-arrow-left",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -0.00037384483823643677,
+              -160
+            ]
+          }
+        }
+      ],
+      "refractivity" : {
+        "depth" : 0.3,
+        "enabled" : true,
+        "strength" : -0.15
+      },
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.5
+      }
+    },
+    {
+      "blur-material" : 0.01,
+      "hidden" : false,
+      "layers" : [
+        {
+          "image-name" : "signpost-arrow-right.svg",
+          "name" : "signpost-arrow-right",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -0.000110196848254418,
+              96
+            ]
+          }
+        }
+      ],
+      "refractivity" : {
+        "depth" : 0.3,
+        "enabled" : true,
+        "strength" : -0.15
+      },
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.5
+      }
+    },
+    {
+      "blur-material" : 0.5,
+      "hidden" : false,
+      "layers" : [
+        {
+          "image-name" : "signpost-pole.svg",
+          "name" : "signpost-pole"
+        }
+      ],
+      "refractivity" : {
+        "depth" : 0.3,
+        "enabled" : false,
+        "strength" : -0.15
+      },
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.5
+      }
+    },
+    {
+      "layers" : [
+        {
+          "glass" : true,
+          "image-name" : "blueprint-grid.svg",
+          "name" : "blueprint-grid"
+        }
+      ],
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.5
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "circles" : [
+      "watchOS"
+    ],
+    "squares" : "shared"
+  }
+}

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Hardened runtime blocks the camera without it, even after the user allows access. -->
+	<key>com.apple.security.device.camera</key>
+	<true/>
+	<!-- Debug only: the ad-hoc signed TrailKit.framework has no Team ID, and library validation
+	     refuses it under hardened runtime. Release is Developer ID (one Team ID) and needs no
+	     exception. Keep this file out of Release (project.yml CODE_SIGN_ENTITLEMENTS). -->
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+</dict>
+</plist>

@@ -1,0 +1,414 @@
+import Foundation
+import Synchronization
+
+/// Platform capability of a Session that can record its screen into a video: every panel as its
+/// native buffer lies (no frame, no turn), plus a timeline of what happened around it (geometry,
+/// actions). Frame, background and the fold's 3D are drawn when a video is exported, never while
+/// recording, so a video can be exported again in another look without recording it again.
+public protocol ScreenVideoConnection: DeviceSessionConnection {
+    /// Starts recording into `request.directory` and returns once the first panel is bound.
+    func startScreenVideo(_ request: ScreenVideoRequest) async throws -> any PlatformScreenVideoRecording
+}
+
+public struct ScreenVideoRequest: Sendable {
+    /// An empty folder the recording owns: media files go here, named by the provider, and the
+    /// timeline as `timelineFilename`.
+    public let directory: URL
+
+    public static let timelineFilename = "timeline.jsonl"
+
+    /// Whether to record the device's sound next to the picture: the effective request, already
+    /// resolved from the setting and the per-recording override.
+    public let sound: Bool
+
+    public init(directory: URL, sound: Bool = false) {
+        self.directory = directory
+        self.sound = sound
+    }
+}
+
+public protocol PlatformScreenVideoRecording: Sendable {
+    /// Its zero is the instant the provider began taking frames, so the video opens on a picture.
+    var timeline: ScreenVideoTimeline { get }
+
+    /// Resolves with an error if the recording's stream or writer terminates unexpectedly before
+    /// `stop()` is called, or `nil` when stopped normally. Nil on providers that do not push
+    /// mid-recording termination.
+    var unexpectedTermination: (@Sendable () async -> TrailError?)? { get }
+
+    /// Stops recording, closes every file and returns what was written. Idempotent: a second call
+    /// returns the same media.
+    func stop() async -> ScreenVideoMedia
+}
+
+public extension PlatformScreenVideoRecording {
+    var unexpectedTermination: (@Sendable () async -> TrailError?)? { nil }
+}
+
+/// The media of a stopped video: one segment per panel and buffer shape (a panel whose buffer
+/// changes shape, a turned classic simulator or the Duo's inner panel laid out upright, starts a
+/// new segment).
+public struct ScreenVideoMedia: Codable, Sendable, Hashable {
+    public let segments: [ScreenVideoSegment]
+    public let durationNanoseconds: UInt64
+    /// What became of the device's sound: recorded, not asked for, or asked for and unavailable.
+    public let sound: ScreenVideoSound
+
+    public init(
+        segments: [ScreenVideoSegment],
+        durationNanoseconds: UInt64,
+        sound: ScreenVideoSound = .off
+    ) {
+        self.segments = segments
+        self.durationNanoseconds = durationNanoseconds
+        self.sound = sound
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case segments, durationNanoseconds, sound
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        segments = try container.decode([ScreenVideoSegment].self, forKey: .segments)
+        durationNanoseconds = try container.decode(UInt64.self, forKey: .durationNanoseconds)
+        sound = try container.decodeIfPresent(ScreenVideoSound.self, forKey: .sound) ?? .off
+    }
+}
+
+/// The device's sound of a video. JSON: `{"state":"recorded","track":{...}}`, `{"state":"off"}` or
+/// `{"state":"unavailable","reason":"..."}`.
+public enum ScreenVideoSound: Codable, Sendable, Hashable {
+    case recorded(ScreenAudioTrack)
+    /// Not asked for.
+    case off
+    /// Asked for, and the device could not give it.
+    case unavailable(ScreenVideoSoundUnavailableReason)
+
+    private enum CodingKeys: String, CodingKey {
+        case state, track, reason
+    }
+
+    private enum State: String, Codable {
+        case recorded, off, unavailable
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(State.self, forKey: .state) {
+        case .recorded:
+            self = .recorded(try container.decode(ScreenAudioTrack.self, forKey: .track))
+        case .off:
+            self = .off
+        case .unavailable:
+            self = .unavailable(try container.decode(ScreenVideoSoundUnavailableReason.self, forKey: .reason))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .recorded(let track):
+            try container.encode(State.recorded, forKey: .state)
+            try container.encode(track, forKey: .track)
+        case .off:
+            try container.encode(State.off, forKey: .state)
+        case .unavailable(let reason):
+            try container.encode(State.unavailable, forKey: .state)
+            try container.encode(reason, forKey: .reason)
+        }
+    }
+}
+
+public enum ScreenVideoSoundUnavailableReason: String, Codable, Sendable, Hashable {
+    case ios26OrEarlier = "ios_26_or_earlier"
+    case permissionDenied = "permission_denied"
+    /// The iOS Simulator's gate is closed: Record Device Sound is off and only this video asked for sound.
+    case soundSettingOff = "sound_setting_off"
+    case android12OrEarlier = "android_12_or_earlier"
+    case captureFailed = "capture_failed"
+}
+
+public enum ScreenAudioCodec: String, Codable, Sendable, Hashable {
+    case aac
+    case aacEld = "aac-eld"
+}
+
+/// The sound file of a video, one track for the whole recording.
+public struct ScreenAudioTrack: Codable, Sendable, Hashable {
+    /// File name inside the video's folder (`audio.m4a`).
+    public let file: String
+    /// Nanoseconds from the video's start (the recording clock, as the segments') to the first sample.
+    public let startNanoseconds: UInt64
+    public let codec: ScreenAudioCodec
+    public let sampleRate: Int
+    public let channels: Int
+    public let byteCount: UInt64
+    public let durationNanoseconds: UInt64
+
+    public init(
+        file: String,
+        startNanoseconds: UInt64,
+        codec: ScreenAudioCodec,
+        sampleRate: Int,
+        channels: Int,
+        byteCount: UInt64,
+        durationNanoseconds: UInt64
+    ) {
+        self.file = file
+        self.startNanoseconds = startNanoseconds
+        self.codec = codec
+        self.sampleRate = sampleRate
+        self.channels = channels
+        self.byteCount = byteCount
+        self.durationNanoseconds = durationNanoseconds
+    }
+}
+
+public struct ScreenVideoSegment: Codable, Sendable, Hashable {
+    /// The panel the segment shows, stable within the video (the provider's framebuffer identity).
+    public let panel: String
+    /// File name inside the video's folder.
+    public let file: String
+    public let pixelSize: ScreenPixelSize
+    public let codec: String
+    /// Nanoseconds from the video's start to the segment's first frame.
+    public let startNanoseconds: UInt64
+    public let frames: UInt64
+    /// Frames replaced while the encoder was busy, or refused by a writer that was not ready.
+    public let skippedFrames: UInt64
+    public let byteCount: UInt64
+
+    public init(
+        panel: String,
+        file: String,
+        pixelSize: ScreenPixelSize,
+        codec: String,
+        startNanoseconds: UInt64,
+        frames: UInt64,
+        skippedFrames: UInt64,
+        byteCount: UInt64
+    ) {
+        self.panel = panel
+        self.file = file
+        self.pixelSize = pixelSize
+        self.codec = codec
+        self.startNanoseconds = startNanoseconds
+        self.frames = frames
+        self.skippedFrames = skippedFrames
+        self.byteCount = byteCount
+    }
+}
+
+/// One thing that happened during a video, at `t` nanoseconds from its start.
+public struct ScreenVideoEvent: Codable, Sendable, Hashable {
+    public enum Kind: String, Codable, Sendable, Hashable {
+        /// A panel's segment begins (`panel`, `file`, `pixelSize`).
+        case segment
+        /// The screen's geometry: interface rotation, held orientation, lit panel and posture.
+        case geometry
+        /// An input action dispatched to the device (`action`).
+        case action
+        /// A foldable's hinge reading (`hingeAngleDegrees`: 180 flat open, 0 closed).
+        case fold
+        /// A foldable as a client drew it in 3D: `hingeAngleDegrees`, `rotation` (a unit
+        /// quaternion x, y, z, w) and `foldTurnShare`, exactly as drawn.
+        case view
+    }
+
+    public let t: UInt64
+    public let kind: Kind
+    public let panel: String?
+    public let file: String?
+    public let pixelSize: ScreenPixelSize?
+    public let geometry: ScreenGeometry?
+    /// With `geometry`: clockwise quarter turns that bring the lit panel's recorded buffer upright
+    /// (as the interface draws), so an export never re-derives the provider's buffer layout.
+    public let uprightQuarterTurns: Int?
+    public let action: ScreenVideoAction?
+    public let hingeAngleDegrees: Double?
+    public let rotation: [Double]?
+    public let foldTurnShare: Double?
+
+    public init(
+        t: UInt64,
+        kind: Kind,
+        panel: String? = nil,
+        file: String? = nil,
+        pixelSize: ScreenPixelSize? = nil,
+        geometry: ScreenGeometry? = nil,
+        uprightQuarterTurns: Int? = nil,
+        action: ScreenVideoAction? = nil,
+        hingeAngleDegrees: Double? = nil,
+        rotation: [Double]? = nil,
+        foldTurnShare: Double? = nil
+    ) {
+        self.t = t
+        self.kind = kind
+        self.panel = panel
+        self.file = file
+        self.pixelSize = pixelSize
+        self.geometry = geometry
+        self.uprightQuarterTurns = uprightQuarterTurns
+        self.action = action
+        self.hingeAngleDegrees = hingeAngleDegrees
+        self.rotation = rotation
+        self.foldTurnShare = foldTurnShare
+    }
+}
+
+/// An input action as the export shows it: where it touched (normalized 0...1, upright as the
+/// interface draws), how it moved and who drove it.
+public struct ScreenVideoAction: Codable, Sendable, Hashable {
+    public enum Driver: String, Codable, Sendable, Hashable {
+        /// A person, through the mirror.
+        case human
+        /// An agent or a script, through the CLI, MCP or REST.
+        case agent
+    }
+
+    public struct Point: Codable, Sendable, Hashable {
+        public let x: Double
+        public let y: Double
+        /// Milliseconds from the action's start.
+        public let ms: UInt64
+
+        /// `x` and `y` keep six decimals: a millionth of the screen, far under a pixel.
+        public init(x: Double, y: Double, ms: UInt64) {
+            self.x = (x * 1_000_000).rounded() / 1_000_000
+            self.y = (y * 1_000_000).rounded() / 1_000_000
+            self.ms = ms
+        }
+    }
+
+    /// `tap`, `doubleTap`, `longPress`, `swipe`, `drag`, `type`, `key`, `home`, `back`, …
+    public let name: String
+    public let driver: Driver
+    public let points: [Point]
+    public let durationMilliseconds: UInt64?
+    public let text: String?
+
+    public init(
+        name: String,
+        driver: Driver,
+        points: [Point] = [],
+        durationMilliseconds: UInt64? = nil,
+        text: String? = nil
+    ) {
+        self.name = name
+        self.driver = driver
+        self.points = points
+        self.durationMilliseconds = durationMilliseconds
+        self.text = text
+    }
+}
+
+/// The video's timeline file: one JSON event per line, appended as they happen, so a crash keeps
+/// every event written before it. Events from the provider (segments, geometry) and from the
+/// daemon (actions) share the process's monotonic clock.
+public final class ScreenVideoTimeline: Sendable {
+    public let url: URL
+    public let startedAtMonotonicNanoseconds: UInt64
+
+    /// Safety invariant: the handle is only used under the mutex.
+    private struct File: @unchecked Sendable {
+        let handle: FileHandle?
+    }
+
+    private let file: Mutex<File>
+    private let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return encoder
+    }()
+
+    public init(url: URL, startedAtMonotonicNanoseconds: UInt64) throws {
+        guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
+            throw TrailError(
+                code: .hostTransportUnavailable,
+                message: "The video timeline could not be created.",
+                details: [.init(key: "file", value: url.lastPathComponent)]
+            )
+        }
+        self.url = url
+        self.startedAtMonotonicNanoseconds = startedAtMonotonicNanoseconds
+        file = Mutex(File(handle: try FileHandle(forWritingTo: url)))
+    }
+
+    /// Nanoseconds from the video's start to `monotonicNanoseconds` (zero before it).
+    public func offset(_ monotonicNanoseconds: UInt64) -> UInt64 {
+        monotonicNanoseconds > startedAtMonotonicNanoseconds
+            ? monotonicNanoseconds - startedAtMonotonicNanoseconds
+            : 0
+    }
+
+    /// Appends an event; a timeline that cannot be written logs and drops it, never the video.
+    public func append(_ event: ScreenVideoEvent) {
+        let line: Data
+        do {
+            line = try encoder.encode(event) + Data([0x0A])
+        } catch {
+            RuntimeLog.debug(category: "session", "Video event could not be encoded; cause=\(error: error)")
+            return
+        }
+        file.withLock { file in
+            do {
+                try file.handle?.write(contentsOf: line)
+            } catch {
+                RuntimeLog.debug(category: "session", "Video event could not be written; cause=\(error: error)")
+            }
+        }
+    }
+
+    /// A closed timeline takes no more events.
+    public var isClosed: Bool {
+        file.withLock { $0.handle == nil }
+    }
+
+    public func close() {
+        file.withLock { file in
+            do {
+                try file.handle?.close()
+            } catch {
+                RuntimeLog.debug(category: "session", "Video timeline did not close cleanly; cause=\(error: error)")
+            }
+            file = File(handle: nil)
+        }
+    }
+}
+
+/// A video being recorded on a Session: stopping it closes its files and releases its hold on the
+/// Session's screen.
+public struct ScreenVideo: Sendable {
+    public let clipID: String
+    public let deviceID: DeviceID
+    public let sessionID: String
+    public let generation: UInt64
+    public let timeline: ScreenVideoTimeline
+    /// Resolves with an error if the recording ends unexpectedly (stream lost, screen taken by
+    /// another app, writer failure) before `stop()`, or `nil` on a normal stop.
+    public let unexpectedTermination: (@Sendable () async -> TrailError?)?
+    private let stopOperation: @Sendable () async -> ScreenVideoMedia
+
+    package init(
+        clipID: String,
+        deviceID: DeviceID,
+        sessionID: String,
+        generation: UInt64,
+        timeline: ScreenVideoTimeline,
+        unexpectedTermination: (@Sendable () async -> TrailError?)? = nil,
+        stop: @escaping @Sendable () async -> ScreenVideoMedia
+    ) {
+        self.clipID = clipID
+        self.deviceID = deviceID
+        self.sessionID = sessionID
+        self.generation = generation
+        self.timeline = timeline
+        self.unexpectedTermination = unexpectedTermination
+        stopOperation = stop
+    }
+
+    public func stop() async -> ScreenVideoMedia {
+        await stopOperation()
+    }
+}

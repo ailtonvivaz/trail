@@ -1,0 +1,94 @@
+{
+  "app": {
+    "build": "7",
+    "id": "com.trail.sample",
+    "name": "Trail Sample",
+    "version": "1.0"
+  },
+  "createdAt": "2026-10-30T03:07:11.482Z",
+  "device": {
+    "foldable": false,
+    "id": "ios-simulator:7D0E109F-3916-4BB3-A70D-2D04D1B6F281",
+    "kind": "simulator",
+    "name": "iPhone 17 Pro",
+    "os": "iOS 27.0",
+    "platform": "ios"
+  },
+  "formatVersion": 1,
+  "frame": {
+    "contentRotation": 0,
+    "cornerRadii": {
+      "bottomLeft": 1,
+      "bottomRight": 1,
+      "topLeft": 1,
+      "topRight": 1
+    },
+    "layers": [
+      {
+        "destination": {
+          "height": 10,
+          "width": 6,
+          "x": 0,
+          "y": 0
+        },
+        "file": "frame/shell-underlay.png",
+        "role": "shell_underlay",
+        "source": {
+          "height": 10,
+          "width": 6,
+          "x": 0,
+          "y": 0
+        }
+      }
+    ],
+    "screenRect": {
+      "height": 8,
+      "width": 4,
+      "x": 1,
+      "y": 1
+    },
+    "size": {
+      "height": 10,
+      "width": 6
+    }
+  },
+  "id": "01JBX3K9Q8M2T7V5C4N6R1H0ZD",
+  "image": {
+    "file": "screen.png"
+  },
+  "kind": "image",
+  "preview": {
+    "file": "QuickLook/Preview.png",
+    "look": "framed2D",
+    "thumbnail": "QuickLook/Thumbnail.png"
+  },
+  "screen": {
+    "devicePhysicalOrientation": "portrait",
+    "display": {
+      "contentRotation": 0,
+      "identifier": 1,
+      "nativePixelSize": {
+        "height": 2622,
+        "width": 1206
+      },
+      "panelCount": 1
+    },
+    "orientation": "portrait",
+    "pixelSize": {
+      "height": 2622,
+      "width": 1206
+    },
+    "scale": 3,
+    "viewportInScreenPoints": {
+      "height": 874,
+      "width": 402,
+      "x": 0,
+      "y": 0
+    }
+  },
+  "writer": {
+    "build": "1",
+    "name": "Trail",
+    "version": "0.1.0"
+  }
+}

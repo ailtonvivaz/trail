@@ -1,0 +1,41 @@
+import Foundation
+import TrailClient
+
+/// The topics both apps follow, mapped once: each app's service hands the client's stream to the
+/// controller through these, so the mapping of a reading cannot drift between the Mac and the phone.
+extension AppObservation {
+    /// The `rotationLock` topic of one device as results: a device without the
+    /// setting reads as a failure value, not the end of the stream.
+    public static func rotationLock(
+        _ client: TrailClient,
+        deviceID: String
+    ) -> AsyncThrowingStream<AppObserved<Result<DeviceRotationLockState, any Error>>, any Error> {
+        stream(
+            client.observe(TrailObservationTopic<TrailObservedReading<DeviceRotationLockResult>>.deviceRotationLock(
+                deviceID: deviceID
+            )),
+            topic: "rotationLock"
+        ) { (reading: TrailObservedReading<DeviceRotationLockResult>) -> Result<DeviceRotationLockState, any Error> in
+            switch reading {
+            case let .available(result): .success(result.state)
+            case let .unavailable(error): .failure(error)
+            }
+        }
+    }
+
+    /// The `deviceArt` topic: the shell art the daemon downloaded.
+    public static func deviceArt(_ client: TrailClient) -> AsyncThrowingStream<AppObserved<DeviceArtState>, any Error> {
+        stream(client.observe(.deviceArt), topic: "deviceArt") { $0 }
+    }
+
+    /// The `deviceDrivers` topic: who uses the device.
+    public static func deviceDrivers(
+        _ client: TrailClient,
+        deviceID: String
+    ) -> AsyncThrowingStream<AppObserved<DeviceDrivers>, any Error> {
+        stream(
+            client.observe(TrailObservationTopic<DeviceDrivers>.deviceDrivers(deviceID: deviceID)),
+            topic: "deviceDrivers"
+        ) { $0 }
+    }
+}

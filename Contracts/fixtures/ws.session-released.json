@@ -1,0 +1,9 @@
+{
+  "version": { "major": 1, "minor": 1 },
+  "sequence": 2,
+  "type": "session.released",
+  "correlationId": "corr-release-01JZ1",
+  "deviceId": "ios-simulator:11111111-2222-3333-4444-555555555555",
+  "sessionId": "session-01JZ1",
+  "reason": "clientRequest"
+}

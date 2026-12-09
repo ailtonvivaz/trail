@@ -1,0 +1,27 @@
+{
+  "labels": {
+    "commit": "trail.pair.commit.v1",
+    "sas": "trail.pair.sas.v1"
+  },
+  "note": "Independently computed with Python hashlib. fp, kh, np, nm are raw bytes in hex.",
+  "vectors": [
+    {
+      "name": "sequential bytes",
+      "fp": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "kh": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "np": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "nm": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "commitment": "d86f5f22682d1abae997c3513956c460d2c078d11dc3921d1ee570e955fe0160",
+      "code": "844038"
+    },
+    {
+      "name": "code with leading zeros",
+      "fp": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "kh": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "np": "532fe8e5984d1219c3754a37efa51b49388fdc1142e7a9e0366386e36a3ef4c2",
+      "nm": "714164dc6b439d8ed05c6fa01e0c2ba2972b2fdb22bf2f488a53782116aa8b42",
+      "commitment": "9c7a1aed299638cea68585ac6c9540d31d75ea01a04ad95c73d8415901dbd302",
+      "code": "000531"
+    }
+  ]
+}

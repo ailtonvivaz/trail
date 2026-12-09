@@ -1,0 +1,455 @@
+name: Release
+
+# Releases the Trail Mac app: build, Developer ID signature, notarization with an App Store
+# Connect API key (no logged-in account), DMG, dSYMs, SHA-256, GitHub Release, Homebrew cask.
+# The recipe is Apps/TrailDesktop/Scripts/package-dmg.sh; this file only gives it a clean Mac,
+# the credentials and somewhere to publish.
+#
+# Triggers
+#   workflow_dispatch   dry run. Builds everything and leaves the DMG as a DRAFT release (publish = false),
+#                       which touches neither the tag nor the Homebrew tap.
+#   push tag v*         the real release. Disabled until it is enabled for the public repository
+#                       (ailtonvivaz/trail): uncomment the `push:` block below to turn it on.
+#
+# The tree lives at the repository root; every path below goes through TRAIL_ROOT.
+#
+# Secrets (repository secrets; each job names the ones it is missing and stops before building):
+#   APPLE_CERTIFICATE            Developer ID Application certificate, .p12 in base64
+#   APPLE_CERTIFICATE_PASSWORD   its password
+#   APPLE_SIGNING_IDENTITY       exact name, "Developer ID Application: Name (TEAMID)"
+#   KEYCHAIN_PASSWORD            any string; protects the throwaway keychain
+#   APPLE_API_KEY                the notarization AuthKey_XXXX.p8, in base64
+#   APPLE_API_KEY_ID             its key id
+#   APPLE_API_ISSUER             the issuer id
+#   SPARKLE_PRIVATE_KEY          EdDSA private key that signs in-app updates (Sparkle generate_keys -x);
+#                                its public half is SUPublicEDKey in Apps/TrailDesktop/project.yml
+#   TRAIL_RUNNER_KEYSTORE_BASE64    the Android Runner release keystore, base64. Its key signs the Runner APK
+#                                   shipped in the app, so it must stay the same across releases (installs
+#                                   upgrade only under the same key); local builds use a per-machine key
+#   TRAIL_RUNNER_KEYSTORE_PASSWORD  its store password
+#   TRAIL_RUNNER_KEY_ALIAS          the key alias inside it
+#   TRAIL_RUNNER_KEY_PASSWORD       the key password
+#   HOMEBREW_TAP_DEPLOY_KEY      private half of a write deploy key on ailtonvivaz/homebrew-tap (only that repo)
+#                                (needed only when publishing)
+
+on:
+  # push:
+  #   tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, X.Y.Z. Must equal the VERSION file."
+        required: true
+        type: string
+      publish:
+        description: "Publish the release and update the Homebrew tap. Off = draft release, no tag, no tap."
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: release-${{ github.event.inputs.version || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # The directory that holds Package.swift, Apps/ and scripts/: the repository root.
+  TRAIL_ROOT: .
+  # Sparkle's sign_update must match the Sparkle the app embeds (Apps/TrailDesktop/project.yml).
+  SPARKLE_VERSION: 2.10.1
+  SPARKLE_SHA256: 1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
+
+jobs:
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      publish: ${{ steps.resolve.outputs.publish }}
+      tap_branch: ${{ steps.secrets.outputs.tap_branch }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve the version
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          VERSION_INPUT: ${{ github.event.inputs.version }}
+          PUBLISH_INPUT: ${{ github.event.inputs.publish }}
+          REF_NAME: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            VERSION="${REF_NAME#v}"
+            PUBLISH=true
+          else
+            VERSION="$VERSION_INPUT"
+            PUBLISH="$PUBLISH_INPUT"
+          fi
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Version must be X.Y.Z (TrailProductVersion accepts nothing else), got '$VERSION'." >&2
+            exit 1
+          fi
+          FILE_VERSION="$(tr -d '[:space:]' <"$TRAIL_ROOT/VERSION")"
+          if [[ "$VERSION" != "$FILE_VERSION" ]]; then
+            echo "Releasing $VERSION but $TRAIL_ROOT/VERSION says $FILE_VERSION. Bump VERSION first: the app takes its version from it." >&2
+            exit 1
+          fi
+          # Publishing creates the v<version> tag, which only the public repository may create.
+          # GitHub keeps the case the repository was created with, so compare lowercased.
+          if [[ "$PUBLISH" == "true" && "${REPOSITORY,,}" != "ailtonvivaz/trail" ]]; then
+            echo "Publishing is only allowed in ailtonvivaz/trail (this is $REPOSITORY). Run with publish = false." >&2
+            exit 1
+          fi
+          # A public tag and a cask update must come from reviewed code: the default branch or a tag.
+          if [[ "$PUBLISH" == "true" && "$REF" != "refs/heads/$DEFAULT_BRANCH" && "$REF" != refs/tags/v* ]]; then
+            echo "Publishing runs only from $DEFAULT_BRANCH or a v* tag (this is $REF)." >&2
+            exit 1
+          fi
+          {
+            echo "version=$VERSION"
+            echo "tag=v$VERSION"
+            echo "publish=$PUBLISH"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Check the secrets
+        id: secrets
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          TRAIL_RUNNER_KEYSTORE_BASE64: ${{ secrets.TRAIL_RUNNER_KEYSTORE_BASE64 }}
+          TRAIL_RUNNER_KEYSTORE_PASSWORD: ${{ secrets.TRAIL_RUNNER_KEYSTORE_PASSWORD }}
+          TRAIL_RUNNER_KEY_ALIAS: ${{ secrets.TRAIL_RUNNER_KEY_ALIAS }}
+          TRAIL_RUNNER_KEY_PASSWORD: ${{ secrets.TRAIL_RUNNER_KEY_PASSWORD }}
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          PUBLISH: ${{ steps.resolve.outputs.publish }}
+        run: |
+          required=(APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY KEYCHAIN_PASSWORD
+            APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER SPARKLE_PRIVATE_KEY
+            TRAIL_RUNNER_KEYSTORE_BASE64 TRAIL_RUNNER_KEYSTORE_PASSWORD TRAIL_RUNNER_KEY_ALIAS TRAIL_RUNNER_KEY_PASSWORD)
+          [[ "$PUBLISH" == "true" ]] && required+=(HOMEBREW_TAP_DEPLOY_KEY)
+          missing=()
+          for name in "${required[@]}"; do
+            [[ -n "${!name}" ]] || missing+=("$name")
+          done
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            echo "Missing repository secrets: ${missing[*]}" >&2
+            echo "Add them under Settings > Secrets and variables > Actions." >&2
+            exit 1
+          fi
+          # Where the tap job writes the cask: main for a publish run; a dry run with the token
+          # rehearses the same push on the 'rehearsal' branch (nothing a `brew tap` reads); no key, no tap job.
+          if [[ "$PUBLISH" == "true" ]]; then
+            echo "tap_branch=main" >>"$GITHUB_OUTPUT"
+          elif [[ -n "$HOMEBREW_TAP_DEPLOY_KEY" ]]; then
+            echo "tap_branch=rehearsal" >>"$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: DMG (sign, notarize)
+    needs: preflight
+    # Preview image: macOS 27 + Xcode 27 beta (actions/runner-images#14404), the same one the CI uses.
+    # Apple Silicon: package-dmg.sh builds the arm64 DMG and refuses any other host.
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+      KEYCHAIN_PATH: ${{ github.workspace }}/../trail-signing.keychain-db
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The credits shipped in the bundle must match THIRD_PARTY_LICENSES.txt before anything is built.
+      - name: Check the credits are up to date
+        run: '"$TRAIL_ROOT/scripts/ci-credits-gate.sh"'
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Setup JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Drop the preinstalled build-tools
+        # The hosted image lists several build-tools versions whose binaries (d8 and friends) are not
+        # there, and sdkmanager trusts its manifest and skips the download. Deleting the folder forces it.
+        run: rm -rf "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools"
+
+      - name: Setup Android SDK
+        # package-dmg.sh packages the Android Runner APK (compileSdk 36) into the app.
+        uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4
+        with:
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
+
+      - name: Import the Developer ID certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          cert_path="$RUNNER_TEMP/trail-devid.p12"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode -o "$cert_path"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$cert_path" -k "$KEYCHAIN_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          rm -f "$cert_path"
+          existing="$(security list-keychains -d user | sed 's/[" ]//g')"
+          # shellcheck disable=SC2086
+          security list-keychains -d user -s "$KEYCHAIN_PATH" $existing
+          # xcodebuild looks for the identity in the default keychain; "No certificate for team ... found"
+          # is what it says when the identity sits in a keychain that is only on the search list.
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+          # Fail here, not forty minutes into the build: the identity must be in the keychain by that name.
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep -F -- "$APPLE_SIGNING_IDENTITY" >/dev/null || {
+            echo "The imported certificate does not provide the identity '$APPLE_SIGNING_IDENTITY'." >&2
+            exit 1
+          }
+
+      - name: Show what xcodebuild will see
+        run: |
+          security default-keychain -d user
+          security list-keychains -d user
+          security find-identity -v -p codesigning | sed 's/".*"/"<identity>"/'
+          security show-keychain-info "$KEYCHAIN_PATH"
+          security find-identity -p codesigning "$KEYCHAIN_PATH" | sed 's/".*"/"<identity>"/'
+
+      - name: Write the notarization API key
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          key_path="$RUNNER_TEMP/AuthKey.p8"
+          (umask 077; printf '%s' "$APPLE_API_KEY" | base64 --decode >"$key_path")
+          echo "APPLE_API_KEY_PATH=$key_path" >>"$GITHUB_ENV"
+
+      - name: Package, sign and notarize the DMG
+        # The generic identity name, as the local build uses: with the full name xcodebuild answered "No
+        # certificate for team ... matching '<name>'" for every package target although the keychain
+        # held it (run 47690099844). package-dmg.sh takes the team id from the one identity installed.
+        env:
+          TRAIL_SIGNING_IDENTITY: Developer ID Application
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          # Gradle signs the Android Runner APK with this key (android/app/build.gradle.kts).
+          TRAIL_RUNNER_KEYSTORE_BASE64: ${{ secrets.TRAIL_RUNNER_KEYSTORE_BASE64 }}
+          TRAIL_RUNNER_KEYSTORE_PASSWORD: ${{ secrets.TRAIL_RUNNER_KEYSTORE_PASSWORD }}
+          TRAIL_RUNNER_KEY_ALIAS: ${{ secrets.TRAIL_RUNNER_KEY_ALIAS }}
+          TRAIL_RUNNER_KEY_PASSWORD: ${{ secrets.TRAIL_RUNNER_KEY_PASSWORD }}
+        run: |
+          "$TRAIL_ROOT/Apps/TrailDesktop/Scripts/package-dmg.sh"
+
+      - name: Collect the artifacts
+        id: artifacts
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          build_dir="$TRAIL_ROOT/Apps/TrailDesktop/build"
+          mkdir -p dist
+          for file in "Trail-$VERSION.dmg" "Trail-$VERSION.dmg.sha256" "Trail-$VERSION-dSYMs.zip"; do
+            [[ -f "$build_dir/$file" ]] || { echo "package-dmg.sh did not produce $file" >&2; exit 1; }
+            cp "$build_dir/$file" dist/
+          done
+          (cd dist && shasum -a 256 -c "Trail-$VERSION.dmg.sha256")
+
+      - name: Sign the update and write the appcast
+        # The app's Sparkle reads appcast.xml from releases/latest/download/: GitHub's "latest" skips
+        # drafts and pre-releases, so a dry run never reaches anyone. The DMG is signed with EdDSA;
+        # the app refuses an update whose signature does not match its SUPublicEDKey.
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          tools="$RUNNER_TEMP/sparkle"
+          mkdir -p "$tools"
+          curl -fsSL -o "$tools/sparkle.tar.xz" \
+            "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz"
+          echo "$SPARKLE_SHA256  $tools/sparkle.tar.xz" | shasum -a 256 -c
+          tar -xf "$tools/sparkle.tar.xz" -C "$tools"
+          dmg="dist/Trail-$VERSION.dmg"
+          attributes="$(printf '%s' "$SPARKLE_PRIVATE_KEY" | "$tools/bin/sign_update" --ed-key-file - "$dmg")"
+          [[ "$attributes" == *'sparkle:edSignature="'*'length="'* ]] || {
+            echo "sign_update gave no signature: $attributes" >&2
+            exit 1
+          }
+          minimum="$(sed -n 's/.*\.macOS("\([0-9.]*\)").*/\1/p' "$TRAIL_ROOT/Package.swift" | head -1)"
+          [[ -n "$minimum" ]] || { echo "no .macOS(...) platform in Package.swift" >&2; exit 1; }
+          url="https://github.com/$REPOSITORY/releases/download/v$VERSION/Trail-$VERSION.dmg"
+          cat >dist/appcast.xml <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+            <channel>
+              <title>Trail</title>
+              <item>
+                <title>Trail $VERSION</title>
+                <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
+                <sparkle:version>$VERSION</sparkle:version>
+                <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
+                <sparkle:minimumSystemVersion>$minimum</sparkle:minimumSystemVersion>
+                <link>https://github.com/$REPOSITORY/releases/tag/v$VERSION</link>
+                <enclosure url="$url" type="application/octet-stream" $attributes />
+              </item>
+            </channel>
+          </rss>
+          EOF
+          xmllint --noout dist/appcast.xml
+          cat dist/appcast.xml
+
+      - name: Clean up the credentials
+        if: always()
+        run: |
+          security delete-keychain "$KEYCHAIN_PATH" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/trail-devid.p12"
+
+      - name: Upload the artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: trail-mac-release
+          path: dist
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: GitHub Release
+    needs: [preflight, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: trail-mac-release
+          path: dist
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          PUBLISH: ${{ needs.preflight.outputs.publish }}
+          SHA: ${{ github.sha }}
+        run: |
+          (cd dist && shasum -a 256 -c "Trail-$VERSION.dmg.sha256")
+          flags=(--repo "$REPOSITORY" --title "Trail $VERSION" --generate-notes --target "$SHA")
+          # A draft keeps the tag out of the repository and the DMG URL private: the dry run.
+          [[ "$PUBLISH" == "true" ]] || flags+=(--draft)
+          files=("dist/Trail-$VERSION.dmg" "dist/Trail-$VERSION.dmg.sha256" "dist/Trail-$VERSION-dSYMs.zip"
+            "dist/appcast.xml")
+          # A re-run must not fail on what an earlier run left: a stale draft is replaced, and a
+          # published release gets its assets overwritten (so a failed tap job can be re-dispatched).
+          if gh release view "$TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
+            if [[ "$(gh release view "$TAG" --repo "$REPOSITORY" --json isDraft --jq .isDraft)" == "true" ]]; then
+              gh release delete "$TAG" --repo "$REPOSITORY" --yes
+            else
+              # Only a publish run (default branch or tag, checked in preflight) may touch a public release.
+              if [[ "$PUBLISH" != "true" ]]; then
+                echo "::error::$TAG is already published; a dry run must not replace its DMG or appcast. Bump VERSION or run with publish=true." >&2
+                exit 1
+              fi
+              gh release upload "$TAG" "${files[@]}" --repo "$REPOSITORY" --clobber
+              exit 0
+            fi
+          fi
+          # Creating right after deleting a draft of the same tag answered 403 "Resource not accessible
+          # by integration" (run 47733001579); the same create with no draft before it passed
+          # (run 47734958744). A few spaced tries ride that out; a real permission error still fails.
+          # gh creates the release as a draft before uploading, so a try that fails halfway leaves a
+          # draft behind: it is deleted before the next try, never a second draft for the same tag.
+          for attempt in 1 2 3 4; do
+            gh release create "$TAG" "${flags[@]}" "${files[@]}" && exit 0
+            [[ $attempt -lt 4 ]] || exit 1
+            echo "Release create failed (try $attempt); retrying in $((attempt * 15)) s" >&2
+            sleep $((attempt * 15))
+            if [[ "$(gh release view "$TAG" --repo "$REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)" == "true" ]]; then
+              echo "Deleting the draft the failed try left" >&2
+              gh release delete "$TAG" --repo "$REPOSITORY" --yes
+            fi
+          done
+
+  homebrew:
+    name: Homebrew cask
+    needs: [preflight, release]
+    # main only after a publish (the DMG URL is public then); a dry run rehearses on 'rehearsal'.
+    if: needs.preflight.outputs.tap_branch != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download the checksum
+        uses: actions/download-artifact@v8
+        with:
+          name: trail-mac-release
+          path: dist
+
+      - name: Update the tap
+        env:
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          TAP_BRANCH: ${{ needs.preflight.outputs.tap_branch }}
+        run: |
+          sha="$(cut -d' ' -f1 "dist/Trail-$VERSION.dmg.sha256")"
+          [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "Bad checksum in Trail-$VERSION.dmg.sha256" >&2; exit 1; }
+          # A deploy key that can write only the tap, kept outside the checkout and removed when the job ends.
+          ssh_dir="$RUNNER_TEMP/tap-ssh"
+          mkdir -m 700 "$ssh_dir"
+          trap 'rm -rf "$ssh_dir"' EXIT
+          printf '%s\n' "$HOMEBREW_TAP_DEPLOY_KEY" >"$ssh_dir/key"
+          chmod 600 "$ssh_dir/key"
+          # GitHub's published ed25519 host key, pinned (no trust on first use).
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >"$ssh_dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$ssh_dir/known_hosts -o StrictHostKeyChecking=yes"
+          git_tap() { git "$@"; }
+          git_tap clone --depth 1 --branch main git@github.com:ailtonvivaz/homebrew-tap.git tap
+          if [[ "$TAP_BRANCH" != "main" ]]; then
+            # The rehearsal starts from main each time: the branch is disposable and force-pushed.
+            git -C tap switch -c "$TAP_BRANCH"
+          fi
+          mkdir -p tap/Casks
+          # The cask is written from the template in this repository, so the tap never drifts from it.
+          sed -e "s/^  version \".*\"/  version \"$VERSION\"/" \
+              -e "s/^  sha256 \".*\"/  sha256 \"$sha\"/" \
+              "$TRAIL_ROOT/scripts/homebrew/trail.rb" >tap/Casks/trail.rb
+          cd tap
+          if git diff --quiet -- Casks/trail.rb && git ls-files --error-unmatch Casks/trail.rb >/dev/null 2>&1; then
+            echo "The cask is already at $VERSION."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/trail.rb
+          git commit -m "trail $VERSION"
+          if [[ "$TAP_BRANCH" == "main" ]]; then
+            git_tap pull --rebase origin main
+            git_tap push origin HEAD:main
+          else
+            git_tap push --force origin "HEAD:refs/heads/$TAP_BRANCH"
+          fi

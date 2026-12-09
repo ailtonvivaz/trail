@@ -1,0 +1,80 @@
+Drop box contents: 4 entries
+Max entries: 1000
+
+========================================
+2026-11-07 14:00:31 data_app_crash (text, 898 bytes)
+Process: com.trail.sample.nativeandroid
+PID: 4321
+UID: 10190
+Frozen: false
+Flags: 0x38c8be46
+Package: com.trail.sample.nativeandroid v1 (1.0)
+Foreground: Yes
+Process-Runtime: 3005
+Build: google/sdk_gphone64_arm64/emu64a:16/BP22.250325.006/13344233:userdebug/dev-keys
+Loading-Progress: 1.0
+Dropped-Count: 0
+
+com.trail.sample.nativeandroid.features.fixtures.TrailSampleCrashException: TRAIL-CRASH-V1:java-exception
+	at com.trail.sample.nativeandroid.features.fixtures.CrashTrigger.fire(CrashScreen.kt:50)
+	at com.trail.sample.nativeandroid.features.fixtures.CrashScreenKt$CrashScreen$1$1$1$1.invoke(CrashScreen.kt:79)
+	at android.os.Handler.handleCallback(Handler.java:991)
+	at android.os.Looper.loop(Looper.java:317)
+	at android.app.ActivityThread.main(ActivityThread.java:8934)
+	at java.lang.reflect.Method.invoke(Native Method)
+Caused by: java.lang.IllegalStateException: inner cause
+	... 4 more
+
+========================================
+2026-11-07 14:00:50.512 data_app_native_crash (text, 953 bytes)
+Process: com.trail.sample.nativeandroid
+PID: 4890
+UID: 10190
+Package: com.trail.sample.nativeandroid v1 (1.0)
+Foreground: Yes
+Build: google/sdk_gphone64_arm64/emu64a:16/BP22.250325.006/13344233:userdebug/dev-keys
+
+*** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+Build fingerprint: 'google/sdk_gphone64_arm64/emu64a:16/BP22.250325.006/13344233:userdebug/dev-keys'
+ABI: 'arm64'
+Timestamp: 2026-11-07 14:00:49.204381900-0300
+Cmdline: com.trail.sample.nativeandroid
+pid: 4890, tid: 4890, name: e.nativeandroid  >>> com.trail.sample.nativeandroid <<<
+uid: 10190
+signal 11 (SIGSEGV), code 0 (SI_USER from pid 4890, uid 10190), fault addr --------
+backtrace:
+      #00 pc 00000000000a1b2c  /apex/com.android.runtime/lib64/bionic/libc.so (kill+12) (BuildId: 1f2e3d4c5b6a79880011223344556677)
+      #01 pc 0000000000397c70  /apex/com.android.art/lib64/libart.so (art_quick_generic_jni_trampoline+144) (BuildId: 2a3b4c5d6e7f80910011223344556677)
+
+========================================
+2026-11-07 14:00:50.530 SYSTEM_TOMBSTONE (text, 587 bytes)
+*** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+Build fingerprint: 'google/sdk_gphone64_arm64/emu64a:16/BP22.250325.006/13344233:userdebug/dev-keys'
+ABI: 'arm64'
+Timestamp: 2026-11-07 14:00:49.204381900-0300
+Cmdline: com.trail.sample.nativeandroid
+pid: 4890, tid: 4890, name: e.nativeandroid  >>> com.trail.sample.nativeandroid <<<
+uid: 10190
+signal 11 (SIGSEGV), code 0 (SI_USER from pid 4890, uid 10190), fault addr --------
+backtrace:
+      #00 pc 00000000000a1b2c  /apex/com.android.runtime/lib64/bionic/libc.so (kill+12) (BuildId: 1f2e3d4c5b6a79880011223344556677)
+
+========================================
+2026-11-07 14:05:12 data_app_anr (text, 746 bytes)
+Process: com.trail.sample.nativeandroid
+PID: 5233
+UID: 10190
+Package: com.trail.sample.nativeandroid v1 (1.0)
+Foreground: Yes
+Activity: com.trail.sample.nativeandroid/.MainActivity
+Subject: Input dispatching timed out (com.trail.sample.nativeandroid/com.trail.sample.nativeandroid.MainActivity is not responding. Waited 5001ms for MotionEvent)
+Build: google/sdk_gphone64_arm64/emu64a:16/BP22.250325.006/13344233:userdebug/dev-keys
+
+CPU usage from 0ms to 5012ms later:
+  98% 5233/com.trail.sample.nativeandroid: 97% user + 1% kernel
+
+----- pid 5233 at 2026-11-07 14:05:12.101 -----
+"main" prio=5 tid=1 Sleeping
+  at java.lang.Thread.sleep(Native Method)
+  at com.trail.sample.nativeandroid.features.fixtures.CrashTrigger.fire(CrashScreen.kt:56)
+

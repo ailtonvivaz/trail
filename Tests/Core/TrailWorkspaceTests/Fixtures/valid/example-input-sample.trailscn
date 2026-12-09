@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=trail-scenario.schema.json
+# Runs against the input sample app (app.vivaz.trail.sample.input) on an iOS Simulator.
+name: Input sample — fill, count, transition, detail
+app: app.vivaz.trail.sample.input
+platform: ios
+steps:
+  - launch: { relaunch: true }
+  - fill: { id: input-field, text: hello trail }
+    title: Type into the field
+  - pressKey: return
+  - assertText: { id: input-value, text: hello trail }
+  - tap: { id: increment-button, role: button }
+  - assertText: { id: count-value, text: Count 1 }
+  - tap: Run transition
+  - waitFor: { id: transition-state, until: hasText, text: Settled }
+    timeout: 5s
+  - scroll: { label: Card 7, direction: right, within: { id: horizontal-cards } }
+  - tap: { id: open-detail-button }
+  - assertVisible: Detail screen
+  - back
+  - assertNotVisible: { id: detail-title }

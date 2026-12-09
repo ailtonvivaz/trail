@@ -1,0 +1,5 @@
+name: x
+app: a.b
+steps:
+  - tap: Entrar
+    fill: { id: a, text: b }

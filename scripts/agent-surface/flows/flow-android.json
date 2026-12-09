@@ -1,0 +1,179 @@
+[
+ {
+  "label": "01-devices",
+  "tool": "list_devices",
+  "arguments": {}
+ },
+ {
+  "label": "02-app-launch",
+  "tool": "launch_app",
+  "arguments": {
+   "operation": "launch",
+   "applicationId": "com.android.settings",
+   "deviceId": "$DEVICE"
+  }
+ },
+ {
+  "label": "03-app-context",
+  "tool": "get_app",
+  "arguments": {
+   "operation": "context",
+   "deviceId": "$DEVICE"
+  }
+ },
+ {
+  "label": "04-snapshot-compact",
+  "tool": "snapshot",
+  "arguments": {
+   "applicationId": "com.android.settings",
+   "deviceId": "$DEVICE"
+  }
+ },
+ {
+  "label": "05-snapshot-full",
+  "tool": "snapshot",
+  "arguments": {
+   "applicationId": "com.android.settings",
+   "format": "full",
+   "deviceId": "$DEVICE"
+  }
+ },
+ {
+  "label": "06-screen-info",
+  "tool": "get_screen",
+  "arguments": {
+   "operation": "info",
+   "deviceId": "$DEVICE"
+  }
+ },
+ {
+  "label": "07-tap-change",
+  "tool": "tap",
+  "arguments": {
+   "query": {
+    "value": "Network & internet"
+   },
+   "completion": {
+    "mode": "change",
+    "applicationId": "com.android.settings"
+   },
+   "deviceId": "$DEVICE"
+  }
+ },
+ {
+  "label": "08-back-change",
+  "tool": "go_back",
+  "arguments": {
+   "completion": {
+    "mode": "change",
+    "applicationId": "com.android.settings"
+   },
+   "deviceId": "$DEVICE"
+  }
+ },
+ {
+  "label": "09-tap-dispatch",
+  "tool": "tap",
+  "arguments": {
+   "query": {
+    "value": "Search Settings"
+   },
+   "completion": {
+    "mode": "dispatch"
+   },
+   "deviceId": "$DEVICE"
+  }
+ },
+ {
+  "label": "10-wait-settled",
+  "tool": "wait_for_settled",
+  "arguments": {
+   "applicationId": "com.android.settings",
+   "deviceId": "$DEVICE"
+  }
+ },
+ {
+  "label": "11-type-settled",
+  "tool": "type_text",
+  "arguments": {
+   "text": "wifi",
+   "completion": {
+    "mode": "settled",
+    "applicationId": "com.android.settings"
+   },
+   "deviceId": "$DEVICE"
+  }
+ },
+ {
+  "label": "12-back-1",
+  "tool": "go_back",
+  "arguments": {
+   "completion": {
+    "mode": "settled",
+    "applicationId": "com.android.settings"
+   },
+   "deviceId": "$DEVICE"
+  }
+ },
+ {
+  "label": "13-back-2",
+  "tool": "go_back",
+  "arguments": {
+   "completion": {
+    "mode": "settled",
+    "applicationId": "com.android.settings"
+   },
+   "deviceId": "$DEVICE"
+  }
+ },
+ {
+  "label": "14-swipe-change",
+  "tool": "swipe",
+  "arguments": {
+   "from": {
+    "x": 0.5,
+    "y": 0.7
+   },
+   "to": {
+    "x": 0.5,
+    "y": 0.3
+   },
+   "completion": {
+    "mode": "change",
+    "applicationId": "com.android.settings"
+   },
+   "deviceId": "$DEVICE"
+  }
+ },
+ {
+  "label": "15-scroll-page",
+  "tool": "scroll",
+  "arguments": {
+   "applicationId": "com.android.settings",
+   "direction": "down",
+   "maxSwipes": 1,
+   "deviceId": "$DEVICE"
+  }
+ },
+ {
+  "label": "16-tap-missing",
+  "tool": "tap",
+  "arguments": {
+   "query": {
+    "value": "This Does Not Exist"
+   },
+   "completion": {
+    "mode": "change",
+    "applicationId": "com.android.settings"
+   },
+   "deviceId": "$DEVICE"
+  }
+ },
+ {
+  "label": "17-screen-image",
+  "tool": "take_screenshot",
+  "arguments": {
+   "deviceId": "$DEVICE"
+  }
+ }
+]

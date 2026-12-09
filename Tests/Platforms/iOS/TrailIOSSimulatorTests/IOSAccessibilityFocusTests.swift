@@ -1,0 +1,85 @@
+import Testing
+import TrailRuntime
+import TrailIOSAccessibility
+@testable import TrailIOSSimulator
+
+/// Keyboard focus on the accessibility path (stays in the simulator: it reads the simulator tree).
+@Suite("Accessibility focus")
+struct IOSAccessibilityFocusTests {
+    private static func geometry() throws -> ScreenGeometry {
+        try ScreenGeometry(
+            viewportInScreenPoints: try ScreenRect(x: 0, y: 0, width: 402, height: 874),
+            scale: 3
+        )
+    }
+
+    private static func field(
+        value: String? = nil,
+        placeholder: String? = nil,
+        label: String? = "Origem",
+        role: String = "AXTextField",
+        secure: Bool = false,
+        frame: ScreenRect? = nil,
+        focused: Bool? = nil
+    ) throws -> IOSAccessibilityCandidate {
+        IOSAccessibilityCandidate(
+            role: role,
+            label: label,
+            value: value,
+            frameInScreenPoints: try frame ?? ScreenRect(x: 20, y: 200, width: 360, height: 120),
+            activationPointInScreenPoints: try ScreenPoint(x: 200, y: 260),
+            enabled: true,
+            placeholder: placeholder,
+            secure: secure,
+            focused: focused
+        )
+    }
+
+    @Test("A field that already has focus is not tapped again; anything else is")
+    func tapOnlyWithoutFocus() throws {
+        // Measured: tapping a focused field opened the edit menu and `type "ab"`
+        // wrote "b".
+        #expect(!IOSAccessibilityFocus.needsTap(try Self.field(focused: true), keyboardShown: true))
+        #expect(IOSAccessibilityFocus.needsTap(try Self.field(focused: false), keyboardShown: true))
+        #expect(IOSAccessibilityFocus.needsTap(try Self.field(focused: nil), keyboardShown: true))
+        #expect(IOSAccessibilityFocus.needsTap(try Self.field(role: "AXButton", focused: true), keyboardShown: true))
+        // A production app chat (WKWebView): the text area reports AXFocused with no keyboard on
+        // screen; keys typed without a tap went to the app (React Native's dev menu opened).
+        #expect(IOSAccessibilityFocus.needsTap(try Self.field(role: "AXTextArea", focused: true), keyboardShown: false))
+    }
+
+    @Test("Focus is proven by a text field reporting it with the keyboard on screen, not by any focused element")
+    func textFocusHolder() throws {
+        let geometry = try Self.geometry()
+        func tree(_ candidates: [IOSAccessibilityCandidate], keyTrait: Bool = true) -> IOSAccessibilityTree {
+            // The host source gives keys as AXButton carrying the keyboardKey trait.
+            var nodes = candidates.enumerated().map { index, candidate in
+                IOSAccessibilityTreeNode(index: index, parentIndex: nil, candidate: candidate)
+            }
+            if keyTrait {
+                nodes.append(IOSAccessibilityTreeNode(
+                    index: nodes.count,
+                    parentIndex: nil,
+                    candidate: IOSAccessibilityCandidate(role: "AXButton", label: "q"),
+                    traitsRaw: IOSAccessibilityRoles.keyboardKeyTraitBit
+                ))
+            }
+            return IOSAccessibilityTree(geometry: geometry, nodes: nodes, rootProcessID: nil, truncationReason: nil)
+        }
+        let button = IOSAccessibilityCandidate(role: "AXButton", label: "Save", focused: true)
+        #expect(IOSAccessibilityFocus.textFocusHolder(in: tree([button, try Self.field(focused: false)])) == nil)
+        let focused = try Self.field(focused: true)
+        #expect(IOSAccessibilityFocus.textFocusHolder(in: tree([button, focused])) == focused)
+        // AXFocused without the keyboard is not focus keys reach (web text area).
+        #expect(IOSAccessibilityFocus.textFocusHolder(in: tree([button, focused], keyTrait: false)) == nil)
+        // With VoiceOver (or a hardware keyboard) no keyboard is on screen; the field's own
+        // isEditing trait (bit 21) is the first responder being edited (seen in a Form).
+        let editing = IOSAccessibilityTree(
+            geometry: geometry,
+            nodes: [IOSAccessibilityTreeNode(index: 0, parentIndex: nil, candidate: focused, traitsRaw: 1 << 21)],
+            rootProcessID: nil,
+            truncationReason: nil
+        )
+        #expect(IOSAccessibilityFocus.textFocusHolder(in: editing) == focused)
+    }
+}

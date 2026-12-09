@@ -1,0 +1,538 @@
+import Foundation
+import MCP
+import Testing
+import TrailLogging
+import TrailClient
+
+@testable import TrailMCP
+
+@Suite("TrailMCP human in the loop", .timeLimit(.minutes(1)))
+struct TrailMCPHumanInputTests {
+    private actor Recorder {
+        private(set) var deleted: [[String]] = []
+        private(set) var waitedOn: [String] = []
+        private(set) var writes: [Bool] = []
+        private var confirmedEffect = false
+        private(set) var questions: [String] = []
+        private(set) var adbRestarts = 0
+        private(set) var forgotten: [String] = []
+        private(set) var released: [String] = []
+        private(set) var used: [String] = []
+        private(set) var devicesDeleted: [String] = []
+        private(set) var takenOver: [String] = []
+
+        func delete(_ ids: [String]) { deleted.append(ids) }
+        /// What the daemon does for a physical device: refuses an unconfirmed write until one confirmed call
+        /// registered the effect for the Session. Returns whether it refuses.
+        func write(confirmed: Bool, asks: Bool) -> Bool {
+            writes.append(confirmed)
+            if confirmed { confirmedEffect = true }
+            return asks && !confirmedEffect
+        }
+        func restartADB() { adbRestarts += 1 }
+        func forget(_ deviceID: String) { forgotten.append(deviceID) }
+        func deleteDevice(_ deviceID: String) { devicesDeleted.append(deviceID) }
+        func release(_ deviceID: String) { released.append(deviceID) }
+        func use(_ deviceID: String) { used.append(deviceID) }
+        func takeOver(_ deviceID: String) { takenOver.append(deviceID) }
+        func wait(_ deviceID: String) { waitedOn.append(deviceID) }
+        func ask(_ message: String) { questions.append(message) }
+    }
+
+    private static let metadata = TrailMCPConformanceFixtures.metadata
+
+    @Test("the three irreversible tools take confirm; the others do not")
+    func schemas() throws {
+        let catalog = TrailMCPToolCatalog.current(
+            client: FakeTrailMCPClient(),
+            environmentDeviceID: nil,
+            logger: TrailLogger(.mcp, "tests")
+        )
+        for definition in catalog {
+            let schema = String(decoding: try JSONEncoder().encode(definition.tool.inputSchema), as: UTF8.self)
+            let takesConfirm = schema.contains("\"confirm\"")
+            #expect(
+                takesConfirm == TrailMCPHumanInput.confirmArgumentTools.contains(definition.tool.name),
+                "\(definition.tool.name)"
+            )
+        }
+    }
+
+    @Test("without elicitation an irreversible call answers confirmation_required until confirm: true")
+    func confirmationRequired() async throws {
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, elicitation: nil) { client in
+            let refused = try await call(client, "delete_capture", ["captureIds": .array(["cap-1"])])
+            #expect(refused.isError == true)
+            #expect(text(refused).contains(#""code":"confirmation_required""#))
+            #expect(text(refused).contains("Delete Capture cap-1 from the gallery"))
+            #expect(await recorder.deleted.isEmpty)
+
+            let done = try await call(
+                client,
+                "delete_capture",
+                ["captureIds": .array(["cap-1"]), "confirm": true]
+            )
+            #expect(done.isError != true)
+            #expect(await recorder.deleted == [["cap-1"]])
+        }
+    }
+
+    @Test("forget_device is destructive and forgets nothing until confirm: true")
+    func deviceForgetNeedsConfirmation() async throws {
+        let definition = try #require(
+            TrailMCPToolCatalog.current(
+                client: FakeTrailMCPClient(),
+                environmentDeviceID: nil,
+                logger: TrailLogger(.mcp, "tests")
+            ).first { $0.tool.name == "forget_device" }
+        )
+        #expect(definition.tool.annotations.destructiveHint == true)
+        #expect(definition.tool.annotations.readOnlyHint == false)
+
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, elicitation: nil) { client in
+            let refused = try await call(client, "forget_device", ["deviceId": "ios-device:0001"])
+            #expect(refused.isError == true)
+            #expect(text(refused).contains(#""code":"confirmation_required""#))
+            #expect(text(refused).contains("Forget ios-device:0001"))
+            #expect(await recorder.forgotten.isEmpty)
+
+            let done = try await call(
+                client,
+                "forget_device",
+                ["deviceId": "ios-device:0001", "confirm": true]
+            )
+            #expect(done.isError != true)
+            #expect(done.structuredContent?.objectValue?["deviceID"] == "ios-device:0001")
+            #expect(await recorder.forgotten == ["ios-device:0001"])
+        }
+    }
+
+    @Test("delete_device is destructive and deletes nothing until confirm: true")
+    func deviceDeleteNeedsConfirmation() async throws {
+        let definition = try #require(
+            TrailMCPToolCatalog.current(
+                client: FakeTrailMCPClient(),
+                environmentDeviceID: nil,
+                logger: TrailLogger(.mcp, "tests")
+            ).first { $0.tool.name == "delete_device" }
+        )
+        #expect(definition.tool.annotations.destructiveHint == true)
+        #expect(definition.tool.annotations.readOnlyHint == false)
+
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, elicitation: nil) { client in
+            let refused = try await call(client, "delete_device", ["deviceId": "ios-simulator:SIM-1"])
+            #expect(refused.isError == true)
+            #expect(text(refused).contains(#""code":"confirmation_required""#))
+            #expect(text(refused).contains("Delete ios-simulator:SIM-1"))
+            #expect(await recorder.devicesDeleted.isEmpty)
+
+            let done = try await call(
+                client,
+                "delete_device",
+                ["deviceId": "ios-simulator:SIM-1", "confirm": true]
+            )
+            #expect(done.isError != true)
+            #expect(done.structuredContent?.objectValue?["deviceID"] == "ios-simulator:SIM-1")
+            #expect(await recorder.devicesDeleted == ["ios-simulator:SIM-1"])
+        }
+    }
+
+    @Test("release_device and take_over_device confirm; use_device runs without a yes")
+    func deviceUseConfirmsInterruptingOperations() async throws {
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, elicitation: nil) { client in
+            let used = try await call(client, "use_device", ["deviceId": "ios-device:0001"])
+            #expect(used.isError != true)
+            #expect(await recorder.used == ["ios-device:0001"])
+
+            for (tool, operation) in [("release_device", "release"), ("take_over_device", "take_over")] {
+                let refused = try await call(
+                    client,
+                    tool,
+                    ["deviceId": "ios-device:0001"]
+                )
+                #expect(refused.isError == true, "\(operation)")
+                #expect(text(refused).contains(#""code":"confirmation_required""#), "\(operation)")
+                #expect(!text(refused).contains("cannot be undone"), "\(operation)")
+            }
+            #expect(await recorder.released.isEmpty)
+            #expect(await recorder.takenOver.isEmpty)
+
+            let released = try await call(
+                client,
+                "release_device",
+                ["deviceId": "ios-device:0001", "confirm": true]
+            )
+            #expect(released.isError != true)
+            #expect(await recorder.released == ["ios-device:0001"])
+
+            let tookOver = try await call(
+                client,
+                "take_over_device",
+                ["deviceId": "ios-device:0001", "confirm": true]
+            )
+            #expect(tookOver.isError != true)
+            #expect(await recorder.takenOver == ["ios-device:0001"])
+
+            // `use` accepts a confirm it does not need: it is the client's word, never an argument.
+            let usedAgain = try await call(
+                client,
+                "use_device",
+                ["deviceId": "ios-device:0001", "confirm": true]
+            )
+            #expect(usedAgain.isError != true)
+        }
+    }
+
+    @Test("release_device asks the user when the client can, and a no leaves the device alone")
+    func deviceUseReleaseElicited() async throws {
+        for answer in [true, false] {
+            let recorder = Recorder()
+            try await withServer(recorder: recorder, elicitation: { parameters in
+                if case let .form(form) = parameters { await recorder.ask(form.message) }
+                return .init(action: .accept, content: ["confirm": .bool(answer)])
+            }) { client in
+                _ = try await call(client, "release_device", ["deviceId": "ios-device:0001"])
+                #expect(await recorder.questions.first?.contains("Stop using ios-device:0001") == true)
+                #expect(await recorder.released == (answer ? ["ios-device:0001"] : []))
+            }
+        }
+    }
+
+    @Test("restart_adb_server restarts nothing until confirm: true, and says what it does instead of cannot be undone")
+    func adbServerRestartNeedsConfirmation() async throws {
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, elicitation: nil) { client in
+            let refused = try await call(client, "restart_adb_server", [:])
+            #expect(refused.isError == true)
+            #expect(text(refused).contains(#""code":"confirmation_required""#))
+            #expect(text(refused).contains(ADBServerRestartNotice.warning))
+            #expect(!text(refused).contains("cannot be undone"))
+            #expect(await recorder.adbRestarts == 0)
+
+            let done = try await call(client, "restart_adb_server", ["confirm": true])
+            #expect(done.isError != true)
+            #expect(done.structuredContent?.objectValue?["restarted"] == true)
+            #expect(await recorder.adbRestarts == 1)
+        }
+    }
+
+    @Test("restart_adb_server asks the user with the warning when the client can")
+    func adbServerRestartElicited() async throws {
+        for answer in [true, false] {
+            let recorder = Recorder()
+            try await withServer(recorder: recorder, elicitation: { parameters in
+                if case let .form(form) = parameters { await recorder.ask(form.message) }
+                return .init(action: .accept, content: ["confirm": .bool(answer)])
+            }) { client in
+                _ = try await call(client, "restart_adb_server", [:])
+                let questions = await recorder.questions
+                #expect(questions.count == 1)
+                #expect(questions.first?.contains(ADBServerRestartNotice.warning) == true)
+                #expect(await recorder.adbRestarts == (answer ? 1 : 0))
+            }
+        }
+    }
+
+    @Test("with elicitation the user decides: yes runs it, no leaves everything as it was")
+    func elicitedConfirmation() async throws {
+        for (answer, runs) in [(true, true), (false, false)] {
+            let recorder = Recorder()
+            try await withServer(recorder: recorder, elicitation: { parameters in
+                if case let .form(form) = parameters { await recorder.ask(form.message) }
+                return .init(action: .accept, content: ["confirm": .bool(answer)])
+            }) { client in
+                let result = try await call(client, "delete_capture", ["captureIds": .array(["a", "b"])])
+                #expect(await recorder.questions == ["Delete 2 Captures from the gallery. This cannot be undone."])
+                #expect(await recorder.deleted == (runs ? [["a", "b"]] : []))
+                #expect((result.isError == true) == !runs)
+                if !runs { #expect(text(result).contains(#""code":"confirmation_declined""#)) }
+                if runs {
+                    let decision = result.structuredContent?.objectValue?[TrailMCPHumanInput.userDecisionKey]?.stringValue
+                    #expect(decision?.hasPrefix("The user confirmed this in the client") == true)
+                }
+            }
+        }
+    }
+
+    @Test("an ambiguous device is asked once and the call runs again on the chosen one")
+    func chosenDevice() async throws {
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, devices: ["ios:one", "ios:two"], elicitation: { parameters in
+            if case let .form(form) = parameters { await recorder.ask(form.message) }
+            return .init(action: .accept, content: ["deviceId": .string("ios:two")])
+        }) { client in
+            let result = try await call(
+                client,
+                "wait_for_settled",
+                ["applicationId": .string("com.example")]
+            )
+            #expect(await recorder.waitedOn == ["@started", "ios:two"])
+            let note = "The user chose Phone ios:two (ios simulator, ref-ios:two) in the client; pass deviceId \"ios:two\" next time."
+            // The chosen device's wait times out: the decision rides inside the failure's JSON.
+            let payload = try errorPayload(result)
+            #expect(payload.code == "timeout")
+            #expect(payload.userDecision == note)
+            #expect(await recorder.questions.count == 1)
+        }
+    }
+
+    @Test("without elicitation an ambiguous device says how to name one")
+    func ambiguousGuidance() async throws {
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, devices: ["ios:one", "ios:two"], elicitation: nil) { client in
+            let result = try await call(
+                client,
+                "wait_for_settled",
+                ["applicationId": .string("com.example")]
+            )
+            #expect(result.isError == true)
+            #expect(text(result).contains("list_devices"))
+            #expect(await recorder.waitedOn == ["@started"])
+        }
+    }
+
+    private static let daemonSummary = "Writes the device clipboard."
+
+    private static let locationSummary = "Simulates the device location."
+
+    private static let clipboardWrite: [String: Value] = [
+        "operation": .string("write"),
+        "text": .string("hello"),
+    ]
+
+    @Test("the daemon's confirmation_required is asked with its summary and the call repeats confirmed")
+    func daemonConfirmation() async throws {
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, daemonAsksConfirmation: true, elicitation: { parameters in
+            if case let .form(form) = parameters { await recorder.ask(form.message) }
+            return .init(action: .accept, content: ["confirm": .bool(true)])
+        }) { client in
+            let first = try await call(client, "set_clipboard", Self.clipboardWrite)
+            #expect(first.isError != true)
+            #expect(await recorder.questions == [Self.daemonSummary])
+            // Refused unconfirmed, then repeated inside the confirmation (header Trail-Confirm).
+            #expect(await recorder.writes == [false, true])
+
+            // The daemon remembers the effect for the Session: no second ask, no second refusal, and the
+            // repeat goes out without the header (the MCP keeps no confirmation of its own).
+            let second = try await call(client, "set_clipboard", Self.clipboardWrite)
+            #expect(second.isError != true)
+            #expect(await recorder.questions == [Self.daemonSummary])
+            #expect(await recorder.writes == [false, true, false])
+        }
+    }
+
+    @Test("confirm: true from the agent reaches the daemon call as confirmed and is not a tool argument")
+    func daemonConfirmationFromArgument() async throws {
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, daemonAsksConfirmation: true, elicitation: nil) { client in
+            var arguments = Self.clipboardWrite
+            arguments["confirm"] = true
+            let result = try await call(client, "set_clipboard", arguments)
+            #expect(result.isError != true)
+            #expect(await recorder.writes == [true])
+        }
+    }
+
+    @Test("a user who says no leaves the daemon's refusal unanswered and nothing runs again")
+    func daemonConfirmationDeclined() async throws {
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, daemonAsksConfirmation: true, elicitation: { _ in
+            .init(action: .accept, content: ["confirm": .bool(false)])
+        }) { client in
+            let result = try await call(client, "set_clipboard", Self.clipboardWrite)
+            #expect(text(result).contains(#""code":"confirmation_declined""#))
+            #expect(await recorder.writes == [false])
+        }
+    }
+
+    @Test("without elicitation the daemon's confirmation_required reaches the agent with its summary")
+    func daemonConfirmationWithoutElicitation() async throws {
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, daemonAsksConfirmation: true, elicitation: nil) { client in
+            let result = try await call(client, "set_clipboard", Self.clipboardWrite)
+            #expect(result.isError == true)
+            #expect(text(result).contains(#""code":"confirmation_required""#))
+            #expect(text(result).contains("confirm: true"))
+            #expect(await recorder.writes == [false])
+        }
+    }
+
+    @Test("set_location set takes the daemon's confirmation_required through the same ask and repeats confirmed")
+    func locationAsksConfirmationOnRefusal() async throws {
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, daemonAsksConfirmation: true, elicitation: { parameters in
+            if case let .form(form) = parameters { await recorder.ask(form.message) }
+            return .init(action: .accept, content: ["confirm": .bool(true)])
+        }) { client in
+            let result = try await call(
+                client,
+                "set_location",
+                ["operation": .string("set"), "latitude": .double(-23.55), "longitude": .double(-46.63)]
+            )
+            #expect(result.isError != true)
+            #expect(await recorder.questions == [Self.locationSummary])
+            #expect(await recorder.writes == [false, true])
+        }
+    }
+
+    // MARK: Harness
+
+    private func withServer(
+        recorder: Recorder,
+        devices: [String] = ["ios:one"],
+        daemonAsksConfirmation: Bool = false,
+        elicitation: (@Sendable (CreateElicitation.Parameters) async throws -> CreateElicitation.Result)?,
+        operation: (Client) async throws -> Void
+    ) async throws {
+        var handlers = FakeTrailMCPClient.Handlers()
+        let metadata = Self.metadata
+        handlers.deleteCaptures = { ids in
+            await recorder.delete(ids)
+            return CaptureDeleteResult(deleted: ids, metadata: metadata)
+        }
+        handlers.restartADBServer = { await recorder.restartADB() }
+        handlers.forgetDevice = { deviceID in
+            await recorder.forget(deviceID)
+            return DeviceForgetReceipt(deviceID: deviceID, metadata: metadata)
+        }
+        handlers.deleteDevice = { deviceID in
+            await recorder.deleteDevice(deviceID)
+            return DeviceDeleteReceipt(deviceID: deviceID, metadata: metadata)
+        }
+        handlers.useDevice = { deviceID in
+            await recorder.use(deviceID)
+            return DeviceUseReceipt(
+                deviceID: deviceID,
+                usage: DeviceUsage(state: .inUse, requested: true),
+                metadata: metadata
+            )
+        }
+        handlers.releaseDevice = { deviceID in
+            await recorder.release(deviceID)
+            return DeviceUseReleaseReceipt(deviceID: deviceID, released: true, metadata: metadata)
+        }
+        handlers.takeOverDevice = { deviceID in
+            await recorder.takeOver(deviceID)
+            return DeviceTakeOverReceipt(deviceID: deviceID, previousHolder: nil, metadata: metadata)
+        }
+        handlers.devices = {
+            DeviceList(
+                devices: devices.map { id in
+                    DeviceDescriptor(
+                        deviceID: id,
+                        reference: "ref-\(id)",
+                        platform: .ios,
+                        environment: .simulator,
+                        name: "Phone \(id)",
+                        runtime: "iOS",
+                        observedState: .started,
+                        bootIdentity: nil,
+                        sessionReadiness: .ready,
+                        diagnostic: nil,
+                        observedMonotonicNanoseconds: 1
+                    )
+                },
+                diagnostics: [],
+                metadata: metadata
+            )
+        }
+        handlers.writeClipboard = { _, _ in
+            let refused = await recorder.write(
+                confirmed: TrailCallConfirmation.isConfirmed,
+                asks: daemonAsksConfirmation
+            )
+            if refused {
+                throw TrailClientError(
+                    code: .confirmationRequired,
+                    message: "Confirmation is required.",
+                    details: [
+                        .init(key: "effect", value: "clipboard.write"),
+                        .init(key: "scope", value: "session"),
+                        .init(key: "summary", value: Self.daemonSummary),
+                    ]
+                )
+            }
+            return ClipboardWriteResult(
+                deviceID: "@started",
+                sessionID: "session-human",
+                generation: 1,
+                byteCount: 5,
+                metadata: metadata
+            )
+        }
+        handlers.setLocation = { deviceID, latitude, longitude, _ in
+            let refused = await recorder.write(
+                confirmed: TrailCallConfirmation.isConfirmed,
+                asks: daemonAsksConfirmation
+            )
+            if refused {
+                throw TrailClientError(
+                    code: .confirmationRequired,
+                    message: "Confirmation is required.",
+                    details: [
+                        .init(key: "effect", value: "location.simulate"),
+                        .init(key: "scope", value: "session"),
+                        .init(key: "summary", value: Self.locationSummary),
+                    ]
+                )
+            }
+            return LocationMutationResult(
+                deviceID: deviceID,
+                sessionID: "session-human",
+                generation: 1,
+                mutation: .set,
+                coordinates: try LocationCoordinates(latitude: latitude, longitude: longitude),
+                metadata: metadata
+            )
+        }
+        handlers.waitForSynchronization = { deviceID, _, _, _, _ in
+            await recorder.wait(deviceID)
+            if deviceID == "@started", devices.count > 1 {
+                throw TrailClientError(code: .deviceAmbiguous, message: "More than one device.")
+            }
+            throw TrailClientError(code: .timeout, message: "The screen did not settle.")
+        }
+
+        let transports = await InMemoryTransport.createConnectedPair()
+        let server = TrailMCPServer(client: FakeTrailMCPClient(handlers: handlers), environmentDeviceID: nil)
+        let client = Client(
+            name: "trail-human-tests",
+            version: "test",
+            capabilities: .init(elicitation: elicitation == nil ? nil : .init()),
+            configuration: .strict
+        )
+        if let elicitation {
+            await client.withMethodHandler(CreateElicitation.self, handler: elicitation)
+        }
+        try await server.start(transport: transports.server)
+        do {
+            _ = try await client.connect(transport: transports.client)
+            try await operation(client)
+        } catch {
+            await client.disconnect()
+            await server.stop()
+            throw error
+        }
+        await client.disconnect()
+        await server.stop()
+    }
+
+    private func call(_ client: Client, _ name: String, _ arguments: [String: Value]) async throws -> CallTool.Result {
+        let context: RequestContext<CallTool.Result> = try await client.send(
+            CallTool.request(.init(name: name, arguments: arguments))
+        )
+        return try await context.value
+    }
+
+    private func text(_ result: CallTool.Result) -> String {
+        result.content.compactMap { content -> String? in
+            if case let .text(text, _, _) = content { return text }
+            return nil
+        }.joined(separator: "\n")
+    }
+}

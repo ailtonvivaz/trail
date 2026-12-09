@@ -1,0 +1,4 @@
+name: x
+app: a.b
+steps:
+  - swipe: { from: [0.5, 1.5], to: [0.5, 0.1] }

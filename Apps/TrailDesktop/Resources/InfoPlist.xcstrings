@@ -1,0 +1,54 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "comment" : "Why Trail asks for macOS Camera access (simulator/emulator webcam and iOS 26 USB mirroring).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail uses camera access to stream a Mac webcam to simulators or emulators and to mirror some iOS devices via USB."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Trail usa o acesso à câmera para transmitir uma webcam do Mac para simuladores ou emuladores e para espelhar alguns dispositivos iOS por USB."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail使用相机将Mac摄像头的画面传送到iOS模拟器或Android模拟器，并通过USB镜像部分iOS设备。"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "comment" : "Why Trail asks for Local Network access (Android wireless debugging and direct Wi-Fi to iPhone).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail finds your iPhone, iPad, and Android devices on your local network and connects to them via Wi-Fi."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Trail encontra seus iPhones, iPads e dispositivos Android na rede local e se conecta a eles por Wi-Fi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail会在本地网络上查找你的iPhone、iPad和Android设备，并通过Wi-Fi连接它们。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

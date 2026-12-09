@@ -1,0 +1,139 @@
+import AppKit
+import Foundation
+import Testing
+@testable import TrailDesktop
+
+@Suite("Menu bar item")
+struct MenuBarPresentationTests {
+    private static let identity = DesktopDaemonIdentity(
+        bootID: "boot",
+        processID: 1,
+        baseURL: URL(string: "http://127.0.0.1:1")!,
+        protocolVersion: "0.1"
+    )
+
+    @Test("Ready: no status line, devices split into started and other, no Reconnect")
+    func ready() {
+        let presentation = MenuBarPresentation(
+            daemon: .running(Self.identity),
+            phase: .ready,
+            devices: [
+                Self.device("ios:on", .started),
+                Self.device("ios:off", .stopped),
+                Self.device("android:boot", .transitioning),
+                Self.device("android:gone", .unavailable),
+            ],
+            detachedDeviceIDs: ["ios:on"]
+        )
+        #expect(presentation.icon == .ready)
+        #expect(presentation.status == nil)
+        #expect(presentation.showsDevices)
+        #expect(presentation.startedDevices.map(\.id) == ["ios:on", "android:boot"])
+        #expect(presentation.otherDevices.map(\.id) == ["ios:off", "android:gone"])
+        #expect(presentation.startedDevices.first?.isDetached == true)
+        #expect(presentation.startedDevices.last?.isTransitioning == true)
+        #expect(presentation.otherDevices.map(\.canStart) == [true, false])
+        #expect(!presentation.offersReconnect)
+    }
+
+    @Test("Starting: dimmed icon, status line, no devices, no Reconnect")
+    func starting() {
+        for daemon in [DaemonPresentationState.idle, .starting] {
+            let presentation = MenuBarPresentation(
+                daemon: daemon, phase: .probing, devices: [Self.device("ios:on", .started)], detachedDeviceIDs: []
+            )
+            #expect(presentation.icon == .dimmed)
+            #expect(presentation.status?.key == "runtime.status.checking")
+            #expect(!presentation.showsDevices)
+            #expect(presentation.startedDevices.isEmpty && presentation.otherDevices.isEmpty)
+            #expect(!presentation.offersReconnect)
+        }
+    }
+
+    @Test("Failed: the badge icon and Reconnect")
+    func failed() {
+        let error = PresentationError(kind: .daemon, localizationKey: "error.daemon_unavailable", technicalCode: "x", retryable: true)
+        let presentation = MenuBarPresentation(
+            daemon: .failed(error), phase: .failed(error), devices: [], detachedDeviceIDs: []
+        )
+        #expect(presentation.icon == .failed)
+        #expect(presentation.icon.symbolName == "trail.signpost.badge.exclamationmark")
+        #expect(presentation.status?.key == "runtime.status.unavailable")
+        #expect(presentation.offersReconnect)
+    }
+
+    @Test("A scheduled retry: no stale devices even while the daemon reads running; Reconnect")
+    func retrying() {
+        let error = PresentationError(kind: .timeout, localizationKey: "error.timeout", technicalCode: "x", retryable: true)
+        let retry = DesktopBootstrapRetry(error: error, attempt: 1, retryAt: .now)
+        let presentation = MenuBarPresentation(
+            daemon: .running(Self.identity), phase: .retrying(retry),
+            devices: [Self.device("ios:on", .started)], detachedDeviceIDs: []
+        )
+        #expect(presentation.icon == .dimmed)
+        #expect(presentation.status?.key == "runtime.status.reconnecting")
+        #expect(!presentation.showsDevices && presentation.startedDevices.isEmpty)
+        #expect(presentation.offersReconnect)
+    }
+
+    @Test("Quitting: pulsing icon, \"Quitting Trail…\", no devices, nothing else to do")
+    func quitting() {
+        let presentation = MenuBarPresentation(
+            daemon: .running(Self.identity), phase: .ready, quitting: true,
+            devices: [Self.device("ios:on", .started)], detachedDeviceIDs: []
+        )
+        #expect(presentation.icon == .quitting)
+        #expect(presentation.isQuitting)
+        #expect(presentation.status?.key == "menubar.quitting")
+        #expect(!presentation.showsDevices && !presentation.offersReconnect)
+
+        let devices = MenuBarPresentation(
+            daemon: .running(Self.identity), phase: .ready, quitting: true, shuttingDownDevices: true,
+            devices: [], detachedDeviceIDs: []
+        )
+        #expect(devices.status?.key == "menubar.quitting.devices")
+    }
+
+    @Test("Dock only while a content window is open; a minimized one counts, a closing one does not")
+    func dockPolicy() {
+        func window(closing: Bool = false, main: Bool = true, visible: Bool = true, minimized: Bool = false) -> AppPresencePolicy.Window {
+            AppPresencePolicy.Window(isClosing: closing, canBecomeMain: main, isVisible: visible, isMiniaturized: minimized)
+        }
+        #expect(AppPresencePolicy.policy(for: []) == .accessory)
+        #expect(AppPresencePolicy.policy(for: [window()]) == .regular)
+        #expect(AppPresencePolicy.policy(for: [window(closing: true)]) == .accessory)
+        #expect(AppPresencePolicy.policy(for: [window(visible: false, minimized: true)]) == .regular)
+        #expect(AppPresencePolicy.policy(for: [window(main: false)]) == .accessory)
+        #expect(AppPresencePolicy.policy(for: [window(visible: false)]) == .accessory)
+    }
+
+    @Test("Continue Setup… is offered while onboarding is pending, never once done or while quitting")
+    func continueSetup() {
+        func presentation(completed: Bool, quitting: Bool = false) -> MenuBarPresentation {
+            MenuBarPresentation(
+                daemon: .running(Self.identity), phase: .ready, quitting: quitting,
+                devices: [], detachedDeviceIDs: [], onboardingCompleted: completed
+            )
+        }
+        #expect(presentation(completed: false).offersContinueSetup)
+        #expect(!presentation(completed: true).offersContinueSetup)
+        #expect(!presentation(completed: false, quitting: true).offersContinueSetup)
+        // The default keeps every other test's menu as it was.
+        #expect(!MenuBarPresentation(
+            daemon: .running(Self.identity), phase: .ready, devices: [], detachedDeviceIDs: []
+        ).offersContinueSetup)
+    }
+
+    private static func device(_ id: String, _ state: DesktopDeviceState) -> DesktopDevice {
+        DesktopDevice(
+            id: id,
+            reference: id,
+            platform: id.hasPrefix("ios") ? .iOS : .android,
+            name: id,
+            runtime: "OS 1",
+            state: state,
+            readiness: .notProbed,
+            diagnosticCode: nil
+        )
+    }
+}

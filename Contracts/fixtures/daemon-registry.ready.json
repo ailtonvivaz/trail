@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "protocolVersion": {
+    "major": 1,
+    "minor": 1
+  },
+  "pid": 42137,
+  "processStartIdentity": "darwin:42137:1722524400:125000",
+  "daemonBootId": "daemon-01J4A5P9X4QJXG2FQ9Q6G7V0P3",
+  "baseUrl": "http://127.0.0.1:43179",
+  "canonicalHost": "127.0.0.1:43179",
+  "tokenRelativePath": "credentials/daemon-01J4A5P9X4QJXG2FQ9Q6G7V0P3.token",
+  "createdAt": "2026-08-01T12:00:00Z",
+  "readyAt": "2026-08-01T12:00:01Z"
+}

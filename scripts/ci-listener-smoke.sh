@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+host="$(uname -s)"
+case "$host" in
+  Darwin|Linux) ;;
+  *)
+    echo "listener smoke is supported only on macOS and Linux" >&2
+    exit 2
+    ;;
+esac
+
+if [[ -z "${TRAIL_HOME:-}" ]]; then
+  echo "TRAIL_HOME must isolate the daemon state" >&2
+  exit 2
+fi
+
+bin_path="$(swift build --package-path Executables --show-bin-path)"
+trail="$bin_path/trail"
+registry="$TRAIL_HOME/runtime/registry-v1.json"
+daemon_pid=""
+token_relative_path=""
+
+if [[ ! -x "$trail" ]]; then
+  echo "Trail CLI executable not found at $trail" >&2
+  exit 2
+fi
+
+cleanup() {
+  if ! "$trail" daemon stop >/dev/null 2>&1; then
+    echo "listener smoke cleanup could not confirm daemon shutdown" >&2
+  fi
+}
+trap cleanup EXIT INT TERM
+
+"$trail" daemon start
+"$trail" daemon status | grep -F "Trail daemon is running."
+
+daemon_pid="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["pid"])' "$registry")"
+token_relative_path="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["tokenRelativePath"])' "$registry")"
+
+devices="$($trail devices --json)"
+grep -F '"status":"success"' <<<"$devices"
+if [[ "$host" == "Linux" ]]; then
+  grep -F '"devices":[]' <<<"$devices"
+fi
+
+sessions="$($trail sessions --json)"
+grep -F '"status":"success"' <<<"$sessions"
+grep -F '"sessions":[]' <<<"$sessions"
+
+"$trail" daemon stop
+
+for _ in {1..100}; do
+  [[ ! -e "$registry" ]] && break
+  sleep 0.05
+done
+
+if [[ -e "$registry" ]]; then
+  echo "daemon registry remained after authenticated shutdown" >&2
+  exit 1
+fi
+
+for _ in {1..100}; do
+  if ! kill -0 "$daemon_pid" 2>/dev/null; then
+    break
+  fi
+  sleep 0.05
+done
+
+if kill -0 "$daemon_pid" 2>/dev/null; then
+  echo "daemon process $daemon_pid remained after authenticated shutdown" >&2
+  exit 1
+fi
+
+"$trail" daemon status | grep -F "Trail daemon is stopped."
+
+if [[ -e "$TRAIL_HOME/runtime/$token_relative_path" ]] \
+  || compgen -G "$TRAIL_HOME/runtime/credentials/*.token" >/dev/null; then
+  echo "daemon credential remained after shutdown" >&2
+  exit 1
+fi
+
+# Shutdown is acknowledged over the same listener that it tears down. Repeated cycles protect
+# against cancelling the HTTP channel before its `202 Accepted` response has finished writing.
+for iteration in {1..12}; do
+  "$trail" daemon start >/dev/null
+  if ! "$trail" daemon stop >/dev/null; then
+    echo "daemon shutdown acknowledgement failed in cycle $iteration" >&2
+    exit 1
+  fi
+done
+
+trap - EXIT INT TERM

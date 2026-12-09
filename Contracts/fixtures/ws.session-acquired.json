@@ -1,0 +1,30 @@
+{
+  "version": { "major": 1, "minor": 1 },
+  "sequence": 1,
+  "type": "session.acquired",
+  "correlationId": "corr-hold-01JZ1",
+  "session": {
+    "deviceId": "ios-simulator:11111111-2222-3333-4444-555555555555",
+    "sessionId": "session-01JZ1",
+    "daemonBootId": "daemon-boot-01JZ1",
+    "generation": 1,
+    "bootIdentity": "boot-01JZ1IOS",
+    "state": "ready",
+    "readiness": "ready",
+    "owners": [
+      {
+        "ownerId": "owner-01JZ1",
+        "clientKind": "cli",
+        "clientInstanceId": "cli-01JZ1",
+        "operation": "session.hold",
+        "correlationId": "corr-hold-01JZ1",
+        "acquiredMonotonicNanoseconds": 51000000
+      }
+    ],
+    "claims": [],
+    "refcount": 1,
+    "health": "healthy",
+    "createdMonotonicNanoseconds": 50000000,
+    "staleReleaseCount": 0
+  }
+}

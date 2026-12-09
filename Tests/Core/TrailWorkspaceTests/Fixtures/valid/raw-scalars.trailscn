@@ -1,0 +1,7 @@
+name: Raw scalars stay text
+app: a.b
+steps:
+  - tap: no
+  - tap: "1.0"
+  - waitFor: { label: on, until: hasText, text: true }
+  - type: 0x10

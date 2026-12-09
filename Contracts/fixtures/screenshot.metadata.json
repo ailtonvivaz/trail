@@ -1,0 +1,20 @@
+{
+  "contentType": "image/png",
+  "headers": {
+    "X-Trail-Protocol-Version": "1.1",
+    "X-Trail-Correlation-ID": "corr-shot-01JZ1",
+    "X-Trail-Session-ID": "session-01JZ1",
+    "X-Trail-Session-Generation": "1",
+    "X-Trail-Captured-At-Nanoseconds": "53000000",
+    "X-Trail-Viewport-X": "0",
+    "X-Trail-Viewport-Y": "0",
+    "X-Trail-Viewport-Width": "393",
+    "X-Trail-Viewport-Height": "852",
+    "X-Trail-Pixel-Width": "1179",
+    "X-Trail-Pixel-Height": "2556",
+    "X-Trail-Screen-Scale": "3",
+    "X-Trail-Screen-Orientation": "portrait",
+    "X-Trail-Device-Physical-Orientation": "portrait",
+    "X-Trail-Content-SHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+}

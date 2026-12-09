@@ -1,0 +1,6 @@
+{
+  "id": "settings-about-android",
+  "platform": "android",
+  "prompt": "Use the device named {device}. Open Settings (com.android.settings), go to About emulated device, and answer ONLY with the Android version.",
+  "check": {"contains": "{expect}"}
+}

@@ -1,0 +1,12 @@
+generate:
+  - server
+accessModifier: internal
+additionalImports:
+  - TrailAPITypes
+namingStrategy: idiomatic
+typeOverrides:
+  schemas:
+    ScreenStreamPositiveInteger64: Swift.UInt64
+    ScreenStreamUnsignedInteger64: Swift.UInt64
+additionalFileComments:
+  - "swift-format-ignore-file"

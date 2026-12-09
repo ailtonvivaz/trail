@@ -1,0 +1,40 @@
+node_modules/
+.husky/_
+# Indice local regeneravel do CodeGraph; cada worktree mantem o seu.
+.codegraph/
+.DS_Store
+*.log
+# Contexto local de agentes (settings locais + worktrees temporarios) — NAO ignora
+# .claude/ inteiro: skills/agents/commands sao do projeto e devem ser versionados.
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+.claude/worktrees/
+# Cache local do Kotlin/Gradle; artefatos versionados do Runner vivem em `Artifacts/`.
+/android/.kotlin/
+
+__pycache__/
+*.pyc
+
+# Swift package (was next/.gitignore)
+.build/
+.swiftpm/
+DerivedData/
+*.xcresult
+.DS_Store
+# A second SwiftPM scratch path, for building the package with an Xcode that is not the one in
+# .build (measuring what an Xcode 26 user gets without discarding the Xcode 27 cache).
+.build-26/
+# Signed and notarized disk images from scripts/package-dmg.sh.
+Apps/TrailDesktop/build/
+# OpenAPI bindings: produced by the OpenAPIGenerator build plugin under .build/plugins/.
+# The command plugin may also write these locally for inspection — never commit them.
+Sources/Client/TrailClient/GeneratedSources/
+Sources/Server/TrailDaemon/GeneratedSources/
+native/TrailIDevice/out/
+native/TrailIDevice/target/
+# idevice vendored crate: cargo build output and a lockfile cargo regenerates (deps are pinned by native/TrailIDevice/Cargo.lock).
+native/vendor/idevice/target/
+native/vendor/idevice/Cargo.lock
+
+# Local Apple team and bundle id prefix (see Apps/Signing.xcconfig).
+Signing.local.xcconfig

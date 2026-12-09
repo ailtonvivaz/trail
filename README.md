@@ -1,0 +1,66 @@
+# Trail
+
+Trail runs, inspects and automates iOS and Android devices (simulators, emulators and physical devices) from a Mac, and everything the app does is also available to AI agents through the CLI and an MCP server.
+
+<!-- screenshot: pending -->
+
+[English](README.md) | [Português (Brasil)](README.pt-BR.md) | [简体中文](README.zh-CN.md)
+
+## Install
+
+Trail Desktop (the Mac app, with the `trail` command line tool and MCP server inside):
+
+```sh
+brew install --cask ailtonvivaz/tap/trail
+```
+
+Or download the DMG from [GitHub Releases](https://github.com/ailtonvivaz/trail/releases) and drag Trail to Applications.
+
+Trail Remote (iPhone and iPad) is on TestFlight: <!-- testflight link pending -->
+
+## Requirements
+
+- A Mac with Apple Silicon and macOS 26.3 or later.
+- Xcode for iOS Simulator work; the Android SDK for Android emulators and devices.
+- Trail Remote: iOS or iPadOS 26.0 or later.
+
+## Use it
+
+```sh
+trail devices list                                  # devices Trail can see
+trail app launch com.example.app --device <device>  # start an app
+trail snapshot --app com.example.app --device <device>  # read the screen, one line per element
+trail tap "Sign in" --app com.example.app --device <device>  # tap by accessibility ID or visible text
+trail screen image screen.png --device <device>     # write the current screen to a file
+```
+
+Run `trail --help` or `trail <command> --help` for the rest. To connect an AI agent, run `trail integrations install-skill claude-code` (or `codex`) and register `trail mcp` as an MCP server in your agent.
+
+## Build from source
+
+You need Xcode 27 (macOS 27 SDK) and [XcodeGen](https://github.com/yonaskolb/XcodeGen). The app runs on macOS 26.3 or later.
+
+```sh
+swift build                                    # library targets
+swift build --package-path Executables         # trail and traild
+Apps/TrailDesktop/Scripts/generate-project.sh  # then open Apps/TrailDesktop/TrailDesktop.xcodeproj
+Apps/TrailRemote/Scripts/generate-project.sh
+```
+
+The repository carries no Apple team. Mac Debug and iOS Simulator builds work as they are; running on a physical iPhone needs your own team. See [Apps/Signing.xcconfig](Apps/Signing.xcconfig).
+
+## Project status
+
+Trail is at 0.x and changes quickly. Command names, MCP tools, protocol contracts and file formats may change between releases; every such change is listed under "Breaking changes" in the release notes. It is usable today for driving simulators, emulators and devices from agents and scripts. If you automate against it, pin a version.
+
+## Contributing
+
+- Working with a coding agent is recommended: [AGENTS.md](AGENTS.md) and the skills in `.claude/skills` guide it.
+- Bug reports and bug-fix pull requests are welcome, with a test that fails before the fix and passes after.
+- For a feature, open a proposal first; once it is accepted, anyone can send the pull request.
+- Translations, including new languages, are welcome as pull requests.
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+
+## License
+
+Trail is licensed under the Apache License 2.0. See [LICENSE](LICENSE).

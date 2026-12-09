@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+  <!-- The GPS fix push (runner.location.subscribe); the Runner grants them to itself
+       through its UiAutomation when the host subscribes. -->
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+  <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+  <!-- The Runner is the mock location app of the Play Services fused provider while Trail simulates
+       a place on a physical device; it sets its own app op through its UiAutomation. -->
+  <uses-permission
+    android:name="android.permission.ACCESS_MOCK_LOCATION"
+    tools:ignore="MockLocation,ProtectedPermissions" />
+
+  <application
+    android:allowBackup="false"
+    android:icon="@mipmap/ic_launcher"
+    android:label="@string/app_name"
+    android:roundIcon="@mipmap/ic_launcher_round"
+    android:supportsRtl="true"
+    android:theme="@style/Theme.TrailRunner">
+    <!-- No LAUNCHER category: Trail drives the Runner through the instrumentation, nothing launches this
+         activity, so it stays out of the device app drawer. With no launcher activity at all Android
+         does not synthesize an app-info icon either (LauncherAppsService.shouldShowSyntheticActivity).
+         It stays exported only so `adb shell am start -n` can still open it by hand. -->
+    <activity
+      android:name=".TrailRunnerActivity"
+      android:exported="true" />
+
+    <!-- Exported for `adb shell content`, so it is gated by DUMP: the shell uid holds it, an ordinary
+         app does not. The installed-application labels must not be readable by other apps (S-3). -->
+    <provider
+      android:name=".TrailRunnerMetadataProvider"
+      android:authorities="app.vivaz.trail.runner.metadata"
+      android:exported="true"
+      android:grantUriPermissions="false"
+      android:permission="android.permission.DUMP"
+      android:process=":metadata" />
+    <!-- The speech engine Trail sets while it drives TalkBack. TalkBack speaks the
+         label when it switches, so it stays short. -->
+    <service
+      android:name=".TrailSpeechService"
+      android:exported="true"
+      android:label="Trail">
+      <intent-filter>
+        <action android:name="android.intent.action.TTS_SERVICE" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+    </service>
+  </application>
+
+  <instrumentation
+    android:name=".TrailRunnerInstrumentation"
+    android:functionalTest="true"
+    android:label="@string/instrumentation_name"
+    android:targetPackage="app.vivaz.trail.runner" />
+</manifest>

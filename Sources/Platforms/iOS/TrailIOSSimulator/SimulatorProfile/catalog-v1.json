@@ -1,0 +1,486 @@
+{
+  "version": 2,
+  "source": "Apple simulator profile labels grouped by feature, measured on simulator runtimes.",
+  "validatedRuntimeBuilds": [
+    "24B114",
+    "24B91014"
+  ],
+  "features": [
+    {
+      "id": "push",
+      "group": "notifications",
+      "labels": [
+        "com.apple.apsd"
+      ],
+      "absenceProves": true
+    },
+    {
+      "id": "universal-links",
+      "group": "web",
+      "labels": [
+        "com.apple.swcd"
+      ],
+      "absenceProves": true
+    },
+    {
+      "id": "widgets-live-activities",
+      "group": "home-screen",
+      "requires": [
+        "wallpaper"
+      ],
+      "labels": [
+        "com.apple.chronod",
+        "com.apple.liveactivitiesd",
+        "com.apple.navd"
+      ],
+      "absenceProves": true
+    },
+    {
+      "id": "photos-library",
+      "group": "media",
+      "labels": [
+        "com.apple.assetsd",
+        "com.apple.assetsd.nebulad",
+        "com.apple.medialibraryd",
+        "com.apple.mediastream.mstreamd"
+      ]
+    },
+    {
+      "id": "safari-browsing",
+      "group": "web",
+      "labels": [
+        "com.apple.Safari.History",
+        "com.apple.Safari.SafeBrowsing.Service",
+        "com.apple.Safari.passwordbreachd",
+        "com.apple.SafariBookmarksSyncAgent",
+        "com.apple.WebBookmarks.webbookmarksd",
+        "com.apple.safarifetcherd",
+        "com.apple.webkit.adattributiond",
+        "com.apple.webkit.webpushd",
+        "com.apple.webprivacyd"
+      ]
+    },
+    {
+      "id": "contacts",
+      "group": "personal-information",
+      "labels": [
+        "com.apple.contactsd",
+        "com.apple.contacts.postersyncd",
+        "com.apple.peopled"
+      ]
+    },
+    {
+      "id": "calendar-reminders",
+      "group": "personal-information",
+      "labels": [
+        "com.apple.calaccessd",
+        "com.apple.dataaccess.dataaccessd",
+        "com.apple.remindd"
+      ],
+      "absenceProves": true
+    },
+    {
+      "id": "wallet-apple-pay",
+      "group": "payments",
+      "requires": [
+        "apple-account"
+      ],
+      "labels": [
+        "com.apple.passd",
+        "com.apple.financed",
+        "com.apple.merchantd"
+      ],
+      "absenceProves": true
+    },
+    {
+      "id": "tracking-transparency",
+      "group": "privacy",
+      "labels": [
+        "com.apple.ap.adprivacyd"
+      ],
+      "absenceProves": true
+    },
+    {
+      "id": "storekit",
+      "group": "payments",
+      "requires": [
+        "apple-account"
+      ],
+      "labels": [
+        "com.apple.appstorecomponentsd",
+        "com.apple.appstored",
+        "com.apple.amsengagementd",
+        "com.apple.amsondevicestoraged",
+        "com.apple.assetsubscriptiond",
+        "com.apple.itunescloudd",
+        "com.apple.itunesstored",
+        "com.apple.musicd",
+        "com.apple.storekitd",
+        "com.apple.videosubscriptionsd"
+      ]
+    },
+    {
+      "id": "health-home-fitness",
+      "group": "health",
+      "labels": [
+        "com.apple.activityawardsd",
+        "com.apple.activitysharingd",
+        "com.apple.finhealthd",
+        "com.apple.fitcore",
+        "com.apple.fitcore.session",
+        "com.apple.fitnesscoachingd",
+        "com.apple.fitnessintelligenced",
+        "com.apple.healthappd",
+        "com.apple.healthcontentd",
+        "com.apple.healthd",
+        "com.apple.healtheventsd",
+        "com.apple.healthrecordsd",
+        "com.apple.homed",
+        "com.apple.homeeventsd"
+      ],
+      "absenceProves": true
+    },
+    {
+      "id": "game-center",
+      "group": "games",
+      "labels": [
+        "com.apple.gamesaved"
+      ],
+      "absenceProves": true
+    },
+    {
+      "id": "icloud-sync",
+      "group": "account",
+      "requires": [
+        "apple-account"
+      ],
+      "labels": [
+        "com.apple.SecureBackupDaemon",
+        "com.apple.TrustedPeersHelper",
+        "com.apple.bird",
+        "com.apple.cdpd",
+        "com.apple.ckdiscretionaryd",
+        "com.apple.cloudd",
+        "com.apple.cloudphotod",
+        "com.apple.cloudsettingssyncagent",
+        "com.apple.communicationtrustd",
+        "com.apple.icloudmailagent",
+        "com.apple.icloudsubscriptionoptimizerd",
+        "com.apple.protectedcloudstorage.protectedcloudkeysyncing",
+        "com.apple.sosd",
+        "com.apple.syncdefaultsd"
+      ],
+      "absenceProves": true
+    },
+    {
+      "id": "apple-account",
+      "group": "account",
+      "labels": [
+        "com.apple.akd",
+        "com.apple.amsaccountsd",
+        "com.apple.appleaccountd",
+        "com.apple.appleaccounttransparencyd",
+        "com.apple.appleidsetupd"
+      ]
+    },
+    {
+      "id": "maps-apple",
+      "group": "location",
+      "labels": [
+        "com.apple.MapKit.SnapshotService",
+        "com.apple.navd"
+      ]
+    },
+    {
+      "id": "now-playing",
+      "group": "media",
+      "labels": [
+        "com.apple.mediaremoted"
+      ]
+    },
+    {
+      "id": "siri-intelligence",
+      "group": "intelligence",
+      "labels": [
+        "com.apple.assistant_cdmd",
+        "com.apple.assistant_service",
+        "com.apple.corespeechd",
+        "com.apple.generativeexperiencesd",
+        "com.apple.intelligencecontextd",
+        "com.apple.intelligenceflowd",
+        "com.apple.intelligenceplatformd",
+        "com.apple.intelligencetasksd",
+        "com.apple.knowledgeconstructiond",
+        "com.apple.linkd",
+        "com.apple.mlhostd",
+        "com.apple.mlruntimed",
+        "com.apple.modelcatalogd",
+        "com.apple.modelmanagerd",
+        "com.apple.parsec-fbf",
+        "com.apple.parsecd",
+        "com.apple.proactiveeventtrackerd",
+        "com.apple.siri.acousticsignature",
+        "com.apple.siri.context.service",
+        "com.apple.siriactionsd",
+        "com.apple.siriinferenced",
+        "com.apple.siriknowledged",
+        "com.apple.sirittsd",
+        "com.apple.speechmodeltrainingd",
+        "com.apple.voicebankingd",
+        "com.apple.voiced"
+      ],
+      "absenceProves": true
+    },
+    {
+      "id": "spotlight",
+      "group": "search",
+      "labels": [
+        "com.apple.corespotlightservice",
+        "com.apple.fileindexerd",
+        "com.apple.hybridsearchd",
+        "com.apple.searchd",
+        "com.apple.searchtoold",
+        "com.apple.spotlightknowledged",
+        "com.apple.spotlightknowledged.updater"
+      ]
+    },
+    {
+      "id": "keyboard-intelligence",
+      "group": "input",
+      "labels": [
+        "com.apple.mobileassetd",
+        "com.apple.naturallanguaged",
+        "com.apple.suggestd",
+        "com.apple.textunderstandingd"
+      ],
+      "device": true
+    },
+    {
+      "id": "family-screen-time",
+      "group": "family",
+      "requires": [
+        "apple-account"
+      ],
+      "labels": [
+        "com.apple.FamilyControlsAgent",
+        "com.apple.ScreenTimeAgent",
+        "com.apple.ScreenTimeSettingsAgent",
+        "com.apple.UsageTrackingAgent",
+        "com.apple.askpermissiond",
+        "com.apple.asktod",
+        "com.apple.familycircled",
+        "com.apple.familynotification"
+      ],
+      "absenceProves": true
+    },
+    {
+      "id": "app-attest",
+      "group": "integrity",
+      "labels": [
+        "com.apple.devicecheckd"
+      ],
+      "absenceProves": true
+    },
+    {
+      "id": "calling-callkit",
+      "group": "telephony",
+      "labels": [
+        "com.apple.telephonyutilities.callservicesd"
+      ],
+      "absenceProves": true
+    },
+    {
+      "id": "wallpaper",
+      "group": "home-screen",
+      "labels": [
+        "com.apple.PosterBoard"
+      ],
+      "device": true
+    },
+    {
+      "id": "telemetry-diagnostics",
+      "group": "telemetry",
+      "labels": [
+        "com.apple.ap.promotedcontentd",
+        "com.apple.diagnosticextensionsd",
+        "com.apple.feedbackd",
+        "com.apple.followupd",
+        "com.apple.geoanalyticsd",
+        "com.apple.purplebuddy.budd",
+        "com.apple.rtcreportingd",
+        "com.apple.securityuploadd",
+        "com.apple.triald"
+      ],
+      "hidden": true
+    },
+    {
+      "id": "system-extras",
+      "group": "system",
+      "labels": [
+        "com.apple.StatusKitAgent",
+        "com.apple.businessservicesd",
+        "com.apple.coreidvd",
+        "com.apple.deviceaccessd",
+        "com.apple.eligibilityd",
+        "com.apple.featureaccessd",
+        "com.apple.ind",
+        "com.apple.managedassetsd",
+        "com.apple.managedconfiguration.passcodenagd",
+        "com.apple.replicatord",
+        "com.apple.storagedatad"
+      ],
+      "hidden": true
+    },
+    {
+      "id": "photos-analysis",
+      "group": "media",
+      "requires": [
+        "photos-library"
+      ],
+      "labels": [
+        "com.apple.mediaanalysisd",
+        "com.apple.mediaanalysisd.service",
+        "com.apple.photoanalysisd",
+        "com.apple.photosface"
+      ],
+      "hidden": true
+    },
+    {
+      "id": "continuity-connectivity",
+      "group": "connectivity",
+      "labels": [
+        "com.apple.announced",
+        "com.apple.avatarsd",
+        "com.apple.carkitd",
+        "com.apple.companiond",
+        "com.apple.findmy.findmylocated",
+        "com.apple.rapportd",
+        "com.apple.sociallayerd",
+        "com.apple.stickersd",
+        "com.apple.tvremoted",
+        "com.apple.wcd"
+      ],
+      "hidden": true
+    },
+    {
+      "id": "mail-exchange",
+      "group": "personal-information",
+      "labels": [
+        "com.apple.email.maild",
+        "com.apple.exchangesyncd"
+      ],
+      "hidden": true
+    },
+    {
+      "id": "messaging-facetime",
+      "group": "messaging",
+      "requires": [
+        "apple-account"
+      ],
+      "labels": [
+        "com.apple.facetimemessagestored",
+        "com.apple.identityservicesd",
+        "com.apple.ids_simd",
+        "com.apple.imautomatichistorydeletionagent",
+        "com.apple.imcore.imtransferagent",
+        "com.apple.imdpersistence.IMDPersistenceAgent"
+      ],
+      "hidden": true
+    },
+    {
+      "id": "apple-apps-content",
+      "group": "apple-apps",
+      "labels": [
+        "com.apple.Maps.geocorrectiond",
+        "com.apple.Maps.mapspushd",
+        "com.apple.Maps.mapssyncd",
+        "com.apple.jetpackassetd",
+        "com.apple.maps.destinationd",
+        "com.apple.newsd",
+        "com.apple.tipsd",
+        "com.apple.weatherd"
+      ],
+      "hidden": true
+    },
+    {
+      "id": "region-assets",
+      "group": "assets",
+      "labels": [
+        "com.apple.countryd",
+        "com.apple.mobileassetd"
+      ],
+      "hidden": true
+    }
+  ],
+  "forbiddenLabels": [
+    "com.apple.DeviceConfigurationAgent",
+    "com.apple.ManagedSettingsAgent",
+    "com.apple.appprotectiond",
+    "com.apple.assistantd",
+    "com.apple.biomed",
+    "com.apple.biomesyncd",
+    "com.apple.dmd",
+    "com.apple.donotdisturbd",
+    "com.apple.gamed",
+    "com.apple.managedconfiguration.profiled",
+    "com.apple.mobiletimerd",
+    "com.apple.routined",
+    "com.apple.sharingd",
+    "com.apple.sleepd"
+  ],
+  "forbiddenLabelPrefixes": [
+    "com.apple.nano"
+  ],
+  "outOfCatalogLabels": [
+    "com.apple.AccessibilityUIServer",
+    "com.apple.CoreSimulatorBridge",
+    "com.apple.GameController.gamecontrollerd",
+    "com.apple.NPKCompanionAgent",
+    "com.apple.SpringBoard",
+    "com.apple.UserEventAgent",
+    "com.apple.accessibility.axassetsd",
+    "com.apple.accountsd",
+    "com.apple.addressbooksyncd",
+    "com.apple.assistivetouchd",
+    "com.apple.bulletindistributord",
+    "com.apple.cfprefsd",
+    "com.apple.companionappd",
+    "com.apple.companionmessagesd",
+    "com.apple.containermanagerd",
+    "com.apple.coreauthd",
+    "com.apple.dasd",
+    "com.apple.diagnosticd",
+    "com.apple.distnoted",
+    "com.apple.distnoted.xpc.daemon",
+    "com.apple.eventkitsyncd",
+    "com.apple.fontservicesd",
+    "com.apple.iconservicesagent",
+    "com.apple.installcoordinationd",
+    "com.apple.installd",
+    "com.apple.locationd",
+    "com.apple.logd",
+    "com.apple.lsd",
+    "com.apple.mediaaccessibilityd",
+    "com.apple.mobile.installd",
+    "com.apple.notifyd",
+    "com.apple.nsurlsessiond",
+    "com.apple.pasteboard.pasted",
+    "com.apple.pkd",
+    "com.apple.revisiond",
+    "com.apple.runningboardd",
+    "com.apple.securityd",
+    "com.apple.splashboard",
+    "com.apple.syslogd",
+    "com.apple.tccd",
+    "com.apple.testmanagerd",
+    "com.apple.trustd",
+    "com.apple.usernotificationsd",
+    "com.apple.webinspectord"
+  ],
+  "outOfCatalogLabelPrefixes": [
+    "com.apple.accessibility.",
+    "com.apple.backboardd",
+    "com.apple.coredevice.",
+    "com.apple.dt"
+  ]
+}

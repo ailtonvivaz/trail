@@ -1,0 +1,176 @@
+# Evidence from a host the maintainer does not have: macOS 26, with the CoreSimulator a user's
+# Xcode 26 first launch installs. Never on a push — a macOS runner costs 10x and this is a
+# deliberate, one-shot measurement.
+#
+# The jobs do NOT build Trail: their binaries come from a prerelease built on the maintainer's Mac,
+# where the deployment-target gate already proved they declare `minos 26.3`.
+name: Host 26 evidence
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Prerelease tag with prebuilt trail/traild"
+        type: string
+        required: true
+      runner_26:
+        description: "Runner label with macOS 26"
+        type: string
+        default: macos-26
+      run_skew_roundtrip:
+        description: "Also prove the downgrade/restore round trip"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  evidence-26:
+    name: Evidence on macOS 26
+    runs-on: ${{ inputs.runner_26 }}
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: This host must be macOS 26, or the run proves nothing
+        run: |
+          sw_vers
+          ls -d /Applications/Xcode*.app || true
+          /usr/sbin/pkgutil --pkg-info com.apple.pkg.XcodeSystemResources || true
+          test "$(sw_vers -productVersion | cut -d. -f1)" -eq 26 \
+            || { echo "::error::runner is not macOS 26"; exit 1; }
+
+      # One tarball, not two loose binaries: `swift build` leaves SwiftPM resource bundles beside
+      # the executable, and traild traps on the first resource access without them
+      # ("unable to find bundle named Trail_TrailIOSSimulator"). The app bundle solves this in
+      # bundle-traild.sh; a loose CLI has to carry them too.
+      - name: Fetch the binaries built on Xcode 27
+        run: |
+          mkdir -p bin
+          gh release download "${{ inputs.release_tag }}" --repo "$GITHUB_REPOSITORY" \
+            --pattern trail-cli-macos.tar.gz --dir .
+          tar -xzf trail-cli-macos.tar.gz -C bin --strip-components=1
+          chmod +x bin/trail bin/traild
+          test -d bin/Trail_TrailIOSSimulator.bundle \
+            || { echo "::error::resource bundles missing; traild would trap"; exit 1; }
+          # The claim the macOS 26 support rests on: built on 27, declared for 26.3.
+          /usr/bin/otool -l bin/traild | grep -A3 LC_BUILD_VERSION | grep minos
+
+      # Read-only on the host: no install, no first launch, no xcode-select --switch.
+      - name: Collect
+        run: ./scripts/host-evidence-probe.sh --trail "$PWD/bin/trail" --out "$PWD/evidence-26"
+
+      # The trait table was correlated on a macOS 26 host and never re-checked. The
+      # framework belongs to the OS, not to Xcode, so this is the macOS-26 half of the diff.
+      - name: AXPTranslator trait mask on this host
+        continue-on-error: true
+        run: |
+          UDID=$(/usr/bin/xcrun simctl list devices booted | grep -Eo '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' | head -1)
+          if [ -z "$UDID" ]; then
+            echo "::warning::no booted simulator; skipping the AX probe"
+            exit 0
+          fi
+          /usr/bin/xcrun simctl launch "$UDID" com.apple.Preferences || true
+          sleep 3
+          swift scripts/ax-traits-probe.swift --udid "$UDID" --out evidence-26/ax-traits-macos26.json
+
+      - name: Summary
+        if: always()
+        run: cat evidence-26/summary.txt >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-macos-26
+          path: evidence-26
+
+  skew-roundtrip:
+    name: Downgrade and restore the global CoreSimulator
+    if: inputs.run_skew_roundtrip && inputs.release_tag != ''
+    runs-on: ${{ inputs.runner_26 }}
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+
+      # A user's Xcode first launch does exactly one thing to the global simulator: it
+      # reinstalls XcodeSystemResources.pkg from its own bundle. Running that package directly
+      # reproduces the damage deterministically, with no Apple ID and no first-launch UI -- and
+      # the cure is the same command aimed at the newer Xcode, which is precisely the
+      # repairCommand Trail prints. Any two Xcode versions exercise the mechanism; the image's
+      # own pair is enough, and a runner is a throwaway VM, which is why the destructive half of
+      # this experiment lives here and not on anyone's Mac.
+      - name: Pick the oldest and the newest Xcode on this image
+        id: pick
+        run: |
+          mapfile -t XC < <(find /Applications -maxdepth 1 -name 'Xcode*.app' | sort -V)
+          printf 'found: %s\n' "${XC[@]:-none}"
+          if [ "${#XC[@]}" -lt 2 ]; then
+            echo "::warning::fewer than two Xcodes on this image; the round trip cannot run here"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            echo "old=${XC[0]}"
+            echo "new=${XC[-1]}"
+            echo "ok=true"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Fetch the binaries
+        if: steps.pick.outputs.ok == 'true'
+        run: |
+          mkdir -p bin
+          gh release download "${{ inputs.release_tag }}" --repo "$GITHUB_REPOSITORY" \
+            --pattern trail-cli-macos.tar.gz --dir .
+          tar -xzf trail-cli-macos.tar.gz -C bin --strip-components=1
+          chmod +x bin/trail bin/traild
+
+      - name: Before
+        if: steps.pick.outputs.ok == 'true'
+        env:
+          DEVELOPER_DIR: ${{ steps.pick.outputs.new }}/Contents/Developer
+        run: |
+          /usr/sbin/pkgutil --pkg-info com.apple.pkg.XcodeSystemResources
+          ./bin/trail daemon status | tee before-status.txt || true
+
+      - name: Downgrade, the way a user's first launch would
+        if: steps.pick.outputs.ok == 'true'
+        run: |
+          sudo installer -pkg "${{ steps.pick.outputs.old }}/Contents/Resources/Packages/XcodeSystemResources.pkg" -target /
+          /usr/sbin/pkgutil --pkg-info com.apple.pkg.XcodeSystemResources
+
+      # Trail must SAY the machine was downgraded and hand over the cure,
+      # instead of failing opaquely once half the guest services are gone.
+      - name: Trail must report the skew and print the cure
+        if: steps.pick.outputs.ok == 'true'
+        env:
+          DEVELOPER_DIR: ${{ steps.pick.outputs.new }}/Contents/Developer
+        run: |
+          ./bin/trail daemon status | tee skew-status.txt || true
+          grep -q "to put it back" skew-status.txt \
+            || { echo "::error::Trail did not report the payload skew"; exit 1; }
+
+      - name: Restore with the command Trail printed, and check it cleared
+        if: always() && steps.pick.outputs.ok == 'true'
+        env:
+          DEVELOPER_DIR: ${{ steps.pick.outputs.new }}/Contents/Developer
+        run: |
+          sudo installer -pkg "${{ steps.pick.outputs.new }}/Contents/Resources/Packages/XcodeSystemResources.pkg" -target /
+          /usr/sbin/pkgutil --pkg-info com.apple.pkg.XcodeSystemResources
+          ./bin/trail daemon status | tee restored-status.txt || true
+          if grep -q "to put it back" restored-status.txt; then
+            echo "::error::skew still reported after the restore"; exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.pick.outputs.ok == 'true'
+        with:
+          name: evidence-skew-roundtrip
+          path: |
+            before-status.txt
+            skew-status.txt
+            restored-status.txt

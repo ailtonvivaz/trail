@@ -1,0 +1,1721 @@
+asyncapi: 3.0.0
+info:
+  title: Trail Local WebSocket API
+  version: 0.1.0
+  description: >-
+    Public local WebSocket contracts for connection-scoped Session ownership, the
+    low-latency screen stream with interactive mirror pointer control and its commands
+    (Type/Home/Back, App Switcher/Shake, continuous foldable hinge and orientation), the
+    forward-only log follow channel, bounded Network events and the multiplexed observation
+    channel (`/v0/observations`).
+servers:
+  local:
+    host: 127.0.0.1:{port}
+    protocol: ws
+    variables:
+      port:
+        default: "0"
+    security:
+      - $ref: "#/components/securitySchemes/bearerToken"
+channels:
+  sessionHolds:
+    address: /v0/session-holds
+    messages:
+      acquire:
+        $ref: "#/components/messages/Acquire"
+      release:
+        $ref: "#/components/messages/Release"
+      acquired:
+        $ref: "#/components/messages/Acquired"
+      released:
+        $ref: "#/components/messages/Released"
+      error:
+        $ref: "#/components/messages/Error"
+  logFollows:
+    address: /v0/log-follows
+    description: Forward-only native log producer; no cursor replay or reconnect.
+    messages:
+      follow:
+        $ref: "#/components/messages/LogFollowOpen"
+      close:
+        $ref: "#/components/messages/LogFollowClose"
+      opened:
+        $ref: "#/components/messages/LogFollowOpened"
+      entry:
+        $ref: "#/components/messages/LogFollowEntry"
+      dropped:
+        $ref: "#/components/messages/LogFollowDropped"
+      closed:
+        $ref: "#/components/messages/LogFollowClosed"
+      error:
+        $ref: "#/components/messages/LogFollowError"
+  screenStreams:
+    address: /v0/screen-streams
+    description: >-
+      Screen stream. Client messages are bounded UTF-8 JSON text; server events are JSON
+      text and encoded media uses one raw TRS1 envelope per binary WebSocket message. The
+      stream also sends `stream.touch` for every touch dispatched on the device by anyone but
+      this stream's own lease (CLI, MCP, REST, another mirror's pointer), live and best effort.
+    messages:
+      open:
+        $ref: "#/components/messages/ScreenStreamOpen"
+      requestKeyframe:
+        $ref: "#/components/messages/ScreenStreamRequestKeyframe"
+      ping:
+        $ref: "#/components/messages/ScreenStreamPing"
+      pointer:
+        $ref: "#/components/messages/ScreenStreamPointer"
+      command:
+        $ref: "#/components/messages/ScreenStreamCommand"
+      close:
+        $ref: "#/components/messages/ScreenStreamClose"
+      opened:
+        $ref: "#/components/messages/ScreenStreamOpened"
+      keyframeRequested:
+        $ref: "#/components/messages/ScreenStreamKeyframeRequested"
+      pong:
+        $ref: "#/components/messages/ScreenStreamPong"
+      pointerAccepted:
+        $ref: "#/components/messages/ScreenStreamPointerAccepted"
+      pointerRejected:
+        $ref: "#/components/messages/ScreenStreamPointerRejected"
+      commandAccepted:
+        $ref: "#/components/messages/ScreenStreamCommandAccepted"
+      commandRejected:
+        $ref: "#/components/messages/ScreenStreamCommandRejected"
+      statistics:
+        $ref: "#/components/messages/ScreenStreamStatistics"
+      touch:
+        $ref: "#/components/messages/ScreenStreamTouch"
+      closed:
+        $ref: "#/components/messages/ScreenStreamClosed"
+      preOpenError:
+        $ref: "#/components/messages/ScreenStreamPreOpenError"
+      activeError:
+        $ref: "#/components/messages/ScreenStreamActiveError"
+      media:
+        $ref: "#/components/messages/ScreenStreamMedia"
+  networkEvents:
+    address: /v0/network-events
+    description: >-
+      Live Network observations. Text-only JSON with one ordered writer,
+      bounded per-subscriber buffering, explicit dropped counts and no replay cursor.
+    messages:
+      open:
+        $ref: "#/components/messages/NetworkEventsOpen"
+      close:
+        $ref: "#/components/messages/NetworkEventsClose"
+      opened:
+        $ref: "#/components/messages/NetworkEventsOpened"
+      event:
+        $ref: "#/components/messages/NetworkEvent"
+      dropped:
+        $ref: "#/components/messages/NetworkEventsDropped"
+      closed:
+        $ref: "#/components/messages/NetworkEventsClosed"
+      error:
+        $ref: "#/components/messages/NetworkEventsError"
+  observations:
+    address: /v0/observations
+    description: >-
+      Multiplexed observation channel: one WebSocket carries many subscriptions
+      to named topics (see x-trail-topics). Text-only JSON; every message is one object with a
+      `type`. The daemon sends `observe.welcome` right after the upgrade; each subscription
+      starts with `observe.subscribed` (snapshot for state topics, cursor for flow topics).
+      State topics are latest-only with a revision; flow topics carry an offset and report loss
+      with `observe.dropped`. A client resumes with epoch + position. No per-connection sequence.
+      On Trail Remote's listener (TLS with a paired client certificate) the
+      channel announces and accepts only the topics `devices` and `fold`, and the client is
+      always the `remote` kind whatever `observe.hello` says; revoking the client closes it.
+    messages:
+      hello:
+        $ref: "#/components/messages/ObserveHello"
+      subscribe:
+        $ref: "#/components/messages/ObserveSubscribe"
+      unsubscribe:
+        $ref: "#/components/messages/ObserveUnsubscribe"
+      ping:
+        $ref: "#/components/messages/ObservePing"
+      welcome:
+        $ref: "#/components/messages/ObserveWelcome"
+      subscribed:
+        $ref: "#/components/messages/ObserveSubscribed"
+      state:
+        $ref: "#/components/messages/ObserveState"
+      event:
+        $ref: "#/components/messages/ObserveEvent"
+      dropped:
+        $ref: "#/components/messages/ObserveDropped"
+      unsubscribed:
+        $ref: "#/components/messages/ObserveUnsubscribed"
+      error:
+        $ref: "#/components/messages/ObserveError"
+      pong:
+        $ref: "#/components/messages/ObservePong"
+operations:
+  acquireSession:
+    action: receive
+    channel:
+      $ref: "#/channels/sessionHolds"
+    messages:
+      - $ref: "#/channels/sessionHolds/messages/acquire"
+  releaseSession:
+    action: receive
+    channel:
+      $ref: "#/channels/sessionHolds"
+    messages:
+      - $ref: "#/channels/sessionHolds/messages/release"
+  sessionEvents:
+    action: send
+    channel:
+      $ref: "#/channels/sessionHolds"
+    messages:
+      - $ref: "#/channels/sessionHolds/messages/acquired"
+      - $ref: "#/channels/sessionHolds/messages/released"
+      - $ref: "#/channels/sessionHolds/messages/error"
+  openLogFollow:
+    action: receive
+    channel:
+      $ref: "#/channels/logFollows"
+    messages:
+      - $ref: "#/channels/logFollows/messages/follow"
+  closeLogFollow:
+    action: receive
+    channel:
+      $ref: "#/channels/logFollows"
+    messages:
+      - $ref: "#/channels/logFollows/messages/close"
+  logFollowOutput:
+    action: send
+    channel:
+      $ref: "#/channels/logFollows"
+    messages:
+      - $ref: "#/channels/logFollows/messages/opened"
+      - $ref: "#/channels/logFollows/messages/entry"
+      - $ref: "#/channels/logFollows/messages/dropped"
+      - $ref: "#/channels/logFollows/messages/closed"
+      - $ref: "#/channels/logFollows/messages/error"
+  openScreenStream:
+    action: receive
+    channel:
+      $ref: "#/channels/screenStreams"
+    messages:
+      - $ref: "#/channels/screenStreams/messages/open"
+  controlScreenStream:
+    action: receive
+    channel:
+      $ref: "#/channels/screenStreams"
+    messages:
+      - $ref: "#/channels/screenStreams/messages/requestKeyframe"
+      - $ref: "#/channels/screenStreams/messages/ping"
+      - $ref: "#/channels/screenStreams/messages/pointer"
+      - $ref: "#/channels/screenStreams/messages/command"
+      - $ref: "#/channels/screenStreams/messages/close"
+  screenStreamOutput:
+    action: send
+    channel:
+      $ref: "#/channels/screenStreams"
+    messages:
+      - $ref: "#/channels/screenStreams/messages/opened"
+      - $ref: "#/channels/screenStreams/messages/keyframeRequested"
+      - $ref: "#/channels/screenStreams/messages/pong"
+      - $ref: "#/channels/screenStreams/messages/pointerAccepted"
+      - $ref: "#/channels/screenStreams/messages/pointerRejected"
+      - $ref: "#/channels/screenStreams/messages/commandAccepted"
+      - $ref: "#/channels/screenStreams/messages/commandRejected"
+      - $ref: "#/channels/screenStreams/messages/statistics"
+      - $ref: "#/channels/screenStreams/messages/closed"
+      - $ref: "#/channels/screenStreams/messages/preOpenError"
+      - $ref: "#/channels/screenStreams/messages/activeError"
+      - $ref: "#/channels/screenStreams/messages/media"
+  openNetworkEvents:
+    action: receive
+    channel:
+      $ref: "#/channels/networkEvents"
+    messages:
+      - $ref: "#/channels/networkEvents/messages/open"
+  closeNetworkEvents:
+    action: receive
+    channel:
+      $ref: "#/channels/networkEvents"
+    messages:
+      - $ref: "#/channels/networkEvents/messages/close"
+  networkEventOutput:
+    action: send
+    channel:
+      $ref: "#/channels/networkEvents"
+    messages:
+      - $ref: "#/channels/networkEvents/messages/opened"
+      - $ref: "#/channels/networkEvents/messages/event"
+      - $ref: "#/channels/networkEvents/messages/dropped"
+      - $ref: "#/channels/networkEvents/messages/closed"
+      - $ref: "#/channels/networkEvents/messages/error"
+  observationClientMessages:
+    action: receive
+    channel:
+      $ref: "#/channels/observations"
+    messages:
+      - $ref: "#/channels/observations/messages/hello"
+      - $ref: "#/channels/observations/messages/subscribe"
+      - $ref: "#/channels/observations/messages/unsubscribe"
+      - $ref: "#/channels/observations/messages/ping"
+  observationOutput:
+    action: send
+    channel:
+      $ref: "#/channels/observations"
+    messages:
+      - $ref: "#/channels/observations/messages/welcome"
+      - $ref: "#/channels/observations/messages/subscribed"
+      - $ref: "#/channels/observations/messages/state"
+      - $ref: "#/channels/observations/messages/event"
+      - $ref: "#/channels/observations/messages/dropped"
+      - $ref: "#/channels/observations/messages/unsubscribed"
+      - $ref: "#/channels/observations/messages/error"
+      - $ref: "#/channels/observations/messages/pong"
+components:
+  securitySchemes:
+    bearerToken:
+      type: httpApiKey
+      name: Authorization
+      in: header
+      description: Per-daemon-boot opaque Bearer credential discovered through the registry.
+  messages:
+    ObserveHello:
+      name: ObserveHello
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/ObserveHello"
+    ObserveSubscribe:
+      name: ObserveSubscribe
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/ObserveSubscribe"
+    ObserveUnsubscribe:
+      name: ObserveUnsubscribe
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/ObserveUnsubscribe"
+    ObservePing:
+      name: ObservePing
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/ObservePing"
+    ObserveWelcome:
+      name: ObserveWelcome
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/ObserveWelcome"
+    ObserveSubscribed:
+      name: ObserveSubscribed
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/ObserveSubscribed"
+    ObserveState:
+      name: ObserveState
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/ObserveState"
+    ObserveEvent:
+      name: ObserveEvent
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/ObserveEvent"
+    ObserveDropped:
+      name: ObserveDropped
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/ObserveDropped"
+    ObserveUnsubscribed:
+      name: ObserveUnsubscribed
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/ObserveUnsubscribed"
+    ObserveError:
+      name: ObserveError
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/ObserveError"
+    ObservePong:
+      name: ObservePong
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/ObservePong"
+    Acquire:
+      name: SessionHoldAcquire
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/SessionHoldAcquire"
+    Release:
+      name: SessionHoldRelease
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/SessionHoldRelease"
+    Acquired:
+      name: SessionAcquiredEvent
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/SessionAcquiredEvent"
+    Released:
+      name: SessionReleasedEvent
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/SessionReleasedEvent"
+    Error:
+      name: SessionErrorEvent
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/SessionErrorEvent"
+    LogFollowOpen:
+      name: LogFollowOpen
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/LogFollowOpen"
+    LogFollowClose:
+      name: LogFollowClose
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/LogFollowClose"
+    LogFollowOpened:
+      name: LogFollowOpenedEvent
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/LogFollowOpenedEvent"
+    LogFollowEntry:
+      name: LogFollowEntryEvent
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/LogFollowEntryEvent"
+    LogFollowDropped:
+      name: LogFollowDroppedEvent
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/LogFollowDroppedEvent"
+    LogFollowClosed:
+      name: LogFollowClosedEvent
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/LogFollowClosedEvent"
+    LogFollowError:
+      name: LogFollowErrorEvent
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/LogFollowErrorEvent"
+    ScreenStreamOpen:
+      name: ScreenStreamOpen
+      title: Open one connection-scoped screen stream
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamOpen"
+    ScreenStreamRequestKeyframe:
+      name: ScreenStreamRequestKeyframe
+      title: Request a decoder synchronization point
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamRequestKeyframe"
+    ScreenStreamPing:
+      name: ScreenStreamPing
+      title: Verify the owned Session remains functional
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamPing"
+    ScreenStreamPointer:
+      name: ScreenStreamPointer
+      title: Advance one live mirror pointer gesture
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamPointer"
+    ScreenStreamCommand:
+      name: ScreenStreamCommand
+      title: Send one atomic live mirror input command
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamCommand"
+    ScreenStreamClose:
+      name: ScreenStreamClose
+      title: Gracefully release the stream and its Session handle
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamClose"
+    ScreenStreamOpened:
+      name: ScreenStreamOpenedEvent
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamOpenedEvent"
+    ScreenStreamKeyframeRequested:
+      name: ScreenStreamKeyframeRequestedEvent
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamKeyframeRequestedEvent"
+    ScreenStreamPong:
+      name: ScreenStreamPongEvent
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamPongEvent"
+    ScreenStreamPointerAccepted:
+      name: ScreenStreamPointerAcceptedEvent
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamPointerAcceptedEvent"
+    ScreenStreamPointerRejected:
+      name: ScreenStreamPointerRejectedEvent
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamPointerRejectedEvent"
+    ScreenStreamCommandAccepted:
+      name: ScreenStreamCommandAcceptedEvent
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamCommandAcceptedEvent"
+    ScreenStreamCommandRejected:
+      name: ScreenStreamCommandRejectedEvent
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamCommandRejectedEvent"
+    ScreenStreamStatistics:
+      name: ScreenStreamStatisticsEvent
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamStatisticsEvent"
+    ScreenStreamTouch:
+      name: ScreenStreamTouchEvent
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamTouchEvent"
+    ScreenStreamClosed:
+      name: ScreenStreamClosedEvent
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamClosedEvent"
+    ScreenStreamPreOpenError:
+      name: ScreenStreamPreOpenErrorEvent
+      title: Terminal stream error before a fenced stream identity exists
+      description: >-
+        Valid while awaiting stream.open and during opening before Session admission has
+        established streamId, deviceId, sessionId, and generation. Identity and release-reason
+        fields are forbidden in this phase.
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamPreOpenErrorEvent"
+    ScreenStreamActiveError:
+      name: ScreenStreamActiveErrorEvent
+      title: Terminal stream error after a fenced stream identity exists
+      description: >-
+        Valid during opening after Session admission and while actively streaming. The exact
+        streamId, deviceId, sessionId, generation, and release reason are required in this phase.
+      contentType: application/json
+      payload:
+        $ref: "./openapi.yaml#/components/schemas/ScreenStreamActiveErrorEvent"
+    ScreenStreamMedia:
+      name: ScreenStreamTRS1Media
+      title: One raw TRS1 configuration, keyframe, or delta envelope
+      contentType: application/octet-stream
+      payload:
+        $ref: "#/components/schemas/ScreenStreamBinaryPayload"
+      x-trail-envelope: TRS1
+    NetworkEventsOpen:
+      name: NetworkEventsOpen
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/NetworkEventsOpen"
+    NetworkEventsClose:
+      name: NetworkEventsClose
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/NetworkEventsClose"
+    NetworkEventsOpened:
+      name: NetworkEventsOpened
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/NetworkEventsOpened"
+    NetworkEvent:
+      name: NetworkEvent
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/NetworkEventEnvelope"
+    NetworkEventsDropped:
+      name: NetworkEventsDropped
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/NetworkEventsDropped"
+    NetworkEventsClosed:
+      name: NetworkEventsClosed
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/NetworkEventsClosed"
+    NetworkEventsError:
+      name: NetworkEventsError
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/NetworkEventsError"
+  schemas:
+    LogFollowOpen:
+      type: object
+      additionalProperties: false
+      required: [version, type, requestId, deviceId, clientKind, clientInstanceId, scope]
+      properties:
+        version: { $ref: "./openapi.yaml#/components/schemas/ProtocolVersion" }
+        type: { const: logs.follow }
+        requestId: { type: string, minLength: 1, maxLength: 256 }
+        deviceId: { type: string, minLength: 1, maxLength: 512 }
+        clientKind: { $ref: "./openapi.yaml#/components/schemas/ClientKind" }
+        clientInstanceId: { type: string, minLength: 1, maxLength: 256 }
+        scope: { $ref: "./openapi.yaml#/components/schemas/LogBackfillScope" }
+        applicationId: { type: [string, "null"], minLength: 1, maxLength: 255 }
+    LogFollowClose:
+      type: object
+      additionalProperties: false
+      required: [type, requestId]
+      properties:
+        type: { const: logs.close }
+        requestId: { type: string, minLength: 1, maxLength: 256 }
+    LogFollowOpenedEvent:
+      type: object
+      additionalProperties: false
+      required: [version, sequence, type, correlationId, session, scope]
+      properties:
+        version: { $ref: "./openapi.yaml#/components/schemas/ProtocolVersion" }
+        sequence: { type: integer, minimum: 1 }
+        type: { const: logs.opened }
+        correlationId: { type: string, minLength: 1 }
+        session: { $ref: "./openapi.yaml#/components/schemas/SessionSnapshot" }
+        scope: { $ref: "./openapi.yaml#/components/schemas/LogBackfillScope" }
+        applicationId: { type: [string, "null"] }
+    LogFollowEntryEvent:
+      type: object
+      additionalProperties: false
+      required: [version, sequence, type, correlationId, entry]
+      properties:
+        version: { $ref: "./openapi.yaml#/components/schemas/ProtocolVersion" }
+        sequence: { type: integer, minimum: 1 }
+        type: { const: logs.entry }
+        correlationId: { type: string, minLength: 1 }
+        entry: { $ref: "./openapi.yaml#/components/schemas/LogEntry" }
+    LogFollowDroppedEvent:
+      type: object
+      additionalProperties: false
+      required: [version, sequence, type, correlationId, count, reason]
+      properties:
+        version: { $ref: "./openapi.yaml#/components/schemas/ProtocolVersion" }
+        sequence: { type: integer, minimum: 1 }
+        type: { const: logs.dropped }
+        correlationId: { type: string, minLength: 1 }
+        count: { type: integer, minimum: 1 }
+        reason:
+          type: string
+          enum: [buffer_overflow, malformed_source_line, oversized_source_line]
+    LogFollowClosedEvent:
+      type: object
+      additionalProperties: false
+      required: [version, sequence, type, correlationId, reason]
+      properties:
+        version: { $ref: "./openapi.yaml#/components/schemas/ProtocolVersion" }
+        sequence: { type: integer, minimum: 1 }
+        type: { const: logs.closed }
+        correlationId: { type: string, minLength: 1 }
+        reason: { type: string, minLength: 1 }
+    LogFollowErrorEvent:
+      type: object
+      additionalProperties: false
+      required: [version, sequence, type, correlationId, error]
+      properties:
+        version: { $ref: "./openapi.yaml#/components/schemas/ProtocolVersion" }
+        sequence: { type: integer, minimum: 1 }
+        type: { const: logs.error }
+        correlationId: { type: string, minLength: 1 }
+        error: { $ref: "./openapi.yaml#/components/schemas/TrailError" }
+    ObserveVersion:
+      type: object
+      additionalProperties: false
+      required: [major, minor]
+      properties:
+        major: { type: integer, const: 0 }
+        minor: { type: integer, minimum: 0 }
+    ObserveClientInfo:
+      type: object
+      additionalProperties: false
+      properties:
+        kind: { $ref: "./openapi.yaml#/components/schemas/ClientKind" }
+        instanceId: { type: string, minLength: 1, maxLength: 512 }
+        name: { type: string, minLength: 1, maxLength: 512 }
+    ObserveSubscriptionId:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: Client-chosen, 1..64 bytes, unique among the live subscriptions of the connection.
+    ObserveResume:
+      type: object
+      additionalProperties: false
+      required: [epoch]
+      description: Cursor from a previous subscription. `revision` for state topics, `offset` for flow topics.
+      properties:
+        epoch: { type: string, minLength: 1 }
+        revision: { type: integer, minimum: 0 }
+        offset: { type: integer, minimum: 0 }
+    ObserveHello:
+      type: object
+      additionalProperties: false
+      required: [type, version]
+      description: Optional; only valid as the first client message.
+      properties:
+        type: { const: observe.hello }
+        version: { $ref: "#/components/schemas/ObserveVersion" }
+        client: { $ref: "#/components/schemas/ObserveClientInfo" }
+    ObserveSubscribe:
+      type: object
+      additionalProperties: false
+      required: [type, id, topic]
+      properties:
+        type: { const: observe.subscribe }
+        id: { $ref: "#/components/schemas/ObserveSubscriptionId" }
+        topic: { type: string, minLength: 1 }
+        deviceId:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: >-
+            Device-scoped topics only. A canonical device id is taken as is (the device may be
+            stopped); any other selector (`@started`, a name, a reference) resolves as on the REST
+            routes, before the observation is shared, so every spelling of one device shares it. A
+            selector that does not resolve ends that subscription with the resolver's error.
+        params:
+          type: object
+          additionalProperties: { type: string }
+        resume: { $ref: "#/components/schemas/ObserveResume" }
+    ObserveUnsubscribe:
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type: { const: observe.unsubscribe }
+        id: { $ref: "#/components/schemas/ObserveSubscriptionId" }
+    ObservePing:
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type: { const: observe.ping }
+        id: { type: string, minLength: 1, maxLength: 64 }
+    ObserveTopicDescriptor:
+      type: object
+      additionalProperties: false
+      required: [name, class, scope]
+      properties:
+        name: { type: string }
+        class: { enum: [state, flow] }
+        scope: { enum: [global, device] }
+    ObserveWelcome:
+      type: object
+      additionalProperties: false
+      required: [type, version, daemonBootId, topics, limits]
+      properties:
+        type: { const: observe.welcome }
+        version: { $ref: "#/components/schemas/ObserveVersion" }
+        daemonBootId: { type: string, minLength: 1 }
+        topics:
+          type: array
+          items: { $ref: "#/components/schemas/ObserveTopicDescriptor" }
+        limits:
+          type: object
+          additionalProperties: false
+          required: [maximumSubscriptions, maximumMessageBytes, maximumServerMessageBytes]
+          properties:
+            maximumSubscriptions: { type: integer, const: 64 }
+            maximumMessageBytes:
+              type: integer
+              const: 1048576
+              description: Largest message the client may send.
+            maximumServerMessageBytes:
+              type: integer
+              const: 16777216
+              description: >-
+                Largest message the daemon sends (a large state value goes out whole). A client sizes
+                its WebSocket receive limit to it.
+    ObserveTopicValue:
+      description: >-
+        The `value` of a state topic or the `event` of a flow topic; the shape depends on the
+        topic (see x-trail-topics). Open here because the topic set grows.
+      oneOf:
+        - $ref: "#/components/schemas/ObserveDevicesValue"
+        - $ref: "#/components/schemas/ObserveSessionsValue"
+        - $ref: "#/components/schemas/ObserveApplicationContextValue"
+        - $ref: "#/components/schemas/ObserveCrashesEvent"
+        - $ref: "#/components/schemas/ObserveCameraValue"
+        - $ref: "#/components/schemas/ObserveLocationTripValue"
+        - $ref: "#/components/schemas/ObserveLocationTripPathValue"
+        - $ref: "#/components/schemas/ObserveDeviceDriversValue"
+        - $ref: "#/components/schemas/ObserveDeviceArtValue"
+        - $ref: "#/components/schemas/ObserveQuitSettingsValue"
+        - $ref: "#/components/schemas/ObserveCaptureSettingsValue"
+        - $ref: "#/components/schemas/ObservePlatformSetupValue"
+        - $ref: "#/components/schemas/ObserveToolsetsValue"
+        - $ref: "#/components/schemas/ObserveCommandLinkValue"
+    ObserveDeviceDriversValue:
+      description: Topic `deviceDrivers`; the `DeviceDriversResponse` shape of who uses the device.
+      $ref: "./openapi.yaml#/components/schemas/DeviceDriversResponse"
+    ObserveCameraValue:
+      description: >-
+        Topic `camera`; a reading (see x-trail-topic-reading) of the device's Camera runtime health, the
+        `CameraRuntimeHealthResponse` shape in `data`.
+      type: object
+      required: [state]
+      properties:
+        state: { enum: [available, unavailable] }
+        data: { $ref: "./openapi.yaml#/components/schemas/CameraRuntimeHealthResponse" }
+        error: { $ref: "./openapi.yaml#/components/schemas/TrailError" }
+    ObserveDeviceArtValue:
+      type: object
+      additionalProperties: false
+      required: [profiles]
+      description: >-
+        Topic `deviceArt`; the hardware profiles whose shell art Trail downloaded into
+        its data folder (Android Studio's art from AOSP, for an AVD without a local skin), sorted.
+      properties:
+        profiles:
+          type: array
+          items: { type: string }
+    ObserveQuitSettingsValue:
+      description: >-
+        Topic `quitSettings`; the `GET /v0/quit-settings` shape.
+      $ref: "./openapi.yaml#/components/schemas/QuitSettingsResponse"
+    ObserveCaptureSettingsValue:
+      description: >-
+        Topic `captureSettings`; the `GET /v0/capture-settings` shape.
+      $ref: "./openapi.yaml#/components/schemas/CaptureSettings"
+    ObservePlatformSetupValue:
+      description: >-
+        Topic `platformSetup`; the `GET /v0/platform-setup` shape.
+      $ref: "./openapi.yaml#/components/schemas/PlatformSetupResponse"
+    ObserveToolsetsValue:
+      description: >-
+        Topic `toolsets`; the `GET /v0/toolsets` shape.
+      $ref: "./openapi.yaml#/components/schemas/ToolsetsResponse"
+    ObserveCommandLinkValue:
+      type: object
+      additionalProperties: false
+      required: [state, channel]
+      description: >-
+        Topic `commandLink`; the managed `trail` command link in the user's terminal
+        folder (`~/.local/bin/trail`), the facts `trail cli status --json` reports in `data` (without
+        the `PATH` fields, which depend on who asks). `state` is `points_here` when the link points to
+        the daemon's own installation (daemon and clients are the same build).
+      properties:
+        location: { type: string, description: "The link's path; absent for a development build without TRAIL_COMMAND_LINK_DIR." }
+        state: { enum: [absent, points_here, points_to_another_trail, not_trails] }
+        target: { type: string }
+        targetExists: { type: boolean }
+        targetVersion: { type: string }
+        channel: { enum: [homebrew, app, standalone] }
+        message: { type: string, description: "Why the link is left alone, for not_trails." }
+    ObserveScenarioRunValue:
+      description: >-
+        Topic `scenarioRun`; the device's latest Scenario Run (`ScenarioRunResponse`
+        shape). No value until the device's first Run since the daemon started.
+      $ref: "./openapi.yaml#/components/schemas/ScenarioRunResponse"
+    ObserveLocationTripValue:
+      description: Topic `locationTrip`; the `LocationTripStatusResponse` shape of the device's trip.
+      $ref: "./openapi.yaml#/components/schemas/LocationTripStatusResponse"
+    ObserveLocationTripPathValue:
+      description: Topic `locationTripPath`; the `LocationTripPathResponse` shape of the device's trip road.
+      $ref: "./openapi.yaml#/components/schemas/LocationTripPathResponse"
+    ObserveDevicesValue:
+      description: Topic `devices`; the `GET /v0/devices` shape.
+      $ref: "./openapi.yaml#/components/schemas/DeviceListResponse"
+    ObserveSessionsValue:
+      type: object
+      additionalProperties: false
+      required: [snapshots]
+      description: Topic `sessions`.
+      properties:
+        snapshots:
+          type: array
+          items: { $ref: "./openapi.yaml#/components/schemas/SessionSnapshot" }
+    ObserveApplicationContextValue:
+      description: Topic `applicationContext`; the application context of one device.
+      $ref: "./openapi.yaml#/components/schemas/ApplicationContextResponse"
+    ObserveCrashesEvent:
+      type: object
+      additionalProperties: false
+      required: [change, crash]
+      description: Topic `crashes`; one crash of a watched device, as `listCrashes` returns it.
+      properties:
+        change:
+          description: "`created` the first time the crash is known, `updated` after (its system report arrived, or the wait ended)."
+          enum: [created, updated]
+        crash: { $ref: "./openapi.yaml#/components/schemas/CrashSummary" }
+    ObserveSubscribed:
+      type: object
+      required: [type, id, topic, class, epoch]
+      description: >-
+        First message of a subscription. State: `revision` plus either `value` (snapshot) or
+        `unchanged: true` (the resume matched). Flow: `offset` (the last offset the client
+        already saw, or the current tip) plus `resync`; replayed events follow as observe.event.
+      properties:
+        type: { const: observe.subscribed }
+        id: { $ref: "#/components/schemas/ObserveSubscriptionId" }
+        topic: { type: string }
+        class: { enum: [state, flow] }
+        epoch: { type: string, minLength: 1 }
+        revision: { type: integer, minimum: 0 }
+        value: { $ref: "#/components/schemas/ObserveTopicValue" }
+        unchanged: { type: boolean, const: true }
+        offset: { type: integer, minimum: 0 }
+        resync: { type: boolean }
+    ObserveState:
+      type: object
+      additionalProperties: false
+      required: [type, id, revision, observedAtMonotonicNanoseconds, value]
+      properties:
+        type: { const: observe.state }
+        id: { $ref: "#/components/schemas/ObserveSubscriptionId" }
+        revision: { type: integer, minimum: 1 }
+        observedAtMonotonicNanoseconds: { type: integer, minimum: 0 }
+        value: { $ref: "#/components/schemas/ObserveTopicValue" }
+    ObserveEvent:
+      type: object
+      additionalProperties: false
+      required: [type, id, offset, event]
+      properties:
+        type: { const: observe.event }
+        id: { $ref: "#/components/schemas/ObserveSubscriptionId" }
+        offset: { type: integer, minimum: 1 }
+        event: { $ref: "#/components/schemas/ObserveTopicValue" }
+    ObserveDropped:
+      type: object
+      additionalProperties: false
+      required: [type, id, count, reason]
+      properties:
+        type: { const: observe.dropped }
+        id: { $ref: "#/components/schemas/ObserveSubscriptionId" }
+        count: { type: integer, minimum: 1 }
+        reason: { type: string, description: "Currently `subscriberBuffer`; clients must tolerate new values." }
+    ObserveUnsubscribed:
+      type: object
+      additionalProperties: false
+      required: [type, id, reason]
+      description: Last message of a subscription; the connection stays open.
+      properties:
+        type: { const: observe.unsubscribed }
+        id: { $ref: "#/components/schemas/ObserveSubscriptionId" }
+        reason: { enum: [client, sourceEnded, deviceGone, error] }
+        error: { $ref: "./openapi.yaml#/components/schemas/TrailError" }
+    ObserveError:
+      type: object
+      additionalProperties: false
+      required: [type, error]
+      description: >-
+        Without `id`: fatal and connection-wide; the daemon closes the connection after it. With `id`:
+        that one request was refused (a subscribe reusing a live id, an unsubscribe of an unknown id);
+        the connection and every live subscription go on.
+      properties:
+        type: { const: observe.error }
+        id: { type: string, minLength: 1, maxLength: 64 }
+        error: { $ref: "./openapi.yaml#/components/schemas/TrailError" }
+    ObservePong:
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type: { const: observe.pong }
+        id: { type: string, minLength: 1, maxLength: 64 }
+    ScreenStreamBinaryPayload:
+      type: string
+      format: binary
+      minLength: 45
+      maxLength: 8388652
+      description: >-
+        Raw bytes, not JSON or base64. Exactly one 44-byte TRS1 header plus its declared
+        non-empty payload occupies each binary WebSocket message.
+    NetworkEventsOpen:
+      type: object
+      additionalProperties: false
+      required: [type, requestId, deviceId, trafficId, clientKind, clientInstanceId]
+      properties:
+        type: { type: string, const: network.events.open }
+        requestId: { type: string, minLength: 1, maxLength: 512 }
+        deviceId: { type: string, minLength: 1, maxLength: 512 }
+        trafficId: { type: string, minLength: 1, maxLength: 255 }
+        clientKind: { type: string, enum: [cli, desktop, mcp, test, unknown] }
+        clientInstanceId: { type: string, minLength: 1, maxLength: 512 }
+    NetworkEventsClose:
+      type: object
+      additionalProperties: false
+      required: [type, requestId]
+      properties:
+        type: { type: string, const: network.events.close }
+        requestId: { type: string, minLength: 1, maxLength: 512 }
+    NetworkEventsOpened:
+      allOf:
+        - $ref: "#/components/schemas/NetworkEventsCommon"
+        - type: object
+          required: [streamId, deviceId, sessionId, generation, trafficId]
+          properties:
+            type: { type: string, const: network.events.opened }
+            streamId: { type: string, minLength: 1 }
+            deviceId: { type: string, minLength: 1 }
+            sessionId: { type: string, minLength: 1 }
+            generation: { type: integer, minimum: 1 }
+            trafficId: { type: string, minLength: 1 }
+    NetworkEventEnvelope:
+      allOf:
+        - $ref: "#/components/schemas/NetworkEventsActive"
+        - type: object
+          required: [event]
+          properties:
+            type: { type: string, const: network.events.event }
+            event: { type: object }
+    NetworkEventsDropped:
+      allOf:
+        - $ref: "#/components/schemas/NetworkEventsActive"
+        - type: object
+          required: [count]
+          properties:
+            type: { type: string, const: network.events.dropped }
+            count: { type: integer, minimum: 1 }
+    NetworkEventsClosed:
+      allOf:
+        - $ref: "#/components/schemas/NetworkEventsActive"
+        - type: object
+          required: [reason]
+          properties:
+            type: { type: string, const: network.events.closed }
+            reason:
+              type: string
+              enum: [clientRequest, disconnected, cancelled, trafficStopped, daemonShutdown, invalidated]
+    NetworkEventsError:
+      allOf:
+        - $ref: "#/components/schemas/NetworkEventsCommon"
+        - type: object
+          properties:
+            type: { type: string, const: network.events.error }
+            streamId: { type: [string, "null"] }
+            deviceId: { type: [string, "null"] }
+            trafficId: { type: [string, "null"] }
+            error: { type: object }
+          required: [error]
+    NetworkEventsCommon:
+      type: object
+      required: [version, sequence, type, correlationId]
+      properties:
+        version:
+          type: object
+          required: [major, minor]
+          properties:
+            major: { type: integer, const: 0 }
+            minor: { type: integer, minimum: 0 }
+        sequence: { type: integer, minimum: 1 }
+        type: { type: string }
+        correlationId: { type: string, minLength: 1 }
+    NetworkEventsActive:
+      allOf:
+        - $ref: "#/components/schemas/NetworkEventsCommon"
+        - type: object
+          required: [streamId, deviceId, trafficId]
+          properties:
+            streamId: { type: string, minLength: 1 }
+            deviceId: { type: string, minLength: 1 }
+            trafficId: { type: string, minLength: 1 }
+x-trail-upgrade-policy:
+  listener: exact-loopback-127.0.0.1
+  canonicalHost: "127.0.0.1:<registry-port>"
+  originPolicy: reject-if-present
+  requestHeaders:
+    Authorization:
+      required: true
+      value: Bearer plus the per-boot opaque registry credential
+    Host:
+      required: true
+      value: exact canonicalHost from the daemon registry
+    X-Trail-Protocol-Version:
+      required: true
+      value: requested major.minor
+  responseHeaders:
+    X-Trail-Protocol-Version: selected major.minor
+  protocolVersion: "0.1"
+  screenStreamUpgradeFailure: >-
+    Authentication, Host, Origin, or version failure rejects the HTTP upgrade. Because no
+    WebSocket exists yet, no terminal text event or WebSocket close code is emitted.
+x-trail-topics:
+  - name: devices
+    class: state
+    scope: global
+    params: none
+    payload: openapi.yaml#/components/schemas/DeviceListResponse (the GET /v0/devices shape)
+  - name: sessions
+    class: state
+    scope: global
+    params: none
+    payload: "object { snapshots: SessionSnapshot[] } (openapi.yaml#/components/schemas/SessionSnapshot)"
+  - name: applicationContext
+    class: state
+    scope: device
+    params: none
+    payload: openapi.yaml#/components/schemas/ApplicationContextResponse (deviceId required on subscribe)
+  - name: crashes
+    class: flow
+    scope: global
+    params: none
+    payload: "object { change: created|updated, crash: CrashSummary } (openapi.yaml#/components/schemas/CrashSummary)"
+  - name: perception
+    class: state
+    scope: device
+    params: "applicationId (required), intervalMs (250..2000, default 250)"
+    payload: "reading of openapi.yaml#/components/schemas/PerceptionSnapshotResponse"
+    source: >-
+      re-read when the screen may have changed (Android Emulator: the Runner's accessibility-event push; iOS Simulator: SimulatorKit framebuffer redraws), never faster than intervalMs apart, plus a 5000 ms safety read; a read that meets one of the device's own mutations in flight is read again, not sent. Once per (topic, device, params) while subscribed; an unchanged screen is not re-sent
+  - name: accessibilityTree
+    class: state
+    scope: device
+    params: "detail (standard|full, default standard), applicationId, include (comma-separated layers), intervalMs (250..2000, default 250)"
+    payload: "reading of openapi.yaml#/components/schemas/AccessibilityTreeResponse"
+    source: >-
+      as perception: re-read on the screen change signal (Android Runner push, iOS framebuffer redraws), never faster than intervalMs apart, plus a 5000 ms safety read
+  - name: screenGate
+    class: state
+    scope: device
+    params: none
+    payload: >-
+      object with three readings, sent whole when any changes: protectedScreen (reading of
+      openapi.yaml#/components/schemas/ProtectedScreenResponse), deviceLock (reading of
+      openapi.yaml#/components/schemas/SessionProbeResponse) and biometricPrompt (reading of
+      openapi.yaml#/components/schemas/BiometricPromptResponse); what on screen stands between the
+      user and the app (a secure window, the lock or a credential entry, a biometric sheet)
+    source: >-
+      each part on its own source. Android Emulator: every part re-read on the Runner's screen change
+      push plus a 5000 ms safety read, every 1000 ms while the Runner is down (a locked device). iOS
+      Simulator: protectedScreen (no reader) and deviceLock (no lock reported) are constants, read once per
+      subscription and never on a timer,
+      biometricPrompt on framebuffer redraws, never faster than 350 ms apart (5000 ms safety). A probe that differs from the last
+      emitted deviceLock only in per-read fields (roundTripMilliseconds, metadata, the Session's
+      idleSinceMonotonicNanoseconds and the daemon observer's own finite leases) is not a change
+  - name: fold
+    class: state
+    scope: device
+    params: none
+    payload: "reading of openapi.yaml#/components/schemas/DeviceFoldResponse"
+    source: >-
+      re-read on the device's fold signal (iOS Simulator: CoreDevice hinge, display and orientation updates; Android Emulator: gRPC posture notifications) plus a safety interval (iOS 30000 ms, Android 5000 ms)
+  - name: performance
+    class: state
+    scope: device
+    params: "applicationId, processId (positive integer)"
+    payload: "reading of openapi.yaml#/components/schemas/PerformanceSampleResponse"
+    source: one daemon poll per (topic, device, params) while subscribed, every 1500 ms
+  - name: simulatorServices
+    class: state
+    scope: device
+    params: "bundleId"
+    payload: "reading of openapi.yaml#/components/schemas/SimulatorProfileResponse"
+    source: >-
+      re-read when the daemon's Simulator profile controller changes the profile and when a guest job the profile keeps off exits by itself (host process-exit event on the job's pid, re-resolved after each read), plus a 30000 ms safety read (the device booting or shutting down has no event here)
+  - name: accessibilitySettings
+    class: state
+    scope: device
+    params: "mode (fast|full, default full)"
+    payload: "reading of openapi.yaml#/components/schemas/AccessibilitySettingsResponse"
+    source: >-
+      re-read on Trail's own setting changes and the platform signal (iOS Simulator: file-system events on the simulator's accessibility preference files; Android Emulator: the Runner's settings push, from content observers on the system, secure and global settings), plus a 30000 ms safety read
+  - name: reactNative
+    class: state
+    scope: device
+    params: "applicationId (required)"
+    payload: "reading of openapi.yaml#/components/schemas/ReactNativeStatusResponse"
+    source: >-
+      re-read on the daemon's inspector session changes and when the dev-server process behind the Metro found by the last read exits (host process-exit event, re-armed on each read; Metro stopping shows at once), plus a 5000 ms safety read (Metro starting is the remaining gap: it has no event until a spike finds one)
+  - name: networkTraffic
+    class: state
+    scope: device
+    params: none
+    payload: "reading of openapi.yaml#/components/schemas/NetworkTrafficStateResponse"
+    source: >-
+      re-read when the daemon's network traffic controller changes state, plus a 30000 ms safety read
+  - name: biometricEnrollment
+    class: state
+    scope: device
+    params: none
+    payload: "reading of openapi.yaml#/components/schemas/BiometricEnrollmentResponse"
+    source: >-
+      re-read on Trail's own enrollment changes, the iOS Simulator's enrollment Darwin notification and,
+      on the Android Emulator (enrolled from Settings), the Runner's screen change push; plus a 30000 ms
+      safety read
+  - name: captures
+    class: state
+    scope: global
+    params: none
+    payload: "openapi.yaml#/components/schemas/CaptureListResponse (the whole gallery, newest first)"
+    source: >-
+      re-read when the daemon changes the gallery (a Capture saved, a video started or stopped, a manifest
+      rewritten, an import, a delete; signals within 150 ms are one read) and when a package is added,
+      removed or renamed in the gallery folder outside Trail (FSEvents on macOS; writes inside a package do
+      not count); plus a safety read every 300000 ms on macOS, 30000 ms on a host without folder events
+  - name: applications
+    class: state
+    scope: device
+    params: none
+    payload: "reading of openapi.yaml#/components/schemas/ApplicationListResponse"
+    source: >-
+      re-read when an application is installed, updated or removed (Android Emulator: the Runner's package
+      broadcasts; iOS Simulator: file-system events on the simulator's bundle folder), plus a 30000 ms
+      safety read
+  - name: regional
+    class: state
+    scope: device
+    params: none
+    payload: "reading of openapi.yaml#/components/schemas/RegionalSettingsResponse"
+    source: >-
+      re-read after every language, region, time zone or time change made through the daemon (CLI, MCP,
+      an agent, a Desktop) and when the device itself changes (Android Emulator: the Runner's locale,
+      time zone and time broadcasts; iOS Simulator: file-system events on the simulator's global
+      preferences, the Settings app), plus a 30000 ms safety read
+  - name: rotationLock
+    class: state
+    scope: device
+    params: none
+    payload: "reading of openapi.yaml#/components/schemas/DeviceRotationLockResponse (unavailable on a device without its own rotation lock: simulators, emulators, iOS devices)"
+    source: >-
+      re-read after every change made through the daemon and on the Runner's settings push (physical Android:
+      Settings.System.ACCELEROMETER_ROTATION and USER_ROTATION, so the Settings app, a quick
+      setting or another tool is seen at once), plus a 30000 ms safety read; while the device is locked
+      and the Runner is down there is no push, so it reads every 1000 ms (the android_locked_runner poll exception)
+  - name: devicePairings
+    class: state
+    scope: global
+    params: none
+    payload: "openapi.yaml#/components/schemas/PhysicalDevicePairingsResponse (the attempts, never a code or a QR payload)"
+    source: >-
+      pushed by the platform adapter at every state change of a pairing attempt (QR scanned, paired, route up, failed,
+      expired) and when a finished attempt leaves the list about a minute later; a snapshot on subscribing. The attempt
+      waits for the phone on its own deadline (120 s) and nothing polls on behalf of the topic
+  - name: adbLocalNetworkBlocked
+    class: state
+    scope: global
+    params: none
+    payload: "boolean (true when the ADB server has evidence of blocked Local Network access)"
+    source: >-
+      snapshot on subscribing and a change when Trail observes an ADB Local Network refusal or
+      when a usable wireless route clears the evidence; no polling. False includes no evidence yet.
+  - name: physicalDevicePreferences
+    class: state
+    scope: global
+    params: none
+    payload: "openapi.yaml#/components/schemas/PhysicalDevicePreferencesResponse"
+    source: >-
+      snapshot on subscribing and a change whenever a client changes the daemon-wide physical device settings
+      (POST /v0/physical-device-preference-changes from a Desktop or the CLI); no polling.
+  - name: adbServerRestartOffered
+    class: state
+    scope: global
+    params: none
+    payload: "boolean (true when Local Network is blocked and the adb server was not started by this Trail, so POST /v0/adb-server-restarts would help)"
+    source: >-
+      snapshot on subscribing and a change on the same signals as adbLocalNetworkBlocked (an ADB Local
+      Network refusal, a usable wireless route, the adb server restart); no polling.
+  - name: screenReader
+    class: state
+    scope: device
+    params: none
+    payload: "reading of openapi.yaml#/components/schemas/ScreenReaderStateResponse"
+    source: >-
+      re-read after every switch made through the daemon (CLI, MCP, an agent, a Desktop) and, on the iOS
+      Simulator, on file-system events of its accessibility preferences (VoiceOver switched in Settings)
+      and, on the Android Emulator, on the Runner's settings push (TalkBack switched in
+      Settings, enabled_accessibility_services); plus a 30000 ms safety read
+  - name: screenReaderCursor
+    class: state
+    scope: device
+    params: none
+    payload: "reading of openapi.yaml#/components/schemas/ScreenReaderReadResponse (read: cursor; unavailable while the reader is off)"
+    source: >-
+      re-read after every screen reader command or cursor move made through the daemon and whenever the
+      reader speaks (the screenReaderSpeech follower), plus a 30000 ms safety read
+  - name: screenReaderSpeech
+    class: flow
+    scope: device
+    params: none
+    payload: "openapi.yaml#/components/schemas/ScreenReaderUtterance (one phrase per event, mark order)"
+    source: >-
+      the reader's speech journal read by the daemon from its last mark when the platform says it grew
+      (iOS Simulator and physical iPhone/iPad: VoiceOver's own log, pushed; Android: the Runner's
+      runner.screen-reader.changed push), with a 30000 ms safety read and a backoff while the source is
+      down; one reader per device shared with screenReaderCursor and only while somebody subscribes;
+      phrases said before the subscription are not sent
+  - name: networkCondition
+    class: state
+    scope: device
+    params: none
+    payload: "reading of openapi.yaml#/components/schemas/NetworkConditionStateResponse (the device's current traffic; unavailable without one, or with one that cannot be shaped)"
+    source: >-
+      re-read after every condition applied, cleared or reconciled through the daemon (CLI, MCP, an agent, a
+      Desktop) and every change of the device's traffic (start, stop, lifecycle); the condition lives in the
+      daemon's proxy, so nothing changes it outside the daemon; plus a 30000 ms safety read
+  - name: hostCameras
+    class: state
+    scope: device
+    params: none
+    payload: "reading of openapi.yaml#/components/schemas/HostCameraCatalogResponse (the Mac cameras the device's Camera can use as a webcam source)"
+    source: >-
+      re-read when a Mac camera is plugged in or out (AVFoundation discovery session); Trail's camera grant
+      has no notification, so a client that asked macOS for it subscribes again; plus a 60000 ms safety read
+  - name: screenGeometry
+    class: state
+    scope: device
+    params: none
+    payload: "reading of openapi.yaml#/components/schemas/ScreenInfoResponse (viewport, pixel size, orientation and lit display)"
+    source: >-
+      re-read after every turn or fold made through the daemon (CLI, MCP, an agent, a Desktop) and on the
+      platform's geometry signal: iOS Simulator, the CoreDevice display reports (a turn from Device Hub or the
+      guest) and the fold controller; Android Emulator, the Runner's screen change push (a turn relayouts every
+      window) and the fold posture; reads at least 300 ms apart, a reading whose geometry did not change is not
+      sent again; plus a 30000 ms safety read
+  - name: location
+    class: state
+    scope: device
+    params: none
+    payload: "reading of openapi.yaml#/components/schemas/LocationReadbackResponse"
+    source: >-
+      re-read after every location set or cleared through the daemon (CLI, MCP, an agent, a Desktop) and
+      every status of the device's trip; plus a safety read every 5000 ms on the Android Emulator
+      (its GPS fix is read back, so Extended Controls show) and every 30000 ms on the iOS Simulator, which
+      cannot be read back (a location set from Xcode or simctl outside Trail never shows)
+  - name: locationPlaces
+    class: state
+    scope: global
+    params: none
+    payload: "openapi.yaml#/components/schemas/LocationPlacesResponse"
+    source: >-
+      re-read after every place saved, pinned or deleted through the daemon (only the daemon writes the
+      places file), plus a 30000 ms safety read
+  - name: deepLinks
+    class: state
+    scope: global
+    params: "applicationId (required)"
+    payload: "openapi.yaml#/components/schemas/SavedDeepLinkCollectionResponse"
+    source: >-
+      re-read after every Deep Link saved or deleted through the daemon for that application (only the
+      daemon writes the library), plus a 30000 ms safety read
+  - name: appDataSources
+    class: state
+    scope: device
+    params: "applicationId (required)"
+    payload: "reading of openapi.yaml#/components/schemas/AppDataSourcesResponse"
+    source: >-
+      re-read when the application's data folder changes (iOS Simulator: FSEvents on its container, tmp/ and
+      Library/Caches/ left out) and when the device's applications change; plus a safety read every 3000 ms
+      on the Android Emulator (no file signal; only while subscribed) and every 30000 ms on the iOS Simulator
+  - name: appDataContent
+    class: state
+    scope: device
+    params: "applicationId, sourceId (required)"
+    payload: "reading of openapi.yaml#/components/schemas/AppDataContentResponse"
+    source: >-
+      re-read when the application's data folder changes (iOS Simulator: FSEvents on its container, tmp/ and
+      Library/Caches/ left out) and when the device's applications change; plus a safety read every 3000 ms
+      on the Android Emulator (no file signal; only while subscribed) and every 30000 ms on the iOS Simulator
+  - name: appDataTable
+    class: state
+    scope: device
+    params: "applicationId, sourceId, table (required); offset, limit, includeInternal (true|false)"
+    payload: "reading of openapi.yaml#/components/schemas/AppDataTableResponse"
+    source: >-
+      re-read when the application's data folder changes (iOS Simulator: FSEvents on its container, tmp/ and
+      Library/Caches/ left out) and when the device's applications change; plus a safety read every 3000 ms
+      on the Android Emulator (no file signal; only while subscribed) and every 30000 ms on the iOS Simulator
+  - name: permissions
+    class: state
+    scope: device
+    params: "applicationId (required)"
+    payload: "reading of openapi.yaml#/components/schemas/AppPermissionsResponse"
+    source: >-
+      re-read on a platform change signal (iOS Simulator: file-system events on the simulator's TCC and
+      settings files; Android: the Runner's PackageManager permission listener and the foreground application change) plus a safety interval (30000 ms), once per (topic, device, params) while subscribed; signals within
+      150 ms, or during a read, are one read; an unchanged list is not re-sent
+  - name: camera
+    class: state
+    scope: device
+    params: none
+    payload: "reading of openapi.yaml#/components/schemas/CameraRuntimeHealthResponse"
+    source: >-
+      pushed by the daemon's Camera controller whenever a lifecycle operation (set source, clear, restart,
+      release, confirm, health read, cleanup, device restart) leaves the device in a new Camera state; never
+      read on a timer (a read takes the device's Camera lifecycle slot). A subscriber that finds no state
+      since the daemon started gets one health read that lifecycle requests wait for instead of answering
+      claimConflict. After an operation healthy is false only for a failed runtime; a producer that stops
+      on its own between operations shows on the next operation or health read
+  - name: locationTrip
+    class: state
+    scope: device
+    params: none
+    payload: openapi.yaml#/components/schemas/LocationTripStatusResponse (deviceId required on subscribe)
+    source: >-
+      pushed by the trip player at every status it takes (routing while the daemon traces the road,
+      start, each one-second step, pause, resume, configure, stop, completion, failure); idle until the
+      device's first trip since the daemon started, and a finished trip stays in its terminal
+      phase until the next one starts. One trip per device: a teleport, a clear or a new trip from any
+      client ends the running one
+  - name: locationTripPath
+    class: state
+    scope: device
+    params: none
+    payload: openapi.yaml#/components/schemas/LocationTripPathResponse (deviceId required on subscribe)
+    source: >-
+      pushed by the daemon once per trip (and when a trip ends because of a teleport or a clear): the
+      simplified road, up to 5000 points, keyed by `pathRevision`, which the `locationTrip` status
+      repeats while the trip plays. Snapshot on subscribe, then each change; empty (revision 0, no
+      points) until the device's first trip and after a teleport or clear. A stopped or finished trip
+      keeps its road until the next one
+  - name: scenarioRun
+    class: state
+    scope: device
+    params: none
+    payload: openapi.yaml#/components/schemas/ScenarioRunResponse (deviceId required on subscribe)
+    source: >-
+      pushed by the daemon's Scenario Run controller at every change of the device's latest Run (started,
+      each step running/passed/failed/skipped, the final verdict); never read on a timer. No value until the
+      device's first Run since the daemon started; a finished Run stays until the next one starts
+  - name: deviceDrivers
+    class: state
+    scope: device
+    params: none
+    payload: openapi.yaml#/components/schemas/DeviceDriversResponse (deviceId required on subscribe)
+    source: >-
+      recomputed from the device's Session owners at every lease acquired or released (the same lifecycle
+      records as `sessions`), and once more when a client's 15 s grace after its last lease ends (a deadline
+      timer, not a tick); never reads the device and never opens a Session. The daemon's own owners are
+      left out. Every subscriber gets the same list; a client hides its own entry by instance id
+  - name: deviceArt
+    class: state
+    scope: global
+    params: none
+    payload: "object { profiles: string[] } (hardware profiles whose shell art Trail downloaded, sorted)"
+    source: >-
+      re-read when a download lands. A frame request never waits for the download: it starts it and
+      answers without the shell; a client resolves the frame again (and loads a fold's 3D model) when the
+      device's profile appears here. Plus a 300000 ms safety read for a folder removed outside Trail
+  - name: quitSettings
+    class: state
+    scope: global
+    params: none
+    payload: openapi.yaml#/components/schemas/QuitSettingsResponse
+    source: >-
+      pushed by the daemon's quit settings store at every change (Desktop, CLI or MCP); never read on a
+      timer
+  - name: captureSettings
+    class: state
+    scope: global
+    params: none
+    payload: openapi.yaml#/components/schemas/CaptureSettings
+    source: >-
+      pushed by the daemon's capture settings store at every change (Desktop, CLI or MCP) and when the
+      System Audio Recording permission outcome changes; never read on a timer
+  - name: platformSetup
+    class: state
+    scope: global
+    params: none
+    payload: openapi.yaml#/components/schemas/PlatformSetupResponse
+    source: >-
+      pushed by the daemon's platform setup service at each change of a detected fact or of a setup job
+      (phase and outcome at once, progress at most every 250 ms), from any surface; never read on a timer
+  - name: hostReadiness
+    class: state
+    scope: global
+    params: none
+    payload: openapi.yaml#/components/schemas/HostReadinessResponse
+    source: >-
+      the Doctor's readiness, read again on a signal only (device catalog, holders, platform setup
+      detection, adb local-network evidence, frame repair; debounced 150 ms); no timer and an unchanged
+      reading is not pushed
+  - name: toolsets
+    class: state
+    scope: global
+    params: none
+    payload: openapi.yaml#/components/schemas/ToolsetsResponse
+    source: >-
+      pushed by the daemon's toolsets store at every change (Desktop, CLI or MCP); never read on a
+      timer
+  - name: commandLink
+    class: state
+    scope: global
+    params: none
+    payload: "ObserveCommandLinkValue (location, state, target, targetExists, targetVersion, channel, message)"
+    source: >-
+      re-read when an entry is added, removed or renamed in the link's folder (`trail cli install|remove`,
+      the Desktop, or anyone) or in the folder of the link's target and, inside an app bundle, in every
+      folder up to the one that holds the `.app` (the Trail it points to removed, moved or replaced);
+      FSEvents on macOS, a folder that does not exist through its nearest existing parent; signals within
+      150 ms are one read. Events only: no safety read, no timer (a host without folder events reads once).
+      Install and remove stay explicit client actions (`trail cli`, MCP `trail_command_link`, the
+      Desktop's Settings); the topic only reports the link
+x-trail-topic-reading: >-
+  Per-device topics that carry a reading (whatever feeds them: an event, a change signal or an interval) send: {"state":"available","data":<payload>} or
+  {"state":"unavailable","error":<openapi.yaml#/components/schemas/TrailError>}. A device that is off, a
+  Session that is not there or a missing capability is an unavailable reading; the subscription stays and
+  the next reading arrives on it. An unknown or malformed param refuses the subscription.
+x-trail-observations-lifecycle:
+  channel: /v0/observations
+  firstServerMessage: observe.welcome (sent right after the upgrade, before any client message)
+  firstClientMessage: optional observe.hello, only as the first message
+  helloVersionMismatch: observe.error (fatal) then close
+  upgradeGuard: same request guard as the other WebSocket routes
+  snapshotOnSubscribe: observe.subscribed (state carries value; flow carries offset)
+  state: >-
+    latest-only per subscription; equal values never emit; each distinct value gets a revision that is
+    opaque and strictly increasing per topic key, never reused by a later source of the key nor by a later
+    daemon run (one daemon-wide counter seeded from the wall clock), so revisions are comparable across
+    subscriptions; it is not contiguous
+  flow: events carry a per-topic offset starting at 1; loss is reported by observe.dropped before the next event
+  resume:
+    cursor: epoch plus position (revision for state, offset for flow)
+    state: unchanged (same epoch and revision, subscribed carries unchanged true) or a fresh value
+    flow: replay (the ring covers; missed events follow subscribed, resync false) or resync (resync true, offset is the current tip)
+    epochChange: a restarted source or daemon has a new epoch; the client resumes from a snapshot
+  subscriptionErrors: >-
+    unknown topic, missing deviceId, or limit answer observe.unsubscribed with
+    reason error for that id; the connection stays open
+  unsubscribeReasons: [client, sourceEnded, deviceGone, error]
+  daemonShutdown: every subscription ends with reason error and a retryable daemon_unavailable error
+  clientEndPolicy: >-
+    TrailClient finishes a stream only on client, deviceGone or a non-retryable error; sourceEnded and a
+    retryable error yield stale once and resubscribe that subscription with the reconnect backoff
+  fatalErrors: observe.error without id (unreadable message, binary frame, version); the connection closes
+  requestErrors: observe.error with id (duplicate subscribe id, unknown unsubscribe id); the connection stays open
+  oversizedClientMessage: the transport closes the socket without an observe.error
+  limits:
+    maximumSubscriptions: 64
+    maximumMessageBytes: 1048576
+    maximumServerMessageBytes: 16777216
+    subscriptionIdBytes: 1..64
+  sequence: none; there is no per-connection sequence
+  clientBinaryMessages: forbidden (fatal observe.error)
+  serverBinaryFrames: reserved
+  serverPing: disabled (WebSocket ping is a server-wide setting, off today); liveness is observe.ping/observe.pong
+  cursorReplay: flow only, bounded by the daemon ring
+  automaticReconnect: client library (TrailClient), not protocol; backoff 100 ms doubling to 5 s with jitter, resubscribing with resume
+x-trail-lifecycle:
+  firstClientMessage: session.acquire
+  ownershipBeginsAt: session.acquired
+  terminalEvents: [session.released, error]
+  disconnectReleasesLease: true
+  cursorReplay: false
+  originPolicy: reject-if-present
+  requiredHeaders: [Authorization, Host, X-Trail-Protocol-Version]
+x-trail-log-follow-lifecycle:
+  phases: [awaitingOpen, opening, active, closing, terminal]
+  firstClientMessage: logs.follow
+  firstServerMessage: logs.opened-or-logs.error
+  ownershipBeginsDuring: opening
+  sequence: connection-local and contiguous, starts at 1
+  cursorReplay: false
+  automaticReconnect: false
+  disconnectDuringBootstrap: late producer is closed and never publishes logs.opened
+  cleanup: source process is terminated before the Session lease is released
+  bounds:
+    clientTextMessageBytes: 1048576
+    clientBinaryMessages: forbidden
+    sourceEvents: 256
+    providerEvents: 256
+    clientEvents: 256
+    overflow: logs.dropped when deliverable; otherwise a terminal typed transport error
+x-trail-screen-stream-lifecycle:
+  phases: [awaitingOpen, opening, streaming, closing, terminal]
+  firstClientMessage: stream.open
+  firstServerMessage: stream.opened-or-stream.error
+  errorEvents:
+    preOpen:
+      message: ScreenStreamPreOpenErrorEvent
+      identity: absent
+      validDuring:
+        - awaitingOpen
+        - opening before Session admission establishes a fenced stream identity
+    active:
+      message: ScreenStreamActiveErrorEvent
+      identity: required
+      validDuring:
+        - opening after Session admission establishes a fenced stream identity
+        - streaming
+  ownershipBeginsDuring: opening
+  mediaGate: >-
+    stream.opened must be accepted by the sole outbound mailbox before any binary media or
+    stream.statistics event can enter that outbound path.
+  mediaReadiness:
+    - A connection or new epoch starts with configuration.
+    - A keyframe/IDR for that epoch follows configuration before any delta.
+    - Sequence is strictly increasing and geometry is stable within an epoch.
+    - Resize or geometry change starts a new epoch and repeats configuration plus keyframe.
+    - Resynchronization may repeat configuration plus keyframe within the current epoch.
+  textualEventSequence: connection-local, starts at 1, and is independent of TRS1 sequence
+  controlCorrelation:
+    stream.opened: stream.open requestId
+    stream.keyframeRequested: stream.requestKeyframe requestId
+    stream.pong: ping requestId
+    stream.closed: stream.close requestId when client initiated
+    stream.statistics: most recently accepted requestId
+  gracefulClientClose: stream.close -> stream.closed -> close frame 1000
+  terminalTextBeforeCloseFrame: true when the transport remains writable
+  structuredTransport:
+    controlReader: observes peer EOF even while stream.open is in flight
+    controlProcessor: serializes bounded client controls
+    mediaProducer: starts only after the opened event gate
+    outboundWriter: exactly one writer and at most one write in flight
+  disconnectDuringBootstrap: >-
+    Marks the pending admission for termination; a Session/stream that completes late is
+    immediately closed and never publishes stream.opened or media.
+  cleanup: >-
+    Peer EOF, cancellation, daemon shutdown, bootstrap failure, and explicit close release
+    the subscription, owner, and Session handle exactly once.
+  reconnect:
+    cursorReplay: false
+    requiresFreshOpen: true
+    requiresConfigurationAndKeyframe: true
+    automaticOnlyForRetryableCodes:
+      - daemon_unavailable
+      - host_transport_unavailable
+      - timeout
+    delaysMilliseconds: [0, 100, 300, 800]
+    totalDeadlineMilliseconds: 3000
+x-trail-screen-stream-bounds:
+  clientTextMessageBytes: 1048576
+  clientBinaryMessages: forbidden
+  pendingClientControls: 2
+  encodedPayloadBytes: 8388608
+  trs1HeaderBytes: 44
+  maximumBinaryMessageBytes: 8388652
+  runtimeSubscriberMailbox:
+    chunks: 8
+    bytes: 1048576
+    policy: latest-frame-wins; drops stale deltas and requests a keyframe
+  transportOutboundMailbox:
+    bufferedElements: 1
+    bufferedBytes: 1048576
+    maximumElementBytes: 8388652
+    oversizedElementPolicy: direct rendezvous/backpressure, never an extra unbounded copy
+x-trail-trs1:
+  magic: "0x54525331"
+  asciiMagic: TRS1
+  headerBytes: 44
+  byteOrder: big-endian
+  oneEnvelopePerBinaryMessage: true
+  fields:
+    - name: magic
+      offset: 0
+      bytes: 4
+      value: "54 52 53 31"
+    - name: kind
+      offset: 4
+      bytes: 1
+      enum:
+        1: configuration
+        2: keyframe
+        3: delta
+    - name: codec
+      offset: 5
+      bytes: 1
+      enum:
+        1: h264
+        2: hevc (length-prefixed NAL units, configuration chunk = hvcC)
+    - name: format
+      offset: 6
+      bytes: 1
+      enum:
+        1: avcc
+      selectedProfile: avcc
+    - name: flags
+      offset: 7
+      bytes: 1
+      bits:
+        0x01: companion panel sequence; clear for the lit panel's sequence
+        0x02: content rotation declared
+        0x0C: content rotation, clockwise quarter turns 0-3 (bits 2-3), only with 0x02
+      description: >-
+        A multi-panel device's other panel, while it draws during a fold, streams as its own
+        H.264 sequence (configuration, keyframe, deltas; own epoch and sequence) with flag 1, in
+        the panel's native buffer layout. It is best effort: a client may drop it, and the lit
+        panel's sequence never waits for it. An epoch whose producer knows the
+        display declares the interface's turn on the panel (the geometry's
+        display.contentRotation) with flag 2 and the turns in bits 2-3, the same on every
+        envelope of the epoch: a client turns the picture with the frames drawn at that turn,
+        never by a screen geometry read that lands before or after them. Without flag 2 the
+        epoch declares nothing.
+    - name: epoch
+      offset: 8
+      bytes: 8
+      integer: unsigned
+      minimum: 1
+    - name: sequence
+      offset: 16
+      bytes: 8
+      integer: unsigned
+      minimum: 1
+    - name: capturedAtNs
+      offset: 24
+      bytes: 8
+      integer: unsigned
+      clock: host-monotonic
+    - name: width
+      offset: 32
+      bytes: 4
+      integer: unsigned
+      minimum: 1
+    - name: height
+      offset: 36
+      bytes: 4
+      integer: unsigned
+      minimum: 1
+    - name: payloadLength
+      offset: 40
+      bytes: 4
+      integer: unsigned
+      minimum: 1
+      maximum: 8388608
+    - name: payload
+      offset: 44
+      bytes: payloadLength
+  validation:
+    - Reject unknown kind, codec, format, or flags (0x0C bits without 0x02; any other bit).
+    - Reject zero epoch, sequence, width, height, or payload length.
+    - Reject payload length above 8 MiB.
+    - Reject truncation and trailing bytes; message size must equal 44 plus payloadLength.
+x-trail-screen-stream-close-codes:
+  - code: 1000
+    name: normalClosure
+    terminalEvents: [stream.closed]
+    terminalDelivery: flushed-before-close-frame
+    conditions: [client-request]
+  - code: 1001
+    name: goingAway
+    terminalEvents: [stream.closed]
+    terminalDelivery: when-transport-writable
+    conditions: [daemon-shutdown, cancellation]
+  - code: 1002
+    name: protocolError
+    terminalEvents: [stream.error]
+    terminalDelivery: when-transport-writable
+    conditions:
+      - malformed-json-or-message-shape
+      - wrong-first-message
+      - invalid-control-for-current-state
+      - client-binary-message
+      - post-upgrade-protocol-mismatch
+  - code: 1007
+    name: invalidPayloadData
+    terminalEvents: []
+    terminalDelivery: no-text-event-before-close-frame
+    conditions: [client-text-message-is-not-valid-utf8]
+  - code: 1008
+    name: policyViolation
+    terminalEvents: [stream.error, stream.closed]
+    terminalDelivery: when-transport-writable
+    conditions: [device-or-session-policy-failure, invalidated-stream]
+  - code: 1009
+    name: messageTooLarge
+    terminalEvents: []
+    terminalDelivery: no-text-event-when-rejected-by-hummingbird-before-handler
+    conditions: [client-text-message-above-1MiB-rejected-by-hummingbird]
+  - code: 1011
+    name: unexpectedServerError
+    terminalEvents: [stream.error]
+    terminalDelivery: when-transport-writable
+    conditions: [unexpected-internal-server-failure]
+  - code: peer-selected-or-no-close-frame
+    name: peerTransportEnded
+    terminalEvents: []
+    terminalDelivery: unavailable-to-disconnected-peer
+    conditions: [peer-eof, broken-transport]

@@ -1,0 +1,301 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gettrail.dev/schemas/verification/perf-result.schema.json",
+  "title": "Trail performance benchmark result (v1)",
+  "description": "One benchmark result file. Warm and cold groups are always separate; samples are never averaged across temperatures.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "runId",
+    "suite",
+    "generatedAt",
+    "mode",
+    "status",
+    "host",
+    "sides",
+    "configuration",
+    "groups",
+    "errors"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "runId": {
+      "type": "string",
+      "pattern": "^[0-9]{8}T[0-9]{6}Z$",
+      "description": "UTC timestamp, same stamp as the file name."
+    },
+    "suite": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "itemIds": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" }
+    },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "mode": {
+      "enum": ["single", "ab", "aa"],
+      "description": "single = one build; ab = paired A/B; aa = calibration rounds with the same command on both sides."
+    },
+    "status": { "enum": ["running", "complete", "failed"] },
+    "host": { "$ref": "#/$defs/host" },
+    "sides": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "enum": ["single", "A", "B"] },
+      "additionalProperties": { "$ref": "#/$defs/side" }
+    },
+    "device": { "$ref": "#/$defs/device" },
+    "configuration": {
+      "type": "object",
+      "description": "N, warmups, pairs, rounds, flags actually used.",
+      "properties": {
+        "pairs": { "type": "integer", "minimum": 1 },
+        "rounds": { "type": "integer", "minimum": 1 },
+        "warmups": { "type": "integer", "minimum": 0 },
+        "samples": { "type": "integer", "minimum": 1 },
+        "metric": { "type": "string" },
+        "temperature": { "enum": ["warm", "cold"] },
+        "higherIsBetter": { "type": "boolean" }
+      }
+    },
+    "groups": {
+      "type": "array",
+      "description": "One entry per (side, temperature). Warm and cold are never merged.",
+      "items": { "$ref": "#/$defs/group" }
+    },
+    "interruptedSamples": {
+      "type": "array",
+      "description": "Samples/runs that failed or were interrupted. Preserved and excluded from the statistics.",
+      "items": {
+        "type": "object",
+        "required": ["side", "reason"],
+        "properties": {
+          "side": { "enum": ["single", "A", "B"] },
+          "index": { "type": "integer", "minimum": 0 },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "comparison": { "$ref": "#/$defs/comparison" },
+    "calibration": {
+      "type": "object",
+      "description": "Only for mode=aa: one comparison per round.",
+      "additionalProperties": false,
+      "required": ["rounds", "notNoDifference", "passed", "comparisons"],
+      "properties": {
+        "rounds": { "type": "integer", "minimum": 1 },
+        "notNoDifference": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Rounds whose verdict was not no_difference."
+        },
+        "passed": { "type": "boolean" },
+        "comparisons": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/comparison" }
+        }
+      }
+    },
+    "notes": { "type": "array", "items": { "type": "string" } },
+    "errors": { "type": "array", "items": { "type": "string" } }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "mode": { "const": "ab" } } },
+      "then": { "required": ["comparison"] }
+    },
+    {
+      "if": { "properties": { "mode": { "const": "aa" } } },
+      "then": { "required": ["calibration"] }
+    }
+  ],
+  "$defs": {
+    "host": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "macOS", "loadAverage", "guard"],
+      "properties": {
+        "model": { "type": ["string", "null"], "description": "hw.model" },
+        "macOS": { "type": ["string", "null"] },
+        "arch": { "type": "string" },
+        "loadAverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["m1", "m5", "m15"],
+          "properties": {
+            "m1": { "type": "number", "minimum": 0 },
+            "m5": { "type": "number", "minimum": 0 },
+            "m15": { "type": "number", "minimum": 0 }
+          }
+        },
+        "guard": { "$ref": "#/$defs/hostGuard" }
+      }
+    },
+    "hostGuard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "outcome", "maxLoad", "busyThresholdPercent", "reasons", "busyProcesses"],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "false when the run used --no-host-guard; the verdict is then not backed by a quiet host."
+        },
+        "outcome": { "enum": ["pass", "fail", "skipped"] },
+        "maxLoad": { "type": "number" },
+        "busyThresholdPercent": { "type": "number" },
+        "reasons": { "type": "array", "items": { "type": "string" } },
+        "busyProcesses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["command", "cpuPercent"],
+            "properties": {
+              "command": { "type": "string" },
+              "cpuPercent": { "type": "number" }
+            }
+          }
+        },
+        "checks": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many times the guard ran during the run."
+        }
+      }
+    },
+    "side": {
+      "type": "object",
+      "description": "Build identity of one side.",
+      "required": ["commit", "binaryPath"],
+      "properties": {
+        "label": { "type": "string" },
+        "commit": { "type": ["string", "null"] },
+        "dirty": { "type": ["boolean", "null"] },
+        "binaryPath": { "type": ["string", "null"] },
+        "lcUuid": { "type": ["string", "null"], "description": "LC_UUID of the traild binary (optional)." },
+        "configuration": { "enum": ["release", "debug", null] },
+        "command": { "type": "string", "description": "Command line that produced this side's samples." }
+      }
+    },
+    "device": {
+      "type": "object",
+      "required": ["platform", "model", "os"],
+      "properties": {
+        "platform": { "enum": ["ios", "android"] },
+        "model": { "type": "string" },
+        "os": { "type": "string" },
+        "id": { "type": "string", "description": "UDID or serial." },
+        "inputTransport": { "enum": ["dtuhid", "indigo", "runner", null] }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "description": "Nearest-rank percentiles; MAD is the raw (unscaled) median absolute deviation. Same unit as the samples.",
+      "additionalProperties": false,
+      "required": ["n", "p50", "p95", "p99", "min", "max", "mad"],
+      "properties": {
+        "n": { "type": "integer", "minimum": 0 },
+        "p50": { "type": ["number", "null"] },
+        "p95": { "type": ["number", "null"] },
+        "p99": { "type": ["number", "null"] },
+        "min": { "type": ["number", "null"] },
+        "max": { "type": ["number", "null"] },
+        "mad": { "type": ["number", "null"] }
+      }
+    },
+    "metric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unit", "samples", "summary"],
+      "properties": {
+        "unit": { "type": "string", "description": "Always ms for time metrics." },
+        "samples": { "type": "array", "items": { "type": "number" } },
+        "summary": { "$ref": "#/$defs/summary" }
+      }
+    },
+    "group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["side", "temperature", "metrics"],
+      "properties": {
+        "side": { "enum": ["single", "A", "B"] },
+        "temperature": { "enum": ["warm", "cold"] },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/metric" }
+        }
+      }
+    },
+    "thresholds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["madFactor", "minRelative", "minPairs", "maxNoiseRatio"],
+      "properties": {
+        "madFactor": { "type": "number", "exclusiveMinimum": 0 },
+        "minRelative": { "type": "number", "minimum": 0 },
+        "minPairs": { "type": "integer", "minimum": 1 },
+        "maxNoiseRatio": { "type": "number", "exclusiveMinimum": 0 },
+        "maxLoad": { "type": "number" }
+      }
+    },
+    "pair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "order", "a", "b", "delta", "winner"],
+      "properties": {
+        "index": { "type": "integer", "minimum": 0 },
+        "order": {
+          "type": "array",
+          "items": { "enum": ["A", "B"] },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "a": { "type": "number", "description": "Median of the samples of side A in this pair." },
+        "b": { "type": "number", "description": "Median of the samples of side B in this pair." },
+        "delta": { "type": "number", "description": "b - a." },
+        "winner": { "enum": ["A", "B", "tie"] }
+      }
+    },
+    "comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric",
+        "unit",
+        "higherIsBetter",
+        "temperature",
+        "pairs",
+        "invalidPairs",
+        "thresholds",
+        "verdict",
+        "reason",
+        "exitCode"
+      ],
+      "properties": {
+        "metric": { "type": "string" },
+        "unit": { "type": "string" },
+        "higherIsBetter": { "type": "boolean" },
+        "temperature": { "enum": ["warm", "cold"] },
+        "pairs": { "type": "array", "items": { "$ref": "#/$defs/pair" } },
+        "invalidPairs": { "type": "integer", "minimum": 0 },
+        "medianA": { "type": ["number", "null"] },
+        "medianB": { "type": ["number", "null"] },
+        "madA": { "type": ["number", "null"] },
+        "madB": { "type": ["number", "null"] },
+        "delta": { "type": ["number", "null"], "description": "median(B) - median(A)." },
+        "deltaRelative": {
+          "type": ["number", "null"],
+          "description": "delta / |median(A)|; null when median(A) is 0."
+        },
+        "pairsBLost": { "type": "integer", "minimum": 0 },
+        "pairsBWon": { "type": "integer", "minimum": 0 },
+        "pairsTied": { "type": "integer", "minimum": 0 },
+        "thresholds": { "$ref": "#/$defs/thresholds" },
+        "verdict": { "enum": ["regression", "improved", "no_difference", "inconclusive"] },
+        "reason": { "type": "string" },
+        "exitCode": { "enum": [0, 1, 2] }
+      }
+    }
+  }
+}

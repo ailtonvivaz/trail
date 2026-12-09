@@ -1,0 +1,124 @@
+import Foundation
+import OpenAPIRuntime
+import TrailRuntime
+import TrailWorkspace
+import TrailAPITypes
+
+/// Wire shapes of the Scenario routes and the `scenarioRun` topic.
+enum DaemonScenarioWire {
+    static func diagnostics(_ failure: ScenarioValidationFailure?) -> [Components.Schemas.ScenarioDiagnostic] {
+        (failure?.diagnostics ?? []).map { diagnostic in
+            .init(
+                line: diagnostic.position.line,
+                column: diagnostic.position.column,
+                path: diagnostic.path,
+                code: Components.Schemas.ScenarioDiagnosticCode(rawValue: diagnostic.code.rawValue) ?? .invalidValue,
+                message: diagnostic.message
+            )
+        }
+    }
+
+    static func summary(_ scenario: Scenario) -> Components.Schemas.ScenarioSummary {
+        .init(
+            name: scenario.name,
+            app: scenario.app,
+            platform: scenario.platform.map(platform),
+            steps: scenario.steps.count,
+            variables: scenario.env.map { variable in
+                .init(
+                    name: variable.name,
+                    required: variable.required,
+                    secret: variable.secret,
+                    hasDefault: variable.defaultValue != nil
+                )
+            }
+        )
+    }
+
+    static func validation(
+        _ result: Result<Scenario, ScenarioValidationFailure>,
+        correlationID: String,
+        protocolVersion: ProtocolVersion
+    ) -> Components.Schemas.ScenarioValidationResponse {
+        switch result {
+        case let .success(scenario):
+            .init(
+                valid: true,
+                diagnostics: [],
+                summary: summary(scenario),
+                metadata: DaemonWireMapper.metadata(correlationID: correlationID, protocolVersion: protocolVersion)
+            )
+        case let .failure(failure):
+            .init(
+                valid: false,
+                diagnostics: diagnostics(failure),
+                summary: nil,
+                metadata: DaemonWireMapper.metadata(correlationID: correlationID, protocolVersion: protocolVersion)
+            )
+        }
+    }
+
+    static func runResponse(
+        _ run: ScenarioRun,
+        directory: URL,
+        correlationID: String,
+        protocolVersion: ProtocolVersion
+    ) -> Components.Schemas.ScenarioRunResponse {
+        .init(
+            run: self.run(run),
+            runDirectory: directory.path,
+            metadata: DaemonWireMapper.metadata(correlationID: correlationID, protocolVersion: protocolVersion)
+        )
+    }
+
+    static func run(_ run: ScenarioRun) -> Components.Schemas.ScenarioRun {
+        .init(
+            id: run.id,
+            scenario: .init(name: run.scenario.name, fileName: run.scenario.fileName, sha256: run.scenario.sha256),
+            device: .init(id: run.device.id, platform: platform(run.device.platform), name: run.device.name),
+            app: run.app,
+            startedAt: run.startedAt,
+            finishedAt: run.finishedAt,
+            verdict: Components.Schemas.ScenarioRunVerdict(rawValue: run.verdict.rawValue) ?? .failed,
+            error: run.error.map { .init(code: $0.code, message: $0.message) },
+            steps: run.steps.map(step)
+        )
+    }
+
+    static func step(_ step: ScenarioRunStep) -> Components.Schemas.ScenarioRunStep {
+        .init(
+            index: step.index,
+            id: step.id,
+            title: step.title,
+            verb: step.verb.rawValue,
+            summary: step.summary,
+            line: step.line,
+            column: step.column,
+            verdict: Components.Schemas.ScenarioRunStepVerdict(rawValue: step.verdict.rawValue) ?? .failed,
+            code: step.code,
+            message: step.message,
+            durationMilliseconds: step.durationMilliseconds.map { Int64(clamping: $0) },
+            resolved: step.resolved.map { resolved in
+                .init(
+                    point: resolved.point.map { .init(x: $0.x, y: $0.y) },
+                    frameInScreenPoints: resolved.frameInScreenPoints.map {
+                        .init(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+                    }
+                )
+            },
+            evidence: step.evidence.map { .init(screenshot: $0.screenshot, snapshot: $0.snapshot, error: $0.error) }
+        )
+    }
+
+    static func platform(_ platform: DevicePlatform) -> Components.Schemas.DevicePlatform {
+        switch platform {
+        case .iOS: .ios
+        case .android: .android
+        }
+    }
+
+    /// The schema document as the generated free-form object.
+    static func schema() throws -> Components.Schemas.ScenarioSchemaResponse {
+        try JSONDecoder().decode(Components.Schemas.ScenarioSchemaResponse.self, from: ScenarioSchema.json())
+    }
+}

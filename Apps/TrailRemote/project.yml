@@ -1,0 +1,162 @@
+name: TrailRemote
+
+# Trail on iPhone and iPad: a client of the Trail running on a Mac.
+# Live against the paired Mac's daemon; DEBUG keeps sample States for the layouts.
+
+options:
+  bundleIdPrefix: app.vivaz.trail
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "26.0"
+
+packages:
+  Trail:
+    path: ../..
+
+# DEVELOPMENT_TEAM and the bundle id prefix live in Apps/Signing.xcconfig, so no team is versioned.
+configFiles:
+  Debug: ../Signing.xcconfig
+  Release: ../Signing.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: 6.0
+    SWIFT_STRICT_CONCURRENCY: complete
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    # iPhone and iPad only: on the Mac the product is Trail Desktop (same bundle id), never this
+    # app as "Designed for iPad" nor Mac Catalyst.
+    SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+    SUPPORTS_MACCATALYST: NO
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "3"
+
+targets:
+  TrailRemote:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+    dependencies:
+      # The mirror (stream, geometry, held device, notices) and the touch trail are drawn by the
+      # same code as Trail Desktop; TrailClient talks to the daemon.
+      - package: Trail
+        product: TrailClient
+      - package: Trail
+        product: TrailMedia
+      - package: Trail
+        product: TrailMirror
+      - package: Trail
+        product: TrailAppUI
+      # The device workspace logs through Trail's logger, with privacy per value.
+      - package: Trail
+        product: TrailLogging
+    sources:
+      - path: Sources
+      - path: Resources
+        buildPhase: resources
+      # The same Icon Composer icon as Trail for Mac (its squares are shared across platforms).
+      - path: ../TrailDesktop/Resources/AppIcon.icon
+        buildPhase: resources
+      # Settings › Acknowledgments shows the same notices Trail for Mac ships, generated from
+      # THIRD_PARTY_LICENSES.txt by scripts/generate-credits.py.
+      - path: ../Shared/Acknowledgments.json
+        buildPhase: resources
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Trail
+        CFBundleName: Trail
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations:
+          - en
+          - pt-BR
+          - zh-Hans
+        LSApplicationCategoryType: public.app-category.developer-tools
+        # Export compliance: only exempt encryption — TLS from the system (Security/URLSession)
+        # and CryptoKit signatures that authenticate the pairing with the Mac.
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        # Reaching the Mac's Trail on the local network (and finding it by Bonjour, F2).
+        NSLocalNetworkUsageDescription: Trail connects to Trail on your Mac to mirror and control its devices.
+        NSBonjourServices:
+          - _trail._tcp
+        NSCameraUsageDescription: Trail reads the pairing code Trail on your Mac shows.
+        # The older pairing QR (trail://pair?…); the current one is the universal link https://gettrail.dev/pair#…
+        CFBundleURLTypes:
+          - CFBundleURLName: app.vivaz.Trail.pairing
+            CFBundleURLSchemes:
+              - trail
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        # Picture in Picture of the mirror: the system keeps the app running while the window is
+        # up only with this mode ("Audio, AirPlay, and Picture in Picture"). The app plays no sound.
+        UIBackgroundModes:
+          - audio
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(TRAIL_BUNDLE_ID_PREFIX).Trail
+        # Associated Domains (universal links). Another team overrides it with `CODE_SIGN_ENTITLEMENTS=`
+        # on the command line; without it the app builds and pairs by the in-app scanner and trail:// link.
+        CODE_SIGN_ENTITLEMENTS: Entitlements/TrailRemote.entitlements
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
+        SWIFT_EMIT_LOC_STRINGS: YES
+
+  # One-screen build for TestFlight's first Beta App Review of a version: same bundle id, version
+  # and icon as TrailRemote. Archive the `TrailPlaceholder` scheme once; later builds of the same
+  # version archive `TrailRemote` with a higher CURRENT_PROJECT_VERSION.
+  TrailPlaceholder:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Placeholder
+      - path: Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: ../TrailDesktop/Resources/AppIcon.icon
+        buildPhase: resources
+    info:
+      path: Generated/Placeholder-Info.plist
+      properties:
+        CFBundleDisplayName: Trail
+        CFBundleName: Trail
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations:
+          - en
+          - pt-BR
+          - zh-Hans
+        LSApplicationCategoryType: public.app-category.developer-tools
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(TRAIL_BUNDLE_ID_PREFIX).Trail
+        PRODUCT_NAME: Trail
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_EMIT_LOC_STRINGS: YES
