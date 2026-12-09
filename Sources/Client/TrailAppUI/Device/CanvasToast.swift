@@ -114,9 +114,7 @@ public struct CanvasToastView: View {
             Button(action: action) { content }
                 .buttonStyle(.plain)
                 .help(toast.help.map { Text($0) } ?? Text(verbatim: ""))
-                #if os(macOS)
-                .pointerStyle(.link)
-                #endif
+                .linkPointer()
         } else {
             content
         }
