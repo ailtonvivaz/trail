@@ -1,0 +1,85 @@
+name: iOS Simulator integration
+
+# Boots a real iPhone Simulator and runs the integration tests against it. Too slow and too
+# dependent on the runner's timing to gate a pull request: it runs every night and on demand.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ios-simulator-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    name: iOS Simulator integration
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # The build the CI workflow's test job saves on main (restored, never saved here).
+      - name: Restore SwiftPM dependencies
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-dependencies-${{ hashFiles('Package.resolved') }}
+
+      - name: Restore the test build
+        uses: actions/cache/restore@v5
+        with:
+          path: .build
+          key: swift-tests-macos-xcode-27.2-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            swift-tests-macos-xcode-27.2-${{ hashFiles('Package.resolved') }}-
+            swift-tests-macos-xcode-27.2-
+
+      - name: Build the tests
+        run: swift build --build-tests
+
+      - name: Boot an ephemeral iPhone Simulator for real conformance
+        id: ios_simulator
+        shell: bash
+        run: |
+          udid="$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          candidates = [
+              device["udid"]
+              for runtime in sorted(devices)
+              if "SimRuntime.iOS-27-" in runtime
+              for device in devices[runtime]
+              if device.get("isAvailable")
+              and device.get("state") == "Shutdown"
+              and device.get("name", "").startswith("iPhone")
+          ]
+          if not candidates:
+              raise SystemExit("No available shutdown iPhone Simulator on an iOS 27 runtime")
+          print(candidates[0])
+          ')"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Run the iOS Simulator integration tests
+        env:
+          TRAIL_RUN_IOS_INTEGRATION: "1"
+          TRAIL_IOS_INTEGRATION_DEVICE: ios-simulator:${{ steps.ios_simulator.outputs.udid }}
+          TRAIL_IOS_INTEGRATION_DEVICE_OWNED: "1"
+        run: swift test --skip-build --filter IOSSimulatorIntegrationTests
+
+      - name: Shut down the CI-owned iPhone Simulator
+        if: always() && steps.ios_simulator.outputs.udid != ''
+        shell: bash
+        run: |
+          if ! xcrun simctl shutdown "${{ steps.ios_simulator.outputs.udid }}"; then
+            echo "Simulator cleanup could not confirm shutdown" >&2
+            exit 1
+          fi

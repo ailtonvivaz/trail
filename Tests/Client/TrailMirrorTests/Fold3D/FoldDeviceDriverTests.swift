@@ -229,6 +229,36 @@ struct FoldDeviceDriverTests {
         #expect(await rig.service.foldReads() == stopped)
     }
 
+    @Test("A read that ends during an operation lets the watch read again once the operation is over")
+    func readEndingDuringOperation() async throws {
+        let rig = Rig(poll: .milliseconds(10))
+        await rig.service.setReading(MirrorDeviceFold(pose: .book, panel: .inner, hingeAngleDegrees: 130))
+        await rig.service.holdNextRead()
+        rig.start()
+        #expect(await eventually { await rig.service.isHoldingRead() })
+        rig.host.isOperationInFlight = true
+        await rig.service.releaseRead()
+        #expect(await eventually { !rig.driver.isReadingFold })
+        rig.host.isOperationInFlight = false
+        let before = await rig.service.foldReads()
+        #expect(await eventually { await rig.service.foldReads() > before })
+        await rig.driver.stop()
+    }
+
+    @Test("A retry that finds the mirror hidden lets the watch read again once it is shown")
+    func retryWhileHidden() async throws {
+        let rig = Rig(poll: .milliseconds(10))
+        await rig.service.failNextRead()
+        rig.start()
+        #expect(await eventually { await rig.service.foldReads() == 1 })
+        rig.driver.isActive = false
+        // The retry comes one second after the failure and finds the mirror hidden.
+        #expect(await eventually { !rig.driver.isReadingFold })
+        rig.driver.isActive = true
+        #expect(await eventually { await rig.service.foldReads() > 1 })
+        await rig.driver.stop()
+    }
+
     @Test("A pushed reading is shown without a read of the client's own, under the same gates")
     func observedReadings() async throws {
         let rig = Rig(observed: true)
@@ -457,6 +487,9 @@ private actor FakeFoldService: FoldDeviceServicing {
     /// The next change times out (the runtime already waited past a late panel).
     private var failsNextPose = false
     private var refusesNextTurn = false
+    private var holdsNextRead = false
+    private var heldRead: CheckedContinuation<Void, Never>?
+    private var failsNextRead = false
 
     func setReading(_ fold: MirrorDeviceFold) { reading = fold }
     func setPoseResult(_ fold: MirrorDeviceFold) { poseResult = fold }
@@ -484,8 +517,26 @@ private actor FakeFoldService: FoldDeviceServicing {
     func foldReads() -> Int { reads }
     func requestedPoses() -> [FoldPoseName] { poses }
 
+    /// The next read waits until `releaseRead()`.
+    func holdNextRead() { holdsNextRead = true }
+    func isHoldingRead() -> Bool { heldRead != nil }
+    func releaseRead() {
+        heldRead?.resume()
+        heldRead = nil
+    }
+
+    func failNextRead() { failsNextRead = true }
+
     func deviceFold(deviceID _: String) async throws -> MirrorDeviceFold {
         reads += 1
+        if failsNextRead {
+            failsNextRead = false
+            throw TrailClientError(code: .timeout, message: "The fold could not be read.", retryable: true)
+        }
+        if holdsNextRead {
+            holdsNextRead = false
+            await withCheckedContinuation { heldRead = $0 }
+        }
         return reading
     }
 

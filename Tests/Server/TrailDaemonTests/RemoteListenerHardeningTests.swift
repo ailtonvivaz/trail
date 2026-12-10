@@ -160,7 +160,7 @@ struct RemoteListenerHardeningTests {
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port) {
             chosen.withLockedValue { $0.map { RemoteListenAddress(address: $0) } }
         }
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         let listener = try #require(fixture.listener)
         let enabled = try await fixture.service.setEnabled(true)
         #expect(enabled.listening)
@@ -192,7 +192,7 @@ struct RemoteListenerHardeningTests {
     @Test("Turning remote access on with no local network waits instead of failing")
     func startsWithoutNetwork() async throws {
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: Int.random(in: 42_000 ..< 52_000)) { [] }
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         let snapshot = try await fixture.service.setEnabled(true)
         #expect(snapshot.enabled)
         #expect(snapshot.listening == false)
@@ -205,7 +205,7 @@ struct RemoteListenerHardeningTests {
         limits.maximumConnectionsPerSource = 2
         limits.handshakeDeadline = .milliseconds(600)
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port, limits: limits)
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         let listener = try #require(fixture.listener)
         _ = try await fixture.service.setEnabled(true)
 
@@ -233,7 +233,7 @@ struct RemoteListenerHardeningTests {
         var limits = RemoteConnectionLimits()
         limits.firstRequestDeadline = .milliseconds(400)
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port, limits: limits)
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         let listener = try #require(fixture.listener)
         _ = try await fixture.service.setEnabled(true)
         let identity = try DaemonRemoteIdentity.loadOrCreate(directory: fixture.identityDirectory)
@@ -290,7 +290,7 @@ struct RemoteListenerHardeningTests {
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port) {
             [RemoteListenAddress(address: "127.0.0.1", allowedSources: allowed.withLockedValue { $0 })]
         }
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         let listener = try #require(fixture.listener)
         #expect(try await fixture.service.setEnabled(true).listening)
         // Loopback is not in 20.0.6.0/24: the listener closes the connection on its own.
@@ -421,7 +421,7 @@ struct RemoteClientCertificateRenewalTests {
     @Test("A paired device renews without anyone at the Mac: same key, later expiry, kept on disk")
     func renews() async throws {
         let paired = try await pair()
-        defer { paired.fixture.shutDown() }
+        defer { await paired.fixture.shutDown() }
         let service = paired.fixture.service
         let before = try #require(try await service.clients.list().first)
         // A certificate's dates are whole seconds.
@@ -447,7 +447,7 @@ struct RemoteClientCertificateRenewalTests {
     @Test("A revoked device does not renew")
     func revokedDoesNotRenew() async throws {
         let paired = try await pair()
-        defer { paired.fixture.shutDown() }
+        defer { await paired.fixture.shutDown() }
         _ = try await paired.fixture.service.revoke(clientID: paired.clientID)
         await #expect(throws: TrailError.self) {
             _ = try await paired.fixture.service.renewCertificate(clientID: paired.clientID)
@@ -458,7 +458,7 @@ struct RemoteClientCertificateRenewalTests {
     @Test("Only the device itself renews, on the remote listener")
     func renewalThroughTheAPI() async throws {
         let paired = try await pair()
-        defer { paired.fixture.shutDown() }
+        defer { await paired.fixture.shutDown() }
         let handler = paired.fixture.handler
         let record = try #require(try await paired.fixture.service.clients.list().first)
         func status(_ version: String, caller: DaemonRemoteRequest.Caller?) async throws -> Int {

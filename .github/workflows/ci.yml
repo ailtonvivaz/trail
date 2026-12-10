@@ -3,11 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
-    paths:
-      - "**"
   pull_request:
-    paths:
-      - "**"
   workflow_dispatch:
 
 concurrency:
@@ -43,12 +39,54 @@ jobs:
       - name: Every AGENTS.md has a CLAUDE.md symlink
         run: bash scripts/check-agents-md.sh
 
+  # The workflow runs on every pull request so the CI check below always reports. A change that only touches
+  # documentation skips the macOS jobs. If the detection itself fails, the macOS jobs
+  # still run.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Detect a change beyond documentation
+        id: diff
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request) range="$BASE_SHA...$GITHUB_SHA" ;;
+            push) range="$BEFORE_SHA..$GITHUB_SHA" ;;
+            *) range="" ;;
+          esac
+          if [ -z "$range" ] || ! files="$(git diff --name-only "$range")"; then
+            echo "No comparable base; running everything."
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$files"
+          code="$(printf '%s\n' "$files" | grep -Ev '(^|/)[^/]+\.md$|^docs/|^LICENSE$|^NOTICE$|^glama\.json$|^\.github/ISSUE_TEMPLATE/' || true)"
+          if [ -n "$code" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; else echo "code=false" >> "$GITHUB_OUTPUT"; fi
+
+  # Two jobs on two machines, in parallel. `Executables/` is its own package and builds the root
+  # package again as a dependency with other settings (a shared scratch path does not avoid it), so
+  # the tests and the shipped executables never share a build.
   macos:
     name: macOS / Swift 6.4
-    # GitHub-hosted preview image: macOS 27 base + Xcode 27 beta (actions/runner-images#14404).
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    # GitHub-hosted Xcode 27 image (macOS 27), built with Xcode 27.2, the newest release on it.
     runs-on: xcode-27
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 90
     steps:
       - name: Checkout
@@ -57,7 +95,7 @@ jobs:
       # Building and running are different requirements. Trail is BUILT with Xcode 27 and the
       # macOS 27 SDK (the package's macOS 26.3 deployment target is built against the macOS 27 SDK), and RUNS on macOS
       # 26.3 with Xcode 26.2. This gate is the build side; the running side is asserted from the
-      # binary two steps below.
+      # binary in the Executables job.
       - name: Require the build toolchain (Xcode 27, macOS 27)
         shell: bash
         run: |
@@ -66,15 +104,29 @@ jobs:
           test "$(xcodebuild -version | awk 'NR==1{split($2,v,".");print v[1]}')" -ge 27
           test "$(sw_vers -productVersion | cut -d. -f1)" -ge 27
 
-      - name: Cache SwiftPM build artifacts
-        uses: actions/cache@v5
+      # The fetched dependencies, keyed by the lockfile alone: they change only with it.
+      - name: Restore SwiftPM dependencies
+        id: dependencies
+        uses: actions/cache/restore@v5
         with:
-          path: |
-            .build
-            Executables/.build
-          key: swift-macOS-${{ hashFiles('Package.swift', 'Package.resolved', 'Executables/Package.swift', 'Executables/Package.resolved') }}
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-dependencies-${{ hashFiles('Package.resolved') }}
+
+      # A key per commit, restored from the newest build of the same toolchain: a fixed key would
+      # hit forever and never take the newer build. Restored here and saved at the end even when a
+      # test fails, so one failing test does not throw the compilation away. Only main saves: a
+      # pull request's cache is visible to nobody else, and the repository has 10 GB of cache.
+      # The nightly iOS Simulator workflow restores this same build. The build compares file
+      # contents, not times, so a fresh checkout reuses what it restores.
+      - name: Restore the test build
+        id: build
+        uses: actions/cache/restore@v5
+        with:
+          path: .build
+          key: swift-tests-macos-xcode-27.2-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
           restore-keys: |
-            swift-macOS-
+            swift-tests-macos-xcode-27.2-${{ hashFiles('Package.resolved') }}-
+            swift-tests-macos-xcode-27.2-
 
       - name: Resolve pinned dependencies
         run: swift package resolve
@@ -82,13 +134,68 @@ jobs:
       - name: Verify the lockfile is current
         run: git diff --exit-code -- Package.resolved
 
-      - name: Build all products
-        run: swift build
+      # TrailMCPCommandTests runs the built `trail`, which the Executables job builds: it runs there.
+      # TrailDaemonTests runs one test at a time: in parallel it sometimes stops with every test
+      # suspended and every thread idle (a cause still open); in series it takes about 22 s.
+      - name: Test every target in its own process
+        shell: bash
+        env:
+          SERIAL_TEST_TARGETS: TrailDaemonTests
+        run: scripts/ci-test-targets.sh 300 --skip '^TrailCLITests\.TrailMCPCommandTests'
 
-      # traild and trail live in their own package (they link the one TrailKit dynamic library);
-      # the root build above no longer produces them.
+
+      - name: Save the test build
+        if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.build.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: .build
+          key: ${{ steps.build.outputs.cache-primary-key }}
+
+      - name: Save SwiftPM dependencies
+        if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.dependencies.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: ${{ steps.dependencies.outputs.cache-primary-key }}
+
+  executables:
+    name: macOS / Executables
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Restore SwiftPM dependencies
+        id: dependencies
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-dependencies-${{ hashFiles('Executables/Package.resolved') }}
+
+      # Executables/.build holds trail and traild; .build only the TrailCLITests bundle.
+      - name: Restore the executables build
+        id: build
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            Executables/.build
+            .build
+          key: swift-executables-macos-xcode-27.2-${{ hashFiles('Executables/Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            swift-executables-macos-xcode-27.2-${{ hashFiles('Executables/Package.resolved') }}-
+            swift-executables-macos-xcode-27.2-
+
+      # traild and trail live in their own package (they link the one TrailKit dynamic library).
       - name: Build the executables (traild, trail)
         run: swift build --package-path Executables
+
+      - name: Verify the lockfile is current
+        run: git diff --exit-code -- Executables/Package.resolved
 
       # Without this the declared running minimum silently returns to the build's own on the
       # first rebase of Package.swift and nobody sees it.
@@ -96,52 +203,56 @@ jobs:
         shell: bash
         run: scripts/ci-deployment-target-gate.sh "$(swift build --package-path Executables --show-bin-path)/traild"
 
-      - name: Test every target in its own process
-        shell: bash
-        run: scripts/ci-test-targets.sh 900
-
       - name: Prove the real loopback listener
         shell: bash
         env:
           TRAIL_HOME: ${{ runner.temp }}/trail-r1-${{ github.run_id }}-${{ github.run_attempt }}
         run: scripts/ci-listener-smoke.sh
 
-      - name: Boot an ephemeral iPhone Simulator for real conformance
-        id: ios_simulator
+      # The end-to-end tests of the CLI and MCP server run the trail binary built above. Only their
+      # test bundle is built here (it needs neither the Runtime nor the platforms); `xctest` runs that
+      # one bundle, where `swift test --skip-build` would ask for every test target's.
+      - name: Test the trail binary (TrailMCPCommandTests)
         shell: bash
         run: |
-          udid="$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          candidates = [
-              device["udid"]
-              for runtime in sorted(devices)
-              if "SimRuntime.iOS-27-" in runtime
-              for device in devices[runtime]
-              if device.get("isAvailable")
-              and device.get("state") == "Shutdown"
-              and device.get("name", "").startswith("iPhone")
-          ]
-          if not candidates:
-              raise SystemExit("No available shutdown iPhone Simulator on an iOS 27 runtime")
-          print(candidates[0])
-          ')"
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          swift build --target TrailCLITests
+          perl -e 'alarm shift; exec @ARGV' 300 xcrun xctest -XCTest TrailCLITests.TrailMCPCommandTests \
+            "$(swift build --show-bin-path)/TrailCLITests.xctest"
 
-      - name: Run the iOS Simulator integration tests
+      - name: Save the executables build
+        if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.build.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            Executables/.build
+            .build
+          key: ${{ steps.build.outputs.cache-primary-key }}
+
+      - name: Save SwiftPM dependencies
+        if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.dependencies.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: ${{ steps.dependencies.outputs.cache-primary-key }}
+
+  # The one required check on main: it passes when every job passed or was skipped on purpose
+  # (the macOS jobs for a documentation-only change), so jobs can be added or renamed without
+  # touching the branch rules.
+  ci:
+    name: CI
+    needs: [localization, changes, macos, executables]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
         env:
-          TRAIL_RUN_IOS_INTEGRATION: "1"
-          TRAIL_IOS_INTEGRATION_DEVICE: ios-simulator:${{ steps.ios_simulator.outputs.udid }}
-          TRAIL_IOS_INTEGRATION_DEVICE_OWNED: "1"
-        run: swift test --filter IOSSimulatorIntegrationTests
-
-      - name: Shut down the CI-owned iPhone Simulator
-        if: always() && steps.ios_simulator.outputs.udid != ''
-        shell: bash
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          if ! xcrun simctl shutdown "${{ steps.ios_simulator.outputs.udid }}"; then
-            echo "Simulator cleanup could not confirm shutdown" >&2
-            exit 1
-          fi
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "::error::A CI job ended as $result."; exit 1 ;;
+            esac
+          done

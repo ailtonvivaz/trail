@@ -429,7 +429,7 @@ struct RemotePairingKindsTests {
     @Test("A QR secret pairs directly and is recorded for the Mac's notice; a link secret waits for the code")
     func qrDirectVersusLinkPending() async throws {
         let fixture = try await enabled()
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         let service = fixture.service
 
         let qrWindow = try await service.openPairingSession(kind: .qr)
@@ -481,7 +481,7 @@ struct RemotePairingKindsTests {
     @Test("Forgetting a device that paired by QR drops its notice")
     func forgetDropsNotice() async throws {
         let fixture = try await enabled()
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         let window = try await fixture.service.openPairingSession(kind: .qr)
         let qr = try secret(of: window.url)
         let direct = try await fixture.service.submitPairing(
@@ -496,14 +496,14 @@ struct RemotePairingKindsTests {
     @Test("Opening a window needs remote access on")
     func windowNeedsAccess() async throws {
         let fixture = try await RemoteAccessTestSupport.Fixture.make(withListener: false)
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         await #expect(throws: TrailError.self) { _ = try await fixture.service.openPairingSession(kind: .link) }
     }
 
     @Test("Nearby pairing over the handler agrees with the device's computation, end to end")
     func nearbyEndToEnd() async throws {
         let fixture = try await enabled()
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         let handler = fixture.handler
         let version = DaemonWireProtocol.currentText
 
@@ -608,7 +608,7 @@ struct RemotePairingKindsTests {
     @Test("Nearby routes need the remote listener and an approver")
     func gating() async throws {
         let fixture = try await enabled()
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         let handler = fixture.handler
         let signingRequest = try Data(RemoteAccessTestSupport.signingRequest(for: P256.Signing.PrivateKey())).base64EncodedString()
         func submit(_ version: String, caller: DaemonRemoteRequest.Caller?) async throws -> Int {
@@ -631,7 +631,7 @@ struct RemotePairingKindsTests {
     @Test("The status never carries a pairing window's URL")
     func statusKeepsNoSecret() async throws {
         let fixture = try await enabled()
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         guard case let .ok(qr) = try await fixture.handler.startRemotePairingSession(.init(
             headers: .init(xTrailProtocolVersion: DaemonWireProtocol.currentText)
         )) else { Issue.record("Expected a window."); return }
@@ -651,7 +651,7 @@ struct RemotePairingKindsTests {
     @Test("Without a body the pairing window is the QR's; a link window carries its kind")
     func windowKinds() async throws {
         let fixture = try await enabled()
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         guard case let .ok(qr) = try await fixture.handler.startRemotePairingSession(.init(
             headers: .init(xTrailProtocolVersion: DaemonWireProtocol.currentText)
         )) else { Issue.record("Expected a window."); return }
