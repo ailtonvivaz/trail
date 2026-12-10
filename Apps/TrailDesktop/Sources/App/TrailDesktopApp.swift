@@ -60,14 +60,6 @@ struct TrailDesktopApp: App {
                 }
                 .keyboardShortcut(",", modifiers: .command)
             }
-            CommandGroup(after: .appInfo) {
-                if AppUpdater.shared.isEnabled {
-                    Button("command.check_for_updates") {
-                        AppUpdater.shared.checkForUpdates()
-                    }
-                    .disabled(!AppUpdater.shared.canCheckForUpdates)
-                }
-            }
             TrailDesktopCommands(
                 state: delegate.state,
                 showCaptures: { delegate.capturesWindow.show() },
