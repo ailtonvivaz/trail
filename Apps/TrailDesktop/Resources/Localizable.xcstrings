@@ -6138,19 +6138,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Also shut down devices"
+            "value" : "Also shut down simulators and emulators"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desligar também os dispositivos"
+            "value" : "Desligar também simuladores e emuladores"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同时关闭设备"
+            "value" : "同时关闭模拟器"
           }
         }
       }
