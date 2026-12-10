@@ -78,6 +78,37 @@ struct AndroidEmulatorCameraSceneTests {
         #expect(file.url.path == "/h/avd/Pixel.avd/environment.ini")
     }
 
+    @Test("The AVD home init follows the folder the AVD's .ini declares, not <name>.avd")
+    func avdNameInitFollowsDeclaredFolder() throws {
+        // Regression test: an AVD whose name differs from its folder (`Medium_Phone_API_36.1` in `Medium_Phone.avd`).
+        try withSandbox { home in
+            let folder = home.appendingPathComponent("Medium_Phone.avd", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("avd.ini.displayname=Medium Phone\n".utf8).write(to: folder.appendingPathComponent("config.ini"))
+            try Data("path=\(folder.path)\n".utf8)
+                .write(to: home.appendingPathComponent("Medium_Phone_API_36.1.ini"))
+
+            let file = AndroidEmulatorEnvironmentFile(avdName: "Medium_Phone_API_36.1", avdHome: home)
+            try file.prepareForBoot()
+
+            #expect(file.url.standardizedFileURL.path == folder.appendingPathComponent("environment.ini").standardizedFileURL.path)
+            #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("environment.ini").path))
+        }
+    }
+
+    @Test("A stale path= in the .ini falls back to <name>.avd")
+    func avdNameInitStalePath() throws {
+        try withSandbox { home in
+            try Data("path=/Users/someone-else/.android/avd/Pixel.avd\n".utf8)
+                .write(to: home.appendingPathComponent("Pixel.ini"))
+
+            let file = AndroidEmulatorEnvironmentFile(avdName: "Pixel", avdHome: home)
+
+            #expect(file.url.standardizedFileURL.path
+                == home.appendingPathComponent("Pixel.avd/environment.ini").standardizedFileURL.path)
+        }
+    }
+
     @Test("Writing into a missing directory is a typed transport error")
     func writeFailure() {
         let file = AndroidEmulatorEnvironmentFile(avdDirectory: URL(fileURLWithPath: "/nonexistent/trail-x.avd"))
