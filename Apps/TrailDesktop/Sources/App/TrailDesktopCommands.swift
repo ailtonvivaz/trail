@@ -16,6 +16,14 @@ struct TrailDesktopCommands: Commands {
             Button("about.title") {
                 openWindow(id: AboutWindowScene.about)
             }
+            // Inside the group that replaces About: a separate `after: .appInfo` group is dropped
+            // by this replacement, whichever order they are declared in.
+            if AppUpdater.shared.isEnabled {
+                Button("command.check_for_updates") {
+                    AppUpdater.shared.checkForUpdates()
+                }
+                .disabled(!AppUpdater.shared.canCheckForUpdates)
+            }
         }
 
         CommandGroup(after: .help) {
