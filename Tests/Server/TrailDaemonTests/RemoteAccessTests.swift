@@ -289,7 +289,7 @@ struct RemoteAccessFlowTests {
     @Test("Pair by QR (allowed at once), read the certificate and revoke")
     func pairingFlow() async throws {
         let fixture = try await RemoteAccessTestSupport.Fixture.make(withListener: false)
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         let handler = fixture.handler
 
         guard case let .ok(enabled) = try await handler.changeRemoteAccess(.init(
@@ -354,7 +354,7 @@ struct RemoteAccessFlowTests {
     @Test("Local operations refuse remote callers; pairing refuses local ones")
     func listenerSeparation() async throws {
         let fixture = try await RemoteAccessTestSupport.Fixture.make(withListener: false)
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         let remote = DaemonRemoteRequest.Caller(client: RemoteAccessTestSupport.record(), sourceAddress: nil)
         let local = try await DaemonRemoteRequest.$caller.withValue(remote) {
             try await fixture.handler.getRemoteAccess(.init(headers: .init(xTrailProtocolVersion: DaemonWireProtocol.currentText)))
@@ -383,7 +383,7 @@ struct RemoteListenerTLSTests {
         let directory = fixture.identityDirectory.deletingLastPathComponent()
         let reloaded = RemoteAccessService(directory: directory, port: port, listener: nil, nameResolver: { _, _ in nil })
         let savedPort = try await reloaded.snapshot().port
-        fixture.shutDown()
+        await fixture.shutDown()
         try await holder.close().get()
         try await group.shutdownGracefully()
 
@@ -396,7 +396,7 @@ struct RemoteListenerTLSTests {
     func endToEnd() async throws {
         let port = Int.random(in: 42_000 ..< 52_000)
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port)
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         let listener = try #require(fixture.listener)
         #expect(await listener.isListening == false)
 
@@ -527,16 +527,11 @@ enum RemoteAccessTestSupport {
             )
         }
 
-        func shutDown() {
-            let service = service, application = application, listener = listener
-            let done = DispatchSemaphore(value: 0)
-            Task {
-                await listener?.stop()
-                _ = service
-                _ = await (await application.beginShutdown()).value
-                done.signal()
-            }
-            done.wait()
+        /// Awaited, never waited on a semaphore: blocking a test's thread until another task runs
+        /// starves the cooperative pool on a runner with few cores, and the whole process hangs.
+        func shutDown() async {
+            await listener?.stop()
+            _ = await (await application.beginShutdown()).value
         }
     }
 

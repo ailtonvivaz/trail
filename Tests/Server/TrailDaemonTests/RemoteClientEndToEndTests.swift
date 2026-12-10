@@ -11,7 +11,7 @@ struct RemoteClientEndToEndTests {
     func pairsThroughTrailClient() async throws {
         let port = Int.random(in: 42_000 ..< 52_000)
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port)
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         _ = try await fixture.service.setEnabled(true)
         let snapshot = try await fixture.service.snapshot()
         // The link secret waits for the code and the person; the QR's would pair directly.
@@ -58,7 +58,7 @@ struct RemoteClientEndToEndTests {
     func qrPairsDirectly() async throws {
         let port = Int.random(in: 42_000 ..< 52_000)
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port)
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         _ = try await fixture.service.setEnabled(true)
         let snapshot = try await fixture.service.startPairing()
         let link = try #require(snapshot.pairingURL.flatMap(URL.init(string:)).flatMap(TrailPairingLinkFormat.items(from:)))
@@ -91,7 +91,7 @@ struct RemoteClientEndToEndTests {
     func nearbyThroughTrailClient() async throws {
         let port = Int.random(in: 42_000 ..< 52_000)
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port)
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         _ = try await fixture.service.setEnabled(true)
         let fingerprint = try await fixture.service.snapshot().fingerprint
         let client = TrailClient(remote: TrailRemoteEndpoint(
@@ -155,7 +155,7 @@ struct RemoteClientEndToEndTests {
     func refusesOtherAuthority() async throws {
         let port = Int.random(in: 42_000 ..< 52_000)
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port)
-        defer { fixture.shutDown() }
+        defer { await fixture.shutDown() }
         _ = try await fixture.service.setEnabled(true)
         let client = TrailClient(remote: TrailRemoteEndpoint(
             host: "127.0.0.1", port: port, authorityFingerprint: String(repeating: "0", count: 64), clientIdentity: nil

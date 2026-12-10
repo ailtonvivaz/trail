@@ -186,6 +186,9 @@ public final class FoldDeviceDriver {
     /// The screen geometry is being re-read for a new stream epoch.
     public var isRefreshingGeometry: Bool { geometryTask != nil }
 
+    /// A fold read, or the wait before retrying a failed one, is in flight.
+    var isReadingFold: Bool { refreshTask != nil }
+
     /// Whether a fold reading may run now: shown, ready, foldable, and nothing of the client's or
     /// the driver's own in flight (an operation, a geometry re-read, a read, a drive).
     public var acceptsFoldReading: Bool {
@@ -626,37 +629,53 @@ public final class FoldDeviceDriver {
         }
         guard duringOperation || host?.isOperationInFlight != true else { return }
         refreshTask?.cancel()
+        // A task that was not cancelled is still `refreshTask`: only a newer read or `stop()`
+        // replaces it, and both cancel it first. So every way out clears it, or the watch, which
+        // reads only while no read is in flight, would never read again.
         refreshTask = Task { [weak self, service, deviceID] in
+            let reading: MirrorDeviceFold
             do {
-                let reading = try await service.deviceFold(deviceID: deviceID)
-                try Task.checkCancellation()
-                guard let self, duringOperation || host?.isOperationInFlight != true else { return }
-                fold = keepingDrivenAngle(reading)
-                failedRefreshes = 0
-                refreshTask = nil
-            } catch is CancellationError {
-                MirrorLog.fold.debug("Fold refresh cancelled device=\(deviceID, privacy: .id)")
+                reading = try await service.deviceFold(deviceID: deviceID)
             } catch {
+                guard let self, !Task.isCancelled else {
+                    MirrorLog.fold.debug("Fold refresh cancelled device=\(deviceID, privacy: .id)")
+                    return
+                }
                 // Non-blocking: the poses stay usable, without a checkmark.
                 MirrorLog.fold.debug(
                     "Fold refresh failed device=\(deviceID, privacy: .id) code=\(error: error)"
                 )
-                guard let self else { return }
-                fold = nil
-                failedRefreshes += 1
-                let delay = min(30, 1 << min(failedRefreshes - 1, 5))
-                refreshTask = Task { [weak self] in
-                    do {
-                        try await Task.sleep(for: .seconds(delay))
-                    } catch {
-                        MirrorLog.fold.debug("Fold read retry cancelled device=\(deviceID, privacy: .id)")
-                        return
-                    }
-                    guard let self, isFoldable, isActive, fold == nil else { return }
-                    refreshTask = nil
-                    refresh()
-                }
+                refreshFailed()
+                return
             }
+            guard let self, !Task.isCancelled else {
+                MirrorLog.fold.debug("Fold refresh cancelled device=\(deviceID, privacy: .id)")
+                return
+            }
+            refreshTask = nil
+            guard duringOperation || host?.isOperationInFlight != true else { return }
+            fold = keepingDrivenAngle(reading)
+            failedRefreshes = 0
+        }
+    }
+
+    /// A failed read clears the fold and retries with backoff, while the fold is still unknown and
+    /// the mirror shown.
+    private func refreshFailed() {
+        fold = nil
+        failedRefreshes += 1
+        let delay = min(30, 1 << min(failedRefreshes - 1, 5))
+        refreshTask = Task { [weak self, deviceID] in
+            do {
+                try await Task.sleep(for: .seconds(delay))
+            } catch {
+                MirrorLog.fold.debug("Fold read retry cancelled device=\(deviceID, privacy: .id)")
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
+            refreshTask = nil
+            guard isFoldable, isActive, fold == nil else { return }
+            refresh()
         }
     }
 

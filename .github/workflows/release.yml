@@ -168,7 +168,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 90
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       KEYCHAIN_PATH: ${{ github.workspace }}/../trail-signing.keychain-db
     steps:
       - name: Checkout
@@ -358,7 +358,11 @@ jobs:
           flags=(--repo "$REPOSITORY" --title "Trail $VERSION" --generate-notes --target "$SHA")
           # A draft keeps the tag out of the repository and the DMG URL private: the dry run.
           [[ "$PUBLISH" == "true" ]] || flags+=(--draft)
-          files=("dist/Trail-$VERSION.dmg" "dist/Trail-$VERSION.dmg.sha256" "dist/Trail-$VERSION-dSYMs.zip"
+          # Trail.dmg: the same DMG under a fixed name, so the site's download link
+          # (releases/latest/download/Trail.dmg) always gets the newest release. The cask and the
+          # appcast keep the versioned file.
+          cp "dist/Trail-$VERSION.dmg" dist/Trail.dmg
+          files=("dist/Trail-$VERSION.dmg" "dist/Trail.dmg" "dist/Trail-$VERSION.dmg.sha256" "dist/Trail-$VERSION-dSYMs.zip"
             "dist/appcast.xml")
           # A re-run must not fail on what an earlier run left: a stale draft is replaced, and a
           # published release gets its assets overwritten (so a failed tap job can be re-dispatched).

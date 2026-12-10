@@ -707,7 +707,7 @@ private func trailExecutableURL() throws -> URL {
         var directory = startingURL
         for _ in 0..<8 {
             let candidate = directory.appendingPathComponent("trail", isDirectory: false)
-            if FileManager.default.isExecutableFile(atPath: candidate.path) {
+            if isExecutableFile(candidate) {
                 return candidate
             }
             let parent = directory.deletingLastPathComponent()
@@ -723,7 +723,7 @@ private func trailExecutableURL() throws -> URL {
         .appendingPathComponent("Executables/.build", isDirectory: true)
     for products in ["out/Products/Debug", "debug", "out/Products/Release", "release"] {
         let candidate = executablesBuild.appendingPathComponent("\(products)/trail", isDirectory: false)
-        if FileManager.default.isExecutableFile(atPath: candidate.path) {
+        if isExecutableFile(candidate) {
             return candidate
         }
     }
@@ -731,6 +731,15 @@ private func trailExecutableURL() throws -> URL {
     throw MCPSubprocessError.executableNotFound(
         startingAt: startingURLs.map(\.path).joined(separator: ", ")
     )
+}
+
+/// A regular file that can run. A directory named `trail` (a checkout at `…/trail/trail`) also has the
+/// execute bit, and launching it fails with EACCES.
+private func isExecutableFile(_ url: URL) -> Bool {
+    var isDirectory: ObjCBool = false
+    return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+        && !isDirectory.boolValue
+        && FileManager.default.isExecutableFile(atPath: url.path)
 }
 
 private func decodeJSONObject(_ line: String) throws -> [String: Any] {

@@ -319,11 +319,16 @@ struct DaemonCrashMonitorTests {
         let (monitor, provider, _) = try await Self.started()
         let started = ContinuousClock.now
         let running = OneShot()
+        let release = OneShot()
+        // Ends the action when the test is done, or after 6 s if the crash never answered.
+        let releaser = Task {
+            try? await Task.sleep(for: .seconds(6))
+            release.fire()
+        }
         async let outcome: Void = monitor.guardAction(deviceID: Self.device) {
             running.fire()
-            // Polls to its own deadline, deaf to cancellation (as an Android settle is).
-            let deadline = ContinuousClock.now + .seconds(6)
-            while ContinuousClock.now < deadline { usleep(20_000) }
+            // Deaf to cancellation (as an Android settle is), without holding a thread.
+            await release.wait()
         }
         await running.wait()
         provider.send(Self.signal())
@@ -335,6 +340,8 @@ struct DaemonCrashMonitorTests {
             #expect(error.code == .applicationCrashed)
         }
         #expect(ContinuousClock.now - started < .seconds(3))
+        releaser.cancel()
+        release.fire()
         await monitor.shutdown()
     }
 

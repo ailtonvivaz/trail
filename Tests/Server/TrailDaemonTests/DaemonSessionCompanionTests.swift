@@ -46,6 +46,27 @@ private final class FakeSessionGenerationCompanion: SessionGenerationCompanion, 
     }
 }
 
+/// A host catalog signal as the daemon sees it: every `open()` gets its own stream, and a signal
+/// reaches all of them. The daemon opens it more than once (the Runtime's power watch and the device
+/// observation), so one shared stream would hand each signal to only one of them.
+private final class FakeCatalogSignal: Sendable {
+    private let continuations = Mutex<[AsyncStream<Void>.Continuation]>([])
+
+    var changes: DaemonDeviceCatalogChanges {
+        DaemonDeviceCatalogChanges { [self] in
+            let (stream, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            continuations.withLock { $0.append(continuation) }
+            return stream
+        }
+    }
+
+    func yield() {
+        for continuation in continuations.withLock({ $0 }) {
+            continuation.yield()
+        }
+    }
+}
+
 @Suite("Daemon Session generation companions", .timeLimit(.minutes(1)))
 struct DaemonSessionCompanionTests {
     @Test("Companion starts when matching namespace device becomes started and receives generation stream")
@@ -146,7 +167,7 @@ struct DaemonSessionCompanionTests {
         let adapter: FakeSessionAdapter
         let companion: FakeSessionGenerationCompanion
         let application: DaemonApplication
-        let catalogSignal: AsyncStream<Void>.Continuation
+        let catalogSignal: FakeCatalogSignal
     }
 
     private static func makeFixture(
@@ -159,13 +180,13 @@ struct DaemonSessionCompanionTests {
             namespace: namespace,
             devices: initialDevices
         )
-        let (catalogStream, catalogSignal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let catalogSignal = FakeCatalogSignal()
         let runtimeService = try DaemonRuntimeService(
             daemonBootID: "daemon-companion-tests",
             adapters: [adapter],
             clock: FakeRuntimeClock(),
             idGenerator: FakeIDGenerator(),
-            deviceCatalogChanges: DaemonDeviceCatalogChanges { catalogStream }
+            deviceCatalogChanges: catalogSignal.changes
         )
         let companion = FakeSessionGenerationCompanion(namespace: companionNamespace)
         let application = DaemonApplication(
