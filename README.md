@@ -1,8 +1,16 @@
 # Trail
 
+[![Latest release](https://img.shields.io/github/v/release/ailtonvivaz/trail)](https://github.com/ailtonvivaz/trail/releases/latest)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+[![macOS 26.3+, Apple silicon](https://img.shields.io/badge/macOS-26.3%2B%20%C2%B7%20Apple%20silicon-black)](https://gettrail.dev)
+[![Trail Remote on TestFlight](https://img.shields.io/badge/Trail%20Remote-TestFlight-blue)](https://testflight.apple.com/join/d6vz8WXF)
+[![Trail MCP server on Glama](https://glama.ai/mcp/servers/ailtonvivaz/trail/badges/score.svg)](https://glama.ai/mcp/servers/ailtonvivaz/trail)
+
 Trail runs, inspects and automates iOS and Android devices (simulators, emulators and physical devices) from a Mac, and everything the app does is also available to AI agents through the CLI and an MCP server.
 
-<!-- screenshot: pending -->
+[Website](https://gettrail.dev)
+
+<img src="docs/assets/hero.webp" alt="Trail for Mac: the device sidebar, an iPhone 17 Pro simulator running Bean, a sample coffee app, and the Elements inspector showing the live accessibility tree." width="1280">
 
 [English](README.md) | [Português (Brasil)](README.pt-BR.md) | [简体中文](README.zh-CN.md)
 
@@ -14,15 +22,42 @@ Trail Desktop (the Mac app, with the `trail` command line tool and MCP server in
 brew install --cask ailtonvivaz/tap/trail
 ```
 
-Or download the DMG from [GitHub Releases](https://github.com/ailtonvivaz/trail/releases) and drag Trail to Applications.
+Or download [Trail.dmg](https://github.com/ailtonvivaz/trail/releases/latest/download/Trail.dmg) and drag Trail to Applications.
 
-Trail Remote (iPhone and iPad) is on TestFlight: <!-- testflight link pending -->
+Get [Trail Remote for iPhone and iPad on TestFlight](https://testflight.apple.com/join/d6vz8WXF). It requires iOS or iPadOS 26 or later.
+
+<!-- screenshot: docs/assets/remote.webp — pending -->
+
+### Let your agent set it up
+
+Paste this into Claude Code or Codex. The [installation guide](https://gettrail.dev/install.md) walks the agent through installing and configuring Trail:
+
+```text
+Install Trail on this Mac and connect it to yourself. Follow https://gettrail.dev/install.md
+```
 
 ## Requirements
 
 - A Mac with Apple Silicon and macOS 26.3 or later.
 - Xcode for iOS Simulator work; the Android SDK for Android emulators and devices.
 - Trail Remote: iOS or iPadOS 26.0 or later.
+- Physical iPhone and iPad: iOS 17 or later (tested on iOS 26 and 27). Wi-Fi after cable pairing has been validated on iOS 27.
+- Physical Android devices: Android 8.0 (API 26) or later, over USB or wireless debugging.
+- Full VoiceOver control on physical Apple devices requires iOS 27 or later.
+- Install `.app`, `.ipa` and `.apk` files. Android App Bundles (`.aab`) are not supported.
+
+Homebrew checks the major macOS version only: it may install Trail on 26.0–26.2, but the app requires **macOS 26.3 or later**.
+
+## Connect an agent
+
+On first launch, Trail Desktop’s onboarding connects Claude Code or Codex from the Agents page. To register the MCP server and install the Trail skill from the terminal:
+
+```sh
+trail integrations connect claude-code
+trail integrations install-skill claude-code
+```
+
+Replace `claude-code` with `codex` for Codex. For other MCP clients, register `trail mcp` as a local stdio server.
 
 ## Use it
 
@@ -34,7 +69,7 @@ trail tap "Sign in" --app com.example.app --device <device>  # tap by accessibil
 trail screen image screen.png --device <device>     # write the current screen to a file
 ```
 
-Run `trail --help` or `trail <command> --help` for the rest. To connect an AI agent, run `trail integrations install-skill claude-code` (or `codex`) and register `trail mcp` as an MCP server in your agent.
+Run `trail --help` or `trail <command> --help` for the rest.
 
 ## Build from source
 
@@ -48,6 +83,10 @@ Apps/TrailRemote/Scripts/generate-project.sh
 ```
 
 The repository carries no Apple team. Mac Debug and iOS Simulator builds work as they are; running on a physical iPhone needs your own team. See [Apps/Signing.xcconfig](Apps/Signing.xcconfig).
+
+## Privacy
+
+Trail has no in-app analytics. It checks for updates on GitHub through Sparkle.
 
 ## Project status
 
