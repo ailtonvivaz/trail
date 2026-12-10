@@ -1,8 +1,16 @@
 # Trail
 
+[![最新版本](https://img.shields.io/github/v/release/ailtonvivaz/trail)](https://github.com/ailtonvivaz/trail/releases/latest)
+[![许可证：Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+[![macOS 26.3+，Apple 芯片](https://img.shields.io/badge/macOS-26.3%2B%20%C2%B7%20Apple%20silicon-black)](https://gettrail.dev)
+[![通过 TestFlight 获取 Trail Remote](https://img.shields.io/badge/Trail%20Remote-TestFlight-blue)](https://testflight.apple.com/join/d6vz8WXF)
+[![Glama 上的 Trail MCP 服务器](https://glama.ai/mcp/servers/ailtonvivaz/trail/badges/score.svg)](https://glama.ai/mcp/servers/ailtonvivaz/trail)
+
 Trail 可在 Mac 上运行、检查并自动化 iOS 和 Android 设备（模拟器、仿真器和真机），应用能做的一切，AI 智能体也可以通过命令行（CLI）和 MCP 服务器完成。
 
-<!-- screenshot: pending -->
+[网站](https://gettrail.dev)
+
+<img src="docs/assets/hero.webp" alt="Mac 版 Trail：设备侧边栏、运行示例咖啡应用 Bean 的 iPhone 17 Pro 模拟器，以及实时显示无障碍树的 Elements 检查器。" width="1280">
 
 [English](README.md) | [Português (Brasil)](README.pt-BR.md) | [简体中文](README.zh-CN.md)
 
@@ -14,15 +22,42 @@ Trail Desktop（Mac 应用，内含 `trail` 命令行工具和 MCP 服务器）�
 brew install --cask ailtonvivaz/tap/trail
 ```
 
-也可以从 [GitHub Releases](https://github.com/ailtonvivaz/trail/releases) 下载 DMG，然后把 Trail 拖到“应用程序”文件夹。
+也可以下载 [Trail.dmg](https://github.com/ailtonvivaz/trail/releases/latest/download/Trail.dmg)，然后把 Trail 拖到“应用程序”文件夹。
 
-Trail Remote（iPhone 和 iPad）可通过 TestFlight 获取：<!-- testflight link pending -->
+通过 [TestFlight 获取适用于 iPhone 和 iPad 的 Trail Remote](https://testflight.apple.com/join/d6vz8WXF)。需要 iOS 或 iPadOS 26 或更高版本。
+
+<!-- screenshot: docs/assets/remote.webp — pending -->
+
+### 让智能体帮你配置
+
+将以下内容粘贴到 Claude Code 或 Codex。[安装指南](https://gettrail.dev/install.md)会指导智能体安装和配置 Trail：
+
+```text
+在这台 Mac 上安装 Trail 并将它连接到你自己。请按照 https://gettrail.dev/install.md 操作
+```
 
 ## 系统要求
 
 - Apple 芯片的 Mac，macOS 26.3 或更高版本。
 - 使用 iOS 模拟器需要 Xcode；使用 Android 仿真器和设备需要 Android SDK。
 - Trail Remote：iOS 或 iPadOS 26.0 或更高版本。
+- iPhone 和 iPad 真机：iOS 17 或更高版本（已在 iOS 26 和 27 上测试）。通过数据线配对后的 Wi-Fi 连接已在 iOS 27 上验证。
+- Android 真机：Android 8.0（API 26）或更高版本，支持 USB 或无线调试。
+- 在 Apple 真机上完整控制 VoiceOver 需要 iOS 27 或更高版本。
+- 支持安装 `.app`、`.ipa` 和 `.apk` 文件。不支持 Android App Bundle（`.aab`）。
+
+Homebrew 仅检查 macOS 的主版本号，因此可能在 26.0–26.2 上安装 Trail，但应用需要 **macOS 26.3 或更高版本**。
+
+## 连接智能体
+
+首次启动时，Trail Desktop 的引导流程可通过 Agents 页面连接 Claude Code 或 Codex。也可以在终端中注册 MCP 服务器并安装 Trail 技能：
+
+```sh
+trail integrations connect claude-code
+trail integrations install-skill claude-code
+```
+
+使用 Codex 时，将 `claude-code` 替换为 `codex`。其他 MCP 客户端可将 `trail mcp` 注册为本地 stdio 服务器。
 
 ## 使用
 
@@ -34,7 +69,7 @@ trail tap "Sign in" --app com.example.app --device <device>  # tap by accessibil
 trail screen image screen.png --device <device>     # write the current screen to a file
 ```
 
-其余命令请运行 `trail --help` 或 `trail <command> --help` 查看。要连接 AI 智能体，请运行 `trail integrations install-skill claude-code`（或 `codex`），并在智能体中把 `trail mcp` 注册为 MCP 服务器。
+其余命令请运行 `trail --help` 或 `trail <command> --help` 查看。
 
 ## 从源码构建
 
@@ -48,6 +83,10 @@ Apps/TrailRemote/Scripts/generate-project.sh
 ```
 
 仓库不包含任何 Apple 开发团队。Mac 的 Debug 构建和 iOS 模拟器构建可直接使用；要在 iPhone 真机上运行，需要使用你自己的团队。参见 [Apps/Signing.xcconfig](Apps/Signing.xcconfig)。
+
+## 隐私
+
+Trail 应用内不包含分析追踪功能，仅通过 Sparkle 在 GitHub 上检查更新。
 
 ## 项目状态
 
