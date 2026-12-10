@@ -8,8 +8,7 @@ name: Release
 # Triggers
 #   workflow_dispatch   dry run. Builds everything and leaves the DMG as a DRAFT release (publish = false),
 #                       which touches neither the tag nor the Homebrew tap.
-#   push tag v*         the real release. Disabled until it is enabled for the public repository
-#                       (ailtonvivaz/trail): uncomment the `push:` block below to turn it on.
+#   push tag v*         the real release.
 #
 # The tree lives at the repository root; every path below goes through TRAIL_ROOT.
 #
@@ -33,8 +32,8 @@ name: Release
 #                                (needed only when publishing)
 
 on:
-  # push:
-  #   tags: ["v*"]
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       version:
