@@ -94,7 +94,7 @@ struct MenuBarPresentationTests {
         #expect(devices.status?.key == "menubar.quitting.devices")
     }
 
-    @Test("Dock only while a content window is open; a minimized one counts, a closing one does not")
+    @Test("Dock only while a content window is open; a minimized one counts, a closing one does not, a hidden app keeps it")
     func dockPolicy() {
         func window(closing: Bool = false, main: Bool = true, visible: Bool = true, minimized: Bool = false) -> AppPresencePolicy.Window {
             AppPresencePolicy.Window(isClosing: closing, canBecomeMain: main, isVisible: visible, isMiniaturized: minimized)
@@ -105,6 +105,17 @@ struct MenuBarPresentationTests {
         #expect(AppPresencePolicy.policy(for: [window(visible: false, minimized: true)]) == .regular)
         #expect(AppPresencePolicy.policy(for: [window(main: false)]) == .accessory)
         #expect(AppPresencePolicy.policy(for: [window(visible: false)]) == .accessory)
+        #expect(AppPresencePolicy.policy(for: [window(visible: false)], appIsHidden: true) == .regular)
+        #expect(AppPresencePolicy.policy(for: [], appIsHidden: true) == .regular)
+    }
+
+    @Test("The Dock icon comes back at once and leaves only after the grace, so a quick close and reopen never flips it")
+    func dockPolicyStep() {
+        #expect(AppPresencePolicy.step(current: .accessory, wanted: .regular) == .applyNow(.regular))
+        #expect(AppPresencePolicy.step(current: .regular, wanted: .accessory) == .confirmAfterGrace)
+        #expect(AppPresencePolicy.step(current: .regular, wanted: .regular) == .keep)
+        #expect(AppPresencePolicy.step(current: .accessory, wanted: .accessory) == .keep)
+        #expect(AppPresencePolicy.accessoryGrace > 0)
     }
 
     @Test("Continue Setup… is offered while onboarding is pending, never once done or while quitting")
