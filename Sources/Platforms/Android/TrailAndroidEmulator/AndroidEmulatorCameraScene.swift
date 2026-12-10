@@ -96,8 +96,9 @@ public struct AndroidEmulatorEnvironmentFile: Sendable {
         )
     }
 
+    /// The AVD's own folder, as its `<avdName>.ini` declares it; the folder name can differ from the AVD name.
     public init(avdName: String, avdHome: URL = AndroidAVDHome.directory()) {
-        self.init(avdDirectory: avdHome.appendingPathComponent("\(avdName).avd", isDirectory: true))
+        self.init(avdDirectory: AndroidAVDDeviceFrameResolver.avdFolder(named: avdName, in: avdHome))
     }
 
     public func scene(fileManager: FileManager = .default) -> AndroidEmulatorCameraScene? {

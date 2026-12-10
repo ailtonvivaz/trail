@@ -678,8 +678,7 @@ package enum AndroidAVDRuntime {
 /// a crashed emulator left behind names a dead process (or a process that is not qemu).
 package enum AndroidAVDProcessLiveness {
     package static func isRunning(avdName: String, in avdDirectory: URL) -> Bool {
-        let lock = avdDirectory
-            .appendingPathComponent("\(avdName).avd", isDirectory: true)
+        let lock = AndroidAVDDeviceFrameResolver.avdFolder(named: avdName, in: avdDirectory)
             .appendingPathComponent("hardware-qemu.ini.lock", isDirectory: false)
         guard let data = FileManager.default.contents(atPath: lock.path),
               let pid = processID(inLock: data)
