@@ -229,6 +229,7 @@ var androidEmulatorTestDependencies: [Target.Dependency] = [
     androidEmulatorDependencies.append("TrailH264Encoding")
     androidEmulatorDependencies.append("TrailScreenRecording")
     androidEmulatorTestDependencies.append("TrailH264Encoding")
+    androidEmulatorTestDependencies.append("TrailScreenRecording")
 #endif
 
 var targets: [Target] = [

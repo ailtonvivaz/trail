@@ -16,17 +16,18 @@ import TrailScreenRecording
 /// (`ScreenAudioDeviceClockAnchor`, the scheme the scrcpy source uses).
 ///
 /// Lifecycle: `begin()` opens the stream at once so it overlaps the video's wait for its first keyframe; packets
-/// that arrive before `attach(_:)` are dropped. A failure (stream error, or an end before `stop()`) makes the
-/// sink report `.unavailable(.captureFailed)` and logs the cause; the video carries on. `stop()` ends the stream
-/// and is idempotent; the recorder calls it from its `onDetach`.
+/// that arrive before `attach(_:)` are dropped. The Emulator can stay quiet until the guest starts playing, so
+/// the source stays open until the video ends. A stream error, a premature end, or a recording that ends without
+/// a packet is reported to the sink; the video carries on. `stop()` ends the stream and is idempotent; the
+/// recorder calls it from its `onDetach`.
 final class AndroidEmulatorAudioSource: Sendable {
     private static let sampleRate = 48_000
     private static let channels = 2
     private static let bytesPerFrame = 4
-
     private struct State {
         var task: Task<Void, Never>?
         var sink: ScreenAudioWriter?
+        var receivedPacket = false
         var failed = false
         var stopped = false
     }
@@ -54,23 +55,30 @@ final class AndroidEmulatorAudioSource: Sendable {
         }
     }
 
-    /// Hands over the recording's sound file. A source that already failed abandons it at once.
+    /// Hands over the recording's sound file. A source that already failed or stopped abandons it at once.
     func attach(_ sink: ScreenAudioWriter) {
         let alreadyFailed = state.withLock { state -> Bool in
             state.sink = sink
-            return state.failed
+            return state.failed || state.stopped
         }
         if alreadyFailed { sink.abandon(reason: .captureFailed) }
     }
 
     /// Ends the stream (cancelling the iteration cancels the gRPC call) and waits for the read to finish.
     func stop() async {
-        let task = state.withLock { state -> Task<Void, Never>? in
+        let stop = state.withLock { state in
+            let emptySink = !state.stopped && !state.receivedPacket && !state.failed ? state.sink : nil
             state.stopped = true
-            return state.task
+            return (stream: state.task, emptySink: emptySink)
         }
-        task?.cancel()
-        await task?.value
+        if let sink = stop.emptySink {
+            AndroidLog.stream.error(
+                "android_emulator_audio_failed serial=\(serial, privacy: .private) reason=no_packets fatal=false"
+            )
+            sink.markInterrupted()
+        }
+        stop.stream?.cancel()
+        await stop.stream?.value
     }
 
     private func run() async {
@@ -81,13 +89,18 @@ final class AndroidEmulatorAudioSource: Sendable {
                 let arrived = hostNow()
                 let usable = packet.pcm.count - packet.pcm.count % Self.bytesPerFrame
                 guard usable > 0 else { continue }
+                let sink = state.withLock { state -> ScreenAudioWriter? in
+                    guard !state.failed, !state.stopped else { return nil }
+                    state.receivedPacket = true
+                    return state.sink
+                }
                 let blockNanoseconds = UInt64(usable / Self.bytesPerFrame) * 1_000_000_000 / UInt64(Self.sampleRate)
                 let host = clockAnchor.hostNanoseconds(
                     deviceMicroseconds: packet.timestampMicroseconds,
                     arrivedHostNanoseconds: arrived,
                     blockNanoseconds: blockNanoseconds
                 )
-                guard let sink = state.withLock({ $0.sink }) else { continue }
+                guard let sink else { continue }
                 sink.appendPCM(ScreenAudioPCMBlock(
                     samples: packet.pcm.prefix(usable),
                     format: .int16,
@@ -114,18 +127,20 @@ final class AndroidEmulatorAudioSource: Sendable {
     /// Setup or mid-recording failure: the video carries on. Sound already written is kept (the file ends at the last
     /// sample); with none written the sound reports `capture_failed`.
     private func fail(_ error: (any Error)?) {
+        let sink = state.withLock { state -> ScreenAudioWriter?? in
+            guard !state.failed, !state.stopped else { return nil }
+            state.failed = true
+            return .some(state.sink)
+        }
+        guard let sink else { return }
         if let error {
-            AndroidLog.stream.debug(
+            AndroidLog.stream.error(
                 "android_emulator_audio_failed serial=\(serial, privacy: .private) error=\(error: error) fatal=false"
             )
         } else {
-            AndroidLog.stream.debug(
+            AndroidLog.stream.error(
                 "android_emulator_audio_failed serial=\(serial, privacy: .private) reason=stream_ended fatal=false"
             )
-        }
-        let sink = state.withLock { state -> ScreenAudioWriter? in
-            state.failed = true
-            return state.sink
         }
         sink?.markInterrupted()
     }

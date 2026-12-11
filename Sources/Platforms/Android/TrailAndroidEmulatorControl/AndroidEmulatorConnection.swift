@@ -25,6 +25,8 @@ public final class AndroidEmulatorConnection: AndroidEmulatorControlling, Androi
     public let avdName: String
     /// `sendTouch`'s coordinate space (`AndroidEmulatorTouchPanel`), read once at open.
     public let touchPanel: AndroidEmulatorTouchPanel?
+    /// False when the running Emulator has no audio output (`AndroidEmulatorAudioOutput`), read once at open.
+    private let hasAudioOutput: Bool
     private let connections: Task<Void, Never>
     /// Open server streams (screen frames, notifications). A graceful shutdown waits for every RPC
     /// in flight and these never end on their own, so `close()` cancels them first.
@@ -94,6 +96,7 @@ public final class AndroidEmulatorConnection: AndroidEmulatorControlling, Androi
         avdName = endpoint.avdName
         let avd = endpoint.avdName
         touchPanel = endpoint.avdDirectory.flatMap(AndroidEmulatorTouchPanel.read(avdDirectory:))
+        hasAudioOutput = endpoint.avdDirectory.flatMap(AndroidEmulatorAudioOutput.isOn(avdDirectory:)) ?? true
         if touchPanel == nil {
             // Input then uses the lit panel's own pixels: right on a single-panel device, off on a folded one.
             Self.debugLog(
@@ -254,8 +257,13 @@ public final class AndroidEmulatorConnection: AndroidEmulatorControlling, Androi
     // MARK: - Audio
 
     /// The guest's sound as the person hears it (the device volume applies): 48 kHz stereo signed 16-bit PCM,
-    /// continuous, in real time. Ends with the connection, the stream's cancellation or a failure.
+    /// in real time. Packets can be absent while the guest is quiet. Ends with the connection, the stream's
+    /// cancellation or a failure. An Emulator running without audio output fails at once with
+    /// `capability_unavailable`: it has no sound to send.
     public func audioPackets() -> AsyncThrowingStream<AndroidEmulatorAudioPacket, any Error> {
+        guard hasAudioOutput else {
+            return AsyncThrowingStream { $0.finish(throwing: Self.audioOutputOff(avd: avdName)) }
+        }
         let request = Android_Emulation_Control_AudioFormat.with {
             $0.samplingRate = 48_000
             $0.channels = .stereo
@@ -502,6 +510,18 @@ public final class AndroidEmulatorConnection: AndroidEmulatorControlling, Androi
                 + "same Emulator).",
             details: [
                 .init(key: "reason", value: "emulator_control_token_unavailable"),
+                .init(key: "avd", value: avd),
+            ]
+        )
+    }
+
+    private static func audioOutputOff(avd: String) -> TrailError {
+        TrailError(
+            code: .capabilityUnavailable,
+            message: "The Android Emulator runs without audio output (hw.audioOutput=no in the AVD's "
+                + "configuration), so it has no sound to record.",
+            details: [
+                .init(key: "reason", value: "emulator_audio_output_off"),
                 .init(key: "avd", value: avd),
             ]
         )
