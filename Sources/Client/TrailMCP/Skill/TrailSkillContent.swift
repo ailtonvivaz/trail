@@ -27,13 +27,10 @@ enum TrailSkillContent {
            app (`relaunch: true` for a clean start).
         3. **Perceive.** `snapshot` with the `applicationId` returns the screen as
            `lines`, one per element: `e12 button "Pay" #pay [disabled]`.
-        4. **Act.** `tap` or `type_text` on an element: pass a `query`. Prefer the reference of the
-           line you just read, `elementId: "e12"`: it names that element exactly, with or without an
-           identifier, however many look alike. It holds for the screen of the last snapshot or action
-           result; if the screen changed, the answer is `target_not_found` with reason `stale_ref`:
-           read the snapshot again. Without a reference use `accessibilityIdentifier`, else `value` =
-           the visible text, plus `role` and `index` to pick one of several. Use a `point`
-           (normalized 0…1) only for what the snapshot does not have.
+        4. **Act.** `tap` or `type_text`: pass a `query` with `elementId` (`"e12"` from the snapshot
+           line; `stale_ref` once the screen changed: snapshot again), else `accessibilityIdentifier`,
+           else `value` = the visible text, plus `role` and `index`. `point` (normalized 0…1) only
+           for what the snapshot does not have.
         5. **Confirm.** Give the action `completion: {mode: "change"}` (or `"settled"`) and the
            `applicationId`: the result carries `changed`, `terminal` and the `screen` after it: no
            other snapshot needed. The `wait_for_*` tools wait

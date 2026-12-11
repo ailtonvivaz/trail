@@ -331,9 +331,7 @@ private enum SynchronizationSchema {
             "terminal": TrailMCPSchema.string(enum: SynchronizationTerminal.allCases.map(\.rawValue)),
             "changed": TrailMCPSchema.boolean(),
             "screen": TrailMCPPerceptionFormat.briefScreenSchema,
-            "failureCode": TrailMCPSchema.string(
-                enum: TrailClientErrorCode.allCases.map(\.rawValue)
-            ),
+            "failureCode": TrailMCPSchema.string(),
             "element": TrailMCPSchema.object(
                 properties: [
                     "state": TrailMCPSchema.string(enum: ElementWaitState.allCases.map(\.rawValue))
