@@ -1995,7 +1995,12 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
                 clientKind: generatedKind,
                 clientInstanceID: clientInstanceID
             )
-            switch try await api.performApplicationOperation(
+            // An install copies the whole package to the device (a 200 MB APK takes minutes), longer
+            // than the ordinary 60-second request timeout: it rides the long finite-operation
+            // transport, whose budget matches the provider's install deadline.
+            let transport: any APIProtocol
+            if case .install = operation { transport = deviceLifecycleAPI } else { transport = api }
+            switch try await transport.performApplicationOperation(
                 headers: .init(xTrailProtocolVersion: requestedProtocol.description),
                 body: .json(request)
             ) {
