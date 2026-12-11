@@ -177,10 +177,11 @@ public struct DeviceControlState: Sendable, Hashable {
             devices[deviceID] = record.isEmpty ? nil : record
             return false
         }
-        guard var entry = record.holder, entry.pendingTokens.remove(token) != nil else {
+        guard var entry = record.holder, entry.pendingTokens.contains(token) else {
             return false
         }
         let previous = entry.holder()
+        entry.pendingTokens.remove(token)
         entry.activeLeaseIDs.insert(leaseID)
         entry.releasedAt = nil
         record.holder = entry
@@ -202,10 +203,11 @@ public struct DeviceControlState: Sendable, Hashable {
             devices[deviceID] = record.isEmpty ? nil : record
             return false
         }
-        guard var entry = record.holder, entry.pendingTokens.remove(token) != nil else {
+        guard var entry = record.holder, entry.pendingTokens.contains(token) else {
             return false
         }
         let previous = entry.holder()
+        entry.pendingTokens.remove(token)
         if !entry.isActive {
             if createdNewReservation {
                 record.holder = nil
@@ -232,10 +234,11 @@ public struct DeviceControlState: Sendable, Hashable {
             devices[deviceID] = record.isEmpty ? nil : record
             return false
         }
-        guard var entry = record.holder, entry.activeLeaseIDs.remove(leaseID) != nil else {
+        guard var entry = record.holder, entry.activeLeaseIDs.contains(leaseID) else {
             return false
         }
         let previous = entry.holder()
+        entry.activeLeaseIDs.remove(leaseID)
         if !entry.isActive {
             entry.releasedAt = now
         }
@@ -294,8 +297,9 @@ public struct DeviceControlState: Sendable, Hashable {
         let label = holder.displayLabel
         var details: [TrailErrorDetail] = [
             .init(key: "deviceId", value: deviceID.rawValue),
-            .init(key: "holderKind", value: holder.clientKind.rawValue),
             .init(key: "holderInstanceId", value: holder.clientInstanceID),
+            .init(key: "holderKind", value: holder.clientKind.rawValue),
+            .init(key: "holderActive", value: holder.active ? "true" : "false"),
         ]
         if let name = holder.clientName, !name.isEmpty {
             details.append(.init(key: "holderName", value: name))

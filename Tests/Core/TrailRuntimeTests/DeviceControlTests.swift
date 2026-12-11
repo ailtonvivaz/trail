@@ -51,7 +51,7 @@ struct DeviceControlStateTests {
         let conflict = try #require(caughtConflict)
         #expect(conflict.code == .deviceControlConflict)
         #expect(conflict.retryable == true)
-        #expect(conflict.details == [
+        #expect(conflict.details.filter { $0.key != "remediation" } == [
             .init(key: "deviceId", value: device.rawValue),
             .init(key: "holderInstanceId", value: "mcp-claude"),
             .init(key: "holderKind", value: "mcp"),

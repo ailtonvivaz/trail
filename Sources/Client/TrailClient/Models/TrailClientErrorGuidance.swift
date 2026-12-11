@@ -145,6 +145,11 @@ public struct TrailClientErrorGuidance: Sendable {
                 break
             }
         }
+        if error.code == .deviceControlConflict {
+            let holder = error.details.first(where: { $0.key == "holderName" })?.value ?? "Another agent"
+            return "\(holder) currently controls this device. Wait for it to finish, or ask the "
+                + "user before releasing control with \(surface.releaseDeviceControl)."
+        }
         if let loop = loopGuidance(for: error.code, surface: surface) {
             return loop
         }

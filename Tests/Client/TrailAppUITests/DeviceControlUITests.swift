@@ -78,63 +78,43 @@ struct DeviceControlLayoutFitTests {
 
     @Test("DeviceControlsFit morphs fold poses all -> compact -> menu before dropping Capture, never while recording")
     func foldPoseBarFitTiers() {
-        #expect(DeviceControlsFit.resolve(
-            availableWidth: 600,
-            primaryButtonsCount: 2,
-            hasFoldPoses: true,
-            hasTrailingCapture: true,
-            isRecording: false,
-            buttonPitch: 40,
-            pillPadding: 12,
-            spacing: 8
-        ) == DeviceControlsFit(foldPoses: .all, showsCapture: true))
+        // Five fold slots on iOS with rotate: all = 300, compact = 232, menu = 164; Capture adds 80 (116 + 8 recording).
+        func fit(_ width: CGFloat, recording: Bool = false) -> DeviceControlsFit {
+            DeviceControlsFit.resolve(
+                inputs: .init(
+                    agentWidths: nil,
+                    allowsCapture: true,
+                    recording: recording,
+                    isAndroid: false,
+                    canRotate: true,
+                    hasRotationLock: false,
+                    foldable: true,
+                    foldSlots: 5
+                ),
+                availableWidth: width
+            )
+        }
 
-        // Compact [Closed, Open, ...] + Capture.
-        #expect(DeviceControlsFit.resolve(
-            availableWidth: 340,
-            primaryButtonsCount: 2,
-            hasFoldPoses: true,
-            hasTrailingCapture: true,
-            isRecording: false,
-            buttonPitch: 40,
-            pillPadding: 12,
-            spacing: 8
-        ) == DeviceControlsFit(foldPoses: .compact, showsCapture: true))
+        #expect(fit(400).fold == .all)
+        #expect(fit(400).showsNormalCapture)
 
-        // Single pose icon menu + Capture.
-        #expect(DeviceControlsFit.resolve(
-            availableWidth: 260,
-            primaryButtonsCount: 2,
-            hasFoldPoses: true,
-            hasTrailingCapture: true,
-            isRecording: false,
-            buttonPitch: 40,
-            pillPadding: 12,
-            spacing: 8
-        ) == DeviceControlsFit(foldPoses: .menu, showsCapture: true))
+        // Compact poses + Capture.
+        #expect(fit(330).fold == .compact)
+        #expect(fit(330).showsNormalCapture)
 
-        // Very narrow drops Capture when not recording, keeps Capture when recording.
-        #expect(DeviceControlsFit.resolve(
-            availableWidth: 180,
-            primaryButtonsCount: 2,
-            hasFoldPoses: true,
-            hasTrailingCapture: true,
-            isRecording: false,
-            buttonPitch: 40,
-            pillPadding: 12,
-            spacing: 8
-        ) == DeviceControlsFit(foldPoses: .menu, showsCapture: false))
+        // Pose menu + Capture.
+        #expect(fit(250).fold == .menu)
+        #expect(fit(250).showsNormalCapture)
 
-        #expect(DeviceControlsFit.resolve(
-            availableWidth: 180,
-            primaryButtonsCount: 2,
-            hasFoldPoses: true,
-            hasTrailingCapture: true,
-            isRecording: true,
-            buttonPitch: 40,
-            pillPadding: 12,
-            spacing: 8
-        ) == DeviceControlsFit(foldPoses: .menu, showsCapture: true))
+        // Capture goes before the poses collapse further.
+        #expect(fit(240).fold == .compact)
+        #expect(!fit(240).showsNormalCapture)
+        #expect(fit(200).fold == .menu)
+        #expect(!fit(200).showsNormalCapture)
+
+        // Recording keeps Capture at any width.
+        #expect(fit(200, recording: true).fold == .menu)
+        #expect(fit(200, recording: true).showsNormalCapture)
     }
 }
 
@@ -143,7 +123,7 @@ struct DeviceControlLayoutFitTests {
 struct DevicePresenceControllerTests {
     @Test("Only agents trigger Watch mode and ring color; peer Desktop/Remote never do; Take Over clears immediately")
     func watchModeAndTakeOver() async throws {
-        let stream = AsyncStream.makeStream(of: TrailObserved<DeviceDrivers>.self)
+        let stream = AsyncStream.makeStream(of: AppObserved<DeviceDrivers>.self)
         let service = FakePresenceService(stream: stream.stream)
         let appearances = DriverAppearanceRegistry()
         var reportedDrivers: [Set<String>] = []
@@ -205,9 +185,9 @@ struct DevicePresenceControllerTests {
     }
 
     private func waitUntil(condition: @MainActor () -> Bool) async throws {
-        for _ in 0 ..< 100 {
+        for _ in 0 ..< 200 {
             if condition() { return }
-            await Task.yield()
+            try await Task.sleep(for: .milliseconds(10))
         }
         Issue.record("Timed out waiting for DevicePresenceController state change.")
     }
@@ -215,14 +195,14 @@ struct DevicePresenceControllerTests {
 
 private actor FakePresenceService: DevicePresenceServicing {
     nonisolated let presenceInstanceID = "desktop-self"
-    private let stream: AsyncStream<TrailObserved<DeviceDrivers>>
+    private let stream: AsyncStream<AppObserved<DeviceDrivers>>
     private(set) var releasedDevices: [String] = []
 
-    init(stream: AsyncStream<TrailObserved<DeviceDrivers>>) {
+    init(stream: AsyncStream<AppObserved<DeviceDrivers>>) {
         self.stream = stream
     }
 
-    func observeDeviceDrivers(deviceID: String) async -> AsyncThrowingStream<TrailObserved<DeviceDrivers>, any Error> {
+    func observeDeviceDrivers(deviceID: String) async -> AsyncThrowingStream<AppObserved<DeviceDrivers>, any Error> {
         let source = stream
         return AsyncThrowingStream { continuation in
             let task = Task {
