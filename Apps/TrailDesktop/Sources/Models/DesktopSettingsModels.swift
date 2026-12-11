@@ -40,7 +40,7 @@ extension TrailQuitDevicesPolicy {
     }
 }
 
-/// The Quit Trail alert's checkbox ("Also shut down devices") as the person last left it, when the
+/// The Quit Trail alert's checkbox ("Also shut down simulators and emulators") as the person last left it, when the
 /// devices policy is `ask`. Only this Mac's alert memory: the policy itself lives in the daemon
 /// (`TrailQuitSettings`).
 enum QuitTrailAlertMemory {

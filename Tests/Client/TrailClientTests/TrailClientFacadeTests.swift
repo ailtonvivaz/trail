@@ -136,6 +136,28 @@ struct TrailClientFacadeTests {
         #expect(await wire.callCount() == 0)
     }
 
+    @Test("Shutting down with devices stops the virtual ones and leaves physical devices on")
+    func shutdownWithDevicesSkipsPhysicalDevices() async throws {
+        // Guards the Desktop's "Quit Trail Completely" with its checkbox and `trail daemon stop
+        // --shutdown-devices`: a started physical device must not abort the shutdown.
+        let state = loadedState(token: "token")
+        let running = RunningDaemon(
+            daemonBootID: "boot-one",
+            processID: 40,
+            baseURL: state.registry.baseURL,
+            protocolVersion: state.registry.protocolVersion
+        )
+        let lifecycle = LifecycleStub(status: .running(running), ensureStates: [state, state, state], existingStates: [state])
+        let wire = WireRecorder(deviceList: mixedDeviceList())
+        let client = makeClient(lifecycle: lifecycle, wire: wire)
+
+        let result = try await client.shutdownDaemonAndDevices()
+
+        #expect(result?.accepted == true)
+        #expect(await wire.deviceStopCalls() == [sampleDeviceID])
+        #expect(await wire.shutdownCount() == 1)
+    }
+
     @Test("an operation reloads credentials and retries once after 401")
     func devicesRefreshCredentialOnce() async throws {
         let initial = loadedState(token: "expired-token", bootID: "boot-one")
@@ -913,8 +935,11 @@ private actor WireRecorder {
     private let unauthorizedTokens: Set<String>
     private let terminalError: TrailClientError?
     private let healthBootID: String
+    private let deviceList: DeviceList
     private var observedTokens: [String] = []
     private var observedDeviceStartCalls: [String] = []
+    private var observedDeviceStopCalls: [String] = []
+    private var observedShutdownCount = 0
     private var observedProbeCalls: [ProbeCall] = []
     private var observedToolCalls: [ToolCall] = []
     private var observedApplicationCalls: [ApplicationCall] = []
@@ -927,10 +952,12 @@ private actor WireRecorder {
         unauthorizedTokens: Set<String> = [],
         terminalError: TrailClientError? = nil,
         healthBootID: String = "boot-one",
+        deviceList: DeviceList = sampleDeviceList(),
     ) {
         self.unauthorizedTokens = unauthorizedTokens
         self.terminalError = terminalError
         self.healthBootID = healthBootID
+        self.deviceList = deviceList
     }
 
     func health(token: String) throws -> DaemonHealth {
@@ -961,7 +988,23 @@ private actor WireRecorder {
 
     func devices(token: String) throws -> DeviceList {
         try admit(token)
-        return sampleDeviceList()
+        return deviceList
+    }
+
+    /// Answers as the daemon does: real hardware is never stopped (`capability_unavailable`).
+    func stopDevice(token: String, deviceID: String) throws -> DeviceStopReceipt {
+        try admit(token)
+        observedDeviceStopCalls.append(deviceID)
+        guard let device = deviceList.devices.first(where: { $0.deviceID == deviceID }) else {
+            throw TrailClientError(code: .deviceNotFound, message: "Unknown device in test.")
+        }
+        guard device.environment != .physical else {
+            throw TrailClientError(
+                code: .capabilityUnavailable,
+                message: "This Session adapter cannot stop the selected device."
+            )
+        }
+        return DeviceStopReceipt(device: device, alreadyStopped: false, metadata: sampleMetadata())
     }
 
     func startDevice(token: String, deviceID: String) throws -> DeviceStartReceipt {
@@ -1096,6 +1139,7 @@ private actor WireRecorder {
 
     func shutdown(token: String) throws -> DaemonShutdownResult {
         try admit(token)
+        observedShutdownCount += 1
         return DaemonShutdownResult(
             accepted: true,
             daemonBootID: "boot-one",
@@ -1204,6 +1248,8 @@ private actor WireRecorder {
 
     func tokens() -> [String] { observedTokens }
     func deviceStartCalls() -> [String] { observedDeviceStartCalls }
+    func deviceStopCalls() -> [String] { observedDeviceStopCalls }
+    func shutdownCount() -> Int { observedShutdownCount }
     func probeCalls() -> [ProbeCall] { observedProbeCalls }
     func toolCalls() -> [ToolCall] { observedToolCalls }
     func applicationCalls() -> [ApplicationCall] { observedApplicationCalls }
@@ -1285,6 +1331,10 @@ private struct RecordingWire: TrailClientWire {
             token: endpoint.bearerToken,
             deviceID: deviceID
         )
+    }
+
+    func stopDevice(deviceID: String) async throws -> DeviceStopReceipt {
+        try await recorder.stopDevice(token: endpoint.bearerToken, deviceID: deviceID)
     }
 
     func sessions() async throws -> SessionList {
@@ -1767,6 +1817,29 @@ private func sampleDeviceList() -> DeviceList {
                 runtime: "iOS Test",
                 observedState: .started,
                 bootIdentity: "boot-device",
+                sessionReadiness: .ready,
+                diagnostic: nil,
+                observedMonotonicNanoseconds: 10,
+            ),
+        ],
+        diagnostics: [],
+        metadata: sampleMetadata(),
+    )
+}
+
+/// A started simulator and a started physical iPhone.
+private func mixedDeviceList() -> DeviceList {
+    DeviceList(
+        devices: sampleDeviceList().devices + [
+            DeviceDescriptor(
+                deviceID: "ios-device:00008150-001A2B3C4D5E6F70",
+                reference: "ios-0000815",
+                platform: .ios,
+                environment: .physical,
+                name: "Ada's iPhone",
+                runtime: "iOS Test",
+                observedState: .started,
+                bootIdentity: nil,
                 sessionReadiness: .ready,
                 diagnostic: nil,
                 observedMonotonicNanoseconds: 10,

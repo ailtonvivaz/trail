@@ -668,7 +668,7 @@ struct TrailCommandEnvironment: Sendable {
     let daemonHealth: @Sendable () async throws -> DaemonHealth?
     let ensureDaemon: @Sendable () async throws -> RunningDaemon
     let shutdownDaemon: @Sendable () async throws -> DaemonShutdownResult?
-    /// `daemon stop --shutdown-devices`: the started devices first, then the daemon.
+    /// `daemon stop --shutdown-devices`: the started simulators and emulators first, then the daemon.
     let shutdownDaemonAndDevices: @Sendable () async throws -> DaemonShutdownResult?
     let devices: @Sendable () async throws -> DeviceList
     let startDevice: @Sendable (String, Bool) async throws -> DeviceStartReceipt

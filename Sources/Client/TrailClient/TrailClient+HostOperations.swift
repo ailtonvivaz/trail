@@ -14,13 +14,16 @@ extension TrailClient {
         }
     }
 
-    /// Stops the running daemon after shutting down every started device it sees: `trail daemon
-    /// stop --shutdown-devices` and the Desktop's Stop Trail with its checkbox. Never starts a
-    /// daemon (`nil`: none was running). A device that fails to shut down stops here, with the
-    /// daemon still up, so nothing reads as stopped that is not.
+    /// Stops the running daemon after shutting down every started simulator and emulator it sees:
+    /// `trail daemon stop --shutdown-devices` and the Desktop's Stop Trail with its checkbox.
+    /// Physical devices stay on: Trail never stops real hardware, so they neither get a stop nor
+    /// block the shutdown. Never starts a daemon (`nil`: none was running). A virtual device that
+    /// fails to shut down stops here, with the daemon still up, so nothing reads as stopped that is not.
     public func shutdownDaemonAndDevices() async throws -> DaemonShutdownResult? {
         guard case .running = await daemonStatus() else { return nil }
-        let started = try await devices().devices.filter { $0.observedState == .started }
+        let started = try await devices().devices.filter {
+            $0.observedState == .started && $0.environment != .physical
+        }
         for device in started {
             _ = try await stopDevice(deviceID: device.deviceID)
         }
