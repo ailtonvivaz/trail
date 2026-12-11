@@ -108,6 +108,9 @@ public enum PerceptionCompactRenderer {
 
     static func offscreenLine(_ hint: PerceptionOffscreenHint) -> String {
         let shown = hint.labels.map(quoted).joined(separator: ", ")
+        if shown.isEmpty {
+            return "[off-screen \(hint.side.rawValue)] \(hint.count)"
+        }
         let more = hint.count > hint.labels.count ? ", +\(hint.count - hint.labels.count)" : ""
         return "[off-screen \(hint.side.rawValue)] \(hint.count): \(shown)\(more)"
     }

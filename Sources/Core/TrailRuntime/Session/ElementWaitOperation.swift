@@ -38,7 +38,7 @@ extension ElementSighting {
                 onScreenCandidateCount: onScreen
             )
         case let .found(selected, count, matchedBy):
-            let (element, coveredBy) = ElementQueryResolver.treeCoverage(of: selected, in: snapshot)
+            let (element, coveredBy, forwardedPoint) = ElementQueryResolver.treeCoverage(of: selected, in: snapshot)
             let frame = element.frameInScreenPoints
             let visible = ElementWaitEvaluator.meetsViewport(frame, viewport)
             return ElementSighting(
@@ -53,14 +53,19 @@ extension ElementSighting {
                         enabled: element.enabled,
                         onScreen: visible,
                         activationPoint: visible
-                            ? ElementWaitEvaluator.normalizedCentre(of: frame, in: viewport)
+                            ? ElementWaitEvaluator.normalizedPoint(forwardedPoint, orCentreOf: frame, in: viewport)
                             : nil
                     ),
                     candidateCount: count
                 ),
                 matchedBy: matchedBy,
                 onScreenCandidateCount: onScreen,
-                grounding: ElementQueryResolver.grounding(for: element, in: snapshot),
+                grounding: ElementQueryResolver.grounding(
+                    for: element,
+                    in: snapshot,
+                    forwardingFrom: selected,
+                    at: forwardedPoint
+                ),
                 treeCoveredBy: coveredBy
             )
         }

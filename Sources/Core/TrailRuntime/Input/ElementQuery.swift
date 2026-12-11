@@ -164,19 +164,96 @@ enum ElementQueryResolver {
         if candidates.count == 1 {
             return .found(candidates[0], candidateCount: 1, matchedBy: matchedBy)
         }
-        let onScreen = candidates.filter { isOnScreen($0, geometry: snapshot.geometry) }
+        let onScreen = candidates.filter {
+            isOnScreen($0, geometry: snapshot.geometry) && !hasEmptyAncestor($0, in: snapshot)
+        }
         let pool = onScreen.isEmpty ? candidates : onScreen
         if pool.count == 1 {
             return .found(pool[0], candidateCount: candidates.count, matchedBy: matchedBy)
         }
-        let acting = pool.filter(acts)
-        guard acting.count == 1 else {
+        let acting = sameDrawing(outermost(pool.filter(acts), in: snapshot))
+        if acting.count == 1 {
+            return .found(acting[0], candidateCount: candidates.count, matchedBy: matchedBy)
+        }
+        if acting.count > 1 {
+            let uncovered = acting.filter { treeCoverage(of: $0, in: snapshot).coveredBy == nil }
+            if uncovered.count == 1 {
+                return .found(uncovered[0], candidateCount: candidates.count, matchedBy: matchedBy)
+            }
             return .ambiguous(
-                candidateCount: acting.isEmpty ? pool.count : acting.count,
+                candidateCount: uncovered.isEmpty ? acting.count : uncovered.count,
                 matchedBy: matchedBy
             )
         }
-        return .found(acting[0], candidateCount: candidates.count, matchedBy: matchedBy)
+        // Nothing declares an action: a control drawn as plain containers and text. The query still
+        // names one thing when every match but the outermost sits inside it.
+        let outer = sameDrawing(outermost(pool, in: snapshot))
+        if outer.count == 1 {
+            return .found(outer[0], candidateCount: candidates.count, matchedBy: matchedBy)
+        }
+        return .ambiguous(candidateCount: pool.count, matchedBy: matchedBy)
+    }
+
+    /// Collapses candidates that are one thing drawn twice: same role, same name and almost the same
+    /// frame (a heading repeated by a toolkit as two sibling nodes). The first in tree order stays.
+    /// Candidates that differ in role, name or place are left alone, so a real ambiguity still is one.
+    private static func sameDrawing(_ candidates: [PerceptionElement]) -> [PerceptionElement] {
+        guard candidates.count > 1, let first = candidates.first else { return candidates }
+        let name = first.label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !name.isEmpty else { return candidates }
+        let same = candidates.allSatisfy { candidate in
+            candidate.role == first.role
+                && candidate.label?.trimmingCharacters(in: .whitespacesAndNewlines) == name
+                && overlapRatio(candidate.frameInScreenPoints, first.frameInScreenPoints) >= 0.9
+        }
+        return same ? [first] : candidates
+    }
+
+    /// Intersection area over the smaller frame's area; 0 when either is empty.
+    private static func overlapRatio(_ a: ScreenRect, _ b: ScreenRect) -> Double {
+        guard !a.isEmpty, !b.isEmpty else { return 0 }
+        let width = min(a.x + a.width, b.x + b.width) - max(a.x, b.x)
+        let height = min(a.y + a.height, b.y + b.height) - max(a.y, b.y)
+        guard width > 0, height > 0 else { return 0 }
+        return (width * height) / min(a.width * a.height, b.width * b.height)
+    }
+
+    /// Drops every candidate that sits inside another candidate. A control and the text it draws
+    /// carry the same name (a button "Sign in" holding the text "Sign in"): the query names one
+    /// thing, and a tap on either lands on the control.
+    private static func outermost(
+        _ candidates: [PerceptionElement],
+        in snapshot: PerceptionSnapshot
+    ) -> [PerceptionElement] {
+        guard candidates.count > 1 else { return candidates }
+        let elements = snapshot.elements
+        let positions = Dictionary(uniqueKeysWithValues: elements.enumerated().map { ($1.elementID, $0) })
+        let inside: (PerceptionElement, PerceptionElement) -> Bool = { inner, outer in
+            guard let innerAt = positions[inner.elementID], let outerAt = positions[outer.elementID],
+                  outerAt < innerAt
+            else { return false }
+            return !elements[(outerAt + 1) ... innerAt].contains { $0.depth <= outer.depth }
+        }
+        return candidates.filter { candidate in
+            !candidates.contains { $0.elementID != candidate.elementID && inside(candidate, $0) }
+        }
+    }
+
+    /// Whether any non-root ancestor has a zero-width or zero-height frame (for example a collapsed
+    /// accordion container whose hidden children still report their unclipped frames).
+    private static func hasEmptyAncestor(
+        _ element: PerceptionElement,
+        in snapshot: PerceptionSnapshot
+    ) -> Bool {
+        let elements = snapshot.elements
+        guard let start = elements.firstIndex(of: element) else { return false }
+        var currentDepth = element.depth
+        for candidate in elements[..<start].reversed() where candidate.depth < currentDepth {
+            currentDepth = candidate.depth
+            if candidate.role == .application || candidate.role == .window { continue }
+            if candidate.frameInScreenPoints.isEmpty { return true }
+        }
+        return false
     }
 
     /// Who draws the system surface over the app, when the snapshot has one: the `systemOwner` of
@@ -232,7 +309,7 @@ enum ElementQueryResolver {
             matchedBy = kind
         }
         try requireActionable(selected, in: snapshot)
-        let target = try uncoveredTarget(selected, in: snapshot)
+        let (target, forwardedPoint) = try uncoveredTarget(selected, in: snapshot)
         if target != selected { try requireActionable(target, in: snapshot) }
         return ResolvedElementQuery(
             reference: ElementReference(
@@ -243,7 +320,7 @@ enum ElementQueryResolver {
             ),
             element: target,
             nativeTarget: try nativeTarget(for: target, in: snapshot),
-            grounding: grounding(for: target, in: snapshot),
+            grounding: grounding(for: target, in: snapshot, forwardingFrom: selected, at: forwardedPoint),
             matchedBy: matchedBy
         )
     }
@@ -253,13 +330,14 @@ enum ElementQueryResolver {
     static func treeCoverage(
         of element: PerceptionElement,
         in snapshot: PerceptionSnapshot
-    ) -> (target: PerceptionElement, coveredBy: String?) {
+    ) -> (target: PerceptionElement, coveredBy: String?, forwardedPoint: ScreenPoint?) {
         do {
-            return (try uncoveredTarget(element, in: snapshot), nil)
+            let (target, forwardedPoint) = try uncoveredTarget(element, in: snapshot)
+            return (target, nil, forwardedPoint)
         } catch let error as TrailError {
-            return (element, error.details.first { $0.key == "cause" }?.value ?? error.code.rawValue)
+            return (element, error.details.first { $0.key == "cause" }?.value ?? error.code.rawValue, nil)
         } catch {
-            return (element, String(describing: type(of: error)))
+            return (element, String(describing: type(of: error)), nil)
         }
     }
 
@@ -410,22 +488,49 @@ enum ElementQueryResolver {
     private static func uncoveredTarget(
         _ element: PerceptionElement,
         in snapshot: PerceptionSnapshot
-    ) throws -> PerceptionElement {
+    ) throws -> (target: PerceptionElement, forwardedPoint: ScreenPoint?) {
         do {
             try requireUncovered(element, in: snapshot)
-            return element
+            return (element, nil)
         } catch let error as CoveredError {
             guard let cover = snapshot.elements.first(where: { $0.elementID == error.coveringElementID }),
-                  !acts(element),
+                  !acts(element) || isNamelessWrapper(element),
                   isHitArea(cover, of: element, in: snapshot)
             else { throw error.trailError }
+            let forwardedPoint = try forwardedTouchPoint(from: element, to: cover)
             do {
-                try requireUncovered(cover, in: snapshot)
+                try requireUncovered(cover, in: snapshot, at: forwardedPoint)
             } catch let coverError as CoveredError {
                 throw coverError.trailError
             }
-            return cover
+            return (cover, forwardedPoint)
         }
+    }
+
+    /// A control with no name of its own (no label, title or value): a wrapper an app gives an
+    /// identifier to while the real, named control is drawn over it inside the same container (a
+    /// React Native select: `inpt_origin` under the "Origem" button). Tapping it reaches that
+    /// control, so the tap is forwarded to it like to any hit area.
+    private static func isNamelessWrapper(_ element: PerceptionElement) -> Bool {
+        [element.label, element.title, element.value].allSatisfy {
+            $0?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
+        }
+    }
+
+    /// A single hit area can span several regions of a control. If its point falls outside the
+    /// region the query named, tap through the hit area at the named region's point instead.
+    private static func forwardedTouchPoint(
+        from element: PerceptionElement,
+        to hitArea: PerceptionElement
+    ) throws -> ScreenPoint? {
+        let frame = element.frameInScreenPoints
+        let hitFrame = hitArea.frameInScreenPoints
+        let x = hitArea.activationPointInScreenPoints?.x ?? hitFrame.x + hitFrame.width / 2
+        let y = hitArea.activationPointInScreenPoints?.y ?? hitFrame.y + hitFrame.height / 2
+        guard x < frame.x || x >= frame.x + frame.width || y < frame.y || y >= frame.y + frame.height
+        else { return nil }
+        if let activation = element.activationPointInScreenPoints { return activation }
+        return try ScreenPoint(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2)
     }
 
     /// `cover` holds all of `element` and lives in the subtree of `element`'s container: it is
@@ -530,11 +635,12 @@ enum ElementQueryResolver {
 
     private static func requireUncovered(
         _ element: PerceptionElement,
-        in snapshot: PerceptionSnapshot
+        in snapshot: PerceptionSnapshot,
+        at point: ScreenPoint? = nil
     ) throws {
         guard let start = snapshot.elements.firstIndex(of: element) else { return }
         let items = coverageItems(in: snapshot)
-        if let coverIndex = CoverageRule.coveringIndex(of: start, in: items) {
+        if let coverIndex = CoverageRule.coveringIndex(of: start, in: items, at: point) {
             let later = snapshot.elements[coverIndex]
             let surface = coverSurface(items, at: coverIndex)
             let cover = coverName(items, at: coverIndex, element: later)
@@ -568,13 +674,23 @@ enum ElementQueryResolver {
 
     static func grounding(
         for element: PerceptionElement,
-        in snapshot: PerceptionSnapshot
+        in snapshot: PerceptionSnapshot,
+        forwardingFrom selected: PerceptionElement? = nil,
+        at forwardedPoint: ScreenPoint? = nil
     ) -> GroundedElement {
         let signature = ElementSignature(element)
         var descendants: [ElementSignature] = []
+        var ancestors: [ElementSignature] = []
         var accessibilityHint = element.accessibilityHint
         let elements = snapshot.elements
         if let start = elements.firstIndex(of: element) {
+            var currentDepth = element.depth
+            for candidate in elements[..<start].reversed() where candidate.depth < currentDepth {
+                currentDepth = candidate.depth
+                if candidate.role != .application, candidate.role != .window {
+                    ancestors.append(ElementSignature(candidate))
+                }
+            }
             let after = elements[(start + 1)...]
             let end = after.firstIndex { $0.depth <= element.depth } ?? elements.endIndex
             descendants = after[..<end].map(ElementSignature.init)
@@ -591,14 +707,18 @@ enum ElementQueryResolver {
                 }
             }
         }
+        if forwardedPoint != nil, let selected, selected != element {
+            descendants.append(ElementSignature(selected))
+        }
         return GroundedElement(
             elementID: element.elementID,
             signature: signature,
-            activationPointInScreenPoints: element.activationPointInScreenPoints,
+            activationPointInScreenPoints: forwardedPoint ?? element.activationPointInScreenPoints,
             enabled: element.enabled,
             focused: element.focused,
             placeholder: element.placeholder,
             descendants: descendants,
+            ancestors: ancestors,
             keyboardShown: keyboardShown(in: snapshot),
             accessibilityHint: accessibilityHint
         )

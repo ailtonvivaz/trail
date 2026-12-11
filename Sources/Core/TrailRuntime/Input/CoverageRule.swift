@@ -459,9 +459,14 @@ public enum CoverageRule {
     /// the bar's strip (a toast, a badge) is drawn on the bar, not under it. A bar's own control is never covered by content drawn
     /// under that bar.
     /// `structure` is `Structure(items)`, built once by a caller that asks for many elements.
-    public static func coveringIndex(of index: Int, in items: [Item], structure: Structure? = nil) -> Int? {
+    public static func coveringIndex(
+        of index: Int,
+        in items: [Item],
+        structure: Structure? = nil,
+        at activation: ScreenPoint? = nil
+    ) -> Int? {
         guard items.indices.contains(index), items[index].frame != nil,
-              let point = touchPoint(of: items[index])
+              let point = activation.map({ (x: $0.x, y: $0.y) }) ?? touchPoint(of: items[index])
         else { return nil }
         let element = items[index]
         func holds(_ candidate: Item) -> Bool {

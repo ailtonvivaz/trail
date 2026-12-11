@@ -408,6 +408,21 @@ struct AgentPerceptionProjectorTests {
         #expect(withKeys.elements.filter { $0.role == .key }.allSatisfy { $0.coveredBy == nil })
     }
 
+    @Test("unlabeled scrollable containers stay in the agent snapshot")
+    func preservesUnlabeledScrollView() throws {
+        let source = try snapshot(nodes: [
+            node(index: 0, parent: nil, role: .application, label: nil),
+            node(index: 1, parent: 0, role: .scrollView, label: nil, scrollable: true),
+            node(index: 2, parent: 1, role: .button, label: "Continue", y: 100),
+            node(index: 3, parent: 0, role: .other, label: nil),
+        ])
+
+        let result = AgentPerceptionProjector().project(source)
+
+        #expect(result.elements.map(\.role) == [.scrollView, .button])
+        #expect(result.elements.first?.scrollable == true)
+    }
+
     private func snapshot(
         nodes: [PlatformPerceptionNode],
         truncationReason: String? = nil,
@@ -445,7 +460,8 @@ struct AgentPerceptionProjectorTests {
         label: String?,
         identifier: String? = nil,
         x: Double? = nil,
-        y: Double? = nil
+        y: Double? = nil,
+        scrollable: Bool? = nil
     ) -> PlatformPerceptionNode {
         PlatformPerceptionNode(
             index: index,
@@ -460,7 +476,8 @@ struct AgentPerceptionProjectorTests {
                 width: 100,
                 height: 40
             ),
-            enabled: true
+            enabled: true,
+            scrollable: scrollable
         )
     }
 }

@@ -67,6 +67,12 @@ struct PerceptionCompactRendererTests {
             "e2 button \"Allow\"",
             "[off-screen below] 3: \"Termos\", \"Ajuda\", +1",
         ])
+
+        let unlabeled = PerceptionCompactRenderer.lines(snapshot(
+            elements: [],
+            offscreen: [PerceptionOffscreenHint(side: .above, count: 2, labels: [])]
+        ))
+        #expect(unlabeled == ["[off-screen above] 2"])
     }
 
     @Test("header and summary carry app, presence, keyboard and truncation")

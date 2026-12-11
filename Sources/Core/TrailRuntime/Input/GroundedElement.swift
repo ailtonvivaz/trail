@@ -64,6 +64,10 @@ public struct GroundedElement: Sendable, Hashable {
     /// The element's own subtree, in preorder. A hit-test that lands on a child (the text inside
     /// a button) still lands on the element.
     public let descendants: [ElementSignature]
+    /// The element's own ancestors (excluding root application/window containers). A hit-test that
+    /// resolves to an accessible wrapper enclosing this element still lands on the element, never
+    /// covering it from above.
+    public let ancestors: [ElementSignature]
     /// Text the platform attached to the control as accessibility help.
     let accessibilityHint: ElementAccessibilityHint?
     /// Whether the snapshot the element was grounded in shows the system keyboard: `true` when
@@ -80,6 +84,7 @@ public struct GroundedElement: Sendable, Hashable {
         focused: Bool?,
         placeholder: String?,
         descendants: [ElementSignature],
+        ancestors: [ElementSignature] = [],
         keyboardShown: Bool? = nil,
         accessibilityHint: ElementAccessibilityHint? = nil
     ) {
@@ -90,6 +95,7 @@ public struct GroundedElement: Sendable, Hashable {
         self.focused = focused
         self.placeholder = placeholder
         self.descendants = descendants
+        self.ancestors = ancestors
         self.keyboardShown = keyboardShown
         self.accessibilityHint = accessibilityHint
     }
@@ -100,6 +106,10 @@ public struct GroundedElement: Sendable, Hashable {
     public func isHit(by occupant: ElementSignature, accessibilityProcessID: Int64? = nil) -> Bool {
         if signature == occupant || Self.sameIdentity(signature, occupant) { return true }
         if descendants.contains(where: {
+            $0.frameInScreenPoints == occupant.frameInScreenPoints
+                && ($0 == occupant || Self.sameIdentity($0, occupant))
+        }) { return true }
+        if ancestors.contains(where: {
             $0.frameInScreenPoints == occupant.frameInScreenPoints
                 && ($0 == occupant || Self.sameIdentity($0, occupant))
         }) { return true }
