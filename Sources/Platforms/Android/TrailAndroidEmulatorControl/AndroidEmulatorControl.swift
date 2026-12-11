@@ -327,6 +327,39 @@ public struct AndroidEmulatorTouchPanel: Sendable, Hashable {
     }
 }
 
+/// Whether an Emulator plays sound at all: `hw.audioOutput` of the configuration it runs. With it off the guest
+/// has no audio device, TalkBack is silent on the Mac and `streamAudio` has nothing to send.
+public enum AndroidEmulatorAudioOutput {
+    /// `hw.audioOutput` of the running Emulator: `hardware-qemu.ini`, which the Emulator writes into the AVD folder
+    /// at launch with the configuration it runs, else the AVD's `config.ini`. nil when neither says (the
+    /// Emulator's default is on).
+    public static func isOn(avdDirectory: URL) -> Bool? {
+        for name in ["hardware-qemu.ini", "config.ini"] {
+            let url = avdDirectory.appendingPathComponent(name, isDirectory: false)
+            guard let data = FileManager.default.contents(atPath: url.path),
+                  let text = String(data: data, encoding: .utf8),
+                  let value = parse(ini: text)
+            else { continue }
+            return value
+        }
+        return nil
+    }
+
+    /// `hw.audioOutput` of an Emulator ini (`key = value` or `key=value`; `yes`/`no`, `true`/`false`).
+    public static func parse(ini text: String) -> Bool? {
+        for line in text.split(whereSeparator: \.isNewline) {
+            let parts = line.split(separator: "=", maxSplits: 1)
+            guard parts.count == 2, parts[0].trimmingCharacters(in: .whitespaces) == "hw.audioOutput" else { continue }
+            switch parts[1].trimmingCharacters(in: .whitespaces).lowercased() {
+            case "yes", "true": return true
+            case "no", "false": return false
+            default: return nil
+            }
+        }
+        return nil
+    }
+}
+
 /// Where a running Emulator listens for gRPC, read from the discovery file the Emulator writes
 /// for itself (`pid_<pid>.ini`): it carries the port, the token minted for this process (with
 /// `-grpc-use-token`), the AVD directory and the command line it was started with.

@@ -165,8 +165,11 @@ package struct AndroidAVDWriter: Sendable {
             "hw.keyboard=yes",
             "hw.gpu.enabled=yes",
             "hw.gpu.mode=auto",
+            // Output on: the guest's sound (TalkBack's speech included) reaches the Mac and the Emulator's
+            // `streamAudio`, which records it. Without it the Emulator has no audio device to stream from.
+            // Input stays off: Trail never opens the Mac's microphone for a device.
             "hw.audioInput=no",
-            "hw.audioOutput=no",
+            "hw.audioOutput=yes",
             "fastboot.forceColdBoot=no",
             "hw.device.name=\(spec.profileID)",
             "hw.device.manufacturer=Google",
