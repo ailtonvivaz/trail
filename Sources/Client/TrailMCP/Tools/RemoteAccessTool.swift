@@ -1,4 +1,6 @@
 import Foundation
+import TrailHost
+import TrailInstallation
 import MCP
 import TrailClient
 
@@ -169,7 +171,7 @@ enum RemoteAccessTool {
                 .mutating(
                     name: "disable_remote_access",
                     title: "Disable Remote Access",
-                    description: "Turns off Trail Remote: paired iPhones and iPads stop using this Mac's devices. Returns the status after. Ask the person first.",
+                    description: "Turns off Trail Remote: paired iPhones and iPads stop using \(TrailHostWording.thisHostPossessive) devices. Returns the status after. Ask the person first.",
                     operations: ["disable"],
                     destructive: true,
                     idempotent: true

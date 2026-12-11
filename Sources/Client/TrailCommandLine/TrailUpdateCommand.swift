@@ -1,4 +1,5 @@
 import ArgumentParser
+import TrailHost
 import Foundation
 import TrailClient
 import TrailInstallation
@@ -115,7 +116,7 @@ func updateReport(environment: TrailCommandEnvironment, confirm: Bool) async thr
 
     if status.requiresNewerSystem {
         let system = status.minimumSystemVersion.map { "macOS \($0)" } ?? "a newer macOS"
-        return report(.none, "Trail \(status.latest) needs \(system); this Mac cannot install it.")
+        return report(.none, "Trail \(status.latest) needs \(system); \(TrailHostWording.thisHost) cannot install it.")
     }
     guard status.isUpdateAvailable else {
         return report(.none, "Trail is up to date.")

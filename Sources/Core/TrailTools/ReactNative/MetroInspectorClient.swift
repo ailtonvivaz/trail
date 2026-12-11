@@ -1,4 +1,5 @@
 import Foundation
+import TrailHost
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -51,8 +52,8 @@ public struct URLSessionMetroHTTP: MetroHTTPFetching {
 
     public init(timeout: TimeInterval = 0.5) {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = timeout
-        configuration.timeoutIntervalForResource = timeout * 2
+        configuration.timeoutIntervalForRequest = URLSessionTimeout.host(timeout)
+        configuration.timeoutIntervalForResource = URLSessionTimeout.host(timeout * 2)
         configuration.connectionProxyDictionary = [:]
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         session = URLSession(configuration: configuration)

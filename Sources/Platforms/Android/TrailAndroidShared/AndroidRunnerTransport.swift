@@ -84,7 +84,7 @@ struct NIOAndroidRunnerSocketConnector: AndroidRunnerSocketConnecting {
                 maximumBufferedBytes: AndroidRunnerPrivateProtocol.maximumInboundFrameSize,
             )
             let channel = try await ClientBootstrap(group: eventLoopGroup)
-                .channelOption(ChannelOptions.socketOption(.tcp_nodelay), value: 1)
+                .channelOption(ChannelOptions.tcpOption(.tcp_nodelay), value: 1)
                 .channelOption(ChannelOptions.autoRead, value: false)
                 .channelInitializer { channel in
                     channel.pipeline.addHandler(
@@ -101,6 +101,7 @@ struct NIOAndroidRunnerSocketConnector: AndroidRunnerSocketConnecting {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
+            AndroidLog.runner.debug("android_runner_connect_failed host=\(host, privacy: .private) port=\(port, privacy: .public) error=\(error: error)")
             throw AndroidRunnerTransportError.connectionFailed
         }
     }
@@ -458,6 +459,8 @@ struct AndroidRunnerADBForwardController: AndroidRunnerForwardControlling {
         _ lease: AndroidRunnerForwardLease,
         timeoutNanoseconds: UInt64,
     ) async -> SessionTeardownReport {
+        // A removal that fails (adb answers "not found" for a forward it already dropped with a
+        // vanished transport) is judged by the listing below: only a forward still listed is a leak.
         var failures: [CleanupFailure] = []
         do {
             let removal = try await executor.run(
@@ -507,6 +510,9 @@ struct AndroidRunnerADBForwardController: AndroidRunnerForwardControlling {
                 failures.append(Self.cleanupFailure(
                     message: "The Android Runner forward remained after teardown.",
                 ))
+            } else if !failures.isEmpty {
+                // Absent after all: the failed removal found nothing to remove.
+                failures.removeAll()
             }
             return SessionTeardownReport(
                 resourceAbsenceProven: !isPresent,

@@ -1,0 +1,4 @@
+module CTrailFFmpeg {
+    header "CTrailFFmpeg.h"
+    export *
+}

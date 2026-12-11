@@ -3,59 +3,6 @@ import Foundation
 import ImageIO
 import SwiftUI
 
-/// A device's frame artwork as the daemon resolves it: the shell around the screen, in points,
-/// with the screen's opening and the layers drawn under and over it.
-public struct DeviceShell: Sendable, Hashable {
-    public enum Role: String, Sendable, Hashable {
-        case underlay
-        case overlay
-        case mask
-    }
-
-    public struct Layer: Sendable, Hashable {
-        public let role: Role
-        /// Masks only: true where the image's alpha is screen, false where it hides the screen.
-        public let maskShowsScreen: Bool
-        /// The part of the image to draw, in its pixels.
-        public let sourceRect: CGRect
-        /// Where it goes, in the frame's points.
-        public let destinationRect: CGRect
-        /// PNG (or any ImageIO format).
-        public let data: Data
-
-        public init(role: Role, maskShowsScreen: Bool, sourceRect: CGRect, destinationRect: CGRect, data: Data) {
-            self.role = role
-            self.maskShowsScreen = maskShowsScreen
-            self.sourceRect = sourceRect
-            self.destinationRect = destinationRect
-            self.data = data
-        }
-    }
-
-    public let frameSize: CGSize
-    /// The screen's opening, in the frame's points (top-left origin).
-    public let displayRect: CGRect
-    /// top-left, top-right, bottom-right, bottom-left, in points.
-    public let cornerRadii: [CGFloat]
-    /// Clockwise quarter turns the artwork is drawn at from the panel's portrait.
-    public let quarterTurns: Int
-    public let layers: [Layer]
-
-    public init(
-        frameSize: CGSize,
-        displayRect: CGRect,
-        cornerRadii: [CGFloat],
-        quarterTurns: Int,
-        layers: [Layer]
-    ) {
-        self.frameSize = frameSize
-        self.displayRect = displayRect
-        self.cornerRadii = cornerRadii
-        self.quarterTurns = quarterTurns
-        self.layers = layers
-    }
-}
-
 /// The device's shell in its own portrait (the panel's native buffer layout), as pixels: what is
 /// drawn under the screen, the screen's opening as a mask, and what is drawn over it. Rendered
 /// once per export from the shell artwork, the way the mirror draws it.
@@ -109,14 +56,7 @@ public struct DeviceShellArt: @unchecked Sendable {
 
     /// The shell drawn `turns` clockwise quarter turns from its portrait, brought back to it.
     public static func native(size: CGSize, rect: CGRect, undoing turns: Int) -> (CGSize, CGRect) {
-        var size = size
-        var rect = rect
-        // Each clockwise quarter turn maps (x, y) in W×H to (H - y, x) in H×W.
-        for _ in 0 ..< ((4 - turns % 4) % 4) {
-            rect = CGRect(x: size.height - rect.maxY, y: rect.minX, width: rect.height, height: rect.width)
-            size = CGSize(width: size.height, height: size.width)
-        }
-        return (size, rect)
+        CaptureFrameGeometry.native(size: size, rect: rect, undoing: turns)
     }
 
     // MARK: Drawing

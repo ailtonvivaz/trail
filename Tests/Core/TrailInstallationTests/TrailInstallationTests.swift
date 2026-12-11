@@ -79,7 +79,9 @@ struct TrailInstallationTests {
 
         #expect(a != b)
         #expect(a == aAgain)
-        #expect(a.deletingLastPathComponent().lastPathComponent == "Trail-dev")
+        // The release folder plus `-dev`: `Trail-dev` on the Mac, `trail-dev` under XDG on Linux.
+        let release = TrailDataHome.resolve(environment: [:], homeDirectory: home, daemonExecutable: worktreeA, development: false)
+        #expect(a.deletingLastPathComponent().lastPathComponent == release.lastPathComponent + "-dev")
         #expect(TrailDataHome.developmentKey(for: worktreeA).count == 16)
     }
 

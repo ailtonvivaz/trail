@@ -4,6 +4,9 @@ import Testing
 import TrailClient
 @testable import TrailCommandLine
 
+/// QR codes are drawn with Core Image: off the Mac, pairing by QR answers capability_unavailable.
+private let hostDrawsQRCodes = (try? PhysicalDevicePairingQRCode(payload: "trail")) != nil
+
 @Suite("Trail CLI remote access")
 struct TrailRemoteCommandTests {
     @Test("Each subcommand runs its remote access action")
@@ -38,7 +41,7 @@ struct TrailRemoteCommandTests {
         #expect(!backend.output.contains("trail://"), "status never prints the one-time secret")
     }
 
-    @Test("Pair opens a link window: the QR and URL of the link, with the secret warning")
+    @Test("Pair opens a link window: the QR and URL of the link, with the secret warning", .enabled(if: hostDrawsQRCodes, "this host draws no QR code"))
     func pairLink() async throws {
         let backend = RemoteCLIBackend()
         try await TrailCommand.execute(arguments: ["remote", "pair"], environment: backend.environment())

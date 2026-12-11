@@ -1,6 +1,8 @@
 import ArgumentParser
+import TrailHost
 import Foundation
 import TrailClient
+import TrailInstallation
 
 struct ApplicationCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
@@ -509,10 +511,10 @@ struct ApplicationInfoCommand: AsyncParsableCommand {
 struct ApplicationExportCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "export",
-        abstract: "Copy the installed application to a folder on this Mac (.app on iOS, APKs on Android)."
+        abstract: "Copy the installed application to a folder on \(TrailHostWording.thisHost) (.app on iOS, APKs on Android)."
     )
     @Argument(help: "Application identifier.") var applicationID: String
-    @Argument(help: "Destination folder on this Mac; created when missing.") var destination: String
+    @Argument(help: "Destination folder on \(TrailHostWording.thisHost); created when missing.") var destination: String
     @OptionGroup var options: ApplicationDeviceOptions
 
     mutating func run() async throws {
@@ -552,7 +554,7 @@ struct ApplicationOpenDataCommand: AsyncParsableCommand {
             guard let path = result.dataContainerPath else {
                 throw TrailClientError(
                     code: .invalidArgument,
-                    message: "This application's data is not on this Mac; only iOS Simulator apps keep it here."
+                    message: "This application's data is not on \(TrailHostWording.thisHost); only iOS Simulator apps keep it here."
                 )
             }
             let process = Process()

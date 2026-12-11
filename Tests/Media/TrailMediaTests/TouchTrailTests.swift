@@ -1,5 +1,6 @@
 import CoreGraphics
 import Testing
+import TrailCaptureFrame
 @testable import TrailMedia
 
 struct TouchTrailTests {

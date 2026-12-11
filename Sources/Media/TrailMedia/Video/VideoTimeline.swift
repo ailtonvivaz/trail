@@ -6,30 +6,14 @@ import simd
 /// brings the lit panel upright and the actions, each at nanoseconds from the video's start. Only
 /// the fields the export needs are decoded; a line a crash cut short is skipped.
 public struct VideoTimeline: Sendable {
-    public struct Hold: Sendable, Hashable {
-        public let t: UInt64
-        /// Clockwise quarter turns of the device on screen (the mirror's `heldQuarterTurns`).
-        public let turns: Int
-    }
+    /// Clockwise quarter turns of the device on screen from `t` (the mirror's `heldQuarterTurns`).
+    public typealias Hold = CaptureHold
 
-    public struct Upright: Sendable, Hashable {
-        public let t: UInt64
-        public let quarterTurns: Int
-    }
+    /// The turn that brings the recorded buffer upright, from `t`.
+    public typealias Upright = CaptureUpright
 
-    public struct Action: Sendable, Hashable {
-        public struct Point: Sendable, Hashable {
-            public let x: Double
-            public let y: Double
-            public let ms: UInt64
-        }
-
-        public let t: UInt64
-        public let name: String
-        public let driver: String
-        public let points: [Point]
-        public let durationMilliseconds: UInt64
-    }
+    /// A recorded action (`CaptureAction`).
+    public typealias Action = CaptureAction
 
     /// A foldable's lit panel from `t`: which one, its reported content rotation and how the
     /// device was held.
@@ -78,21 +62,12 @@ public struct VideoTimeline: Sendable {
         var segments: [(panel: String, width: Int, height: Int)] = []
         var nativeSizes: [FoldPanel: (width: Int, height: Int)] = [:]
         let decoder = JSONDecoder()
-        var holds: [Hold] = []
-        var uprights: [Upright] = []
-        var actions: [Action] = []
         var foldable = false
         for line in text.split(separator: "\n") {
             guard let event = try? decoder.decode(Event.self, from: Data(line.utf8)) else { continue }
             switch event.kind {
             case "geometry":
                 if (event.geometry?.display?.panelCount ?? 1) > 1 { foldable = true }
-                if let turns = event.geometry?.devicePhysicalOrientation.flatMap(Self.turns) {
-                    if holds.last?.turns != turns { holds.append(Hold(t: event.t, turns: turns)) }
-                }
-                if let quarterTurns = event.uprightQuarterTurns {
-                    uprights.append(Upright(t: event.t, quarterTurns: ((quarterTurns % 4) + 4) % 4))
-                }
                 if let display = event.geometry?.display, (display.panelCount ?? 1) > 1, let posture = display.posture {
                     let panel: FoldPanel = posture == "unfolded" ? .inner : .cover
                     if let size = display.nativePixelSize { nativeSizes[panel] = (size.width, size.height) }
@@ -118,15 +93,6 @@ public struct VideoTimeline: Sendable {
                 if let panel = event.panel, let size = event.pixelSize {
                     segments.append((panel, size.width, size.height))
                 }
-            case "action":
-                guard let action = event.action else { continue }
-                actions.append(Action(
-                    t: event.t,
-                    name: action.name,
-                    driver: action.driver,
-                    points: action.points.map { .init(x: $0.x, y: $0.y, ms: $0.ms) },
-                    durationMilliseconds: action.durationMilliseconds ?? 0
-                ))
             default:
                 continue
             }
@@ -138,7 +104,9 @@ public struct VideoTimeline: Sendable {
                     || (size.width == segment.height && size.height == segment.width)
             }?.key
         }
-        var timeline = VideoTimeline(holds: holds, uprights: uprights, actions: actions, foldable: foldable)
+        // Holds, upright turns and actions as every host reads them; the rest is a foldable's.
+        let base = CaptureTimeline.parse(text)
+        var timeline = VideoTimeline(holds: base.holds, uprights: base.uprights, actions: base.actions, foldable: foldable)
         timeline.lits = lits
         timeline.hinges = hinges
         timeline.views = views.sorted { $0.t < $1.t }
@@ -190,16 +158,9 @@ public struct VideoTimeline: Sendable {
         return a.degrees + (b.degrees - a.degrees) * Double(t - a.t) / Double(b.t - a.t)
     }
 
-    /// The device held portrait, landscapeRight, upside down or landscapeLeft, as the mirror turns
-    /// it; flat or unknown keeps the last hold.
+    /// The device held portrait, landscapeRight, upside down or landscapeLeft (`CaptureHold.turns`).
     public static func turns(_ orientation: String) -> Int? {
-        switch orientation {
-        case "portrait": 0
-        case "landscapeRight": 1
-        case "portraitUpsideDown": 2
-        case "landscapeLeft": 3
-        default: nil
-        }
+        CaptureHold.turns(orientation)
     }
 
     /// Videos from before the turn was recorded with the geometry fall back to the foldable's
@@ -208,28 +169,9 @@ public struct VideoTimeline: Sendable {
         uprights.last(where: { $0.t <= t })?.quarterTurns ?? lit(at: t)?.contentRotation ?? 0
     }
 
-    /// The device's angle on screen at `t`, in degrees: a change of hold turns the short way over
-    /// `turnSeconds` with the mirror's easing, as `HeldDeviceView` does live.
+    /// The device's angle on screen at `t`, in degrees (`CaptureHold.angle`).
     public func heldAngle(at t: UInt64, turnSeconds: Double = 0.45) -> Double {
-        guard var angle = holds.first.map({ Double($0.turns) * 90 }) else { return 0 }
-        var previous = holds.first!.turns
-        for hold in holds.dropFirst() {
-            guard hold.t <= t else { break }
-            let delta = (hold.turns - previous + 4) % 4 == 3 ? -1 : (hold.turns - previous + 4) % 4
-            let start = angle
-            let end = angle + Double(delta) * 90
-            let progress = min(1, Double(t - hold.t) / 1_000_000_000 / turnSeconds)
-            angle = start + (end - start) * Self.smooth(progress)
-            if progress < 1 { return angle }
-            angle = end
-            previous = hold.turns
-        }
-        return angle
-    }
-
-    /// Ease in and out, close to SwiftUI's `.smooth`.
-    private static func smooth(_ x: Double) -> Double {
-        x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2
+        CaptureHold.angle(holds, at: t, turnSeconds: turnSeconds)
     }
 
     private struct Event: Decodable {
@@ -250,24 +192,9 @@ public struct VideoTimeline: Sendable {
             let display: Display?
         }
 
-        struct ActionEvent: Decodable {
-            struct Point: Decodable {
-                let x: Double
-                let y: Double
-                let ms: UInt64
-            }
-
-            let name: String
-            let driver: String
-            let points: [Point]
-            let durationMilliseconds: UInt64?
-        }
-
         let t: UInt64
         let kind: String
         let geometry: Geometry?
-        let uprightQuarterTurns: Int?
-        let action: ActionEvent?
         let hingeAngleDegrees: Double?
         let rotation: [Double]?
         let foldTurnShare: Double?

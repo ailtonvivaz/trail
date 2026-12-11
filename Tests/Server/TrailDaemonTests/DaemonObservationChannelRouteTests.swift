@@ -9,8 +9,21 @@ import TrailRuntime
 import TrailRuntimeTestSupport
 @testable import TrailDaemon
 
+// These routes are driven with URLSessionWebSocketTask, which Linux's Foundation cannot open (its
+// libcurl has no WebSocket support); the routes are the same code on every host, and the Linux
+// client is the NIO one (TrailWebSocket), proven against the live daemon.
+#if canImport(FoundationNetworking)
+    private let urlSessionOpensWebSockets = false
+#else
+    private let urlSessionOpensWebSockets = true
+#endif
+
 // Live Hummingbird hosts and URLSession WebSockets share process-global networking resources.
-@Suite("Hummingbird observation channel route", .timeLimit(.minutes(1)))
+@Suite(
+    "Hummingbird observation channel route",
+    .timeLimit(.minutes(1)),
+    .enabled(if: urlSessionOpensWebSockets, "URLSessionWebSocketTask does not open on Linux")
+)
 struct DaemonObservationChannelRouteTests {
     @Test("The real route refuses the upgrade without a token, of another protocol or with an Origin")
     func upgradeGuard() async throws {

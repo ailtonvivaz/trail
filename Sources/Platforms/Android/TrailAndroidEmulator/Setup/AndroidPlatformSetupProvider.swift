@@ -1,4 +1,8 @@
 import Foundation
+import TrailInstallation
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
 import TrailAndroidShared
 import TrailRuntime
 
@@ -26,7 +30,7 @@ public struct AndroidPlatformSetupProvider: PlatformSetupProvider {
     private let avdHome: URL
     private let aggregate = DownloadAggregate()
 
-    /// The production wiring: the SDK Android tooling resolves (else `~/Library/Android/sdk`), the
+    /// The production wiring: the SDK Android tooling resolves (else `knownSDKRoot()`), the
     /// manifest cached under `cacheDirectory` (`TRAIL_HOME/cache/android-repository`).
     /// `runningEmulator` answers the id of an emulator running now (the adb tracker's view).
     public init(
@@ -207,8 +211,7 @@ public struct AndroidPlatformSetupProvider: PlatformSetupProvider {
 
         guard let manifest = try await loadManifest(),
             let package = manifest.latest(path: component.packagePath),
-            let archive = package.archive(
-                os: AndroidRepositoryHost.appleSilicon.os, arch: AndroidRepositoryHost.appleSilicon.arch)
+            let archive = package.archive(os: detector.host.os, arch: detector.host.arch)
         else {
             AndroidSetupLog.provider.debug(
                 "Package not in the manifest", ["package": .private(component.packagePath)])
@@ -462,9 +465,14 @@ public struct AndroidPlatformSetupProvider: PlatformSetupProvider {
             .map { URL(fileURLWithPath: $0, isDirectory: true) }
     }
 
+    /// Android Studio's default SDK folder on this host, where setup installs when no SDK resolves.
     static func knownSDKRoot() -> URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Android/sdk", isDirectory: true)
+        #if os(macOS)
+            let relative = "Library/Android/sdk"
+        #else
+            let relative = "Android/Sdk"
+        #endif
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(relative, isDirectory: true)
     }
 
     /// Conditional GET of a repository XML (`If-Modified-Since`); 304 answers no body.
@@ -590,14 +598,14 @@ private final class DownloadReporter: @unchecked Sendable {
 
 // MARK: - Watching
 
-/// Directory name watchers (`O_EVTONLY` + `DispatchSource`). Any event signals and re-resolves the
-/// watched set, so a folder that appears later (the image path, a first AVD) is picked up.
+/// Folder watchers (`DirectoryChangeWatcher`: kqueue on the Mac, inotify on Linux). Any event signals
+/// and re-resolves the watched set, so a folder that appears later (the image path, a first AVD) is picked up.
 private final class AndroidSetupDirectoryWatcher: @unchecked Sendable {
     private let targets: [URL]
     private let onChange: @Sendable () -> Void
     private let queue = DispatchQueue(label: "trail.android.setup.watcher")
     private let lock = NSLock()
-    private var sources: [String: DispatchSourceFileSystemObject] = [:]
+    private var watchers: [String: DirectoryChangeWatcher] = [:]
     private var stopped = false
 
     init(targets: [URL], onChange: @escaping @Sendable () -> Void) {
@@ -609,8 +617,8 @@ private final class AndroidSetupDirectoryWatcher: @unchecked Sendable {
     func stop() {
         lock.withLock {
             stopped = true
-            for source in sources.values { source.cancel() }
-            sources.removeAll()
+            for watcher in watchers.values { watcher.cancel() }
+            watchers.removeAll()
         }
     }
 
@@ -618,28 +626,33 @@ private final class AndroidSetupDirectoryWatcher: @unchecked Sendable {
         let wanted = Set(targets.map { Self.nearestExisting($0).standardizedFileURL.path })
         lock.withLock {
             guard !stopped else { return }
-            for (path, source) in sources where !wanted.contains(path) {
-                source.cancel()
-                sources[path] = nil
+            for (path, watcher) in watchers where !wanted.contains(path) {
+                watcher.cancel()
+                watchers[path] = nil
             }
-            for path in wanted where sources[path] == nil {
-                let descriptor = open(path, O_EVTONLY)
-                guard descriptor >= 0 else {
+            for path in wanted where watchers[path] == nil {
+                do {
+                    let watcher = try DirectoryChangeWatcher(path: path, queue: queue) { [weak self] events in
+                        guard let self else { return }
+                        // A folder that went is watched again at its nearest existing parent.
+                        if !events.isDisjoint(with: [.removed, .renamed]) { self.forget(path) }
+                        self.refresh()
+                        self.onChange()
+                    }
+                    watchers[path] = watcher
+                    watcher.start()
+                } catch {
                     AndroidSetupLog.watcher.debug(
-                        "Folder could not be watched", ["path": .private(path), "errno": .public(Int(errno))])
-                    continue
+                        "Folder could not be watched", ["path": .private(path), "error": .error(error)])
                 }
-                let source = DispatchSource.makeFileSystemObjectSource(
-                    fileDescriptor: descriptor, eventMask: [.write, .rename, .delete, .link], queue: queue)
-                source.setEventHandler { [weak self] in
-                    guard let self else { return }
-                    self.refresh()
-                    self.onChange()
-                }
-                source.setCancelHandler { close(descriptor) }
-                sources[path] = source
-                source.resume()
             }
+        }
+    }
+
+    private func forget(_ path: String) {
+        lock.withLock {
+            watchers[path]?.cancel()
+            watchers[path] = nil
         }
     }
 

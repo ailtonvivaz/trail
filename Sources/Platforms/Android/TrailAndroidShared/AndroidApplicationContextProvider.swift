@@ -53,17 +53,11 @@ package struct AndroidSubprocessApplicationContextEventStreamOpener:
     }
 
     /// swift-subprocess's DispatchIO backend completes a read only once the requested length is
-    /// read (or at EOF). The filtered `logcat` writes a few short lines a minute, so a page-sized
+    /// read (or at EOF), on Linux as on the Mac. The filtered `logcat` writes a few short lines a minute, so a page-sized
     /// read held every ActivityManager event until 16 KB had piled up: the context never heard a
     /// launch or a kill and lived on its heartbeat pulls (measured: `eventCount` 0).
     /// A one-byte read keeps the stream live, as `AndroidLogFollower` does; `lines()` frames them.
-    static var readSize: Int {
-        #if os(macOS)
-            1
-        #else
-            4 * 1_024
-        #endif
-    }
+    static var readSize: Int { 1 }
 
     package func open(_ command: AndroidCommand) -> AndroidApplicationContextEventStream {
         let pair = AndroidApplicationContextLineStream.makeStream(

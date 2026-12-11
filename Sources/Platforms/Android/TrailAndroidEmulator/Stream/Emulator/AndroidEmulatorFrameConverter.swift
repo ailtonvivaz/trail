@@ -19,11 +19,6 @@
             if let scratch { free(scratch.data) }
         }
 
-        /// The upright size of a `width`×`height` frame after `clockwiseTurns`.
-        static func uprightSize(width: Int, height: Int, clockwiseTurns: Int) -> (width: Int, height: Int) {
-            clockwiseTurns % 2 == 0 ? (width, height) : (height, width)
-        }
-
         func upright(
             pixels: UnsafeRawPointer,
             format: AndroidEmulatorScreenPixelFormat,
@@ -81,21 +76,10 @@
             let height = CVPixelBufferGetHeight(buffer)
             let rowBytes = CVPixelBufferGetBytesPerRow(buffer)
             let pixels = base.assumingMemoryBound(to: UInt8.self)
-            let sampleWidth = VisualObservationLimits.sampleWidth
-            let sampleHeight = VisualObservationLimits.sampleHeight
-            var output = [UInt8](repeating: 0, count: VisualObservationLimits.sampleByteCount)
-            for sampleY in 0 ..< sampleHeight {
-                let sourceY = min(height - 1, ((sampleY * 2 + 1) * height) / (sampleHeight * 2))
-                for sampleX in 0 ..< sampleWidth {
-                    let sourceX = min(width - 1, ((sampleX * 2 + 1) * width) / (sampleWidth * 2))
-                    let pixel = pixels + sourceY * rowBytes + sourceX * 4
-                    let blue = UInt16(pixel[0])
-                    let green = UInt16(pixel[1])
-                    let red = UInt16(pixel[2])
-                    output[sampleY * sampleWidth + sampleX] = UInt8((54 * red + 183 * green + 19 * blue) >> 8)
-                }
+            return lumaSample(width: width, height: height) { x, y in
+                let pixel = pixels + y * rowBytes + x * 4
+                return (red: pixel[2], green: pixel[1], blue: pixel[0])
             }
-            return Data(output)
         }
 
         /// vImage names turns counter-clockwise.

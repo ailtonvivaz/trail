@@ -1,4 +1,8 @@
-import Compression
+#if canImport(Compression)
+    import Compression
+#else
+    import LZ77
+#endif
 import Foundation
 import Testing
 
@@ -80,17 +84,25 @@ struct AndroidAPKPackageIdentifierTests {
         let manifest = axml(package: package)
         let data: Data
         if compress {
-            var output = [UInt8](repeating: 0, count: manifest.count + 64)
-            let written = manifest.withUnsafeBytes { source in
-                compression_encode_buffer(
-                    &output, output.count,
-                    source.bindMemory(to: UInt8.self).baseAddress!, manifest.count,
-                    nil, COMPRESSION_ZLIB
-                )
-            }
+            #if canImport(Compression)
+                var output = [UInt8](repeating: 0, count: manifest.count + 64)
+                let written = manifest.withUnsafeBytes { source in
+                    compression_encode_buffer(
+                        &output, output.count,
+                        source.bindMemory(to: UInt8.self).baseAddress!, manifest.count,
+                        nil, COMPRESSION_ZLIB
+                    )
+                }
+                let deflated = Data(output.prefix(written))
+            #else
+                var deflator = LZ77.Deflator(format: .ios, level: 7)
+                deflator.push(Array(manifest)[...], last: true)
+                var deflated = Data()
+                while let chunk = deflator.pull() { deflated.append(contentsOf: chunk) }
+            #endif
             data = zip(
                 entry: "AndroidManifest.xml",
-                payload: Data(output.prefix(written)),
+                payload: deflated,
                 method: 8,
                 uncompressed: manifest.count
             )

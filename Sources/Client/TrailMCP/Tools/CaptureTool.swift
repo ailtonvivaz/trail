@@ -1,7 +1,9 @@
 import Foundation
+import TrailHost
 import TrailLogging
 import MCP
 import TrailClient
+import TrailInstallation
 
 /// The gallery, as the desktop and the CLI use it: capture an image or record a video, list,
 /// export framed or not, delete.
@@ -26,7 +28,7 @@ enum CaptureTool {
                 .readOnly(
                     name: "get_capture",
                     title: "Get a Capture",
-                    description: "Reads one Capture by captureId, or by `path` (an absolute path to a `.trailcapture` package anywhere on this Mac). Find ids with list_captures.",
+                    description: "Reads one Capture by captureId, or by `path` (an absolute path to a `.trailcapture` package anywhere on \(TrailHostWording.thisHost)). Find ids with list_captures.",
                     operations: ["show"],
                     removedProperties: ["applicationId", "deviceSound", "captureIds", "kind", "framed", "background", "aspect", "touches", "touchColor", "codec"]
                 ),
@@ -70,7 +72,7 @@ enum CaptureTool {
                 tool: Tool(
                     name: toolName,
                     title: "Capture",
-                    description: "Keeps the device in the gallery the desktop shows. Action `image` captures the screen and returns it; `start_video` records the screen until `stop_video` (by captureId; one video per device, it keeps recording across calls); `list` returns Captures newest first (filter by deviceId, kind); `show` reads one Capture by captureId or by `path` (an absolute path to a `.trailcapture` package anywhere on this Mac); `import` copies the package at `path` into the gallery, keeping its id (`imported` false when it was already there); `export` writes a Capture (by captureId or `path`) as PNG (image) or MP4 (video) and returns its file: `framed` (default true) puts the device's frame around the screen (a foldable always shows its 3D model) on `background` (#RRGGBB, or none for an image), in `aspect` (square, portrait, fourByFive, landscape), with a video's `touches` (default true) in `touchColor`, encoded with `codec` (hevc or h264); unframed is the screen upright as drawn (not for a foldable's video). `delete` removes captureIds. To only look at the screen without saving, use take_screenshot.",
+                    description: "Keeps the device in the gallery the desktop shows. Action `image` captures the screen and returns it; `start_video` records the screen until `stop_video` (by captureId; one video per device, it keeps recording across calls); `list` returns Captures newest first (filter by deviceId, kind); `show` reads one Capture by captureId or by `path` (an absolute path to a `.trailcapture` package anywhere on \(TrailHostWording.thisHost)); `import` copies the package at `path` into the gallery, keeping its id (`imported` false when it was already there); `export` writes a Capture (by captureId or `path`) as PNG (image) or MP4 (video) and returns its file: `framed` (default true) puts the device's frame around the screen (a foldable always shows its 3D model) on `background` (#RRGGBB, or none for an image), in `aspect` (square, portrait, fourByFive, landscape), with a video's `touches` (default true) in `touchColor`, encoded with `codec` (hevc or h264); unframed is the screen upright as drawn (not for a foldable's video). `delete` removes captureIds. To only look at the screen without saving, use take_screenshot.",
                     inputSchema: inputSchema,
                     annotations: nil,
                     outputSchema: outputSchema

@@ -159,8 +159,12 @@ struct BriefModelsTests {
         let wanted = try JSONSerialization.jsonObject(
             with: Data(expected.utf8), options: [.fragmentsAllowed]
         )
+        // Both sides re-serialized with sorted keys: equal JSON values give equal bytes on every host
+        // (Linux has no Objective-C `isEqual` bridge).
+        let normalizedActual = try JSONSerialization.data(withJSONObject: actual, options: [.sortedKeys, .fragmentsAllowed])
+        let normalizedWanted = try JSONSerialization.data(withJSONObject: wanted, options: [.sortedKeys, .fragmentsAllowed])
         #expect(
-            (actual as AnyObject).isEqual(wanted),
+            normalizedActual == normalizedWanted,
             "got \(String(data: data, encoding: .utf8) ?? "")",
             sourceLocation: sourceLocation
         )

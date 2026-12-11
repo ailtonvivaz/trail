@@ -1,6 +1,7 @@
 import Foundation
 import NIOCore
 import NIOPosix
+import TrailLogging
 
 /// Where the adb server listens. Trail always talks to the user's default server: on macOS the
 /// server holds USB devices exclusively, so a private server would steal them from Android Studio.
@@ -130,13 +131,15 @@ public struct ADBServerClient: Sendable {
         }
     }
 
+    private static let logger = TrailLogger(.android, "adb.server")
+
     private func exchange<Result: Sendable>(
         _ body: (inout ADBStream) async throws -> Result
     ) async throws -> Result {
         let channel: NIOAsyncChannel<ByteBuffer, ByteBuffer>
         do {
             channel = try await ClientBootstrap(group: eventLoopGroup)
-                .channelOption(ChannelOptions.socketOption(.tcp_nodelay), value: 1)
+                .channelOption(ChannelOptions.tcpOption(.tcp_nodelay), value: 1)
                 .connectTimeout(.seconds(2))
                 .connect(host: endpoint.host, port: endpoint.port) { channel in
                     channel.eventLoop.makeCompletedFuture {
@@ -148,6 +151,9 @@ public struct ADBServerClient: Sendable {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
+            Self.logger.debug(
+                "adb server connection failed",
+                ["host": .private(endpoint.host), "port": .public(endpoint.port), "error": .error(error)])
             throw ADBServerError.serverUnavailable(port: endpoint.port)
         }
         return try await channel.executeThenClose { inbound, outbound in

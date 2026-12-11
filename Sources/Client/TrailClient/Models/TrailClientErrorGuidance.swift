@@ -1,3 +1,6 @@
+import TrailInstallation
+import TrailHost
+
 /// Trail-owned "what to do next" for a failure a person or an agent can act on, chosen by the
 /// error's code, causes and safe `reason` detail (the daemon's own message is never reused).
 ///
@@ -234,7 +237,7 @@ extension TrailClientErrorGuidance {
                 + "route now. Plug it in and retry \(surface.call) (\(surface.useOverWifi))."
         case "wireless_enable_failed":
             return "The device did not take wireless debugging from the cable. Check it is on the same Wi-Fi "
-                + "network as this Mac, or turn Wireless debugging on in Developer options yourself and use "
+                + "network as \(TrailHostWording.thisHost), or turn Wireless debugging on in Developer options yourself and use "
                 + "\(surface.connectDevice) with the IP address & port its screen shows."
         case "wireless_route_timeout":
             return "Wireless debugging is on, but the device announced no network route in time. Check it is "

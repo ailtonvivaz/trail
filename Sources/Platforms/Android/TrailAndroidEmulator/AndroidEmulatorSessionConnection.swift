@@ -2,9 +2,7 @@ import Foundation
 import TrailAndroidEmulatorControl
 import TrailAndroidShared
 import TrailRuntime
-#if canImport(AVFoundation)
 import TrailScreenRecording
-#endif
 /// Where the Session's Runner is. A device with a screen lock keeps its user's storage locked
 /// after boot, and Android does not start the Runner (not direct-boot aware) until its user
 /// unlocks it: the Session then comes up `locked`, turns `unlocking` when the unlock is seen and
@@ -793,6 +791,15 @@ actor AndroidEmulatorSessionConnection:
     /// Sends one frame and keeps the gesture's fingers; the final frame ends it, also
     /// when it fails (keeping it would refuse every next touch).
     private func sendPointer(_ event: InteractivePointerEvent) async throws {
+        // How long each live frame takes through the Emulator: the mirror's finger lags by this much.
+        let started = ContinuousClock.now
+        defer {
+            let elapsed = ContinuousClock.now - started
+            let milliseconds = Double(elapsed.components.attoseconds) / 1e15 + Double(elapsed.components.seconds) * 1000
+            Self.debugLog(
+                "android_pointer_frame gesture=\(event.gestureID) phases=\(event.contacts.map { "\($0.phase)" }.joined(separator: ",")) ms=\(String(format: "%.1f", milliseconds))"
+            )
+        }
         do {
             try await logEmulatorPointer(event)
             try await lockedInputDriver().perform(event)
@@ -1705,7 +1712,6 @@ enum AndroidChangeSignals {
     }
 }
 
-#if canImport(AVFoundation)
 extension AndroidEmulatorSessionConnection: ScreenVideoConnection {
     /// Records the picture from the hub the mirror already feeds (the Emulator's gRPC frames, encoded once, upright)
     /// and, when asked, the sound from the Emulator's own gRPC `streamAudio`. No second capture, no Android version
@@ -1718,7 +1724,8 @@ extension AndroidEmulatorSessionConnection: ScreenVideoConnection {
         let geometry = try await currentGeometry()
         try Task.checkCancellation()
         let subscription = try AndroidScreenVideoRecording.openSubscription(hub: streamHub, geometry: geometry)
-        let source = request.sound ? makeAudioSource() : nil
+        // A host without an audio writer opens no audio stream; the sink reports the sound unavailable.
+        let source = request.sound && ScreenAudioWriter.recordsSound ? makeAudioSource() : nil
         source?.begin()
         let recorder: EncodedScreenVideoRecorder
         do {
@@ -1756,4 +1763,3 @@ extension AndroidEmulatorSessionConnection: ScreenVideoConnection {
         return AndroidEmulatorAudioSource(serial: serial) { try emulatorControl().audioPackets() }
     }
 }
-#endif

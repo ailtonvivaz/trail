@@ -5,6 +5,9 @@ import Testing
 import TrailClient
 @testable import TrailCommandLine
 
+/// QR codes are drawn with Core Image: off the Mac, pairing by QR answers capability_unavailable.
+private let hostDrawsQRCodes = (try? PhysicalDevicePairingQRCode(payload: "trail")) != nil
+
 @Suite("Trail CLI device Wi-Fi")
 struct TrailDevicePairingCommandTests {
     private static let payload = "WIFI:T:ADB;S:trail-1a2b3c4d;P:9f8e7d6c5b4a;;"
@@ -210,7 +213,7 @@ struct TrailDevicePairingCommandTests {
         #expect(!capture.everything.contains("9f8e7d6c5b4a"))
     }
 
-    @Test("pair by QR on a terminal draws the code, follows the attempt and never prints the payload")
+    @Test("pair by QR on a terminal draws the code, follows the attempt and never prints the payload", .enabled(if: hostDrawsQRCodes, "this host draws no QR code"))
     func qrOnTerminal() async throws {
         let backend = PairingBackend(
             started: pairingTicket(method: .qr, state: .waitingForScan, payload: Self.payload),
@@ -237,7 +240,7 @@ struct TrailDevicePairingCommandTests {
         #expect(!capture.everything.contains("trail-1a2b3c4d"))
     }
 
-    @Test("--json never carries the QR payload, and the code goes to stderr only as a drawing")
+    @Test("--json never carries the QR payload, and the code goes to stderr only as a drawing", .enabled(if: hostDrawsQRCodes, "this host draws no QR code"))
     func qrJSON() async throws {
         let backend = PairingBackend(
             started: pairingTicket(method: .qr, state: .waitingForScan, payload: Self.payload),
@@ -381,7 +384,7 @@ struct TrailDevicePairingCommandTests {
         #expect(!capture.everything.contains(Self.code))
     }
 
-    @Test("an interrupted pairing is cancelled")
+    @Test("an interrupted pairing is cancelled", .enabled(if: hostDrawsQRCodes, "this host draws no QR code"))
     func interrupted() async {
         let backend = PairingBackend(
             started: pairingTicket(method: .qr, state: .waitingForScan, payload: Self.payload),

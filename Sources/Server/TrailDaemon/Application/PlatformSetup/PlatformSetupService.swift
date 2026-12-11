@@ -1,6 +1,8 @@
 import Foundation
+import TrailHost
 import TrailRuntime
 import TrailTools
+import TrailInstallation
 
 /// Platform setup for the daemon: one place that detects what each platform lacks, runs the
 /// plan as a daemon-owned job, watches it, and tells observers when anything changed.
@@ -70,7 +72,7 @@ actor PlatformSetupService {
         providers: [any PlatformSetupProvider],
         store: PlatformSetupJobStore,
         clock: any PlatformSetupClock = SystemPlatformSetupClock(),
-        network: any PlatformSetupNetworkMonitoring = NWPathPlatformSetupNetworkMonitor(),
+        network: any PlatformSetupNetworkMonitoring = makePlatformSetupNetworkMonitor(),
         diskSpace: @escaping @Sendable () -> HostDiskSpace? = { PlatformSetupDiskSpace.read() },
         timings: PlatformSetupTimings = .standard,
         idGenerator: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() }
@@ -759,7 +761,7 @@ actor PlatformSetupService {
             if plan.map(\.kind) == [.createDevice], let device {
                 return "Setting up \(name) creates a \(platform == .iOS ? "simulator" : "virtual device"): \(device)."
             }
-            return "Setting up \(name) changes system files on this Mac."
+            return "Setting up \(name) changes system files on \(TrailHostWording.thisHost)."
         }
         var text = "Setting up \(name) downloads \(sizeText(download))"
         if let peak { text += " and needs \(sizeText(peak)) free while installing" }

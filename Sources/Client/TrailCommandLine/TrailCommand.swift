@@ -1,4 +1,5 @@
 import Foundation
+import TrailHost
 import ArgumentParser
 import TrailClient
 import TrailInstallation
@@ -449,7 +450,7 @@ struct DeviceRestartCommand: AsyncParsableCommand {
 struct DeviceTakeOverCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "take-over",
-        abstract: "Take a device over from another Trail on this Mac; ends that Trail's Session (needs --confirm).",
+        abstract: "Take a device over from another Trail on \(TrailHostWording.thisHost); ends that Trail's Session (needs --confirm).",
         discussion: "Needs --confirm: the other Trail's Session on the device ends and whatever it was doing there is interrupted."
     )
 

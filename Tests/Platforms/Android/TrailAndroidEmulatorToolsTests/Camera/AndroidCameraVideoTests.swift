@@ -1,3 +1,5 @@
+// Video sources are a Mac feature (AVFoundation).
+#if canImport(AVFoundation)
 import AVFoundation
 import CoreGraphics
 import Foundation
@@ -166,3 +168,4 @@ struct AndroidCameraVideoTests {
         #expect(writer.status == .completed)
     }
 }
+#endif

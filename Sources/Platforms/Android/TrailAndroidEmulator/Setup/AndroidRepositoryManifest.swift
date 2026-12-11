@@ -81,8 +81,27 @@ package struct AndroidRepositoryHost: Sendable, Equatable {
         self.arch = arch
     }
 
-    /// Apple Silicon Mac: the only host Trail installs for.
     package static let appleSilicon = AndroidRepositoryHost(os: "macosx", arch: "aarch64")
+    package static let linuxX64 = AndroidRepositoryHost(os: "linux", arch: "x64")
+
+    /// The host Trail runs on, in the repository's terms (`host-os`, `host-arch`).
+    package static let current: AndroidRepositoryHost = {
+        #if os(macOS)
+            let os = "macosx"
+        #elseif os(Windows)
+            let os = "windows"
+        #else
+            let os = "linux"
+        #endif
+        #if arch(arm64)
+            return AndroidRepositoryHost(os: os, arch: "aarch64")
+        #else
+            return AndroidRepositoryHost(os: os, arch: "x64")
+        #endif
+    }()
+
+    /// The system image ABI that runs natively (hardware-accelerated) on this host's CPU.
+    package var systemImageABI: String { arch == "aarch64" ? "arm64-v8a" : "x86_64" }
 }
 
 package enum AndroidRepositoryManifestError: Error, Equatable {
@@ -120,6 +139,10 @@ package struct AndroidRepositoryManifest: Sendable, Equatable {
             )
             throw AndroidRepositoryManifestError.malformedXML(reason)
         }
+        guard builder.isComplete else {
+            AndroidLog.device.debug("Android repository manifest rejected: the document ended before its elements closed")
+            throw AndroidRepositoryManifestError.malformedXML("the document ended before its elements closed")
+        }
         return AndroidRepositoryManifest(packages: builder.packages, licenses: builder.licenses)
     }
 
@@ -134,7 +157,7 @@ package struct AndroidRepositoryManifest: Sendable, Equatable {
     /// The newest stable (`channel-0`) release of `path` that has an archive for `host`.
     package func latest(
         path: String,
-        host: AndroidRepositoryHost = .appleSilicon
+        host: AndroidRepositoryHost = .current
     ) -> AndroidRepositoryPackage? {
         packages
             .filter {
@@ -156,6 +179,11 @@ private final class ManifestXMLBuilder: NSObject, XMLParserDelegate {
     private let baseURL: URL
     private var stack: [String] = []
     private var text = ""
+    private var sawElement = false
+
+    /// Every element the document opened was closed. Linux's XMLParser reports success for a
+    /// document cut short (a download that ended early); its open elements give it away.
+    var isComplete: Bool { sawElement && stack.isEmpty }
 
     private var licenseID: String?
     private var pkg: PackageDraft?
@@ -201,6 +229,7 @@ private final class ManifestXMLBuilder: NSObject, XMLParserDelegate {
         attributes attributeDict: [String: String]
     ) {
         let name = Self.localName(elementName)
+        sawElement = true
         stack.append(name)
         text = ""
         switch name {

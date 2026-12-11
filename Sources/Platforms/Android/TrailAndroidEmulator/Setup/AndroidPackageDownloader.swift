@@ -1,5 +1,8 @@
 import Crypto
 import Foundation
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
 import TrailRuntime
 
 /// Why an SDK package download failed. `failureClassName` is the raw name of the shared
@@ -422,7 +425,10 @@ package struct URLSessionAndroidPackageTransport: AndroidPackageHTTPTransport {
     package func open(_ request: URLRequest) async throws -> AndroidPackageHTTPResponse {
         let delegate = StreamingDelegate()
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.waitsForConnectivity = false
+        #if canImport(Darwin)
+            // swift-corelibs-foundation does not wait for connectivity (the property is read-only there).
+            configuration.waitsForConnectivity = false
+        #endif
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
         let task = session.dataTask(with: request)

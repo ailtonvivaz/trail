@@ -16,7 +16,9 @@ struct ProcessExitWaiterTests {
 
         async let exited = ProcessExitWaiter.waitForExit(of: pid, timeoutNanoseconds: 20_000_000_000)
         try await Task.sleep(nanoseconds: 50_000_000)
-        process.terminate()
+        // SIGKILL, not terminate(): on Linux a Foundation child inherits the spawning thread's signal
+        // mask, and a test thread blocks SIGTERM. The waiter is what is under test, not delivery.
+        kill(pid, SIGKILL)
         #expect(await exited)
     }
 

@@ -1,4 +1,8 @@
-import Darwin
+#if canImport(Darwin)
+    import Darwin
+#else
+    import Glibc
+#endif
 import Foundation
 import Synchronization
 import Testing
@@ -1239,27 +1243,23 @@ private final class FakeADBServer: Sendable {
     init(videoBytes: Data, refusals: Int) throws {
         self.videoBytes = videoBytes
         state = Mutex(State(refusals: refusals))
-        let descriptor = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        let descriptor = Posix.socket(AF_INET, Posix.stream, 0)
         guard descriptor >= 0 else { throw TestScrcpyError.socketFailure(errno) }
-        var address = sockaddr_in()
-        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = 0
-        address.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+        var address = Posix.loopbackAnyPort()
         let bound = withUnsafePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                Posix.bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
-        guard bound == 0, Darwin.listen(descriptor, 8) == 0 else {
-            Darwin.close(descriptor)
+        guard bound == 0, Posix.listen(descriptor, 8) == 0 else {
+            Posix.close(descriptor)
             throw TestScrcpyError.socketFailure(errno)
         }
         var actual = sockaddr_in()
         var length = socklen_t(MemoryLayout<sockaddr_in>.size)
         _ = withUnsafeMutablePointer(to: &actual) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.getsockname(descriptor, $0, &length)
+                Posix.getsockname(descriptor, $0, &length)
             }
         }
         listener = descriptor
@@ -1274,7 +1274,7 @@ private final class FakeADBServer: Sendable {
         let descriptor = state.withLock { $0.stopped ? -1 : $0.control }
         guard descriptor >= 0 else { return false }
         var byte: UInt8 = 0
-        return Darwin.recv(descriptor, &byte, 1, MSG_DONTWAIT) == 1
+        return Posix.recv(descriptor, &byte, 1, Int32(MSG_DONTWAIT)) == 1
             && byte == AndroidScrcpyProtocol.resetVideoControlMessage.first
     }
 
@@ -1285,23 +1285,23 @@ private final class FakeADBServer: Sendable {
             return state.open
         }
         for descriptor in descriptors {
-            _ = Darwin.shutdown(descriptor, SHUT_RDWR)
-            Darwin.close(descriptor)
+            _ = Posix.shutdown(descriptor, Int32(SHUT_RDWR))
+            Posix.close(descriptor)
         }
-        _ = Darwin.shutdown(listener, SHUT_RDWR)
-        Darwin.close(listener)
+        _ = Posix.shutdown(listener, Int32(SHUT_RDWR))
+        Posix.close(listener)
     }
 
     private func acceptLoop() {
         while true {
-            let connection = Darwin.accept(listener, nil, nil)
+            let connection = Posix.accept(listener, nil, nil)
             guard connection >= 0 else { return }
             let keep = state.withLock { state -> Bool in
                 guard !state.stopped else { return false }
                 state.open.append(connection)
                 return true
             }
-            guard keep else { Darwin.close(connection); return }
+            guard keep else { Posix.close(connection); return }
             serve(connection)
         }
     }
@@ -1324,7 +1324,7 @@ private final class FakeADBServer: Sendable {
         guard let index else {
             let reason = Data("closed".utf8)
             write(Data("FAIL".utf8) + Data(String(format: "%04x", reason.count).utf8) + reason, to: connection)
-            _ = Darwin.shutdown(connection, SHUT_RDWR)
+            _ = Posix.shutdown(connection, Int32(SHUT_RDWR))
             return
         }
         write(Data("OKAY".utf8), to: connection)
@@ -1347,7 +1347,7 @@ private final class FakeADBServer: Sendable {
         var data = Data()
         var byte = [UInt8](repeating: 0, count: max(count, 1))
         while data.count < count {
-            let received = Darwin.recv(connection, &byte, count - data.count, 0)
+            let received = Posix.recv(connection, &byte, count - data.count, 0)
             guard received > 0 else { return nil }
             data.append(contentsOf: byte[0 ..< received])
         }
@@ -1359,10 +1359,11 @@ private final class FakeADBServer: Sendable {
             guard let base = bytes.baseAddress else { return }
             var offset = 0
             while offset < bytes.count {
-                let written = Darwin.send(connection, base.advanced(by: offset), bytes.count - offset, 0)
+                let written = Posix.send(connection, base.advanced(by: offset), bytes.count - offset, 0)
                 guard written > 0 else { return }
                 offset += written
             }
         }
     }
 }
+

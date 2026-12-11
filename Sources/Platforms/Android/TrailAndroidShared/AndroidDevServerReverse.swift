@@ -1,4 +1,5 @@
 import Foundation
+import TrailHost
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -179,8 +180,8 @@ public enum AndroidDevServerReverse {
         guard let url = URL(string: "http://127.0.0.1:\(port)/status") else { return false }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.connectionProxyDictionary = [:]
-        configuration.timeoutIntervalForRequest = 1.5
-        configuration.timeoutIntervalForResource = 1.5
+        configuration.timeoutIntervalForRequest = URLSessionTimeout.host(1.5)
+        configuration.timeoutIntervalForResource = URLSessionTimeout.host(1.5)
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         do {

@@ -1,4 +1,5 @@
 import Synchronization
+import TrailHost
 
 public final class RuntimeCoordinator: Sendable {
     private enum AdmissionPhase: Sendable {
@@ -162,7 +163,7 @@ public final class RuntimeCoordinator: Sendable {
             }
             let phase = await slot.surrender(reason: requester.inUseError(
                 deviceID: deviceID,
-                message: "Another Trail on this Mac took this device over."
+                message: "Another Trail on \(TrailHostWording.thisHost) took this device over."
             ))
             if let phase { ownership.reportReleasePhase(deviceID, phase) }
         }
@@ -299,7 +300,7 @@ public final class RuntimeCoordinator: Sendable {
         if let holder = ownership.foreignHolder(of: deviceID) {
             throw holder.inUseError(
                 deviceID: deviceID,
-                message: "Another Trail on this Mac is using this device. Ask it to let go (take over the device), then delete it."
+                message: "Another Trail on \(TrailHostWording.thisHost) is using this device. Ask it to let go (take over the device), then delete it."
             )
         }
         return try await deviceLifecycle.delete(deviceID: deviceID) {
@@ -1065,6 +1066,7 @@ public final class RuntimeCoordinator: Sendable {
         for failure in failures.prefix(8) {
             details.append(.init(key: "cleanupResource", value: failure.resource))
             details.append(.init(key: "cleanupCode", value: failure.code.rawValue))
+            details.append(.init(key: "cleanupMessage", value: failure.message))
         }
         return details
     }

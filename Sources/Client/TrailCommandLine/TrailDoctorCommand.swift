@@ -1,4 +1,5 @@
 import ArgumentParser
+import TrailHost
 import Foundation
 import TrailClient
 import TrailInstallation
@@ -6,7 +7,7 @@ import TrailInstallation
 struct DoctorCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "doctor",
-        abstract: "Check whether this Mac can run Trail's iOS and Android platforms.",
+        abstract: "Check whether \(TrailHostWording.thisHost) can run Trail's iOS and Android platforms.",
         discussion: """
             Read-only: runs the daemon's bounded readiness probes (starting the daemon when none \
             is running) and never boots a device. One ready platform is enough. Exits non-zero \
@@ -126,7 +127,7 @@ func doctorLines(_ report: HostReadinessReport) -> [String] {
     let ready = report.probes.filter { $0.status == .ready }.map { hostPlatformName($0.platform, environment: $0.environment) }
     let verdict = report.canUseTrail
         ? "Ready: \(ready.joined(separator: " + "))"
-        : "Not ready: no platform can run Trail on this Mac."
+        : "Not ready: no platform can run Trail on \(TrailHostWording.thisHost)."
     return hostPlatformLines(report) + pollExceptionLines(report.pollExceptions) + ["", verdict]
 }
 

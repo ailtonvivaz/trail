@@ -1,5 +1,7 @@
 import MCP
+import TrailHost
 import TrailClient
+import TrailInstallation
 
 /// Doctor over MCP: the daemon's canonical readiness report, exactly what `trail doctor` prints.
 /// The verdict is the report's own `canUseTrail` (one usable platform is enough), never a second
@@ -12,12 +14,12 @@ enum DoctorTool {
             TrailMCPToolDefinition(
                 tool: Tool(
                     name: "run_doctor",
-                    title: "Check this Mac for Trail",
+                    title: "Check \(TrailHostWording.thisHost) for Trail",
                     description:
-                        "Read-only environment check, same result as `trail doctor`: whether Xcode (iOS) and the Android SDK (Android) can run Trail on this Mac, how many devices each has, which toolchain was resolved, and the reason and setup step when a platform cannot run. `canUseTrail` is true when at least one platform is ready. When a check says the adb server was started by another program (fix adb-server, the CLI's `trail doctor --fix adb-server`), restart_adb_server restarts it; that needs the user's yes.",
+                        "Read-only environment check, same result as `trail doctor`: whether Xcode (iOS) and the Android SDK (Android) can run Trail on \(TrailHostWording.thisHost), how many devices each has, which toolchain was resolved, and the reason and setup step when a platform cannot run. `canUseTrail` is true when at least one platform is ready. When a check says the adb server was started by another program (fix adb-server, the CLI's `trail doctor --fix adb-server`), restart_adb_server restarts it; that needs the user's yes.",
                     inputSchema: TrailMCPSchema.rootObject(),
                     annotations: TrailMCPToolSupport.readOnlyAnnotations(
-                        title: "Check this Mac for Trail"
+                        title: "Check \(TrailHostWording.thisHost) for Trail"
                     ),
                     outputSchema: outputSchema
                 ),
@@ -83,8 +85,8 @@ enum DoctorTool {
 
     static func summary(_ report: HostReadinessReport) -> String {
         let verdict = report.canUseTrail
-            ? "Trail can run on this Mac"
-            : "Trail cannot run on this Mac"
+            ? "Trail can run on \(TrailHostWording.thisHost)"
+            : "Trail cannot run on \(TrailHostWording.thisHost)"
         let platforms = report.probes.map { probe in
             let name = probe.environment == .physical
                 ? "\(probe.platform.rawValue) device"

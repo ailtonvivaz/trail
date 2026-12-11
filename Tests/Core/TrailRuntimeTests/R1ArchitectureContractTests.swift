@@ -109,6 +109,8 @@ struct R1ArchitectureContractTests {
             "Crypto", "DequeModule", "Foundation", "Synchronization", "TrailLogging",
             // Pure geometry on Foundation alone: the one fingertip layout the CLI/MCP and the Desktop mirror share.
             "TrailGestureGeometry",
+            // Foundation-only facts about the host (how Trail names the computer, URLSession timeouts).
+            "TrailHost",
         ]
         var violations: [String] = []
 

@@ -1,6 +1,8 @@
 import Foundation
+import TrailHost
 import MCP
 import TrailClient
+import TrailInstallation
 
 enum CameraTool {
     private static let toolName = "set_camera_source"
@@ -120,7 +122,7 @@ enum CameraTool {
                 .readOnly(
                     name: "get_camera",
                     title: "Get camera",
-                    description: "Reads the Trail camera of one device without opening source files: describe (camera support and the current source), runtime_health, preview (the current camera frame), codes (codes the camera reads) or host_cameras (the cameras of this Mac to use as a source). Change it with set_camera_source.",
+                    description: "Reads the Trail camera of one device without opening source files: describe (camera support and the current source), runtime_health, preview (the current camera frame), codes (codes the camera reads) or host_cameras (the cameras of \(TrailHostWording.thisHost) to use as a source). Change it with set_camera_source.",
                     operations: ["describe", "runtime_health", "preview", "codes", "host_cameras"],
                     // description, runtime health, preview, codes, host cameras
                     outputSchema: TrailMCPToolSplitter.outputBranches(outputSchema, [0, 2, 4, 5, 6])

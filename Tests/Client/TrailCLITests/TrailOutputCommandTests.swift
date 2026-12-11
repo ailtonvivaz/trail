@@ -1,7 +1,4 @@
-import CoreGraphics
 import Foundation
-import ImageIO
-import UniformTypeIdentifiers
 import Synchronization
 import Testing
 import TrailClient
@@ -255,9 +252,8 @@ struct TrailOutputCommandTests {
         let reducedPNG = try #require(try await run(["capture.png"]).write)
         #expect(reducedPNG.destination.path == "/tmp/capture.png")
         #expect(reducedPNG.data.starts(with: [0x89, 0x50, 0x4E, 0x47]))
-        let source = try #require(CGImageSourceCreateWithData(reducedPNG.data as CFData, nil))
-        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
-        #expect(max(image.width, image.height) == 1024)
+        let size = try pngSize(reducedPNG.data)
+        #expect(max(size.width, size.height) == 1024)
         print("REDUCED_PNG bytes=\(reducedPNG.data.count)")
 
         let jpeg = try #require(try await run(["capture.jpg"]).write)
@@ -535,23 +531,4 @@ private func outputDevice(id: String) -> DeviceDescriptor {
 private func decodeOutputObject(_ json: String) throws -> [String: Any] {
     let data = try #require(json.data(using: .utf8))
     return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-}
-
-private func flatPNG(width: Int, height: Int) throws -> Data {
-    let context = try #require(
-        CGContext(
-            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        )
-    )
-    context.setFillColor(CGColor(red: 0.2, green: 0.4, blue: 0.8, alpha: 1))
-    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-    let data = NSMutableData()
-    let destination = try #require(
-        CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
-    )
-    CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
-    #expect(CGImageDestinationFinalize(destination))
-    return data as Data
 }

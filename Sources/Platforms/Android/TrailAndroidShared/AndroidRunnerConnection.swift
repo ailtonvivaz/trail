@@ -962,6 +962,14 @@ actor AndroidRunnerConnection: AndroidRunnerSessionCapabilityConnection,
             }
 
             let transportReport = await transport.close()
+            if transportReport.resourceAbsenceProven, !failures.isEmpty {
+                // The polite shutdown is a courtesy: a Runner that already went away cannot answer
+                // it, and nothing leaks once the channel's resources are proven gone (the process
+                // is proven gone by the Session's own cleanup).
+                let codes = failures.map(\.code.rawValue).joined(separator: ",")
+                Self.debugLog("android_runner_graceful_shutdown_skipped codes=\(codes)")
+                failures.removeAll()
+            }
             return SessionTeardownReport(
                 resourceAbsenceProven: transportReport.resourceAbsenceProven,
                 failures: failures + transportReport.failures,

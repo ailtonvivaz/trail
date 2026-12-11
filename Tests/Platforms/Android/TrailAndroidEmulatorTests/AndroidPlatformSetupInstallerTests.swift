@@ -4,7 +4,15 @@ import TrailAndroidShared
 
 @testable import TrailAndroidEmulator
 
-/// Fakes the host processes the setup uses; `bsdtar` is delegated to `onExtract(archive, directory)`.
+#if os(macOS)
+    private let hostClearsQuarantine = true
+#else
+    private let hostClearsQuarantine = false
+#endif
+
+/// Fakes the host processes the setup uses; the host's extractor (`bsdtar`, or Info-ZIP `unzip` / `tar`
+/// on a Linux without bsdtar, as `AndroidArchiveExtraction` picks) is delegated to
+/// `onExtract(archive, directory)`, and `bsdtarResult` stands for that extractor's result.
 final class SetupFakeExecutor: AndroidCommandExecuting, @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: [AndroidCommand] = []
@@ -16,10 +24,15 @@ final class SetupFakeExecutor: AndroidCommandExecuting, @unchecked Sendable {
     func run(_ command: AndroidCommand, timeoutNanoseconds: UInt64) async throws -> AndroidCommandResult {
         lock.withLock { recorded.append(command) }
         let ok = AndroidCommandResult(termination: .exited(0), standardOutput: "", standardError: "")
-        guard command.executable == "/usr/bin/bsdtar" else { return ok }
-        if let bsdtarResult { return bsdtarResult }
         let args = command.arguments
-        try onExtract(args[1], args[3])
+        let paths: (archive: String, directory: String)
+        switch command.executable {
+        case "/usr/bin/bsdtar", "/usr/bin/tar": paths = (args[1], args[3])  // -xf/-xzf <archive> -C <dir>
+        case "/usr/bin/unzip": paths = (args[2], args[4])  // -q -o <archive> -d <dir>
+        default: return ok
+        }
+        if let bsdtarResult { return bsdtarResult }
+        try onExtract(paths.archive, paths.directory)
         return ok
     }
 }
@@ -160,9 +173,12 @@ struct AndroidPlatformSetupInstallerTests {
         #expect(FileManager.default.fileExists(atPath: emulator.appendingPathComponent("marker").path))
         #expect(!FileManager.default.fileExists(atPath: emulator.appendingPathComponent("._marker").path))
         #expect(!FileManager.default.fileExists(atPath: emulator.appendingPathComponent("lib/._x").path))
-        let executables = executor.commands.map(\.executable)
-        #expect(executables.contains("/usr/bin/xattr"))
-        #expect(executables.contains("/usr/bin/codesign"))
+        // The Mac also clears the quarantine and checks the signature; other hosts have neither.
+        if hostClearsQuarantine {
+            let executables = executor.commands.map(\.executable)
+            #expect(executables.contains("/usr/bin/xattr"))
+            #expect(executables.contains("/usr/bin/codesign"))
+        }
     }
 
     @Test func parsesSourceProperties() {

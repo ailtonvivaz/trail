@@ -1,0 +1,4 @@
+module CTrailSQLite {
+    header "CTrailSQLite.h"
+    export *
+}

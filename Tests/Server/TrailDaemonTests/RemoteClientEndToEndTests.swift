@@ -1,3 +1,5 @@
+// Remote access (pinned TLS, client identity) is a Mac and iPhone feature.
+#if canImport(Security)
 import Crypto
 import Foundation
 import Security
@@ -165,3 +167,4 @@ struct RemoteClientEndToEndTests {
         }
     }
 }
+#endif

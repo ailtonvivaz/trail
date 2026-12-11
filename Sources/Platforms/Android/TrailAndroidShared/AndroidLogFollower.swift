@@ -37,8 +37,10 @@ package protocol AndroidLogFollowing: Sendable {
     ) async throws -> AndroidLogLineSource
 }
 
-/// Owns one forward-only `adb logcat` subprocess. Cancellation executes swift-subprocess's
-/// teardown sequence and awaits the task, so `close()` returns only after `adb` is reaped.
+/// Owns one forward-only `adb logcat` subprocess. `close()` interrupts the process itself (SIGINT,
+/// then SIGKILL after the termination timeout), then cancels and awaits the task, so it returns only
+/// after `adb` is reaped. swift-subprocess's teardown sequence stays as a second line, but it never
+/// ran on Linux while a read was pending, which left `close()` waiting forever.
 package struct AndroidSubprocessLogFollower: AndroidLogFollowing {
     private let terminationTimeoutNanoseconds: UInt64
 
@@ -62,7 +64,7 @@ package struct AndroidSubprocessLogFollower: AndroidLogFollowing {
             AndroidLogSourceEvent,
             any Error
         >.makeStream(bufferingPolicy: .bufferingOldest(bufferCapacity))
-        let state = AndroidLogFollowTaskState()
+        let state = AndroidLogFollowTaskState(terminationTimeoutNanoseconds: terminationTimeoutNanoseconds)
         let task = Task {
             var emitter = AndroidLogSourceEmitter(continuation: pair.continuation)
             do {
@@ -76,7 +78,8 @@ package struct AndroidSubprocessLogFollower: AndroidLogFollowing {
                     environment: environment(for: command),
                     platformOptions: platformOptions(),
                     preferredBufferSize: outputReadSize(maximumLineBytes: maximumLineBytes),
-                ) { _, standardInput, standardOutput, standardError in
+                ) { execution, standardInput, standardOutput, standardError in
+                    await state.attach(pid: execution.processIdentifier.value)
                     try await standardInput.finish()
                     async let errorText = captureStandardError(
                         standardError,
@@ -98,8 +101,12 @@ package struct AndroidSubprocessLogFollower: AndroidLogFollowing {
                     return try await errorText
                 }
 
+                let closing = await state.isClosing
                 switch outcome.terminationStatus {
                 case .exited(0):
+                    emitter.finish()
+                case .exited where closing:
+                    // Interrupted by `close()`: adb answers SIGINT with a nonzero status.
                     emitter.finish()
                 case let .exited(code):
                     androidLogFollowDebug(
@@ -116,7 +123,7 @@ package struct AndroidSubprocessLogFollower: AndroidLogFollowing {
                         details: [.init(key: "exitCode", value: String(code))],
                     ))
                 case let .signaled(signal):
-                    if Task.isCancelled {
+                    if Task.isCancelled || closing {
                         emitter.finish()
                     } else {
                         androidLogFollowDebug(
@@ -188,17 +195,13 @@ package struct AndroidSubprocessLogFollower: AndroidLogFollowing {
         return options
     }
 
-    private func outputReadSize(maximumLineBytes: Int) -> Int {
-        #if os(macOS)
-            // swift-subprocess's DispatchIO backend completes an `AsyncBufferSequence` read
-            // after the requested length is satisfied (or EOF). `adb logcat` is long-lived,
-            // so a quiet short record would otherwise remain invisible indefinitely. A
-            // one-byte read keeps the stream genuinely live; the line framer still coalesces
-            // bytes and applies the public record bound before emitting an event.
-            1
-        #else
-            min(maximumLineBytes, 64 * 1024)
-        #endif
+    /// swift-subprocess completes an `AsyncBufferSequence` read only once the requested length is
+    /// satisfied (or EOF), on the Mac (DispatchIO) and on Linux alike (measured: a 6-byte
+    /// `ready` line never arrived with 1 KiB reads). `adb logcat` is long-lived, so a quiet short
+    /// record would otherwise stay invisible indefinitely; a one-byte read keeps the stream live, and
+    /// the line framer still coalesces bytes and applies the record bound before emitting an event.
+    private func outputReadSize(maximumLineBytes _: Int) -> Int {
+        1
     }
 
     private func teardownDuration(divisor: UInt64 = 1) -> Duration {
@@ -226,8 +229,21 @@ package struct AndroidSubprocessLogFollower: AndroidLogFollowing {
 }
 
 private actor AndroidLogFollowTaskState {
+    private let terminationTimeoutNanoseconds: UInt64
     private var task: Task<Void, Never>?
     private var cleanupTask: Task<Void, Never>?
+    private var pid: pid_t?
+    private(set) var isClosing = false
+
+    init(terminationTimeoutNanoseconds: UInt64) {
+        self.terminationTimeoutNanoseconds = terminationTimeoutNanoseconds
+    }
+
+    /// The running subprocess; a close that came first interrupts it at once.
+    func attach(pid: pid_t) {
+        self.pid = pid
+        if isClosing { interrupt(pid) }
+    }
 
     func install(_ task: Task<Void, Never>) async {
         if cleanupTask != nil {
@@ -243,14 +259,43 @@ private actor AndroidLogFollowTaskState {
             await cleanupTask.value
             return
         }
+        isClosing = true
         let task = task
         self.task = nil
+        let pid = pid
+        if let pid { interrupt(pid) }
+        let timeout = terminationTimeoutNanoseconds
         let cleanupTask = Task {
-            task?.cancel()
-            await task?.value
+            guard let pid else {
+                // Not spawned yet: cancelling stops the run before it starts the process.
+                task?.cancel()
+                await task?.value
+                return
+            }
+            if !(await ProcessExitWaiter.waitForExit(of: pid, timeoutNanoseconds: timeout)) {
+                androidLogFollowDebug("android_logcat_follow_killed", ["reason": "no exit after interrupt"])
+                kill(pid, SIGKILL)
+            }
+            // The run ends on its own at the output's end once the process is gone. Cancelling it then
+            // would start swift-subprocess's teardown against an exited process, which never returns
+            // on Linux; cancel only if the end does not come in time.
+            guard let task else { return }
+            let deadline = Task {
+                try await Task.sleep(nanoseconds: timeout)
+                androidLogFollowDebug("android_logcat_follow_cancelled", ["reason": "output did not end"])
+                task.cancel()
+            }
+            await task.value
+            deadline.cancel()
         }
         self.cleanupTask = cleanupTask
         await cleanupTask.value
+    }
+
+    private func interrupt(_ pid: pid_t) {
+        if kill(pid, SIGINT) != 0, errno != ESRCH {
+            androidLogFollowDebug("android_logcat_follow_interrupt_failed", ["errno": "\(errno)"])
+        }
     }
 }
 

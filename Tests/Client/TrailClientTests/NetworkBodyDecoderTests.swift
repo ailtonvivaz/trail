@@ -17,7 +17,7 @@ struct NetworkBodyDecoderTests {
         #expect(NetworkBodyDecoder.decode(Self.plain, contentEncoding: "identity").data == Self.plain)
     }
 
-    #if canImport(Compression)
+    #if canImport(Compression) || os(Linux)
         @Test("gzip is decoded and reported")
         func gzipBody() {
             let decoded = NetworkBodyDecoder.decode(Self.gzip, contentEncoding: "gzip")

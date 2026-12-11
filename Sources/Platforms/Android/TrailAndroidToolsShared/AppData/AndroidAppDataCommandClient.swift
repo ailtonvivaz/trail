@@ -346,10 +346,12 @@ enum AndroidAppDataShell {
     }
 
     static func fileExistsScript() -> String {
+        // `command exec`: a failed redirection on the special builtin `exec` ends a POSIX shell (dash
+        // does), so a missing file would never reach "missing"; `command` keeps it a plain failure.
         [
             "trail_root=$(pwd -P) || exit 70",
             "trail_shell_pid=$$",
-            "trail_open() { exec 3< \"$1\"; }",
+            "trail_open() { command exec 3< \"$1\"; }",
             "if ! trail_open \"$1\" 2>/dev/null; then printf \"missing\\n\"; exit 0; fi",
             "trail_fd=/proc/$trail_shell_pid/fd/3",
             "[ -e \"$trail_fd\" ] || trail_fd=/dev/fd/3",
@@ -388,7 +390,7 @@ enum AndroidAppDataShell {
         let script = [
             "trail_root=$(pwd -P)",
             "trail_shell_pid=$$",
-            "trail_list() { trail_relative=$1; exec 3< \"$trail_relative\" 2>/dev/null || return 0; trail_fd=/proc/$trail_shell_pid/fd/3; [ -e \"$trail_fd\" ] || trail_fd=/dev/fd/3; trail_target=$(realpath -- \"$trail_fd\" 2>/dev/null) || return 0; [ \"$trail_target\" = \"$trail_root/$trail_relative\" ] || return 0; [ -d \"$trail_fd\" ] || return 0; ls -1 -- \"$trail_fd/\" 2>/dev/null | head -n \(AppDataLimits.maximumSources + 1); }",
+            "trail_list() { trail_relative=$1; command exec 3< \"$trail_relative\" 2>/dev/null || return 0; trail_fd=/proc/$trail_shell_pid/fd/3; [ -e \"$trail_fd\" ] || trail_fd=/dev/fd/3; trail_target=$(realpath -- \"$trail_fd\" 2>/dev/null) || return 0; [ \"$trail_target\" = \"$trail_root/$trail_relative\" ] || return 0; [ -d \"$trail_fd\" ] || return 0; ls -1 -- \"$trail_fd/\" 2>/dev/null | head -n \(AppDataLimits.maximumSources + 1); }",
             "trail_list shared_prefs",
             "echo \(separator)",
             "trail_list databases",

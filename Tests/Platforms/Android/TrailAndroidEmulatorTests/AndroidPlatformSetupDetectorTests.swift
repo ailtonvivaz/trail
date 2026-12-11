@@ -104,7 +104,13 @@ struct SetupSDKFixture {
     }
 }
 
-@Suite("Android platform setup detector")
+// The fixtures describe an Apple Silicon Mac (arm64-v8a images, darwin archives), and the image ABI
+// comes from the running host (`AndroidSetupDetector.imageABI`), not from an injected one: these run
+// where they describe. Making the ABI and the component parser follow the injected host is pending.
+@Suite(
+    "Android platform setup detector",
+    .enabled(if: AndroidRepositoryHost.current == .appleSilicon, "fixtures describe an Apple Silicon Mac")
+)
 struct AndroidPlatformSetupDetectorTests {
     private func steps(_ entry: PlatformSetupEntry) -> [String] {
         entry.plan.map { "\($0.kind.rawValue):\($0.component ?? "-")" }

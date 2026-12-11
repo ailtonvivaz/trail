@@ -1,16 +1,16 @@
 import ArgumentParser
+import TrailHost
 import Foundation
+import TrailInstallation
+import TrailLogging
 import TrailClient
-#if canImport(CoreImage)
-import CoreImage
-#endif
 
 /// `trail remote …`: Trail Remote's access to this Mac, the same actions as the Desktop's
 /// Settings and the MCP tool (`TrailRemoteAccessAction`).
 struct RemoteCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "remote",
-        abstract: "Let a paired iPhone or iPad use this Mac's devices over the local network.",
+        abstract: "Let a paired iPhone or iPad use \(TrailHostWording.thisHostPossessive) devices over the local network.",
         subcommands: [
             RemoteStatusCommand.self,
             RemoteEnableCommand.self,
@@ -28,7 +28,7 @@ struct RemoteCommand: AsyncParsableCommand {
 struct RemoteStatusCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "status",
-        abstract: "Whether remote access is on, this Mac's addresses, paired devices and devices waiting."
+        abstract: "Whether remote access is on, \(TrailHostWording.thisHostPossessive) addresses, paired devices and devices waiting."
     )
 
     @Flag(name: .long, help: "Emit one stable JSON result envelope.")
@@ -189,6 +189,8 @@ private struct RemoteAccessPayload: Encodable {
 }
 
 enum RemoteAccessText {
+    private static let logger = TrailLogger(.cli, "remote")
+
     static func describe(_ status: TrailRemoteAccessStatus, showingQR: Bool, now: Date = Date()) -> String {
         var lines: [String] = []
         if status.enabled {
@@ -340,30 +342,15 @@ enum RemoteAccessText {
         return lines
     }
 
+    /// The same encoder as device pairing (`PhysicalDevicePairingQRCode`): CoreImage on the Mac,
+    /// the portable one on Linux. Nil where the host draws none; the URL is printed alone then.
     private static func qrModules(_ text: String) -> [[Bool]]? {
-        #if canImport(CoreImage)
-        guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
-        filter.setValue(Data(text.utf8), forKey: "inputMessage")
-        filter.setValue("M", forKey: "inputCorrectionLevel")
-        guard let image = filter.outputImage else { return nil }
-        let extent = image.extent.integral
-        let width = Int(extent.width), height = Int(extent.height)
-        guard width > 0, width == height else { return nil }
-        var pixels = [UInt8](repeating: 0, count: width * height)
-        let context = CIContext(options: [.useSoftwareRenderer: true])
-        context.render(
-            image,
-            toBitmap: &pixels,
-            rowBytes: width,
-            bounds: extent,
-            format: .L8,
-            colorSpace: nil
-        )
-        return (0..<height).map { row in
-            (0..<width).map { column in pixels[row * width + column] < 128 }
+        do {
+            return try PhysicalDevicePairingQRCode(payload: text).modules
+        } catch {
+            // The error names only the host or an empty text, never the secret URL.
+            logger.debug("remote_pair_qr_unavailable \(error: error)")
+            return nil
         }
-        #else
-        return nil
-        #endif
     }
 }

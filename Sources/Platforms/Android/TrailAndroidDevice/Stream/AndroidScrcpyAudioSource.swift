@@ -1,4 +1,3 @@
-#if canImport(AVFoundation)
 import Foundation
 import Synchronization
 import TrailAndroidShared
@@ -320,7 +319,9 @@ final class AndroidScrcpyAudioSource: Sendable {
                 throw AndroidScrcpyAudioError.startupTimedOut(stage: stage)
             }
             group.addTask {
-                let result = try await processExit.value
+                // The exit task outlives this stage (the next one waits on it too), so it is not
+                // cancelled: only this wait for it ends, or the group could never finish.
+                let result = try await ProcessExitWait.value(of: processExit)
                 throw AndroidScrcpyAudioError.serverExited(stage: stage, standardError: result.standardError)
             }
             defer { group.cancelAll() }
@@ -355,4 +356,49 @@ final class AndroidScrcpyAudioSource: Sendable {
         }
     }
 }
-#endif
+
+/// A wait for the server's exit that a cancelled stage can leave: `Task.value` ignores the waiter's
+/// cancellation, so a stage raced against it would keep its task group open until the server exits,
+/// which only happens after the source has finished.
+private final class ProcessExitWait: Sendable {
+    private struct State {
+        var continuation: CheckedContinuation<AndroidCommandResult, any Error>?
+        var outcome: Result<AndroidCommandResult, any Error>?
+    }
+
+    private let state = Mutex(State())
+
+    static func value(of task: Task<AndroidCommandResult, any Error>) async throws -> AndroidCommandResult {
+        let wait = ProcessExitWait()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                wait.install(continuation)
+                Task { wait.resolve(await task.result) }
+            }
+        } onCancel: {
+            wait.resolve(.failure(CancellationError()))
+        }
+    }
+
+    private func install(_ continuation: CheckedContinuation<AndroidCommandResult, any Error>) {
+        let ready = state.withLock { state -> Result<AndroidCommandResult, any Error>? in
+            guard let outcome = state.outcome else {
+                state.continuation = continuation
+                return nil
+            }
+            return outcome
+        }
+        if let ready { continuation.resume(with: ready) }
+    }
+
+    /// The first outcome wins; a continuation not installed yet gets it when it is.
+    private func resolve(_ outcome: Result<AndroidCommandResult, any Error>) {
+        let continuation = state.withLock { state -> CheckedContinuation<AndroidCommandResult, any Error>? in
+            guard state.outcome == nil else { return nil }
+            state.outcome = outcome
+            defer { state.continuation = nil }
+            return state.continuation
+        }
+        continuation?.resume(with: outcome)
+    }
+}

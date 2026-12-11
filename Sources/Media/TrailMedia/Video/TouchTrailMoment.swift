@@ -40,16 +40,8 @@ extension VideoTimeline {
     /// The touches showing `t` nanoseconds into the video, rebuilt from each action's recorded
     /// path as the mirror drew it live: the trail behind the finger, then the lift.
     public func touchTrails(at t: UInt64) -> [TouchTrailMoment] {
-        let tail = UInt64(TouchTrail.tailSeconds * 1e9)
-        return actions.compactMap { action -> TouchTrailMoment? in
-            guard !action.points.isEmpty, t >= action.t, t <= action.t + action.lengthNanoseconds + tail else { return nil }
-            let seconds = Double(t - action.t) / 1e9
-            let trail = TouchTrail.replaying(
-                action.touchPath,
-                duration: Double(action.durationMilliseconds) / 1000,
-                at: seconds
-            )
-            return TouchTrailMoment(trail: trail, time: seconds, uprightQuarterTurns: uprightQuarterTurns(at: action.t))
+        TouchTrail.moments(of: actions, at: t) { uprightQuarterTurns(at: $0) }.map {
+            TouchTrailMoment(trail: $0.trail, time: $0.time, uprightQuarterTurns: $0.uprightQuarterTurns)
         }
     }
 }

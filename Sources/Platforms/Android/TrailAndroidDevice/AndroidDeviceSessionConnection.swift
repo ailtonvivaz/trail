@@ -4,8 +4,8 @@ import TrailAndroidShared
 import TrailRuntime
 #if canImport(AVFoundation)
 import TrailMedia
-import TrailScreenRecording
 #endif
+import TrailScreenRecording
 
 /// Where a physical device's Session has its Runner. Android does not start the Runner (not
 /// direct-boot aware) before the user's first unlock after a boot: the Session then comes up
@@ -529,7 +529,6 @@ actor AndroidDeviceSessionConnection:
     }
 
     func startScreenVideo(_ request: ScreenVideoRequest) async throws -> any PlatformScreenVideoRecording {
-        #if canImport(AVFoundation)
         try Task.checkCancellation()
         try admitOperation()
         defer { finishOperation() }
@@ -542,7 +541,8 @@ actor AndroidDeviceSessionConnection:
         // starts, so the second server's setup overlaps the video's wait for its first keyframe.
         var audioSource: AndroidScrcpyAudioSource?
         var soundUnavailable: ScreenVideoSoundUnavailableReason?
-        if request.sound {
+        // A host without an audio writer starts no second server; the sink reports the sound unavailable.
+        if request.sound, ScreenAudioWriter.recordsSound {
             let level = await AndroidScrcpyAudioSource.sdkLevel(
                 adbPath: adbPath, serial: serial, executor: commandExecutor
             )
@@ -586,13 +586,6 @@ actor AndroidDeviceSessionConnection:
             }
         }
         return recorder
-        #else
-        throw TrailError(
-            code: .capabilityUnavailable,
-            message: "Recording screen video needs AVFoundation, available on macOS only.",
-            details: [.init(key: "capability", value: "screenVideo")]
-        )
-        #endif
     }
 
     func openVisualObservation() async throws -> any PlatformVisualObservationSubscription {

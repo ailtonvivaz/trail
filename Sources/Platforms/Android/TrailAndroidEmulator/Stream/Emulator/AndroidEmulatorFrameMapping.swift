@@ -14,13 +14,16 @@ final class AndroidEmulatorFrameMapping: @unchecked Sendable {
     let byteCount: Int
     private(set) var base: UnsafeMutableRawPointer?
 
-    /// Creates (truncating) and maps `url`. The directory must exist.
+    /// Creates `url` afresh and maps it. The directory must exist (and be private:
+    /// `AndroidEmulatorFramesDirectory.preparePrivate`). A file or link already there is removed
+    /// first and the new one is created exclusively, never following a link.
     init(url: URL, byteCount: Int) throws {
         precondition(byteCount > 0)
         self.url = url.standardizedFileURL
         self.byteCount = byteCount
         let path = self.url.path
-        let descriptor = open(path, O_RDWR | O_CREAT | O_TRUNC, 0o600)
+        guard Self.removeFile(at: self.url) else { throw Self.failure("unlink", path: path) }
+        let descriptor = open(path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw Self.failure("open", path: path) }
         defer { close(descriptor) }
         guard ftruncate(descriptor, off_t(byteCount)) == 0 else { throw Self.failure("ftruncate", path: path) }

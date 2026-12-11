@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
 import TrailAndroidShared
 import TrailRuntime
 
@@ -19,7 +22,7 @@ package struct AndroidAVDSpec: Sendable, Equatable {
 
     package init(
         name: String, displayName: String, apiLevel: Int, tag: String = "google_apis",
-        abi: String = "arm64-v8a", profileID: String, screenWidth: Int, screenHeight: Int,
+        abi: String = AndroidSetupDetector.imageABI, profileID: String, screenWidth: Int, screenHeight: Int,
         density: Int, ramMB: Int = 4096, dataPartition: String = "6G", skinPath: URL? = nil
     ) {
         self.name = name
@@ -165,8 +168,11 @@ package struct AndroidAVDWriter: Sendable {
             "hw.keyboard=yes",
             "hw.gpu.enabled=yes",
             "hw.gpu.mode=auto",
+            // Sound out, no microphone (as the launcher runs it): the device's sound plays and is
+            // recorded with a screen video (TalkBack's speech too); with audioOutput off the guest
+            // has no output and the Emulator's streamAudio sends nothing.
             "hw.audioInput=no",
-            "hw.audioOutput=no",
+            "hw.audioOutput=yes",
             "fastboot.forceColdBoot=no",
             "hw.device.name=\(spec.profileID)",
             "hw.device.manufacturer=Google",
@@ -240,9 +246,7 @@ package struct AndroidSkinFetcher: Sendable {
             try fileManager.createDirectory(at: extraction, withIntermediateDirectories: true)
             try await fetch(url).write(to: archive)
             let result = try await executor.run(
-                AndroidCommand(
-                    executable: AndroidPackageInstaller.bsdtarPath,
-                    arguments: ["-xf", archive.path, "-C", extraction.path]),
+                try AndroidArchiveExtraction.command(for: archive, kind: .tarGzip, into: extraction),
                 timeoutNanoseconds: 120 * 1_000_000_000)
             guard result.termination.succeeded else {
                 AndroidAVDWriterLog.log.debug(

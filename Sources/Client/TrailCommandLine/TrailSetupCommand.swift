@@ -1,6 +1,8 @@
 import ArgumentParser
+import TrailHost
 import Foundation
 import TrailClient
+import TrailInstallation
 
 /// `trail setup`: what each platform needs before it has a device (iOS: the Simulator runtime and a
 /// simulator) and the daemon-owned job that gets it there. The same document and the same rules as
@@ -8,13 +10,13 @@ import TrailClient
 struct SetupCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "setup",
-        abstract: "See what each platform needs and set it up: download the iOS Simulator runtime and create a simulator.",
+        abstract: "See what each platform needs and set it up: the Android SDK and an emulator, or (on a Mac) the iOS Simulator runtime and a simulator.",
         discussion: """
             With no subcommand, prints one line per platform. `start` runs the platform's plan as a \
-            job owned by the Trail daemon: it keeps going if this command stops, if you close the \
-            Desktop or press ⌘Q; only quitting Trail completely stops it. Starting downloads gigabytes, \
-            so it needs --confirm; without it the command prints what it would do and stops. Starting \
-            while a job runs for that platform joins the job. Trail never installs or updates Xcode.
+            job owned by the Trail daemon: it keeps going if this command stops or Trail Desktop \
+            closes; only quitting Trail completely stops it. Starting downloads gigabytes, so it needs \
+            --confirm; without it the command prints what it would do and stops. Starting while a job \
+            runs for that platform joins the job. Trail never installs or updates Xcode.
             """,
         subcommands: [
             SetupStatusCommand.self,
@@ -67,7 +69,7 @@ struct SetupStatusCommand: AsyncParsableCommand {
 struct SetupDetectCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "detect",
-        abstract: "Check every platform again now (after installing Xcode, for example)."
+        abstract: "Check every platform again now (after installing Xcode or an SDK, for example)."
     )
 
     @Flag(name: .long, help: "Emit one stable JSON result envelope.")
@@ -166,7 +168,7 @@ struct SetupCatalogCommand: AsyncParsableCommand {
             guard let entry = snapshot.platforms.first(where: { $0.platform == platform }) else {
                 throw TrailClientError(
                     code: .capabilityUnavailable,
-                    message: "\(SetupText.platformName(platform)) setup is not available on this Mac."
+                    message: "\(SetupText.platformName(platform)) setup is not available on \(TrailHostWording.thisHost)."
                 )
             }
             try output.success(
@@ -222,7 +224,7 @@ struct SetupWatchCommand: AsyncParsableCommand {
 struct SetupStartCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "start",
-        abstract: "Run the platform's setup plan (iOS: download the Simulator runtime, create a simulator).",
+        abstract: "Run the platform's setup plan (Android: SDK and emulator; iOS: Simulator runtime and a simulator).",
         discussion: """
             Needs --confirm: the plan downloads gigabytes. Without it the command prints the steps, \
             the download size and the disk space it needs, and exits non-zero. Without --detach it \

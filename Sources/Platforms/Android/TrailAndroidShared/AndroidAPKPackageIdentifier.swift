@@ -1,12 +1,10 @@
-#if canImport(Compression)
-    import Compression
-#endif
 import Foundation
 
 /// Reads the package name out of an APK's binary `AndroidManifest.xml`, on the host, with no
 /// build-tools: `adb install` reports no package, and aapt2/apkanalyzer are not a Trail
 /// requirement. The APK is a ZIP; the manifest is Android binary XML (AXML) whose root
-/// `<manifest package="...">` attribute is the application identifier.
+/// `<manifest package="...">` attribute is the application identifier. A deflated manifest is
+/// inflated by the host's file (`+Compression` on Apple platforms, `+LZ77` on Linux).
 enum AndroidAPKPackageIdentifier {
     enum ReadError: Error, Equatable {
         case notAZip
@@ -78,25 +76,6 @@ enum AndroidAPKPackageIdentifier {
             index -= 1
         }
         return nil
-    }
-
-    private static func inflate(_ payload: Data, expectedSize: Int) throws -> Data {
-        guard expectedSize > 0 else { throw ReadError.inflateFailed }
-        #if !canImport(Compression)
-            // Apple's Compression decodes raw deflate; off the Mac there is no inflater yet, so a
-            // deflated manifest is reported as unsupported (stored ones still read).
-            throw ReadError.unsupportedCompression(8)
-        #else
-        var output = [UInt8](repeating: 0, count: expectedSize)
-        let written = payload.withUnsafeBytes { source -> Int in
-            guard let base = source.bindMemory(to: UInt8.self).baseAddress else { return 0 }
-            return compression_decode_buffer(
-                &output, expectedSize, base, payload.count, nil, COMPRESSION_ZLIB
-            )
-        }
-        guard written == expectedSize else { throw ReadError.inflateFailed }
-        return Data(output)
-        #endif
     }
 
     // MARK: AXML

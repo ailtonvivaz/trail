@@ -1,7 +1,9 @@
 import Foundation
+import TrailHost
 import Synchronization
 import TrailRuntime
 import TrailTools
+import TrailInstallation
 
 /// The transport-neutral bridge from the daemon application to the sole Trail Runtime.
 ///
@@ -574,7 +576,7 @@ struct DaemonRuntimeService: Sendable {
         if let holder = runtime.foreignHolder(of: deviceID) {
             throw holder.inUseError(
                 deviceID: deviceID,
-                message: "Another Trail on this Mac is using this device. Ask it to let go (take over the device), then delete it."
+                message: "Another Trail on \(TrailHostWording.thisHost) is using this device. Ask it to let go (take over the device), then delete it."
             )
         }
         let usage = await runtime.deviceUsage()[deviceID]

@@ -89,11 +89,13 @@ public struct AndroidEmulatorConfiguration: Sendable, Hashable {
             .appendingPathComponent("android-runner", isDirectory: true)
     }
 
-    /// Where the screen stream keeps the file the Emulator writes frames into (one per Session
-    /// generation, removed at teardown).
+    /// Where the screen stream keeps the file the Emulator writes frames into
+    /// (`AndroidEmulatorFramesDirectory`: Trail's cache on the Mac, the user's runtime directory on Linux).
     var emulatorFramesDirectory: URL {
-        TrailPaths(dataHome: dataDirectory).cache
-            .appendingPathComponent("emulator-frames", isDirectory: true)
+        AndroidEmulatorFramesDirectory.resolve(
+            dataDirectory: dataDirectory,
+            cacheDirectory: TrailPaths(dataHome: dataDirectory).cache
+        )
     }
 
     /// The Gradle project behind the development artifact, when it sits where

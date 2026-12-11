@@ -1,11 +1,13 @@
 import ArgumentParser
+import TrailHost
 import Foundation
 import TrailClient
+import TrailInstallation
 
 struct DiagnosticsCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "diagnostics",
-        abstract: "Package what is needed to understand a problem with Trail on this Mac.",
+        abstract: "Package what is needed to understand a problem with Trail on \(TrailHostWording.thisHost).",
         subcommands: [DiagnosticsExportCommand.self]
     )
 }

@@ -1,4 +1,5 @@
 import Foundation
+import TrailHost
 
 /// Where an app export lands: a folder on this Mac that exists (or is created) and holds none of
 /// the files the export is about to write. An export never overwrites.
@@ -7,7 +8,7 @@ public enum ApplicationExportDestination {
         guard directory.isFileURL else {
             throw TrailError(
                 code: .invalidArgument,
-                message: "The export destination must be a folder on this Mac.",
+                message: "The export destination must be a folder on \(TrailHostWording.thisHost).",
                 details: [.init(key: "field", value: "destination")]
             )
         }

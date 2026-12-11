@@ -1,3 +1,5 @@
+// Fixtures and checks use CoreGraphics/ImageIO; the Linux codec has PortableScreenImageCodecTests.
+#if canImport(CoreGraphics)
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -187,3 +189,4 @@ private func redPNG() throws -> Data {
     #expect(CGImageDestinationFinalize(destination))
     return data as Data
 }
+#endif

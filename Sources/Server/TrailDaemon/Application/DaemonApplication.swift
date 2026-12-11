@@ -2067,11 +2067,8 @@ private let deviceModelStore: DaemonDeviceModelStore
                 frames: export.frames
             )
         }
-        #if canImport(TrailMedia)
+        // CoreImage through TrailMedia on the Mac, cairo elsewhere (`DaemonCaptureMedia+Cairo`).
         return try await DaemonCaptureMedia.export(manifest, folder: status.directory, options: options, to: file)
-        #else
-        throw TrailError(code: .capabilityUnavailable, message: "Framed exports need macOS.")
-        #endif
     }
 
     /// Deletes Captures, their packages and exports; a video still recording is stopped first.

@@ -26,7 +26,7 @@ struct CoreOpenAPIWire: TrailClientCoreWire, WireResponseValidating {
             let lifecycleConfiguration = URLSessionConfiguration.ephemeral
             lifecycleConfiguration.timeoutIntervalForRequest = 300
             lifecycleConfiguration.timeoutIntervalForResource = 300
-            lifecycle = endpoint.transport?.lifecycle ?? URLSession(configuration: lifecycleConfiguration)
+            lifecycle = endpoint.pinnedLifecycleSession ?? URLSession(configuration: lifecycleConfiguration)
         }
     }
 

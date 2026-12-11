@@ -3,6 +3,16 @@ import Testing
 @testable import TrailClient
 import TrailLogging
 
+// Unpacks an archive the exporter wrote: `ditto` on the Mac, `unzip` elsewhere (the exporter's own
+// archiver differs the same way).
+#if canImport(Darwin)
+    private let unzipTool = "/usr/bin/ditto"
+    private func unzipArguments(_ archive: String, _ target: String) -> [String] { ["-x", "-k", archive, target] }
+#else
+    private let unzipTool = "/usr/bin/unzip"
+    private func unzipArguments(_ archive: String, _ target: String) -> [String] { ["-q", archive, "-d", target] }
+#endif
+
 @Suite("Diagnostics export in a development build", .developmentLogging)
 struct DiagnosticsExporterTests {
     @Test("with the daemon stopped the archive is still complete, and says what it left out")
@@ -242,8 +252,8 @@ private struct Fixture {
     func unzip(_ archive: String) throws -> [String: String] {
         let target = root.appendingPathComponent("unzipped-\(UUID().uuidString)", isDirectory: true)
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        process.arguments = ["-x", "-k", archive, target.path]
+        process.executableURL = URL(fileURLWithPath: unzipTool)
+        process.arguments = unzipArguments(archive, target.path)
         try process.run()
         process.waitUntilExit()
         try #require(process.terminationStatus == 0)

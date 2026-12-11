@@ -1,4 +1,3 @@
-#if canImport(AVFoundation)
 import Foundation
 import TrailRuntime
 import TrailScreenRecording
@@ -45,4 +44,3 @@ package enum AndroidScreenVideoRecording {
         )
     }
 }
-#endif

@@ -8,8 +8,8 @@ import Foundation
 /// the inspector plays is what the file holds.
 public struct CaptureFrameRenderer: Sendable {
     public static let context = CIContext(options: [.cacheIntermediates: false, .name: "TrailClip"])
-    /// Long side cap: a 4K-class file is plenty for a phone, and H.264 stops at 4096.
-    public static let maximumLongSide = 2_880.0
+    /// Long side cap (`CaptureFrameGeometry`).
+    public static let maximumLongSide = CaptureFrameGeometry.maximumLongSide
 
     public let canvas: CGSize
     private let size: CGSize
@@ -49,27 +49,7 @@ public struct CaptureFrameRenderer: Sendable {
     /// The device's box in the hold it was in for longest, plus the padding, stretched to the
     /// chosen proportion; capped.
     public static func canvasSize(art: DeviceShellArt, timeline: VideoTimeline, style: CaptureStyle, duration: UInt64) -> CGSize {
-        var sideways: UInt64 = 0
-        for (index, hold) in timeline.holds.enumerated() where hold.turns % 2 == 1 {
-            let end = index + 1 < timeline.holds.count ? timeline.holds[index + 1].t : duration
-            sideways += end > hold.t ? end - hold.t : 0
-        }
-        let box = sideways * 2 > duration
-            ? CGSize(width: art.size.height, height: art.size.width)
-            : art.size
-        var padded = CGSize(
-            width: box.width / (1 - 2 * style.padding),
-            height: box.height / (1 - 2 * style.padding)
-        )
-        let ratio = style.aspect.ratio
-        padded = padded.width / padded.height < ratio
-            ? CGSize(width: padded.height * ratio, height: padded.height)
-            : CGSize(width: padded.width, height: padded.width / ratio)
-        let cap = min(1, maximumLongSide / max(padded.width, padded.height))
-        return CGSize(
-            width: (padded.width * cap / 2).rounded() * 2,
-            height: (padded.height * cap / 2).rounded() * 2
-        )
+        CaptureFrameGeometry.canvasSize(deviceSize: art.size, holds: timeline.holds, style: style, durationNanoseconds: duration)
     }
 
     /// The picture at `t` (nanoseconds from the video's start), cropped to the canvas, y up.
@@ -96,12 +76,7 @@ public struct CaptureFrameRenderer: Sendable {
         let device = over.composited(over: masked.composited(over: under))
 
         let angle = timeline.heldAngle(at: t) * .pi / 180
-        let inner = CGSize(width: canvas.width * (1 - 2 * style.padding), height: canvas.height * (1 - 2 * style.padding))
-        let box = CGSize(
-            width: abs(size.width * cos(angle)) + abs(size.height * sin(angle)),
-            height: abs(size.width * sin(angle)) + abs(size.height * cos(angle))
-        )
-        let fit = min(inner.width / box.width, inner.height / box.height)
+        let fit = CaptureFrameGeometry.fit(deviceSize: size, angle: angle, canvas: canvas, padding: style.padding)
         // Turned about its center; clockwise on screen is negative with y up.
         let placement = CGAffineTransform(translationX: -size.width / 2, y: -size.height / 2)
             .concatenating(CGAffineTransform(scaleX: fit, y: fit))
@@ -156,17 +131,5 @@ public struct CaptureFrameRenderer: Sendable {
         return CIImage(cgImage: image)
             .transformed(by: CGAffineTransform(scaleX: display.width / CGFloat(width), y: display.height / CGFloat(height)))
             .transformed(by: CGAffineTransform(translationX: display.minX, y: display.minY))
-    }
-}
-
-extension VideoTimeline.Action {
-    /// From the finger going down to it lifting.
-    public var lengthNanoseconds: UInt64 {
-        max(durationMilliseconds, points.last?.ms ?? 0) * 1_000_000
-    }
-
-    /// The recorded points as a touch path (`TouchTrail.replaying`).
-    public var touchPath: [TouchTrail.PathPoint] {
-        points.map { TouchTrail.PathPoint(point: CGPoint(x: $0.x, y: $0.y), seconds: Double($0.ms) / 1000) }
     }
 }

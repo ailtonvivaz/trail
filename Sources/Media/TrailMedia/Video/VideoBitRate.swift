@@ -5,6 +5,6 @@ import CoreGraphics
 enum VideoBitRate {
     static func average(_ canvas: CGSize, preview: Bool) -> Int {
         let pixels = Int(canvas.width * canvas.height)
-        return preview ? max(800_000, pixels) : max(4_000_000, pixels * 3)
+        return preview ? max(800_000, pixels) : CaptureFrameGeometry.exportBitRate(canvas: canvas)
     }
 }

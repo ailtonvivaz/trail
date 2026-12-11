@@ -1,4 +1,8 @@
-import Darwin
+#if canImport(Darwin)
+    import Darwin
+#else
+    import Glibc
+#endif
 import Foundation
 import Synchronization
 import Testing
@@ -556,7 +560,7 @@ private final class MCPSubprocess: @unchecked Sendable {
     }
 
     func send(_ signal: MCPSubprocessSignal) throws {
-        guard Darwin.kill(process.processIdentifier, signal.rawValue) == 0 else {
+        guard kill(process.processIdentifier, signal.rawValue) == 0 else {
             throw MCPSubprocessError.signalFailed(signal.testDescription, errno)
         }
     }
@@ -598,7 +602,7 @@ private final class MCPSubprocess: @unchecked Sendable {
     }
 
     private func forceStop() {
-        _ = Darwin.kill(process.processIdentifier, SIGKILL)
+        _ = kill(process.processIdentifier, SIGKILL)
         _ = exitSemaphore.wait(timeout: .now() + Self.forcedExitTimeout)
     }
 }

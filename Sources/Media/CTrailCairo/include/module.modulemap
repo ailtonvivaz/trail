@@ -1,0 +1,4 @@
+module CTrailCairo {
+    header "CTrailCairo.h"
+    export *
+}

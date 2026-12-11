@@ -1410,7 +1410,7 @@ final class ADBAndroidScrcpyTunnel: AndroidScrcpyTunnel, Sendable {
             maximumBufferedBytes: AndroidScrcpyParserLimits.production.maximumBufferedBytes
         )
         let channel = try await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
-            .channelOption(ChannelOptions.socketOption(.tcp_nodelay), value: 1)
+            .channelOption(ChannelOptions.tcpOption(.tcp_nodelay), value: 1)
             .channelOption(ChannelOptions.autoRead, value: false)
             .connectTimeout(.seconds(2))
             .channelInitializer { channel in

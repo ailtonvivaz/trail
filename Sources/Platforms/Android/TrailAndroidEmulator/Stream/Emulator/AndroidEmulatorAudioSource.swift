@@ -1,4 +1,3 @@
-#if canImport(AVFoundation)
 import Foundation
 import Synchronization
 import TrailAndroidEmulatorControl
@@ -75,9 +74,17 @@ final class AndroidEmulatorAudioSource: Sendable {
 
     private func run() async {
         var clockAnchor = ScreenAudioDeviceClockAnchor()
+        var delivered = (packets: 0, bytes: 0)
+        defer {
+            AndroidLog.stream.debug(
+                "android_emulator_audio_ended serial=\(serial, privacy: .private) packets=\(delivered.packets, privacy: .public) bytes=\(delivered.bytes, privacy: .public)"
+            )
+        }
         do {
             for try await packet in try packets() {
                 try Task.checkCancellation()
+                delivered.packets += 1
+                delivered.bytes += packet.pcm.count
                 let arrived = hostNow()
                 let usable = packet.pcm.count - packet.pcm.count % Self.bytesPerFrame
                 guard usable > 0 else { continue }
@@ -130,4 +137,3 @@ final class AndroidEmulatorAudioSource: Sendable {
         sink?.markInterrupted()
     }
 }
-#endif

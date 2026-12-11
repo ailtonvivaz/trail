@@ -1,4 +1,5 @@
 import ArgumentParser
+import TrailHost
 import Foundation
 import Synchronization
 import Testing
@@ -115,7 +116,7 @@ struct TrailDoctorCommandTests {
         await #expect(throws: ExitCode.failure) {
             try await TrailCommand.execute(arguments: ["doctor"], environment: human.environment())
         }
-        #expect(human.standardOutput.contains("Not ready: no platform can run Trail on this Mac.\n"))
+        #expect(human.standardOutput.contains("Not ready: no platform can run Trail on \(TrailHostWording.thisHost).\n"))
     }
 
     @Test("doctor --fix adb-server without --confirm prints the warning, asks for --confirm and restarts nothing")

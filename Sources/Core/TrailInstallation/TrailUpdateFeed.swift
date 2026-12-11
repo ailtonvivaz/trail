@@ -1,6 +1,12 @@
 import Foundation
+#if canImport(FoundationXML)
+import FoundationXML
+#endif
 #if canImport(FoundationNetworking)
 import FoundationNetworking
+#endif
+#if canImport(FoundationXML)
+import FoundationXML
 #endif
 
 /// One release of a Sparkle appcast.

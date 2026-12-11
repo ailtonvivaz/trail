@@ -1,7 +1,4 @@
-import CoreGraphics
 import Foundation
-import ImageIO
-import UniformTypeIdentifiers
 
 /// How a screenshot leaves Trail for an agent: the same choice for the MCP result and the CLI file.
 public enum ScreenImageResolution: String, CaseIterable, Codable, Sendable {
@@ -19,7 +16,6 @@ public enum ScreenImageFormat: Sendable {
     case png
     case jpeg
 
-    var type: UTType { self == .png ? .png : .jpeg }
     var mimeType: String { self == .png ? "image/png" : "image/jpeg" }
     var fileExtension: String { self == .png ? "png" : "jpg" }
 }
@@ -29,8 +25,7 @@ public struct DeliveredScreenImage: Hashable, Sendable {
     public let data: Data
     public let mimeType: String
     public let fileExtension: String
-
-    }
+}
 
 extension ScreenCapture {
     /// The screenshot as delivered: the vision simulation (when asked) is applied to the full
@@ -65,44 +60,19 @@ extension ScreenCapture {
     }
 
     /// Scales the image down so its longest side is at most `maxSide` (never up) and encodes it
-    /// (`quality` applies to JPEG only).
+    /// (`quality` applies to JPEG only). The host's `ScreenImageReducer` does the work.
     public static func reduced(
         from png: Data,
         maxSide: Int,
         format: ScreenImageFormat,
         quality: Double
     ) throws -> Data {
-        guard
-            let source = CGImageSourceCreateWithData(png as CFData, nil),
-            let original = CGImageSourceCreateImageAtIndex(source, 0, nil)
-        else { throw unreadable() }
-        var image = original
-        if max(original.width, original.height) > maxSide {
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: maxSide,
-            ]
-            guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-            else { throw unreadable() }
-            image = thumbnail
-        }
-        let output = NSMutableData()
-        guard
-            let destination = CGImageDestinationCreateWithData(
-                output, format.type.identifier as CFString, 1, nil
-            )
-        else { throw unreadable() }
-        CGImageDestinationAddImage(
-            destination,
-            image,
-            (format == .jpeg ? [kCGImageDestinationLossyCompressionQuality: quality] : [:]) as CFDictionary
-        )
-        guard CGImageDestinationFinalize(destination) else { throw unreadable() }
-        return output as Data
+        try ScreenImageReducer.reduce(png, maxSide: maxSide, format: format, quality: quality)
     }
+}
 
-    private static func unreadable() -> TrailClientError {
+extension ScreenImageReducer {
+    static func unreadable() -> TrailClientError {
         TrailClientError(
             code: .invalidArgument,
             message: "The screenshot is not a readable image.",

@@ -1,5 +1,7 @@
 import ArgumentParser
+import TrailHost
 import TrailClient
+import TrailInstallation
 
 /// `trail devices frame`: why a device has, or lacks, its physical frame, and the repair.
 struct DeviceFrameCommand: ParsableCommand {
@@ -153,7 +155,7 @@ private func shellFrameStateText(_ state: DeviceShellFrameState) -> String {
     case .available: "frame available"
     case .frameDisabled: "frame turned off in the AVD's settings"
     case .skinNotDeclared: "config.ini declares no skin"
-    case .skinPathMissing: "the declared skin is not on this Mac"
+    case .skinPathMissing: "the declared skin is not on \(TrailHostWording.thisHost)"
     case .noHardwareProfile: "config.ini has no hardware profile (hw.device.name)"
     case .configUnreadable: "config.ini could not be read"
     }
@@ -162,7 +164,7 @@ private func shellFrameStateText(_ state: DeviceShellFrameState) -> String {
 private func shellFrameUnrepairableText(_ diagnosis: DeviceShellFrameDiagnosis) -> String {
     switch diagnosis.unrepairableReason {
     case .skinNotOnThisMac:
-        "no skin artwork for \(diagnosis.hardwareModel ?? "this device"), neither on this Mac nor in Android Studio's public art"
+        "no skin artwork for \(diagnosis.hardwareModel ?? "this device"), neither on \(TrailHostWording.thisHost) nor in Android Studio's public art"
     case .noHardwareProfile: "no hardware profile to pick a skin by"
     case .configUnreadable: "config.ini could not be read"
     case nil: "no repair"

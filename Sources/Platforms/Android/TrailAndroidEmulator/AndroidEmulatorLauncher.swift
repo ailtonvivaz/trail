@@ -54,10 +54,18 @@ public final class LocalAndroidEmulatorLauncher: AndroidEmulatorLaunching, @unch
         let identifier = UUID()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executablePath)
+        let gpu = AndroidEmulatorGPUMode.resolve(environment: ProcessInfo.processInfo.environment)
+        // Software rendering makes every frame slow enough to miss double taps and typing deadlines.
+        AndroidLog.device.notice("Android Emulator GPU mode", [
+            "avd": .private(avdName),
+            "gpu": .public(gpu.argument),
+            "reason": .public(gpu.reason),
+        ])
         process.arguments = try AndroidEmulatorLaunchArguments.make(
             avdName: avdName,
             grpcPort: AndroidEmulatorLaunchArguments.freeLoopbackPort(),
-            bootMode: bootMode
+            bootMode: bootMode,
+            gpuMode: gpu.argument.description
         )
         process.standardInput = FileHandle.nullDevice
         // The Emulator says whether it restored the snapshot on its own output; a file beside the
@@ -155,7 +163,12 @@ enum AndroidEmulatorLaunchArguments {
     /// saves `AndroidEmulatorQuickbootSnapshot.name` itself right before it stops the Emulator, so
     /// the snapshot is the state the user left. The restore needs the same
     /// hardware arguments as the save (camera, GPU, audio).
-    static func make(avdName: String, grpcPort: Int, bootMode: AndroidEmulatorBootMode = .cold) -> [String] {
+    static func make(
+        avdName: String,
+        grpcPort: Int,
+        bootMode: AndroidEmulatorBootMode = .cold,
+        gpuMode: String
+    ) -> [String] {
         let snapshot: [String] = switch bootMode {
         case .cold: ["-no-snapshot-load"]
         case .snapshot: ["-snapshot", AndroidEmulatorQuickbootSnapshot.name]
@@ -163,7 +176,7 @@ enum AndroidEmulatorLaunchArguments {
         return ["-avd", avdName]
             + ["-camera-back", AndroidEmulatorCameraScene.cameraBackValue]
             + ["-grpc", String(grpcPort), "-grpc-use-token"]
-            + ["-no-window", "-gpu", "host"] + snapshot + ["-no-snapshot-save", "-no-metrics"]
+            + ["-no-window", "-gpu", gpuMode] + snapshot + ["-no-snapshot-save", "-no-metrics"]
     }
 
     /// A TCP port free on 127.0.0.1 right now (the kernel picks it). Each Emulator gets its own,
@@ -248,5 +261,33 @@ public enum AndroidEmulatorQuickbootSnapshot {
     /// (and `Failed to load snapshot` when it refuses it).
     static func restored(inEmulatorOutput text: String) -> Bool {
         text.contains("Successfully loaded snapshot")
+    }
+}
+
+/// The Emulator's `-gpu` mode for this host.
+///
+/// On the Mac, `host` always (Apple Silicon renders on the GPU). On Linux the Emulator reaches
+/// the host GPU through X11/GLX even with `-no-window`, so `host` needs a display: with no
+/// `DISPLAY` it fails to open one, cannot start its renderer and hangs before adb comes up
+/// (measured on an Intel HD 4400, emulator 37.3.10). `auto` is no substitute: it picked
+/// SwiftShader on that machine with and without a display. On SwiftShader the sample app drew a
+/// frame every 1-3 s, so double taps missed Compose's 300 ms window and typing ran out the
+/// action deadline; with `host` boot went from 106 s to 40 s and every action answered in 2-3 s.
+/// Without a display Trail keeps `auto` (software rendering) and says why in the log.
+struct AndroidEmulatorGPUMode {
+    /// Static so the log can show them as public values.
+    let argument: StaticString
+    let reason: StaticString
+
+    static func resolve(environment: [String: String]) -> Self {
+        #if os(macOS)
+            Self(argument: "host", reason: "mac")
+        #else
+            if let display = environment["DISPLAY"], !display.isEmpty {
+                Self(argument: "host", reason: "display")
+            } else {
+                Self(argument: "auto", reason: "noDisplay")
+            }
+        #endif
     }
 }

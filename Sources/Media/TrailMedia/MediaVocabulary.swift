@@ -1,6 +1,8 @@
 import CoreGraphics
 import Foundation
 import TrailLogging
+// The framed-Capture model every host shares (style, shell, geometry); TrailMedia draws it on the Mac.
+@_exported import TrailCaptureFrame
 
 /// Clockwise quarter turns between a panel's native buffer and the picture as the interface draws it.
 public enum ScreenContentRotation: Int, Codable, Hashable, Sendable {

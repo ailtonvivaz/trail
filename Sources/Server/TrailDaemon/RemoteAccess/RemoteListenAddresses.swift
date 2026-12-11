@@ -22,7 +22,7 @@ struct RemoteListenAddress: Sendable, Hashable {
     }
 }
 
-/// Where the remote listener listens: this Mac's addresses on the local network
+/// Where the remote listener listens: this computer's addresses on the local network
 /// (`TrailRemoteLocalNetwork`), and nothing else. It never binds every interface (`0.0.0.0`): a
 /// VPN tunnel or a personal hotspot's carrier side would otherwise reach the listener too.
 enum RemoteListenAddresses {
@@ -61,7 +61,18 @@ enum RemoteListenAddresses {
             monitor.start(queue: DispatchQueue(label: "app.vivaz.trail.remote-listen-addresses"))
         }
         #else
-        AsyncStream { $0.finish() }
+        // Off the Mac the same signal the platform setup follows (rtnetlink on Linux): every link or
+        // address change reads the addresses again.
+        let changes = makePlatformSetupNetworkMonitor().reachability()
+        return AsyncStream { continuation in
+            let task = Task {
+                for await _ in changes {
+                    continuation.yield()
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
         #endif
     }
 }

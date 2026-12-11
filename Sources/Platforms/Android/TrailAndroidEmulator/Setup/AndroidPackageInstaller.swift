@@ -84,19 +84,18 @@ package struct AndroidSourceProperties: Sendable, Equatable {
 
 /// Extracts a downloaded SDK package zip into `<sdk>/<path>` and swaps it in atomically.
 ///
-/// The zip is extracted with `bsdtar` (libarchive: handles ZIP64 and AppleDouble entries; `unzip` and
-/// `ditto` fail on the system image) into `<sdk>/.temp/x-<package>/`, so the SDK is untouched until
+/// The zip is extracted with `AndroidArchiveExtraction` (on the Mac `bsdtar`: libarchive handles ZIP64 and
+/// AppleDouble entries where `unzip` and `ditto` fail on the system image) into `<sdk>/.temp/x-<package>/`, so the SDK is untouched until
 /// the extracted folder is validated. The zip and the extraction folder are deleted on every outcome:
 /// the downloader keeps partials, the installer does not.
 ///
 /// Cancellation: `AndroidSubprocessCommandExecutor` runs `Subprocess.run`, which tears the child down
-/// when the calling Task is cancelled, so cancelling the install terminates `bsdtar`. The install then
+/// when the calling Task is cancelled, so cancelling the install terminates the extractor. The install then
 /// throws `CancellationError` and the SDK stays as it was.
 package struct AndroidPackageInstaller: Sendable {
-    package static let bsdtarPath = "/usr/bin/bsdtar"
     package static let extractionTimeoutNanoseconds: UInt64 = 30 * 60 * 1_000_000_000
 
-    private let executor: any AndroidCommandExecuting
+    let executor: any AndroidCommandExecuting
     private let now: @Sendable () -> Date
 
     package init(
@@ -159,22 +158,19 @@ package struct AndroidPackageInstaller: Sendable {
         }
 
         Self.removeAppleDouble(in: packageFolder)
-        await removeQuarantine(from: packageFolder)
+        await prepareExtractedPackageForHost(packageFolder)
         try Task.checkCancellation()
 
         try swap(new: packageFolder, into: destination, sanitized: sanitized, tempRoot: tempRoot)
 
-        if path == "emulator" {
-            await verifyCodesign(of: destination.appendingPathComponent("emulator"))
-        }
+        await checkInstalledPackageOnHost(path: path, destination: destination)
         return destination
     }
 
     // MARK: - Steps
 
     private func extract(zip: URL, into directory: URL) async throws {
-        let command = AndroidCommand(
-            executable: Self.bsdtarPath, arguments: ["-xf", zip.path, "-C", directory.path])
+        let command = try AndroidArchiveExtraction.command(for: zip, kind: .zip, into: directory)
         let result: AndroidCommandResult
         do {
             result = try await executor.run(command, timeoutNanoseconds: Self.extractionTimeoutNanoseconds)
@@ -182,17 +178,17 @@ package struct AndroidPackageInstaller: Sendable {
             throw CancellationError()
         } catch {
             AndroidPackageInstallLog.log.debug(
-                "bsdtar could not run", ["error": .error(error)])
+                "Extractor could not run", ["tool": .private(command.executable), "error": .error(error)])
             throw AndroidPackageInstallError.tool(detail: String(describing: type(of: error)))
         }
         guard result.termination.succeeded else {
             AndroidPackageInstallLog.log.debug(
-                "bsdtar failed",
-                ["termination": .private("\(result.termination)"), "stderr": .private(result.standardError)])
+                "Extraction failed",
+                ["tool": .private(command.executable), "termination": .private("\(result.termination)"), "stderr": .private(result.standardError)])
             if result.standardError.localizedCaseInsensitiveContains("No space left on device") {
                 throw AndroidPackageInstallError.disk(detail: "no space left on device")
             }
-            throw AndroidPackageInstallError.tool(detail: "bsdtar \(result.termination)")
+            throw AndroidPackageInstallError.tool(detail: "\(command.executable) \(result.termination)")
         }
     }
 
@@ -252,37 +248,6 @@ package struct AndroidPackageInstaller: Sendable {
             }
         }
         return found
-    }
-
-    private func removeQuarantine(from folder: URL) async {
-        let command = AndroidCommand(
-            executable: "/usr/bin/xattr", arguments: ["-dr", "com.apple.quarantine", folder.path])
-        do {
-            let result = try await executor.run(command, timeoutNanoseconds: 120 * 1_000_000_000)
-            if !result.termination.succeeded {
-                AndroidPackageInstallLog.log.debug(
-                    "xattr quarantine removal reported failure",
-                    ["termination": .private("\(result.termination)")])
-            }
-        } catch {
-            AndroidPackageInstallLog.log.debug(
-                "xattr quarantine removal could not run", ["error": .error(error)])
-        }
-    }
-
-    private func verifyCodesign(of binary: URL) async {
-        let command = AndroidCommand(
-            executable: "/usr/bin/codesign",
-            arguments: ["--verify", "--deep", "--strict", binary.path])
-        do {
-            let result = try await executor.run(command, timeoutNanoseconds: 120 * 1_000_000_000)
-            AndroidPackageInstallLog.log.debug(
-                "Emulator codesign verification",
-                ["passed": .private(result.termination.succeeded), "stderr": .private(result.standardError)])
-        } catch {
-            AndroidPackageInstallLog.log.debug(
-                "Emulator codesign verification could not run", ["error": .error(error)])
-        }
     }
 
     /// Moves the previous install aside, renames the new folder in, then deletes the old one. If the

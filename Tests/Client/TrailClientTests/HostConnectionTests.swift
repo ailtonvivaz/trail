@@ -4,7 +4,7 @@ import Testing
 
 @Suite("HostConnection")
 struct HostConnectionTests {
-    private let current = TrailProtocolVersion.current
+    let current = TrailProtocolVersion.current
 
     @Test("A local host brings the daemon up through the lifecycle and reaches connected")
     func localHostEnsuresDaemon() async throws {
@@ -22,20 +22,6 @@ struct HostConnectionTests {
         try await waitFor(.connected(protocolVersion: current), on: connection)
         #expect(await lifecycle.ensureCount == 1)
         await connection.stop()
-    }
-
-    @Test("A remote host builds the pinned-TLS client with the fingerprint and identity it was given")
-    func remoteHostUsesPinnedEndpoint() {
-        let endpoint = TrailRemoteEndpoint(
-            host: "192.168.0.7", port: 7777, authorityFingerprint: "ABCDEF", clientIdentity: nil
-        )
-        let host = TrailHost.remote(id: "mac-b", name: "Mac B", endpoint: endpoint)
-        let client = HostConnection.makeClient(for: host, clientKind: .desktop, clientInstanceID: "c1")
-        #expect(client.remoteEndpoint == endpoint)
-        #expect(client.remoteEndpoint?.authorityFingerprint == "abcdef")
-        #expect(client.clientInstanceID == "c1")
-        #expect(HostConnection.makeClient(for: .local(name: "Mac"), clientKind: .desktop, clientInstanceID: "c2")
-            .remoteEndpoint == nil)
     }
 
     @Test("A daemon with another protocol major is incompatible and is not retried")
@@ -115,42 +101,6 @@ struct HostConnectionTests {
         await connection.stop()
     }
 
-    @Test("A paired Mac that answers unauthenticated while connecting has revoked this device: terminal")
-    func revokedWhileConnecting() async throws {
-        let transport = ScriptedTransport(ensures: [.fail(TrailClientError(code: .unauthenticated, message: "no"))])
-        let connection = makeConnection(transport, host: Self.pairedMac)
-        await connection.start()
-        try await waitFor(.revoked, on: connection)
-        #expect(await transport.ensureCount == 1)
-    }
-
-    @Test("A paired Mac that answers unauthenticated on the live link stops everything")
-    func revokedOnLiveLink() async throws {
-        let transport = ScriptedTransport(
-            ensures: [.version(current)],
-            liveness: [.live, .stale(TrailClientError(code: .unauthenticated, message: "revoked"))]
-        )
-        let connection = makeConnection(transport, host: Self.pairedMac)
-        await connection.start()
-        try await waitFor(.revoked, on: connection)
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(await transport.ensureCount == 1)
-        #expect(await connection.state == .revoked)
-    }
-
-    @Test("reconnect leaves a terminal state and tries again")
-    func reconnectAfterTerminal() async throws {
-        let transport = ScriptedTransport(ensures: [
-            .fail(TrailClientError(code: .unauthenticated, message: "no")), .version(current),
-        ])
-        let connection = makeConnection(transport, host: Self.pairedMac)
-        await connection.start()
-        try await waitFor(.revoked, on: connection)
-        await connection.reconnect()
-        try await waitFor(.connected(protocolVersion: current), on: connection)
-        await connection.stop()
-    }
-
     @Test("The local daemon answering unauthenticated is a token rotation, not a revocation: it retries")
     func localUnauthenticatedRetries() async throws {
         let transport = ScriptedTransport(ensures: [
@@ -172,13 +122,7 @@ struct HostConnectionTests {
 
     // MARK: - Helpers
 
-    private static let pairedMac = TrailHost.remote(
-        id: "daemon-remote",
-        name: "Other Mac",
-        endpoint: TrailRemoteEndpoint(host: "192.168.0.7", port: 7321, authorityFingerprint: "abcdef", clientIdentity: nil)
-    )
-
-    private func makeConnection(
+    func makeConnection(
         _ transport: ScriptedTransport,
         host: TrailHost = .local(name: "Mac"),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { _ in }
@@ -191,13 +135,13 @@ struct HostConnectionTests {
         )
     }
 
-    private func waitFor(_ expected: HostConnectionState, on connection: HostConnection) async throws {
+    func waitFor(_ expected: HostConnectionState, on connection: HostConnection) async throws {
         try await waitUntil { await connection.state == expected }
     }
 
     /// Bounded wait on a condition checked as events arrive; the tests never rely on wall-clock timing
     /// for correctness, only to fail instead of hanging.
-    private func waitUntil(_ condition: @Sendable () async -> Bool) async throws {
+    func waitUntil(_ condition: @Sendable () async -> Bool) async throws {
         for _ in 0..<2000 {
             if await condition() { return }
             await Task.yield()
@@ -256,7 +200,7 @@ private func hostTestClient(lifecycle: any TrailClientDaemonLifecycle) -> TrailC
     )
 }
 
-private actor ScriptedTransport {
+actor ScriptedTransport {
     enum Ensure: Sendable {
         case version(TrailProtocolVersion)
         case fail(TrailClientError)
@@ -310,7 +254,7 @@ private actor DelayLog {
     func record(_ delay: Duration) { values.append(delay) }
 }
 
-private actor StateRecorder {
+actor StateRecorder {
     private let connection: HostConnection
     private(set) var states: [HostConnectionState] = []
     private var task: Task<Void, Never>?

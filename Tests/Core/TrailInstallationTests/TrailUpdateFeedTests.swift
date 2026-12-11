@@ -76,13 +76,15 @@ struct TrailUpdateFeedTests {
 
     @Test func comparesAgainstInstalled() throws {
         let data = Self.feed(Self.item("0.1.1"))
-        let older = try TrailUpdateFeed.status(installed: TrailProductVersion("0.1.0"), feed: data)
+        // A Mac on the feed's minimum: the host's own version is the kernel's off the Mac.
+        let mac = OperatingSystemVersion(majorVersion: 26, minorVersion: 3, patchVersion: 0)
+        let older = try TrailUpdateFeed.status(installed: TrailProductVersion("0.1.0"), feed: data, hostSystemVersion: mac)
         #expect(older.isUpdateAvailable)
         #expect(older.latest == TrailProductVersion("0.1.1"))
         #expect(older.downloadURL.absoluteString == "https://example.com/Trail-0.1.1.dmg")
-        let equal = try TrailUpdateFeed.status(installed: TrailProductVersion("0.1.1"), feed: data)
+        let equal = try TrailUpdateFeed.status(installed: TrailProductVersion("0.1.1"), feed: data, hostSystemVersion: mac)
         #expect(!equal.isUpdateAvailable)
-        let newer = try TrailUpdateFeed.status(installed: TrailProductVersion("0.2.0"), feed: data)
+        let newer = try TrailUpdateFeed.status(installed: TrailProductVersion("0.2.0"), feed: data, hostSystemVersion: mac)
         #expect(!newer.isUpdateAvailable)
     }
 

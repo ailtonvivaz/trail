@@ -1,5 +1,11 @@
-import Foundation
+// Reads SQLite fixtures: Apple's SQLite3 module, or the system library through CTrailSQLite off Apple.
+#if canImport(SQLite3) || canImport(CTrailSQLite)
+#if canImport(SQLite3)
 import SQLite3
+#else
+import CTrailSQLite
+#endif
+import Foundation
 import Testing
 @testable import TrailAndroidToolsShared
 import TrailRuntime
@@ -221,3 +227,4 @@ struct AndroidAppDataSQLiteReaderTests {
         #expect(page.columns == ["tbl", "idx", "stat"])
     }
 }
+#endif

@@ -1,4 +1,5 @@
 import Foundation
+import TrailHost
 import TrailInstallation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -70,8 +71,8 @@ struct SystemClientDaemonHealthChecker: ClientDaemonHealthChecking {
         }
         let timeoutSeconds = max(0.001, Double(timeoutNanoseconds) / 1_000_000_000)
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = timeoutSeconds
-        configuration.timeoutIntervalForResource = timeoutSeconds
+        configuration.timeoutIntervalForRequest = URLSessionTimeout.host(timeoutSeconds)
+        configuration.timeoutIntervalForResource = URLSessionTimeout.host(timeoutSeconds)
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         return try await OpenAPIWireClient(endpoint: endpoint, session: session).health()
@@ -120,8 +121,8 @@ struct SystemClientDaemonReplacer: ClientDaemonReplacing {
 #else
         let timeoutSeconds = max(0.001, Double(timeoutNanoseconds) / 1_000_000_000)
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = timeoutSeconds
-        configuration.timeoutIntervalForResource = timeoutSeconds
+        configuration.timeoutIntervalForRequest = URLSessionTimeout.host(timeoutSeconds)
+        configuration.timeoutIntervalForResource = URLSessionTimeout.host(timeoutSeconds)
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         _ = try await OpenAPIWireClient(endpoint: endpoint, session: session).shutdown()

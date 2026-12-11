@@ -69,6 +69,16 @@ var packageDependencies: [Package.Dependency] = [
         url: "https://github.com/tayloraswift/swift-png.git",
         exact: "4.5.1",
     ),
+    // JPEG encoding of a reduced screenshot off the Mac (the Mac uses ImageIO): pure Swift, no system library.
+    // The pairing QR code off the Mac (the Mac uses CoreImage): Nayuki's encoder in pure Swift, MIT.
+    .package(
+        url: "https://github.com/fwcd/swift-qrcode-generator.git",
+        exact: "2.0.2",
+    ),
+    .package(
+        url: "https://github.com/tayloraswift/swift-jpeg.git",
+        exact: "2.1.0",
+    ),
     .package(
         url: "https://github.com/apple/swift-nio-ssl.git",
         exact: "2.37.2",
@@ -127,8 +137,10 @@ var daemonDependencies: [Target.Dependency] = [
     "TrailAndroidShared",
     "TrailAndroidToolsShared",
     "TrailRuntime",
+    "TrailScreenRecording",
+    "TrailCaptureFrame",
     "TrailTools",
-"TrailRemotePairing",
+    "TrailRemotePairing",
     "TrailWorkspace",
     .product(name: "Crypto", package: "swift-crypto"),
     .product(name: "Logging", package: "swift-log"),
@@ -189,10 +201,12 @@ var androidDeviceDependencies: [Target.Dependency] = [
     .product(name: "PNG", package: "swift-png"),
     .product(name: "Subprocess", package: "swift-subprocess"),
 ]
+// Screen video records the device's encoded stream into MP4 segments on every host.
+androidDeviceDependencies.append("TrailScreenRecording")
 #if os(macOS)
-    // Screen video recording writes the MP4 segments (AVFoundation). The targets are declared on
-    // macOS only, so the dependency is too: a platform condition still needs the target to exist.
-    androidDeviceDependencies.append(contentsOf: ["TrailMedia", "TrailScreenRecording"])
+    // TrailMedia is declared on macOS only, so the dependency is too: a platform condition still
+    // needs the target to exist.
+    androidDeviceDependencies.append("TrailMedia")
 #endif
 
 var androidSharedDependencies: [Target.Dependency] = [
@@ -201,11 +215,11 @@ var androidSharedDependencies: [Target.Dependency] = [
     .product(name: "NIOCore", package: "swift-nio"),
     .product(name: "NIOPosix", package: "swift-nio"),
     .product(name: "Subprocess", package: "swift-subprocess"),
+    // Raw deflate of an APK's manifest off the Mac (the Mac uses Compression).
+    .product(name: "LZ77", package: "swift-png", condition: .when(platforms: [.linux])),
 ]
-#if os(macOS)
-    // The screen video both Android adapters record from the shared stream hub (AVFoundation writer).
-    androidSharedDependencies.append("TrailScreenRecording")
-#endif
+// The screen video both Android adapters record from the shared stream hub, on every host.
+androidSharedDependencies.append("TrailScreenRecording")
 
 var androidEmulatorDependencies: [Target.Dependency] = [
     "TrailAndroidEmulatorControl",
@@ -223,12 +237,19 @@ var androidEmulatorTestDependencies: [Target.Dependency] = [
     "TrailRuntime",
     "TrailRuntimeTestSupport",
 ]
-#if os(macOS)
-    // The Emulator mirror encodes on the Mac's hardware (VideoToolbox); off the Mac the Android
-    // adapter builds without a mirror.
+androidEmulatorDependencies.append("TrailScreenRecording")
+#if os(macOS) || os(Linux)
+    // The Emulator mirror encodes H.264 on the host: VideoToolbox on the Mac, libavcodec loaded at
+    // run time on Linux. Windows builds the Android adapter without a mirror.
     androidEmulatorDependencies.append("TrailH264Encoding")
-    androidEmulatorDependencies.append("TrailScreenRecording")
     androidEmulatorTestDependencies.append("TrailH264Encoding")
+#endif
+
+// The MP4 writer under screen video: AVAssetWriter on the Mac, libavformat (loaded at run time,
+// CTrailFFmpeg) on Linux; other hosts build it without a writer.
+var screenRecordingDependencies: [Target.Dependency] = ["TrailLogging", "TrailRuntime", "TrailCaptureFrame"]
+#if os(Linux)
+    screenRecordingDependencies.append("CTrailFFmpeg")
 #endif
 
 var targets: [Target] = [
@@ -247,6 +268,9 @@ var targets: [Target] = [
         dependencies: ["TrailLogging"],
         path: "Tests/Core/TrailLoggingTests",
     ),
+    // Portable facts about the host every layer may state (how Trail names the computer, URLSession
+    // timeouts it honors): Foundation only, so the runtime may import it.
+    .target(name: "TrailHost", path: "Sources/Core/TrailHost"),
     // Which traild build a process is and where Trail keeps its data: one rule for the client and
     // the daemon.
     .target(name: "TrailInstallation", dependencies: ["TrailLogging"], path: "Sources/Core/TrailInstallation"),
@@ -262,6 +286,7 @@ var targets: [Target] = [
         name: "TrailRuntime",
         dependencies: [
             "TrailLogging",
+            "TrailHost",
             "TrailGestureGeometry",
             .product(name: "Crypto", package: "swift-crypto"),
             .product(name: "DequeModule", package: "swift-collections"),
@@ -278,7 +303,10 @@ var targets: [Target] = [
     ),
     .testTarget(
         name: "TrailAndroidSharedTests",
-        dependencies: ["TrailAndroidShared", "TrailRuntime", "TrailRuntimeTestSupport"],
+        dependencies: [
+            "TrailAndroidShared", "TrailRuntime", "TrailRuntimeTestSupport",
+            .product(name: "LZ77", package: "swift-png", condition: .when(platforms: [.linux])),
+        ],
         path: "Tests/Platforms/Android/TrailAndroidSharedTests",
     ),
     .target(
@@ -296,6 +324,7 @@ var targets: [Target] = [
     .target(
         name: "TrailAndroidADB",
         dependencies: [
+            "TrailLogging",
             .product(name: "NIOCore", package: "swift-nio"),
             .product(name: "NIOPosix", package: "swift-nio"),
         ],
@@ -374,6 +403,16 @@ var targets: [Target] = [
     // Android Tools shared by the Emulator and physical devices: adb + Runner tools
     // (logs, performance, accessibility, clipboard, permissions, app data, regional, screen
     // reader, React Native, crashes) implemented once over `AndroidToolsBacking`.
+    // SQLite off Apple platforms (App Data tables), loaded at run time like FFmpeg: the Linux build
+    // needs no -dev package, and a host without libsqlite3.so.0 runs with App Data tables unavailable.
+    .target(
+        name: "CTrailSQLite",
+        path: "Sources/Core/CTrailSQLite",
+        linkerSettings: [
+            .linkedLibrary("dl", .when(platforms: [.linux])),
+            .linkedLibrary("pthread", .when(platforms: [.linux])),
+        ],
+    ),
     .target(
         name: "TrailAndroidToolsShared",
         dependencies: [
@@ -381,9 +420,11 @@ var targets: [Target] = [
             "TrailLogging",
             "TrailRuntime",
             "TrailTools",
+            .target(name: "CTrailSQLite", condition: .when(platforms: [.linux])),
         ],
         path: "Sources/Platforms/Android/TrailAndroidToolsShared",
-        linkerSettings: [.linkedLibrary("sqlite3")],
+        // Apple's SQLite3 module; off Apple platforms `CTrailSQLite` loads the system library.
+        linkerSettings: [.linkedLibrary("sqlite3", .when(platforms: [.macOS]))],
     ),
     .target(
         name: "TrailAndroidEmulatorTools",
@@ -404,6 +445,7 @@ var targets: [Target] = [
     .testTarget(
         name: "TrailAndroidEmulatorToolsTests",
         dependencies: [
+            .target(name: "CTrailSQLite", condition: .when(platforms: [.linux])),
             "TrailAndroidEmulatorTools",
             "TrailAndroidEmulator",
             "TrailAndroidShared",
@@ -414,9 +456,26 @@ var targets: [Target] = [
         ],
         path: "Tests/Platforms/Android/TrailAndroidEmulatorToolsTests",
     ),
+    // The WebSocket client for hosts whose Foundation has no working URLSessionWebSocketTask (Linux):
+    // the daemon's channels (TrailClient) and React Native's debugger (TrailTools) share it.
+    .target(
+        name: "TrailWebSocket",
+        dependencies: [
+            "TrailLogging",
+            .product(name: "NIOCore", package: "swift-nio"),
+            .product(name: "NIOPosix", package: "swift-nio"),
+            .product(name: "NIOHTTP1", package: "swift-nio"),
+            .product(name: "NIOWebSocket", package: "swift-nio"),
+        ],
+        path: "Sources/Core/TrailWebSocket",
+    ),
     .target(
         name: "TrailTools",
-        dependencies: ["TrailRuntime"],
+        dependencies: [
+            "TrailRuntime",
+            // React Native's debugger socket off Apple platforms (`CDPTransport+NIO`).
+            .target(name: "TrailWebSocket", condition: .when(platforms: [.linux])),
+        ],
         path: "Sources/Core/TrailTools",
     ),
     .testTarget(
@@ -497,6 +556,7 @@ var targets: [Target] = [
     .target(
         name: "TrailClient",
         dependencies: [
+            "TrailHost",
             "TrailAPITypes",
             "TrailCoreAPI",
             "TrailLogging",
@@ -514,6 +574,16 @@ var targets: [Target] = [
                 package: "swift-subprocess",
                 condition: .when(platforms: [.macOS, .linux, .windows]),
             ),
+            // Screenshot reduction off the Mac (`PortableScreenImageCodec`); the Mac uses ImageIO.
+            .product(name: "PNG", package: "swift-png", condition: .when(platforms: [.linux])),
+            .product(name: "JPEG", package: "swift-jpeg", condition: .when(platforms: [.linux])),
+            // The pairing QR code off the Mac (`PhysicalDevicePairingQRCode+Portable`); the Mac uses CoreImage.
+            .product(name: "QRCodeGenerator", package: "swift-qrcode-generator", condition: .when(platforms: [.linux])),
+            // gzip and deflate network bodies off Apple platforms (`NetworkBodyDecoder`); Apple uses Compression.
+            .product(name: "LZ77", package: "swift-png", condition: .when(platforms: [.linux])),
+            // Daemon WebSockets off Apple platforms (`DaemonWebSocket`): distribution libcurl has no
+            // WebSocket support, so URLSessionWebSocketTask never connects on Linux.
+            .target(name: "TrailWebSocket", condition: .when(platforms: [.linux])),
         ],
         path: "Sources/Client/TrailClient",
         plugins: [
@@ -537,6 +607,7 @@ var targets: [Target] = [
         dependencies: [
             "TrailLogging",
             "TrailClient",
+            "TrailHost",
             "TrailInstallation",
             .product(name: "MCP", package: "swift-sdk"),
             .product(name: "Logging", package: "swift-log"),
@@ -551,6 +622,7 @@ var targets: [Target] = [
             "TrailClient",
             "TrailInstallation",
             .product(name: "MCP", package: "swift-sdk"),
+            .product(name: "Crypto", package: "swift-crypto"),
         ],
         path: "Tests/Client/TrailMCPTests",
     ),
@@ -609,10 +681,50 @@ var targets: [Target] = [
     ),
     .testTarget(
         name: "TrailCLITests",
-        dependencies: ["TrailCommandLine", "TrailClient", "TrailInstallation", "TrailMCP"],
+        dependencies: [
+            "TrailCommandLine", "TrailClient", "TrailInstallation", "TrailMCP",
+            .product(name: "Crypto", package: "swift-crypto"),
+            // PNG fixtures where CoreGraphics is missing.
+            .product(name: "PNG", package: "swift-png", condition: .when(platforms: [.linux])),
+        ],
         path: "Tests/Client/TrailCLITests",
     ),
 ]
+
+// The daemon's recorder of a device's live encoded screen stream into MP4 segments. Kept out of
+// TrailMedia so the iOS app (Trail Remote), which links TrailMedia, does not link TrailRuntime.
+// A framed Capture's model every host shares (style, shell, geometry) and, on Linux, its cairo drawing
+// (CTrailCairo, libcairo.so.2 loaded at run time); the Mac draws it with CoreImage in TrailMedia.
+var captureFrameDependencies: [Target.Dependency] = ["TrailLogging"]
+#if os(Linux)
+    captureFrameDependencies.append("CTrailCairo")
+    targets.append(
+        .target(
+            name: "CTrailCairo",
+            path: "Sources/Media/CTrailCairo",
+            linkerSettings: [.linkedLibrary("dl")],
+        ),
+    )
+#endif
+targets.append(
+    .target(
+        name: "TrailCaptureFrame",
+        dependencies: captureFrameDependencies,
+        path: "Sources/Media/TrailCaptureFrame",
+    ),
+)
+targets.append(
+    .target(
+        name: "TrailScreenRecording",
+        dependencies: screenRecordingDependencies,
+        path: "Sources/Media/TrailScreenRecording",
+        linkerSettings: [
+            .linkedFramework("AVFoundation", .when(platforms: [.macOS])),
+            .linkedFramework("CoreGraphics", .when(platforms: [.macOS])),
+            .linkedFramework("CoreMedia", .when(platforms: [.macOS])),
+        ],
+    ),
+)
 
 #if os(macOS)
     products.append(.library(name: "TrailIOSSimulator", targets: ["TrailIOSSimulator"]))
@@ -638,7 +750,7 @@ var targets: [Target] = [
     targets.append(
         .target(
             name: "TrailMedia",
-            dependencies: ["TrailLogging"],
+            dependencies: ["TrailLogging", "TrailCaptureFrame"],
             path: "Sources/Media/TrailMedia",
             linkerSettings: [
                 .linkedFramework("AVFoundation"),
@@ -650,20 +762,6 @@ var targets: [Target] = [
                 .linkedFramework("Metal"),
                 .linkedFramework("MetalPerformanceShaders"),
                 .linkedFramework("RealityKit"),
-            ],
-        ),
-    )
-    // The daemon's recorder of a physical device's live encoded screen stream into MP4 segments. Kept out
-    // of TrailMedia so the iOS app (Trail Remote), which links TrailMedia, does not link TrailRuntime.
-    targets.append(
-        .target(
-            name: "TrailScreenRecording",
-            dependencies: ["TrailLogging", "TrailRuntime"],
-            path: "Sources/Media/TrailScreenRecording",
-            linkerSettings: [
-                .linkedFramework("AVFoundation"),
-                .linkedFramework("CoreGraphics"),
-                .linkedFramework("CoreMedia"),
             ],
         ),
     )
@@ -716,7 +814,7 @@ var targets: [Target] = [
     targets.append(
         .testTarget(
             name: "TrailMediaTests",
-            dependencies: ["TrailMedia"],
+            dependencies: ["TrailMedia", "TrailCaptureFrame"],
             path: "Tests/Media/TrailMediaTests",
         ),
     )
@@ -883,6 +981,33 @@ var targets: [Target] = [
                 "TrailRuntimeTestSupport",
             ],
             path: "Tests/Platforms/iOS/TrailIOSSimulatorToolsTests",
+        ),
+    )
+#endif
+#if os(Linux)
+    // FFmpeg for the Linux H.264 encoder, loaded with dlopen (like Firefox): FFmpeg 6.1.1's public
+    // headers are vendored (LGPL 2.1), so building needs no -dev package and the daemon starts
+    // without FFmpeg; only the mirror needs libavcodec.so.60 at run time.
+    targets.append(
+        .target(
+            name: "CTrailFFmpeg",
+            path: "Sources/Media/CTrailFFmpeg",
+            exclude: ["COPYING.LGPLv2.1", "README.md"],
+            linkerSettings: [.linkedLibrary("dl")],
+        ),
+    )
+    targets.append(
+        .target(
+            name: "TrailH264Encoding",
+            dependencies: ["CTrailFFmpeg", "TrailLogging", "TrailRuntime"],
+            path: "Sources/Media/TrailH264Encoding",
+        ),
+    )
+    targets.append(
+        .testTarget(
+            name: "TrailH264EncodingTests",
+            dependencies: ["TrailH264Encoding", "TrailScreenRecording", "TrailRuntime"],
+            path: "Tests/Media/TrailH264EncodingTests",
         ),
     )
 #endif

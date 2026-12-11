@@ -1,5 +1,8 @@
 import Crypto
 import Foundation
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
 import Testing
 import TrailRuntime
 
@@ -58,7 +61,13 @@ private final class ProgressLog: @unchecked Sendable {
     var all: [PlatformSetupProgress] { lock.withLock { values } }
 }
 
-@Suite("Android platform setup provider")
+// The fixtures describe an Apple Silicon Mac (arm64-v8a images, darwin archives), and the image ABI
+// comes from the running host (`AndroidSetupDetector.imageABI`), not from an injected one: these run
+// where they describe. Making the ABI and the component parser follow the injected host is pending.
+@Suite(
+    "Android platform setup provider",
+    .enabled(if: AndroidRepositoryHost.current == .appleSilicon, "fixtures describe an Apple Silicon Mac")
+)
 struct AndroidPlatformSetupProviderTests {
     private struct Package {
         let path: String

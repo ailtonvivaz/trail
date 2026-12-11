@@ -11,7 +11,13 @@ struct TrailMCPDevicePairingToolTests {
     private static let secretPayload = "WIFI:T:ADB;S:trail-1a2b3c4d;P:9f8e7d6c5b4a;;"
     private static let secretCode = "482916"
 
-    @Test("the pair tool returns the QR code as a PNG image and keeps the payload out of every text")
+    /// QR codes are drawn with Core Image: off the Mac, pairing by QR answers capability_unavailable.
+    private static let hostDrawsQRCodes = (try? PhysicalDevicePairingQRCode(payload: "trail")) != nil
+
+    @Test(
+        "the pair tool returns the QR code as a PNG image and keeps the payload out of every text",
+        .enabled(if: hostDrawsQRCodes, "QR codes are drawn only on the Mac")
+    )
     func qrPairing() async throws {
         var handlers = FakeTrailMCPClient.Handlers()
         handlers.startPhysicalDevicePairing = { method, _, _ in

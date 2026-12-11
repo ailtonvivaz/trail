@@ -121,11 +121,6 @@ public enum FramedVideoExporter {
     /// A point as the interface draws it (upright, 0...1) in the panel's native buffer: the hub
     /// turned the buffer `turns` clockwise to stand it up, so this turns back.
     public static func native(x: Double, y: Double, undoing turns: Int) -> CGPoint {
-        var point = CGPoint(x: x, y: y)
-        for _ in 0 ..< (turns % 4) {
-            // Counterclockwise quarter turn of the unit square.
-            point = CGPoint(x: point.y, y: 1 - point.x)
-        }
-        return point
+        CaptureFrameGeometry.native(x: x, y: y, undoing: turns)
     }
 }

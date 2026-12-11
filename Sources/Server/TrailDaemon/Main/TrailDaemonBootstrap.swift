@@ -4,6 +4,7 @@ import TrailAndroidEmulator
 import TrailAndroidDeviceTools
 import TrailAndroidEmulatorTools
 import TrailAndroidShared
+import TrailInstallation
 import TrailLogging
 import TrailRuntime
 import TrailTools
@@ -13,7 +14,6 @@ import TrailIOSDevice
 import TrailIOSDeviceTools
 import TrailIOSSimulator
 import TrailIOSSimulatorTools
-import TrailInstallation
 import TrailLocationMapKit
 import TrailMedia
 #if canImport(TrailIOSDeviceIDevice)
@@ -41,7 +41,19 @@ public enum TrailDaemonBootstrap {
         #if os(macOS)
         return MapKitLocationGeoService()
         #else
-        return nil
+        // Off the Mac, OpenStreetMap's public services. The User-Agent names the
+        // product only, as their usage policy asks, never the user.
+        return OpenStreetMapLocationGeoService(userAgent: "Trail/\(TrailProductVersion.current)")
+        #endif
+    }
+
+    /// What turning device sound on asks the host. Only macOS gates System Audio Recording behind a
+    /// permission; elsewhere there is nothing to ask.
+    private static func systemAudioProbe() -> @Sendable () -> SystemAudioPermission {
+        #if os(macOS)
+        return SystemAudioTapProbe.run
+        #else
+        return { .granted }
         #endif
     }
 
@@ -135,7 +147,7 @@ public enum TrailDaemonBootstrap {
         await physicalDevicePreferences.load()
         // System Audio Recording (the device's sound in a video) is asked only by the gesture that turns the
         // setting on; tap-creating providers ask this gate first.
-        let systemAudio = SystemAudioRecordingIntent(probe: SystemAudioTapProbe.run)
+        let systemAudio = SystemAudioRecordingIntent(probe: systemAudioProbe())
         SystemAudioRecordingEnvironment.bind(systemAudio)
         // Every Trail on this Mac sees the same devices; one drives a device at a time.
         let ownershipRegistry = FileDeviceOwnershipRegistry(
@@ -202,8 +214,7 @@ public enum TrailDaemonBootstrap {
             // Every Tool provider with a passive Session generation companion runs per started device.
             sessionGenerationCompanions: platform.toolProviders.compactMap { $0 as? any SessionGenerationCompanion },
             // Road routing, place search and address lookup: MapKit on macOS (the daemon serves the
-            // main queue, so it works without a UI); elsewhere the application reports the
-            // capability unavailable until another resolver conforms to `LocationGeoService`.
+            // main queue, so it works without a UI), OpenStreetMap elsewhere.
             locationGeo: Self.makeLocationGeoService()
         )
         await application.startDeviceFollow()
@@ -542,24 +553,7 @@ public enum TrailDaemonBootstrap {
                             .appendingPathComponent("simulator-index.plist", isDirectory: false)
                     )
                 ),
-                // Android tools, system image and AVD without Android Studio; an update of the
-                // emulator waits while one runs (deviceInUse).
-                AndroidPlatformSetupProvider(
-                    cacheDirectory: TrailPaths(dataHome: configuration.dataDirectory).cache
-                        .appendingPathComponent("android-repository", isDirectory: true),
-                    runningEmulator: {
-                        do {
-                            return try await androidAdapter.discoverDevices()
-                                .first { $0.observedState == .started || $0.observedState == .transitioning }?
-                                .deviceID.rawValue
-                        } catch {
-                            TrailDaemonBootstrap.deviceCatalogLogger.debug(
-                                "Platform setup could not read the running emulators: \(error: error)"
-                            )
-                            return nil
-                        }
-                    }
-                ),
+                androidPlatformSetupProvider(configuration: configuration, androidAdapter: androidAdapter),
             ],
             deviceCatalogChanges: .merging(deviceChangeSources)
         )
@@ -567,6 +561,9 @@ public enum TrailDaemonBootstrap {
         return PlatformComposition(
             adapters: [androidAdapter, androidDeviceAdapter],
             toolProviders: [androidToolsProvider, androidDeviceToolsProvider],
+            platformSetupProviders: [
+                androidPlatformSetupProvider(configuration: configuration, androidAdapter: androidAdapter),
+            ],
             deviceCatalogChanges: .merging([
                 androidDeviceChanges,
                 DaemonDeviceCatalogChanges { androidDeviceAdapter.catalogChanges() },
@@ -575,6 +572,30 @@ public enum TrailDaemonBootstrap {
         #endif
     }
     #endif
+
+    /// Android tools, system image and AVD without Android Studio, on every host; an update of the
+    /// emulator waits while one runs (deviceInUse).
+    private static func androidPlatformSetupProvider(
+        configuration: TrailDaemonConfiguration,
+        androidAdapter: AndroidEmulatorAdapter
+    ) -> AndroidPlatformSetupProvider {
+        AndroidPlatformSetupProvider(
+            cacheDirectory: TrailPaths(dataHome: configuration.dataDirectory).cache
+                .appendingPathComponent("android-repository", isDirectory: true),
+            runningEmulator: {
+                do {
+                    return try await androidAdapter.discoverDevices()
+                        .first { $0.observedState == .started || $0.observedState == .transitioning }?
+                        .deviceID.rawValue
+                } catch {
+                    TrailDaemonBootstrap.deviceCatalogLogger.debug(
+                        "Platform setup could not read the running emulators: \(error: error)"
+                    )
+                    return nil
+                }
+            }
+        )
+    }
 
     private static func normalize(_ error: any Error) -> TrailError {
         if let error = error as? TrailError { return error }

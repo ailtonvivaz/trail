@@ -338,6 +338,11 @@ public actor LocationTripPlayer {
             }
         } catch is CancellationError {
             return
+        } catch where Task.isCancelled {
+            // A pause or stop cancelled this worker mid-step: the sink reports that as its own error
+            // (the daemon's `cancelled`), not `CancellationError`. The trip is paused or stopped, not
+            // failed.
+            return
         } catch {
             fail(runID: runID, error: error)
         }

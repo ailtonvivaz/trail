@@ -111,14 +111,11 @@ public enum CaptureImageRenderer {
     /// `device` (transparent around it) centered on the style's background, in its proportion,
     /// with its room on each side.
     public static func place(_ device: CGImage, style: CaptureStyle) -> CGImage? {
-        let inner = CGSize(width: Double(device.width), height: Double(device.height))
-        var canvas = CGSize(width: inner.width / (1 - 2 * style.padding), height: inner.height / (1 - 2 * style.padding))
-        let ratio = style.aspect.ratio
-        canvas = canvas.width / canvas.height < ratio
-            ? CGSize(width: canvas.height * ratio, height: canvas.height)
-            : CGSize(width: canvas.width, height: canvas.width / ratio)
-        let cap = min(1, CaptureFrameRenderer.maximumLongSide / max(canvas.width, canvas.height))
-        let size = CGSize(width: (canvas.width * cap).rounded(), height: (canvas.height * cap).rounded())
+        let placement = CaptureFrameGeometry.placed(
+            deviceSize: CGSize(width: Double(device.width), height: Double(device.height)),
+            style: style
+        )
+        let size = placement.canvas
         guard let context = CGContext(
             data: nil,
             width: Int(size.width),
@@ -133,13 +130,8 @@ public enum CaptureImageRenderer {
             context.fill(CGRect(origin: .zero, size: size))
         }
         context.interpolationQuality = .high
-        let drawn = CGSize(width: inner.width * cap, height: inner.height * cap)
-        context.draw(device, in: CGRect(
-            x: (size.width - drawn.width) / 2,
-            y: (size.height - drawn.height) / 2,
-            width: drawn.width,
-            height: drawn.height
-        ))
+        // The rect is centered, so it reads the same top-down or y-up.
+        context.draw(device, in: placement.device)
         return context.makeImage()
     }
 

@@ -164,7 +164,7 @@ struct AndroidPlatformSetupManifestTests {
     @Test("emulator takes the stable channel, not the newer dev one")
     func emulatorStable() throws {
         let manifest = try parseAll()
-        let emulator = try #require(manifest.latest(path: "emulator"))
+        let emulator = try #require(manifest.latest(path: "emulator", host: .appleSilicon))
         #expect(emulator.revision == AndroidRepositoryRevision(major: 37, minor: 3, micro: 10))
         #expect(emulator.channel == "channel-0")
         #expect(emulator.licenseID == "android-sdk-license")
@@ -202,7 +202,7 @@ struct AndroidPlatformSetupManifestTests {
     @Test("an archive for another architecture is not chosen for Apple Silicon")
     func hostArchitectureFilter() throws {
         let manifest = try parseAll()
-        #expect(manifest.latest(path: "system-images;android-36;google_apis;x86_64") == nil)
+        #expect(manifest.latest(path: "system-images;android-36;google_apis;x86_64", host: .appleSilicon) == nil)
         let intel = AndroidRepositoryHost(os: "macosx", arch: "x64")
         #expect(manifest.latest(path: "system-images;android-36;google_apis;x86_64", host: intel) != nil)
         #expect(manifest.latest(path: "does-not-exist") == nil)

@@ -102,10 +102,6 @@ enum DiagnosticsJSON: Sendable {
             self = .array(array.map { DiagnosticsJSON(foundation: $0) })
         case let string as String:
             self = .string(string)
-        #if !canImport(Darwin)
-        case let bool as Bool:
-            self = .bool(bool)
-        #endif
         case let number as NSNumber:
             self = Self.isBoolean(number) ? .bool(number.boolValue) : .number(number.doubleValue)
         default:
@@ -117,7 +113,9 @@ enum DiagnosticsJSON: Sendable {
         #if canImport(Darwin)
         return CFGetTypeID(number) == CFBooleanGetTypeID()
         #else
-        return false
+        // swift-corelibs-foundation answers JSON true/false as its boolean subclass; a 0 or a 1 is a plain
+        // NSNumber, which `as Bool` would also take (and turn `"schemaVersion": 1` into `true`).
+        return String(describing: type(of: number)) == "__NSCFBoolean"
         #endif
     }
 

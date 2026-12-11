@@ -19,7 +19,18 @@ package enum ProcessExitWaiter {
     }
 
     static func isAlive(_ pid: pid_t) -> Bool {
-        kill(pid, 0) == 0 || errno == EPERM
+        guard kill(pid, 0) == 0 || errno == EPERM else { return false }
+        return !isZombie(pid)
+    }
+
+    /// A child that exited but that its parent has not reaped yet still answers `kill(pid, 0)`; it
+    /// has exited all the same. Read from Linux's `/proc` (absent on the Mac, where the process
+    /// event reports the exit itself).
+    private static func isZombie(_ pid: pid_t) -> Bool {
+        guard let stat = try? String(contentsOfFile: "/proc/\(pid)/stat", encoding: .utf8),
+              let commandEnd = stat.lastIndex(of: ")")
+        else { return false }
+        return stat[stat.index(after: commandEnd)...].split(separator: " ").first == "Z"
     }
 }
 

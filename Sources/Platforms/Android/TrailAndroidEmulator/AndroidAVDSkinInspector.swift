@@ -414,10 +414,13 @@ struct AndroidAVDSkinInspector: Sendable {
         var written = Set<String>()
         var output = ""
         // Every line keeps its own ending (a config.ini copied from Windows uses CRLF, a hand-edited
-        // one may mix both); appended lines take the file's CRLF if it has any. Split on LF through
-        // Foundation, whose UTF-16 view leaves a CRLF line's CR on the line instead of one grapheme.
+        // one may mix both); appended lines take the file's CRLF if it has any. Split on LF by Unicode
+        // scalar, which leaves a CRLF line's CR on the line on every host (Linux's Foundation compares
+        // `components(separatedBy:)` by grapheme, where "\r\n" is one character and never splits).
         let newline = text.contains("\r\n") ? "\r\n" : "\n"
-        var source = text.isEmpty ? [] : text.components(separatedBy: "\n")
+        var source = text.isEmpty ? [] : text.unicodeScalars
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { String($0) }
         // By byte: a String ending in CRLF ends in one "\r\n" grapheme, never in "\n".
         let hadTrailingNewline = text.utf8.last == UInt8(ascii: "\n")
         if hadTrailingNewline { source.removeLast() }

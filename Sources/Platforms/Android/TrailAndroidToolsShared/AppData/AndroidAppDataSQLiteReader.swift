@@ -1,6 +1,14 @@
 import Foundation
 #if canImport(SQLite3)
     import SQLite3
+
+    /// Apple platforms ship SQLite with the SDK.
+    private let hostSQLiteAvailable = true
+#elseif canImport(CTrailSQLite)
+    import CTrailSQLite
+
+    /// Off Apple platforms SQLite is the system's `libsqlite3.so.0`, loaded at run time.
+    private let hostSQLiteAvailable = trail_sqlite_api() != nil
 #endif
 import TrailRuntime
 import TrailTools
@@ -18,9 +26,9 @@ enum AndroidAppDataSQLiteCell {
     case blob(Data, totalBytes: Int)
 }
 
-#if canImport(SQLite3)
+#if canImport(SQLite3) || canImport(CTrailSQLite)
     enum AndroidAppDataSQLiteReader {
-        static let isAvailable = true
+        static let isAvailable = hostSQLiteAvailable
 
         private static let internalTables: Set<String> = [
             "android_metadata", "room_master_table", "sqlite_sequence",

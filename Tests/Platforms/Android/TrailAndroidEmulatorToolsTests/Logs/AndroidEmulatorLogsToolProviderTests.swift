@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import TrailAndroidEmulator
 @testable import TrailAndroidEmulatorTools
@@ -258,9 +259,15 @@ struct AndroidEmulatorLogsToolProviderTests {
             .timeLimit(.minutes(1)),
         )
         func cancelsLiveNativeFollow() async throws {
+            // `yes` with a fixed line: GNU `yes` refuses adb's `-s` option and exits at once.
+            let writer = FileManager.default.temporaryDirectory
+                .appendingPathComponent("trail-endless-logcat-\(UUID().uuidString)")
+            try Data("#!/bin/sh\nexec yes 'I/Trail: line'\n".utf8).write(to: writer)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: writer.path)
+            defer { try? FileManager.default.removeItem(at: writer) }
             try await withAndroidObservabilityFixture(
                 domainResponses: [:],
-                adbExecutablePath: "/usr/bin/yes",
+                adbExecutablePath: writer.path,
             ) { fixture in
                 let subscription = try await fixture.provider.followLogs(
                     LogFollowRequest(scope: .device),

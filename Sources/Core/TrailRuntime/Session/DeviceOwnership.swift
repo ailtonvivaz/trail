@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import TrailHost
 
 /// Which Trail on this Mac drives a device.
 ///
@@ -108,7 +109,7 @@ public struct DeviceHolder: Sendable, Hashable, Codable {
         if let buildIdentity { details.append(.init(key: "holderBuild", value: buildIdentity)) }
         return TrailError(
             code: .deviceInUse,
-            message: message ?? "Another Trail on this Mac is using this device.",
+            message: message ?? "Another Trail on \(TrailHostWording.thisHost) is using this device.",
             retryable: false,
             details: details
         )

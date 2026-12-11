@@ -1,5 +1,4 @@
 import Foundation
-import Network
 import TrailRuntime
 
 /// Time as the setup service sees it: the date, and a sleep that answers false when cancelled.
@@ -24,24 +23,15 @@ struct SystemPlatformSetupClock: PlatformSetupClock {
     }
 }
 
-/// Whether the Mac has a usable network path. The stream yields the current state first, then
+/// Whether the host has a usable network path. The stream yields the current state first, then
 /// each change.
 protocol PlatformSetupNetworkMonitoring: Sendable {
     func reachability() -> AsyncStream<Bool>
 }
+// `makePlatformSetupNetworkMonitor()` comes from the host's file: `PlatformSetupNetworkMonitor+NWPath`
+// (Apple), `+Netlink` (Linux), `+Assumed` (elsewhere).
 
-struct NWPathPlatformSetupNetworkMonitor: PlatformSetupNetworkMonitoring {
-    func reachability() -> AsyncStream<Bool> {
-        AsyncStream(Bool.self, bufferingPolicy: .bufferingNewest(1)) { continuation in
-            let monitor = NWPathMonitor()
-            monitor.pathUpdateHandler = { path in
-                continuation.yield(path.status == .satisfied)
-            }
-            continuation.onTermination = { @Sendable _ in monitor.cancel() }
-            monitor.start(queue: DispatchQueue(label: "app.vivaz.trail.platform-setup-network"))
-        }
-    }
-}
+
 
 /// The watchdog's thresholds, the same for every platform. Seconds throughout.
 struct PlatformSetupTimings: Sendable, Hashable {
@@ -63,12 +53,10 @@ struct PlatformSetupTimings: Sendable, Hashable {
 enum PlatformSetupDiskSpace {
     private static let logger = TrailLogger(.daemon, "platform-setup")
 
-    /// Free space on the system volume, as Finder shows it (purgeable space counts as free).
+    /// Free space on the system volume (`HostVolumeCapacity`: as Finder shows it on the Mac).
     static func read() -> HostDiskSpace? {
         do {
-            let values = try URL(fileURLWithPath: "/")
-                .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-            guard let free = values.volumeAvailableCapacityForImportantUsage else {
+            guard let free = try HostVolumeCapacity.availableBytes(at: URL(fileURLWithPath: "/")) else {
                 logger.debug("Free disk space is not reported for the system volume")
                 return nil
             }

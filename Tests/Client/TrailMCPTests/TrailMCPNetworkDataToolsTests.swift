@@ -1,4 +1,4 @@
-import CryptoKit
+import Crypto
 import Foundation
 import MCP
 import Testing

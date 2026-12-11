@@ -40,7 +40,7 @@ jobs:
         run: bash scripts/check-agents-md.sh
 
   # The workflow runs on every pull request so the CI check below always reports. A change that only touches
-  # documentation skips the macOS jobs. If the detection itself fails, the macOS jobs
+  # documentation skips the build jobs. If the detection itself fails, they
   # still run.
   changes:
     name: Changes
@@ -235,12 +235,120 @@ jobs:
           path: ~/Library/Caches/org.swift.swiftpm
           key: ${{ steps.dependencies.outputs.cache-primary-key }}
 
+  # The Linux host: the CLI, the MCP server and the daemon, built and tested in the Swift 6.4 image.
+  # The runner's unused toolchains are mounted so the first step can delete them: the debug builds of
+  # both packages plus the tests outgrow its disk.
+  linux:
+    name: Linux / Swift 6.4
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-24.04
+    container:
+      image: swiftlang/swift:nightly-6.4.x-noble
+      # --init reaps the orphans a test leaves behind; SYS_PTRACE lets lldb read a hung process.
+      options: >-
+        --init --cap-add=SYS_PTRACE
+        -v /usr/share/dotnet:/runner-unused/dotnet
+        -v /usr/local/lib/android:/runner-unused/android
+        -v /opt/hostedtoolcache:/runner-unused/toolcache
+        -v /opt/ghc:/runner-unused/ghc
+    # A run without the build cache compiles both packages from scratch (about 30 min).
+    timeout-minutes: 75
+    steps:
+      - name: Free the runner's disk
+        run: |
+          df -h /
+          rm -rf /runner-unused/*/*
+          df -h /
+
+      # The image has no curl (the proxy tests drive it), no zip (diagnostics export uses it off the
+      # Mac) and no python3 (the listener smoke reads the registry with it).
+      - name: Install the tools the tests drive
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends curl zip python3
+
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          # The whole history, for the file times below.
+          fetch-depth: 0
+
+      # A checkout writes every file with the time of the clone, so a restored build sees every
+      # source as changed and compiles it all again. Each file gets the time of the last commit that
+      # touched it: unchanged files then match the cached build. actions/checkout trusts the
+      # workspace only in a temporary git config; inside the container the next git call sees
+      # another owner and treats the folder as no repository at all.
+      - name: Give each file the time of its last commit
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git log --pretty=format:'T %ct' --name-only HEAD \
+            | awk '/^T /{t=$2; next} NF && !($0 in seen){seen[$0]=1; print t "\t" $0}' \
+            | while IFS=$'\t' read -r time file; do
+                if [ -f "$file" ]; then touch -m -d "@$time" "$file"; fi
+              done
+
+      # Same rules as the macOS jobs: a key per commit, restored by prefix, saved even when a test
+      # fails, and only on pushes to main.
+      - name: Restore the build
+        id: build
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            .build
+            Executables/.build
+          key: swift-linux-${{ hashFiles('Package.resolved', 'Executables/Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            swift-linux-${{ hashFiles('Package.resolved', 'Executables/Package.resolved') }}-
+            swift-linux-
+
+      - name: Resolve pinned dependencies
+        run: swift package resolve
+
+      - name: Verify the lockfile is current
+        run: git diff --exit-code -- Package.resolved
+
+      # The executables' build compiles the root package too.
+      - name: Build the executables (traild, trail)
+        run: swift build --package-path Executables
+
+      - name: Build the tests
+        run: swift build --build-tests
+
+      # Bounded by itself so a hang ends the step and not the job: the log then shows the test that
+      # never finished, and the build is still saved.
+      - name: Test every target but the daemon's
+        timeout-minutes: 10
+        run: swift test --skip-build --skip TrailDaemonTests
+
+      # In parallel the daemon's tests sometimes stop the whole process (the same open cause as on
+      # the Mac); one at a time they pass.
+      - name: Test the daemon one test at a time
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: swift test --skip-build --filter TrailDaemonTests --no-parallel
+
+      - name: Prove the real loopback listener
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          TRAIL_HOME: ${{ runner.temp }}/trail-r1-${{ github.run_id }}-${{ github.run_attempt }}
+        run: scripts/ci-listener-smoke.sh
+
+      - name: Save the build
+        if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.build.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            .build
+            Executables/.build
+          key: ${{ steps.build.outputs.cache-primary-key }}
+
   # The one required check on main: it passes when every job passed or was skipped on purpose
-  # (the macOS jobs for a documentation-only change), so jobs can be added or renamed without
+  # (the build jobs for a documentation-only change), so jobs can be added or renamed without
   # touching the branch rules.
   ci:
     name: CI
-    needs: [localization, changes, macos, executables]
+    needs: [localization, changes, macos, executables, linux]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

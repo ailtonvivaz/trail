@@ -1,6 +1,7 @@
 import MCP
 import Testing
 import TrailClient
+import TrailHost
 
 @testable import TrailMCP
 
@@ -116,7 +117,7 @@ struct TrailMCPDoctorToolTests {
         #expect(output.objectValue?["probes"]?.arrayValue?.count == 2)
         #expect(
             DoctorTool.summary(report)
-                == "Trail cannot run on this Mac; platforms: ios blocked [host_platform_has_no_devices], android notConfigured [android_sdk_not_found]."
+                == "Trail cannot run on \(TrailHostWording.thisHost); platforms: ios blocked [host_platform_has_no_devices], android notConfigured [android_sdk_not_found]."
         )
         #expect(await client.invocations == [.hostReadiness])
         await #expect(throws: TrailMCPArgumentError.self) {
@@ -176,7 +177,7 @@ struct TrailMCPDoctorToolTests {
         )
         #expect(
             DoctorTool.summary(report)
-                == "Trail cannot run on this Mac; platforms: android device unavailable [adb_server_unavailable], 1 check(s) need attention."
+                == "Trail cannot run on \(TrailHostWording.thisHost); platforms: android device unavailable [adb_server_unavailable], 1 check(s) need attention."
         )
     }
 }

@@ -1,6 +1,8 @@
 import Foundation
+import TrailHost
 import TrailAndroidADB
 import TrailRuntime
+import TrailInstallation
 
 /// Pairing and connecting physical Android devices over Wi‑Fi, through the adb server's own
 /// socket (`host:pair:`, `host:connect:`, `host:mdns:services`): no `adb` process, and the pairing
@@ -753,7 +755,7 @@ public actor AndroidWirelessPairing {
         throw Self.failure(
             .deviceNotReady,
             .wirelessRouteTimeout,
-            "Wireless debugging is on, but the device did not show up over Wi‑Fi. The phone and this Mac "
+            "Wireless debugging is on, but the device did not show up over Wi‑Fi. The phone and \(TrailHostWording.thisHost) "
                 + "must be on the same network, and Trail needs Local Network access.",
             retryable: true
         )
@@ -811,7 +813,7 @@ public actor AndroidWirelessPairing {
             throw Self.failure(
                 .deviceNotReady,
                 .wirelessEnableFailed,
-                "The phone did not answer over the cable. Check that it is unlocked and still trusts this Mac."
+                "The phone did not answer over the cable. Check that it is unlocked and still trusts \(TrailHostWording.thisHost)."
             )
         }
     }

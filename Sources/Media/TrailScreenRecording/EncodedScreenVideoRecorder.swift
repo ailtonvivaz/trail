@@ -6,8 +6,9 @@ import TrailRuntime
 /// framing) straight into fragmented MP4 segments + `timeline.jsonl` without decoding or
 /// re-encoding.
 ///
-/// Shared by physical iOS (`IOSDeviceSessionConnection`, HEVC) and physical Android
-/// (`AndroidDeviceSessionConnection`, H.264). Waits for the first synchronization point
+/// Shared by physical iOS (`IOSDeviceSessionConnection`, HEVC), physical Android
+/// (`AndroidDeviceSessionConnection`, scrcpy's H.264) and the Android Emulator
+/// (`AndroidEmulatorSessionConnection`, the mirror's H.264), on every host with a segment writer. Waits for the first synchronization point
 /// (configuration + keyframe) before returning from `start(...)`, so `t = 0` is the first real
 /// picture and a startup failure never leaves an empty Capture behind.
 ///
@@ -15,10 +16,13 @@ import TrailRuntime
 /// scrcpy exit, writer error), every open segment is finalized cleanly so recorded frames stay valid,
 /// `onDetach` runs immediately (freeing the iPhone's microphone), and `unexpectedTermination` resolves
 /// with the `TrailError`.
-#if canImport(AVFoundation)
 package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Sendable {
     package static let defaultStartupTimeoutNanoseconds: UInt64 = 15_000_000_000
     package static let panelName = "panel-0"
+    /// The stream mailbox a recording subscribes with: deeper than the mirror's, so a slow disk
+    /// write does not drop the subscription.
+    package static let mailboxChunks = 64
+    package static let mailboxBytes = 8 * 1_024 * 1_024
 
     private struct ClosedSegment: Sendable {
         let file: String
@@ -535,4 +539,3 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
         }
     }
 }
-#endif

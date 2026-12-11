@@ -1,7 +1,9 @@
 import Foundation
+import TrailHost
 import TrailLogging
 import MCP
 import TrailClient
+import TrailInstallation
 
 /// What Trail asks the person at the agent before or during a call:
 /// confirming an action that cannot be undone, and choosing the device when more than one is
@@ -217,7 +219,7 @@ struct TrailMCPHumanInput: Sendable {
                 : "Delete \(ids.count) Captures from the gallery"
         case "take_over_device":
             let target = arguments["deviceId"]?.stringValue ?? "the device"
-            return "Take \(target) over from another Trail on this Mac: that Trail's Session on it ends"
+            return "Take \(target) over from another Trail on \(TrailHostWording.thisHost): that Trail's Session on it ends"
         case "release_device":
             let target = arguments["deviceId"]?.stringValue ?? "the device"
             return "Stop using \(target): every other client of it (agents, CLI) is interrupted"

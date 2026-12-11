@@ -1,6 +1,8 @@
 import Foundation
+import TrailHost
 import MCP
 import TrailClient
+import TrailInstallation
 
 /// Platform setup over MCP: the same document, plan, job and consent rule as `trail setup` and the
 /// Desktop's platform row. Three tools by risk: `get_platform_setup` reads, `start_platform_setup`
@@ -218,7 +220,7 @@ enum SetupTool {
             guard let entry = snapshot.platforms.first(where: { $0.platform == platform }) else {
                 throw TrailClientError(
                     code: .capabilityUnavailable,
-                    message: "\(platform.rawValue) setup is not available on this Mac."
+                    message: "\(platform.rawValue) setup is not available on \(TrailHostWording.thisHost)."
                 )
             }
             return Answer(
@@ -308,7 +310,7 @@ enum SetupTool {
         guard let entry = snapshot.platforms.first(where: { $0.platform == platform }) else {
             throw TrailClientError(
                 code: .capabilityUnavailable,
-                message: "\(platform.rawValue) setup is not available on this Mac."
+                message: "\(platform.rawValue) setup is not available on \(TrailHostWording.thisHost)."
             )
         }
         let running = entry.job != nil && entry.job?.outcome == nil

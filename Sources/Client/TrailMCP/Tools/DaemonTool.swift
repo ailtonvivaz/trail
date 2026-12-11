@@ -1,5 +1,7 @@
 import MCP
+import TrailHost
 import TrailClient
+import TrailInstallation
 
 /// The running daemon's adapter health and the host's platform readiness. Starting and stopping
 /// the daemon stay out of MCP: the server is the daemon's client and would cut itself off.
@@ -18,7 +20,7 @@ enum DaemonTool {
                     name: "get_daemon_status",
                     title: "Inspect the Trail daemon",
                     description:
-                        "Reports the running daemon's platform adapters (ready, degraded, unavailable, not configured) and whether this Mac can run each platform, with the reason when it cannot.",
+                        "Reports the running daemon's platform adapters (ready, degraded, unavailable, not configured) and whether \(TrailHostWording.thisHost) can run each platform, with the reason when it cannot.",
                     inputSchema: TrailMCPSchema.rootObject(),
                     annotations: TrailMCPToolSupport.readOnlyAnnotations(
                         title: "Inspect the Trail daemon"
@@ -33,7 +35,7 @@ enum DaemonTool {
                     )
                     let readiness = try await client.hostReadiness()
                     let health = try await client.daemonHealth()
-                    let usable = readiness.canUseTrail ? "Trail can run on this Mac" : "Trail cannot run on this Mac"
+                    let usable = readiness.canUseTrail ? "Trail can run on \(TrailHostWording.thisHost)" : "Trail cannot run on \(TrailHostWording.thisHost)"
                     let adapters = health?.adapters.map { "\($0.adapterID) \($0.status.rawValue)" }
                         .joined(separator: ", ") ?? "daemon not running"
                     return try TrailMCPResult.success(

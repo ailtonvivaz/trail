@@ -16,13 +16,30 @@ struct DaemonEndpoint: Sendable, Hashable {
     let protocolVersion: TrailProtocolVersion
 /// URL sessions that carry TLS pinning and the client identity (Trail Remote); nil uses the
     /// system sessions, as on loopback.
-    var transport: DaemonTransport? = nil
+    #if canImport(Security)
+        var transport: DaemonTransport? = nil
+    #endif
     /// The client's display name (`TrailClientIdentity.name`), sent as `X-Trail-Client-Name` on
     /// every request and upgrade made with this endpoint. Nil sends no header.
     var clientName: String? = nil
 
     /// The session REST calls and WebSockets go through.
-    var urlSession: URLSession { transport?.standard ?? .shared }
+    var urlSession: URLSession {
+        #if canImport(Security)
+            transport?.standard ?? .shared
+        #else
+            .shared
+        #endif
+    }
+
+    /// The pinned session for long lifecycle requests on a remote endpoint; nil on loopback.
+    var pinnedLifecycleSession: URLSession? {
+        #if canImport(Security)
+            transport?.lifecycle
+        #else
+            nil
+        #endif
+    }
 
     /// Adds the loopback bearer token, when there is one.
     func authorize(_ request: inout URLRequest) {

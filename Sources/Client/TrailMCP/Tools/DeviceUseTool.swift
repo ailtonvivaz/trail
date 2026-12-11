@@ -1,5 +1,7 @@
 import MCP
+import TrailHost
 import TrailClient
+import TrailInstallation
 
 /// `use_device`, `release_device`, `take_over_device`: asks Trail to keep one physical device open for the user
 /// (`trail devices use <device>`), to stop (`trail devices release <device>`) or to take it over from
@@ -50,7 +52,7 @@ enum DeviceUseTool {
                 .mutating(
                     name: "take_over_device",
                     title: "Take over a device",
-                    description: "Asks the other Trail on this Mac that holds the device (device_in_use) to let it go: that Trail's Session ends and Trail opens the device here; previousHolder says who had it, absent when it was free. Needs the user's yes: pass confirm: true only after they agreed.",
+                    description: "Asks the other Trail on \(TrailHostWording.thisHost) that holds the device (device_in_use) to let it go: that Trail's Session ends and Trail opens the device here; previousHolder says who had it, absent when it was free. Needs the user's yes: pass confirm: true only after they agreed.",
                     operations: ["take_over"],
                     destructive: true,
                     idempotent: false
@@ -65,7 +67,7 @@ enum DeviceUseTool {
                 tool: Tool(
                     name: name,
                     title: "Use, release or take over a device",
-                    description: "use keeps a connected physical device open (usage.state inUse) until release, also across a lost cable or network; a directed command opens and releases the device by itself, so use this only to keep it open. release stops using it and interrupts every other client of the device (their commands fail with device_not_ready, reason use_stopped). take_over asks the other Trail on this Mac that holds the device (device_in_use) to let it go: that Trail's Session ends and Trail opens the device here; previousHolder says who had it, absent when it was free. release and take_over need the user's yes: pass confirm: true only after they agreed. Simulators and emulators use start_device and stop_device.",
+                    description: "use keeps a connected physical device open (usage.state inUse) until release, also across a lost cable or network; a directed command opens and releases the device by itself, so use this only to keep it open. release stops using it and interrupts every other client of the device (their commands fail with device_not_ready, reason use_stopped). take_over asks the other Trail on \(TrailHostWording.thisHost) that holds the device (device_in_use) to let it go: that Trail's Session ends and Trail opens the device here; previousHolder says who had it, absent when it was free. release and take_over need the user's yes: pass confirm: true only after they agreed. Simulators and emulators use start_device and stop_device.",
                     inputSchema: TrailMCPSchema.rootObject(
                         properties: [
                             "operation": TrailMCPSchema.string(enum: Operation.allCases.map(\.rawValue)),

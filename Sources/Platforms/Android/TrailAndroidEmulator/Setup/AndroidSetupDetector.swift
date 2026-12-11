@@ -82,7 +82,7 @@ package enum AndroidAdbPresence: Sendable, Equatable {
 package struct AndroidSetupDetector: Sendable {
     package static let defaultAPILevel = 36
     package static let imageTag = "google_apis"
-    package static let imageABI = "arm64-v8a"
+    package static let imageABI = AndroidRepositoryHost.current.systemImageABI
     package static let profileID = "pixel_9"
     package static let profileName = "Pixel 9"
     /// Free space that must remain on top of the peak.
@@ -95,7 +95,7 @@ package struct AndroidSetupDetector: Sendable {
     private let runningEmulator: @Sendable () async -> String?
     private let freeDiskBytes: @Sendable (URL) -> Int64?
     private let licenseStore: AndroidLicenseStore
-    private let host: AndroidRepositoryHost
+    package let host: AndroidRepositoryHost
     private let adb: @Sendable () async -> AndroidAdbPresence
 
     /// - Parameters:
@@ -113,7 +113,7 @@ package struct AndroidSetupDetector: Sendable {
         runningEmulator: @escaping @Sendable () async -> String? = { nil },
         freeDiskBytes: @escaping @Sendable (URL) -> Int64? = AndroidSetupDetector.systemFreeDiskBytes,
         licenseStore: AndroidLicenseStore = AndroidLicenseStore(),
-        host: AndroidRepositoryHost = .appleSilicon,
+        host: AndroidRepositoryHost = .current,
         adb: @escaping @Sendable () async -> AndroidAdbPresence = { .none }
     ) {
         self.sdkRoot = sdkRoot
@@ -475,15 +475,14 @@ package struct AndroidSetupDetector: Sendable {
 
     // MARK: - Disk
 
-    /// `volumeAvailableCapacityForImportantUsage` of the volume `url` lives on (its nearest existing parent).
+    /// `HostVolumeCapacity.availableBytes` of the volume `url` lives on (its nearest existing parent).
     package static let systemFreeDiskBytes: @Sendable (URL) -> Int64? = { url in
         var probe = url
         while !FileManager.default.fileExists(atPath: probe.path), probe.pathComponents.count > 1 {
             probe = probe.deletingLastPathComponent()
         }
         do {
-            return try probe.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-                .volumeAvailableCapacityForImportantUsage
+            return try HostVolumeCapacity.availableBytes(at: probe)
         } catch {
             AndroidSetupLog.detector.debug(
                 "Free disk space unreadable", ["error": .error(error)])

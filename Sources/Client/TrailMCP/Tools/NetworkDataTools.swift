@@ -1,6 +1,8 @@
 import Foundation
+import TrailHost
 import MCP
 import TrailClient
+import TrailInstallation
 
 /// The network conditioner of one traffic, and its retained bodies and HAR export.
 enum NetworkDataTools {
@@ -384,7 +386,7 @@ enum NetworkDataTools {
     }
 
     private static let exportInput: Value = {
-        let path = TrailMCPSchema.string(description: "Absolute destination path on this Mac.")
+        let path = TrailMCPSchema.string(description: "Absolute destination path on \(TrailHostWording.thisHost).")
         return TrailMCPSchema.rootOneOf([
             TrailMCPSchema.object(
                 properties: [

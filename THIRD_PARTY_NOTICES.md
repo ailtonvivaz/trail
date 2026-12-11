@@ -64,6 +64,14 @@ its former OpenSSL-derived code under Apache-2.0, so no OpenSSL/SSLeay notice is
 OpenSSL/SSLeay license text is reproduced for `swift-nio-ssl` (BoringSSL sources), the only component that
 needs it.
 
+## FFmpeg (Linux)
+
+`Sources/Media/CTrailFFmpeg/include` holds the public headers of FFmpeg 6.1.1 (`libavcodec`,
+`libavformat`, `libavutil`, `libswscale`; <https://ffmpeg.org>), licensed under the GNU Lesser
+General Public License 2.1 or later (`Sources/Media/CTrailFFmpeg/COPYING.LGPLv2.1`); `libavutil/avconfig.h`
+is written by hand. Trail does not ship FFmpeg: on Linux it loads the system's shared libraries at run
+time with `dlopen`, and the daemon runs without them.
+
 ## lochness
 
 `.claude/skills/localize-ui-text/scripts/lochness` is lochness 0.2.0 by Rony Fadel

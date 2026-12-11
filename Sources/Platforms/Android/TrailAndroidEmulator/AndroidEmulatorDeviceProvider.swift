@@ -1260,7 +1260,7 @@ public final class AndroidEmulatorAdapter: SessionAdapter, Sendable {
     }
 
     /// The mirror: the Emulator's own host composition over the Session's gRPC connection,
-    /// encoded on the Mac.
+    /// encoded on the host.
     private func makeStreamHub(
         adbPath: String,
         serial: String,
@@ -1270,7 +1270,7 @@ public final class AndroidEmulatorAdapter: SessionAdapter, Sendable {
         emulator: AndroidEmulatorSessionEmulatorConnection
     ) -> AndroidScreenStreamHub {
         let clock = self.clock
-        #if canImport(VideoToolbox)
+        #if canImport(VideoToolbox) || os(Linux)
             let reader = AndroidDisplayGeometryReader(
                 adbPath: adbPath,
                 serial: serial,

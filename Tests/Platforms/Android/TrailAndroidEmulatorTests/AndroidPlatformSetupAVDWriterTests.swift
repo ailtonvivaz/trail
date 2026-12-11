@@ -55,7 +55,7 @@ struct AndroidPlatformSetupAVDWriterTests {
                 hw.gpu.enabled=yes
                 hw.gpu.mode=auto
                 hw.audioInput=no
-                hw.audioOutput=no
+                hw.audioOutput=yes
                 fastboot.forceColdBoot=no
                 hw.device.name=pixel_9
                 hw.device.manufacturer=Google

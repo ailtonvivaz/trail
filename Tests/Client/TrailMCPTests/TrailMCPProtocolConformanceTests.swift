@@ -807,7 +807,10 @@ private actor CancellationProbe {
         startedContinuation?.resume()
         startedContinuation = nil
         do {
-            try await Task.sleep(for: .seconds(5))
+            // Past every caller's one-minute limit: only the cancellation under test ends the wait.
+            // A short one raced the test on a loaded host (5 s ran out before the cancel on CI Linux,
+            // the handler failed and the call answered instead of being cancelled).
+            try await Task.sleep(for: .seconds(120))
             throw FakeTrailMCPClientError.unimplemented
         } catch is CancellationError {
             cancellationObserved = true

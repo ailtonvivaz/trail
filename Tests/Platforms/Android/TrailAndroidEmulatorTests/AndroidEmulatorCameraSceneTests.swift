@@ -162,7 +162,7 @@ struct AndroidEmulatorCameraSceneTests {
 
     @Test("Launch arguments boot virtualscene with a token gRPC endpoint")
     func launchArguments() {
-        let arguments = AndroidEmulatorLaunchArguments.make(avdName: "Pixel_9", grpcPort: 8600)
+        let arguments = AndroidEmulatorLaunchArguments.make(avdName: "Pixel_9", grpcPort: 8600, gpuMode: "host")
 
         #expect(arguments.starts(with: ["-avd", "Pixel_9"]))
         let back = arguments.firstIndex(of: "-camera-back")
@@ -180,8 +180,8 @@ struct AndroidEmulatorCameraSceneTests {
 
     @Test("A snapshot boot restores the quickboot snapshot and never saves on exit")
     func snapshotLaunchArguments() {
-        let cold = AndroidEmulatorLaunchArguments.make(avdName: "Pixel_9", grpcPort: 8600, bootMode: .cold)
-        let quick = AndroidEmulatorLaunchArguments.make(avdName: "Pixel_9", grpcPort: 8600, bootMode: .snapshot)
+        let cold = AndroidEmulatorLaunchArguments.make(avdName: "Pixel_9", grpcPort: 8600, bootMode: .cold, gpuMode: "host")
+        let quick = AndroidEmulatorLaunchArguments.make(avdName: "Pixel_9", grpcPort: 8600, bootMode: .snapshot, gpuMode: "host")
 
         #expect(cold.contains("-no-snapshot-load"))
         #expect(!cold.contains("-snapshot"))
@@ -196,6 +196,24 @@ struct AndroidEmulatorCameraSceneTests {
             let gpu = arguments.firstIndex(of: "-gpu")
             #expect(gpu.map { arguments[$0 + 1] } == "host")
         }
+    }
+
+    @Test("The GPU mode follows the host and, off the Mac, whether a display is reachable")
+    func gpuMode() {
+        let withDisplay = AndroidEmulatorGPUMode.resolve(environment: ["DISPLAY": ":0"])
+        let withoutDisplay = AndroidEmulatorGPUMode.resolve(environment: [:])
+        let emptyDisplay = AndroidEmulatorGPUMode.resolve(environment: ["DISPLAY": ""])
+        #if os(macOS)
+            #expect(withDisplay.argument.description == "host")
+            #expect(withoutDisplay.argument.description == "host")
+            _ = emptyDisplay
+        #else
+            #expect(withDisplay.argument.description == "host")
+            #expect(withDisplay.reason.description == "display")
+            #expect(withoutDisplay.argument.description == "auto")
+            #expect(withoutDisplay.reason.description == "noDisplay")
+            #expect(emptyDisplay.argument.description == "auto")
+        #endif
     }
 
     @Test("A free loopback port is positive and different ports are offered over time")

@@ -286,7 +286,8 @@ struct DaemonCaptureExportOptions: Sendable, Hashable {
     var aspect: Aspect = .square
     var touches = true
     var touchColor = Color(red: 0, green: 0.48, blue: 1)
-    var codec: DaemonVideoCodec = .hevc
+    /// Nil: not asked. A re-encoding export uses HEVC; joining segments keeps the recorded codec.
+    var codec: DaemonVideoCodec?
 }
 
 /// A Capture id: a ULID (26 Crockford base-32 characters), sorting by creation time, free of

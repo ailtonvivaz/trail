@@ -341,6 +341,13 @@ struct InputTypeCommand: AsyncParsableCommand {
                 }
                 action = .physical(.typeFocused(text: text))
             } else {
+                guard element != nil || !selector.isEmpty else {
+                    // A lock screen's PIN pad has no field to name: say how to type without one.
+                    throw invalidArgument(
+                        "Name the field to type into (an accessibility ID or visible text), or pass --focused to type into the field that has focus.",
+                        field: "element"
+                    )
+                }
                 action = .element(.type(
                     application: try applicationTarget(leaf.app),
                     query: try selector.query(value: element),

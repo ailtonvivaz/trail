@@ -1,4 +1,5 @@
 import Foundation
+import TrailHost
 import Synchronization
 import TrailInstallation
 import TrailRuntime
@@ -59,7 +60,7 @@ final class FileDeviceOwnershipRegistry: DeviceOwnershipRegistry, @unchecked Sen
         var heartbeatRelease: (@Sendable (DeviceID) async -> Void)?
         var watch: Task<Void, Never>?
         /// The file-system source on the shared folder, installed lazily and again after a reset.
-        var directoryWatch: (any DispatchSourceFileSystemObject)?
+        var directoryWatch: DirectoryChangeWatcher?
         /// Tells an installation from the next: a stale source's reset never drops its successor.
         var directoryWatchToken: UUID?
         /// A caller is between reserving the slot and installing its source (only one installs).
@@ -122,7 +123,7 @@ final class FileDeviceOwnershipRegistry: DeviceOwnershipRegistry, @unchecked Sen
         if let request = pendingRequest(for: deviceID), request.requester.processID != me.processID {
             throw request.requester.inUseError(
                 deviceID: deviceID,
-                message: "Another Trail on this Mac is taking this device over."
+                message: "Another Trail on \(TrailHostWording.thisHost) is taking this device over."
             )
         }
         if let holder = foreignHeartbeatHolder(of: deviceID, me: me.processID) {
@@ -417,7 +418,7 @@ final class FileDeviceOwnershipRegistry: DeviceOwnershipRegistry, @unchecked Sen
     /// its data folder, then take the device over again.
     static func remediation(for holder: DeviceHolder) -> String {
         guard !holder.dataHome.isEmpty else {
-            return "Quit the other Trail on this Mac, then take the device over again."
+            return "Quit the other Trail on \(TrailHostWording.thisHost), then take the device over again."
         }
         let folder = "'" + holder.dataHome.replacingOccurrences(of: "'", with: "'\\''") + "'"
         return "Quit the other Trail (data folder \(holder.dataHome)) or stop its daemon with "
@@ -508,7 +509,7 @@ final class FileDeviceOwnershipRegistry: DeviceOwnershipRegistry, @unchecked Sen
 
     // MARK: - Folder watch
 
-    /// Watches the shared folder with a `DispatchSource` (kqueue vnode): every file created, renamed
+    /// Watches the shared folder (`DirectoryChangeWatcher`: kqueue on the Mac, inotify on Linux): every file created, renamed
     /// or removed in it (the files here are written atomically, so each write is a rename) signals
     /// `changes`. Idempotent; installed again once a folder that was moved or removed is back.
     private func startWatchingDirectory() {
@@ -530,48 +531,44 @@ final class FileDeviceOwnershipRegistry: DeviceOwnershipRegistry, @unchecked Sen
             logger.debug("Shared device owners folder not watchable; cause=\(error: error)")
             return
         }
-        let descriptor = open(directory.path, O_EVTONLY | O_CLOEXEC)
-        guard descriptor >= 0 else {
-            let code = errno
-            logger.debug("Shared device owners folder not watchable; errno=\(code, privacy: .public)")
+        let token = UUID()
+        let watcher: DirectoryChangeWatcher
+        do {
+            watcher = try DirectoryChangeWatcher(
+                path: directory.path, events: [.entries, .removed, .renamed], queue: watchQueue
+            ) { [weak self] events in
+                guard let self else { return }
+                if !events.isDisjoint(with: [.removed, .renamed]) {
+                    // The folder itself went: this watch follows a dead inode. The next reader
+                    // reinstalls it on the folder that is there now.
+                    self.resetDirectoryWatch(token)
+                }
+                self.changes.signal()
+            }
+        } catch {
+            logger.debug("Shared device owners folder not watchable; cause=\(error: error)")
             return
         }
-        let source = DispatchSource.makeFileSystemObjectSource(
-            fileDescriptor: descriptor,
-            eventMask: [.write, .delete, .rename],
-            queue: watchQueue
-        )
-        let token = UUID()
-        // The handler holds its source until the source is cancelled (which drops the handlers).
-        source.setEventHandler { [weak self] in
-            guard let self else { return }
-            if !source.data.intersection([.delete, .rename]).isEmpty {
-                // The folder itself went: this source watches a dead inode. The next reader
-                // reinstalls it on the folder that is there now.
-                self.resetDirectoryWatch(token, source: source)
-            }
-            self.changes.signal()
-        }
-        source.setCancelHandler { close(descriptor) }
         state.withLock { state in
-            state.directoryWatch = source
+            state.directoryWatch = watcher
             state.directoryWatchToken = token
             state.directoryWatchReserved = false
         }
         installed = true
-        source.resume()
+        watcher.start()
         logger.debug("Watching the shared device owners folder")
     }
 
-    private func resetDirectoryWatch(_ token: UUID, source: any DispatchSourceFileSystemObject) {
-        let dropped = state.withLock { state -> Bool in
-            guard state.directoryWatchToken == token else { return false }
+    private func resetDirectoryWatch(_ token: UUID) {
+        let dropped = state.withLock { state -> DirectoryChangeWatcher? in
+            guard state.directoryWatchToken == token else { return nil }
+            let watch = state.directoryWatch
             state.directoryWatch = nil
             state.directoryWatchToken = nil
-            return true
+            return watch
         }
-        if dropped {
-            source.cancel()
+        if let dropped {
+            dropped.cancel()
             logger.debug("The shared device owners folder moved or was removed; the watch is reset")
         }
     }

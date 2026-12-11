@@ -37,7 +37,7 @@ struct AndroidRunnerTransportTests {
         )
     }
 
-    @Test("Forward teardown verifies absence even when remove reports a failure")
+    @Test("A removal that finds nothing to remove is clean once the listing proves the forward absent")
     func teardownVerifiesAbsence() async {
         let executor = RecordingAndroidCommandExecutor(results: [
             AndroidCommandResult(
@@ -65,8 +65,9 @@ struct AndroidRunnerTransportTests {
             timeoutNanoseconds: 1_000_000_000,
         )
 
+        // adb dropped the forward with its transport: nothing leaked, so device stop is not refused.
         #expect(report.resourceAbsenceProven)
-        #expect(report.failures.count == 1)
+        #expect(report.failures.isEmpty)
         #expect(await executor.commands.count == 2)
     }
 
@@ -83,6 +84,7 @@ struct AndroidRunnerTransportTests {
             listingOutput: "adb-OTHER._adb-tls-connect._tcp tcp:43127 tcp:38181\n"
         )
         #expect(!report.resourceAbsenceProven)
+        #expect(!report.failures.isEmpty)
     }
 
     @Test("Forward teardown is not proven when the listing itself fails")

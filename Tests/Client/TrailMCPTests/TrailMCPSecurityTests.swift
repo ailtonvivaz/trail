@@ -249,6 +249,8 @@ struct TrailMCPSecurityTests {
             "MCP",
             "ServiceLifecycle",
             "TrailClient",
+            // How Trail names the host it runs on (TrailHostWording): Foundation only.
+            "TrailHost",
             "TrailInstallation",
             "TrailLogging",
         ]
@@ -257,6 +259,7 @@ struct TrailMCPSecurityTests {
         )
         let expectedDependencies: Set<String> = [
             "TrailClient",
+            "TrailHost",
             "TrailInstallation",
             "TrailLogging",
             "MCP",

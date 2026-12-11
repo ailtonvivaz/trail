@@ -1,6 +1,8 @@
 import Foundation
+import TrailHost
 import MCP
 import TrailClient
+import TrailInstallation
 
 enum AppTool {
     fileprivate enum Operation: String, Decodable, Sendable, CaseIterable {
@@ -125,7 +127,7 @@ enum AppTool {
                 .mutating(
                     name: "export_app",
                     title: "Export an application",
-                    description: "Copies an installed application to a folder on this Mac: the .app on iOS, the base and split APKs on Android. Never overwrites a file; system applications cannot be exported.",
+                    description: "Copies an installed application to a folder on \(TrailHostWording.thisHost): the .app on iOS, the base and split APKs on Android. Never overwrites a file; system applications cannot be exported.",
                     operations: ["export"],
                     destructive: false,
                     idempotent: false,
@@ -473,7 +475,7 @@ private enum AppSchemas {
             properties: [
                 "applicationId": applicationID,
                 "destination": TrailMCPSchema.string(
-                    description: "Absolute folder on this Mac."
+                    description: "Absolute folder on \(TrailHostWording.thisHost)."
                 ),
             ],
             required: ["applicationId", "destination"]

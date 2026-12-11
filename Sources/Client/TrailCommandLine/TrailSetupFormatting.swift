@@ -1,5 +1,7 @@
 import Foundation
+import TrailHost
 import TrailClient
+import TrailInstallation
 
 // The English text of `trail setup`: one pure function per thing the command prints, fed by the
 // daemon's `TrailPlatformSetupSnapshot` (the same document as the Desktop row and the MCP `setup`
@@ -167,7 +169,7 @@ enum SetupText {
             let creates = entry.device.map { "Creates \(article(before: $0.name)) \($0.name)" } ?? "Creates a simulator"
             return [system, creates].compactMap { $0 }.joined(separator: " · ")
         case nil:
-            return entry.status == .unsupported ? "Not supported on this Mac." : "Needs setup."
+            return entry.status == .unsupported ? "Not supported on \(TrailHostWording.thisHost)." : "Needs setup."
         }
     }
 

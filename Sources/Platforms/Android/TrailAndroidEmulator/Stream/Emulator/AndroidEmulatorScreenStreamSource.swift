@@ -1,6 +1,8 @@
-#if canImport(VideoToolbox)
-    import CoreMedia
-    import CoreVideo
+#if canImport(VideoToolbox) || os(Linux)
+    #if canImport(CoreMedia)
+        import CoreMedia
+        import CoreVideo
+    #endif
     import Foundation
     import Synchronization
     import TrailAndroidEmulatorControl
@@ -8,14 +10,15 @@
     import TrailH264Encoding
     import TrailRuntime
 
-    /// The Android mirror over the Emulator's own gRPC screen stream, encoded on the Mac.
+    /// The Android mirror over the Emulator's own gRPC screen stream, encoded on the host
+    /// (VideoToolbox on the Mac, libavcodec on Linux).
     ///
     /// The Emulator composes the screen on the host, so it shows what no capture inside the guest
     /// can: `FLAG_SECURE` windows (PIN, pattern, fingerprint enrollment, banking apps) and the boot
     /// animation while the guest reboots. Nothing of Trail runs in the guest for video.
     ///
     /// Frames arrive push-on-change through a shared mapping (MMAP), are turned upright for the
-    /// interface's rotation, converted to BGRA and encoded by VideoToolbox (low-latency H.264).
+    /// interface's rotation, converted to the encoder's input and encoded as low-latency H.264.
     /// The interface rotation comes from the guest's `configuration_changed` log signal (the
     /// Emulator frame follows only the physical rotation).
     final class AndroidEmulatorScreenStreamSource: AndroidScreenStreamSourcing, Sendable {
@@ -68,7 +71,7 @@
             rotationSignal: any AndroidDisplayRotationSignaling,
             readRotation: @escaping RotationReader,
             liveGeometry: GeometryResolver? = nil,
-            compressionFactory: any H264CompressionSessionFactory = VideoToolboxH264CompressionSessionFactory(),
+            compressionFactory: any H264CompressionSessionFactory = makeHostH264CompressionSessionFactory(),
             configuration: Configuration = .init(),
             clock: any RuntimeClock = ContinuousRuntimeClock()
         ) {
@@ -233,7 +236,7 @@
         /// The newest frame (pixels empty when they live in the mapping), re-rendered when the
         /// rotation changes after the screen went still.
         private var lastFrame: AndroidEmulatorScreenFrame?
-        private var lastBuffer: CVPixelBuffer?
+        private var lastBuffer: H264EncoderFrame?
         private var keyframePending = true
         private var visualPending = false
         /// Producer statistics follow the iOS cadence: the first keyframe, then at most every
@@ -286,10 +289,7 @@
             }
             do {
                 let size = configuration.maximumSize
-                try FileManager.default.createDirectory(
-                    at: mappingURL.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
-                )
+                try AndroidEmulatorFramesDirectory.preparePrivate(mappingURL.deletingLastPathComponent())
                 let mapping = try AndroidEmulatorFrameMapping(url: mappingURL, byteCount: size * size * 4)
                 self.mapping = mapping
                 metrics.setActiveSource(true)
@@ -512,7 +512,7 @@
             }
         }
 
-        private func convert(_ frame: AndroidEmulatorScreenFrame, turns: Int) throws -> CVPixelBuffer {
+        private func convert(_ frame: AndroidEmulatorScreenFrame, turns: Int) throws -> H264EncoderFrame {
             guard let bytesPerPixel = frame.format.bytesPerPixel else {
                 throw TrailError(
                     code: .protocolMismatch,
@@ -664,11 +664,11 @@
 
         // MARK: Encode
 
-        private func encode(_ buffer: CVPixelBuffer, capturedAt: UInt64) async throws {
+        private func encode(_ buffer: H264EncoderFrame, capturedAt: UInt64) async throws {
             guard var encoder, let layout, !stopped else { return }
             let force = keyframePending
             keyframePending = false
-            let presentation = CMTime(
+            let presentation = H264PresentationTime(
                 value: encoder.frameIndex,
                 timescale: Int32(configuration.encoder.targetFrameRate)
             )
@@ -742,7 +742,7 @@
             await callbacks.emit(.statistics(metrics.snapshot(epoch: epoch)))
         }
 
-        private func emitVisual(_ buffer: CVPixelBuffer, geometry: ScreenGeometry) async {
+        private func emitVisual(_ buffer: H264EncoderFrame, geometry: ScreenGeometry) async {
             do {
                 let luma = try AndroidEmulatorFrameConverter.luma(of: buffer)
                 await callbacks.emit(.visual(AndroidScreenStreamVisualFrame(

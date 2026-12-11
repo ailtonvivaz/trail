@@ -1,3 +1,11 @@
+// Paired Macs are listed where the remote-access client exists (Apple platforms, `Security`):
+// off them `HostDirectory` lists only the local host, by design.
+#if canImport(Security)
+    private let catalogListsPairedHosts = true
+#else
+    private let catalogListsPairedHosts = false
+#endif
+
 import Foundation
 import Testing
 @testable import TrailClient
@@ -25,7 +33,7 @@ struct HostedCatalogTests {
 
     private let connected = HostConnectionState.connected(protocolVersion: .current)
 
-    @Test("Two hosts with a device of the same native id do not collide")
+    @Test("Two hosts with a device of the same native id do not collide", .enabled(if: catalogListsPairedHosts, "paired Macs are listed on Apple platforms only"))
     func sameNativeIDDoesNotCollide() async throws {
         let fakes = FakeSources()
         let directory = HostDirectory(
@@ -47,7 +55,7 @@ struct HostedCatalogTests {
         await catalog.stop()
     }
 
-    @Test("A host that drops keeps its devices marked unavailable; the other host is untouched")
+    @Test("A host that drops keeps its devices marked unavailable; the other host is untouched", .enabled(if: catalogListsPairedHosts, "paired Macs are listed on Apple platforms only"))
     func dropMarksOnlyThatHost() async throws {
         let fakes = FakeSources()
         let directory = HostDirectory(
@@ -81,7 +89,7 @@ struct HostedCatalogTests {
         await catalog.stop()
     }
 
-    @Test("A host added to the directory appears and, once forgotten, takes its devices with it")
+    @Test("A host added to the directory appears and, once forgotten, takes its devices with it", .enabled(if: catalogListsPairedHosts, "paired Macs are listed on Apple platforms only"))
     func followsDirectory() async throws {
         let fakes = FakeSources()
         let directory = HostDirectory(store: InMemoryHostStore(), local: .local(name: "This Mac"))
@@ -107,7 +115,7 @@ struct HostedCatalogTests {
         await catalog.stop()
     }
 
-    @Test("Pairing again a Mac that revoked this device replaces its connection; a renewal does not")
+    @Test("Pairing again a Mac that revoked this device replaces its connection; a renewal does not", .enabled(if: catalogListsPairedHosts, "paired Macs are listed on Apple platforms only"))
     func rePairingReplacesRevokedConnection() async throws {
         let fakes = FakeSources()
         let store = InMemoryHostStore(records: [record("a", name: "Studio")])
@@ -133,7 +141,7 @@ struct HostedCatalogTests {
         await catalog.stop()
     }
 
-    @Test("A host's devices keep the order its daemon gave")
+    @Test("A host's devices keep the order its daemon gave", .enabled(if: catalogListsPairedHosts, "paired Macs are listed on Apple platforms only"))
     func deviceOrderIsTheDaemons() async throws {
         let fakes = FakeSources()
         let directory = HostDirectory(store: InMemoryHostStore(records: [record("a", name: "Studio")]))

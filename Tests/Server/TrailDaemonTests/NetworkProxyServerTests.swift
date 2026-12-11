@@ -4,14 +4,13 @@ import NIOHTTP1
 import NIOPosix
 import NIOSSL
 import NIOTLS
-import Security
 import Synchronization
 import Testing
 import TrailTools
 @testable import TrailDaemon
 
 // Not serialized: every test owns its proxy (in-memory authority, ephemeral port), fixture and curl.
-// Curl runs on a dispatch thread (`CurlRunner`), never blocking the cooperative pool the proxy's
+// Curl runs on a thread of its own (`CurlRunner`), never blocking the cooperative pool the proxy's
 // event sink needs.
 @Suite("Network proxy producer", .timeLimit(.minutes(2)))
 struct NetworkProxyServerTests {
@@ -553,9 +552,11 @@ struct NetworkProxyServerTests {
     }
 }
 
-/// curl on a dispatch thread: the test's task suspends instead of blocking a cooperative thread
+/// curl on a thread of its own: the test's task suspends instead of blocking a cooperative thread
 /// (the proxy's event sink needs those to make progress), and a body larger than the pipe buffer
-/// is written while the output drains.
+/// is written while the output drains. Not a dispatch queue: on Linux the global queues and the
+/// cooperative pool share one set of workers, as many as the cores, so a few blocked curls left
+/// the proxy no thread to answer them and every test in the process stopped (CI, 4 cores).
 private enum CurlRunner {
     struct Result {
         let output: Data
@@ -565,13 +566,13 @@ private enum CurlRunner {
 
     static func run(_ arguments: [String], input: Data? = nil) async throws -> Result {
         try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global().async {
+            Thread {
                 do {
                     continuation.resume(returning: try runBlocking(arguments, input: input))
                 } catch {
                     continuation.resume(throwing: error)
                 }
-            }
+            }.start()
         }
     }
 

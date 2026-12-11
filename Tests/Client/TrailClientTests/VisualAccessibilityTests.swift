@@ -1,3 +1,5 @@
+// Vision simulation stays on the Mac (CoreImage).
+#if canImport(CoreImage)
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -186,3 +188,4 @@ private func centerPixel(
         bytes[offset + 3]
     )
 }
+#endif

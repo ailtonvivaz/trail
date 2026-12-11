@@ -7,6 +7,12 @@ import TrailRuntime
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+
+#if canImport(Darwin)
+    private let registryIdentityPrefix = "uuid:"
+#else
+    private let registryIdentityPrefix = "file:"
+#endif
 #endif
 
 @Suite("Daemon registry and local security")
@@ -59,8 +65,9 @@ struct DaemonRegistrySecurityTests {
             "daemonBootId", "baseUrl", "canonicalHost", "tokenRelativePath",
             "createdAt", "readyAt", "buildIdentity",
         ]))
-        // The test process is a Mach-O build too: the registry says which build it is.
-        #expect((object["buildIdentity"] as? String)?.hasPrefix("uuid:") == true)
+        // The registry says which build it is: a Mach-O UUID on the Mac, size and mtime where the
+        // executable has none to read (ELF on Linux).
+        #expect((object["buildIdentity"] as? String)?.hasPrefix(registryIdentityPrefix) == true)
         #expect(object["pid"] as? Int == 42)
         #expect(object["processStartIdentity"] as? String == testIdentity.rawValue)
         #expect(object["daemonBootId"] as? String == testDaemonBootID)

@@ -33,6 +33,8 @@ enum DaemonWireMapper {
         "capability",
         "connectionId",
         "cleanupCode",
+        // Why that cleanup failed: Trail's own sentence about its Runner or forward, never user data.
+        "cleanupMessage",
         // `application_crashed`: which crash, and its summary, so the CLI and an
         // agent can say why the app died and `trail crash show` it without another call.
         "crashId",

@@ -1,6 +1,7 @@
 import Foundation
 import Synchronization
 import Testing
+import TrailRuntime
 @testable import TrailTools
 
 @Suite("Location trip player")
@@ -53,6 +54,27 @@ struct LocationTripPlayerTests {
         try await waitUntil { await clock.pendingCount == 1 }
         await clock.advanceNext()
         try await waitUntil { await sink.coordinates.count == 2 }
+        #expect(await player.status().phase == .playing)
+        try await player.stop()
+    }
+
+    @Test("A pause that cancels a step in flight pauses the trip even when the sink reports its own error")
+    func pauseDuringStepWithSinkError() async throws {
+        // The daemon's sink answers a cancelled write with `cancelled`, not `CancellationError`.
+        let sink = SinkFailingOnCancel()
+        let clock = ManualLocationTripClock()
+        let player = LocationTripPlayer(sink: sink, clock: clock)
+        try await player.start(path: makeLongPath(), ownerID: "desktop")
+        try await waitUntil { await clock.pendingCount == 1 }
+        await clock.advanceNext()
+        try await waitUntil { await sink.waiting }
+
+        try await player.pause()
+        let paused = await player.status()
+        #expect(paused.phase == .paused)
+        #expect(paused.failureReason == nil)
+
+        try await player.resume()
         #expect(await player.status().phase == .playing)
         try await player.stop()
     }
@@ -213,6 +235,27 @@ private actor GatedFirstStepSink: LocationTripPositionSink {
         released = true
         gate?.resume()
         gate = nil
+    }
+}
+
+/// Holds every step after the first until its task is cancelled, then fails with an error of its own.
+private actor SinkFailingOnCancel: LocationTripPositionSink {
+    private var calls = 0
+    private(set) var waiting = false
+
+    func setLocation(_: LocationCoordinates, place _: LocationPlace?) async throws {
+        calls += 1
+        guard calls > 1 else { return }
+        waiting = true
+        while !Task.isCancelled {
+            do {
+                try await Task.sleep(for: .milliseconds(2))
+            } catch {
+                break // Cancelled: the step ends below with the sink's own error.
+            }
+        }
+        waiting = false
+        throw TrailError(code: .cancelled, message: "The daemon operation was cancelled.")
     }
 }
 
