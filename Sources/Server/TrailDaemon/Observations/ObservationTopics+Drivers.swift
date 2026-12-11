@@ -26,9 +26,13 @@ extension ObservationTopicRegistry {
             return StateObservationFeed<Components.Schemas.DeviceDriversResponse> {
                 Self.relay(bufferingNewest: true) { continuation in
                     let changes = await application.deviceDrivers.changes(for: deviceID)
-                    for await drivers in changes {
+                    for await snapshot in changes {
                         try Task.checkCancellation()
-                        continuation.yield(DaemonWireMapper.deviceDrivers(drivers, deviceID: deviceID))
+                        continuation.yield(DaemonWireMapper.deviceDrivers(
+                            snapshot.drivers,
+                            controller: snapshot.controller,
+                            deviceID: deviceID
+                        ))
                     }
                     try Task.checkCancellation()
                 }

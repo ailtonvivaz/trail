@@ -217,6 +217,8 @@ protocol TrailMCPClient: Sendable {
     func useDevice(deviceID: String) async throws -> DeviceUseReceipt
     func releaseDevice(deviceID: String) async throws -> DeviceUseReleaseReceipt
     func takeOverDevice(deviceID: String) async throws -> DeviceTakeOverReceipt
+    func deviceControl(deviceID: String) async throws -> DeviceControlState
+    func releaseDeviceControl(deviceID: String) async throws -> DeviceControlReleaseReceipt
     func physicalDevicePreferences() async throws -> PhysicalDevicePreferences
     func setPhysicalDevicePreferences(_ preferences: PhysicalDevicePreferences) async throws -> PhysicalDevicePreferences
     func capturePerceptionSnapshot(
@@ -1478,6 +1480,14 @@ extension TrailMCPClient {
 
     func takeOverDevice(deviceID _: String) async throws -> DeviceTakeOverReceipt {
         throw TrailClientError(code: .capabilityUnavailable, message: "Taking devices over is unavailable here.")
+    }
+
+    func deviceControl(deviceID _: String) async throws -> DeviceControlState {
+        throw TrailClientError(code: .capabilityUnavailable, message: "Reading device control is unavailable here.")
+    }
+
+    func releaseDeviceControl(deviceID _: String) async throws -> DeviceControlReleaseReceipt {
+        throw TrailClientError(code: .capabilityUnavailable, message: "Releasing device control is unavailable here.")
     }
 
     func physicalDevicePreferences() async throws -> PhysicalDevicePreferences {

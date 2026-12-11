@@ -23,6 +23,7 @@ public final class RuntimeCoordinator: Sendable {
     private let idGenerator: any RuntimeIDGenerator
     private let lifecycleSink: any RuntimeLifecycleEventSink
     private let leaseChangeSink: any SessionLeaseChangeSink
+    private let deviceControl: DeviceControlCoordinator
     private let ownership: any DeviceOwnershipRegistry
     /// What Trail changed on devices and must put back; shared by every device's Session slot.
     private let restoreLedger: any DeviceRestoreLedger
@@ -74,9 +75,36 @@ public final class RuntimeCoordinator: Sendable {
         self.clock = clock
         self.idGenerator = idGenerator
         self.lifecycleSink = lifecycleSink
-        self.leaseChangeSink = leaseChangeSink
+        let deviceControl = DeviceControlCoordinator(clock: clock, idGenerator: idGenerator)
+        self.deviceControl = deviceControl
+        self.leaseChangeSink = DeviceControlLeaseReleaseSink(
+            downstream: leaseChangeSink,
+            deviceControl: deviceControl
+        )
         self.ownership = ownership
         self.restoreLedger = restoreLedger
+    }
+
+    /// Current single-agent exclusive control holder for `deviceID`, or `nil` when free.
+    public func deviceControlHolder(for deviceID: DeviceID) async -> DeviceControlHolder? {
+        await deviceControl.holder(for: deviceID)
+    }
+
+    /// All devices currently held by a single agent.
+    public func allDeviceControlHolders() async -> [DeviceID: DeviceControlHolder] {
+        await deviceControl.allHolders()
+    }
+
+    /// Immediately clears any active agent control reservation on `deviceID` (human Take Over or
+    /// explicit control release). Returns the previous holder, or `nil` when already free.
+    @discardableResult
+    public func releaseDeviceControl(for deviceID: DeviceID) async -> DeviceControlHolder? {
+        await deviceControl.releaseControl(for: deviceID)
+    }
+
+    /// Emits the set of devices whose exclusive agent control holder changed.
+    public func deviceControlChanges() async -> AsyncStream<Set<DeviceID>> {
+        await deviceControl.changes()
     }
 
     /// The other Trail on this Mac that owns `deviceID`, when one does.
@@ -281,6 +309,7 @@ public final class RuntimeCoordinator: Sendable {
             )
             defer { self.endDeviceTransition(deviceID: deviceID) }
             try await Self.retire(slot, deviceID: deviceID, transition: .stop)
+            await self.deviceControl.deviceStopped(deviceID: deviceID)
             return try await adapter.stopDevice(deviceID)
         }
     }
@@ -311,6 +340,7 @@ public final class RuntimeCoordinator: Sendable {
             )
             defer { self.endDeviceTransition(deviceID: deviceID) }
             try await Self.retire(slot, deviceID: deviceID, transition: .delete)
+            await self.deviceControl.deviceStopped(deviceID: deviceID)
             let stopped = try await adapter.stopDevice(deviceID)
             let deleted = try await adapter.deleteDevice(deviceID)
             return DeviceDeleteResult(
@@ -340,6 +370,7 @@ public final class RuntimeCoordinator: Sendable {
             defer { self.endDeviceTransition(deviceID: deviceID) }
             let current = self.admission.withLock { $0.slots[deviceID] }
             if let current, let restarted = try await current.restartInSession() {
+                await self.deviceControl.deviceStopped(deviceID: deviceID)
                 return restarted
             }
             let slot = self.admission.withLock { state -> SessionSlot? in
@@ -348,6 +379,7 @@ public final class RuntimeCoordinator: Sendable {
                 return slot
             }
             try await Self.retire(slot, deviceID: deviceID, transition: .restart)
+            await self.deviceControl.deviceStopped(deviceID: deviceID)
             // The retired slot let the device go; the boot that follows is this daemon's.
             let claim = await self.claimForBoot(deviceID, adapter: adapter)
             do {
@@ -725,14 +757,38 @@ public final class RuntimeCoordinator: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> SessionHandle {
         let slot = try slot(for: deviceID)
-        let grant = try await slot.open(owner: owner)
+        let reservation = try await deviceControl.beginOpening(deviceID: deviceID, owner: owner)
+        let grant: LeaseGrant
+        do {
+            grant = try await slot.open(owner: owner)
+        } catch {
+            if let reservation {
+                await deviceControl.cancelOpening(deviceID: deviceID, reservation: reservation)
+            }
+            throw error
+        }
+        if let reservation {
+            await deviceControl.bindLease(
+                deviceID: deviceID,
+                reservation: reservation,
+                leaseID: grant.identity.leaseID
+            )
+        }
         do {
             try Task.checkCancellation()
         } catch {
             await slot.release(lease: grant.identity)
+            if reservation != nil {
+                await deviceControl.leaseReleased(deviceID: deviceID, leaseID: grant.identity.leaseID)
+            }
             throw error
         }
-        return SessionHandle(slot: slot, grant: grant)
+        let deviceControl = self.deviceControl
+        let leaseID = grant.identity.leaseID
+        let onClose: (@Sendable () async -> Void)? = reservation == nil ? nil : { @Sendable in
+            await deviceControl.leaseReleased(deviceID: deviceID, leaseID: leaseID)
+        }
+        return SessionHandle(slot: slot, grant: grant, onClose: onClose)
     }
 
     public func withSession<Result: Sendable>(
@@ -874,6 +930,7 @@ public final class RuntimeCoordinator: Sendable {
                     ]
                 )
             await slot.invalidate(reason: reason)
+            await deviceControl.deviceStopped(deviceID: deviceID)
             retired.append(deviceID)
         }
         return retired
@@ -958,6 +1015,7 @@ public final class RuntimeCoordinator: Sendable {
         }
 
         let report = await task.value
+        await deviceControl.stop()
         generationHub.finish()
         usageHub.finish()
         admission.withLock { state in

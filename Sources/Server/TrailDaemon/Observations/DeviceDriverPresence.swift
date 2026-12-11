@@ -96,6 +96,18 @@ struct DeviceDriverPresence: Sendable {
         return changed
     }
 
+    /// Evicts a client's lingering inactivity grace on `deviceID` (for example after human Take Over).
+    /// Active leases remain untouched. Returns true when the visible drivers changed.
+    mutating func clearGrace(for deviceID: DeviceID, instanceID: String) -> Bool {
+        guard var entries = devices[deviceID],
+              let entry = entries[instanceID],
+              entry.releasedAt != nil
+        else { return false }
+        entries[instanceID] = nil
+        devices[deviceID] = entries.isEmpty ? nil : entries
+        return true
+    }
+
     private static func key(_ owner: SessionOwnerSnapshot) -> String {
         owner.leaseID ?? "owner:\(owner.ownerID)"
     }
@@ -149,14 +161,22 @@ struct DeviceDriverPresence: Sendable {
 /// twin. Starts on first use, then follows every lease taken and let go for the daemon's life (no
 /// timer but the grace deadline); never reads a device and never opens a Session.
 actor DeviceDriverDirectory {
+    struct Snapshot: Sendable, Hashable {
+        let drivers: [DeviceDriverPresence.Driver]
+        let controller: DeviceControlHolder?
+    }
+
     private static let logger = TrailLogger(.daemon, "device-drivers")
 
     private let leaseChanges: @Sendable () -> AsyncStream<SessionLeaseChange>
     private let sessions: @Sendable () async -> [SessionSnapshot]
+    private let controlHolder: @Sendable (DeviceID) async -> DeviceControlHolder?
+    private let controlChanges: @Sendable () async -> AsyncStream<Set<DeviceID>>
     private let clock: any RuntimeClock
     private var presence = DeviceDriverPresence()
-    private var listeners: [DeviceID: [UUID: AsyncStream<[DeviceDriverPresence.Driver]>.Continuation]] = [:]
+    private var listeners: [DeviceID: [UUID: AsyncStream<Snapshot>.Continuation]] = [:]
     private var follow: Task<Void, Never>?
+    private var controlFollow: Task<Void, Never>?
     private var startup: Task<Void, Never>?
     private var deadline: (at: UInt64, task: Task<Void, Never>)?
     /// Daemon shutdown: nothing follows again and every new feed ends at once.
@@ -167,11 +187,15 @@ actor DeviceDriverDirectory {
     init(
         clock: any RuntimeClock,
         leaseChanges: @escaping @Sendable () -> AsyncStream<SessionLeaseChange>,
-        sessions: @escaping @Sendable () async -> [SessionSnapshot]
+        sessions: @escaping @Sendable () async -> [SessionSnapshot],
+        controlHolder: @escaping @Sendable (DeviceID) async -> DeviceControlHolder? = { _ in nil },
+        controlChanges: @escaping @Sendable () async -> AsyncStream<Set<DeviceID>> = { AsyncStream { $0.finish() } }
     ) {
         self.clock = clock
         self.leaseChanges = leaseChanges
         self.sessions = sessions
+        self.controlHolder = controlHolder
+        self.controlChanges = controlChanges
     }
 
     /// The clients using `deviceID` now.
@@ -180,10 +204,26 @@ actor DeviceDriverDirectory {
         return presence.drivers(for: deviceID)
     }
 
-    /// The clients using `deviceID` now, then every change, until the caller stops iterating.
-    func changes(for deviceID: DeviceID) async -> AsyncStream<[DeviceDriverPresence.Driver]> {
+    /// Both drivers and current single-agent exclusive controller for `deviceID`.
+    func snapshot(for deviceID: DeviceID) async -> Snapshot {
         await start()
-        let (stream, continuation) = AsyncStream<[DeviceDriverPresence.Driver]>.makeStream(
+        let drivers = presence.drivers(for: deviceID)
+        let controller = await controlHolder(deviceID)
+        return Snapshot(drivers: drivers, controller: controller)
+    }
+
+    /// Immediately drops a client's lingering grace on `deviceID` and pushes the updated snapshot.
+    func clearGrace(for deviceID: DeviceID, instanceID: String) async {
+        await start()
+        if presence.clearGrace(for: deviceID, instanceID: instanceID) {
+            await settle([deviceID])
+        }
+    }
+
+    /// The clients and controller of `deviceID` now, then every change, until the caller stops iterating.
+    func changes(for deviceID: DeviceID) async -> AsyncStream<Snapshot> {
+        await start()
+        let (stream, continuation) = AsyncStream<Snapshot>.makeStream(
             bufferingPolicy: .bufferingNewest(1)
         )
         guard !stopped else {
@@ -195,7 +235,11 @@ actor DeviceDriverDirectory {
         continuation.onTermination = { [weak self] _ in
             Task { await self?.removeListener(id, deviceID: deviceID) }
         }
-        continuation.yield(presence.drivers(for: deviceID))
+        let current = Snapshot(
+            drivers: presence.drivers(for: deviceID),
+            controller: await controlHolder(deviceID)
+        )
+        continuation.yield(current)
         return stream
     }
 
@@ -217,6 +261,8 @@ actor DeviceDriverDirectory {
         stopped = true
         follow?.cancel()
         follow = nil
+        controlFollow?.cancel()
+        controlFollow = nil
         deadline?.task.cancel()
         deadline = nil
         for continuation in listeners.values.flatMap(\.values) { continuation.finish() }
@@ -244,10 +290,11 @@ actor DeviceDriverDirectory {
         // Changes first, then the Sessions as they are: a lease taken while they are read is in
         // both, and recording it twice changes nothing.
         let changes = leaseChanges()
+        let controlStream = await controlChanges()
         let snapshots = await sessions()
         // Shut down while the Sessions were read: nothing follows.
         guard !stopped else { return }
-        settle(presence.apply(snapshots, now: clock.now()))
+        await settle(presence.apply(snapshots, now: clock.now()))
         follow = Task { [weak self] in
             for await change in changes {
                 guard let self, !Task.isCancelled else { break }
@@ -255,11 +302,17 @@ actor DeviceDriverDirectory {
             }
             await self?.followEnded()
         }
+        controlFollow = Task { [weak self] in
+            for await changedDevices in controlStream {
+                guard let self, !Task.isCancelled else { break }
+                await self.settle(changedDevices)
+            }
+        }
     }
 
-    private func received(_ change: SessionLeaseChange) {
+    private func received(_ change: SessionLeaseChange) async {
         guard !stopped else { return }
-        settle(presence.record(change, now: clock.now()))
+        await settle(presence.record(change, now: clock.now()))
     }
 
     /// The Session observation ended by itself: follow again at once, so the listeners never keep
@@ -268,6 +321,8 @@ actor DeviceDriverDirectory {
         guard follow != nil, !stopped else { return }
         Self.logger.debug("Device drivers stopped following Sessions; restarting")
         follow = nil
+        controlFollow?.cancel()
+        controlFollow = nil
         startup = nil
         await start()
         guard follow == nil else { return }
@@ -276,17 +331,21 @@ actor DeviceDriverDirectory {
         listeners = [:]
     }
 
-    private func expire() {
+    private func expire() async {
         deadline = nil
-        settle(presence.expire(now: clock.now()))
+        await settle(presence.expire(now: clock.now()))
     }
 
     /// Tells the listeners of `changed` and arms the next grace deadline.
-    private func settle(_ changed: Set<DeviceID>) {
+    private func settle(_ changed: Set<DeviceID>) async {
         if !changed.isEmpty { anyChange.notifyAll() }
         for deviceID in changed {
-            let drivers = presence.drivers(for: deviceID)
-            for continuation in (listeners[deviceID] ?? [:]).values { continuation.yield(drivers) }
+            guard let deviceListeners = listeners[deviceID], !deviceListeners.isEmpty else { continue }
+            let snapshot = Snapshot(
+                drivers: presence.drivers(for: deviceID),
+                controller: await controlHolder(deviceID)
+            )
+            for continuation in (listeners[deviceID] ?? [:]).values { continuation.yield(snapshot) }
         }
         guard let next = presence.nextDeadline() else {
             deadline?.task.cancel()

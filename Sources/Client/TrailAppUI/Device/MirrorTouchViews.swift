@@ -122,6 +122,9 @@ struct RemoteTouchCursorLayer: View {
     let now: TimeInterval
     /// The area the names keep inside, in the same view coordinates as `place`.
     let screen: CGRect
+    /// Single-agent control mode keeps floating name tags off by default (the bottom control pill
+    /// already names the controlling agent and avoids bezel clipping).
+    var showsNameTags = false
     let ringShape: (CGPoint) -> CGAffineTransform?
     let place: (CGPoint) -> CGPoint?
 
@@ -142,7 +145,7 @@ struct RemoteTouchCursorLayer: View {
                                 .fixedSize()
                         }
                         .offset(x: finger.x, y: finger.y)
-                    if cursor.showsName {
+                    if showsNameTags, cursor.showsName {
                         RemoteTouchNameTag(author: cursor.author, appearance: appearance)
                             .modifier(TagPlacement(finger: finger, screen: screen))
                     }

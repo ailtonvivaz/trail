@@ -388,6 +388,12 @@ actor FakeTrailMCPClient: TrailMCPClient {
         var releaseDevice: @Sendable (String) async throws -> DeviceUseReleaseReceipt = { _ in
             throw FakeTrailMCPClientError.unimplemented
         }
+        var deviceControl: @Sendable (String) async throws -> DeviceControlState = { _ in
+            throw FakeTrailMCPClientError.unimplemented
+        }
+        var releaseDeviceControl: @Sendable (String) async throws -> DeviceControlReleaseReceipt = { _ in
+            throw FakeTrailMCPClientError.unimplemented
+        }
         var takeOverDevice: @Sendable (String) async throws -> DeviceTakeOverReceipt = { _ in
             throw FakeTrailMCPClientError.unimplemented
         }
@@ -704,6 +710,8 @@ actor FakeTrailMCPClient: TrailMCPClient {
         case deleteDevice(deviceID: String)
         case useDevice(deviceID: String)
         case releaseDevice(deviceID: String)
+        case deviceControl(deviceID: String)
+        case releaseDeviceControl(deviceID: String)
         case takeOverDevice(deviceID: String)
         case physicalDevicePreferences
         case setPhysicalDevicePreferences(PhysicalDevicePreferences)
@@ -1468,6 +1476,16 @@ actor FakeTrailMCPClient: TrailMCPClient {
     func releaseDevice(deviceID: String) async throws -> DeviceUseReleaseReceipt {
         invocations.append(.releaseDevice(deviceID: deviceID))
         return try await handlers.releaseDevice(deviceID)
+    }
+
+    func deviceControl(deviceID: String) async throws -> DeviceControlState {
+        invocations.append(.deviceControl(deviceID: deviceID))
+        return try await handlers.deviceControl(deviceID)
+    }
+
+    func releaseDeviceControl(deviceID: String) async throws -> DeviceControlReleaseReceipt {
+        invocations.append(.releaseDeviceControl(deviceID: deviceID))
+        return try await handlers.releaseDeviceControl(deviceID)
     }
 
     func takeOverDevice(deviceID: String) async throws -> DeviceTakeOverReceipt {

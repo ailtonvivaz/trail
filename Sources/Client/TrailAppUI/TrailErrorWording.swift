@@ -64,6 +64,8 @@ public enum TrailErrorWording {
             return Entry(category: .invalidRequest, text: "error.fill_verification_failed")
         case .claimConflict, .observationStale, .internal:
             return Entry(category: .unexpected, text: "error.unexpected")
+        case .deviceControlConflict:
+            return Entry(category: .device, text: "error.device_control_conflict")
         case .deviceInUse:
             return Entry(category: .device, text: "error.device_in_use")
         case .deviceInUseByThisTrail:

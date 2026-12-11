@@ -60,6 +60,7 @@ struct MirrorView: View {
         }
         .remoteHaptic(trigger: holdCount) { _, _ in RemoteFeedback.gesture }
         .remoteHaptic(trigger: workspace.keyCount) { _, _ in RemoteFeedback.key }
+        .remoteHaptic(trigger: workspace.presence.nudgeCount) { _, new in new > 0 ? RemoteFeedback.blocked : nil }
         #if DEBUG
         // Debug launch argument `-TrailRemoteFullScreenDemo YES`: enters Full Screen after 1.5 s
         // and leaves 3 s later, so the transition can be recorded without touching the device.

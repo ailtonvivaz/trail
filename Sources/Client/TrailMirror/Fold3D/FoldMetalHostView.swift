@@ -108,6 +108,7 @@ public final class FoldMetalHostView: NSView {
         animation.autoreverses = true
         animation.repeatCount = .infinity
         animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        animation.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
         return animation
     }
 
@@ -220,11 +221,13 @@ public struct FoldMirrorMetalView: UIViewRepresentable {
     public func makeUIView(context: Context) -> FoldMetalHostView {
         let view = FoldMetalHostView()
         view.attach(controller)
+        view.setPresenceGlow(presenceGlow)
         return view
     }
 
     public func updateUIView(_ uiView: FoldMetalHostView, context: Context) {
         uiView.attach(controller)
+        uiView.setPresenceGlow(presenceGlow)
     }
 
     public static func dismantleUIView(_ uiView: FoldMetalHostView, coordinator: ()) {
@@ -241,6 +244,11 @@ public final class FoldMetalHostView: UIView {
 
     private weak var controller: FoldMirrorController?
     private var displayLink: CADisplayLink?
+    private var presenceGlow: UIColor?
+    private var reduceMotionObserver: (any NSObjectProtocol)?
+
+    private static let breathingOpacityKey = "presence.breathing.opacity"
+    private static let breathingRadiusKey = "presence.breathing.radius"
 
     private var metalLayer: CAMetalLayer {
         guard let layer = layer as? CAMetalLayer else {
@@ -274,12 +282,62 @@ public final class FoldMetalHostView: UIView {
         applyAppearance()
     }
 
+    public func setPresenceGlow(_ color: UIColor?) {
+        presenceGlow = color
+        let opacity: Float = color == nil ? 0 : 0.85
+        if metalLayer.shadowOpacity != opacity || (color.map { metalLayer.shadowColor != $0.cgColor } ?? false) {
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(0.4)
+            if let color { metalLayer.shadowColor = color.cgColor }
+            metalLayer.shadowOffset = .zero
+            metalLayer.shadowRadius = 14
+            metalLayer.shadowOpacity = opacity
+            CATransaction.commit()
+        }
+        updateBreathing()
+    }
+
+    private func updateBreathing() {
+        guard presenceGlow != nil, !UIAccessibility.isReduceMotionEnabled else {
+            metalLayer.removeAnimation(forKey: Self.breathingOpacityKey)
+            metalLayer.removeAnimation(forKey: Self.breathingRadiusKey)
+            return
+        }
+        guard metalLayer.animation(forKey: Self.breathingOpacityKey) == nil else { return }
+        metalLayer.add(Self.breathing("shadowOpacity", from: Float(0.55), to: Float(0.95)), forKey: Self.breathingOpacityKey)
+        metalLayer.add(Self.breathing("shadowRadius", from: CGFloat(12), to: CGFloat(20)), forKey: Self.breathingRadiusKey)
+    }
+
+    private static func breathing(_ keyPath: String, from: Any, to: Any) -> CABasicAnimation {
+        let animation = CABasicAnimation(keyPath: keyPath)
+        animation.fromValue = from
+        animation.toValue = to
+        animation.duration = 2
+        animation.autoreverses = true
+        animation.repeatCount = .infinity
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        animation.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+        return animation
+    }
+
     override public func didMoveToWindow() {
         super.didMoveToWindow()
         guard window != nil else {
             stop()
+            if let reduceMotionObserver { NotificationCenter.default.removeObserver(reduceMotionObserver) }
+            reduceMotionObserver = nil
             return
         }
+        if reduceMotionObserver == nil {
+            reduceMotionObserver = NotificationCenter.default.addObserver(
+                forName: UIAccessibility.reduceMotionStatusDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateBreathing() }
+            }
+        }
+        updateBreathing()
         applyAppearance()
         updateDrawableSize()
         guard displayLink == nil else { return }

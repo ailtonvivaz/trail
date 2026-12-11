@@ -173,6 +173,20 @@ extension TrailCoreAPI.APIProtocol {
         _ = input
         throw CoreAPIStubError.unimplemented("renewRemoteClientCertificate")
     }
+
+    func getDeviceControl(
+        _ input: Operations.GetDeviceControl.Input
+    ) async throws -> Operations.GetDeviceControl.Output {
+        _ = input
+        throw CoreAPIStubError.unimplemented("getDeviceControl")
+    }
+
+    func releaseDeviceControl(
+        _ input: Operations.ReleaseDeviceControl.Input
+    ) async throws -> Operations.ReleaseDeviceControl.Output {
+        _ = input
+        throw CoreAPIStubError.unimplemented("releaseDeviceControl")
+    }
 }
 
 /// A core client no operation of which may be reached: stands behind a full-wire test of an operation

@@ -415,7 +415,7 @@ public final class MirrorRemoteTouches {
             receivedCount += 1
         }
         if let author = touch.author {
-            appearances.register(author.instanceID)
+            appearances.register(author)
             lastAuthor = author
         }
         touches.receive(

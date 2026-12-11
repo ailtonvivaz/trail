@@ -10,6 +10,8 @@ public protocol DevicePresenceServicing: Sendable {
     ) async -> AsyncThrowingStream<AppObserved<DeviceDrivers>, any Error>
     /// This app's own instance id, to leave itself out of the list.
     var presenceInstanceID: String { get }
+    /// Immediately clears any active agent's exclusive control reservation on `deviceID` (human Take Over).
+    func releaseDeviceControl(deviceID: String) async throws -> DeviceControlReleaseReceipt
 }
 
 extension DevicePresenceServicing {
@@ -21,4 +23,16 @@ extension DevicePresenceServicing {
     }
 
     public var presenceInstanceID: String { "" }
+
+    public func releaseDeviceControl(deviceID: String) async throws -> DeviceControlReleaseReceipt {
+        DeviceControlReleaseReceipt(
+            deviceID: deviceID,
+            released: false,
+            previousController: nil,
+            metadata: ResponseMetadata(
+                protocolVersion: .current,
+                correlationID: "local-noop"
+            )
+        )
+    }
 }

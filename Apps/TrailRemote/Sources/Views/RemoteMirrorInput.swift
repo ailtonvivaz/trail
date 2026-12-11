@@ -27,17 +27,27 @@ struct RemoteScreenTouchInput: View {
     /// A finger landed: the keyboard focus follows.
     @State private var focusRequest = 0
 
+    private var effectiveAcceptsInput: Bool {
+        acceptsInput && !workspace.presence.isControlledByAgent
+    }
+
     var body: some View {
         ZStack {
             MultiTouchSurface(reachArea: reachArea, onTouchDown: { focusRequest += 1 }) { contacts in
-                router.handle(contacts, workspace: workspace, acceptsInput: acceptsInput, point: devicePoint) {
+                if workspace.presence.isControlledByAgent {
+                    if contacts.contains(where: { $0.phase == .began && devicePoint($0.location) != nil }) {
+                        workspace.presence.notifyBlockedInput()
+                    }
+                    return
+                }
+                router.handle(contacts, workspace: workspace, acceptsInput: effectiveAcceptsInput, point: devicePoint) {
                     trails.apply($0)
                 }
             }
             RemoteTouchTrailsView(trails: $trails, place: place)
         }
-        .deviceKeyboardInput(for: workspace, acceptsInput: acceptsInput, focusRequest: focusRequest, onEscape: onEscape)
-        .onChange(of: acceptsInput) { _, accepts in
+        .deviceKeyboardInput(for: workspace, acceptsInput: effectiveAcceptsInput, focusRequest: focusRequest, onEscape: onEscape)
+        .onChange(of: effectiveAcceptsInput) { _, accepts in
             if !accepts { cancelTouches() }
         }
         .onDisappear { cancelTouches() }
@@ -77,15 +87,28 @@ struct RemoteFoldInput: View {
         self.acceptsInput = acceptsInput
     }
 
+    private var effectiveAcceptsInput: Bool {
+        acceptsInput && !workspace.presence.isControlledByAgent
+    }
+
     var body: some View {
         // Off the lit screen a finger turns the model, so nothing off this surface is its own.
         ZStack {
             MultiTouchSurface(reachArea: { .null }, onTouchDown: { focusRequest += 1 }) { contacts in
+                if workspace.presence.isControlledByAgent {
+                    if contacts.contains(where: {
+                        $0.phase == .began && (driver.mirror.normalizedDevicePoint(atViewPoint: $0.location) != nil
+                            || RemoteFoldTouchRouter.isNearScreen($0.location, mirror: driver.mirror))
+                    }) {
+                        workspace.presence.notifyBlockedInput()
+                    }
+                    return
+                }
                 let settled = router.handle(
                     contacts,
                     workspace: workspace,
                     driver: driver,
-                    acceptsInput: acceptsInput,
+                    acceptsInput: effectiveAcceptsInput,
                     drawing: { drawn(by: $0) }
                 )
                 if settled { settleCount += 1 }
@@ -96,8 +119,11 @@ struct RemoteFoldInput: View {
             }
             #endif
         }
-        .deviceKeyboardInput(for: workspace, acceptsInput: acceptsInput, focusRequest: focusRequest)
+        .deviceKeyboardInput(for: workspace, acceptsInput: effectiveAcceptsInput, focusRequest: focusRequest)
         .remoteHaptic(trigger: settleCount) { _, _ in RemoteFeedback.settle }
+        .onChange(of: effectiveAcceptsInput) { _, accepts in
+            if !accepts { endGestures() }
+        }
         .onDisappear { endGestures() }
     }
 

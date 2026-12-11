@@ -461,7 +461,9 @@ private let deviceModelStore: DaemonDeviceModelStore
         self.deviceDrivers = DeviceDriverDirectory(
             clock: screenStreamClock,
             leaseChanges: { leaseChanges.changes() },
-            sessions: { await runtimeService.sessionSnapshots() }
+            sessions: { await runtimeService.sessionSnapshots() },
+            controlHolder: { deviceID in await runtimeService.deviceControlHolder(for: deviceID) },
+            controlChanges: { await runtimeService.deviceControlChanges() }
         )
         self.screenStreamClock = screenStreamClock
         self.networkEventBroker = networkEventBroker
@@ -734,6 +736,23 @@ private let deviceModelStore: DaemonDeviceModelStore
     func takeOverDevice(deviceID: DeviceID) async throws -> DeviceHolder? {
         try requireAdmission()
         return try await runtimeService.takeOverDevice(deviceID: deviceID)
+    }
+
+    /// Reads the single agent currently holding exclusive control of `deviceID`, or `nil` when free.
+    func deviceControlHolder(for deviceID: DeviceID) async throws -> DeviceControlHolder? {
+        try requireAdmission()
+        return await runtimeService.deviceControlHolder(for: deviceID)
+    }
+
+    /// Immediately clears any active agent's exclusive control reservation on `deviceID` (human Take Over).
+    /// Also drops any lingering grace entry in `deviceDrivers` so clients update immediately.
+    func releaseDeviceControl(for deviceID: DeviceID) async throws -> DeviceControlHolder? {
+        try requireAdmission()
+        let previous = await runtimeService.releaseDeviceControl(for: deviceID)
+        if let previous {
+            await deviceDrivers.clearGrace(for: deviceID, instanceID: previous.clientInstanceID)
+        }
+        return previous
     }
 
     /// A power transition (stop/restart) of one device. Runtime admission is fenced immediately:

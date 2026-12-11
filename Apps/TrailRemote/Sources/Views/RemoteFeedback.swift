@@ -18,6 +18,8 @@ enum RemoteFeedback {
     static let success = SensoryFeedback.success
     /// It did not work.
     static let failure = SensoryFeedback.error
+    /// An accidental tap/drag on the mirror while an agent holds exclusive control.
+    static let blocked = SensoryFeedback.warning
 }
 
 private struct RemoteHaptic<Trigger: Equatable>: ViewModifier {

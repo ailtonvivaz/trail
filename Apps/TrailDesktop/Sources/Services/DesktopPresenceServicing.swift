@@ -10,4 +10,8 @@ extension TrailDesktopService: DevicePresenceServicing {
     }
 
     nonisolated var presenceInstanceID: String { client.clientInstanceID }
+
+    func releaseDeviceControl(deviceID: String) async throws -> DeviceControlReleaseReceipt {
+        try await client.releaseDeviceControl(deviceID: deviceID)
+    }
 }

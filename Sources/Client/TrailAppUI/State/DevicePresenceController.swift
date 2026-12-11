@@ -4,24 +4,34 @@ import TrailClient
 import TrailLogging
 import TrailMirror
 
-/// Who else uses the device this mirror shows (another Trail Desktop, the CLI, an MCP server), as
-/// the daemon pushes it (`deviceDrivers` topic). This app is left out. Follows only while a view
-/// holds it (`follow()` in a `.task`), so nothing is read when no mirror shows.
+/// Tracks who controls the device this mirror shows, pushed live by the daemon on `deviceDrivers`.
+///
+/// Desktop and Trail Remote represent the same human and never put each other in Watch mode or
+/// draw a presence glow for each other. Only an external agent (CLI or MCP client) holding
+/// exclusive control triggers Watch mode, the presence glow, and the bottom `AgentControlPill`.
 @MainActor
 @Observable
 public final class DevicePresenceController {
-    /// The other clients using the device, oldest first.
+    /// Other clients using the device, oldest first (excluding this client).
     public private(set) var drivers: [DeviceDriver] = []
+    /// The single agent (CLI or MCP client) currently holding exclusive control, or `nil` when free.
+    public private(set) var controllingAgent: DeviceDriver?
+    /// True while a human Take Over request is in flight.
+    public private(set) var isTakingOver = false
+    /// Incremented on accidental mirror touch/click/drag while watching an agent: drives the bottom
+    /// pill's shake + Take Over highlight (and Remote's warning haptic).
+    public private(set) var nudgeCount = 0
 
     private let deviceID: String
     private let service: any DevicePresenceServicing
-    /// Each client's shape and color, shared with the remote touches.
+    /// Each client's symbol, brand color and shape, shared with the remote touches.
     public let appearances: DriverAppearanceRegistry
-    /// The client whose touch came last, from the remote touches: the ring takes its color.
+    /// The client whose touch came last, from the remote touches.
     @ObservationIgnored private let lastToucher: @MainActor () -> TrailClientAuthor?
-    /// Told the instance ids of the other clients each time they change (none once following
-    /// ends): the remote touches keep a client's cursor standing by only while it is here.
+    /// Told the instance ids of active remote drivers each time they change (none once following
+    /// ends or after Take Over): the remote touches keep a client's cursor standing by only while present.
     @ObservationIgnored private let driversChanged: @MainActor (Set<String>) -> Void
+    @ObservationIgnored private var hapticTask: Task<Void, Never>?
 
     public init(
         deviceID: String,
@@ -37,29 +47,34 @@ public final class DevicePresenceController {
         self.lastToucher = lastToucher
     }
 
-    /// The driver whose color the ring shows: the last client that touched, while it is still
-    /// present; else the newest one present. Nil with nobody else here.
+    /// True while an external agent (CLI or MCP) holds exclusive control of this device.
+    public var isControlledByAgent: Bool {
+        controllingAgent != nil
+    }
+
+    /// The driver whose color the ring shows: the single controlling agent (nil when free).
     public var lead: DeviceDriver? {
-        let touched = lastToucher().map(\.instanceID)
-        return drivers.first { $0.client.instanceID == touched } ?? drivers.last
+        controllingAgent
     }
 
-    /// The drivers with the lead first and the others after it in arrival order: the order the
-    /// sentence and the legend say them in.
+    /// Controlling agent first (at most one in exclusive control mode).
     public var leadFirstDrivers: [DeviceDriver] {
-        guard let lead else { return [] }
-        return [lead] + drivers.filter { $0.client.instanceID != lead.client.instanceID }
+        guard let controllingAgent else { return [] }
+        return [controllingAgent]
     }
 
-    /// The ring's color: the lead's. Nil with nobody else here.
+    /// The presence glow's color: the controlling agent's fixed semantic brand color, or `nil` when free.
     public var ringColor: MirrorPlatformColor? {
-        lead.flatMap { appearances.appearance(for: $0.client.instanceID)?.color }
+        guard let controllingAgent else { return nil }
+        return appearances.appearance(for: controllingAgent.client.instanceID)?.color
+            ?? DriverAppearance.brand(for: controllingAgent.client).color
     }
 
-    /// Follows the device's drivers until the calling task is cancelled; then shows nobody.
+    /// Follows the device's drivers and control state until the calling task is cancelled.
     public func follow() async {
         defer {
             drivers = []
+            controllingAgent = nil
             driversChanged([])
         }
         let own = service.presenceInstanceID
@@ -67,14 +82,71 @@ public final class DevicePresenceController {
         do {
             for try await observed in stream {
                 guard case let .value(value) = observed else { continue }
-                let others = value.excluding(instanceID: own)
-                for driver in others { appearances.register(driver.client.instanceID) }
-                drivers = others
-                driversChanged(Set(others.map(\.client.instanceID)))
+                apply(value, ownInstanceID: own)
             }
         } catch {
             // The stream reconnects by itself; an end is a cancelled task or a gone daemon.
             AppUILog.presence.debug("Device presence observation ended \(error: error)")
+        }
+    }
+
+    /// Immediately clears the controlling agent's reservation (human Take Over) and restores human
+    /// controls without locking the device.
+    public func takeOver() {
+        guard controllingAgent != nil, !isTakingOver else { return }
+        isTakingOver = true
+        let service = self.service
+        let deviceID = self.deviceID
+        Task { @MainActor [weak self] in
+            defer { self?.isTakingOver = false }
+            do {
+                _ = try await service.releaseDeviceControl(deviceID: deviceID)
+                guard let self else { return }
+                self.controllingAgent = nil
+                self.driversChanged([])
+            } catch {
+                AppUILog.presence.debug("Device control take over failed \(error: error)")
+            }
+        }
+    }
+
+    /// Called immediately on press (`mouseDown` / touch down) when the person accidentally clicks,
+    /// taps, or drags the mirror while an agent holds control.
+    public func notifyBlockedInput() {
+        guard isControlledByAgent else { return }
+        nudgeCount += 1
+        hapticTask?.cancel()
+        hapticTask = PlatformHaptics.playBlockedControlNudge()
+    }
+
+    private func apply(_ value: DeviceDrivers, ownInstanceID: String) {
+        let others = value.excluding(instanceID: ownInstanceID)
+        for driver in others {
+            appearances.register(driver.client)
+        }
+        let agent: DeviceDriver? = if let controller = value.controller,
+                                      Self.isAgentKind(controller.client.kind)
+        {
+            controller
+        } else {
+            nil
+        }
+        if let agent {
+            appearances.register(agent.client)
+        }
+        drivers = others
+        controllingAgent = agent
+        if let agent {
+            driversChanged([agent.client.instanceID])
+        } else {
+            driversChanged([])
+        }
+    }
+
+    private static func isAgentKind(_ kind: TrailClientKind) -> Bool {
+        switch kind {
+        case .cli, .mcp: true
+        case .desktop, .remote, .test, .unknown, .daemon: false
         }
     }
 }

@@ -59,6 +59,10 @@ enum TrailMCPToolCatalog {
             + DeviceForgetTool.definitions(client: client)
             + DeviceDeleteTool.definitions(client: client)
             + DeviceUseTool.definitions(client: client)
+            + DeviceControlTool.definitions(
+                client: client,
+                environmentDeviceID: environmentDeviceID
+            )
             + DevicePreferencesTool.definitions(client: client)
             + CaptureTool.definitions(
                 client: client,

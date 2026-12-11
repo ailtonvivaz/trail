@@ -75,6 +75,20 @@ struct MirrorInputSurface: ViewModifier {
             .onChange(of: interactionPolicy) { _, policy in
                 interactionPolicyChanged(to: policy)
             }
+            .onChange(of: workspace.presence.isControlledByAgent) { _, controlled in
+                guard controlled else { return }
+                mirrorFocused = false
+                textPump.cancel()
+                if pointerActive {
+                    workspace.pointerCancelled()
+                    pointerActive = false
+                }
+                multiTouch.cancel()
+                touch.clear()
+                gestureSuppressed = false
+                gestureRoute = nil
+                entryWait = nil
+            }
             .onChange(of: textInputOwnership) { _, _ in
                 mirrorFocused = false
                 textPump.cancel()
@@ -220,6 +234,7 @@ struct MirrorInputSurface: ViewModifier {
                     viewPoint != nil
                         && interactionPolicy.route(.pointerBegan) == .device
                         && workspace.mirrorTakesTouches
+                        && !workspace.presence.isControlledByAgent
                 },
                 began: { [workspace] in workspace.pointerBegan(at: $0) },
                 moved: { [workspace] in workspace.pointerMoved(to: $0) },
@@ -279,6 +294,13 @@ struct MirrorInputSurface: ViewModifier {
             gestureSuppressed = true
             return false
         }
+        // Watch mode: block accidental clicks and drags immediately on press (mouseDown), nudging
+        // the bottom AgentControlPill and playing the Force Touch trackpad haptic.
+        if workspace.presence.isControlledByAgent {
+            workspace.presence.notifyBlockedInput()
+            gestureSuppressed = true
+            return false
+        }
         // ⌥ (or a ⌥ drag) belongs to the multi-finger layer: no single finger under it.
         guard !multiTouch.claimsPointer else {
             gestureSuppressed = true
@@ -303,7 +325,8 @@ struct MirrorInputSurface: ViewModifier {
               pointerOverScreen || pointerActive,
               !gestureSuppressed,
               interactionPolicy.route(.pointerBegan) == .device,
-              workspace.mirrorTakesTouches
+              workspace.mirrorTakesTouches,
+              !workspace.presence.isControlledByAgent
         else { return nil }
         return MirrorTouchPointer.style(shape: pointerShape, pressed: pointerActive)
     }
@@ -339,6 +362,10 @@ struct MirrorInputSurface: ViewModifier {
               workspace.isReady,
               interactionPolicy.route(.type) == .device
         else { return .ignored }
+        if workspace.presence.isControlledByAgent {
+            workspace.presence.notifyBlockedInput()
+            return .handled
+        }
         guard let input = ScreenKeyboardInputMapper.input(
             key: press.key,
             characters: press.characters,

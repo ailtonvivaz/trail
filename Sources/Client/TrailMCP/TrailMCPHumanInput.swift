@@ -22,12 +22,14 @@ struct TrailMCPHumanInput: Sendable {
         "set_command_link",
         "release_device",
         "take_over_device",
+        "release_device_control",
     ]
 
     /// Tools in `confirmedTools` whose effect is disruptive but not irreversible: the refusal says
     /// what happens instead of "cannot be undone".
     static let reversibleConfirmedTools: Set<String> = [
         "restart_adb_server", "set_command_link", "release_device", "take_over_device",
+        "release_device_control",
     ]
 
     /// Tools that confirm only some of their operations: the operation names that need the person's
@@ -218,6 +220,9 @@ struct TrailMCPHumanInput: Sendable {
         case "take_over_device":
             let target = arguments["deviceId"]?.stringValue ?? "the device"
             return "Take \(target) over from another Trail on this Mac: that Trail's Session on it ends"
+        case "release_device_control":
+            let target = arguments["deviceId"]?.stringValue ?? "the device"
+            return "Release the active agent's exclusive control on \(target)"
         case "release_device":
             let target = arguments["deviceId"]?.stringValue ?? "the device"
             return "Stop using \(target): every other client of it (agents, CLI) is interrupted"

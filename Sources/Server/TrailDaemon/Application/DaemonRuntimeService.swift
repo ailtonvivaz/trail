@@ -430,6 +430,21 @@ struct DaemonRuntimeService: Sendable {
         }
     }
 
+    /// Current single-agent exclusive control holder for `deviceID`, or `nil` when free.
+    func deviceControlHolder(for deviceID: DeviceID) async -> DeviceControlHolder? {
+        await runtime.deviceControlHolder(for: deviceID)
+    }
+
+    /// Immediately clears any active agent's exclusive control reservation on `deviceID`.
+    func releaseDeviceControl(for deviceID: DeviceID) async -> DeviceControlHolder? {
+        await runtime.releaseDeviceControl(for: deviceID)
+    }
+
+    /// Emits devices whose exclusive agent control holder changed.
+    func deviceControlChanges() async -> AsyncStream<Set<DeviceID>> {
+        await runtime.deviceControlChanges()
+    }
+
     /// Takes a device over from the other Trail on this Mac that drives it, at the user's request.
     /// Returns who had it, `nil` when nobody else did.
     func takeOverDevice(deviceID: DeviceID) async throws -> DeviceHolder? {

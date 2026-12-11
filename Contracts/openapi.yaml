@@ -458,6 +458,59 @@ paths:
                 $ref: "#/components/schemas/DeviceDriversResponse"
         default:
           $ref: "#/components/responses/ErrorResponse"
+  /v0/device-control:
+    post:
+      operationId: getDeviceControl
+      description: >-
+        Reads the single agent (CLI or MCP client) currently holding exclusive control of the device,
+        or absent when the device is free for human or agent use. Never opens a Session.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceControlRequest"
+      responses:
+        "200":
+          description: The current exclusive agent control state.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceControlResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/device-control-releases:
+    post:
+      operationId: releaseDeviceControl
+      description: >-
+        Immediately clears any active agent's exclusive control reservation on the device (human Take Over
+        or explicit release) and restores normal controls. Does not lock the device for humans and never
+        retires the device's Session.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceControlReleaseRequest"
+      responses:
+        "200":
+          description: Whether an active agent reservation was cleared and who held it.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceControlReleaseResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
   /v0/protected-screens:
     post:
       operationId: getProtectedScreen
@@ -5693,7 +5746,8 @@ components:
     DeviceDriversResponse:
       description: >-
         Who uses one device, oldest first. Clients are listed by instance id: a client
-        with several leases is one entry.
+        with several leases is one entry. `controller` names the single agent (CLI or MCP client)
+        currently holding exclusive control, absent when the device is free.
       type: object
       additionalProperties: false
       required: [deviceId, drivers]
@@ -5705,6 +5759,55 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DeviceDriver"
+        controller:
+          $ref: "#/components/schemas/DeviceDriver"
+    DeviceControlRequest:
+      type: object
+      additionalProperties: false
+      required: [deviceId]
+      properties:
+        deviceId:
+          type: string
+          minLength: 1
+    DeviceControlResponse:
+      description: >-
+        Single-agent exclusive control state for one device. `controller` is absent when the device
+        is free.
+      type: object
+      additionalProperties: false
+      required: [deviceId, metadata]
+      properties:
+        deviceId:
+          type: string
+          minLength: 1
+        controller:
+          $ref: "#/components/schemas/DeviceDriver"
+        metadata:
+          $ref: "#/components/schemas/ResponseMetadata"
+    DeviceControlReleaseRequest:
+      type: object
+      additionalProperties: false
+      required: [deviceId]
+      properties:
+        deviceId:
+          type: string
+          minLength: 1
+    DeviceControlReleaseResponse:
+      description: >-
+        Result of clearing an agent's exclusive control reservation on a device.
+      type: object
+      additionalProperties: false
+      required: [deviceId, released, metadata]
+      properties:
+        deviceId:
+          type: string
+          minLength: 1
+        released:
+          type: boolean
+        previousController:
+          $ref: "#/components/schemas/DeviceDriver"
+        metadata:
+          $ref: "#/components/schemas/ResponseMetadata"
     DeviceDriver:
       type: object
       additionalProperties: false
@@ -11722,6 +11825,7 @@ components:
         - simulator_feature_disabled
         - screen_reader_state_mismatch
         - claim_conflict
+        - device_control_conflict
         - device_in_use
         - device_in_use_by_this_trail
         - confirmation_required

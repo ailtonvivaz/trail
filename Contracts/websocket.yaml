@@ -1377,10 +1377,12 @@ x-trail-topics:
     params: none
     payload: openapi.yaml#/components/schemas/DeviceDriversResponse (deviceId required on subscribe)
     source: >-
-      recomputed from the device's Session owners at every lease acquired or released (the same lifecycle
-      records as `sessions`), and once more when a client's 15 s grace after its last lease ends (a deadline
-      timer, not a tick); never reads the device and never opens a Session. The daemon's own owners are
-      left out. Every subscriber gets the same list; a client hides its own entry by instance id
+      recomputed from the device's Session owners and exclusive agent control state at every lease
+      acquired or released, on Take Over / control release, and once more when a client's 15 s grace
+      after its last lease ends (a deadline timer, not a tick); never reads the device and never opens
+      a Session. The daemon's own owners are left out. `controller` carries the single agent (CLI or
+      MCP) holding exclusive control, absent when free. Every subscriber gets the same snapshot; a
+      client hides its own entry by instance id
   - name: deviceArt
     class: state
     scope: global

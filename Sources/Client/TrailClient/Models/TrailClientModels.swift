@@ -86,6 +86,7 @@ public enum TrailClientErrorCode: String, Codable, Hashable, Sendable, CaseItera
     case simulatorFeatureDisabled = "simulator_feature_disabled"
     case screenReaderStateMismatch = "screen_reader_state_mismatch"
     case claimConflict = "claim_conflict"
+    case deviceControlConflict = "device_control_conflict"
     case deviceInUse = "device_in_use"
     /// The operation needs a device this Trail is using: stop that use first.
     case deviceInUseByThisTrail = "device_in_use_by_this_trail"

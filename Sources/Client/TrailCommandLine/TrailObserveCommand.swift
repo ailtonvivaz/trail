@@ -1263,7 +1263,11 @@ private func observeAppDataTableLine(
 }
 
 private func observeDeviceDriversLine(_ value: DeviceDrivers, mark: ObserveMark) -> String {
-    observePrefix("deviceDrivers", mark) + " device=\(value.deviceID) " + deviceDriversText(value.drivers)
+    let suffix = value.controller.map { driver in
+        let name = driver.client.name.map { "\"\(terminalSafeLogText($0))\"" } ?? driver.client.instanceID
+        return " controller=\(name)(\(driver.client.kind.rawValue))"
+    } ?? ""
+    return observePrefix("deviceDrivers", mark) + " device=\(value.deviceID) " + deviceDriversText(value.drivers) + suffix
 }
 
 /// One reading's line: `describe` for an available value, the error for an unavailable one.

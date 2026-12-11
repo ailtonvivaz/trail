@@ -33,10 +33,11 @@ swift build                                   # all library targets
 swift build --package-path Executables        # trail + traild
 Apps/TrailDesktop/Scripts/generate-project.sh # then open or xcodebuild Apps/TrailDesktop/TrailDesktop.xcodeproj
 Apps/TrailRemote/Scripts/generate-project.sh
-timeout 900 swift test --filter TrailRuntimeTests   # always filter to the targets you touched
+timeout 900 swift test --filter '^TrailRuntimeTests\.<Suite>'  # filter to the new/modified test suite
 ```
 
-- Run the tests of what you changed, not the whole suite.
+- **Never run the whole test suite.** Keep tests fast during development: run at most the new or modified tests while
+  working; broader touched-target tests run only right before opening a PR or landing.
 - Use your own `TRAIL_HOME` when running a daemon you built, so it never touches an installed Trail.
 
 ## Rules

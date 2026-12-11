@@ -31,6 +31,7 @@ struct TrailMCPToolContractTests {
     static let interruptingTools: Set<String> = [
         "reset_camera_runtime",
         "release_device",
+        "release_device_control",
         "take_over_device",
         "disconnect_device",
         "restart_adb_server",
