@@ -15,6 +15,9 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
     private var windows: [String: NSWindow] = [:]
     private var minimums: [String: DetachedWindowMinimum] = [:]
     private var accessories: [String: DetachedTitlebarAccessory] = [:]
+    /// The shape each window was last fitted to: an observation that fires for a write of the
+    /// same value (an agent acting rewrites the workspace's state) must not undo the owner's resize.
+    private var shapes: [String: WindowShape] = [:]
 
     /// The title bar's height over the content (`fullSizeContentView`).
     static let titlebarHeight: CGFloat = 52
@@ -131,7 +134,8 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
         _ window: NSWindow,
         workspace: DeviceWorkspaceController,
         minimum: DetachedWindowMinimum,
-        turning: Bool
+        turning: Bool,
+        resizesWindow: Bool = true
     ) {
         let visibleHeight = (window.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
         let compactRow: CGFloat = workspace.device.platform == .android ? 200 : 170
@@ -140,7 +144,7 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
 
         if workspace.isFoldable {
             minimum.size = CGSize(width: max(minWidth, 260), height: 420)
-            if !turning {
+            if !turning, resizesWindow {
                 // The box every pose fits in, so a pose never resizes the window.
                 let side = visibleHeight * 0.72
                 window.setContentSize(NSSize(width: side, height: side))
@@ -160,6 +164,7 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
         )
         let minHeight: CGFloat = workspace.screenShowsWide ? 260 : 380
         minimum.size = CGSize(width: minWidth, height: minHeight)
+        guard resizesWindow else { return }
 
         let scale = visibleHeight * 0.8 / max(base.width, base.height)
         let size = NSSize(
@@ -200,11 +205,16 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
                 else { return }
                 window.title = workspace.device.name
                 window.subtitle = workspace.device.runtimeDisplayName ?? ""
-                self.fit(window, workspace: workspace, minimum: minimum, turning: true)
+                let previous = self.shapes[deviceID]
                 self.observeShape(of: deviceID, window: window)
+                guard let current = self.shapes[deviceID], current != previous else { return }
+                // Only a turn or a fold changes the window's size; a new shell or a rename only
+                // refreshes the minimum, so a window the owner made smaller stays as they left it.
+                let reshapes = previous.map { $0.wide != current.wide || $0.foldable != current.foldable } ?? true
+                self.fit(window, workspace: workspace, minimum: minimum, turning: true, resizesWindow: reshapes)
             }
         }
-        _ = shape
+        shapes[deviceID] = shape
     }
 
     private struct WindowShape: Equatable {

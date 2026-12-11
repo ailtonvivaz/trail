@@ -460,6 +460,19 @@ private final class PresenceGlowLayerController {
     }
 }
 
+private struct PresenceGlowSuspendedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// True while the canvas around the glow is being resized: the glow fades out until the size
+    /// settles, so it never stretches to a stale rectangle.
+    public var presenceGlowSuspended: Bool {
+        get { self[PresenceGlowSuspendedKey.self] }
+        set { self[PresenceGlowSuspendedKey.self] = newValue }
+    }
+}
+
 /// The 2D presence glow rendered behind a device shell (or shell-less screen) via a single-pass
 /// analytic rounded-rectangle SDF Metal shader.
 public struct PresenceGlow: View {
@@ -474,6 +487,7 @@ public struct PresenceGlow: View {
     public let pad: CGFloat
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.presenceGlowSuspended) private var suspended
 
     public init(
         color: MirrorPlatformColor,
@@ -495,6 +509,8 @@ public struct PresenceGlow: View {
             pad: pad,
             isLightMode: colorScheme == .light
         )
+        .opacity(suspended ? 0 : 1)
+        .animation(.easeOut(duration: suspended ? 0.1 : 0.35), value: suspended)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

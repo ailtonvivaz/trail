@@ -53,6 +53,10 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
     @State private var screenArea: CGRect?
     /// The mirror is down long enough to say so: blurred, untouchable, with a notice.
     @State private var mirrorPaused = false
+    /// The canvas' size, and whether it is changing now: the presence glow fades while it does.
+    @State private var canvasSize: CGSize = .zero
+    @State private var hasSizedOnce = false
+    @State private var isResizing = false
 
     private static var canvasSpace: String { "deviceCanvas" }
 
@@ -122,6 +126,27 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
             .easeInOut(duration: FoldMirrorController.fadeDuration),
             value: foldMirror?.threeDOpacity
         )
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { canvasSize = $0 }
+        .task(id: canvasSize) { await settleResize() }
+        .environment(\.presenceGlowSuspended, isResizing)
+    }
+
+    /// A resize in flight keeps the glow hidden; it returns once the size held still for a moment.
+    /// The first layout is not a resize.
+    private func settleResize() async {
+        guard canvasSize != .zero else { return }
+        guard hasSizedOnce else {
+            hasSizedOnce = true
+            return
+        }
+        isResizing = true
+        do {
+            try await Task.sleep(for: .milliseconds(250))
+        } catch {
+            // A newer size replaced this wait: the glow stays hidden until that one settles.
+            return
+        }
+        isResizing = false
     }
 
     private var screen: some View {
