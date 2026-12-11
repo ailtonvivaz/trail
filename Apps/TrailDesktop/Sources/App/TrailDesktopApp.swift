@@ -35,7 +35,12 @@ struct TrailDesktopApp: App {
         // delegate closes it again when a capture opened the app alone) and reopens through
         // `MainWindowBridge` from the Dock, the menu bar and links.
         Window("app.title", id: MainWindowScene.id) {
-            MainWindowView(state: delegate.state, navigation: delegate.navigation, onboarding: delegate.onboarding)
+            MainWindowView(
+                state: delegate.state,
+                navigation: delegate.navigation,
+                onboarding: delegate.onboarding,
+                openSettings: { delegate.showSettings(tab: $0) }
+            )
         }
         .defaultSize(width: 1_280, height: 800)
         // About Trail and its Acknowledgments: own windows, opened from the app menu and from each other.
