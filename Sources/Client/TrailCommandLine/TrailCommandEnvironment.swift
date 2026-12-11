@@ -1966,7 +1966,7 @@ struct TrailCommandEnvironment: Sendable {
                 )
             },
             performInput: { deviceID, action, completion, scrollIntoView, expectScreenReader in
-                try await client.performInput(
+                try await client.performAgentInput(
                     deviceID: deviceID,
                     action: action,
                     completion: completion,
@@ -1975,10 +1975,10 @@ struct TrailCommandEnvironment: Sendable {
                 )
             },
             scroll: { deviceID, request in
-                try await client.scroll(deviceID: deviceID, request: request)
+                try await client.scrollAgent(deviceID: deviceID, request: request)
             },
             waitForSynchronization: { deviceID, applicationID, policy, baseline in
-                try await client.waitForSynchronization(
+                try await client.waitForAgentSynchronization(
                     deviceID: deviceID,
                     applicationID: applicationID,
                     policy: policy,
@@ -1986,7 +1986,7 @@ struct TrailCommandEnvironment: Sendable {
                 )
             },
             waitForElement: { deviceID, applicationID, condition, timeout, poll in
-                try await client.waitForElement(
+                try await client.waitForAgentElement(
                     deviceID: deviceID,
                     applicationID: applicationID,
                     condition: condition,
