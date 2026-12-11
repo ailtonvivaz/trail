@@ -298,6 +298,12 @@ private struct DetachedTitlebarControls: View {
     let onReattach: @MainActor () -> Void
     @Namespace private var glass
 
+    /// Return to Main Window moves into the `⋯` menu when the window is too narrow to show its button.
+    private var foldedReattach: (() -> Void)? {
+        guard model.compact else { return nil }
+        return { onReattach() }
+    }
+
     var body: some View {
         if let workspace = state.detachedWorkspaces[deviceID] {
             let headerTitle: String? = if model.titleHidden {
@@ -318,7 +324,7 @@ private struct DetachedTitlebarControls: View {
                     DeviceActionsMenu(
                         workspace: workspace,
                         headerTitle: headerTitle,
-                        onReattach: model.compact ? onReattach : nil
+                        onReattach: foldedReattach
                     )
                 }
             }
