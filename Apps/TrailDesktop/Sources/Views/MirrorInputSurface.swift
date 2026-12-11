@@ -318,8 +318,13 @@ struct MirrorInputSurface: ViewModifier {
     }
 
     /// The touch ring over a device screen that takes touches; the system pointer anywhere else
-    /// (the frame, an inspector hovering elements, a screen not ready for input).
+    /// (the frame, an inspector hovering elements, a screen not ready for input). While an agent
+    /// holds the device the ring carries an X in the agent's color, over the screen only.
     private var touchPointerStyle: PointerStyle? {
+        if let blockedColor = workspace.presence.ringColor {
+            guard touchPointerShape != nil, let pointerShape, pointerOverScreen else { return nil }
+            return MirrorTouchPointer.style(shape: pointerShape, pressed: false, blocked: blockedColor)
+        }
         guard touchPointerShape != nil,
               let pointerShape,
               pointerOverScreen || pointerActive,
