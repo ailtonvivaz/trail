@@ -7,9 +7,16 @@ import TrailScreenRecording
 /// The sound of one iOS Simulator, taken with a Core Audio process tap on every audio process that descends from
 /// the simulator's `launchd_sim` (the one whose arguments carry the UDID). The tap is private, does not mute the
 /// host (`.unmuted`) and mixes down to stereo; an aggregate device with only that tap is what the IOProc reads.
-/// Processes come and go while the simulator runs, so a listener on the system's process-object list rebuilds the
-/// tap's process list. The IOProc is not called while the
-/// simulator is silent: the writer fills the gap with silence from the host stamps.
+/// The IOProc is not called while the simulator is silent: the writer fills the gap with silence from the host
+/// stamps.
+///
+/// Following processes: a process that starts playing after the tap exists (VoiceOver's `vot`, the app) is not in
+/// it. A listener on the system's process-object list first asks the running tap to take the new list
+/// (`kAudioTapPropertyDescription`). Core Audio can refuse that for a tap in use (seen: `'!hog'`, every time, so
+/// the recording stayed silent); the tap and its aggregate are then rebuilt with the new list, the new chain
+/// built before the old one stops so the gap is only the switch itself, which the writer fills with silence. A
+/// rebuild that fails is logged at error level and ends the track (`markInterrupted`): a track that cannot follow
+/// the device is not passed off as its sound.
 ///
 /// Lifecycle: `start` returns at once and does the whole setup on `control`; `stop` runs the teardown on the same
 /// queue behind it, so a stop right after a start never leaves a tap behind. Every Core Audio object created is
@@ -17,23 +24,30 @@ import TrailScreenRecording
 ///
 /// Threading: `control` (serial) owns every field below and all Core Audio setup/teardown and listener work.
 /// The IOProc block runs on `io` (serial, a dispatch queue, not the HAL's realtime thread), copies the buffers
-/// into a `Data` and hands them to the sink there, so a slow sink can never stall the HAL.
+/// into a `Data` and hands them to the sink there, so a slow sink can never stall the HAL. Old and new chains
+/// share `io`, so blocks reach the sink in order across a rebuild.
 ///
 /// Permission: `start` asks `SystemAudioRecordingEnvironment.assertAllowed()` before any tap exists; refused means
 /// the setting is off (the video asked for sound anyway), the sink is abandoned as `.soundSettingOff` and nothing
 /// is created. A tap macOS refuses (`SystemAudioTapStatus`) reports `.denied` to the intent and abandons as
-/// `.permissionDenied`; any other failure abandons as `.captureFailed` with the status in the debug log.
+/// `.permissionDenied`; any other failure abandons as `.captureFailed` with the status in the error log.
 final class IOSSimulatorAudioTap: @unchecked Sendable {
     private let control = DispatchQueue(label: "dev.trail.ios-simulator.audio-tap.control")
     private let io = DispatchQueue(label: "dev.trail.ios-simulator.audio-tap.io", qos: .userInteractive)
 
+    /// One tap, the private aggregate that reads it and the IOProc on that aggregate. Fields stay unknown/nil
+    /// for the steps not reached, so `destroy` tolerates a half-built chain.
+    private struct Chain {
+        var description: CATapDescription?
+        var tapID = AudioObjectID(kAudioObjectUnknown)
+        var deviceID = AudioObjectID(kAudioObjectUnknown)
+        var procID: AudioDeviceIOProcID?
+    }
+
     // Confined to `control`.
     private var udid = ""
     private var sink: ScreenAudioWriter?
-    private var description: CATapDescription?
-    private var tapID = AudioObjectID(kAudioObjectUnknown)
-    private var deviceID = AudioObjectID(kAudioObjectUnknown)
-    private var procID: AudioDeviceIOProcID?
+    private var chain = Chain()
     private var listener: AudioObjectPropertyListenerBlock?
     private var simulatorRoot: pid_t?
     private var followed: Set<AudioObjectID> = []
@@ -57,16 +71,16 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
                 return
             }
             do {
-                try setUp()
+                try setUp(sink: sink)
             } catch let failure as TapFailure {
-                IOSSimulatorLog.runtime.debug(
+                IOSSimulatorLog.runtime.error(
                     "Simulator sound tap failed at \(failure.step, privacy: .public); status=\(Int(failure.status), privacy: .public)"
                 )
                 if failure.isPermission { SystemAudioRecordingEnvironment.current?.report(.denied) }
                 teardown()
                 sink.abandon(reason: failure.isPermission ? .permissionDenied : .captureFailed)
             } catch {
-                IOSSimulatorLog.runtime.debug("Simulator sound tap failed; cause=\(error: error)")
+                IOSSimulatorLog.runtime.error("Simulator sound tap failed; cause=\(error: error)")
                 teardown()
                 sink.abandon(reason: .captureFailed)
             }
@@ -94,82 +108,109 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
         var isPermission = false
     }
 
-    private func setUp() throws {
+    private func setUp(sink: ScreenAudioWriter) throws {
         let objects = Self.audioProcessObjects(root: &simulatorRoot, udid: udid)
         followed = Set(objects)
-
-        let description = CATapDescription(stereoMixdownOfProcesses: objects)
-        description.name = "Trail device audio \(udid)"
-        description.isPrivate = true
-        description.muteBehavior = .unmuted
-        self.description = description
-
-        var tap = AudioObjectID(kAudioObjectUnknown)
-        var status = AudioHardwareCreateProcessTap(description, &tap)
-        guard status == noErr else {
-            // Only macOS's own refusal status counts as a permission failure; the rest is `capture_failed`.
-            throw TapFailure(step: "create-tap", status: status, isPermission: SystemAudioTapStatus.isPermissionRefusal(status))
-        }
-        tapID = tap
-
-        var formatAddress = Self.address(kAudioTapPropertyFormat)
-        var asbd = AudioStreamBasicDescription()
-        var size = UInt32(MemoryLayout.size(ofValue: asbd))
-        status = AudioObjectGetPropertyData(tap, &formatAddress, 0, nil, &size, &asbd)
-        guard status == noErr else { throw TapFailure(step: "tap-format", status: status) }
-        guard let format = Self.sampleFormat(of: asbd) else {
-            throw TapFailure(step: "tap-format-unsupported", status: OSStatus(kAudioHardwareUnsupportedOperationError))
-        }
-        let sampleRate = Int(asbd.mSampleRate.rounded())
-        let channels = Int(asbd.mChannelsPerFrame)
-        guard sampleRate > 0, channels > 0 else {
-            throw TapFailure(step: "tap-format-empty", status: OSStatus(kAudioHardwareUnsupportedOperationError))
-        }
-        let isInterleaved = asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0
-
-        let aggregate: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "Trail device audio",
-            kAudioAggregateDeviceUIDKey: UUID().uuidString,
-            kAudioAggregateDeviceIsPrivateKey: true,
-            kAudioAggregateDeviceIsStackedKey: false,
-            kAudioAggregateDeviceTapAutoStartKey: true,
-            kAudioAggregateDeviceTapListKey: [
-                [kAudioSubTapUIDKey: description.uuid.uuidString, kAudioSubTapDriftCompensationKey: true],
-            ],
-        ]
-        var device = AudioObjectID(kAudioObjectUnknown)
-        status = AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &device)
-        guard status == noErr else { throw TapFailure(step: "create-aggregate", status: status) }
-        deviceID = device
 
         // Follow simulator processes that start (or stop playing) after the tap exists.
         var listAddress = Self.address(kAudioHardwarePropertyProcessObjectList)
         let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.processListChanged() }
-        status = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &listAddress, control, block)
+        let status = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &listAddress, control, block)
         guard status == noErr else { throw TapFailure(step: "add-listener", status: status) }
         listener = block
 
-        guard let sink else { throw TapFailure(step: "no-sink", status: OSStatus(kAudioHardwareBadObjectError)) }
-        var proc: AudioDeviceIOProcID?
-        status = AudioDeviceCreateIOProcIDWithBlock(&proc, device, io) { _, inputData, inputTime, _, _ in
-            Self.deliver(
-                inputData,
-                time: inputTime.pointee,
-                format: format,
-                sampleRate: sampleRate,
-                channels: channels,
-                isInterleaved: isInterleaved,
-                sink: sink
-            )
-        }
-        guard status == noErr, let proc else { throw TapFailure(step: "create-ioproc", status: status) }
-        procID = proc
+        chain = try Self.makeChain(processes: objects, udid: udid, io: io, sink: sink)
+        let startStatus = AudioDeviceStart(chain.deviceID, chain.procID)
+        guard startStatus == noErr else { throw TapFailure(step: "device-start", status: startStatus) }
+        IOSSimulatorLog.runtime.debug("Simulator sound tap started processes=\(objects.count, privacy: .public)")
+    }
 
-        status = AudioDeviceStart(device, proc)
-        guard status == noErr else { throw TapFailure(step: "device-start", status: status) }
-        IOSSimulatorLog.runtime.debug(
-            "Simulator sound tap started processes=\(objects.count, privacy: .public) rate=\(sampleRate, privacy: .public) channels=\(channels, privacy: .public)"
-        )
+    /// Creates a tap on `processes`, a private aggregate with only that tap and an IOProc feeding `sink`; the
+    /// device is not started. On failure whatever it created is destroyed before it throws.
+    private static func makeChain(
+        processes: [AudioObjectID],
+        udid: String,
+        io: DispatchQueue,
+        sink: ScreenAudioWriter
+    ) throws -> Chain {
+        var chain = Chain()
+        do {
+            let description = CATapDescription(stereoMixdownOfProcesses: processes)
+            description.name = "Trail device audio \(udid)"
+            description.isPrivate = true
+            description.muteBehavior = .unmuted
+            chain.description = description
+
+            var tap = AudioObjectID(kAudioObjectUnknown)
+            var status = AudioHardwareCreateProcessTap(description, &tap)
+            guard status == noErr else {
+                // Only macOS's own refusal status counts as a permission failure; the rest is `capture_failed`.
+                throw TapFailure(step: "create-tap", status: status, isPermission: SystemAudioTapStatus.isPermissionRefusal(status))
+            }
+            chain.tapID = tap
+
+            var formatAddress = address(kAudioTapPropertyFormat)
+            var asbd = AudioStreamBasicDescription()
+            var size = UInt32(MemoryLayout.size(ofValue: asbd))
+            status = AudioObjectGetPropertyData(tap, &formatAddress, 0, nil, &size, &asbd)
+            guard status == noErr else { throw TapFailure(step: "tap-format", status: status) }
+            guard let format = sampleFormat(of: asbd) else {
+                throw TapFailure(step: "tap-format-unsupported", status: OSStatus(kAudioHardwareUnsupportedOperationError))
+            }
+            let sampleRate = Int(asbd.mSampleRate.rounded())
+            let channels = Int(asbd.mChannelsPerFrame)
+            guard sampleRate > 0, channels > 0 else {
+                throw TapFailure(step: "tap-format-empty", status: OSStatus(kAudioHardwareUnsupportedOperationError))
+            }
+            let isInterleaved = asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0
+
+            let aggregate: [String: Any] = [
+                kAudioAggregateDeviceNameKey: "Trail device audio",
+                kAudioAggregateDeviceUIDKey: UUID().uuidString,
+                kAudioAggregateDeviceIsPrivateKey: true,
+                kAudioAggregateDeviceIsStackedKey: false,
+                kAudioAggregateDeviceTapAutoStartKey: true,
+                kAudioAggregateDeviceTapListKey: [
+                    [kAudioSubTapUIDKey: description.uuid.uuidString, kAudioSubTapDriftCompensationKey: true],
+                ],
+            ]
+            var device = AudioObjectID(kAudioObjectUnknown)
+            status = AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &device)
+            guard status == noErr else { throw TapFailure(step: "create-aggregate", status: status) }
+            chain.deviceID = device
+
+            var proc: AudioDeviceIOProcID?
+            status = AudioDeviceCreateIOProcIDWithBlock(&proc, device, io) { _, inputData, inputTime, _, _ in
+                deliver(
+                    inputData,
+                    time: inputTime.pointee,
+                    format: format,
+                    sampleRate: sampleRate,
+                    channels: channels,
+                    isInterleaved: isInterleaved,
+                    sink: sink
+                )
+            }
+            guard status == noErr, let proc else { throw TapFailure(step: "create-ioproc", status: status) }
+            chain.procID = proc
+            return chain
+        } catch {
+            destroy(chain)
+            throw error
+        }
+    }
+
+    /// Destroys the stopped chain's IOProc, aggregate and tap, in that order.
+    private static func destroy(_ chain: Chain) {
+        if chain.deviceID != kAudioObjectUnknown, let procID = chain.procID {
+            log(AudioDeviceDestroyIOProcID(chain.deviceID, procID), "destroy-ioproc")
+        }
+        if chain.deviceID != kAudioObjectUnknown {
+            log(AudioHardwareDestroyAggregateDevice(chain.deviceID), "destroy-aggregate")
+        }
+        if chain.tapID != kAudioObjectUnknown {
+            log(AudioHardwareDestroyProcessTap(chain.tapID), "destroy-tap")
+        }
     }
 
     // MARK: - Teardown (control queue)
@@ -183,22 +224,13 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
             )
             self.listener = nil
         }
-        if deviceID != kAudioObjectUnknown, let procID {
-            Self.log(AudioDeviceStop(deviceID, procID), "device-stop")
-            Self.log(AudioDeviceDestroyIOProcID(deviceID, procID), "destroy-ioproc")
+        if chain.deviceID != kAudioObjectUnknown, let procID = chain.procID {
+            Self.log(AudioDeviceStop(chain.deviceID, procID), "device-stop")
         }
-        procID = nil
-        // The IOProc is gone: whatever it already queued reaches the sink before the caller finishes the file.
+        // The IOProc is stopped: whatever it already queued reaches the sink before the caller finishes the file.
         io.sync {}
-        if deviceID != kAudioObjectUnknown {
-            Self.log(AudioHardwareDestroyAggregateDevice(deviceID), "destroy-aggregate")
-            deviceID = AudioObjectID(kAudioObjectUnknown)
-        }
-        if tapID != kAudioObjectUnknown {
-            Self.log(AudioHardwareDestroyProcessTap(tapID), "destroy-tap")
-            tapID = AudioObjectID(kAudioObjectUnknown)
-        }
-        description = nil
+        Self.destroy(chain)
+        chain = Chain()
     }
 
     private static func log(_ status: OSStatus, _ step: StaticString) {
@@ -211,19 +243,76 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
     // MARK: - Following processes (control queue)
 
     private func processListChanged() {
-        guard !stopped, let description, tapID != kAudioObjectUnknown else { return }
+        guard !stopped, let sink, let description = chain.description, chain.tapID != kAudioObjectUnknown else { return }
         let objects = Self.audioProcessObjects(root: &simulatorRoot, udid: udid)
         guard Set(objects) != followed else { return }
-        followed = Set(objects)
-        description.processes = objects
+
+        // A fresh description with the same identity: the running aggregate keeps reading the same tap.
+        let updated = CATapDescription(stereoMixdownOfProcesses: objects)
+        updated.uuid = description.uuid
+        updated.name = description.name
+        updated.isPrivate = true
+        updated.muteBehavior = .unmuted
         var descriptionAddress = Self.address(kAudioTapPropertyDescription)
-        var value: CATapDescription = description
-        let status = AudioObjectSetPropertyData(
-            tapID, &descriptionAddress, 0, nil, UInt32(MemoryLayout<CATapDescription>.size), &value
-        )
+        var value = Unmanaged.passUnretained(updated)
+        let status = withExtendedLifetime(updated) {
+            AudioObjectSetPropertyData(
+                chain.tapID, &descriptionAddress, 0, nil, UInt32(MemoryLayout.size(ofValue: value)), &value
+            )
+        }
+        if status == noErr {
+            chain.description = updated
+            followed = Set(objects)
+            IOSSimulatorLog.runtime.debug("Simulator sound tap followed processes=\(objects.count, privacy: .public)")
+            return
+        }
         IOSSimulatorLog.runtime.debug(
-            "Simulator sound tap followed processes=\(objects.count, privacy: .public) status=\(Int(status), privacy: .public)"
+            "Simulator sound tap refused the new process list; rebuilding it processes=\(objects.count, privacy: .public) status=\(Int(status), privacy: .public)"
         )
+        rebuild(processes: objects, sink: sink)
+    }
+
+    /// Replaces the running chain with one on `processes`: the new chain is built first, then the old device
+    /// stops and the new one starts, so the gap is only the switch.
+    private func rebuild(processes: [AudioObjectID], sink: ScreenAudioWriter) {
+        let next: Chain
+        do {
+            next = try Self.makeChain(processes: processes, udid: udid, io: io, sink: sink)
+        } catch let failure as TapFailure {
+            endTrack(step: failure.step, status: failure.status, sink: sink)
+            return
+        } catch {
+            IOSSimulatorLog.runtime.error("Simulator sound tap could not follow the device's processes; cause=\(error: error)")
+            endTrack(step: "rebuild", status: OSStatus(kAudioHardwareUnspecifiedError), sink: sink)
+            return
+        }
+        let previous = chain
+        if previous.deviceID != kAudioObjectUnknown, let procID = previous.procID {
+            Self.log(AudioDeviceStop(previous.deviceID, procID), "device-stop")
+        }
+        let status = AudioDeviceStart(next.deviceID, next.procID)
+        guard status == noErr else {
+            Self.destroy(next)
+            // The old chain is stopped too: nothing is listening any more.
+            io.sync {}
+            Self.destroy(previous)
+            chain = Chain()
+            endTrack(step: "device-start", status: status, sink: sink)
+            return
+        }
+        chain = next
+        followed = Set(processes)
+        Self.destroy(previous)
+        IOSSimulatorLog.runtime.debug("Simulator sound tap rebuilt processes=\(processes.count, privacy: .public)")
+    }
+
+    /// The track can no longer follow the device: logs why and ends it, keeping what was recorded.
+    private func endTrack(step: StaticString, status: OSStatus, sink: ScreenAudioWriter) {
+        IOSSimulatorLog.runtime.error(
+            "Simulator sound tap could not follow the device's processes; the sound track ends here step=\(step, privacy: .public) status=\(Int(status), privacy: .public)"
+        )
+        teardown()
+        sink.markInterrupted()
     }
 
     // MARK: - IOProc (io queue)
@@ -288,8 +377,10 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
     }
 
     /// The Core Audio process objects of the simulator's process tree. `root` is looked up again while unknown
-    /// (the simulator may boot after the recording starts).
+    /// (the simulator may boot after the recording starts) and when it is no longer that simulator's
+    /// `launchd_sim` (the simulator restarted).
     private static func audioProcessObjects(root: inout pid_t?, udid: String) -> [AudioObjectID] {
+        if let current = root, !isLaunchdSim(current, udid: udid) { root = nil }
         if root == nil { root = launchdSimPID(udid: udid) }
         guard let root else { return [] }
         let tree = descendants(of: root)
@@ -339,12 +430,13 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
 
     /// The `launchd_sim` whose arguments carry the UDID.
     private static func launchdSimPID(udid: String) -> pid_t? {
-        for pid in allPIDs() {
-            var name = [CChar](repeating: 0, count: 64)
-            guard proc_name(pid, &name, UInt32(name.count)) > 0, String(cString: name) == "launchd_sim" else { continue }
-            if processArguments(of: pid).contains(udid) { return pid }
-        }
-        return nil
+        allPIDs().first { isLaunchdSim($0, udid: udid) }
+    }
+
+    private static func isLaunchdSim(_ pid: pid_t, udid: String) -> Bool {
+        var name = [CChar](repeating: 0, count: 64)
+        guard proc_name(pid, &name, UInt32(name.count)) > 0, String(cString: name) == "launchd_sim" else { return false }
+        return processArguments(of: pid).contains(udid)
     }
 
     /// KERN_PROCARGS2 flattened to one string (the UDID is searched for, not parsed).

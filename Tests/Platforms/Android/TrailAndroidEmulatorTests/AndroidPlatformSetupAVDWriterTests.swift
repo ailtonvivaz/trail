@@ -55,7 +55,7 @@ struct AndroidPlatformSetupAVDWriterTests {
                 hw.gpu.enabled=yes
                 hw.gpu.mode=auto
                 hw.audioInput=no
-                hw.audioOutput=no
+                hw.audioOutput=yes
                 fastboot.forceColdBoot=no
                 hw.device.name=pixel_9
                 hw.device.manufacturer=Google
@@ -66,6 +66,20 @@ struct AndroidPlatformSetupAVDWriterTests {
                 """)
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: home.path).filter { $0.hasPrefix(".") }
         #expect(leftovers.isEmpty)
+    }
+
+    // Regression: an AVD Trail wrote had no audio output, so `--device-sound on` recorded only silence.
+    @Test("An AVD Trail writes has audio output on and audio input off")
+    func writesAudioOutputOn() throws {
+        let home = makeSetupTempDirectory()
+        defer { try? FileManager.default.removeItem(at: home) }
+        _ = try AndroidAVDWriter(avdHome: home).write(spec())
+        let config = try String(
+            contentsOf: home.appendingPathComponent("Trail_Pixel_9.avd/config.ini"), encoding: .utf8)
+        let lines = Set(config.split(separator: "\n").map(String.init))
+        #expect(lines.contains("hw.audioOutput=yes"))
+        #expect(lines.contains("hw.audioInput=no"))
+        #expect(!lines.contains("hw.audioOutput=no"))
     }
 
     @Test func noSkinVariantHidesFrame() throws {

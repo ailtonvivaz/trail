@@ -135,6 +135,37 @@ struct ScreenAudioWriterTests {
         #expect(abs(duration - 4.0) < 0.1)
     }
 
+    // Regression: a simulator that stayed silent for a minute and then spoke lost the speech. The lead-in became
+    // 10 s silence buffers that filled the writer's queue, and the block that followed was dropped.
+    @Test("Sound that starts after a long silent stretch is in the file, at its time")
+    func soundAfterLongSilenceIsKept() async throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let timeline = try ScreenVideoTimeline(
+            url: directory.appendingPathComponent(ScreenVideoRequest.timelineFilename),
+            startedAtMonotonicNanoseconds: Self.zero
+        )
+        let clock = FixedClock(now: Self.zero + 90_000_000_000)
+        let writer = ScreenAudioWriter(directory: directory, timeline: timeline, clock: clock, hostNow: { clock.now() })
+
+        // Nothing for 60 s, then 1 s of tone in 100 ms blocks, as a tap delivers it. The video lasts 62 s.
+        for index in 0 ..< 10 {
+            writer.appendPCM(tone(seconds: 0.1, hostNanoseconds: Self.zero + 60_000_000_000 + UInt64(index) * 100_000_000))
+        }
+        let sound = await writer.finish(endingAtOffset: 62_000_000_000)
+
+        guard case let .recorded(track) = sound else {
+            Issue.record("expected a recorded track, got \(sound)")
+            return
+        }
+        #expect(track.durationNanoseconds + 60_000_000 >= 62_000_000_000)
+        let url = directory.appendingPathComponent("audio.m4a")
+        let lead = try await rms(of: url, from: 10, to: 59)
+        let speech = try await rms(of: url, from: 60.2, to: 60.8)
+        #expect(lead < 0.001)
+        #expect(speech > 0.05)
+    }
+
     @Test("A source that never delivers still yields silence for the video's length")
     func silentSourceIsSilence() async throws {
         let directory = try makeTemporaryDirectory()
@@ -184,6 +215,45 @@ struct ScreenAudioWriterTests {
             channels: 1,
             hostNanoseconds: hostNanoseconds
         )
+    }
+
+    /// Root mean square of the decoded file's samples between `from` and `to` seconds (both channels).
+    private func rms(of url: URL, from start: Double, to end: Double) async throws -> Double {
+        let asset = AVURLAsset(url: url)
+        guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
+            Issue.record("the file has no audio track")
+            return 0
+        }
+        let reader = try AVAssetReader(asset: asset)
+        reader.timeRange = CMTimeRange(
+            start: CMTime(seconds: start, preferredTimescale: 48_000),
+            end: CMTime(seconds: end, preferredTimescale: 48_000)
+        )
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsNonInterleaved: false,
+            AVLinearPCMIsBigEndianKey: false,
+        ])
+        reader.add(output)
+        #expect(reader.startReading())
+        var sum = 0.0
+        var count = 0
+        while let buffer = output.copyNextSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+            let length = CMBlockBufferGetDataLength(block)
+            var floats = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
+            let status = floats.withUnsafeMutableBytes { raw in
+                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: raw.baseAddress!)
+            }
+            #expect(status == kCMBlockBufferNoErr)
+            for sample in floats { sum += Double(sample) * Double(sample) }
+            count += floats.count
+        }
+        #expect(reader.status == .completed)
+        guard count > 0 else { return 0 }
+        return (sum / Double(count)).squareRoot()
     }
 
     private func makeTemporaryDirectory() throws -> URL {

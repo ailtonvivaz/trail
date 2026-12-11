@@ -80,8 +80,9 @@ package struct ScreenAudioEncodedUnit: Sendable {
 /// `.unavailable(.captureFailed)`. A source that fails after it recorded sound calls `markInterrupted()`
 /// instead: the file is kept and ends at the last sample. A source feeds one kind only; the first call decides it.
 ///
-/// Nothing is dropped silently: when the writer input is busy a block waits in a bounded queue, and the
-/// planner counts only samples that were appended or queued, so a gap is always filled with silence later.
+/// Nothing is dropped silently: when the writer input is busy a block waits in a queue bounded by the sound it
+/// holds (silence waits as a count, however long the gap), and the planner counts only samples that were
+/// appended or queued, so a refused block's time is filled with silence later and the refusal is logged.
 ///
 /// Safe to call from any queue; calls are serialized.
 package final class ScreenAudioWriter: Sendable {
@@ -216,57 +217,116 @@ private struct Pipeline {
         case ended(ScreenVideoSound)
     }
 
-    /// What the writer input has not taken yet, in order, bounded by `maxFrames`.
+    /// What the writer input has not taken yet, in order. Sound waits as sample buffers, bounded by `maxFrames`;
+    /// silence waits as a frame count and becomes buffers only when the input takes them, so a gap of any
+    /// length never fills the queue and never pushes sound out of it.
     private final class OutputQueue {
+        private enum Entry {
+            case buffer(CMSampleBuffer, frames: Int)
+            /// `frames` of silence whose first frame sits at `startFrame` on the track.
+            case silence(startFrame: Int, frames: Int)
+        }
+
         let writer: AVAssetWriter
         let input: AVAssetWriterInput
+        /// Cap on the sound frames that may wait; silence does not count.
         let maxFrames: Int
-        private var waiting: [(buffer: CMSampleBuffer, frames: Int)] = []
-        private var waitingFrames = 0
+        /// The format silence buffers are made in; nil for a track that never carries silence.
+        private let silenceFormat: CMAudioFormatDescription?
+        private var waiting: [Entry] = []
+        private var waitingSoundFrames = 0
         private var overflowLogged = false
 
-        init(writer: AVAssetWriter, input: AVAssetWriterInput, maxFrames: Int) {
+        init(writer: AVAssetWriter, input: AVAssetWriterInput, maxFrames: Int, silenceFormat: CMAudioFormatDescription? = nil) {
             self.writer = writer
             self.input = input
             self.maxFrames = maxFrames
+            self.silenceFormat = silenceFormat
         }
 
         var isEmpty: Bool { waiting.isEmpty }
 
-        /// Hands the oldest waiting buffers to the input while it takes them.
+        /// Hands the oldest waiting entries to the input while it takes them. A silence entry goes over in
+        /// `Pipeline.silenceChunkFrames` pieces, so a long gap never becomes one huge buffer.
         func drain() throws {
             while let first = waiting.first, input.isReadyForMoreMediaData {
-                guard input.append(first.buffer) else {
-                    throw writer.error ?? SoundError(description: "the audio append was refused")
+                switch first {
+                case let .buffer(buffer, frames):
+                    try append(buffer)
+                    waiting.removeFirst()
+                    waitingSoundFrames -= frames
+                case let .silence(startFrame, frames):
+                    let chunk = min(frames, Pipeline.silenceChunkFrames)
+                    try append(makeSilence(startFrame: startFrame, frames: chunk))
+                    if chunk == frames {
+                        waiting.removeFirst()
+                    } else {
+                        waiting[0] = .silence(startFrame: startFrame + chunk, frames: frames - chunk)
+                    }
                 }
-                waiting.removeFirst()
-                waitingFrames -= first.frames
             }
         }
 
-        /// Appends the buffer, or queues it behind the waiting ones. False only when the queue is full: the
-        /// caller then does not count the buffer as written.
+        /// Appends the buffer, or queues it behind the waiting entries. False only when the sound waiting
+        /// already fills the queue: the caller then does not count the buffer as written.
         func offer(_ buffer: CMSampleBuffer, frames: Int, label: StaticString) throws -> Bool {
             try drain()
             if waiting.isEmpty, input.isReadyForMoreMediaData {
-                guard input.append(buffer) else {
-                    throw writer.error ?? SoundError(description: "the audio append was refused")
-                }
+                try append(buffer)
                 return true
             }
-            guard waitingFrames + frames <= maxFrames else {
+            guard waitingSoundFrames + frames <= maxFrames else {
                 if !overflowLogged {
                     overflowLogged = true
-                    MediaLog.recording.debug(
-                        "Screen audio writer stayed busy past its queue; a buffer is not kept",
-                        ["kind": .public(label), "queuedFrames": .public(waitingFrames)]
+                    MediaLog.recording.error(
+                        "Screen audio writer stayed busy past its queue; sound is being dropped",
+                        ["kind": .public(label), "queuedFrames": .public(waitingSoundFrames)]
                     )
                 }
                 return false
             }
-            waiting.append((buffer, frames))
-            waitingFrames += frames
+            waiting.append(.buffer(buffer, frames: frames))
+            waitingSoundFrames += frames
             return true
+        }
+
+        /// Queues `frames` of silence starting at `startFrame` on the track. Always accepted: silence costs no
+        /// memory until the input takes it.
+        func offerSilence(startFrame: Int, frames: Int) throws {
+            guard frames > 0 else { return }
+            guard silenceFormat != nil else {
+                throw SoundError(description: "silence offered to a track that has no PCM format")
+            }
+            if case let .silence(lastStart, lastFrames) = waiting.last, lastStart + lastFrames == startFrame {
+                waiting[waiting.count - 1] = .silence(startFrame: lastStart, frames: lastFrames + frames)
+            } else {
+                waiting.append(.silence(startFrame: startFrame, frames: frames))
+            }
+            try drain()
+        }
+
+        private func append(_ buffer: CMSampleBuffer) throws {
+            guard input.append(buffer) else {
+                throw writer.error ?? SoundError(description: "the audio append was refused")
+            }
+        }
+
+        private func makeSilence(startFrame: Int, frames: Int) throws -> CMSampleBuffer {
+            guard let silenceFormat else {
+                throw SoundError(description: "silence offered to a track that has no PCM format")
+            }
+            let samples = [Float](repeating: 0, count: frames * ScreenAudioWriter.outputChannels)
+            let pts = CMTime(value: CMTimeValue(startFrame), timescale: CMTimeScale(ScreenAudioWriter.outputSampleRate))
+            return try samples.withUnsafeBytes { raw in
+                try Pipeline.makeSampleBuffer(
+                    bytes: raw,
+                    count: samples.count * MemoryLayout<Float>.size,
+                    sampleCount: frames,
+                    pts: pts,
+                    format: silenceFormat,
+                    packets: nil
+                )
+            }
         }
     }
 
@@ -285,7 +345,7 @@ private struct Pipeline {
             self.writer = writer
             self.input = input
             self.format = format
-            queue = OutputQueue(writer: writer, input: input, maxFrames: Pipeline.maxQueuedFrames)
+            queue = OutputQueue(writer: writer, input: input, maxFrames: Pipeline.maxQueuedFrames, silenceFormat: format)
         }
     }
 
@@ -337,9 +397,10 @@ private struct Pipeline {
         ) else { throw SoundError(description: "no 48 kHz stereo output format") }
         return format
     }
-    /// One silence buffer covers a gap up to this long.
-    private static let maxChunkFrames = ScreenAudioWriter.outputSampleRate * 10
-    /// What may wait for a busy writer: 30 s of PCM, 1500 AAC-ELD packets (30 s at 480 frames).
+    /// One silence buffer handed to the input covers up to this much of a gap (1 s).
+    fileprivate static let silenceChunkFrames = ScreenAudioWriter.outputSampleRate
+    /// Sound that may wait for a busy writer: 30 s of PCM, 1500 AAC-ELD packets (30 s at 480 frames). Silence
+    /// waits as a count and is not part of it.
     fileprivate static let maxQueuedFrames = ScreenAudioWriter.outputSampleRate * 30
     fileprivate static let maxQueuedPackets = 1_500
 
@@ -370,12 +431,8 @@ private struct Pipeline {
             }
             guard !interrupted else { return }
             let frames = try convert(block, track: track)
-            let silence = track.planner.silenceFrames(beforeBlockAt: offsetNanoseconds)
-            guard try writeSilence(frames: silence, track: track) else {
-                // The gap did not fit; the block would sit at the wrong time. The next block refills the gap.
-                return
-            }
-            _ = try writeFloatFrames(frames, track: track, isSound: true)
+            try writeSilence(frames: track.planner.silenceFrames(beforeBlockAt: offsetNanoseconds), track: track)
+            _ = try writeSound(frames, track: track)
         } catch {
             fail(stage: "append-pcm", error: error)
         }
@@ -457,27 +514,17 @@ private struct Pipeline {
         return Array(UnsafeBufferPointer(start: floats, count: outFrames * outChannels))
     }
 
-    /// Writes `frames` of silence, one buffer per `maxChunkFrames`. True when all of it was appended or queued;
-    /// the planner counts only what was.
-    @discardableResult
-    private func writeSilence(frames: Int, track: PCMTrack) throws -> Bool {
-        var remaining = frames
-        while remaining > 0 {
-            let chunk = min(remaining, Self.maxChunkFrames)
-            let accepted = try writeFloatFrames(
-                [Float](repeating: 0, count: chunk * ScreenAudioWriter.outputChannels),
-                track: track,
-                isSound: false
-            )
-            guard accepted else { return false }
-            remaining -= chunk
-        }
-        return true
+    /// Queues `frames` of silence at the track's current end. Always taken (silence waits as a count), so the
+    /// planner moves past it at once and the next block lands at its own time.
+    private func writeSilence(frames: Int, track: PCMTrack) throws {
+        guard frames > 0 else { return }
+        try track.queue.offerSilence(startFrame: track.planner.framesWritten, frames: frames)
+        track.planner.didWrite(frames: frames)
     }
 
-    /// Appends or queues the samples. False when the writer is busy and its queue is full: nothing was
-    /// written and the planner did not move.
-    private func writeFloatFrames(_ samples: [Float], track: PCMTrack, isSound: Bool) throws -> Bool {
+    /// Appends or queues the samples. False when the writer is busy and the sound waiting fills its queue:
+    /// nothing was written and the planner did not move (a later gap refills the time with silence).
+    private func writeSound(_ samples: [Float], track: PCMTrack) throws -> Bool {
         let frames = samples.count / ScreenAudioWriter.outputChannels
         guard frames > 0 else { return true }
         let pts = CMTime(value: CMTimeValue(track.planner.framesWritten), timescale: CMTimeScale(ScreenAudioWriter.outputSampleRate))
@@ -486,7 +533,7 @@ private struct Pipeline {
         }
         guard try track.queue.offer(buffer, frames: frames, label: "pcm") else { return false }
         track.planner.didWrite(frames: frames)
-        if isSound { track.wroteSound = true }
+        track.wroteSound = true
         return true
     }
 
@@ -845,7 +892,7 @@ private struct Pipeline {
         return format
     }
 
-    private static func makeSampleBuffer(
+    fileprivate static func makeSampleBuffer(
         bytes: UnsafeRawBufferPointer,
         count: Int,
         sampleCount: Int,
