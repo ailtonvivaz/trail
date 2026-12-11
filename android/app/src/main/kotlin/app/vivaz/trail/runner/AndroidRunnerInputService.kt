@@ -691,6 +691,11 @@ private class AndroidInputDispatcher(
     textMode: RunnerElementTextMode?,
     events: Array<KeyEvent>?,
   ) = withFocusedElement(node, point, applicationID, target, focusedAtResolution) { focused ->
+    // A field that already holds exactly the requested value needs no select-all, delete and typing:
+    // each of those raises the system's selection toolbar and a burst of accessibility events.
+    if (text.isNotEmpty() && focused.fillContentLength == text.length && focused.text == text) {
+      return@withFocusedElement
+    }
     fillClearedThenInsert(
       clear = { clearFocusedField(focused) },
       insertsText = text.isNotEmpty(),
