@@ -349,21 +349,28 @@ struct SignaledObservationSourceTests {
         )
         let consumer = Task { for try await _ in source.values() {} }
         defer { consumer.cancel() }
-        // The source is down: reads come on the 5 ms unsignaled cadence.
-        await device.waitForReads(1)
-        await clock.advance(toSleepUntil: 5_000_000)
-        await device.waitForReads(2)
-        await clock.advance(toSleepUntil: 10_000_000)
-        await device.waitForReads(3)
-        await clock.advance(toSleepUntil: 15_000_000)
-        await device.waitForReads(4)
+        // The retry and the first read timer start in separate tasks. Both must be armed
+        // at time zero or advancing the clock shifts the retry past 18 ms.
+        await clock.waitForSleep(untilMonotonicNanoseconds: 18_000_000)
+        for tick in 1...3 {
+            // A timer is armed after each read. Clock waits also respect test cancellation.
+            await clock.waitForSleep(untilMonotonicNanoseconds: UInt64(tick) * 5_000_000)
+            try Task.checkCancellation()
+            #expect(device.reads == tick)
+            clock.advance(by: 5_000_000)
+        }
+        await clock.waitForSleep(untilMonotonicNanoseconds: 20_000_000)
+        try Task.checkCancellation()
+        #expect(device.reads == 4)
+        #expect(opens.count == 1)
 
         // At 18 ms the retry opens the signal source and triggers one catch-up read (read 5), then
         // re-arms the 1-hour safety timer instead of the 5 ms unsignaled cadence.
-        await clock.advance(toSleepUntil: 18_000_000)
-        await opens.waitFor(2)
-        await device.waitForReads(5)
+        clock.advance(to: 18_000_000)
         await clock.waitForSleep(untilMonotonicNanoseconds: 18_000_000 + 3_600_000_000_000)
+        try Task.checkCancellation()
+        #expect(opens.count == 2)
+        #expect(device.reads == 5)
 
         // Advancing 100 unsignaled intervals triggers no further reads.
         clock.advance(by: 500_000_000)
