@@ -198,6 +198,12 @@ enum TrailSkillContent {
         - A password field often shows no id in the snapshot (it is a `secureTextField` role, or the
           wrapper around it refuses text with `cannot accept text input`): `fill` it by role, and
           never type a secret into a field you cannot see the role of.
+        - A PIN or one-time-code input is often boxes drawn over a hidden text field with no area:
+          `fill` refuses it. Tap the visible boxes, read the snapshot to confirm the focused field is
+          the one you mean, then `type` into the focused element. Typing a secret into whatever has
+          focus lands it in the wrong field when the tap did not take.
+        - A screen's Back may navigate even while the keyboard shows. To close the keyboard without
+          leaving, tap a neutral label on the screen and read the snapshot again.
         - `go_back` closes the keyboard only while the snapshot says the keyboard is shown; with it
           closed, `go_back` navigates back a screen.
         - A control row that scrolls sideways (a carousel of service buttons) is brought into view

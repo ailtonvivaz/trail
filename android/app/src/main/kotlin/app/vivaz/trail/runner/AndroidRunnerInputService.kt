@@ -1245,9 +1245,14 @@ private class AndroidInputNode(val node: AccessibilityNodeInfo) : AutoCloseable 
     val snapshot = snapshot()
     val display = RunnerPixelRect(0, 0, geometry.pixelSize.width, geometry.pixelSize.height)
     val visible = snapshot.visibleBoundsInPixels?.intersect(display)
-    if (!snapshot.enabled || !readNode { node.isVisibleToUser } || visible == null) {
+    if (!snapshot.enabled) {
+      throw RunnerCommandError.targetNotActionable("The Android input target is disabled.")
+    }
+    if (!readNode { node.isVisibleToUser } || visible == null) {
       throw RunnerCommandError.targetNotActionable(
-        "The Android input target is disabled, hidden, or outside the visible screen.",
+        "The Android input target has no visible area: it is hidden, outside the screen, or an input " +
+          "drawn by other views (a PIN or code field made of boxes). Tap the visible container, check " +
+          "that the snapshot shows this field as focused, then type into the focused field.",
       )
     }
     return visible

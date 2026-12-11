@@ -341,6 +341,12 @@ struct InputTypeCommand: AsyncParsableCommand {
                 }
                 action = .physical(.typeFocused(text: text))
             } else {
+                guard element != nil || !selector.isEmpty else {
+                    throw invalidArgument(
+                        "type needs an element to type into, or --focused for the element that has focus.",
+                        field: "element"
+                    )
+                }
                 action = .element(.type(
                     application: try applicationTarget(leaf.app),
                     query: try selector.query(value: element),
