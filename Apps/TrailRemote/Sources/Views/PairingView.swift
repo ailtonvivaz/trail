@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailClient
 import UIKit
 
 /// Pairing with a Mac, always a sheet over the device list (one flow for the
@@ -266,6 +267,8 @@ private struct PairingWelcome: View {
                         .foregroundStyle(.secondary)
                     Button("pairing.scanCode", systemImage: "qrcode.viewfinder", action: scan)
                     Button("pairing.paste", systemImage: "doc.on.clipboard") { store.pasteLink() }
+                    // Share sheet: AirDrop to a Mac nearby, Messages, Mail, copy.
+                    ShareLink("pairing.get_mac", item: TrailRemoteDistribution.macDownloadURL)
                 }
                 .buttonStyle(.borderless)
                 .font(.subheadline)
@@ -277,6 +280,11 @@ private struct PairingWelcome: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
+        // Handoff: a Mac on the same Apple ID offers the download page in Safari while this shows.
+        .userActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            activity.isEligibleForHandoff = true
+            activity.webpageURL = TrailRemoteDistribution.macDownloadURL
+        }
         // iOS 27 defaults the edge under the toolbar to hard; soft reads better.
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }

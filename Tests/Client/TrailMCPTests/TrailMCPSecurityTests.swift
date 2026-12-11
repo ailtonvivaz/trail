@@ -100,12 +100,6 @@ struct TrailMCPSecurityTests {
             {
                 return false
             }
-            // The public TestFlight link of Trail for iPhone and iPad, a fixed constant
-            // (`TrailRemoteDistribution.testFlightURL`), not a Trail endpoint.
-            if ["get_remote_access", "disable_remote_access", "remove_remote_client"].contains(property.toolName),
-               property.path == "iosAppUrl" {
-                return false
-            }
             // Saved deep links are app URLs the device opens.
             if ["list_deep_links", "save_deep_link", "delete_deep_link"].contains(property.toolName),
                property.path == "url" || property.path == "links.url"

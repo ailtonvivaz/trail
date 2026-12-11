@@ -1,7 +1,10 @@
 import Foundation
 
-/// Where a person installs Trail on an iPhone or iPad: the one link the Desktop's Settings
-/// (as a QR), the CLI and the MCP all show.
+/// Where a person gets Trail for the Mac: the one page Trail Remote shares (and hands off to a Mac
+/// on the same Apple ID) when no Mac is paired. The page decides what to download.
+///
+/// Trail for iPhone and iPad has no install link here: the pairing link (`gettrail.dev/pair`)
+/// opens the app when it is installed and sends to the install page when it is not.
 public enum TrailRemoteDistribution {
-    public static let testFlightURL = "https://testflight.apple.com/join/KRMDc1C5"
+    public static let macDownloadURL = URL(string: "https://gettrail.dev")!
 }

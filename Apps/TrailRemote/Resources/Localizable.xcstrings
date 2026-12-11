@@ -624,6 +624,29 @@
         }
       }
     },
+    "pairing.get_mac": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Don’t have Trail on your Mac?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não tem o Trail no Mac?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 上还没有 Trail？"
+          }
+        }
+      }
+    },
     "pairing.scanCode": {
       "extractionState": "manual",
       "localizations": {

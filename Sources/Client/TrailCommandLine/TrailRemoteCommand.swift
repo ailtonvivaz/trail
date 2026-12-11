@@ -166,27 +166,13 @@ private func runRemoteAccess(_ action: TrailRemoteAccessAction, command: String,
         let status = try await environment.remoteAccess(action)
         try output.success(
             command: command,
-            payload: RemoteAccessPayload(status: status),
+            payload: status,
             json: json,
             human: RemoteAccessText.describe(status, showingQR: action == .pair)
         )
     }
 }
 
-/// The status as the daemon sends it, plus where to install Trail on the iPhone or iPad.
-private struct RemoteAccessPayload: Encodable {
-    let status: TrailRemoteAccessStatus
-
-    private enum ExtraKeys: String, CodingKey {
-        case iosAppURL
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        try status.encode(to: encoder)
-        var extra = encoder.container(keyedBy: ExtraKeys.self)
-        try extra.encode(TrailRemoteDistribution.testFlightURL, forKey: .iosAppURL)
-    }
-}
 
 enum RemoteAccessText {
     static func describe(_ status: TrailRemoteAccessStatus, showingQR: Bool, now: Date = Date()) -> String {
@@ -207,7 +193,6 @@ enum RemoteAccessText {
             lines.append("Remote access: off (turn it on with `trail remote enable`)")
         }
         lines.append("Fingerprint: \(grouped(status.fingerprint))")
-        lines.append("Trail for iPhone and iPad (TestFlight): \(TrailRemoteDistribution.testFlightURL)")
 
         if let session = status.pairingSession {
             let seconds = max(0, Int(session.expiresAt.timeIntervalSince(now).rounded()))
