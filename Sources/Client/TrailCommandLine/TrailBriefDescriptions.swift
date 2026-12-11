@@ -14,6 +14,7 @@ func inputBriefDescription(_ receipt: ActionReceipt) -> String {
             parts.append(changed ? "changed" : "unchanged")
         }
     }
+    if let failure = brief.failureCode { parts.append("failure \(failure.rawValue)") }
     if let matchedBy = brief.matchedBy { parts.append("matched by \(matchedBy.rawValue)") }
     if let fill = brief.fill {
         parts.append("field \(fill.outcome.rawValue)" + (fill.attempts.map { ", filled \($0) times" } ?? ""))

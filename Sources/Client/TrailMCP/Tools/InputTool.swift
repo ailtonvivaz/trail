@@ -834,6 +834,9 @@ private extension InputTool {
                 "outcome": TrailMCPSchema.string(enum: InputOutcome.allCases.map(\.rawValue)),
                 "changed": TrailMCPSchema.boolean(),
                 "terminal": TrailMCPSchema.string(enum: SynchronizationTerminal.allCases.map(\.rawValue)),
+                "failureCode": TrailMCPSchema.string(
+                    enum: TrailClientErrorCode.allCases.map(\.rawValue)
+                ),
                 "screen": TrailMCPPerceptionFormat.briefScreenSchema,
                 "matchedBy": TrailMCPSchema.string(enum: ElementMatchKind.allCases.map(\.rawValue)),
                 "fill": TrailMCPSchema.object(

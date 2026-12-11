@@ -175,6 +175,10 @@ enum SynchronizationEngine {
                     retryable: true,
                     causes: [.internal]
                 )
+                RuntimeLog.debug(
+                    category: "synchronization",
+                    "synchronization_observation_failed mode=\(policy.mode, privacy: .public) code=\(publicError.code, privacy: .public)"
+                )
                 return result(
                     policy: policy,
                     terminal: .failed,
