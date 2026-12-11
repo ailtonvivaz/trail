@@ -642,7 +642,30 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac 上还没有 Trail？"
+            "value": "Mac上还没有Trail？"
+          }
+        }
+      }
+    },
+    "pairing.get_mac.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send the download link to your Mac"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envie o link de download para o seu Mac"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将下载链接发送到你的Mac"
           }
         }
       }

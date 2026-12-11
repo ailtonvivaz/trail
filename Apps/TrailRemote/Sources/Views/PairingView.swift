@@ -233,7 +233,8 @@ private struct LocalNetworkOff: View {
 }
 
 /// The first look: what pairing gives and the Macs nearby, which pair with a tap. The QR code and
-/// the link sit together below the nearby list for when the Mac is not found.
+/// the link sit together below the nearby list for when the Mac is not found; below them, a card
+/// sends the Mac download page for anyone who has not installed Trail on the Mac yet.
 private struct PairingWelcome: View {
     @Environment(RemoteStore.self) private var store
     let scan: () -> Void
@@ -262,14 +263,40 @@ private struct PairingWelcome: View {
 
                 NearbyMacs()
 
-                VStack(spacing: 12) {
+                VStack(spacing: 14) {
                     Text("pairing.other_ways")
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Button("pairing.scanCode", systemImage: "qrcode.viewfinder", action: scan)
                     Button("pairing.paste", systemImage: "doc.on.clipboard") { store.pasteLink() }
                 }
                 .buttonStyle(.borderless)
-                .font(.subheadline)
+                .font(.callout)
+
+                // No Mac showing up may simply mean Trail is not on it yet. Share sheet: AirDrop to
+                // a Mac nearby, Messages, Mail, copy.
+                ShareLink(item: TrailRemoteDistribution.macDownloadURL) {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("pairing.get_mac")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                            Text("pairing.get_mac.detail")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        .multilineTextAlignment(.leading)
+                        Spacer()
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.body)
+                            .foregroundStyle(.tint)
+                            .accessibilityHidden(true)
+                    }
+                    .padding()
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
             }
             .padding(.horizontal)
             .padding(.bottom)
@@ -376,15 +403,6 @@ private struct NearbyMacs: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
-            // No Mac showing up may simply mean Trail is not on it yet. Share sheet: AirDrop to a
-            // Mac nearby, Messages, Mail, copy.
-            ShareLink(item: TrailRemoteDistribution.macDownloadURL) {
-                Label("pairing.get_mac", systemImage: "square.and.arrow.up")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .padding(.top, 8)
         }
     }
 }
