@@ -116,6 +116,35 @@ struct DeviceControlLayoutFitTests {
         #expect(fit(200, recording: true).fold == .menu)
         #expect(fit(200, recording: true).showsNormalCapture)
     }
+
+    @Test("The same ladder serves every size: bigger buttons only need more width, never another rule")
+    func sameLadderForLargerButtons() {
+        // Touch-sized buttons (44 pt): all = 520 with Capture, compact = 424, menu = 328.
+        func fit(_ width: CGFloat) -> DeviceControlsFit {
+            DeviceControlsFit.resolve(
+                inputs: .init(
+                    agentWidths: nil,
+                    allowsCapture: true,
+                    recording: false,
+                    isAndroid: false,
+                    canRotate: true,
+                    hasRotationLock: false,
+                    foldable: true,
+                    foldSlots: 5,
+                    buttonSide: 44,
+                    buttonSpacing: 4
+                ),
+                availableWidth: width
+            )
+        }
+
+        #expect(fit(530).fold == .all)
+        #expect(fit(530).showsNormalCapture)
+        #expect(fit(450).fold == .compact)
+        #expect(fit(450).showsNormalCapture)
+        #expect(fit(340).fold == .menu)
+        #expect(fit(340).showsNormalCapture)
+    }
 }
 
 @Suite("DevicePresenceController Watch mode")

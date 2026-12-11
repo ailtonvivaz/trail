@@ -26,7 +26,6 @@ public struct DeviceControlsFit: Equatable, Sendable {
         public let foldSlots: Int
         public let buttonSide: CGFloat
         public let buttonSpacing: CGFloat
-        public let prefersCompactFold: Bool
 
         public init(
             agentWidths: (full: CGFloat, compact: CGFloat, icon: CGFloat)?,
@@ -38,8 +37,7 @@ public struct DeviceControlsFit: Equatable, Sendable {
             foldable: Bool,
             foldSlots: Int,
             buttonSide: CGFloat = 30,
-            buttonSpacing: CGFloat = 4,
-            prefersCompactFold: Bool = false
+            buttonSpacing: CGFloat = 4
         ) {
             self.agentWidths = agentWidths
             self.allowsCapture = allowsCapture
@@ -51,7 +49,6 @@ public struct DeviceControlsFit: Equatable, Sendable {
             self.foldSlots = foldSlots
             self.buttonSide = buttonSide
             self.buttonSpacing = buttonSpacing
-            self.prefersCompactFold = prefersCompactFold
         }
     }
 
@@ -118,7 +115,7 @@ public struct DeviceControlsFit: Equatable, Sendable {
             : 0
         let baseNormalWidth = systemWidth + (rotationWidth > 0 ? 8 + rotationWidth : 0)
 
-        let defaultFold: FoldBodyFit = inputs.prefersCompactFold && inputs.foldSlots > 3 ? .compact : .all
+        let defaultFold: FoldBodyFit = .all
         guard availableWidth > 0 else {
             return DeviceControlsFit(
                 agent: agentFit,
@@ -155,7 +152,7 @@ public struct DeviceControlsFit: Equatable, Sendable {
         )
 
         let wantsCapture = inputs.allowsCapture || inputs.recording
-        if !inputs.prefersCompactFold, allTotal + (wantsCapture ? captureTotal : 0) <= availableWidth {
+        if allTotal + (wantsCapture ? captureTotal : 0) <= availableWidth {
             return DeviceControlsFit(agent: agentFit, fold: .all, showsNormalCapture: wantsCapture)
         }
         if compactTotal + (wantsCapture ? captureTotal : 0) <= availableWidth {
@@ -235,8 +232,7 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
             foldable: showsPoses && !shown.isEmpty,
             foldSlots: shown.count,
             buttonSide: density.buttonSide,
-            buttonSpacing: density.buttonSpacing,
-            prefersCompactFold: density == .touch
+            buttonSpacing: density.buttonSpacing
         )
 
         // Zero-min-width backing bar reads the true proposed width and quantizes it to
