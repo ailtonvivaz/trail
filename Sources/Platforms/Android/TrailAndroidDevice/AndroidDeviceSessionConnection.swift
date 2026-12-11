@@ -106,6 +106,9 @@ actor AndroidDeviceSessionConnection:
     /// What `mockLocationOriginal()` read before the first simulation, kept for `simulateLocation`.
     var mockLocationRead: AndroidMockLocationRestore?
     var talkBackObservation: (observation: AndroidTalkBackObservation, readAt: UInt64)?
+    /// True while the Runner's `settingsChanged` push is actively invalidating `talkBackObservation`
+    /// on every accessibility setting change, avoiding redundant 400 ms `adb shell` polls.
+    var talkBackSettingsWatchActive = false
     /// Trail's UHID keyboard for the reader's shortcuts, plugged once per scrcpy control connection.
     let scrcpyKeyboards = AndroidScrcpyUHIDKeyboardChannels()
     /// TalkBack `versionName` per package, read once per Session (it picks the keymap).
@@ -252,6 +255,7 @@ actor AndroidDeviceSessionConnection:
         keyguardWatcher = nil
         rotationWatcher?.cancel()
         rotationWatcher = nil
+        talkBackSettingsWatchActive = false
         for continuation in rotationSubscribers.values { continuation.finish() }
         rotationSubscribers.removeAll()
         // The Session's lock is no longer the device's to say (unplugged, retired): observers read
@@ -361,25 +365,37 @@ actor AndroidDeviceSessionConnection:
         for continuation in rotationSubscribers.values { continuation.yield() }
     }
 
-    /// Forwards the Runner's settings push to the rotation subscribers. A Runner without the push
-    /// leaves them with this Session's own changes only; the observer's safety read covers it.
+    private func setTalkBackSettingsWatchActive(_ active: Bool) {
+        talkBackSettingsWatchActive = active
+    }
+
+    /// Forwards the Runner's settings push to the rotation subscribers and invalidates the cached
+    /// TalkBack state whenever a watched accessibility setting changes. A Runner without the push
+    /// leaves rotation on this Session's own changes and TalkBack on its short TTL fallback.
     private func startRotationWatch(_ connection: any AndroidRunnerSessionCapabilityConnection) {
         rotationWatcher?.cancel()
+        talkBackSettingsWatchActive = false
         guard let changing = connection as? any AndroidRunnerPushConnection else {
             AndroidLog.runner.debug("android_device_rotation_watch_unavailable serial=\(serial, privacy: .private)")
             return
         }
         rotationWatcher = Task { [weak self] in
             do {
-                for await _ in try await changing.pushes(.settingsChanged) {
+                let stream = try await changing.pushes(.settingsChanged)
+                await self?.setTalkBackSettingsWatchActive(true)
+                for await _ in stream {
                     guard let self else { return }
+                    await self.forgetTalkBackObservation()
                     await self.notifyRotationSubscribers()
                 }
+                await self?.setTalkBackSettingsWatchActive(false)
                 // The push ended with the Runner's channel: observers open the signal again.
                 await self?.finishRotationSubscribers()
             } catch is CancellationError {
+                await self?.setTalkBackSettingsWatchActive(false)
                 AndroidLog.runner.debug("android_device_rotation_watch_cancelled")
             } catch {
+                await self?.setTalkBackSettingsWatchActive(false)
                 AndroidLog.runner.debug("android_device_rotation_watch_ended error=\(error: error)")
                 await self?.finishRotationSubscribers()
             }
