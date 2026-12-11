@@ -86,8 +86,9 @@ struct ScrollEngineTests {
             #expect(error.code == .targetNotFound)
             #expect(error.detail("reason") == "end_of_list")
         }
-        // One idle swipe at the bottom and one at the top told the ends apart.
-        #expect(await list.idleSwipes == 2)
+        // The bottom takes a second idle swipe through the central band (a fixed bar could have eaten
+        // the first); the top, once that was tried, takes one.
+        #expect(await list.idleSwipes == 3)
     }
 
     @Test("A fixed direction does not turn back")

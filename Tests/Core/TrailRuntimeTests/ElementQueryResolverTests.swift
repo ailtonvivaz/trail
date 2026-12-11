@@ -585,8 +585,8 @@ struct ElementQueryResolverTests {
         // neither declares an action.
         let tabs = try Self.snapshot([
             Node(role: .other, frame: (0, 0, 400, 800)),
-            Node(role: .other, parent: 0, identifier: "segmented-control.button", label: "Flight number", frame: (200, 100, 180, 40)),
-            Node(role: .text, parent: 1, label: "Flight number", frame: (230, 110, 120, 20)),
+            Node(role: .other, parent: 1, identifier: "segmented-control.button", label: "Flight number", frame: (200, 100, 180, 40)),
+            Node(role: .text, parent: 2, label: "Flight number", frame: (230, 110, 120, 20)),
         ])
         let resolved = try ElementQueryResolver.resolve(ElementQuery(label: "Flight number"), in: tabs)
         #expect(resolved.element.accessibilityIdentifier == "segmented-control.button")
@@ -600,7 +600,7 @@ struct ElementQueryResolverTests {
             Node(role: .other, parent: 0, label: "Boarding passes", frame: (20, 101, 300, 40)),
         ])
         let resolved = try ElementQueryResolver.resolve(ElementQuery(label: "Boarding passes"), in: twice)
-        #expect(resolved.element.elementID == twice.elements[1].elementID)
+        #expect(resolved.element.elementID == twice.elements[2].elementID)
 
         // The same name in two places on the screen is a real ambiguity.
         let apart = try Self.snapshot([

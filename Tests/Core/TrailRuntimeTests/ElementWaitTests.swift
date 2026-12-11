@@ -275,7 +275,7 @@ struct ElementWaitTests {
     @Test("Ambiguity fails at once, like the tap")
     func ambiguityFailsFast() async throws {
         let condition = try ElementWaitCondition(query: ElementQuery(role: .button), until: .appears)
-        let two = try ElementWaitFixture.snapshot([.button(label: "A"), .button(label: "B")])
+        let two = try ElementWaitFixture.snapshot([.button(label: "A"), .button(label: "B", y: 120)])
         let script = ElementSnapshotScript([two])
         let run = try await SynchronizationEngine.observeElement(
             condition: condition,

@@ -531,7 +531,10 @@ enum ElementQueryResolver {
     /// React Native select: `inpt_origin` under the "Origem" button). Tapping it reaches that
     /// control, so the tap is forwarded to it like to any hit area.
     private static func isNamelessWrapper(_ element: PerceptionElement) -> Bool {
-        [element.label, element.title, element.value].allSatisfy {
+        // A field is what a person types into: what is drawn over it (the keyboard, a key, a suggestion)
+        // is not the control it stands for.
+        guard ![.textField, .secureTextField, .searchField].contains(element.role) else { return false }
+        return [element.label, element.title, element.value].allSatisfy {
             $0?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
         }
     }
