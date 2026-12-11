@@ -267,8 +267,6 @@ private struct PairingWelcome: View {
                         .foregroundStyle(.secondary)
                     Button("pairing.scanCode", systemImage: "qrcode.viewfinder", action: scan)
                     Button("pairing.paste", systemImage: "doc.on.clipboard") { store.pasteLink() }
-                    // Share sheet: AirDrop to a Mac nearby, Messages, Mail, copy.
-                    ShareLink("pairing.get_mac", item: TrailRemoteDistribution.macDownloadURL)
                 }
                 .buttonStyle(.borderless)
                 .font(.subheadline)
@@ -378,6 +376,15 @@ private struct NearbyMacs: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
+            // No Mac showing up may simply mean Trail is not on it yet. Share sheet: AirDrop to a
+            // Mac nearby, Messages, Mail, copy.
+            ShareLink(item: TrailRemoteDistribution.macDownloadURL) {
+                Label("pairing.get_mac", systemImage: "square.and.arrow.up")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .padding(.top, 8)
         }
     }
 }
