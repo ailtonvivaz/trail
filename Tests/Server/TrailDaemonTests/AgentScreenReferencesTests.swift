@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import TrailRuntime
+@testable import TrailRuntime
 
 @testable import TrailDaemon
 
@@ -21,8 +21,8 @@ struct AgentScreenReferencesTests {
     @Test("A recorded screen answers with the identity of the element, per device")
     func recordsPerDevice() throws {
         let registry = AgentScreenReferences()
-        let device = DeviceID(namespace: .iOSSimulator, nativeIdentifier: "A")
-        let other = DeviceID(namespace: .iOSSimulator, nativeIdentifier: "B")
+        let device = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "A")
+        let other = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "B")
         #expect(registry.stableID(forReference: "@e1", deviceID: device) == nil)
 
         let snapshot = try PerceptionSnapshot.referenceFixture()
