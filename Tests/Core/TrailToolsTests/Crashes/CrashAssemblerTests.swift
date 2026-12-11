@@ -187,6 +187,21 @@ struct CrashAssemblerTests {
         #expect(changes.first?.report.completeness == .complete)
     }
 
+    @Test("A fatal that names no package and no process is a system crash, never an app's")
+    func fatalWithoutIdentityIsNotAnApplicationCrash() {
+        var assembler = Self.assembler()
+        let nameless = CrashEvidence.logSignal(CrashLogSignal(
+            pid: 24837,
+            at: Self.t0,
+            kind: .javaException,
+            message: "java.lang.RuntimeException: could not connect",
+            isFatal: true,
+            source: CrashSource(kind: .processLog, excerpt: "raw", capturedAt: Self.t0)
+        ))
+        let created = assembler.ingest(nameless, now: Self.t0).first?.report
+        #expect(created?.processRole == .system)
+    }
+
     @Test("A late signal without a pid never attaches to an earlier exit of the same app")
     func latePidlessSignalStaysOut() {
         var assembler = Self.assembler()
