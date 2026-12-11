@@ -14,7 +14,6 @@ struct RemoteAccessSettingsView: View {
     @State private var showNetworkDetails = false
     @State private var revoking: TrailRemoteClient?
     /// When the last copied pairing link stops working: its own window, not the QR's.
-    @State private var copiedIOSAppLink = false
     @State private var copiedLinkExpiry: Date?
     /// The pasteboard's change count right after copying a pairing link: still equal at expiry
     /// means the link is still there, and it is cleared (kept on the parent so closing the sheet
@@ -49,11 +48,6 @@ struct RemoteAccessSettingsView: View {
             if NSPasteboard.general.changeCount == count {
                 NSPasteboard.general.clearContents()
             }
-        }
-        .task(id: copiedIOSAppLink) {
-            guard copiedIOSAppLink else { return }
-            try? await Task.sleep(for: .seconds(2))
-            copiedIOSAppLink = false
         }
         .onDisappear { controller.closeQRPairing() }
         .onChange(of: controller.status?.enabled) { _, enabled in
@@ -157,37 +151,20 @@ struct RemoteAccessSettingsView: View {
         }
     }
 
-    /// Where to install Trail on an iPhone or iPad: the TestFlight link as a QR, always shown.
+    /// Pairing an iPhone or iPad that may not have Trail yet: the pairing link's QR opens Trail
+    /// there, or sends to the install page when it is not installed. The QR itself shows in the
+    /// pairing sheet, whose window holds the one-time secret.
     private var iosAppSection: some View {
-        Section("remote.ios_app.title") {
-            HStack(alignment: .center, spacing: 16) {
-                if let qr = RemotePairingModalSheet.qrImage(TrailRemoteDistribution.testFlightURL) {
-                    Image(decorative: qr, scale: 1)
-                        .interpolation(.none)
-                        .resizable()
-                        .frame(width: 120, height: 120)
-                        .padding(8)
-                        .background(.white, in: .rect(cornerRadius: 8))
+        let canPair = controller.status.map { $0.enabled && $0.listening } ?? false
+        return Section("remote.ios_app.title") {
+            SettingsRow(title: "remote.ios_app.help") {
+                Image(systemName: "qrcode")
+                    .foregroundStyle(.secondary)
+            } trailing: {
+                Button("remote.pair_action") {
+                    openPairingSheet()
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("remote.ios_app.help")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) {
-                        Button(copiedIOSAppLink ? LocalizedStringResource("remote.link_copied") : "remote.copy_link") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(TrailRemoteDistribution.testFlightURL, forType: .string)
-                            copiedIOSAppLink = true
-                        }
-                        .buttonStyle(.borderedProminent)
-                        if let url = URL(string: TrailRemoteDistribution.testFlightURL) {
-                            Link("remote.open_in_browser", destination: url)
-                                .buttonStyle(.bordered)
-                        }
-                    }
-                    .controlSize(.small)
-                }
-                Spacer(minLength: 0)
+                .disabled(!canPair || controller.isChanging)
             }
         }
     }
@@ -455,6 +432,10 @@ private struct RemotePairingModalSheet: View {
 struct RemotePairingApprovalSheet: View {
     let request: TrailRemotePairingRequest
     let decide: (Bool) -> Void
+    /// Allow stays off for a moment after a request shows: the window may open under the pointer
+    /// without the person asking, and a click aimed at something else must not grant access.
+    @State private var allowEnabled = false
+    static let allowDelay: Duration = .seconds(1)
 
     var body: some View {
         VStack(spacing: 14) {
@@ -505,9 +486,15 @@ struct RemotePairingApprovalSheet: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(!allowEnabled)
             }
             .controlSize(.large)
             .padding(.top, 4)
+        }
+        .task(id: request.requestID) {
+            allowEnabled = false
+            try? await Task.sleep(for: Self.allowDelay)
+            allowEnabled = !Task.isCancelled
         }
         .padding(24)
         .frame(width: 316)

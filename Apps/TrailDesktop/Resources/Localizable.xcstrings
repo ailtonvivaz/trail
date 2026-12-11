@@ -1062,25 +1062,12 @@
     "remote.ios_app.help" : {
       "extractionState" : "manual",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Point your iPhone or iPad camera here to install with TestFlight." } },
-        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Aponte a câmera do iPhone ou iPad para instalar pelo TestFlight." } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pair an iPhone or iPad. If it doesn’t have Trail yet, the QR code takes it to the install page." } },
+        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Emparelhe um iPhone ou iPad. Se ele ainda não tem o Trail, o QR code leva à página de instalação." } },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将iPhone或iPad的相机对准此处，通过TestFlight安装。"
-          }
-        }
-      }
-    },
-    "remote.open_in_browser" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Open in Browser" } },
-        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Abrir no Navegador" } },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在浏览器中打开"
+            "value" : "配对iPhone或iPad。如果它尚未安装Trail，二维码会带它前往安装页面。"
           }
         }
       }

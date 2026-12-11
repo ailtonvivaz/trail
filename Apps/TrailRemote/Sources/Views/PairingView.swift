@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailClient
 import UIKit
 
 /// Pairing with a Mac, always a sheet over the device list (one flow for the
@@ -232,7 +233,8 @@ private struct LocalNetworkOff: View {
 }
 
 /// The first look: what pairing gives and the Macs nearby, which pair with a tap. The QR code and
-/// the link sit together below the nearby list for when the Mac is not found.
+/// the link sit together below the nearby list for when the Mac is not found; below them, a card
+/// sends the Mac download page for anyone who has not installed Trail on the Mac yet.
 private struct PairingWelcome: View {
     @Environment(RemoteStore.self) private var store
     let scan: () -> Void
@@ -261,14 +263,40 @@ private struct PairingWelcome: View {
 
                 NearbyMacs()
 
-                VStack(spacing: 12) {
+                VStack(spacing: 14) {
                     Text("pairing.other_ways")
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Button("pairing.scanCode", systemImage: "qrcode.viewfinder", action: scan)
                     Button("pairing.paste", systemImage: "doc.on.clipboard") { store.pasteLink() }
                 }
                 .buttonStyle(.borderless)
-                .font(.subheadline)
+                .font(.callout)
+
+                // No Mac showing up may simply mean Trail is not on it yet. Share sheet: AirDrop to
+                // a Mac nearby, Messages, Mail, copy.
+                ShareLink(item: TrailRemoteDistribution.macDownloadURL) {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("pairing.get_mac")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                            Text("pairing.get_mac.detail")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        .multilineTextAlignment(.leading)
+                        Spacer()
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.body)
+                            .foregroundStyle(.tint)
+                            .accessibilityHidden(true)
+                    }
+                    .padding()
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
             }
             .padding(.horizontal)
             .padding(.bottom)
@@ -277,6 +305,11 @@ private struct PairingWelcome: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
+        // Handoff: a Mac on the same Apple ID offers the download page in Safari while this shows.
+        .userActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            activity.isEligibleForHandoff = true
+            activity.webpageURL = TrailRemoteDistribution.macDownloadURL
+        }
         // iOS 27 defaults the edge under the toolbar to hard; soft reads better.
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
