@@ -134,6 +134,17 @@ struct ElementSelectorOptions: ParsableArguments {
         } else {
             parsedRole = nil
         }
+        // `@e23` is the reference the snapshot printed for an element (`e23 button "Pay"`): it
+        // names that element whatever its text or identifier. Plain `e23` stays text or an id.
+        if let value, value.hasPrefix("@e"), value.dropFirst(2).allSatisfy(\.isNumber), value.count > 2 {
+            return try ElementQuery(
+                label: label,
+                accessibilityIdentifier: accessibilityIdentifier,
+                role: parsedRole,
+                index: index,
+                elementID: value
+            )
+        }
         return try ElementQuery(
             value: value,
             label: label,
@@ -150,7 +161,7 @@ struct InputTapCommand: AsyncParsableCommand {
         discussion: "--fingers 2...5 taps with that many fingers at once, laid out like a hand around --at or the center of the element."
     )
 
-    @Argument(help: "Exact accessibility ID or visible text.") var value: String?
+    @Argument(help: "Exact accessibility ID, visible text, or @eN, the reference a snapshot printed (e23).") var value: String?
     @OptionGroup var leaf: InputLeafOptions
     @Option(name: .long, help: "Normalized point as X,Y.") var at: String?
     @Option(name: .long, help: "Fingers on the screen together, 1...5.") var fingers = 1
@@ -188,7 +199,7 @@ struct InputTapCommand: AsyncParsableCommand {
 struct InputDoubleTapCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "double-tap")
 
-    @Argument(help: "Exact accessibility ID or visible text.") var value: String?
+    @Argument(help: "Exact accessibility ID, visible text, or @eN (a snapshot reference).") var value: String?
     @OptionGroup var leaf: InputLeafOptions
     @Option(name: .long, help: "Normalized point as X,Y.") var at: String?
     @OptionGroup var selector: ElementSelectorOptions
@@ -212,7 +223,7 @@ struct InputDoubleTapCommand: AsyncParsableCommand {
 struct InputLongPressCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "long-press")
 
-    @Argument(help: "Exact accessibility ID or visible text.") var value: String?
+    @Argument(help: "Exact accessibility ID, visible text, or @eN (a snapshot reference).") var value: String?
     @OptionGroup var leaf: InputLeafOptions
     @Option(name: .long, help: "Normalized point as X,Y.") var at: String?
     @Option(name: .long, help: "Press duration in milliseconds.") var durationMs = Int(InputDefaults.longPressMilliseconds)
@@ -270,7 +281,7 @@ struct InputPinchCommand: AsyncParsableCommand {
         discussion: "--scale above 1 spreads the fingers apart (zoom in), below 1 brings them together (zoom out); --degrees turns them (positive is clockwise on screen, -720...720). Both can combine; at least one must change (scale 1 with --degrees is a rotation). The target is --at X,Y or an element (its center); --at 0.5,0.5 is the screen center. Fingers that would leave the screen fail with invalid_argument: move the target or use a scale nearer 1."
     )
 
-    @Argument(help: "Exact accessibility ID or visible text.") var value: String?
+    @Argument(help: "Exact accessibility ID, visible text, or @eN (a snapshot reference).") var value: String?
     @OptionGroup var leaf: InputLeafOptions
     @Option(name: .long, help: "Normalized center as X,Y (0.5,0.5 is the screen center).") var at: String?
     @Option(name: .long, help: "Radius multiplier 0.1...10: above 1 spreads (zoom in), below 1 pinches (zoom out).") var scale = 1.0
@@ -322,7 +333,7 @@ struct InputTypeCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "type")
 
     @Argument(help: "Text to type. Use --stdin for standard input.") var value: String?
-    @Argument(help: "Exact accessibility ID or visible text.") var element: String?
+    @Argument(help: "Exact accessibility ID, visible text, or @eN (a snapshot reference).") var element: String?
     @OptionGroup var leaf: InputLeafOptions
     @Flag(name: .long, help: "Read the complete UTF-8 value from standard input.") var stdin = false
     @Flag(name: .long, help: "Type into the currently focused element.") var focused = false
@@ -377,7 +388,7 @@ struct InputFillCommand: AsyncParsableCommand {
     )
 
     @Argument(help: "Text to fill. Use --stdin for standard input; an empty value clears.") var value: String?
-    @Argument(help: "Exact accessibility ID or visible text.") var element: String?
+    @Argument(help: "Exact accessibility ID, visible text, or @eN (a snapshot reference).") var element: String?
     @OptionGroup var leaf: InputLeafOptions
     @Flag(name: .long, help: "Read the complete UTF-8 value from standard input.") var stdin = false
     @OptionGroup var selector: ElementSelectorOptions
@@ -410,7 +421,7 @@ struct InputClearCommand: AsyncParsableCommand {
         abstract: "Empty a field, then read it back (a fill with no text)."
     )
 
-    @Argument(help: "Exact accessibility ID or visible text.") var element: String?
+    @Argument(help: "Exact accessibility ID, visible text, or @eN (a snapshot reference).") var element: String?
     @OptionGroup var leaf: InputLeafOptions
     @OptionGroup var selector: ElementSelectorOptions
 

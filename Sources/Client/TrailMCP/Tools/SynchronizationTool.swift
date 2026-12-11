@@ -221,13 +221,15 @@ enum SynchronizationTool {
         let accessibilityIdentifier: String?
         let role: PerceptionRole?
         let index: Int?
+        let elementId: String?
 
         func makeQuery() throws -> ElementQuery {
             try ElementQuery(
                 value: value,
                 accessibilityIdentifier: accessibilityIdentifier,
                 role: role,
-                index: index
+                index: index,
+                elementID: elementId
             )
         }
     }
@@ -261,7 +263,7 @@ enum SynchronizationTool {
                     _ = try TrailMCPArgumentDecoder.object(
                         element["query"],
                         field: "element.query",
-                        allowedKeys: ["value", "accessibilityIdentifier", "role", "index"]
+                        allowedKeys: ["value", "accessibilityIdentifier", "role", "index", "elementId"]
                     )
                 }
             }

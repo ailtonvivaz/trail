@@ -129,6 +129,7 @@ enum ScrollTool {
         let accessibilityIdentifier: String?
         let role: PerceptionRole?
         let index: Int?
+        let elementId: String?
 
         func makeQuery() throws -> ElementQuery {
             try ElementQuery(
@@ -136,12 +137,13 @@ enum ScrollTool {
                 label: label,
                 accessibilityIdentifier: accessibilityIdentifier,
                 role: role,
-                index: index
+                index: index,
+                elementID: elementId
             )
         }
     }
 
-    private static let queryKeys: Set<String> = ["value", "label", "accessibilityIdentifier", "role", "index"]
+    private static let queryKeys: Set<String> = ["value", "label", "accessibilityIdentifier", "role", "index", "elementId"]
 
     private static func decode(_ arguments: [String: Value]) throws -> Arguments {
         try TrailMCPArgumentDecoder.decode(

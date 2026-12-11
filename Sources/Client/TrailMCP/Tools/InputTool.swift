@@ -440,6 +440,7 @@ private extension InputTool {
         let accessibilityIdentifier: String?
         let role: PerceptionRole?
         let index: Int?
+        let elementId: String?
 
         func makeQuery() throws -> ElementQuery {
             try ElementQuery(
@@ -447,7 +448,8 @@ private extension InputTool {
                 label: label,
                 accessibilityIdentifier: accessibilityIdentifier,
                 role: role,
-                index: index
+                index: index,
+                elementID: elementId
             )
         }
     }
@@ -477,7 +479,7 @@ private extension InputTool {
             _ = try TrailMCPArgumentDecoder.object(
                 action["query"],
                 field: "action.query",
-                allowedKeys: ["value", "label", "accessibilityIdentifier", "role", "index"]
+                allowedKeys: ["value", "label", "accessibilityIdentifier", "role", "index", "elementId"]
             )
         }
         if arguments["completion"] != nil {
@@ -783,11 +785,12 @@ private extension InputTool {
             "accessibilityIdentifier": TrailMCPSchema.string(),
             "role": TrailMCPSchema.string(enum: PerceptionRole.allCases.map(\.rawValue)),
             "index": TrailMCPSchema.integer(minimum: 0),
+            "elementId": TrailMCPSchema.string(),
         ]) else {
             preconditionFailure("TrailMCPSchema.object must produce an object")
         }
         schema["anyOf"] = .array(
-            ["value", "label", "accessibilityIdentifier", "role"].map {
+            ["value", "label", "accessibilityIdentifier", "role", "elementId"].map {
                 .object(["required": .array([.string($0)])])
             }
         )

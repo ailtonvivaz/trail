@@ -37,19 +37,32 @@ public struct ElementQuery: Sendable, Hashable {
     public let accessibilityIdentifier: String?
     public let role: PerceptionRole?
     public let index: Int?
+    /// The identity of one element a snapshot showed (`PerceptionElement.stableID`). It names that
+    /// element alone, whatever its text or identifier and however many look like it.
+    public let stableID: String?
+    /// The reference as the caller wrote it (`e23`), kept to echo the query back; it selects nothing
+    /// by itself, `stableID` does.
+    public let elementReference: String?
 
     public init(
         value: String? = nil,
         label: String? = nil,
         accessibilityIdentifier: String? = nil,
         role: PerceptionRole? = nil,
-        index: Int? = nil
+        index: Int? = nil,
+        stableID: String? = nil,
+        elementReference: String? = nil
     ) throws {
-        guard value != nil || label != nil || accessibilityIdentifier != nil || role != nil else {
+        guard value != nil || label != nil || accessibilityIdentifier != nil || role != nil
+            || stableID != nil
+        else {
             throw TrailError(
                 code: .invalidArgument,
-                message: "An element query requires a value, label, accessibility identifier, or role."
+                message: "An element query requires a value, label, accessibility identifier, role, or element reference."
             )
+        }
+        if let stableID {
+            try Self.validate(stableID, field: "stableID")
         }
         if let value {
             try Self.validate(value, field: "value")
@@ -71,6 +84,8 @@ public struct ElementQuery: Sendable, Hashable {
         self.accessibilityIdentifier = accessibilityIdentifier
         self.role = role
         self.index = index
+        self.stableID = stableID
+        self.elementReference = elementReference
     }
 
     /// The query as the caller wrote it, for messages: `value "Sa"`, `id "btn_x" role button`.
@@ -80,6 +95,7 @@ public struct ElementQuery: Sendable, Hashable {
         if let label { parts.append("label \"\(label)\"") }
         if let accessibilityIdentifier { parts.append("id \"\(accessibilityIdentifier)\"") }
         if let role { parts.append("role \(role.rawValue)") }
+        if stableID != nil { parts.append("element \(elementReference ?? "reference")") }
         if let index { parts.append("index \(index)") }
         return parts.joined(separator: " ")
     }
@@ -377,6 +393,9 @@ enum ElementQueryResolver {
         text textMatches: (String?, String) -> Bool
     ) -> [PerceptionElement] {
         var pool = snapshot.elements
+        if let stableID = query.stableID {
+            pool = pool.filter { $0.stableID == stableID }
+        }
         if let role = query.role {
             pool = pool.filter { $0.role == role }
         }
@@ -806,6 +825,18 @@ enum ElementQueryResolver {
     /// The refusal names the query it looked for: a caller who swapped two arguments (`fill`
     /// takes the text before the element) sees which one was taken for the element.
     private static func notFound(query: ElementQuery, snapshot: PerceptionSnapshot, candidateCount: Int) -> TrailError {
+        if query.stableID != nil, candidateCount == 0 {
+            // An element reference names one element of one screen: the element is not on this one.
+            return TrailError(
+                code: .targetNotFound,
+                message: "The referenced element is not on the screen any more: the screen changed since "
+                    + "the snapshot that numbered it. Read the snapshot again and use its references.",
+                details: [
+                    .init(key: "snapshotId", value: snapshot.snapshotID),
+                    .init(key: "reason", value: "stale_ref"),
+                ]
+            )
+        }
         var message = candidateCount == 0
             ? "No element matches \(query.summary) in the fresh perception snapshot."
             : "\(query.summary) matched \(candidateCount) element(s), fewer than the requested index."

@@ -613,6 +613,33 @@ struct ElementQueryResolverTests {
         }
     }
 
+    @Test("A reference to an element's identity picks it among identical ones, and a missing one is stale")
+    func stableIDNamesOneElement() throws {
+        // Two buttons with the same identifier and no label: neither an id nor a text tells them apart.
+        let snapshot = try Self.snapshot([
+            Node(role: .other, frame: (0, 0, 400, 800)),
+            Node(role: .button, parent: 0, identifier: "same", frame: (20, 100, 300, 40)),
+            Node(role: .button, parent: 0, identifier: "same", frame: (20, 400, 300, 40)),
+        ])
+        #expect(throws: TrailError.self) {
+            try ElementQueryResolver.resolve(ElementQuery(accessibilityIdentifier: "same"), in: snapshot)
+        }
+        let second = snapshot.elements[2]
+        let resolved = try ElementQueryResolver.resolve(
+            ElementQuery(stableID: second.stableID, elementReference: "e2"),
+            in: snapshot
+        )
+        #expect(resolved.element.elementID == second.elementID)
+
+        do {
+            _ = try ElementQueryResolver.resolve(ElementQuery(stableID: "no-such-element"), in: snapshot)
+            Issue.record("A reference to an element that is not on the screen must be refused")
+        } catch let error as TrailError {
+            #expect(error.code == .targetNotFound)
+            #expect(error.details.contains { $0.key == "reason" && $0.value == "stale_ref" })
+        }
+    }
+
     @Test("A shared hit area preserves the field the query named", arguments: [false, true])
     func sharedHitArea(covered: Bool) throws {
         let fields = [

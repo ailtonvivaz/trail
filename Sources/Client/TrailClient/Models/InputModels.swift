@@ -128,19 +128,38 @@ public struct ElementQuery: Codable, Hashable, Sendable {
     public let accessibilityIdentifier: String?
     public let role: PerceptionRole?
     public let index: Int?
+    /// The reference a snapshot gave the element: `e23`, also written `@e23`. It names that element
+    /// of the last snapshot shown for the device, whatever its text or identifier.
+    public let elementID: String?
 
     public init(
         value: String? = nil,
         label: String? = nil,
         accessibilityIdentifier: String? = nil,
         role: PerceptionRole? = nil,
-        index: Int? = nil
+        index: Int? = nil,
+        elementID: String? = nil
     ) throws {
-        guard value != nil || label != nil || accessibilityIdentifier != nil || role != nil else {
+        guard value != nil || label != nil || accessibilityIdentifier != nil || role != nil
+            || elementID != nil
+        else {
             throw TrailClientError(
                 code: .invalidArgument,
-                message: "An element query requires a value, label, accessibility identifier, or role."
+                message: "An element query requires a value, label, accessibility identifier, role, or element reference."
             )
+        }
+        var elementID = elementID
+        if let reference = elementID {
+            let bare = reference.hasPrefix("@") ? String(reference.dropFirst()) : reference
+            guard bare.count >= 2, bare.count <= 7, bare.first == "e", bare.dropFirst().allSatisfy(\.isNumber)
+            else {
+                throw TrailClientError(
+                    code: .invalidArgument,
+                    message: "An element reference looks like e23 (or @e23), as the snapshot shows it.",
+                    details: [.init(key: "field", value: "elementId")]
+                )
+            }
+            elementID = bare
         }
         for (field, candidate) in [
             ("value", value), ("label", label), ("accessibilityIdentifier", accessibilityIdentifier),
@@ -168,10 +187,12 @@ public struct ElementQuery: Codable, Hashable, Sendable {
         self.accessibilityIdentifier = accessibilityIdentifier
         self.role = role
         self.index = index
+        self.elementID = elementID
     }
 
     private enum CodingKeys: String, CodingKey {
         case value, label, accessibilityIdentifier, role, index
+        case elementID = "elementId"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -184,7 +205,8 @@ public struct ElementQuery: Codable, Hashable, Sendable {
                 forKey: .accessibilityIdentifier
             ),
             role: container.decodeIfPresent(PerceptionRole.self, forKey: .role),
-            index: container.decodeIfPresent(Int.self, forKey: .index)
+            index: container.decodeIfPresent(Int.self, forKey: .index),
+            elementID: container.decodeIfPresent(String.self, forKey: .elementID)
         )
     }
 }

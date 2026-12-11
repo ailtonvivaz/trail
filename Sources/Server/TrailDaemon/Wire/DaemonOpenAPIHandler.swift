@@ -4240,8 +4240,9 @@ struct DaemonOpenAPIHandler: APIProtocol {
             case let .json(request): request
             }
             let started = DispatchTime.now().uptimeNanoseconds
+            let deviceID = try await application.resolveDeviceSelector(request.deviceId)
             let canonical = try await application.capturePerceptionSnapshot(
-                deviceID: application.resolveDeviceSelector(request.deviceId),
+                deviceID: deviceID,
                 owner: SessionOwnerRequest(
                     clientKind: DaemonWireMapper.sessionClientKind(request.clientKind),
                     clientInstanceID: request.clientInstanceId,
@@ -4261,6 +4262,9 @@ struct DaemonOpenAPIHandler: APIProtocol {
                 })).project(canonical)
             }
             let projected = DispatchTime.now().uptimeNanoseconds
+            if request.projection == .agent {
+                AgentScreenReferences.shared.record(result, deviceID: deviceID)
+            }
             let body = try DaemonWireMapper.perceptionSnapshot(
                 result,
                 correlationID: context.correlationID,
@@ -4303,8 +4307,13 @@ struct DaemonOpenAPIHandler: APIProtocol {
                     correlationID: context.correlationID,
                     clientName: DaemonWireRequestContext.clientName
                 ),
-                request: DaemonWireMapper.scrollRequest(wireRequest),
+                request: AgentScreenReferences.$device.withValue(deviceID) {
+                    try DaemonWireMapper.scrollRequest(wireRequest)
+                },
             )
+            if wireRequest.perceptionProjection == .agent, let screen = result.terminalSnapshot {
+                AgentScreenReferences.shared.record(screen, deviceID: deviceID)
+            }
             return try .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),
                 body: .json(DaemonWireMapper.scrollResponse(
@@ -4330,9 +4339,12 @@ struct DaemonOpenAPIHandler: APIProtocol {
             let wireRequest: Components.Schemas.InputActionRequest = switch input.body {
             case let .json(request): request
             }
-            let request = try DaemonWireMapper.inputActionRequest(wireRequest)
+            let deviceID = try await application.resolveDeviceSelector(wireRequest.deviceId)
+            let request = try AgentScreenReferences.$device.withValue(deviceID) {
+                try DaemonWireMapper.inputActionRequest(wireRequest)
+            }
             let receipt = try await application.performInput(
-                deviceID: application.resolveDeviceSelector(wireRequest.deviceId),
+                deviceID: deviceID,
                 owner: SessionOwnerRequest(
                     clientKind: DaemonWireMapper.sessionClientKind(wireRequest.clientKind),
                     clientInstanceID: wireRequest.clientInstanceId,
@@ -4342,6 +4354,9 @@ struct DaemonOpenAPIHandler: APIProtocol {
                 ),
                 request: request,
             )
+            if wireRequest.perceptionProjection == .agent, let screen = receipt.synchronization?.terminalSnapshot {
+                AgentScreenReferences.shared.record(screen, deviceID: deviceID)
+            }
             return try .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),
                 body: .json(DaemonWireMapper.inputActionResponse(
@@ -4366,9 +4381,12 @@ struct DaemonOpenAPIHandler: APIProtocol {
             let wireRequest: Components.Schemas.SynchronizationWaitRequest = switch input.body {
             case let .json(request): request
             }
-            let request = try DaemonWireMapper.synchronizationWaitRequest(wireRequest)
+            let deviceID = try await application.resolveDeviceSelector(wireRequest.deviceId)
+            let request = try AgentScreenReferences.$device.withValue(deviceID) {
+                try DaemonWireMapper.synchronizationWaitRequest(wireRequest)
+            }
             let result = try await application.waitForSynchronization(
-                deviceID: application.resolveDeviceSelector(wireRequest.deviceId),
+                deviceID: deviceID,
                 owner: SessionOwnerRequest(
                     clientKind: DaemonWireMapper.sessionClientKind(wireRequest.clientKind),
                     clientInstanceID: wireRequest.clientInstanceId,
@@ -4378,6 +4396,9 @@ struct DaemonOpenAPIHandler: APIProtocol {
                 ),
                 request: request,
             )
+            if wireRequest.perceptionProjection == .agent, let screen = result.terminalSnapshot {
+                AgentScreenReferences.shared.record(screen, deviceID: deviceID)
+            }
             return try .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),
                 body: .json(DaemonWireMapper.synchronizationWaitResponse(
