@@ -432,6 +432,10 @@ private struct RemotePairingModalSheet: View {
 struct RemotePairingApprovalSheet: View {
     let request: TrailRemotePairingRequest
     let decide: (Bool) -> Void
+    /// Allow stays off for a moment after a request shows: the window may open under the pointer
+    /// without the person asking, and a click aimed at something else must not grant access.
+    @State private var allowEnabled = false
+    static let allowDelay: Duration = .seconds(1)
 
     var body: some View {
         VStack(spacing: 14) {
@@ -482,9 +486,15 @@ struct RemotePairingApprovalSheet: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(!allowEnabled)
             }
             .controlSize(.large)
             .padding(.top, 4)
+        }
+        .task(id: request.requestID) {
+            allowEnabled = false
+            try? await Task.sleep(for: Self.allowDelay)
+            allowEnabled = !Task.isCancelled
         }
         .padding(24)
         .frame(width: 316)
