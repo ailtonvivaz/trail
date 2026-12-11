@@ -317,12 +317,15 @@ struct AppCrashPill: View {
                 }
             }
             .frame(maxWidth: 260, alignment: .leading)
-            Button("crash_pill.view") { crashes.reveal(crash.id) }
-                .buttonStyle(.glassProminent)
-                .controlSize(.small)
-            Button("crash_pill.dismiss", systemImage: "xmark") { crashes.dismissAlert() }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
+            HStack(spacing: 8) {
+                Button("crash_pill.view") { crashes.reveal(crash.id) }
+                    .buttonStyle(.glassProminent)
+                    .controlSize(.small)
+                Button("crash_pill.dismiss", systemImage: "xmark") { crashes.dismissAlert() }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+            }
+            .fixedSize()
         }
     }
 }

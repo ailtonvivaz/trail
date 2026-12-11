@@ -205,7 +205,8 @@ public struct CanvasStatusPill<Leading: View, Content: View>: View {
                     // Into the vertical padding: the round item never makes the pill taller.
                     .padding(.vertical, Self.roundInset - Self.verticalPadding)
             }
-            content
+            // Measure the row as a single view even when the builder supplies several siblings.
+            HStack(spacing: 8) { content }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
             if let trailing {
                 HStack(spacing: 2) { trailing(side) }
