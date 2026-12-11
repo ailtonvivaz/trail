@@ -57,6 +57,10 @@ public struct DeviceControlState: Sendable, Hashable {
         var pendingTokens: Set<String>
         /// Active Session lease ids currently held by this agent.
         var activeLeaseIDs: Set<String>
+        /// Leases that ended before their bind arrived (a retire can release a lease between the
+        /// slot's grant and `bindLease`); the bind then adds nothing to hold. Only kept while an open
+        /// is pending, so it never outlives the opens it could belong to.
+        var earlyReleasedLeaseIDs: Set<String> = []
         /// Monotonic time the last active lease or pending open ended; nil while active.
         var releasedAt: UInt64?
 
@@ -165,11 +169,13 @@ public struct DeviceControlState: Sendable, Hashable {
         return (previous != created.holder(), true)
     }
 
-    /// Transfers a pending open token to its granted Session `leaseID`.
+    /// Transfers a pending open token to its granted Session `leaseID`. A lease that already ended
+    /// (`leaseReleased` came first) holds nothing: its owner's grace starts at `now` instead.
     public mutating func bindLease(
         deviceID: DeviceID,
         token: String,
-        leaseID: String
+        leaseID: String,
+        now: UInt64
     ) -> Bool {
         guard var record = devices[deviceID] else { return false }
         if record.revokedPendingTokens.remove(token) != nil {
@@ -182,8 +188,13 @@ public struct DeviceControlState: Sendable, Hashable {
         }
         let previous = entry.holder()
         entry.pendingTokens.remove(token)
-        entry.activeLeaseIDs.insert(leaseID)
-        entry.releasedAt = nil
+        if entry.earlyReleasedLeaseIDs.remove(leaseID) != nil {
+            if !entry.isActive { entry.releasedAt = now }
+        } else {
+            entry.activeLeaseIDs.insert(leaseID)
+            entry.releasedAt = nil
+        }
+        if entry.pendingTokens.isEmpty { entry.earlyReleasedLeaseIDs.removeAll() }
         record.holder = entry
         devices[deviceID] = record
         return previous != entry.holder()
@@ -208,6 +219,7 @@ public struct DeviceControlState: Sendable, Hashable {
         }
         let previous = entry.holder()
         entry.pendingTokens.remove(token)
+        if entry.pendingTokens.isEmpty { entry.earlyReleasedLeaseIDs.removeAll() }
         if !entry.isActive {
             if createdNewReservation {
                 record.holder = nil
@@ -234,7 +246,15 @@ public struct DeviceControlState: Sendable, Hashable {
             devices[deviceID] = record.isEmpty ? nil : record
             return false
         }
-        guard var entry = record.holder, entry.activeLeaseIDs.contains(leaseID) else {
+        guard var entry = record.holder else { return false }
+        guard entry.activeLeaseIDs.contains(leaseID) else {
+            // A release that beat the bind of its own lease: remember it, or the bind would leave a
+            // lease nobody releases and the device locked. Without a pending open it is a stale call.
+            if !entry.pendingTokens.isEmpty {
+                entry.earlyReleasedLeaseIDs.insert(leaseID)
+                record.holder = entry
+                devices[deviceID] = record
+            }
             return false
         }
         let previous = entry.holder()
@@ -373,7 +393,12 @@ actor DeviceControlCoordinator {
     }
 
     func bindLease(deviceID: DeviceID, reservation: PendingReservation, leaseID: String) {
-        let changed = state.bindLease(deviceID: deviceID, token: reservation.token, leaseID: leaseID)
+        let changed = state.bindLease(
+            deviceID: deviceID,
+            token: reservation.token,
+            leaseID: leaseID,
+            now: clock.now()
+        )
         if changed {
             notify([deviceID])
         } else {

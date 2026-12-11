@@ -370,7 +370,7 @@ public final class RuntimeCoordinator: Sendable {
             defer { self.endDeviceTransition(deviceID: deviceID) }
             let current = self.admission.withLock { $0.slots[deviceID] }
             if let current, let restarted = try await current.restartInSession() {
-                await self.deviceControl.deviceStopped(deviceID: deviceID)
+                // The Session and its leases ride through the reboot, so the agent keeps the device.
                 return restarted
             }
             let slot = self.admission.withLock { state -> SessionSlot? in

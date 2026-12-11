@@ -39,7 +39,7 @@ struct DeviceControlStateTests {
             active: true,
             sinceMonotonicNanoseconds: second
         ))
-        _ = state.bindLease(deviceID: device, token: "tok-1", leaseID: "lease-1")
+        _ = state.bindLease(deviceID: device, token: "tok-1", leaseID: "lease-1", now: second)
 
         // Competing agent is refused with structured holder details.
         var caughtConflict: TrailError?
@@ -63,7 +63,7 @@ struct DeviceControlStateTests {
         let secondOpen = try state.beginOpening(deviceID: device, owner: claude, token: "tok-2", now: 3 * second)
         #expect(!secondOpen.changed)
         #expect(!secondOpen.createdNewReservation)
-        _ = state.bindLease(deviceID: device, token: "tok-2", leaseID: "lease-2")
+        _ = state.bindLease(deviceID: device, token: "tok-2", leaseID: "lease-2", now: second)
 
         // Another device stays completely independent.
         let onOther = try state.beginOpening(deviceID: otherDevice, owner: codex, token: "tok-other", now: 4 * second)
@@ -105,7 +105,7 @@ struct DeviceControlStateTests {
         let codex = try owner("cli-codex", kind: .cli, name: "Codex")
 
         _ = try state.beginOpening(deviceID: device, owner: claude, token: "tok-1", now: second)
-        _ = state.bindLease(deviceID: device, token: "tok-1", leaseID: "lease-1")
+        _ = state.bindLease(deviceID: device, token: "tok-1", leaseID: "lease-1", now: second)
 
         // Closing the last lease transitions holder to idle and arms the 15s grace deadline.
         let released = state.leaseReleased(deviceID: device, leaseID: "lease-1", now: 2 * second)
@@ -129,7 +129,7 @@ struct DeviceControlStateTests {
         #expect(state.holder(for: device, now: 12 * second)?.active == true)
         #expect(state.holder(for: device, now: 12 * second)?.sinceMonotonicNanoseconds == second)
         #expect(state.nextDeadline() == nil)
-        _ = state.bindLease(deviceID: device, token: "tok-2", leaseID: "lease-2")
+        _ = state.bindLease(deviceID: device, token: "tok-2", leaseID: "lease-2", now: second)
 
         // Release again and expire after 15s.
         let released2 = state.leaseReleased(deviceID: device, leaseID: "lease-2", now: 20 * second)
@@ -146,6 +146,48 @@ struct DeviceControlStateTests {
         #expect(state.holder(for: device, now: 40 * second)?.clientInstanceID == "cli-codex")
     }
 
+    @Test("A lease released before its bind starts the owner's grace and leaves no lease nobody releases")
+    func leaseReleasedBeforeItsBindLeavesNothingHeld() throws {
+        var state = DeviceControlState()
+        let claude = try owner("mcp-claude", kind: .mcp, name: "Claude Code")
+        let codex = try owner("cli-codex", kind: .cli, name: "Codex")
+
+        _ = try state.beginOpening(deviceID: device, owner: claude, token: "tok-1", now: second)
+        // The retire released the lease between the slot's grant and the bind.
+        let earlyRelease = state.leaseReleased(deviceID: device, leaseID: "lease-1", now: 2 * second)
+        #expect(!earlyRelease)
+        _ = state.bindLease(deviceID: device, token: "tok-1", leaseID: "lease-1", now: 3 * second)
+
+        #expect(state.holder(for: device, now: 3 * second)?.active == false)
+        #expect(state.nextDeadline() == 3 * second + DeviceControlState.defaultGraceNanoseconds)
+
+        // Nothing keeps the device locked: after the grace another agent acquires it.
+        let afterGrace = 3 * second + DeviceControlState.defaultGraceNanoseconds
+        let expired = state.expire(now: afterGrace)
+        #expect(expired == [device])
+        let codexOpen = try state.beginOpening(deviceID: device, owner: codex, token: "tok-codex", now: afterGrace)
+        #expect(codexOpen.createdNewReservation)
+    }
+
+    @Test("A release with no open pending is stale and records nothing")
+    func staleReleaseRecordsNothing() throws {
+        var state = DeviceControlState()
+        let claude = try owner("mcp-claude", kind: .mcp, name: "Claude Code")
+
+        _ = try state.beginOpening(deviceID: device, owner: claude, token: "tok-1", now: second)
+        _ = state.bindLease(deviceID: device, token: "tok-1", leaseID: "lease-1", now: second)
+        // A repeated release of the same lease (the sink and the handle both report it).
+        _ = state.leaseReleased(deviceID: device, leaseID: "lease-1", now: 2 * second)
+        let repeated = state.leaseReleased(deviceID: device, leaseID: "lease-1", now: 2 * second)
+        #expect(!repeated)
+
+        // A new open and its lease are not affected by the old release ids.
+        _ = try state.beginOpening(deviceID: device, owner: claude, token: "tok-2", now: 3 * second)
+        _ = state.bindLease(deviceID: device, token: "tok-2", leaseID: "lease-2", now: 3 * second)
+        #expect(state.holder(for: device, now: 4 * second)?.active == true)
+        #expect(state.nextDeadline() == nil)
+    }
+
     @Test("Take Over clears active, pending, and grace reservations without re-arming grace or locking out agents")
     func takeOverClearsImmediatelyWithoutHumanLock() throws {
         var state = DeviceControlState()
@@ -153,7 +195,7 @@ struct DeviceControlStateTests {
         let codex = try owner("cli-codex", kind: .cli, name: "Codex")
 
         _ = try state.beginOpening(deviceID: device, owner: claude, token: "tok-1", now: second)
-        _ = state.bindLease(deviceID: device, token: "tok-1", leaseID: "lease-1")
+        _ = state.bindLease(deviceID: device, token: "tok-1", leaseID: "lease-1", now: second)
 
         // Human clicks Take Over while Claude's lease is still in flight.
         let release = state.releaseControl(deviceID: device, now: 2 * second)
@@ -207,7 +249,7 @@ struct DeviceControlStateTests {
         var state = DeviceControlState()
         let claude = try owner("mcp-claude", kind: .mcp, name: "Claude Code")
         _ = try state.beginOpening(deviceID: device, owner: claude, token: "tok-1", now: second)
-        _ = state.bindLease(deviceID: device, token: "tok-1", leaseID: "lease-1")
+        _ = state.bindLease(deviceID: device, token: "tok-1", leaseID: "lease-1", now: second)
         let cleared = state.deviceStopped(deviceID: device)
         #expect(cleared)
         #expect(state.holder(for: device, now: 2 * second) == nil)
@@ -221,6 +263,11 @@ struct RuntimeCoordinatorDeviceControlTests {
     private let second: UInt64 = 1_000_000_000
 
     private func makeFixture() throws -> (RuntimeCoordinator, DeviceID, FakeRuntimeClock) {
+        let fixture = try makeFixtureWithAdapter()
+        return (fixture.0, fixture.1, fixture.2)
+    }
+
+    private func makeFixtureWithAdapter() throws -> (RuntimeCoordinator, DeviceID, FakeRuntimeClock, FakeSessionAdapter) {
         let deviceID = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "SIM-CTRL-1")
         let device = try DeviceDescriptor(
             deviceID: deviceID,
@@ -233,13 +280,54 @@ struct RuntimeCoordinatorDeviceControlTests {
             observedMonotonicNanoseconds: 1
         )
         let clock = FakeRuntimeClock(now: second)
+        let adapter = FakeSessionAdapter(devices: [device])
         let coordinator = try RuntimeCoordinator(
             daemonBootID: "boot-daemon",
-            adapters: [FakeSessionAdapter(devices: [device])],
+            adapters: [adapter],
             clock: clock,
             idGenerator: FakeIDGenerator()
         )
-        return (coordinator, deviceID, clock)
+        return (coordinator, deviceID, clock, adapter)
+    }
+
+    @Test("A restart inside the Session keeps the agent's control, so no other agent can open the device")
+    func restartInSessionKeepsControl() async throws {
+        let (coordinator, deviceID, _, adapter) = try makeFixtureWithAdapter()
+        defer { Task { await coordinator.shutdown() } }
+        await adapter.setRestartsInSession(true)
+
+        let claude = try SessionOwnerRequest(
+            clientKind: .mcp,
+            clientInstanceID: "mcp-claude",
+            operation: "input.tap",
+            correlationID: "c1",
+            clientName: "Claude Code"
+        )
+        let codex = try SessionOwnerRequest(
+            clientKind: .cli,
+            clientInstanceID: "cli-codex",
+            operation: "input.tap",
+            correlationID: "c2",
+            clientName: "Codex"
+        )
+
+        let handle = try await coordinator.openSession(deviceID: deviceID, owner: claude)
+        _ = try await coordinator.restartDevice(deviceID: deviceID)
+        #expect(await adapter.inSessionRestarts().count == 1)
+
+        // The Session and its lease rode through the reboot: the agent still holds the device.
+        let holder = await coordinator.deviceControlHolder(for: deviceID)
+        #expect(holder?.clientInstanceID == "mcp-claude")
+        #expect(holder?.active == true)
+
+        var caughtConflict: TrailError?
+        do {
+            _ = try await coordinator.openSession(deviceID: deviceID, owner: codex)
+        } catch let error as TrailError {
+            caughtConflict = error
+        }
+        #expect(caughtConflict?.code == .deviceControlConflict)
+        await handle.close()
     }
 
     @Test("Coordinator enforces single-agent control, allows Desktop/Remote concurrently, and clears on Take Over")

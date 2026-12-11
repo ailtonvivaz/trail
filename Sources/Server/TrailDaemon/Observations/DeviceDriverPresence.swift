@@ -175,6 +175,9 @@ actor DeviceDriverDirectory {
     private let clock: any RuntimeClock
     private var presence = DeviceDriverPresence()
     private var listeners: [DeviceID: [UUID: AsyncStream<Snapshot>.Continuation]] = [:]
+    /// The latest `settle` that read a device's state. Reading who controls it suspends, so two
+    /// settles can interleave; only the newest may yield, or an older snapshot lands last.
+    private var settleGeneration: [DeviceID: UInt64] = [:]
     private var follow: Task<Void, Never>?
     private var controlFollow: Task<Void, Never>?
     private var startup: Task<Void, Never>?
@@ -341,10 +344,12 @@ actor DeviceDriverDirectory {
         if !changed.isEmpty { anyChange.notifyAll() }
         for deviceID in changed {
             guard let deviceListeners = listeners[deviceID], !deviceListeners.isEmpty else { continue }
-            let snapshot = Snapshot(
-                drivers: presence.drivers(for: deviceID),
-                controller: await controlHolder(deviceID)
-            )
+            let generation = (settleGeneration[deviceID] ?? 0) &+ 1
+            settleGeneration[deviceID] = generation
+            let controller = await controlHolder(deviceID)
+            // A newer settle started while this one waited: it yields the fresher snapshot.
+            guard settleGeneration[deviceID] == generation else { continue }
+            let snapshot = Snapshot(drivers: presence.drivers(for: deviceID), controller: controller)
             for continuation in (listeners[deviceID] ?? [:]).values { continuation.yield(snapshot) }
         }
         guard let next = presence.nextDeadline() else {
