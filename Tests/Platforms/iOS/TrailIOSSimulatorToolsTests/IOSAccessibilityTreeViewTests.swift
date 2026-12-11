@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import TrailRuntime
 @testable import TrailIOSSimulatorTools
@@ -48,6 +49,33 @@ struct IOSAccessibilityTreeViewTests {
         let assistive = IOSAccessibilityTreeView.assistive
         #expect(assistive.keeps(role: "AXStaticText", insideWhole: true))
         #expect(!assistive.makesWhole(role: "AXButton"))
+        // An unnamed button wrapper carries no label of its own, so it must not swallow its
+        // children's text in the automation tree.
+        #expect(!view.makesWhole(role: "AXButton", label: nil))
+        #expect(!view.makesWhole(role: "AXButton", label: ""))
+        #expect(!view.makesWhole(role: "AXButton", label: "   "))
+        #expect(view.makesWhole(role: "AXButton", label: "Continuar"))
+        #expect(view.makesWhole(role: "AXTextField", label: nil))
+        // The same for an unnamed static text that wraps a whole screen.
+        #expect(!view.makesWhole(role: "AXStaticText", label: nil))
+        #expect(!view.makesWhole(role: "AXHeading", label: ""))
+        #expect(view.makesWhole(role: "AXStaticText", label: "Total"))
+    }
+
+    @Test("Clearing the AXPTranslator element cache empties mutable caches and ignores absent ones")
+    func clearsTranslatorElementCache() {
+        final class FakeTranslator: NSObject {
+            @objc var fakeElementCache: AnyObject?
+            init(cache: AnyObject?) { self.fakeElementCache = cache }
+        }
+        let cache = NSMutableDictionary(dictionary: ["uid-1": "stale-button", "uid-2": "stale-tab"])
+        let translator = FakeTranslator(cache: cache)
+        #expect(IOSSimulatorAccessibilityTranslatorCache.clear(on: translator) == 2)
+        #expect(cache.count == 0)
+        #expect(IOSSimulatorAccessibilityTranslatorCache.clear(on: translator) == 0)
+        // Missing or non-mutable cache never crashes.
+        #expect(IOSSimulatorAccessibilityTranslatorCache.clear(on: NSObject()) == nil)
+        #expect(IOSSimulatorAccessibilityTranslatorCache.clear(on: FakeTranslator(cache: NSDictionary(dictionary: ["a": "b"]))) == nil)
     }
 
     @Test("The automation view probes only a big empty container (a web view's process boundary)")

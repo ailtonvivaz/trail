@@ -99,6 +99,19 @@ public enum IOSAccessibilityTreeView: Sendable, Hashable {
         }
     }
 
+    /// Whether an element with `role` and `label` is a whole element whose non-control children
+    /// are redundant parts. An unnamed button wrapper carries no label of its own to represent its
+    /// children, so its text and heading descendants stay visible. The same holds for an unnamed
+    /// static text or heading: a React Native screen can vend its whole content under one
+    /// full-screen `AXStaticText` with no label, which would otherwise hide every text on it.
+    func makesWhole(role: String?, label: String?) -> Bool {
+        guard makesWhole(role: role) else { return false }
+        if role == "AXButton" || role == "AXStaticText" || role == "AXHeading" {
+            return !(label?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        }
+        return true
+    }
+
     /// Whether an element is a scroll indicator, left out of the automation view. A scrolling
     /// container vends its indicators as sliders ("Horizontal scroll bar, 1 page"); they even
     /// carry the adjustable trait, and the container itself may read as a plain group (Settings,
