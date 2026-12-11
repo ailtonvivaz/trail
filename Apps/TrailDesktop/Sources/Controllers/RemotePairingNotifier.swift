@@ -13,12 +13,30 @@ protocol RemotePairingNotifying: AnyObject {
     func withdrawApproval(requestID: String)
 }
 
+/// Where a waiting pairing request shows, by whether Trail is the app in front. The approval window
+/// always opens; the notice (backup, with Allow and Refuse in the banner) only when Trail is not in
+/// front, where the person may not be looking at the window.
+enum RemotePairingApprovalPresentation: Equatable {
+    /// Trail is active: the window comes forward and takes focus.
+    case bringForward
+    /// Another app is in front: the window floats above the others without taking the keyboard
+    /// focus, one Dock bounce calls attention, and the notice is posted too.
+    case floatAbove
+
+    init(trailIsActive: Bool) {
+        self = trailIsActive ? .bringForward : .floatAbove
+    }
+
+    var postsNotice: Bool { self == .floatAbove }
+}
+
 /// The macOS notices of Trail Remote pairing.
 ///
 /// - `remote.paired`: a device paired straight from the QR (no code step). Offers Forget; tapping
 ///   it opens Settings › Remote Access.
 /// - `remote.approve`: a device asks to pair (a copied link or a nearby request) and waits for the
-///   person. Offers Allow and Refuse; tapping the notice opens the approval window. Allow sends the
+///   person, posted only while Trail is not in front (the approval window shows either way).
+///   Offers Allow and Refuse; tapping the notice brings the approval window forward. Allow sends the
 ///   code the notice showed, and needs the Mac unlocked.
 ///
 /// Also the notification center's delegate, so the notices show while Trail is frontmost too.
@@ -39,7 +57,7 @@ final class RemotePairingNotifier: NSObject, UNUserNotificationCenterDelegate, R
     private var forget: (@MainActor (String) async -> Bool)?
     private var openRemoteAccess: (@MainActor () -> Void)?
     private var decide: (@MainActor (String, Bool, String?) async -> Void)?
-    private var openApproval: (@MainActor () -> Void)?
+    private var openApproval: (@MainActor (RemotePairingApprovalPresentation) async -> Void)?
     private var requestedAuthorization = false
 
     /// Wires the notices to the app: `forget` revokes a client by id (`false` when nothing matched),
@@ -49,7 +67,7 @@ final class RemotePairingNotifier: NSObject, UNUserNotificationCenterDelegate, R
         forget: @escaping @MainActor (String) async -> Bool,
         openRemoteAccess: @escaping @MainActor () -> Void,
         decide: @escaping @MainActor (String, Bool, String?) async -> Void,
-        openApproval: @escaping @MainActor () -> Void
+        openApproval: @escaping @MainActor (RemotePairingApprovalPresentation) async -> Void
     ) {
         self.forget = forget
         self.openRemoteAccess = openRemoteAccess
@@ -96,22 +114,26 @@ final class RemotePairingNotifier: NSObject, UNUserNotificationCenterDelegate, R
         }
     }
 
-    /// Posts the notice of a device waiting to be allowed: its name and the code to compare.
+    /// Shows a device waiting to be allowed: the approval window always, and the notice (its name and
+    /// the code to compare) when Trail is not in front.
     func requestApproval(_ request: TrailRemotePairingRequest, shown: @escaping @MainActor () async -> Void) {
         Task {
+            let presentation = RemotePairingApprovalPresentation(trailIsActive: NSApp.isActive)
+            // The window marks the request shown itself once it is on screen.
+            await openApproval?(presentation)
+            guard presentation.postsNotice else {
+                await shown()
+                return
+            }
             let content = UNMutableNotificationContent()
             content.title = String(localized: "remote.approve.title \(request.deviceName)")
             content.body = String(localized: "remote.approve.body \(RemotePairingApprovalSheet.spaced(request.confirmationCode))")
             content.sound = .default
             content.categoryIdentifier = Self.approveCategoryID
             content.userInfo = [Self.requestIDKey: request.requestID, Self.codeKey: request.confirmationCode]
-            // Without the notice (notifications off for Trail) the request would wait unseen until it
-            // expires: bring the approval window forward instead.
+            // The window is already up: a notice that cannot be posted (notifications off) loses nothing.
             if await post(content, identifier: Self.approvalIdentifier(request.requestID)) {
-                // The Mac shows first: only now may the device show its code.
                 await shown()
-            } else {
-                openApproval?()
             }
         }
     }
@@ -187,7 +209,7 @@ final class RemotePairingNotifier: NSObject, UNUserNotificationCenterDelegate, R
             await decide?(requestID, actionID == Self.allowActionID, code)
         case UNNotificationDefaultActionIdentifier:
             if categoryID == Self.approveCategoryID {
-                openApproval?()
+                await openApproval?(.bringForward)
             } else if let openRemoteAccess {
                 openRemoteAccess()
             } else {

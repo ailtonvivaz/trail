@@ -79,6 +79,16 @@ struct RemoteAccessControllerTests {
         #expect(service.calls.filter { $0 == "shown r1" }.count == 1)
     }
 
+    @Test("The approval window always shows; the notice only when Trail is not in front")
+    func approvalSurfaces() {
+        let active = RemotePairingApprovalPresentation(trailIsActive: true)
+        #expect(active == .bringForward)
+        #expect(!active.postsNotice)
+        let inBackground = RemotePairingApprovalPresentation(trailIsActive: false)
+        #expect(inBackground == .floatAbove)
+        #expect(inBackground.postsNotice)
+    }
+
     @Test("Link, decision with a code and resume go through the service")
     func newCalls() async {
         let service = RemoteAccessSpy()

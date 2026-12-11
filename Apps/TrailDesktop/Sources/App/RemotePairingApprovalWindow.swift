@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 import TrailClient
 
-/// The window a pairing request is allowed in, from anywhere: the notice's body opens it, and so does
-/// Settings. It floats above the other windows (it is a decision about access to this Mac), shows
+/// The window a pairing request is allowed in: it opens whenever a request arrives, and the notice's
+/// body and Settings open it too. It floats above the other windows (it is a decision about access to this Mac), shows
 /// the first waiting request, and closes itself once none waits (decided here, in the notice, or by
 /// the CLI, or expired).
 @MainActor
@@ -28,12 +28,20 @@ final class RemotePairingApprovalWindowController: NSWindowController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    /// Brings the window forward when a request waits; with none (a stale notice) nothing opens.
-    func present() async {
+    /// Shows the window when a request waits; with none (a stale notice) nothing opens. `.bringForward`
+    /// activates Trail; `.floatAbove` puts the window over the other apps without taking their keyboard
+    /// focus and bounces the Dock icon once.
+    func present(_ presentation: RemotePairingApprovalPresentation = .bringForward) async {
         await controller.refreshAsApprover()
         guard let request = controller.pendingRequest, let window else { return }
         window.center()
-        presence.bringForward(window)
+        switch presentation {
+        case .bringForward:
+            presence.bringForward(window)
+        case .floatAbove:
+            presence.showWithoutActivating(window)
+            NSApp.requestUserAttention(.informationalRequest)
+        }
         // The prompt is on screen: the device may show its code now.
         await controller.markShown(requestID: request.requestID)
     }

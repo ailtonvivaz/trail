@@ -51,7 +51,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
                 decide: { [state] requestID, allow, code in
                     await state.remoteAccess?.decide(requestID: requestID, allow: allow, code: code)
                 },
-                openApproval: { [weak self] in self?.showRemoteApproval() }
+                openApproval: { [weak self] presentation in await self?.remoteApproval?.present(presentation) }
             )
             state.showRemoteApproval = { [weak self] in self?.showRemoteApproval() }
             menuBar = TrailMenuBar(
