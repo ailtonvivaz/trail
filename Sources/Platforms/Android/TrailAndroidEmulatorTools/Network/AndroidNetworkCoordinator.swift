@@ -190,7 +190,19 @@ actor AndroidNetworkCoordinator {
                 try Task.checkCancellation()
                 return
             }
-            throw missingOwnerError(deviceID: instance.deviceID)
+            // No capture is recorded for this device (the daemon restarted, or another generation
+            // released it). The proxy setting a capture wrote lives in the guest's user data and
+            // outlives both, so the app keeps sending everything to a port nobody serves. An
+            // explicit clear removes it.
+            try await clearLeakedProxy(instance: instance, owner: owner, confirmInstance: confirmInstance)
+            return
+        }
+        if active.bootIdentity != instance.bootIdentity || active.serial != instance.serial {
+            // The recorded capture belongs to an emulator boot that is gone, so its owner can never
+            // match again; the proxy it wrote is still set in the guest.
+            activeByDevice.removeValue(forKey: instance.deviceID)
+            try await clearLeakedProxy(instance: instance, owner: owner, confirmInstance: confirmInstance)
+            return
         }
         try requireOwner(owner, active: active, deviceID: instance.deviceID)
 
@@ -211,6 +223,19 @@ actor AndroidNetworkCoordinator {
             )
             throw error
         }
+    }
+
+    private func clearLeakedProxy(
+        instance: AndroidEmulatorRunningInstance,
+        owner: AndroidNetworkOwnerIdentity,
+        confirmInstance: InstanceConfirmation,
+    ) async throws {
+        try await clearProxySetting(instance)
+        try await requireBootFence(instance, operation: "network.clear")
+        try Task.checkCancellation()
+        try await confirmInstance()
+        try Task.checkCancellation()
+        releasedByDevice[instance.deviceID] = owner
     }
 
     func probe(
