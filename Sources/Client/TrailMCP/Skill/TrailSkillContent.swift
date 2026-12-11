@@ -112,6 +112,9 @@ enum TrailSkillContent {
           across reads, never a target; actions, scrolls and waits take the same
           `format` for their `screen`. When the screen has more than the budget holds, controls (buttons,
           fields, switches, tabs) are kept first and the rest fills what is left.
+        - A field's value is read as the app exposes it: a card number or CVV in an app that does
+          not mark the field secure appears in clear in the snapshot. Keep such values out of
+          reports, evidence and commit messages.
         - Prefer the snapshot to an image: it is smaller and it names targets. Take an image
           (`take_screenshot`) when the snapshot misses something you need to see.
         - A physical iPhone reads only what is on screen (nothing `[off-screen]`) and only the app
@@ -150,6 +153,9 @@ enum TrailSkillContent {
         - Scroll with `scroll`, never a swipe + snapshot loop by hand: `until: {query}` scrolls
           until that element is actionable (or `appears`, `hasText`), without `until` one page;
           `within` names the container. the element tools also take `scrollIntoView: true`: it scrolls to the element first, then acts.
+        - A horizontal carousel (action cards, tabs) scrolls on its own axis: `scroll` with `within`
+          a control inside it and `direction` right; a page-level `scrollIntoView` swipes the page
+          and ends `end_of_list`.
         - `scrollIntoView` and `scroll` only help for an element that is on THIS screen, past the
           fold. Snapshot first: an element in the snapshot as `[off-screen]` (or known to live
           below on this screen) is worth a scroll; one that is not on this screen at all (the previous
@@ -171,7 +177,31 @@ enum TrailSkillContent {
         - After an action that loads the next screen (a search, a payment, a step of a form),
           wait for the element you will act on next rather than trusting `settled`: a loader the
           tree does not show can still be running. `wait_for_element` with
-          `until: actionable` on that element, then act.
+          `until: actionable` on that element, then act. Waiting for the loader to `disappears`
+          is not enough: the next screen can still be arriving and the snapshot shows the old
+          one for a moment; wait for a landmark of the new screen (`appears`).
+        - A React Native screen can swallow a tap while a keyboard is up (the first tap on a list
+          row after `fill` only dismisses the keyboard) or in the first seconds after a cold
+          launch (handlers not attached yet): the action ends `performed · changed` and the screen
+          is the same. Confirm with a landmark of the next screen and repeat the tap once.
+        - An action that opens another app (a link to Safari, a store) ends `failed` with
+          `application_not_foreground`: that is the navigation, not a failure. Read
+          `get_app` (operation `context`), then snapshot the app now in front.
+        - A drawer opening or an animated screen often ends `timedOut` with `changed: true`:
+          snapshot and go on; repeating the tap would act twice.
+        - An action that ends `failed` carries a `failureCode` (CLI: `· failure <code>`). On Android
+          `session_stale` or `runner_unavailable` right after a tap that opens a screen means the
+          Runner restarted while the tap was already delivered: snapshot before anything else and do
+          not repeat the tap if the next screen is there.
+        - A Continue button that stays disabled after the fields are filled often waits for a terms
+          checkbox further down the screen: scroll to the end and read the switches before retrying.
+        - A password field often shows no id in the snapshot (it is a `secureTextField` role, or the
+          wrapper around it refuses text with `cannot accept text input`): `fill` it by role, and
+          never type a secret into a field you cannot see the role of.
+        - `go_back` closes the keyboard only while the snapshot says the keyboard is shown; with it
+          closed, `go_back` navigates back a screen.
+        - A control row that scrolls sideways (a carousel of service buttons) is brought into view
+          by `scroll` with the element's id; it picks the direction itself.
         - `timedOut` with `changed: false` after an action means nothing visible changed: the
           action may not have taken. Read recovery before repeating it. `timedOut` with
           `changed: true` means the screen changed but had not finished arriving by the timeout:
@@ -235,7 +265,16 @@ enum TrailSkillContent {
           A run of swipes that ends `max_swipes`/`end_of_list` on a screen that never showed the target
           means wrong screen, not a short list: do not raise `maxSwipes`; snapshot, check where you are.
         - Ambiguous: add `role`, `label` or `index` (`index` counts matches in snapshot order);
-          `accessibilityIdentifier` combines with `label`, `value` and `role`.
+          `accessibilityIdentifier` combines with `label`, `value` and `role`. A drawer the app
+          closed can stay in the tree (its buttons read `[covered]`), so a visible text can match
+          twice: use the `#identifier` of the one you mean.
+        - A control you can see in the image is missing from the snapshot, yet
+          `get_accessibility_tree` (the VoiceOver view) lists it: Trail's automation read lost it.
+          Tap its normalized `point` from the image and report it as a Trail finding; do not
+          give up on the screen.
+        - `target_covered` by a fixed bar (a bottom "Pay" bar, a floating panel, a tab bar): the
+          field or button is under it; repeat with `scrollIntoView: true` (works on `fill` too)
+          before reaching for a point.
         - Not actionable: `reason` says why — `target_not_hittable` (`cause`: `disabled`, `offscreen` with
           `x`/`y`: `scroll`, `zero_size`, `no_activation_point`), `target_covered` (`cause`: what is on top),
           `target_moved` (it moved after it was resolved: ask again).
