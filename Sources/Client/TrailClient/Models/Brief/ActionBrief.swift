@@ -66,7 +66,9 @@ public struct ActionBrief: Codable, Hashable, Sendable {
         let brief = wait.map { SynchronizationBrief($0, format: format) }
         self.init(
             outcome: receipt.outcome,
-            changed: brief?.changed,
+            // A wait that failed did not observe the screen after the action: whether it changed is
+            // unknown, and `unchanged` would be a claim nobody checked.
+            changed: brief?.terminal == .failed ? nil : brief?.changed,
             terminal: brief?.terminal,
             failureCode: brief?.failureCode,
             screen: brief?.screen,
