@@ -213,7 +213,7 @@ struct DaemonHealthCommand: AsyncParsableCommand {
 struct DaemonStopCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "stop")
 
-    @Flag(name: .long, help: "Shut down every started device before stopping the daemon.")
+    @Flag(name: .long, help: "Shut down every started simulator and emulator before stopping the daemon. Physical devices stay on.")
     var shutdownDevices = false
 
     @Flag(name: .long, help: "Emit one stable JSON result envelope.")
@@ -225,7 +225,7 @@ struct DaemonStopCommand: AsyncParsableCommand {
             let shutdown = try await withTrailProgress(
                 environment: environment,
                 json: json,
-                stage: shutdownDevices ? "Shutting down devices and stopping daemon…" : "Stopping daemon…",
+                stage: shutdownDevices ? "Shutting down simulators and emulators and stopping daemon…" : "Stopping daemon…",
                 operation: shutdownDevices ? environment.shutdownDaemonAndDevices : environment.shutdownDaemon
             )
             let payload = DaemonStopOutput(
