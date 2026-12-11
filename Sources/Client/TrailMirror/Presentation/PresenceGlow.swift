@@ -460,19 +460,6 @@ private final class PresenceGlowLayerController {
     }
 }
 
-private struct PresenceGlowSuspendedKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    /// True while the canvas around the glow is being resized: the glow fades out until the size
-    /// settles, so it never stretches to a stale rectangle.
-    public var presenceGlowSuspended: Bool {
-        get { self[PresenceGlowSuspendedKey.self] }
-        set { self[PresenceGlowSuspendedKey.self] = newValue }
-    }
-}
-
 /// The 2D presence glow rendered behind a device shell (or shell-less screen) via a single-pass
 /// analytic rounded-rectangle SDF Metal shader.
 public struct PresenceGlow: View {
@@ -487,7 +474,6 @@ public struct PresenceGlow: View {
     public let pad: CGFloat
 
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.presenceGlowSuspended) private var suspended
 
     public init(
         color: MirrorPlatformColor,
@@ -509,8 +495,6 @@ public struct PresenceGlow: View {
             pad: pad,
             isLightMode: colorScheme == .light
         )
-        .opacity(suspended ? 0 : 1)
-        .animation(.easeOut(duration: suspended ? 0.1 : 0.35), value: suspended)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -599,9 +583,24 @@ private final class PresenceGlowMetalNSView: NSView {
         }
     }
 
+    override func viewWillStartLiveResize() {
+        super.viewWillStartLiveResize()
+        setFaded(true)
+    }
+
     override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
         controller.renderIfNeeded(bounds: bounds, force: false)
+        setFaded(false)
+    }
+
+    /// While the window is dragged the glow is not redrawn, only stretched; it fades out for the
+    /// drag and returns once `renderIfNeeded` drew it at the final size.
+    private func setFaded(_ faded: Bool) {
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(faded ? 0.1 : 0.3)
+        layer?.opacity = faded ? 0 : 1
+        CATransaction.commit()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {

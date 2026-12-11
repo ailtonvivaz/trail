@@ -19,8 +19,6 @@ struct FoldMirrorCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vie
     @State private var touch = TouchTrail()
     @State private var pointer = MirrorPointer()
     @Environment(\.mirrorPaused) private var mirrorPaused
-    /// The canvas is being resized: the 3D scene's presence glow waits for the size to settle.
-    @Environment(\.presenceGlowSuspended) private var suspended
 
     /// How long the picture kept from the last visit shows sharp before it reads as not live: a
     /// return to the device usually gets its live video in under a second (measured 0.75 s).
@@ -40,7 +38,7 @@ struct FoldMirrorCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vie
             ZStack {
                 // The Metal view only draws: the platform would deliver input to it directly and
                 // the SwiftUI gestures above would never see it (the 2D video view does the same).
-                FoldMirrorMetalView(controller: foldMirror, presenceGlow: isLive && !suspended ? model.presence.ringColor : nil)
+                FoldMirrorMetalView(controller: foldMirror, presenceGlow: isLive ? model.presence.ringColor : nil)
                     .allowsHitTesting(false)
                 slots.foldInput(CanvasFoldContext(driver: driver, touch: $touch))
                     .frame(width: proxy.size.width, height: proxy.size.height)
