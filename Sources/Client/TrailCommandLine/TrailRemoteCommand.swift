@@ -173,7 +173,6 @@ private func runRemoteAccess(_ action: TrailRemoteAccessAction, command: String,
     }
 }
 
-
 enum RemoteAccessText {
     static func describe(_ status: TrailRemoteAccessStatus, showingQR: Bool, now: Date = Date()) -> String {
         var lines: [String] = []

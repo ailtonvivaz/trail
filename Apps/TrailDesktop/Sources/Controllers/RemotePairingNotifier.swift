@@ -119,19 +119,17 @@ final class RemotePairingNotifier: NSObject, UNUserNotificationCenterDelegate, R
     func requestApproval(_ request: TrailRemotePairingRequest, shown: @escaping @MainActor () async -> Void) {
         Task {
             let presentation = RemotePairingApprovalPresentation(trailIsActive: NSApp.isActive)
-            // The window marks the request shown itself once it is on screen.
+            // The window marks the request shown itself once it is on screen (and not at all when
+            // the request ended before it could open), so the device never shows its code early.
             await openApproval?(presentation)
-            guard presentation.postsNotice else {
-                await shown()
-                return
-            }
+            guard presentation.postsNotice else { return }
             let content = UNMutableNotificationContent()
             content.title = String(localized: "remote.approve.title \(request.deviceName)")
             content.body = String(localized: "remote.approve.body \(RemotePairingApprovalSheet.spaced(request.confirmationCode))")
             content.sound = .default
             content.categoryIdentifier = Self.approveCategoryID
             content.userInfo = [Self.requestIDKey: request.requestID, Self.codeKey: request.confirmationCode]
-            // The window is already up: a notice that cannot be posted (notifications off) loses nothing.
+            // A notice that cannot be posted (notifications off) loses nothing: the window is up.
             if await post(content, identifier: Self.approvalIdentifier(request.requestID)) {
                 await shown()
             }

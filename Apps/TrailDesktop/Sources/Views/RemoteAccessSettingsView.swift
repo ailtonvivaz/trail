@@ -154,19 +154,17 @@ struct RemoteAccessSettingsView: View {
     /// Pairing an iPhone or iPad that may not have Trail yet: the pairing link's QR opens Trail
     /// there, or sends to the install page when it is not installed. The QR itself shows in the
     /// pairing sheet, whose window holds the one-time secret.
-    @ViewBuilder
     private var iosAppSection: some View {
-        if let status = controller.status, status.enabled {
-            Section("remote.ios_app.title") {
-                SettingsRow(title: "remote.ios_app.help") {
-                    Image(systemName: "qrcode")
-                        .foregroundStyle(.secondary)
-                } trailing: {
-                    Button("remote.pair_action") {
-                        openPairingSheet()
-                    }
-                    .disabled(!status.listening || controller.isChanging)
+        let canPair = controller.status.map { $0.enabled && $0.listening } ?? false
+        return Section("remote.ios_app.title") {
+            SettingsRow(title: "remote.ios_app.help") {
+                Image(systemName: "qrcode")
+                    .foregroundStyle(.secondary)
+            } trailing: {
+                Button("remote.pair_action") {
+                    openPairingSheet()
                 }
+                .disabled(!canPair || controller.isChanging)
             }
         }
     }
