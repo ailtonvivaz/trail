@@ -7,15 +7,20 @@ import TrailClient
 
 @Suite("TrailMCP app tool")
 struct TrailMCPAppToolTests {
-    @Test("dispatches each application operation exactly once", arguments: AppCase.allCases)
+    @Test("each application operation dispatches once and matches both schemas", arguments: AppCase.allCases)
     fileprivate func dispatchesEachOperation(_ operation: AppCase) async throws {
         let client = makeAppClient()
         let definition = try appDefinition(client: client)
+        let arguments = operation.arguments
+        #expect(TrailMCPSchemaConformance.violations(of: .object(arguments), against: definition.tool.inputSchema) == [])
 
-        let result = try await definition.handler(operation.arguments)
+        let result = try await definition.handler(arguments)
 
         #expect(result.isError == false)
-        #expect(result.structuredContent == (try operation.expectedOutput()))
+        let output = try #require(result.structuredContent)
+        #expect(output == (try operation.expectedOutput()))
+        let schema = try #require(definition.tool.outputSchema)
+        #expect(TrailMCPSchemaConformance.violations(of: output, against: schema) == [])
         #expect(await client.invocations == [operation.invocation])
     }
 
@@ -65,29 +70,6 @@ struct TrailMCPAppToolTests {
             let expected = operation == "reset" ? ApplicationOperation.reset : .uninstall
             #expect(result.structuredContent == (try Value(appReceipt(expected))))
         }
-    }
-
-    @Test("every output conforms to the closed output schema", arguments: AppCase.allCases)
-    fileprivate func outputConformsToSchema(_ operation: AppCase) async throws {
-        let definition = try appDefinition(client: makeAppClient())
-        let schema = try #require(definition.tool.outputSchema)
-
-        let result = try await definition.handler(operation.arguments)
-        let output = try #require(result.structuredContent)
-
-        #expect(TrailMCPSchemaConformance.violations(of: output, against: schema) == [])
-    }
-
-    @Test("every input variant conforms to the input schema", arguments: AppCase.allCases)
-    fileprivate func inputConformsToSchema(_ operation: AppCase) throws {
-        let definition = try appDefinition(client: makeAppClient())
-
-        #expect(
-            TrailMCPSchemaConformance.violations(
-                of: .object(operation.arguments),
-                against: definition.tool.inputSchema
-            ) == []
-        )
     }
 
     @Test("omitted applicationId and launch options act on the selected application")

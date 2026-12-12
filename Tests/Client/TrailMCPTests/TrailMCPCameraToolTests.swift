@@ -7,7 +7,7 @@ import TrailClient
 
 @Suite("TrailMCP camera tool")
 struct TrailMCPCameraToolTests {
-    @Test("dispatches every camera operation exactly once", arguments: CameraDispatchCase.allCases)
+    @Test("each camera operation dispatches once and matches the output schema", arguments: CameraDispatchCase.allCases)
     fileprivate func dispatchesEveryOperation(_ testCase: CameraDispatchCase) async throws {
         let client = try makeCameraClient()
         let definition = try cameraDefinition(client: client)
@@ -16,22 +16,10 @@ struct TrailMCPCameraToolTests {
         let expectedInvocation = try testCase.expectedInvocation()
 
         #expect(result.isError == false)
-        #expect(result.structuredContent != nil)
+        let output = try #require(result.structuredContent)
+        let schema = try #require(definition.tool.outputSchema)
+        #expect(TrailMCPSchemaConformance.violations(of: output, against: schema) == [])
         #expect(await client.invocations == [expectedInvocation])
-    }
-
-    @Test("every output conforms to the closed output schema", arguments: CameraDispatchCase.allCases)
-    fileprivate func outputConformsToSchema(_ testCase: CameraDispatchCase) async throws {
-        let definition = try cameraDefinition(client: try makeCameraClient())
-
-        let output = try #require(try await definition.handler(testCase.arguments).structuredContent)
-
-        #expect(
-            TrailMCPSchemaConformance.violations(
-                of: output,
-                against: try #require(definition.tool.outputSchema)
-            ) == []
-        )
     }
 
     @Test(

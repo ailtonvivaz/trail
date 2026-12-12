@@ -2,12 +2,18 @@ import Foundation
 import Testing
 @testable import TrailClient
 
-@Suite("Trail Desktop real iOS smoke", .serialized)
+extension Tag {
+    @Tag static var live: Self
+}
+
+@Suite(
+    "Trail Desktop real iOS smoke", .serialized, .tags(.live),
+    .enabled(if: ProcessInfo.processInfo.environment["TRAIL_RUN_DESKTOP_IOS_SMOKE"] == "1")
+)
 struct RealDesktopIOSSmokeTests {
     @Test("booted iPhone runs core Runtime and Application lifecycle over TrailClient")
     func coreRuntime() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard environment["TRAIL_RUN_DESKTOP_IOS_SMOKE"] == "1" else { return }
         let deviceID = try #require(environment["TRAIL_DESKTOP_IOS_DEVICE"])
         let applicationID = try #require(environment["TRAIL_DESKTOP_IOS_APP"])
         let home = try #require(environment["TRAIL_HOME"])

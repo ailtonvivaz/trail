@@ -8,12 +8,14 @@ import Testing
 /// Env: `TRAIL_RUN_DESKTOP_LATENCY_PROBE=1`, `TRAIL_DESKTOP_IOS_DEVICE`, `TRAIL_HOME`;
 /// optional `TRAIL_LATENCY_PROBE_ITERATIONS` (default 8) and `TRAIL_LATENCY_PROBE_POINT`
 /// (`x,y`, default `0.5,0.5`). Moves stay within 1% of the point so a swipe is near-inert.
-@Suite("Trail Desktop real latency probe", .serialized)
+@Suite(
+    "Trail Desktop real latency probe", .serialized, .tags(.live),
+    .enabled(if: ProcessInfo.processInfo.environment["TRAIL_RUN_DESKTOP_LATENCY_PROBE"] == "1")
+)
 struct RealDesktopLatencyProbeTests {
     @Test("re-entry, pointer phases and finite tap latency")
     func latency() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard environment["TRAIL_RUN_DESKTOP_LATENCY_PROBE"] == "1" else { return }
         let deviceID = try #require(environment["TRAIL_DESKTOP_IOS_DEVICE"])
         let home = try #require(environment["TRAIL_HOME"])
         let iterations = max(2, Int(environment["TRAIL_LATENCY_PROBE_ITERATIONS"] ?? "") ?? 8)

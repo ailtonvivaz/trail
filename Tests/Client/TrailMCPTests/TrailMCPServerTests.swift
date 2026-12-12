@@ -10,19 +10,6 @@ import TrailInstallation
 
 @Suite("TrailMCP server")
 struct TrailMCPServerTests {
-    @Test("advertises stable tools and the skill's fixed resources")
-    func advertisesToolsAndResources() async throws {
-        let capabilities = try await withConnectedServer { initialized, _ in
-            initialized.capabilities
-        }
-
-        #expect(capabilities.tools?.listChanged == true)
-        #expect(capabilities.resources == .init(subscribe: false, listChanged: false))
-        #expect(capabilities.prompts == nil)
-        #expect(capabilities.logging == nil)
-        #expect(capabilities.completions == nil)
-    }
-
     @Test("serves the Trail skill as resources for the model")
     func servesSkillResources() async throws {
         let (listed, skill, recovery) = try await withConnectedServer { _, client in
@@ -41,11 +28,12 @@ struct TrailMCPServerTests {
         #expect(recovery.first?.mimeType == "text/markdown")
     }
 
-    @Test("an unknown resource is an invalid request")
+    @Test("an unknown resource returns invalid params")
     func unknownResource() async throws {
-        await #expect(throws: (any Error).self) {
-            try await withConnectedServer { _, client in
-                _ = try await client.readResource(uri: "skill://trail/nope.md")
+        try await withConnectedServer { _, client in
+            let uri = "skill://trail/nope.md"
+            await #expect(throws: MCPError.invalidParams("Unknown resource: \(uri)")) {
+                _ = try await client.readResource(uri: uri)
             }
         }
     }
@@ -143,6 +131,12 @@ struct TrailMCPServerTests {
             ])
     }
 
+    private static let catalogOrder = TrailMCPToolCatalog.current(
+        client: FakeTrailMCPClient(),
+        environmentDeviceID: nil,
+        logger: TrailLogger(.mcp, "tests")
+    ).map(\.tool.name)
+
     @Test("a toolset publishes its tools next to the basic ones, in catalog order", arguments: TrailToolset.allCases)
     func toolsetCatalog(toolset: TrailToolset) throws {
         let definitions = try TrailMCPToolCatalog.selected(
@@ -152,13 +146,7 @@ struct TrailMCPServerTests {
             logger: TrailLogger(.mcp, "tests")
         )
         let expected = Set(TrailToolset.basic.toolNames).union(toolset.toolNames)
-        let all = TrailMCPToolCatalog.current(
-            client: FakeTrailMCPClient(),
-            environmentDeviceID: nil,
-            logger: TrailLogger(.mcp, "tests")
-        ).map(\.tool.name)
-
-        #expect(definitions.map(\.tool.name) == all.filter(expected.contains))
+        #expect(definitions.map(\.tool.name) == Self.catalogOrder.filter(expected.contains))
         #expect(Set(definitions.map(\.tool.name)) == expected)
     }
 

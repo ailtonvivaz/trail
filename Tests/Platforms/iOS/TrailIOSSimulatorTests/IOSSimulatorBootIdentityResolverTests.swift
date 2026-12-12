@@ -126,10 +126,12 @@ struct IOSSimulatorBootIdentityResolverTests {
         #expect(!DarwinLaunchdSimProcessLocator.isLaunchdSim([]))
     }
 
-    @Test("Live: the booted simulator's launchd_sim is found in the host process table")
+    @Test(
+        "The booted simulator's launchd_sim is found in the host process table", .tags(.live),
+        .enabled(if: ProcessInfo.processInfo.environment["TRAIL_LIVE_SIM_UDID"] != nil)
+    )
     func findsLiveLaunchdSim() throws {
-        // Real-host guard against green-on-fakes: skipped when no simulator is booted.
-        guard let udid = ProcessInfo.processInfo.environment["TRAIL_LIVE_SIM_UDID"] else { return }
+        let udid = try #require(ProcessInfo.processInfo.environment["TRAIL_LIVE_SIM_UDID"])
         #expect(try !DarwinLaunchdSimProcessLocator().launchdSimPIDs(forUDID: udid).isEmpty)
     }
 

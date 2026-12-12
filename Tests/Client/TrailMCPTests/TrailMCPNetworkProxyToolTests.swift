@@ -8,7 +8,7 @@ import TrailClient
 @Suite("TrailMCP network proxy tool")
 struct TrailMCPNetworkProxyToolTests {
     @Test(
-        "dispatches every network proxy operation exactly once",
+        "each network proxy operation dispatches once and matches the output schema",
         arguments: ProxyOperationCase.allCases)
     fileprivate func dispatchesEveryOperation(_ testCase: ProxyOperationCase) async throws {
         let client = makeProxyClient()
@@ -18,24 +18,11 @@ struct TrailMCPNetworkProxyToolTests {
         let result = try await definition.handler(testCase.arguments)
 
         #expect(result.isError == false)
-        #expect(result.structuredContent?.objectValue?[testCase.resultKey] == testCase.resultValue)
+        let output = try #require(result.structuredContent)
+        #expect(output.objectValue?[testCase.resultKey] == testCase.resultValue)
+        let schema = try #require(definition.tool.outputSchema)
+        #expect(TrailMCPSchemaConformance.violations(of: output, against: schema) == [])
         #expect(await client.invocations == [expectedInvocation])
-    }
-
-    @Test(
-        "every output conforms to the closed output schema",
-        arguments: ProxyOperationCase.allCases)
-    fileprivate func outputConformsToSchema(_ testCase: ProxyOperationCase) async throws {
-        let definition = try #require(makeProxyDefinition(client: makeProxyClient()))
-
-        let output = try #require(try await definition.handler(testCase.arguments).structuredContent)
-
-        #expect(
-            TrailMCPSchemaConformance.violations(
-                of: output,
-                against: try #require(definition.tool.outputSchema)
-            ) == []
-        )
     }
 
     @Test("configure defaults the host and preserves the domain certificate path")

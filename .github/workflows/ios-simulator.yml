@@ -24,25 +24,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-
-      # The build the CI workflow's test job saves on main (restored, never saved here).
-      - name: Restore SwiftPM dependencies
-        uses: actions/cache/restore@v5
         with:
-          path: ~/Library/Caches/org.swift.swiftpm
-          key: swiftpm-dependencies-${{ hashFiles('Package.resolved') }}
+          persist-credentials: false
 
-      - name: Restore the test build
-        uses: actions/cache/restore@v5
+      - name: Restore the test build from main
+        uses: ./.github/actions/swift-cache
         with:
-          path: .build
-          key: swift-tests-macos-xcode-27.2-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
-          restore-keys: |
-            swift-tests-macos-xcode-27.2-${{ hashFiles('Package.resolved') }}-
-            swift-tests-macos-xcode-27.2-
+          kind: tests
 
       - name: Build the tests
-        run: swift build --build-tests
+        run: python3 scripts/ci_build.py all
 
       - name: Boot an ephemeral iPhone Simulator for real conformance
         id: ios_simulator

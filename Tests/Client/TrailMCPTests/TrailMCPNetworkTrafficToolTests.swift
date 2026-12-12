@@ -7,7 +7,7 @@ import TrailClient
 @Suite("TrailMCP network traffic tool")
 struct TrailMCPNetworkTrafficToolTests {
     @Test(
-        "dispatches every network traffic operation exactly once",
+        "each network traffic operation dispatches once and matches the output schema",
         arguments: TrafficOperationCase.allCases)
     fileprivate func dispatchesEveryOperation(_ testCase: TrafficOperationCase) async throws {
         let client = makeTrafficClient()
@@ -16,27 +16,11 @@ struct TrailMCPNetworkTrafficToolTests {
         let result = try await definition.handler(testCase.arguments)
 
         #expect(result.isError == false)
-        #expect(
-            result.structuredContent?.objectValue?["lifecycle"]
-                == .string(testCase.lifecycle.rawValue)
-        )
+        let output = try #require(result.structuredContent)
+        #expect(output.objectValue?["lifecycle"] == .string(testCase.lifecycle.rawValue))
+        let schema = try #require(definition.tool.outputSchema)
+        #expect(TrailMCPSchemaConformance.violations(of: output, against: schema) == [])
         #expect(await client.invocations == [testCase.expectedInvocation])
-    }
-
-    @Test(
-        "every output conforms to the closed output schema",
-        arguments: TrafficOperationCase.allCases)
-    fileprivate func outputConformsToSchema(_ testCase: TrafficOperationCase) async throws {
-        let definition = try #require(makeTrafficDefinition(client: makeTrafficClient()))
-
-        let output = try #require(try await definition.handler(testCase.arguments).structuredContent)
-
-        #expect(
-            TrailMCPSchemaConformance.violations(
-                of: output,
-                against: try #require(definition.tool.outputSchema)
-            ) == []
-        )
     }
 
     @Test("start leaves traffic identity generation to the daemon and avoids preflight")

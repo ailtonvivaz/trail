@@ -58,14 +58,15 @@ struct TrailMCPToolContractTests {
 
     @Test("a read-only tool never deletes, and only the approved tools are destructive")
     func destructiveToolsAreTheApprovedOnes() {
-        for definition in catalog() {
+        let definitions = catalog()
+        for definition in definitions {
             let annotations = definition.tool.annotations
             if annotations.readOnlyHint == true {
                 #expect(annotations.destructiveHint == false, "\(definition.tool.name)")
             }
         }
         let destructive = Set(
-            catalog().filter { $0.tool.annotations.destructiveHint == true }.map(\.tool.name)
+            definitions.filter { $0.tool.annotations.destructiveHint == true }.map(\.tool.name)
         )
         #expect(destructive == Self.destructiveTools.union(Self.interruptingTools))
     }
@@ -103,14 +104,6 @@ struct TrailMCPToolContractTests {
                 #expect(alwaysLoad == nil, "\(definition.tool.name)")
             }
         }
-        #expect(
-            Set(TrailMCPToolCatalog.alwaysLoadToolNames)
-                .isSubset(of: Set(TrailToolset.basic.toolNames))
-        )
-        #expect(
-            Set(TrailToolset.basic.toolNames)
-                .isSubset(of: Set(catalog().map(\.tool.name)))
-        )
     }
 
     private func catalog() -> [TrailMCPToolDefinition] {

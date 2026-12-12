@@ -48,6 +48,7 @@ struct AndroidOutputConnectionTests {
         let connection = try Self.makeConnection(
             raw: raw,
             screenshotCapturer: AndroidScreenshotCapturer(executor: executor),
+            clock: FakeRuntimeClock(),
         )
 
         do {
@@ -74,6 +75,7 @@ struct AndroidOutputConnectionTests {
         let connection = try Self.makeConnection(
             raw: raw,
             screenshotCapturer: AndroidScreenshotCapturer(executor: executor),
+            clock: FakeRuntimeClock(),
         )
 
         do {
@@ -126,6 +128,7 @@ struct AndroidOutputConnectionTests {
         let connection = try Self.makeConnection(
             raw: raw,
             screenshotCapturer: AndroidScreenshotCapturer(executor: executor),
+            clock: FakeRuntimeClock(),
         )
         let completion = OutputCompletionProbe()
 
@@ -136,7 +139,8 @@ struct AndroidOutputConnectionTests {
             await completion.markCompleted()
             return report
         }
-        for _ in 0 ..< 10 {
+        while !(await connection.hasBegunShutdownForTesting()) {
+            try Task.checkCancellation()
             await Task.yield()
         }
 
@@ -175,7 +179,8 @@ struct AndroidOutputConnectionTests {
             await completion.markCompleted()
             return report
         }
-        for _ in 0 ..< 10 {
+        while !(await connection.hasBegunShutdownForTesting()) {
+            try Task.checkCancellation()
             await Task.yield()
         }
 

@@ -1,0 +1,148 @@
+"""Keep SwiftPM's incremental inputs stable across fresh checkouts."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+import ci_pins
+
+STAMP = Path(".build/ci-inputs.json")
+# The shared Git repositories take about 650 MB. Each job retains its own
+# checkouts alongside the matching build database and object files.
+REPOSITORIES = 750_000_000
+RESERVATION = {"tests": 1_900_000_000, "executables": 1_100_000_000}
+BUDGET = 10_000_000_000
+PREFIX = "swift-v3"
+
+
+def pr_admission(listing, kind, repositories, ref, build_key):
+    """Return whether to save the build and whether it also needs the Git objects."""
+    caches = listing["actions_caches"]
+    if not isinstance(caches, list) or len(caches) != listing["total_count"]:
+        return False, False
+    if any(not isinstance(entry, dict) or not isinstance(entry.get("key"), str)
+           or type(entry.get("size_in_bytes")) is not int or entry["size_in_bytes"] < 0 for entry in caches):
+        return False, False
+    # Reserve for both jobs when they race to save against the same inventory.
+    pending = {name for name in RESERVATION
+               if not any(e["key"].startswith(f"{PREFIX}-{name}-pr-") for e in caches)}
+    save_build = kind in pending
+    # A build can survive eviction of the repositories it references. Allow
+    # that PR to repair the missing layer without taking another build slot.
+    if not save_build and not any(e["key"] == build_key and e.get("ref") == ref for e in caches):
+        return False, False
+    outstanding = sum(RESERVATION[name] for name in pending) if save_build else 0
+    # The other job may have populated this key since our restore step.
+    save_repositories = bool(repositories) and not any(
+        e["key"] == repositories and e.get("ref") in (ref, "refs/heads/main") for e in caches)
+    if save_repositories:
+        outstanding += REPOSITORIES
+    if sum(entry["size_in_bytes"] for entry in caches) + outstanding > BUDGET:
+        return False, False
+    return save_build, save_repositories
+
+
+def repository_key(document, name="Package.resolved"):
+    pins = ci_pins.pins(document, name)
+    digest = hashlib.sha256(json.dumps(pins, sort_keys=True).encode()).hexdigest()
+    return f"{PREFIX}-repositories-{digest}"
+
+
+def omit_test_products(scratch):
+    # Run after testing. Retain objects and build records so SwiftPM can relink
+    # only requested bundles on the next runner. The archive includes out/.
+    products = scratch / "out/Products/Debug"
+    bundles = list(products.glob("*.xctest"))
+    if bundles:
+        excluded = Path(tempfile.mkdtemp(prefix="tested-", dir=scratch))
+        for bundle in bundles:
+            bundle.rename(excluded / bundle.name)
+        print(f"Kept {len(bundles)} linked test bundles out of the build cache.")
+
+
+def keys(kind, identity, pr, now):
+    prefix = f"{PREFIX}-{kind}"
+    main = f"{prefix}-main-{identity}-"
+    # A fixed PR key seeds later pushes without uploading another multi-GB
+    # archive for every commit. Refresh the default branch at most weekly.
+    key = f"{prefix}-pr-{pr}-{identity}" if pr else main + str(int(now // (7 * 86400)))
+    return key, main
+
+
+def inputs():
+    paths = subprocess.check_output(["git", "ls-files", "-z", "--", "Package.swift", "Package.resolved",
+                                     "Sources", "Tests", "Contracts", "Executables", "scripts/benchmarks"])
+    for raw in paths.split(b"\0"):
+        if raw:
+            yield Path(os.fsdecode(raw))
+
+
+def timestamps(paths, previous=None):
+    snapshot = {}
+    for path in paths:
+        if path.is_symlink() or not path.is_file():
+            continue
+        info = path.stat()
+        key = str(path)
+        signature = [info.st_mode, hashlib.sha256(path.read_bytes()).hexdigest()]
+        if previous is None:
+            snapshot[key] = [signature, info.st_mtime_ns]
+        elif key in previous:
+            saved, stamp = previous[key]
+            if signature == saved:
+                os.utime(path, ns=(info.st_atime_ns, stamp), follow_symlinks=False)
+                snapshot[key] = stamp
+    return snapshot
+
+
+def main():
+    operation = sys.argv[1]
+    if operation == "key":
+        kind = os.environ["KIND"]
+        toolchain = subprocess.check_output(["xcodebuild", "-version"])
+        sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-build-version"])
+        identity = hashlib.sha256(toolchain + sdk + os.environ["LOCKS"].encode()).hexdigest()
+        lock = "Executables/Package.resolved" if kind == "executables" else "Package.resolved"
+        key, base = keys(kind, identity, os.getenv("PR"), time.time())
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print(f"key={key}\nbase={base}", file=output)
+            print("repositories=" + repository_key(ci_pins.read(lock), lock), file=output)
+    elif operation == "restore":
+        if STAMP.is_file():
+            count = len(timestamps(inputs(), json.loads(STAMP.read_text())))
+            print(f"Restored timestamps for {count} unchanged inputs.")
+    elif operation == "save":
+        repositories = os.getenv("SAVE_REPOSITORIES")
+        save = True
+        save_repositories = bool(repositories)
+        if os.getenv("PR"):
+            try:
+                listing = json.load(sys.stdin)
+                save, save_repositories = pr_admission(
+                    listing, os.environ["KIND"], repositories, os.environ["GITHUB_REF"], os.environ["SAVE_KEY"])
+                if not save and not save_repositories:
+                    print("Skipping PR snapshot to stay within the cache budget.")
+                    return
+            except (ValueError, TypeError, KeyError) as error:
+                print(f"Skipping PR snapshot because cache usage is unavailable ({type(error).__name__}).")
+                return
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            if save:
+                STAMP.parent.mkdir(exist_ok=True)
+                if os.environ["KIND"] == "tests":
+                    omit_test_products(STAMP.parent)
+                STAMP.write_text(json.dumps(timestamps(inputs())))
+                print("save=true", file=output)
+            if save_repositories:
+                print("repositories=true", file=output)
+    else:
+        raise ValueError("Unknown cache operation")
+
+
+if __name__ == "__main__":
+    main()

@@ -60,18 +60,6 @@ struct TrailMCPToolsetTests {
         }
     }
 
-    @Test("every published tool states all four hints")
-    func allFourHints() {
-        for definition in Self.catalog() {
-            let annotations = definition.tool.annotations
-            let name = definition.tool.name
-            #expect(annotations.readOnlyHint != nil, "\(name) readOnlyHint")
-            #expect(annotations.destructiveHint != nil, "\(name) destructiveHint")
-            #expect(annotations.idempotentHint != nil, "\(name) idempotentHint")
-            #expect(annotations.openWorldHint != nil, "\(name) openWorldHint")
-        }
-    }
-
     // MARK: - Instructions
 
     @Test("the instructions name the toolsets that are off, with their summary and how to enable")

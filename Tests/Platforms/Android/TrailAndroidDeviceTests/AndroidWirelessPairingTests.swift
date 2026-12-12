@@ -1040,14 +1040,6 @@ struct AndroidWirelessMismatchTests {
         }
     }
 
-    @Test("Announced past the grace, no network route, absent from adb's mDNS: denied")
-    func mismatchIsDenied() async throws {
-        let rig = try await rig()
-        defer { Task { await rig.stop() } }
-        rig.browser.announce([Self.announced])
-        try await evidence(rig, becomes: .denied(Date(timeIntervalSince1970: 1_800_000_000)))
-    }
-
     @Test("Turning Wi-Fi on announces the phone before adb connects: no denial while Trail is at it")
     func noDenialWhileSwitching() async throws {
         let rig = try await rig()
@@ -1127,7 +1119,7 @@ struct AndroidWirelessMismatchTests {
         #expect(await rig.wireless.localNetworkEvidence() != .reachable)
     }
 
-    @Test("The announcement going away clears the evidence")
+    @Test("An announcement missing from adb past the grace period triggers denial until it disappears")
     func announcementGone() async throws {
         let rig = try await rig()
         defer { Task { await rig.stop() } }

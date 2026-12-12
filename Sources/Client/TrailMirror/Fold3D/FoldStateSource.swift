@@ -64,11 +64,21 @@ public final class PollingFoldStateSource: FoldStateSource {
     public var isFollowing: Bool { task != nil }
 
     public func start(following driver: FoldDeviceDriver) {
-        guard task == nil else { return }
-        task = Task { [weak driver, interval] in
+        start(following: driver) { [interval] in try await Task.sleep(for: interval) }
+    }
+
+    @discardableResult
+    func start(
+        following driver: FoldDeviceDriver,
+        waitForTick: @escaping @MainActor () async throws -> Void
+    ) -> Task<Void, Never> {
+        if let task { return task }
+        let watch = Task { [weak driver] in
             while !Task.isCancelled {
                 do {
-                    try await Task.sleep(for: interval)
+                    try await waitForTick()
+                    // stop() can run after the timer fires but before the main actor resumes.
+                    try Task.checkCancellation()
                 } catch {
                     MirrorLog.fold.debug("Fold watch ended")
                     return
@@ -78,6 +88,8 @@ public final class PollingFoldStateSource: FoldStateSource {
                 driver.refresh()
             }
         }
+        task = watch
+        return watch
     }
 
     public func stop() {

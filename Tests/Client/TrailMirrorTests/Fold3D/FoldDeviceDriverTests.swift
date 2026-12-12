@@ -224,9 +224,22 @@ struct FoldDeviceDriverTests {
         let before = await rig.service.foldReads()
         #expect(await eventually { await rig.service.foldReads() > before })
         await rig.driver.stop()
-        let stopped = await rig.service.foldReads()
-        try await Task.sleep(for: .milliseconds(40))
-        #expect(await rig.service.foldReads() == stopped)
+    }
+
+    @Test("A tick that resumes after the watch stops cannot start a read")
+    func stoppedWatchIgnoresReadyTick() async throws {
+        let rig = Rig()
+        rig.driver.geometryChanged(Rig.geometry(physicalOrientation: nil))
+        try #require(rig.driver.acceptsFoldReading)
+        let source = try #require(rig.source as? PollingFoldStateSource)
+        let watch = source.start(following: rig.driver) {
+            // The timer has fired, but the watch is cancelled before it handles the tick.
+            await rig.driver.stop()
+        }
+        await watch.value
+        #expect(!source.isFollowing)
+        await rig.driver.stop()
+        #expect(await rig.service.foldReads() == 0)
     }
 
     @Test("A read that ends during an operation lets the watch read again once the operation is over")
@@ -363,6 +376,7 @@ private final class Rig {
     let host: FakeFoldHost
     let commands: CommandLog
     let driver: FoldDeviceDriver
+    let source: any FoldStateSource
     private let foldable: Bool
 
     /// The watch polls every `poll`: rarely unless a test follows it, so reads stay countable.
@@ -374,6 +388,7 @@ private final class Rig {
         self.service = service
         self.host = host
         self.commands = commands
+        source = observed ? ObservedFoldStateSource() : PollingFoldStateSource(interval: poll)
         let mirror = FoldMirrorController(
             stream: MirrorStreamSession(deviceID: "ios:duo", host: NoStreamHost()),
             modelSource: { _, _, _ in nil }
@@ -387,7 +402,7 @@ private final class Rig {
                 await commands.append(command)
                 if case let .orientation(orientation) = command { try await service.turn(to: orientation.rawValue) }
             },
-            stateSource: observed ? ObservedFoldStateSource() : PollingFoldStateSource(interval: poll),
+            stateSource: source,
             timing: FoldDeviceDriver.Timing(
                 driveReadingLag: .seconds(3),
                 coastStep: .milliseconds(4)

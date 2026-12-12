@@ -4,12 +4,14 @@ import Testing
 
 /// Live per-finger frames against a real daemon and a booted device: fingers that come down and lift one by
 /// one. Off unless `TRAIL_RUN_PER_FINGER_SMOKE=1`; the device's app (a touch probe) shows what arrived.
-@Suite("Real per-finger pointer smoke", .serialized)
+@Suite(
+    "Real per-finger pointer smoke", .serialized, .tags(.live),
+    .enabled(if: ProcessInfo.processInfo.environment["TRAIL_RUN_PER_FINGER_SMOKE"] == "1")
+)
 struct RealPerFingerPointerSmokeTests {
     @Test("a pinch that starts with one finger, then one finger lifts and the other keeps dragging")
     func pinchThenLiftOneFinger() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard environment["TRAIL_RUN_PER_FINGER_SMOKE"] == "1" else { return }
         let deviceID = try #require(environment["TRAIL_PER_FINGER_DEVICE"])
         let home = try #require(environment["TRAIL_HOME"])
         let client = TrailClient(
@@ -52,7 +54,6 @@ struct RealPerFingerPointerSmokeTests {
     @Test("two fingers down together lift together, then two fingers lift one at a time")
     func liftTogetherAndApart() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard environment["TRAIL_RUN_PER_FINGER_SMOKE"] == "1" else { return }
         let deviceID = try #require(environment["TRAIL_PER_FINGER_DEVICE"])
         let home = try #require(environment["TRAIL_HOME"])
         let client = TrailClient(
@@ -91,7 +92,6 @@ struct RealPerFingerPointerSmokeTests {
     @Test("a single finger that is cancelled lifts on the device, from an edge and from mid-screen")
     func cancelledSingleFingerLifts() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard environment["TRAIL_RUN_PER_FINGER_SMOKE"] == "1" else { return }
         let deviceID = try #require(environment["TRAIL_PER_FINGER_DEVICE"])
         let home = try #require(environment["TRAIL_HOME"])
         let client = TrailClient(
