@@ -306,12 +306,12 @@ public struct DeviceSessionAccess: Sendable {
     public func waitForSynchronization(
         _ request: SynchronizationWaitRequest,
     ) async throws -> SynchronizationResult {
-        let focus = try await operationFocus(request.applicationID)
         if let condition = request.element {
+            let focus = try await operationFocus(request.applicationID)
             try validateReference(condition.query, applicationID: focus.identifier)
             return try await waitForElement(request, condition: condition, focus: focus)
         }
-        return try await slot.waitForSynchronization(request, focus: focus, lease: lease)
+        return try await slot.waitForSynchronization(request, lease: lease)
     }
 
     /// The Session's clock (see `ElementWaitOperation`).

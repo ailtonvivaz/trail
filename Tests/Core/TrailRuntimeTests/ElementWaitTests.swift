@@ -128,7 +128,7 @@ struct ElementWaitTests {
         _ = try ElementWaitCondition(query: query, until: .hasText, text: "R$ 10")
     }
 
-    @Test("Element mode goes with an element condition and an application, and never with input")
+    @Test("Element waits require a condition and can infer selection, while input cannot use element mode")
     func requestValidation() throws {
         let policy = try InputCompletionPolicy(mode: .element, timeoutMilliseconds: 1_000)
         let condition = try ElementWaitCondition(query: ElementQuery(value: "Go"), until: .appears)
@@ -136,9 +136,9 @@ struct ElementWaitTests {
         #expect(throws: TrailError.self) {
             try SynchronizationWaitRequest(applicationID: "app.fixture", policy: policy)
         }
-        #expect(throws: TrailError.self) {
-            try SynchronizationWaitRequest(policy: policy, element: condition)
-        }
+        let implicit = try SynchronizationWaitRequest(policy: policy, element: condition)
+        #expect(implicit.applicationID == nil)
+        #expect(implicit.element == condition)
         let settled = try InputCompletionPolicy(mode: .settled, applicationID: "app.fixture")
         #expect(throws: TrailError.self) {
             try SynchronizationWaitRequest(applicationID: "app.fixture", policy: settled, element: condition)

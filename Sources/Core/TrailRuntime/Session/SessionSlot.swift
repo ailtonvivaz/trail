@@ -3086,18 +3086,27 @@ actor SessionSlot {
 
     func waitForSynchronization(
         _ request: SynchronizationWaitRequest,
-        focus: ApplicationFocus,
         lease: LeaseIdentity,
     ) async throws -> SynchronizationResult {
+        try validate(lease: lease)
+        // An image-only provider can observe the whole display without an app context.
+        // Any app, semantic baseline or selection still requires a resolved target.
+        let focus: ApplicationFocus?
+        if request.policy.signal == .visual, request.applicationID == nil, request.baseline == nil,
+           ready?.applicationContext == nil, selections[lease.selection] == nil {
+            focus = nil
+        } else {
+            focus = try await operationFocus(request.applicationID, reading: false, lease: lease)
+        }
         let deadline = runtimeDeadline(after: request.policy.timeoutNanoseconds, clock: clock)
-        if let reference = request.baseline {
+        if let reference = request.baseline, let focus {
             try validate(reference: reference, applicationID: focus.identifier, lease: lease)
         }
         if let reference = request.visualBaseline {
             try validate(reference: reference, lease: lease)
         }
 
-        let semanticRequest: PerceptionRequest? = if request.policy.signal.includesSemantic {
+        let semanticRequest: PerceptionRequest? = if request.policy.signal.includesSemantic, let focus {
             try PerceptionRequest(applicationID: focus.identifier)
         } else {
             nil
@@ -3138,10 +3147,10 @@ actor SessionSlot {
             throw observationStaleError(reason: "visual_baseline_fingerprint_changed")
         }
 
-        try await focus.check()
+        try await focus?.check()
         let observe: @Sendable () async throws
             -> SynchronizationEngine.ObservationSet = {
-            try await focus.check()
+            try await focus?.check()
             let semantic: PerceptionSnapshot? = if let semanticRequest {
                 try await self.capturePerceptionSnapshot(semanticRequest, lease: lease)
             } else {
@@ -3163,7 +3172,7 @@ actor SessionSlot {
             } else {
                 visual = nil
             }
-            try await focus.check()
+            try await focus?.check()
             return SynchronizationEngine.ObservationSet(semantic: semantic, visual: visual)
         }
         return try await SynchronizationEngine.observeSignals(
