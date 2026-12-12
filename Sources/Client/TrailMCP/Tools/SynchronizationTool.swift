@@ -221,13 +221,15 @@ enum SynchronizationTool {
         let accessibilityIdentifier: String?
         let role: PerceptionRole?
         let index: Int?
+        let elementId: String?
 
         func makeQuery() throws -> ElementQuery {
             try ElementQuery(
                 value: value,
                 accessibilityIdentifier: accessibilityIdentifier,
                 role: role,
-                index: index
+                index: index,
+                elementID: elementId
             )
         }
     }
@@ -261,7 +263,7 @@ enum SynchronizationTool {
                     _ = try TrailMCPArgumentDecoder.object(
                         element["query"],
                         field: "element.query",
-                        allowedKeys: ["value", "accessibilityIdentifier", "role", "index"]
+                        allowedKeys: ["value", "accessibilityIdentifier", "role", "index", "elementId"]
                     )
                 }
             }
@@ -329,9 +331,7 @@ private enum SynchronizationSchema {
             "terminal": TrailMCPSchema.string(enum: SynchronizationTerminal.allCases.map(\.rawValue)),
             "changed": TrailMCPSchema.boolean(),
             "screen": TrailMCPPerceptionFormat.briefScreenSchema,
-            "failureCode": TrailMCPSchema.string(
-                enum: TrailClientErrorCode.allCases.map(\.rawValue)
-            ),
+            "failureCode": TrailMCPSchema.string(),
             "element": TrailMCPSchema.object(
                 properties: [
                     "state": TrailMCPSchema.string(enum: ElementWaitState.allCases.map(\.rawValue))

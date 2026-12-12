@@ -153,6 +153,26 @@ struct ElementQueryResolverTests {
         } throws: { error in
             (error as? TrailError)?.code == .targetAmbiguous
         }
+
+        // Duplicate controls hidden inside a collapsed zero-height accordion do not make the
+        // single visible control ambiguous.
+        let accordions = try Self.snapshot([
+            Node(role: .other, parent: 0, identifier: "accordion.expanded", frame: (0, 100, 400, 120)),
+            Node(role: .button, parent: 1, identifier: "btn_select_fare", label: "Selecionar", frame: (20, 140, 360, 48)),
+            Node(role: .other, parent: 0, identifier: "accordion.collapsed", frame: (0, 240, 400, 0)),
+            Node(role: .button, parent: 3, identifier: "btn_select_fare", label: "Selecionar", frame: (20, 240, 360, 48)),
+        ])
+        let fare = try ElementQueryResolver.resolve(ElementQuery(accessibilityIdentifier: "btn_select_fare"), in: accordions)
+        #expect(fare.element.elementID == "node-2")
+
+        // When one duplicate is covered by another control and only one is clear, select the clear one.
+        let coveredDuplicate = try Self.snapshot([
+            Node(role: .button, parent: 0, identifier: "btn_select_fare", label: "Selecionar", frame: (20, 100, 360, 48)),
+            Node(role: .button, parent: 0, identifier: "overlay", label: "Banner", frame: (0, 90, 400, 70)),
+            Node(role: .button, parent: 0, identifier: "btn_select_fare", label: "Selecionar", frame: (20, 300, 360, 48)),
+        ])
+        let clearFare = try ElementQueryResolver.resolve(ElementQuery(accessibilityIdentifier: "btn_select_fare"), in: coveredDuplicate)
+        #expect(clearFare.element.elementID == "node-3")
     }
 
     private static func cause(_ error: TrailError) -> String? {
@@ -243,6 +263,30 @@ struct ElementQueryResolverTests {
             Node(role: .button, parent: 1, identifier: "row.inner", label: "Inner", frame: (0, 100, 400, 40)),
         ])
         _ = try ElementQueryResolver.resolve(ElementQuery(accessibilityIdentifier: "row"), in: own)
+
+        // A hit-test that lands on the element's own accessible parent wrapper is not covered;
+        // an unrelated sibling occupying the same point still covers it.
+        let inner = try ElementQueryResolver.resolve(ElementQuery(accessibilityIdentifier: "row.inner"), in: own)
+        let parentHit = ElementSignature(own.elements[1])
+        #expect(TapHitTest.judge(
+            inner.grounding,
+            occupant: parentHit,
+            name: "Row",
+            at: try ScreenPoint(x: 200, y: 120)
+        ) == .clear)
+        let siblingHit = ElementSignature(
+            role: .button,
+            platformRole: "AXButton",
+            accessibilityIdentifier: "other.overlay",
+            label: "Overlay",
+            frameInScreenPoints: try ScreenRect(x: 0, y: 100, width: 400, height: 40)
+        )
+        #expect(TapHitTest.judge(
+            inner.grounding,
+            occupant: siblingHit,
+            name: "Overlay",
+            at: try ScreenPoint(x: 200, y: 120)
+        ) == .covered(cause: "Overlay"))
     }
 
     @Test("An adjustable ancestor and SVG descendants never cover the seat; tap, wait and scroll agree")
@@ -510,6 +554,114 @@ struct ElementQueryResolverTests {
         ])
         #expect(throws: TrailError.self) {
             try ElementQueryResolver.resolve(ElementQuery(value: "Inner"), in: button)
+        }
+    }
+
+    @Test("An identified wrapper with no name of its own is tapped through the named control drawn over it")
+    func namelessWrapperForwardsToNamedControl() throws {
+        // A React Native select: `form.date` has the identifier, "Date" is the control a person touches.
+        let select = try Self.snapshot([
+            Node(role: .other, frame: (20, 300, 360, 64)),
+            Node(role: .button, parent: 1, identifier: "form.date", frame: (20, 300, 360, 64)),
+            Node(role: .button, parent: 1, identifier: "input-select.content", label: "Date", frame: (20, 300, 360, 64)),
+        ])
+        let resolved = try ElementQueryResolver.resolve(ElementQuery(accessibilityIdentifier: "form.date"), in: select)
+        #expect(resolved.element.accessibilityIdentifier == "input-select.content")
+
+        // A named control under another one is still never retargeted.
+        let named = try Self.snapshot([
+            Node(role: .other, frame: (20, 300, 360, 64)),
+            Node(role: .button, parent: 1, identifier: "form.date", label: "Date", frame: (20, 300, 360, 64)),
+            Node(role: .button, parent: 1, identifier: "other", label: "Other", frame: (20, 300, 360, 64)),
+        ])
+        #expect(throws: TrailError.self) {
+            try ElementQueryResolver.resolve(ElementQuery(accessibilityIdentifier: "form.date"), in: named)
+        }
+    }
+
+    @Test("A control drawn as plain containers resolves to the outermost match, not an ambiguity")
+    func plainNestedDuplicatesResolveToTheOutermost() throws {
+        // A React Native segmented control: the container and the text inside it share the name and
+        // neither declares an action.
+        let tabs = try Self.snapshot([
+            Node(role: .other, frame: (0, 0, 400, 800)),
+            Node(role: .other, parent: 1, identifier: "segmented-control.button", label: "Flight number", frame: (200, 100, 180, 40)),
+            Node(role: .text, parent: 2, label: "Flight number", frame: (230, 110, 120, 20)),
+        ])
+        let resolved = try ElementQueryResolver.resolve(ElementQuery(label: "Flight number"), in: tabs)
+        #expect(resolved.element.accessibilityIdentifier == "segmented-control.button")
+    }
+
+    @Test("One heading drawn twice as siblings resolves to the first; different things stay ambiguous")
+    func identicalSiblingsCollapseButRealAmbiguityRemains() throws {
+        let twice = try Self.snapshot([
+            Node(role: .other, frame: (0, 0, 400, 800)),
+            Node(role: .other, parent: 0, label: "Boarding passes", frame: (20, 100, 300, 40)),
+            Node(role: .other, parent: 0, label: "Boarding passes", frame: (20, 101, 300, 40)),
+        ])
+        let resolved = try ElementQueryResolver.resolve(ElementQuery(label: "Boarding passes"), in: twice)
+        #expect(resolved.element.elementID == twice.elements[2].elementID)
+
+        // The same name in two places on the screen is a real ambiguity.
+        let apart = try Self.snapshot([
+            Node(role: .other, frame: (0, 0, 400, 800)),
+            Node(role: .button, parent: 0, identifier: "first", label: "Open", frame: (20, 100, 300, 40)),
+            Node(role: .button, parent: 0, identifier: "second", label: "Open", frame: (20, 400, 300, 40)),
+        ])
+        #expect(throws: TrailError.self) {
+            try ElementQueryResolver.resolve(ElementQuery(label: "Open"), in: apart)
+        }
+    }
+
+    @Test("A reference to an element's identity picks it among identical ones, and a missing one is stale")
+    func stableIDNamesOneElement() throws {
+        // Two buttons with the same identifier and no label: neither an id nor a text tells them apart.
+        let snapshot = try Self.snapshot([
+            Node(role: .other, frame: (0, 0, 400, 800)),
+            Node(role: .button, parent: 0, identifier: "same", frame: (20, 100, 300, 40)),
+            Node(role: .button, parent: 0, identifier: "same", frame: (20, 400, 300, 40)),
+        ])
+        #expect(throws: TrailError.self) {
+            try ElementQueryResolver.resolve(ElementQuery(accessibilityIdentifier: "same"), in: snapshot)
+        }
+        let second = snapshot.elements[2]
+        let resolved = try ElementQueryResolver.resolve(
+            ElementQuery(stableID: second.stableID, elementReference: "e2"),
+            in: snapshot
+        )
+        #expect(resolved.element.elementID == second.elementID)
+
+        do {
+            _ = try ElementQueryResolver.resolve(ElementQuery(stableID: "no-such-element"), in: snapshot)
+            Issue.record("A reference to an element that is not on the screen must be refused")
+        } catch let error as TrailError {
+            #expect(error.code == .targetNotFound)
+            #expect(error.details.contains { $0.key == "reason" && $0.value == "stale_ref" })
+        }
+    }
+
+    @Test("A shared hit area preserves the field the query named", arguments: [false, true])
+    func sharedHitArea(covered: Bool) throws {
+        let fields = [
+            Node(role: .other, frame: (20, 300, 360, 144)),
+            Node(role: .other, parent: 1, identifier: "form.origin", frame: (20, 300, 360, 64)),
+            Node(role: .button, parent: 1, identifier: "form.hit-area", frame: (20, 300, 360, 144)),
+        ]
+        let overlay = Node(identifier: "banner", label: "Banner", frame: (20, 300, 360, 64))
+        let snapshot = try Self.snapshot(fields + (covered ? [overlay] : []))
+        let query = try ElementQuery(accessibilityIdentifier: "form.origin")
+        let sighting = ElementSighting.perception(query, in: snapshot)
+        if covered {
+            #expect(sighting.treeCoveredBy == "Banner")
+            #expect(throws: TrailError.self) {
+                try ElementQueryResolver.resolve(query, in: snapshot)
+            }
+        } else {
+            let resolved = try ElementQueryResolver.resolve(query, in: snapshot)
+            #expect(resolved.element.accessibilityIdentifier == "form.hit-area")
+            #expect(TapHitTest.touchPoint(of: resolved.grounding) == (try ScreenPoint(x: 200, y: 332)))
+            #expect(resolved.grounding.isHit(by: ElementSignature(snapshot.elements[2])))
+            #expect(sighting.grounding == resolved.grounding)
         }
     }
 

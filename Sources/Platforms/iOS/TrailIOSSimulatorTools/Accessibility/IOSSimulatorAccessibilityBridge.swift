@@ -185,6 +185,7 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
         try Task.checkCancellation()
         let device = try resolveBootedDevice(udid: deviceUDID)
         let translator = try resolveTranslator()
+        Self.clearTranslatorCache(translator)
         var cache: [ObjectIdentifier: CapturedElement] = [:]
 
         var token = UUID().uuidString.lowercased()
@@ -216,6 +217,7 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
             }
             attempt += 1
             try Task.checkCancellation()
+            Self.clearTranslatorCache(translator)
             let nextToken = UUID().uuidString.lowercased()
             if let retry = try resolveRoot(
                 translator: translator,
@@ -391,6 +393,7 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
             prepare: {
                 let device = try resolveBootedDevice(udid: deviceUDID)
                 let translator = try resolveTranslator()
+                Self.clearTranslatorCache(translator)
                 let token = UUID().uuidString.lowercased()
                 delegate.register(token: token, device: device, clientType: view.clientType)
                 return AccessibilityHitTestContext(translator: translator, token: token)
@@ -516,7 +519,7 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
         let index = output.count
         output.append(try captured.node(index: index, parentIndex: parentIndex, depth: depth))
         processIDs.append(captured.processID)
-        let makesWhole = readingView.makesWhole(role: captured.role)
+        let makesWhole = readingView.makesWhole(role: captured.role, label: captured.label)
         let childrenInsideWhole = insideWhole || makesWhole
         let childrenWholeLabel = makesWhole ? captured.label : wholeLabel
         let childrenWholeIdentified = makesWhole ? !(captured.identifier ?? "").isEmpty : wholeIdentified
@@ -834,23 +837,35 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
         // `AXActivationPoint` is asked for by name on purpose: it is NOT in the element's
         // `accessibilityAttributeNames` (22 names listed, it is not among them), yet
         // `accessibilityMultipleAttributes:` returns it. Trusting the list would have dropped it
-        // silently.
-        let mainAttributes = [
+        // silently. `AXRoleDescription` triggers an extra guest round trip per node and is only
+        // surfaced by the assistive accessibility tree, never by Perception.
+        var mainAttributes = [
             "AXRole", "AXSubrole", "AXDescription", "AXIdentifier", "AXFrame",
             "AXActivationPoint",
             "AXEnabled", "AXFocused", "AXSelected", "AXHelp", "AXPlaceholderValue",
-            "AXRoleDescription", "AXTraits", "AXChildren",
+            "AXTraits", "AXChildren",
         ]
+        if readingView == .assistive {
+            mainAttributes.append("AXRoleDescription")
+        }
         let attributes = try accessibilityAttributes(mainAttributes, of: element)
         let requestsAfterBatch = delegate.requestStatistics().count
         let role = attributes["AXRole"] as? String
         let subrole = attributes["AXSubrole"] as? String
+        let label = attributes["AXDescription"] as? String
+        let identifier = attributes["AXIdentifier"] as? String
         let traits = (attributes["AXTraits"] as? NSNumber)?.uint64Value
         let secure = role == "AXSecureTextField"
             || subrole == "AXSecureTextField"
             || traits.map { ($0 & AccessibilityLimits.secureTextFieldTraitBit) != 0 } == true
 
-        let shouldReadValue = !secure && provenSafeToReadValue(role: role)
+        let shouldReadValue = Self.shouldReadValue(
+            role: role,
+            label: label,
+            identifier: identifier,
+            traitsRaw: traits,
+            secure: secure
+        )
         let rawValue: Any? = if shouldReadValue {
             try accessibilityAttributes(["AXValue"], of: element)["AXValue"]
         } else {
@@ -878,8 +893,8 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
             processID: Self.processID(of: element),
             role: role,
             subrole: subrole,
-            label: attributes["AXDescription"] as? String,
-            identifier: attributes["AXIdentifier"] as? String,
+            label: label,
+            identifier: identifier,
             value: value,
             help: attributes["AXHelp"] as? String,
             placeholder: attributes["AXPlaceholderValue"] as? String,
@@ -1014,6 +1029,12 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
         result.perform(delegateSelector, with: delegate)
         translator = result
         return result
+    }
+
+    private static func clearTranslatorCache(_ translator: NSObject) {
+        if IOSSimulatorAccessibilityTranslatorCache.clear(on: translator) == nil {
+            Self.log.debug("AXPTranslator fakeElementCache was absent or immutable; continuing without clearing.")
+        }
     }
 
     private func loadFrameworks() throws {
@@ -1239,7 +1260,36 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
         return result
     }
 
-    private func provenSafeToReadValue(role: String?) -> Bool {
+    static func shouldReadValue(
+        role: String?,
+        label: String?,
+        identifier: String?,
+        traitsRaw: UInt64?,
+        secure: Bool
+    ) -> Bool {
+        guard !secure, provenSafeToReadValue(role: role), let role else { return false }
+        let adjustableTraitBit: UInt64 = 1 << 12
+        let hasValueTrait = traitsRaw.map {
+            ($0 & (adjustableTraitBit
+                | AccessibilityLimits.toggleButtonTraitBit
+                | IOSAccessibilityRoles.updatesFrequentlyTraitBit)) != 0
+        } ?? false
+        if hasValueTrait { return true }
+        switch role {
+        case "AXApplication", "AXWindow", "AXScrollArea", "AXToolbar", "AXTabGroup",
+             "AXList", "AXTable", "AXOutline", "AXCollection", "AXWebArea",
+             "AXKeyboard", "AXKey", "AXImage", "AXHeading":
+            return false
+        case "AXGroup":
+            return !(label?.isEmpty ?? true) || !(identifier?.isEmpty ?? true)
+        case "AXStaticText":
+            return label?.isEmpty ?? true
+        default:
+            return true
+        }
+    }
+
+    private static func provenSafeToReadValue(role: String?) -> Bool {
         guard let role, !role.isEmpty, role != "AXUnknown" else { return false }
         if ["AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"].contains(role) {
             return true
@@ -1730,5 +1780,24 @@ enum IOSSimulatorHostRoleDescriptions {
             appKitRole.description(with: nil),
         ]
         return defaults.contains(value) ? nil : value
+    }
+}
+
+/// Clears `AXPTranslator`'s process-wide `fakeElementCache` (`NSMutableDictionary` mapping
+/// `AXPTranslationObject` to `AXPMacPlatformElement`). The framework never evicts entries, so when
+/// a guest recycles view addresses across screen transitions (React Native tabs, modals, lists),
+/// reused `AXPMacPlatformElement` instances return stale `_cachedRole` and selective-cache values.
+enum IOSSimulatorAccessibilityTranslatorCache {
+    @discardableResult
+    static func clear(on translator: NSObject) -> Int? {
+        let getter = NSSelectorFromString("fakeElementCache")
+        guard translator.responds(to: getter),
+              let cache = translator.perform(getter)?.takeUnretainedValue() as? NSMutableDictionary
+        else { return nil }
+        let evicted = cache.count
+        if evicted > 0 {
+            cache.removeAllObjects()
+        }
+        return evicted
     }
 }

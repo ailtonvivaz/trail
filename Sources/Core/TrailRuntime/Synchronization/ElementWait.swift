@@ -302,11 +302,15 @@ enum ElementWaitEvaluator {
             && frame.y + frame.height > viewport.y
     }
 
-    /// The centre of a frame, normalized to the viewport; nil when it falls outside it.
-    static func normalizedCentre(of frame: ScreenRect, in viewport: ScreenRect) -> NormalizedPoint? {
+    /// The activation point or frame centre, normalized to the viewport.
+    static func normalizedPoint(
+        _ point: ScreenPoint?,
+        orCentreOf frame: ScreenRect,
+        in viewport: ScreenRect
+    ) -> NormalizedPoint? {
         guard viewport.width > 0, viewport.height > 0 else { return nil }
-        let x = (frame.x + frame.width / 2 - viewport.x) / viewport.width
-        let y = (frame.y + frame.height / 2 - viewport.y) / viewport.height
+        let x = ((point?.x ?? frame.x + frame.width / 2) - viewport.x) / viewport.width
+        let y = ((point?.y ?? frame.y + frame.height / 2) - viewport.y) / viewport.height
         guard (0 ... 1).contains(x), (0 ... 1).contains(y) else { return nil }
         return try? NormalizedPoint(x: x, y: y)
     }

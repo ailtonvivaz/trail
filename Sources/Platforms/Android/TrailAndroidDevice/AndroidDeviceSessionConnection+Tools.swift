@@ -388,7 +388,8 @@ extension AndroidDeviceSessionConnection:
 
     func observeTalkBack() async throws -> AndroidTalkBackObservation {
         if let talkBackObservation,
-           clock.now() &- talkBackObservation.readAt < Self.screenReaderStateLifetimeNanoseconds
+           talkBackSettingsWatchActive
+               || clock.now() &- talkBackObservation.readAt < Self.screenReaderStateLifetimeNanoseconds
         {
             return talkBackObservation.observation
         }

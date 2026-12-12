@@ -1501,6 +1501,7 @@ enum GeneratedModelMapper {
             accessibilityIdentifier: source.accessibilityIdentifier,
             role: source.role.flatMap { Components.Schemas.PerceptionRole(rawValue: $0.rawValue) },
             index: source.index,
+            elementId: source.elementID,
         )
     }
 
@@ -1690,6 +1691,7 @@ enum GeneratedModelMapper {
             accessibilityIdentifier: source.accessibilityIdentifier,
             role: role,
             index: source.index,
+            elementID: source.elementId,
         )
     }
 

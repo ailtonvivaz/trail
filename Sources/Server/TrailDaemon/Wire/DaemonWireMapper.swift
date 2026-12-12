@@ -3016,12 +3016,33 @@ enum DaemonWireMapper {
     private static func elementQuery(
         _ source: Components.Schemas.ElementQuery,
     ) throws -> TrailRuntime.ElementQuery {
-        try .init(
+        var stableID: String?
+        if let reference = source.elementId {
+            // `e23` names an element of the last screen shown for the device. It becomes that
+            // element's identity here, and the Runtime finds it again in a fresh read.
+            guard let deviceID = AgentScreenReferences.device,
+                  let identity = AgentScreenReferences.shared.stableID(
+                      forReference: reference,
+                      deviceID: deviceID
+                  )
+            else {
+                throw TrailRuntime.TrailError(
+                    code: .targetNotFound,
+                    message: "No screen was shown with that reference for this device. Read the snapshot, "
+                        + "then use the references it prints (for example e23).",
+                    details: [.init(key: "reason", value: "stale_ref")]
+                )
+            }
+            stableID = identity
+        }
+        return try .init(
             value: source.value,
             label: source.label,
             accessibilityIdentifier: source.accessibilityIdentifier,
             role: source.role.map(runtimePerceptionRole),
             index: source.index,
+            stableID: stableID,
+            elementReference: source.elementId,
         )
     }
 
@@ -3955,6 +3976,7 @@ enum DaemonWireMapper {
             accessibilityIdentifier: source.accessibilityIdentifier,
             role: source.role.map(perceptionRole),
             index: source.index,
+            elementId: source.elementReference,
         )
     }
 

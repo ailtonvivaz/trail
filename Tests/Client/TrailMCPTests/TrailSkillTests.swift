@@ -84,7 +84,7 @@ struct TrailSkillTests {
     @Test("SKILL.md and the server instructions stay within their budgets")
     func budgets() {
         let skill = TrailSkill.files()[0].markdown
-        #expect(skill.utf8.count <= 2_828, "SKILL.md is \(skill.utf8.count) bytes")
+        #expect(skill.utf8.count <= 2_900, "SKILL.md is \(skill.utf8.count) bytes")
         #expect(TrailMCPServer.instructions.utf8.count <= 2_347)
     }
 

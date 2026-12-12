@@ -685,10 +685,11 @@ struct AndroidNetworkCoordinatorTests {
         try await coordinator.clear(instance: fixture.instance, owner: fixture.owner)
         #expect(await executor.commands.count == countAfterFirstClear)
 
+        // With no capture recorded any owner may clear: the proxy a vanished capture left in the guest
+        // is removed instead of being refused as stale. The fence only holds while a capture is active.
         let stale = AndroidNetworkOwnerIdentity(sessionID: "stale", generation: 1)
-        await #expect(throws: TrailError.self) {
-            try await coordinator.clear(instance: fixture.instance, owner: stale)
-        }
+        try await coordinator.clear(instance: fixture.instance, owner: stale)
+        #expect(await executor.proxy == ":0")
     }
 
     @Test("A newer generation may replace the owner while stale and conflicting claims fail")

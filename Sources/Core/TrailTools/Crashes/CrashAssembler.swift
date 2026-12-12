@@ -322,7 +322,11 @@ public struct CrashAssembler: Sendable {
                 applicationID: signal.applicationID,
                 processName: signal.processName ?? signal.applicationID ?? "pid \(pid)",
                 pid: pid,
-                processRole: .application,
+                // A fatal that names neither a package nor a process is not an app's: a shell
+                // tool that ran on the device (`uiautomator`, `am`) prints `PID:` with no
+                // `Process:` line. Counting it as an app crash would fail the next action of
+                // whichever app the agent is driving. The system report can still upgrade it.
+                processRole: signal.applicationID == nil && signal.processName == nil ? .system : .application,
                 discovery: .live,
                 kind: .unknown,
                 completeness: .provisional,

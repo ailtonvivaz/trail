@@ -247,6 +247,17 @@ struct BriefModelsTests {
         try expectJSON(ActionBrief(Self.receipt(synchronization: dispatch)), #"{"outcome":"performed"}"#)
     }
 
+    @Test("an action whose wait failed names the failure and does not claim whether the screen changed")
+    func actionWaitFailed() throws {
+        let failed = Self.synchronization(
+            terminal: .failed, changed: false, snapshot: nil, failureCode: .sessionStale
+        )
+        let brief = ActionBrief(Self.receipt(synchronization: failed))
+        #expect(brief.terminal == .failed)
+        #expect(brief.failureCode == .sessionStale)
+        #expect(brief.changed == nil)
+    }
+
     @Test("matchedBy, fill, scrolled and element state appear only when they exist")
     func actionExtras() throws {
         let element = ElementWaitOutcome(

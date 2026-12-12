@@ -20,9 +20,10 @@ extension DeviceSessionAccess {
         let access = self
         // Each swipe settles on its own Perception, which is the next read: the swipe's momentum
         // ends inside it instead of in the next comparison.
+        let lastSwipe = SwipeScreenChange()
         let settle = try InputCompletionPolicy(
             mode: .settled,
-            signal: .semantic,
+            signal: .semanticAndVisual,
             applicationID: applicationID,
             timeoutMilliseconds: min(3_000, request.timeoutMilliseconds),
             pollIntervalMilliseconds: min(100, request.timeoutMilliseconds),
@@ -45,11 +46,13 @@ extension DeviceSessionAccess {
                         scrollsPastScreenReader: true
                     )
                 )
+                lastSwipe.set(receipt.synchronization?.changed ?? false)
                 return receipt.synchronization?.terminalSnapshot
             },
             probeCoverage: { grounding in
                 try await access.scrollElementCoverage(of: grounding)
-            }
+            },
+            swipeChangedScreen: { lastSwipe.value }
         )
     }
 
@@ -93,4 +96,15 @@ extension DeviceSessionAccess {
             return nil
         }
     }
+}
+
+/// Whether the screen changed during the wait of the last swipe of a scroll, read by the engine
+/// when the accessibility tree says it did not.
+private final class SwipeScreenChange: @unchecked Sendable {
+    private let lock = NSLock()
+    private var changed = false
+
+    var value: Bool { lock.withLock { changed } }
+
+    func set(_ newValue: Bool) { lock.withLock { changed = newValue } }
 }

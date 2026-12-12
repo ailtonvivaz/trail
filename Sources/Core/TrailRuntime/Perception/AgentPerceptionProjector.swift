@@ -347,6 +347,8 @@ public struct AgentPerceptionProjector: Sendable {
 
     private func isUseful(_ element: PerceptionElement) -> Bool {
         if Self.interactiveRoles.contains(element.role) { return true }
+        // A scrollable container tells the agent that the screen or pane can scroll, even without an ID or label.
+        if element.scrollable == true { return true }
         // A system surface drawn over the app (a permission dialog, SpringBoard's alert) stays, so
         // the agent sees whose elements follow; its controls are ordinary elements to act on.
         if element.role == .window, element.systemOwner != nil { return true }
@@ -481,7 +483,10 @@ private struct OffscreenCollector {
     }
 
     mutating func add(_ element: PerceptionElement, side: PerceptionOffscreenSide) {
-        guard let text = AgentPerceptionProjector.bestText(of: element, includingIdentifier: false)
+        guard let text = AgentPerceptionProjector.bestText(of: element, includingIdentifier: false),
+              text.unicodeScalars.contains(where: {
+                  $0.properties.generalCategory != .privateUse && !CharacterSet.whitespacesAndNewlines.contains($0)
+              })
         else {
             // An element with no readable text still counts: something is there to scroll to.
             unlabeled[side, default: 0] += 1

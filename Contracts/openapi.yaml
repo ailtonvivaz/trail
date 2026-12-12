@@ -11036,6 +11036,13 @@ components:
         role:
           $ref: "#/components/schemas/PerceptionRole"
         index: { type: integer, minimum: 0 }
+        elementId:
+          description: >-
+            The reference a snapshot gave the element (`e23`, also written `@e23`). It names that element
+            of the last snapshot shown for the device, whatever its text or identifier. The daemon
+            answers `target_not_found` with reason `stale_ref` when the screen changed since.
+          type: string
+          pattern: "^@?e[0-9]{1,6}$"
     PhysicalTapAction:
       type: object
       additionalProperties: false

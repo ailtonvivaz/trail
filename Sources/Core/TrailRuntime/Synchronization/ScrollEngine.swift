@@ -30,6 +30,10 @@ enum ScrollEngine {
     static let maximumOvershootReversals = 4
     /// Slow enough to carry little momentum, the way SimDeck drives `scrollUntilVisible`.
     static let swipeMilliseconds: UInt64 = 350
+    /// Share of a scroller's visible height left out at its top and at its bottom by the second try
+    /// of a swipe that moved nothing.
+    static let centralBandTopInset = 0.25
+    static let centralBandBottomInset = 0.12
     /// A read that a concurrent mutation made stale is retried after this pause.
     static let staleReadPauseNanoseconds: UInt64 = 50_000_000
 
@@ -52,7 +56,8 @@ enum ScrollEngine {
         clock: any RuntimeClock,
         read: @escaping Read,
         swipe: @escaping Swipe,
-        probeCoverage: @escaping ProbeCoverage
+        probeCoverage: @escaping ProbeCoverage,
+        swipeChangedScreen: @escaping @Sendable () async -> Bool = { false }
     ) async throws -> ScrollResult {
         var state = RunState(request: request)
 
@@ -114,7 +119,12 @@ enum ScrollEngine {
             state.containerID = container.elementID
             snapshot = if let settled { settled } else { try await readFresh() }
             previousFrame = nil
-            if let moved = state.resolvedContainer(in: snapshot), signature(of: moved, in: snapshot) == before {
+            // A list whose accessibility tree does not follow its scroll (a virtualized list drawn
+            // by a cross-platform toolkit) leaves the signature as it was while the pixels moved:
+            // when the swipe's own wait saw the screen change, the content moved.
+            if let moved = state.resolvedContainer(in: snapshot), signature(of: moved, in: snapshot) == before,
+               await !swipeChangedScreen()
+            {
                 let second = try await readFresh()
                 snapshot = second
                 if let again = state.resolvedContainer(in: second), signature(of: again, in: second) == before {
@@ -271,10 +281,17 @@ enum ScrollEngine {
             }
             let direction = state.direction ?? .down
 
-            // Android tells the end before any swipe: the container drops the scroll action.
+            // Android tells the end before any swipe: the container drops the scroll action. A list
+            // that never exposes the action (a virtualized calendar drawn by a cross-platform
+            // toolkit) tells it wrongly, so a direction the caller named is tried once: the swipe
+            // that follows moves the content or, by the check below, proves the end.
             if !canMove(container, direction) {
-                if try state.handleEnd() { continue }
-                return state.result(applicationID: applicationID, snapshot: snapshot)
+                if request.direction != .auto, !state.triedBlockedDirection {
+                    state.triedBlockedDirection = true
+                } else {
+                    if try state.handleEnd() { continue }
+                    return state.result(applicationID: applicationID, snapshot: snapshot)
+                }
             }
             guard state.swipes < request.maxSwipes else {
                 throw state.failure(
@@ -288,7 +305,8 @@ enum ScrollEngine {
                 in: container.frameInScreenPoints,
                 viewport: snapshot.geometry.viewportInScreenPoints,
                 direction: direction,
-                fraction: state.nextFraction
+                fraction: state.nextFraction,
+                centralBand: state.triedCentralBand
             ) else {
                 throw state.failure(
                     .scrollContainerNotFound,
@@ -311,7 +329,19 @@ enum ScrollEngine {
 
             // iOS and the fallback: a swipe that moved nothing means the end. One more read
             // corroborates it, so a slow frame is not taken for the end (agent-device #1600).
-            if let moved = state.resolvedContainer(in: snapshot), signature(of: moved, in: snapshot) == before {
+            // A list whose accessibility tree does not follow its scroll (a virtualized list drawn
+            // by a cross-platform toolkit) leaves the signature as it was while the pixels moved:
+            // when the swipe's own wait saw the screen change, the content moved.
+            if let moved = state.resolvedContainer(in: snapshot), signature(of: moved, in: snapshot) == before,
+               await !swipeChangedScreen()
+            {
+                // The end is not proven by one band: a fixed bar over the first one would have eaten
+                // the finger. Try once through the central band before giving up.
+                if !state.triedCentralBand {
+                    state.triedCentralBand = true
+                    state.swipes -= 1
+                    continue
+                }
                 let second = try await readFresh()
                 if let again = state.resolvedContainer(in: second), signature(of: again, in: second) == before {
                     snapshot = second
@@ -332,6 +362,10 @@ enum ScrollEngine {
         /// The direction came from where the target was seen, so reversing it would be wrong.
         var directionFromTarget = false
         var reversedOnce = false
+        /// A swipe was tried in a direction the container said it cannot move.
+        var triedBlockedDirection = false
+        /// The swipe that moved nothing was tried again through the scroller's central band.
+        var triedCentralBand = false
         /// Corrective swipes taken (`correct(toward:)`).
         var corrections = 0
         /// A covered target with no clear band to aim at took its one ordinary swipe.
@@ -717,12 +751,21 @@ enum ScrollEngine {
         in frame: ScreenRect,
         viewport: ScreenRect,
         direction: ScrollDirection,
-        fraction: Double
+        fraction: Double,
+        centralBand: Bool = false
     ) -> Gesture? {
         let minX = max(frame.x, viewport.x)
         let maxX = min(frame.x + frame.width, viewport.x + viewport.width)
-        let minY = max(frame.y, viewport.y)
-        let maxY = min(frame.y + frame.height, viewport.y + viewport.height)
+        var minY = max(frame.y, viewport.y)
+        var maxY = min(frame.y + frame.height, viewport.y + viewport.height)
+        if centralBand {
+            // A scroller whose frame spans the whole screen (a virtualized list) has fixed bars
+            // over its top and bottom edges; a finger that starts on one scrolls nothing. The
+            // central band keeps both ends of the swipe clear of them.
+            let height = maxY - minY
+            minY += height * centralBandTopInset
+            maxY -= height * centralBandBottomInset
+        }
         guard maxX > minX, maxY > minY, viewport.width > 0, viewport.height > 0 else { return nil }
         let centreX = (minX + maxX) / 2
         let centreY = (minY + maxY) / 2

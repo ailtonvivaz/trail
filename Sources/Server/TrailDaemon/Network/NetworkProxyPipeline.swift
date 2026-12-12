@@ -100,6 +100,7 @@ enum NetworkProxyPipeline {
             }.whenComplete { result in
                 switch result {
                 case .success:
+                    logger.debug("Network proxy installed TLS for a tunnel", ["flow": .id(flowID), "host": .private(target.host)])
                     channel.read()
                 case .failure(let error):
                     logger.debug(
@@ -342,7 +343,10 @@ private final class NetworkProxyRequestHandler: ChannelInboundHandler, Removable
     }
 
     func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
-        if case .handshakeCompleted = event as? TLSUserEvent { tlsHandshakeCompleted = true }
+        if case .handshakeCompleted = event as? TLSUserEvent {
+            tlsHandshakeCompleted = true
+            logger.debug("Network proxy finished the app's TLS handshake", ["flow": .id(fixedTarget == nil ? "plain" : (request?.flowID ?? "tunnel")), "host": .private(fixedTarget?.host ?? "-")])
+        }
         context.fireUserInboundEventTriggered(event)
     }
 
@@ -363,6 +367,12 @@ private final class NetworkProxyRequestHandler: ChannelInboundHandler, Removable
     }
 
     func channelInactive(context: ChannelHandlerContext) {
+        if fixedTarget != nil, request == nil {
+            logger.debug(
+                "Network proxy tunnel closed with no request",
+                ["handshake": .public(tlsHandshakeCompleted), "host": .private(fixedTarget?.host ?? "-")]
+            )
+        }
         pendingConditionWait?.cancel()
         pendingConditionWait = nil
         if let request, !request.isCONNECT, !request.outcome.isComplete {
@@ -409,6 +419,13 @@ private final class NetworkProxyRequestHandler: ChannelInboundHandler, Removable
             conditioner: conditionCoordinator.admitFlow()
         )
         request = flow
+        logger.debug(
+            "Network proxy read a request head",
+            [
+                "flow": .id(flow.flowID),
+                "host": .private(target.host),
+            ]
+        )
         if flow.conditioner?.rejection == nil {
             pendingParts.append(.head(flow.upstreamHead))
             connectUpstream(target: target, context: context)
@@ -441,6 +458,10 @@ private final class NetworkProxyRequestHandler: ChannelInboundHandler, Removable
     private func receiveEnd(_ trailers: HTTPHeaders?, context: ChannelHandlerContext) throws {
         guard var request else { throw NetworkProxyServerError.invalidRequestTarget }
         if request.isCONNECT {
+            logger.debug(
+                "Network proxy accepted a tunnel",
+                ["flow": .id(request.flowID), "host": .private(request.target.host)]
+            )
             var response = HTTPResponseHead(version: .http1_1, status: .ok)
             response.headers.add(name: "content-length", value: "0")
             context.write(wrapOutboundOut(.head(response)), promise: nil)
@@ -468,6 +489,7 @@ private final class NetworkProxyRequestHandler: ChannelInboundHandler, Removable
 
         request.requestEndedAtNanoseconds = DispatchTime.now().uptimeNanoseconds
         self.request = request
+        logger.debug("Network proxy read a request end", ["flow": .id(request.flowID)])
         emitRequest(request)
         if let rejection = request.conditioner?.rejection {
             emitConditionRejection(rejection, flowID: request.flowID)
@@ -552,10 +574,16 @@ private final class NetworkProxyRequestHandler: ChannelInboundHandler, Removable
                 }
             }
 
+        let connectStartedAt = DispatchTime.now().uptimeNanoseconds
         bootstrap.connect(host: target.host, port: target.port).whenComplete { result in
             context.eventLoop.execute {
+                let elapsedMilliseconds = (DispatchTime.now().uptimeNanoseconds - connectStartedAt) / 1_000_000
                 switch result {
                 case .success(let channel):
+                    logger.debug(
+                        "Network proxy connected upstream",
+                        ["flow": .id(flowID), "elapsed.ms": .public(Int(elapsedMilliseconds))]
+                    )
                     self.upstream = channel
                     let queued = self.pendingParts
                     self.pendingParts.removeAll(keepingCapacity: false)
