@@ -30,34 +30,6 @@ class RunnerInputModelsTest {
   }
 
   @Test
-  fun `fill sizes its delete by the field text and never by a showing hint`() {
-    assertEquals(19, fillDeletableLength(rawTextLength = 19, isShowingHintText = false, password = false))
-    assertEquals(0, fillDeletableLength(rawTextLength = 12, isShowingHintText = true, password = false))
-    assertEquals(0, fillDeletableLength(rawTextLength = null, isShowingHintText = false, password = false))
-    // A password's masked text keeps the length; an unexposed one falls back to a bound.
-    assertEquals(6, fillDeletableLength(rawTextLength = 6, isShowingHintText = false, password = true))
-    assertEquals(
-      FILL_UNKNOWN_PASSWORD_LENGTH,
-      fillDeletableLength(rawTextLength = null, isShowingHintText = false, password = true),
-    )
-  }
-
-  @Test
-  fun `fill key fallback deletes past the length on both sides of the caret`() {
-    // "Florianopolis - FLN" (19) is what the legacy fill left as "Florianopolis - FLGRU".
-    assertEquals(19 + FILL_KEY_DELETE_MARGIN, fillKeyDeleteCount(19))
-  }
-
-  @Test
-  fun `select all must cover the whole text in either direction`() {
-    assertTrue(selectionCoversWholeText(0, 10, 10))
-    assertTrue(selectionCoversWholeText(10, 0, 10))
-    assertFalse(selectionCoversWholeText(0, 9, 10))
-    assertFalse(selectionCoversWholeText(10, 10, 10))
-    assertFalse(selectionCoversWholeText(-1, -1, 10))
-  }
-
-  @Test
   fun `selector matching is conjunctive and text accepts label title or value`() {
     val node = node(identifier = "submit", label = "Continue", text = "Ready", role = "button")
 
@@ -278,19 +250,17 @@ class RunnerInputModelsTest {
   }
 
   @Test
-  fun `element Unicode selects direct native set text without focus handoff`() {
-    assertEquals(
-      RunnerElementTextMode.DIRECT_SET_TEXT,
-      elementTextMode(hasKeyEvents = false, supportsSetText = true),
-    )
-    assertEquals(
-      RunnerElementTextMode.KEY_EVENTS,
-      elementTextMode(hasKeyEvents = true, supportsSetText = true),
-    )
-    val error = assertThrows(RunnerCommandError::class.java) {
-      elementTextMode(hasKeyEvents = false, supportsSetText = false)
+  fun `directed edits require a unique identifier and a node action even for ASCII`() {
+    val field = target(identifier = "field", role = "textField")
+    requireDirectedTextAction(field, true)
+    for ((candidate, writable) in listOf(
+      field to false, field.copy(ordinal = 0) to true, target(role = "textField") to true,
+    )) {
+      val error = assertThrows(RunnerCommandError::class.java) {
+        requireDirectedTextAction(candidate, writable)
+      }
+      assertEquals(RunnerCommandError.TARGET_NOT_ACTIONABLE, error.code)
     }
-    assertEquals(RunnerCommandError.TARGET_NOT_ACTIONABLE, error.code)
   }
 
   @Test
@@ -435,65 +405,51 @@ class RunnerInputModelsTest {
     assertEquals(listOf("tap", "awaitIdle", "notIdle", "isFocused(tapped-node)"), fake.calls)
   }
 
-  private class FillFake(
-    val cleared: Boolean = true,
-    val idle: Boolean = true,
-    val focused: Boolean = true,
-  ) {
-    val calls = mutableListOf<String>()
-
-    fun run(insertsText: Boolean = true) = fillClearedThenInsert(
-      clear = {
-        calls += "clear"
-        cleared
-      },
-      insertsText = insertsText,
-      awaitInputIdle = {
-        calls += "awaitIdle"
-        idle
-      },
-      isFocused = {
-        calls += "isFocused"
-        focused
-      },
-      lostFocus = { throw IllegalStateException("lost") },
-      onInputNotIdle = { calls += "notIdle" },
-      insert = { calls += "insert" },
-    )
+  @Test
+  fun `a recycled selector or failed refresh prevents the first edit`() {
+    for (focused in listOf("A", "B")) {
+      val buffers = mutableMapOf("A" to "old", "B" to "keep")
+      assertThrows(RunnerCommandError::class.java) {
+        editResolvedField("A", focused, { focused == "B" }, { true }) { buffers[it] = "new" }
+      }
+      assertEquals(mapOf("A" to "old", "B" to "keep"), buffers)
+    }
   }
 
   @Test
-  fun `fill waits for a quiet stream and focus after a clear that changed the field`() {
-    val fake = FillFake()
-    fake.run()
-    assertEquals(listOf("clear", "awaitIdle", "isFocused", "insert"), fake.calls)
+  fun `a focus switch inside the node action cannot redirect text or cause a second write`() {
+    val buffers = mutableMapOf("A" to "old", "B" to "keep")
+    val writes = mutableListOf<String>()
+    var focus = "A"
+    assertThrows(RunnerInputOutcomeUnknownException::class.java) {
+      editResolvedField("A", focus, { true }, { it == focus }) {
+        focus = "B"
+        writes += it
+        buffers[it] = "new"
+      }
+    }
+    assertEquals(listOf("A"), writes)
+    assertEquals(mapOf("A" to "new", "B" to "keep"), buffers)
   }
 
   @Test
-  fun `fill into an already empty field inserts at once`() {
-    val fake = FillFake(cleared = false)
-    fake.run()
-    assertEquals(listOf("clear", "insert"), fake.calls)
+  fun `an editor detached during the action has an unknown outcome`() {
+    var attached = true
+    assertThrows(RunnerInputOutcomeUnknownException::class.java) {
+      editResolvedField("A", "A", { attached }, { true }) { attached = false }
+    }
   }
 
   @Test
-  fun `a clear-only fill never waits`() {
-    val fake = FillFake()
-    fake.run(insertsText = false)
-    assertEquals(listOf("clear"), fake.calls)
-  }
-
-  @Test
-  fun `fill whose field loses focus after the clear inserts nothing`() {
-    val fake = FillFake(focused = false)
-    assertThrows(IllegalStateException::class.java) { fake.run() }
-    assertEquals(listOf("clear", "awaitIdle", "isFocused"), fake.calls)
-  }
-
-  @Test
-  fun `fill after a clear that never goes quiet still inserts after the bound`() {
-    val fake = FillFake(idle = false)
-    fake.run()
-    assertEquals(listOf("clear", "awaitIdle", "notIdle", "isFocused", "insert"), fake.calls)
+  fun `directed insertion refuses a missing or changed selection and concurrent edits`() {
+    val selected = RunnerEditingState("abcd", 1, 3)
+    assertEquals("axd", selected.inserting("x", RunnerEditingState("abcd", 1, 3)))
+    for (current in listOf(
+      RunnerEditingState("abcd", 3, 3), RunnerEditingState("changed", 1, 3), RunnerEditingState("abcd", -1, -1),
+    )) {
+      assertThrows(RunnerCommandError::class.java) { selected.inserting("x", current) }
+    }
+    val missing = RunnerEditingState("abcd", -1, -1)
+    assertThrows(RunnerCommandError::class.java) { missing.inserting("x", missing) }
   }
 }
