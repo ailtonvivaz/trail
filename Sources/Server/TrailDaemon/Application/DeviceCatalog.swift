@@ -69,16 +69,21 @@ actor DeviceCatalog {
         return try resolve(selector, scope: scope, in: await snapshot())
     }
 
+    static func sessionDefault(in selector: String) throws -> String? {
+        guard selector.hasPrefix("@session:") else { return nil }
+        let parts = selector.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
+        guard parts.count == 3, !parts[1].isEmpty, !parts[2].isEmpty, !parts[2].hasPrefix("@session:") else {
+            throw TrailError(code: .invalidArgument, message: "Invalid session device selector.")
+        }
+        return String(parts[2])
+    }
+
     private func resolve(
         _ selector: String,
         scope: DeviceSelectionScope,
         in snapshot: DeviceDiscoverySnapshot
     ) throws -> DeviceDescriptor {
-        if selector.hasPrefix("@session:") {
-            let parts = selector.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
-            guard parts.count == 3, !parts[1].isEmpty, !parts[2].isEmpty, !parts[2].hasPrefix("@session:") else {
-                throw TrailError(code: .invalidArgument, message: "Invalid session device selector.")
-            }
+        if let sessionDefault = try Self.sessionDefault(in: selector) {
             if let bound = bindings[selector] {
                 guard let device = snapshot.devices.first(where: { $0.deviceID == bound }) else {
                     throw TrailError(
@@ -89,7 +94,7 @@ actor DeviceCatalog {
                 }
                 return try references.resolve(bound.rawValue, from: [device], scope: scope)
             }
-            let device = try resolve(String(parts[2]), scope: scope, in: snapshot)
+            let device = try resolve(sessionDefault, scope: scope, in: snapshot)
             bindings[selector] = device.deviceID
             return device
         }

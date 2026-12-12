@@ -1374,6 +1374,13 @@ extension TrailClient: TrailMCPClient {
 extension TrailMCPClient {
     var deviceSessionID: String? { nil }
 
+    /// Historical queries can span devices. Bind an environment default, but leave
+    /// the scope open when neither the caller nor the environment chose a device.
+    func deviceFilter(explicitDeviceID: String?, environmentDeviceID: String?) throws -> String? {
+        guard explicitDeviceID != nil || environmentDeviceID != nil else { return nil }
+        return try deviceSelector(explicitDeviceID: explicitDeviceID, environmentDeviceID: environmentDeviceID)
+    }
+
     func deviceSelector(
         explicitDeviceID: String?,
         environmentDeviceID: String?

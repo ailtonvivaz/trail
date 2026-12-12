@@ -70,7 +70,9 @@ enum NetworkFlowsTool {
                 }
                 // The traffic id identifies its device: without an explicit or environment
                 // device the daemon resolves it, so no device selection can fail first.
-                let deviceID = decoded.deviceID ?? environmentDeviceID
+                let deviceID = try client.deviceFilter(
+                    explicitDeviceID: decoded.deviceID, environmentDeviceID: environmentDeviceID
+                )
                 let result = try await client.queryNetworkFlows(
                     deviceID: deviceID,
                     trafficID: decoded.trafficID,

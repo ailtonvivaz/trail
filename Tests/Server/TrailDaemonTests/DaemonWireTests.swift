@@ -50,6 +50,23 @@ struct DaemonWireTests {
         _ = await (await fixture.application.beginShutdown()).value
     }
 
+    @Test("A session can filter crash history by a disconnected device's canonical ID")
+    func disconnectedCrashHistory() async throws {
+        let fixture = try Fixture.make()
+        let handler = DaemonOpenAPIHandler(
+            application: fixture.application,
+            correlationGenerator: FixedCorrelationIDGenerator(value: "corr-crash-history")
+        )
+        let output = try await handler.listCrashes(.init(
+            headers: .init(xTrailProtocolVersion: DaemonWireProtocol.currentText),
+            body: .json(.init(deviceId: "@session:mcp-reader:ios-simulator:disconnected"))
+        ))
+        if case .default = output {
+            Issue.record("A canonical crash filter required a connected device")
+        }
+        _ = await (await fixture.application.beginShutdown()).value
+    }
+
     @Test("Device stop resolves a human selector to the canonical device")
     func deviceStopResolvesSelector() async throws {
         let fixture = try Fixture.make()

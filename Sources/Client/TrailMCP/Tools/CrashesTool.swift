@@ -54,7 +54,9 @@ enum CrashesTool {
                     switch decoded.action {
                     case .list:
                         let query = CrashListQuery(
-                            deviceID: decoded.deviceID ?? environmentDeviceID,
+                            deviceID: try client.deviceFilter(
+                                explicitDeviceID: decoded.deviceID, environmentDeviceID: environmentDeviceID
+                            ),
                             applicationID: decoded.applicationID,
                             since: try decoded.since.map { try CrashListQuery.since(parsing: $0) },
                             includeSystem: decoded.includeSystem ?? false,

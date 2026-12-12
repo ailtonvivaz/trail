@@ -1193,7 +1193,8 @@ struct DaemonOpenAPIHandler: APIProtocol {
     /// as is (even for a deleted simulator); otherwise started devices first, so a name or platform
     /// that one booted device answers stays unambiguous, then any known device.
     private func resolveCrashDevice(_ selector: String) async throws -> DeviceID {
-        if let canonical = DeviceID(rawValue: selector) { return canonical }
+        let filter = try DeviceCatalog.sessionDefault(in: selector) ?? selector
+        if let canonical = DeviceID(rawValue: filter) { return canonical }
         do {
             return try await application.resolveDeviceSelector(selector)
         } catch let error as TrailError where error.code == .deviceNotFound || error.code == .deviceNotReady {

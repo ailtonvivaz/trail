@@ -89,18 +89,24 @@ struct TrailMCPCrashesToolTests {
         #expect(TrailMCPSchemaConformance.violations(of: output, against: try #require(definition.tool.outputSchema)) == [])
     }
 
-    @Test("list without deviceId uses TRAIL_DEVICE when set")
-    func listUsesEnvironmentDevice() async throws {
+    @Test("Crash filters bind only the environment default", arguments: [
+        ("Phone", nil, "@session:mcp-reader:Phone"),
+        ("Phone", "Other", "Other"),
+        (nil, nil, nil),
+    ] as [(String?, String?, String?)])
+    func listUsesEnvironmentDevice(environment: String?, explicit: String?, expected: String?) async throws {
         var handlers = FakeTrailMCPClient.Handlers()
         handlers.listCrashes = { query in
-            #expect(query.deviceID == "ios-simulator:env")
+            #expect(query.deviceID == expected)
             return CrashListResult(crashes: [], metadata: TrailMCPConformanceFixtures.metadata)
         }
         let definition = try #require(CrashesTool.definitions(
-            client: FakeTrailMCPClient(handlers: handlers),
-            environmentDeviceID: "ios-simulator:env"
+            client: FakeTrailMCPClient(handlers: handlers, deviceSessionID: "mcp-reader"),
+            environmentDeviceID: environment
         ).routed)
-        _ = try await definition.handler(["action": "list"])
+        var arguments: [String: Value] = ["action": "list"]
+        if let explicit { arguments["deviceId"] = .string(explicit) }
+        _ = try await definition.handler(arguments)
     }
 
     @Test("read refuses a wait over 30 s and a missing crashId")

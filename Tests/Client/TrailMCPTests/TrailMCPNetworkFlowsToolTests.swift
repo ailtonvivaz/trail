@@ -27,7 +27,7 @@ struct TrailMCPNetworkFlowsToolTests {
         )
         let fake = FakeTrailMCPClient(handlers: .init(
             queryNetworkFlows: { _, _, _, _, _, _ in output }
-        ))
+        ), deviceSessionID: "mcp-reader")
         let definition = try #require(NetworkFlowsTool.definitions(
             client: fake,
             environmentDeviceID: "device-a"
@@ -45,7 +45,7 @@ struct TrailMCPNetworkFlowsToolTests {
         let expected = try Value(output)
         #expect(result.structuredContent == expected)
         #expect(await fake.invocations == [.queryNetworkFlows(
-            deviceID: "device-a",
+            deviceID: "@session:mcp-reader:device-a",
             trafficID: "traffic-a",
             operation: .detail,
             flowID: "flow-a",

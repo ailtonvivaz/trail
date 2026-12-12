@@ -278,6 +278,41 @@ struct ApplicationContextTeardownTests {
         }
     }
 
+    @Test("Fill cannot retry after focus leaves and returns to the same field", .timeLimit(.minutes(1)))
+    func changedBeforeRefill() async throws {
+        let clock = FakeRuntimeClock()
+        try await withAgent(clock: clock) { access, connection in
+            let updates = try await access.observeApplicationContext()
+            await connection.dropNextWrite()
+            let action = Task {
+                try await access.performInput(InputActionRequest(
+                    actionID: UUID().uuidString.lowercased(),
+                    action: .element(.fill(application: .foreground, query: ElementQuery(value: "Search"), text: "Ada"))
+                ))
+            }
+            // The first write reached the field and its read-back mismatched.
+            await clock.waitForSleep(untilMonotonicNanoseconds: SessionSlot.fillVerificationIntervalNanoseconds)
+            await connection.emit(try ApplicationContextObservation(
+                surface: .application("com.example.other"),
+                generation: 1, sequence: 2, observedAtMonotonicNanoseconds: 2
+            ))
+            for await update in updates where update.sequence == 2 { break }
+            await connection.emit(try ApplicationContextObservation(
+                surface: .application("app.vivaz.target"),
+                generation: 1, sequence: 3, observedAtMonotonicNanoseconds: 3
+            ))
+            for await update in updates where update.sequence == 3 { break }
+            clock.advance(by: SessionSlot.fillVerificationStableNanoseconds)
+            do {
+                _ = try await action.value
+                Issue.record("Repeated the write after a change in focus")
+            } catch let error as TrailError {
+                #expect(error.code == .applicationContextChanged)
+            }
+            #expect(await connection.dispatches == ["app.vivaz.target"])
+        }
+    }
+
     @Test("A visible app in a split screen may lack focus", .timeLimit(.minutes(1)))
     func splitScreen() async throws {
         try await withAgent { access, connection in
@@ -331,9 +366,10 @@ struct ApplicationContextTeardownTests {
     }
 
     private func withAgent(
+        clock: FakeRuntimeClock = FakeRuntimeClock(),
         _ operation: @Sendable (DeviceSessionAccess, TeardownApplicationContextConnection) async throws -> Void
     ) async throws {
-        let fixture = try makeFixture(idleRetentionNanoseconds: 100)
+        let fixture = try makeFixture(idleRetentionNanoseconds: 100, clock: clock)
         do {
             try await fixture.runtime.withSession(
                 deviceID: fixture.device.deviceID,
@@ -366,7 +402,7 @@ struct ApplicationContextTeardownTests {
         let runtime: RuntimeCoordinator
     }
 
-    private func makeFixture(idleRetentionNanoseconds: UInt64) throws -> Fixture {
+    private func makeFixture(idleRetentionNanoseconds: UInt64, clock: FakeRuntimeClock = FakeRuntimeClock()) throws -> Fixture {
         let device = try DeviceDescriptor(
             deviceID: DeviceID(namespace: .iOSSimulator, nativeIdentifier: "context-teardown"),
             platform: .iOS,
@@ -385,7 +421,6 @@ struct ApplicationContextTeardownTests {
         )
         let connection = TeardownApplicationContextConnection(initial: initial)
         let adapter = TeardownApplicationContextAdapter(device: device, connection: connection)
-        let clock = FakeRuntimeClock()
         let runtime = try RuntimeCoordinator(
             daemonBootID: "daemon-context-teardown",
             adapters: [adapter],
@@ -531,19 +566,25 @@ private actor TeardownApplicationContextConnection: ApplicationContextConnection
     }
 
     private(set) var dispatches: [String] = []
+    nonisolated let elementGrounding = ElementGrounding.runtime
     private var value: String?
+    private var dropsWrite = false
+
+    func dropNextWrite() { dropsWrite = true }
 
     func performInput(_ request: PlatformInputActionRequest) async throws -> PlatformActionResult {
         guard case let .element(action) = request.action else {
             throw TrailError(code: .inputUnsupported, message: "Unexpected physical action.")
         }
         dispatches.append(action.applicationID)
-        if case let .fill(_, _, text) = action { value = text }
-        return PlatformActionResult(resolution: nil, resolutionNanoseconds: 0, dispatchNanoseconds: 0)
-    }
-
-    func readElementText(_ request: PlatformElementTextReadRequest) async throws -> PlatformElementTextRead {
-        .observed(.init(value: value, placeholder: nil, secure: false))
+        if case let .fill(_, _, text) = action {
+            if !dropsWrite { value = text }
+            dropsWrite = false
+        }
+        return PlatformActionResult(
+            resolution: InputResolution(method: .nativeElement, target: action.target),
+            resolutionNanoseconds: 0, dispatchNanoseconds: 0
+        )
     }
 
     nonisolated let reads = FakeStageBarrier()
@@ -561,7 +602,8 @@ private actor TeardownApplicationContextConnection: ApplicationContextConnection
             nodes: [
                 PlatformPerceptionNode(index: 0, parentIndex: nil, role: .application, platformRole: "App",
                                        frameInScreenPoints: frame, enabled: true),
-                PlatformPerceptionNode(index: 1, parentIndex: 0, role: .button, platformRole: "Button", label: "Search",
+                PlatformPerceptionNode(index: 1, parentIndex: 0, role: .textField, platformRole: "TextField",
+                                       accessibilityIdentifier: "search", label: "Search", value: value,
                                        frameInScreenPoints: ScreenRect(x: 20, y: 80, width: 140, height: 50), enabled: true),
             ]
         )

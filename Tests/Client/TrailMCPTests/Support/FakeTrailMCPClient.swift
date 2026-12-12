@@ -866,7 +866,10 @@ actor FakeTrailMCPClient: TrailMCPClient {
         }
     }
 
-    init(handlers: Handlers = Handlers()) {
+    nonisolated let deviceSessionID: String?
+
+    init(handlers: Handlers = Handlers(), deviceSessionID: String? = nil) {
+        self.deviceSessionID = deviceSessionID
         self.handlers = handlers
     }
 

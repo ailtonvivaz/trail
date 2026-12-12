@@ -93,11 +93,13 @@ struct DeviceReferenceTests {
         let replacement = try device(namespace: .iOSSimulator, nativeID: "two", name: selector)
         let catalog = DeviceReferenceCatalog()
 
-        #expect(try catalog.resolve(selector, from: [replacement, original]) == original)
-        let error = #expect(throws: TrailError.self) {
-            try catalog.resolve(selector, from: [replacement])
+        for scope in [DeviceSelectionScope.started, .discovered] {
+            #expect(try catalog.resolve(selector, from: [replacement, original], scope: scope) == original)
+            let error = #expect(throws: TrailError.self) {
+                try catalog.resolve(selector, from: [replacement], scope: scope)
+            }
+            #expect(error?.code == .deviceNotFound)
         }
-        #expect(error?.code == .deviceNotFound)
     }
 
     @Test("Platform and name ambiguity never select the first device")
