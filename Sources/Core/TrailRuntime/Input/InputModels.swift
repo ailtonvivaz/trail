@@ -389,9 +389,7 @@ public enum PlatformElementInputAction: Sendable, Hashable {
     case doubleTap(applicationID: String, target: ElementTarget)
     case longPress(applicationID: String, target: ElementTarget, duration: InputDuration)
     case type(applicationID: String, target: ElementTarget, text: String)
-    /// Replace the field's whole value. Each provider clears it the way its platform can do
-    /// honestly (iOS: caret to the real end and delete with read-back; Android: select all and
-    /// delete), then inserts `text` exactly as `type` would. Verification is the Runtime's.
+    /// Replace the identified editor's whole value. The Runtime verifies the result.
     case fill(applicationID: String, target: ElementTarget, text: String)
 }
 

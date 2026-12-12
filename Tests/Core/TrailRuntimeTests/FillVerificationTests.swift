@@ -149,71 +149,158 @@ struct FillInputModelTests {
 
 @Suite("Fill field relocation")
 struct FillLocateTests {
-    @Test("The text field covering the resolved frame answers when the query named the old text")
-    func frameFallback() throws {
-        let snapshot = try Self.snapshot(value: "GRU")
-        let query = try ElementQuery(value: "Florianopolis - FLN")
-        let target = try ElementTarget(text: "Florianopolis - FLN", role: .textField)
-        let found = FillVerifier.locate(
-            query: query,
-            target: target,
-            frame: try ScreenRect(x: 10, y: 20, width: 80, height: 44),
-            in: snapshot
-        )
-        #expect(found?.value == "GRU")
-        #expect(FillVerifier.locate(query: query, target: target, frame: nil, in: snapshot) == nil)
-        #expect(FillVerifier.locate(
-            query: query,
-            target: target,
-            frame: try ScreenRect(x: 0, y: 150, width: 10, height: 10),
-            in: snapshot
-        ) == nil)
+    @Test("An old value may move to another field while the identified editor moves on screen")
+    func moved() throws {
+        let before = try Self.snapshot([("A", "old"), ("B", "other")])
+        let resolved = try ElementQueryResolver.resolveEditor(ElementQuery(value: "old"), in: before)
+        let field = try #require(DirectedTextField(target: resolved.nativeTarget, in: before))
+        let after = try Self.snapshot([("B", "old"), ("A", "12-34")])
+        let match = try #require(field.locate(in: after))
+        #expect(match.accessibilityIdentifier == "A")
+        #expect(FillVerifier.classify(expected: "1234", reading: FillVerifier.reading(of: match))
+            == .verified(.init(outcome: .transformed, observedValue: "12-34")))
     }
 
-    private static func snapshot(value: String) throws -> PerceptionSnapshot {
+    @Test("An editor cannot be relocated across a change in identity, scope or completeness")
+    func changed() throws {
+        let before = try Self.snapshot([("A", "old")])
+        let target = try ElementTarget(accessibilityIdentifier: "A", role: .textField)
+        let field = try #require(DirectedTextField(target: target, in: before))
+        for snapshot in try [
+            Self.snapshot([("B", "new")]),
+            Self.snapshot([("B", "new")], role: .searchField),
+            Self.snapshot([("A", "new"), ("A", "new")]),
+            Self.snapshot([(nil, "new")]),
+            Self.snapshot([("A", "new")], role: .secureTextField),
+            Self.snapshot([("A", "new")], generation: 2),
+            Self.snapshot([("A", "new")], app: "com.example.other"),
+            Self.snapshot([("A", "new")], truncated: true),
+            Self.snapshot([("A", "new")], container: .other),
+            Self.snapshot([("A", "new")], container: .listItem),
+        ] {
+            #expect(field.locate(in: snapshot) == nil)
+        }
+    }
+
+    @Test("Neither an anonymous editor nor a recycled row key proves a destination")
+    func unbound() throws {
+        for snapshot in try [
+            Self.snapshot([(nil, "old")]),
+            Self.snapshot([("A", "old")], container: .listItem),
+            Self.snapshot([("A", "old")], container: .list),
+            Self.snapshot([("A", "old"), ("A", "other")], container: .listItem),
+            Self.snapshot([("A", "other"), ("A", "old")], container: .listItem),
+        ] {
+            do {
+                _ = try ElementQueryResolver.resolveEditor(ElementQuery(value: "old"), in: snapshot)
+                Issue.record("The field had no unique identity outside a recyclable row.")
+            } catch let error as TrailError {
+                #expect(error.code == .targetNotActionable)
+            }
+        }
+    }
+
+    @Test("A tolerant text match cannot select an editor for a write")
+    func tolerantMatch() throws {
+        let query = try ElementQuery(value: "OLD")
+        let screen = try Self.snapshot([("A", "old")])
+        #expect(try ElementQueryResolver.resolve(query, in: screen).matchedBy == .tolerant)
+        #expect(throws: TrailError.self) { try ElementQueryResolver.resolveEditor(query, in: screen) }
+    }
+
+    @Test("A named wrapper can direct text only to a single descendant editor")
+    func wrapper() throws {
+        let query = try ElementQuery(accessibilityIdentifier: "container")
+        let snapshot = try Self.snapshot([("A", "old")], container: .other)
+        let editor = try ElementQueryResolver.resolveEditor(query, in: snapshot)
+        #expect(editor.nativeTarget.accessibilityIdentifier == "A")
+        let ambiguous = try Self.snapshot([("A", "old"), ("B", "other")], container: .other)
+        #expect(throws: TrailError.self) { try ElementQueryResolver.resolveEditor(query, in: ambiguous) }
+    }
+
+    private static func snapshot(
+        _ fields: [(String?, String)], role: PerceptionRole = .textField, generation: UInt64 = 1,
+        app: String = "com.example.app", truncated: Bool = false, container: PerceptionRole? = nil
+    ) throws -> PerceptionSnapshot {
         let geometry = try ScreenGeometry(
             viewportInScreenPoints: ScreenRect(x: 0, y: 0, width: 100, height: 200),
-            pixelSize: ScreenPixelSize(width: 200, height: 400),
-            scale: 2
-        )
-        let observation = PlatformPerceptionObservation(
-            applicationID: "app.vivaz.sample",
-            geometry: geometry,
-            nodes: [
-                PlatformPerceptionNode(
-                    index: 0,
-                    parentIndex: nil,
-                    role: .application,
-                    platformRole: "Application",
-                    frameInScreenPoints: geometry.viewportInScreenPoints,
-                    enabled: true
-                ),
-                PlatformPerceptionNode(
-                    index: 1,
-                    parentIndex: 0,
-                    role: .textField,
-                    platformRole: "TextField",
-                    value: value,
-                    frameInScreenPoints: try ScreenRect(x: 10, y: 20, width: 80, height: 44),
-                    enabled: true
-                ),
-            ]
-        )
+            pixelSize: ScreenPixelSize(width: 200, height: 400), scale: 2)
+        var nodes = [PlatformPerceptionNode(
+            index: 0, parentIndex: nil, role: .application, platformRole: "Application",
+            frameInScreenPoints: geometry.viewportInScreenPoints, enabled: true)]
+        if let container {
+            nodes.append(PlatformPerceptionNode(
+                index: 1, parentIndex: 0, role: container, platformRole: "Group",
+                accessibilityIdentifier: "container", frameInScreenPoints: geometry.viewportInScreenPoints, enabled: true))
+        }
+        for (offset, field) in fields.enumerated() {
+            nodes.append(PlatformPerceptionNode(
+                index: nodes.count, parentIndex: container == nil ? 0 : 1, role: role, platformRole: "TextField",
+                accessibilityIdentifier: field.0, value: field.1,
+                frameInScreenPoints: try ScreenRect(x: 10, y: 20 + Double(offset) * 80, width: 80, height: 44),
+                enabled: true))
+        }
         return try PerceptionSnapshotBuilder.build(
-            observation: observation,
-            request: PerceptionRequest(applicationID: "app.vivaz.sample"),
-            snapshotID: "snapshot-1",
+            observation: PlatformPerceptionObservation(
+                applicationID: app, geometry: geometry, nodes: nodes, truncated: truncated,
+                truncationReason: truncated ? "node_limit" : nil),
+            request: PerceptionRequest(applicationID: app), snapshotID: "snapshot-1",
             deviceID: DeviceID(namespace: .iOSSimulator, nativeIdentifier: "fill"),
-            sessionID: "session-1",
-            generation: 1,
-            mutationSequence: 1,
-            capturedAtMonotonicNanoseconds: 1
-        )
+            sessionID: "session-1", generation: generation, mutationSequence: 1, capturedAtMonotonicNanoseconds: 1)
     }
 }
 
 @Suite("Runtime fill action", .timeLimit(.minutes(1)))
 struct RuntimeFillActionTests {
+    @Test("A replacement at the same point cannot confirm or trigger another fill", arguments: ["GRU", "other"])
+    func replaced(_ value: String) async throws {
+        let fixture = try Self.makeFixture(fieldValue: "old")
+        await fixture.adapter.setPerceptionSequence(
+            [try Self.fieldObservation(value: "old"), try Self.fieldObservation(value: value, id: "replacement")],
+            applicationID: "app.vivaz.sample")
+        let receipt = try await fixture.runtime.withSession(
+            deviceID: fixture.device.deviceID, owner: Self.owner("replacement")
+        ) { access in
+            try await access.performInput(Self.request(text: "GRU"))
+        }
+        #expect(receipt.fillVerification == FillVerification(outcome: .unverifiable, unverifiableReason: .targetNotFound))
+        #expect(await Self.inputEvents(fixture) == ["element:fill"])
+        _ = await fixture.runtime.shutdown()
+    }
+
+    @Test("A mask or mismatch that changes fields during verification cannot trigger a retry",
+          arguments: ["12-34", "12"])
+    func replacedDuringReadBack(_ observed: String) async throws {
+        let fixture = try Self.makeFixture(fieldValue: "old")
+        await fixture.adapter.setPerceptionSequence(
+            [try Self.fieldObservation(value: "old"), try Self.fieldObservation(value: observed),
+             try Self.fieldObservation(value: "1234", id: "replacement")],
+            applicationID: "app.vivaz.sample")
+        let receipt = try await fixture.runtime.withSession(
+            deviceID: fixture.device.deviceID, owner: Self.owner("changed-during-read")
+        ) { access in
+            try await access.performInput(Self.request(text: "1234"))
+        }
+        #expect(receipt.fillVerification == FillVerification(outcome: .unverifiable, unverifiableReason: .targetNotFound))
+        #expect(await Self.inputEvents(fixture) == ["element:fill"])
+        _ = await fixture.runtime.shutdown()
+    }
+
+    @Test("A type never echoes a replacement at the same point")
+    func replacedType() async throws {
+        let fixture = try Self.makeFixture(fieldValue: "old")
+        await fixture.adapter.setPerceptionSequence(
+            [try Self.fieldObservation(value: "old"), try Self.fieldObservation(value: "other", id: "replacement")],
+            applicationID: "app.vivaz.sample")
+        let receipt = try await fixture.runtime.withSession(
+            deviceID: fixture.device.deviceID, owner: Self.owner("replacement-type")
+        ) { access in
+            try await access.performInput(Self.typeRequest(completion: Self.shortCompletion()))
+        }
+        #expect(receipt.typedField == nil)
+        _ = await fixture.runtime.shutdown()
+    }
+
     @Test("A fill whose field reads the text back returns a matched receipt")
     func matched() async throws {
         let fixture = try Self.makeFixture(fieldValue: "GRU")
@@ -464,7 +551,7 @@ struct RuntimeFillActionTests {
         )
     }
 
-    private static func fieldObservation(value: String?) throws -> PlatformPerceptionObservation {
+    private static func fieldObservation(value: String?, id: String = "field") throws -> PlatformPerceptionObservation {
         let geometry = try ScreenGeometry(
             viewportInScreenPoints: ScreenRect(x: 0, y: 0, width: 100, height: 200),
             pixelSize: ScreenPixelSize(width: 200, height: 400),
@@ -487,7 +574,7 @@ struct RuntimeFillActionTests {
                     parentIndex: 0,
                     role: .textField,
                     platformRole: "TextField",
-                    accessibilityIdentifier: "field",
+                    accessibilityIdentifier: id,
                     value: value,
                     frameInScreenPoints: try ScreenRect(x: 10, y: 20, width: 80, height: 44),
                     enabled: true
@@ -551,11 +638,14 @@ struct RuntimeFillActionTests {
             ),
             perceptionByApplicationID: [applicationID: perception]
         )
-        let inputFixture = FakeInputFixture(result: PlatformActionResult(
-            resolution: InputResolution(method: .nativeElement, frameInScreenPoints: frame),
+        var inputFixture = FakeInputFixture(result: PlatformActionResult(
+            resolution: InputResolution(
+                method: .nativeElement, target: try ElementTarget(accessibilityIdentifier: "field", role: role),
+                frameInScreenPoints: frame),
             resolutionNanoseconds: 10,
             dispatchNanoseconds: 20
         ))
+        inputFixture.elementGrounding = .runtime
         let adapter = FakeSessionAdapter(
             devices: [device],
             outputFixture: outputFixture,
