@@ -96,6 +96,8 @@ final class FakeRemoteAXService: IOSDeviceRemoteAXOpening, @unchecked Sendable {
         var value = ""
         var placeholder = ""
         var traits: UInt64 = 0
+        var setValue: (@Sendable (String) -> Bool)?
+        var traitsProvider: (@Sendable () -> UInt64)?
         var isEnabled = true
         var isFocused = false
         /// When set, answers the value at each read (a field the keys of the test change).
@@ -201,6 +203,15 @@ final class FakeRemoteAXService: IOSDeviceRemoteAXOpening, @unchecked Sendable {
                     AXPResponseEncoder.wire(
                         identifier: identifier, requestType: type, result: object.map { .object($0) } ?? .null)
                 ]
+            case .canSetAttribute, .setAttribute:
+                guard field("attributeType")?.integerValue == 53, let target,
+                      let setter = state.elements[target.objectID]?.setValue else {
+                    return [AXPResponseEncoder.wire(identifier: identifier, requestType: type, error: 1)]
+                }
+                let value = field("parameters")?.value(forStringKey: "value")?.stringValue
+                let accepted = type == 3 || (type == 8 && value.map(setter) == true)
+                return [AXPResponseEncoder.wire(
+                    identifier: identifier, requestType: type, object: target, result: .bool(accepted))]
             case .attributes:
                 guard let target, let element = state.elements[target.objectID] else {
                     return [AXPResponseEncoder.wire(identifier: identifier, requestType: type, error: 1, object: target)]
@@ -239,7 +250,7 @@ final class FakeRemoteAXService: IOSDeviceRemoteAXOpening, @unchecked Sendable {
             entry(.isVisible, .bool(element.isVisible)),
             entry(.value, .string(element.valueProvider?() ?? element.value)),
             entry(.placeholder, .string(element.placeholder)),
-            entry(.traits, .integer(Int64(bitPattern: element.traits))),
+            entry(.traits, .integer(Int64(bitPattern: element.traitsProvider?() ?? element.traits))),
             entry(.isEnabled, .bool(element.isEnabled)),
             entry(.isFocused, .bool(element.isFocusedProvider?() ?? element.isFocused)),
             entry(

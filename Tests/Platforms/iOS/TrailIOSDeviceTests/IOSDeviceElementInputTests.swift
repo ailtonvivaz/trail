@@ -61,12 +61,8 @@ final class ElementInputRig: @unchecked Sendable {
     private final class Flag: Sendable { let on = Mutex(false) }
     private let overlay = Flag()
 
-    /// The deletes the fake field has seen (a down edge of the Delete key), by the keys the connection sent.
-    var deleteCount: Int { generation.edges.filter { $0.usage == 0x2A && $0.edge == .down }.count }
-
     init(
-        landscape: Bool = false, fieldValue: String = "old", fieldKeepsValue: Bool = false,
-        fieldStartsFocused: Bool = false, secretValue: String = "hunter2", locked: Bool = false,
+        landscape: Bool = false, fieldStartsFocused: Bool = false, locked: Bool = false,
         voiceOver: Bool = false, voiceOverReadsHostTouch: Bool = true
     ) {
         let frames = landscape ? Frames.landscape : Frames.portrait
@@ -101,23 +97,18 @@ final class ElementInputRig: @unchecked Sendable {
             .init(
                 label: "Pay", identifier: "pay", frame: frame(frames.pay),
                 automationType: Int64(IOSAutomationElementType.button.rawValue)))
-        // The email field: its value drops one character per Delete the connection pressed (unless it is stuck),
-        // and it has focus once the finger touched the screen (or from the start).
         var email = FakeRemoteAXService.Element(
             label: "Email", identifier: "email", frame: frame(frames.email),
             automationType: Int64(IOSAutomationElementType.textField.rawValue))
         email.traits = 1 << 21
-        email.valueProvider = { [generation] in
-            let deletes = generation.edges.filter { $0.usage == 0x2A && $0.edge == .down }.count
-            return fieldKeepsValue ? fieldValue : String(fieldValue.dropLast(deletes))
-        }
+        email.value = "old"
         email.isFocusedProvider = { [generation] in fieldStartsFocused || !generation.touches.isEmpty }
         ax.add(4, email)
         ax.add(
             5,
             .init(
                 label: "Password", identifier: "password", frame: frame(frames.password),
-                automationType: Int64(IOSAutomationElementType.secureTextField.rawValue), value: secretValue))
+                automationType: Int64(IOSAutomationElementType.secureTextField.rawValue), value: "hidden"))
         ax.add(
             7,
             .init(
@@ -547,119 +538,245 @@ struct IOSDeviceElementInputTests {
 
     // MARK: Type
 
-    @Test("Typing into a field that already has focus and the keyboard up does not tap it")
-    func typeFocusedField() async throws {
-        let rig = ElementInputRig(fieldStartsFocused: true)
-        let result = try await rig.perform(
-            .type(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("email"), text: "ab"),
-            try rig.email(focused: true, keyboardShown: true))
-        #expect(rig.generation.touches.isEmpty)
-        #expect(result.touches.isEmpty)
-        let strokes = try #require(try? IOSDeviceKeyMap.strokes(for: "ab").get())
-        let down = rig.generation.edges.filter { $0.edge == .down }.map(\.usage)
-        #expect(down == strokes.map(\.usage))
-        await rig.stop()
+    enum Handoff: CaseIterable {
+        case oldFocus, delayed, afterDelete, lastInstant, ignored, recycled
     }
 
-    @Test("Typing into a field without focus taps it, waits for focus, then types")
-    func typeTapsFirst() async throws {
-        let rig = ElementInputRig()
-        let result = try await rig.perform(
-            .type(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("email"), text: "a"),
-            try rig.email(focused: false, keyboardShown: false))
-        #expect(rig.generation.touches.map(\.phase) == [.down, .up])
-        #expect(result.touches.map(\.kind) == [.tap])
-        let strokes = try #require(try? IOSDeviceKeyMap.strokes(for: "a").get())
-        #expect(rig.generation.edges.filter { $0.edge == .down }.map(\.usage) == strokes.map(\.usage))
-        await rig.stop()
+    private struct Keyboard {
+        var values = ["email": "old", "password": "keep"]
+        var events: [String] = []
+        var reads = 0
+        var diverted = false
+
+        func receiver(_ handoff: Handoff) -> String {
+            switch handoff {
+            case .oldFocus: "password"
+            case .delayed: reads < 3 ? "password" : "email"
+            case .afterDelete: events.isEmpty ? "email" : "password"
+            case .lastInstant: diverted ? "password" : "email"
+            case .ignored, .recycled: "email"
+            }
+        }
+
+        mutating func receive(_ usage: UInt16, handoff: Handoff) throws {
+            // The receiver can change inside the transport after the last accessibility read.
+            let field = handoff == .lastInstant ? "password" : receiver(handoff)
+            if usage == 0x2A {
+                events.append("-" + field)
+                _ = values[field]?.popLast()
+            } else {
+                events.append("+" + field)
+                values[field]?.append("x")
+            }
+        }
     }
 
-    @Test("A character the keyboard cannot type is refused before anything is touched")
-    func typeUntypeable() async throws {
+    @Test("Directed input never changes the other buffer, even when the target eventually gets the text",
+          arguments: Handoff.allCases)
+    func recipients(_ handoff: Handoff) async throws {
         let rig = ElementInputRig()
+        let keyboard = Mutex(Keyboard())
+        let generation = rig.generation
+        for (id, name, rect) in [(UInt64(4), "email", rig.frames.email), (5, "password", rig.frames.password)] {
+            var field = FakeRemoteAXService.Element(
+                identifier: name, frame: (rect.minX, rect.minY, rect.width, rect.height),
+                automationType: Int64(IOSAutomationElementType.textField.rawValue))
+            field.valueProvider = { keyboard.withLock { $0.values[name] ?? "" } }
+            field.traitsProvider = { [weak generation] in
+                keyboard.withLock {
+                    if id == 4 && generation?.touches.isEmpty == false { $0.reads += 1 }
+                    return $0.receiver(handoff) == name ? 1 << 21 : 0
+                }
+            }
+            field.setValue = { value in
+                keyboard.withLock { state in
+                    // Replacement targets the named object even if focus moves inside the setter.
+                    if handoff == .lastInstant { state.diverted = true }
+                    if handoff == .ignored { return true }
+                    state.events.append("-" + name)
+                    state.values[name] = ""
+                    if handoff == .afterDelete { return false }
+                    state.events.append("+" + name)
+                    state.values[name] = value
+                    return true
+                }
+            }
+            if handoff == .recycled {
+                // The old object still answers the hit test. Only a different object with
+                // its identifier survives in the tree that answers after the tap.
+                field.identifier = "email"
+                field.traitsProvider = { 1 << 21 }
+                rig.ax.update(1) { $0.children = [2, 5] }
+            }
+            rig.ax.add(id, field)
+        }
+        rig.generation.receiveKey.withLock { callback in
+            callback = { usage in try keyboard.withLock { try $0.receive(usage, handoff: handoff) } }
+        }
+        var failure: TrailError?
         do {
             _ = try await rig.perform(
-                .type(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("email"), text: "😀"),
-                try rig.email(focused: false, keyboardShown: false))
-            Issue.record("an emoji was typed")
+                .fill(applicationID: ElementInputRig.bundleID, target: ElementInputRig.target("email"), text: "x"),
+                rig.email(value: "old"))
         } catch let error as TrailError {
-            #expect(error.code == .inputUnsupported)
-            #expect(Self.reason(error) == "character_untypeable")
+            failure = error
+        }
+        let final = keyboard.withLock { $0 }
+        #expect(final.values["password"] == "keep")
+        #expect(!final.events.contains { $0.hasSuffix("password") })
+        #expect(rig.ax.requestTypes.filter { $0 == 8 }.count == (handoff == .oldFocus || handoff == .recycled ? 0 : 1))
+        #expect(rig.generation.edges.isEmpty)
+        switch handoff {
+        case .oldFocus, .recycled:
+            #expect(final.events.isEmpty)
+            #expect(final.values["email"] == "old")
+            #expect(failure?.code == .targetNotActionable)
+        case .afterDelete:
+            #expect(final.events == ["-email"])
+            #expect(final.values["email"] == "")
+            #expect(failure?.code == .actionOutcomeUnknown)
+        case .lastInstant:
+            #expect(final.events == ["-email", "+email"])
+            #expect(final.values["email"] == "x")
+            #expect(failure?.code == .actionOutcomeUnknown)
+        case .ignored:
+            #expect(final.events.isEmpty)
+            #expect(final.values["email"] == "old")
+            #expect(failure?.code == .actionOutcomeUnknown)
+        case .delayed:
+            #expect(final.values["email"] == "x")
+            #expect(final.events == ["-email", "+email"])
+            #expect(failure == nil)
+        }
+        await rig.stop()
+    }
+
+    private struct CancelledReply: RemoteAXRequesting {
+        let service: any RemoteAXRequesting
+
+        func request(_ request: AXPTranslatorRequest) async throws -> AXPTranslatorResponse {
+            let result = try await service.request(request)
+            if request.type == .setAttribute { throw CancellationError() }
+            return result
+        }
+    }
+
+    @Test("Cancellation after the first effect cannot repeat the edit or move it to a second field")
+    func cancelledWrite() async throws {
+        let rig = ElementInputRig(fieldStartsFocused: true)
+        let keyboard = Mutex(Keyboard())
+        for (id, name) in [(UInt64(4), "email"), (5, "password")] {
+            rig.ax.update(id) { field in
+                field.setValue = { _ in
+                    keyboard.withLock {
+                        $0.events.append("-" + name)
+                        $0.values[name] = ""
+                    }
+                    return true
+                }
+            }
+        }
+        let editor = try IOSFieldEditor(target: ElementInputRig.target("email"), grounding: rig.email())
+        let tree = try await rig.connection.readApplicationTree(applicationID: ElementInputRig.bundleID)
+        let node = try #require(IOSDeviceElementReading.focusedEditor(editor, in: tree))
+        let (session, _) = try await rig.connection.requireReadableAccessibility()
+        await #expect(throws: IOSFieldEditor.uncertain) {
+            try await session.withReader { reader in
+                let cancelling = IOSDeviceAccessibilityReader(requester: CancelledReply(service: reader.requester))
+                try await cancelling.replaceValue("new", of: node, editor: editor)
+            }
+        }
+        let final = keyboard.withLock { $0 }
+        #expect(final.values == ["email": "", "password": "keep"])
+        #expect(final.events == ["-email"])
+        #expect(rig.ax.requestTypes.filter { $0 == 8 } == [8])
+        await rig.stop()
+    }
+
+    @Test("Directed type cannot replace a selection with global keystrokes", arguments: [true, false])
+    func insertion(focused: Bool) async throws {
+        let rig = ElementInputRig(fieldStartsFocused: focused)
+        await #expect(throws: IOSFieldEditor.unsupportedInsertion) {
+            try await rig.perform(
+                .type(applicationID: ElementInputRig.bundleID, target: ElementInputRig.target("email"), text: "ab"),
+                rig.email(focused: focused, keyboardShown: focused))
         }
         #expect(rig.generation.touches.isEmpty)
         #expect(rig.generation.edges.isEmpty)
         await rig.stop()
     }
 
-    // MARK: Fill
-
-    @Test("Fill taps the caret at the field's bottom-right, deletes what it holds, reads it back and types")
-    func fillReadBackOK() async throws {
-        let rig = ElementInputRig(fieldValue: "old")
-        _ = try await rig.perform(
-            .fill(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("email"), text: "new"),
-            try rig.email(value: "old", focused: false, keyboardShown: false))
-        // The caret: just inside the bottom-right corner of the frame (8 pt in from the right, 6 pt up).
-        let corner = CGPoint(x: rig.frames.email.maxX - 8, y: rig.frames.email.maxY - 6)
-        #expect(rig.hitTested(near: corner))
-        let ui = try rig.normalized(corner, in: rig.frames.root)
-        let point = IOSDevicePanelPoint(normalized: ui)
-        #expect(rig.generation.touches == [.init(phase: .down, point: point), .init(phase: .up, point: point)])
-        // 3 characters + the margin of 4 on the first pass; the read-back finds it empty, so no second pass.
-        #expect(rig.deleteCount == 3 + IOSAccessibilityFill.deleteMargin)
-        let typed = try #require(try? IOSDeviceKeyMap.strokes(for: "new").get())
-        let downs = rig.generation.edges.filter { $0.edge == .down }.map(\.usage)
-        #expect(downs.suffix(typed.count) == typed.map(\.usage)[...])
+    @Test("Explicit typing into the current focus still sends keys")
+    func currentFocus() async throws {
+        let rig = ElementInputRig(fieldStartsFocused: true)
+        _ = try await rig.connection.performInput(
+            PlatformInputActionRequest(actionID: "focused", action: .physical(.typeFocused(text: "ab"))))
+        #expect(rig.generation.edges.filter { $0.edge == .down }.map(\.usage) == [4, 5])
         await rig.stop()
     }
 
-    @Test("Fill that cannot empty the field after its passes does not type, and does not fail")
-    func fillLeftover() async throws {
-        let rig = ElementInputRig(fieldValue: "stuck", fieldKeepsValue: true)
-        _ = try await rig.perform(
-            .fill(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("email"), text: "new"),
-            try rig.email(value: "stuck", focused: false, keyboardShown: false))
-        let passes = 1 + IOSAccessibilityFill.maximumExtraPasses
-        #expect(rig.deleteCount == passes * ("stuck".count + IOSAccessibilityFill.deleteMargin))
-        // Only Delete keys: nothing typed on top of what is left.
-        #expect(rig.generation.edges.allSatisfy { $0.usage == 0x2A })
+    @Test("A read-only editor refuses before clearing or sending any keys")
+    func readOnly() async throws {
+        let rig = ElementInputRig()
+        await #expect(throws: IOSFieldEditor.unsupported) {
+            try await rig.perform(
+                .fill(applicationID: ElementInputRig.bundleID, target: ElementInputRig.target("email"), text: "new"),
+                rig.email(value: "old"))
+        }
+        #expect(rig.generation.edges.isEmpty)
+        #expect(!rig.ax.requestTypes.contains(8))
         await rig.stop()
     }
 
-    @Test("Fill of an empty text clears the field and types nothing")
+    @Test("A clear sends one empty value to the editor and no keyboard events")
     func fillEmptyText() async throws {
-        let rig = ElementInputRig(fieldValue: "ab")
+        let rig = ElementInputRig()
+        let buffer = Mutex("old")
+        rig.ax.update(4) { field in
+            field.valueProvider = { buffer.withLock { $0 } }
+            field.setValue = { text in
+                buffer.withLock { $0 = text }
+                return true
+            }
+        }
         _ = try await rig.perform(
-            .fill(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("email"), text: ""),
-            try rig.email(value: "ab", focused: false, keyboardShown: false))
-        #expect(rig.generation.edges.allSatisfy { $0.usage == 0x2A })
-        #expect(rig.deleteCount == 2 + IOSAccessibilityFill.deleteMargin)
+            .fill(applicationID: ElementInputRig.bundleID, target: ElementInputRig.target("email"), text: ""),
+            rig.email(value: "old"))
+        #expect(buffer.withLock { $0 } == "")
+        #expect(rig.ax.requestTypes.filter { $0 == 8 } == [8])
+        #expect(rig.generation.edges.isEmpty)
         await rig.stop()
     }
 
-    @Test("A secure field is cleared by one blind pass and its value is never read or echoed")
-    func fillSecure() async throws {
-        let rig = ElementInputRig(secretValue: "hunter2")
-        let request = ElementInputRig.request(
-            .fill(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("password"), text: "pw"),
-            try rig.password())
-        let result = try await rig.connection.performInput(request)
-        #expect(rig.deleteCount == IOSAccessibilityFill.secureDeleteCount)
-        let typed = try #require(try? IOSDeviceKeyMap.strokes(for: "pw").get())
-        #expect(rig.generation.edges.filter { $0.edge == .down }.map(\.usage).suffix(typed.count) == typed.map(\.usage)[...])
-        #expect(!String(describing: result).contains("hunter2"))
+    @Test("A secure field refuses an unreadable replacement without disclosing text")
+    func secureRefusal() async throws {
+        let rig = ElementInputRig()
+        rig.ax.update(5) {
+            $0.automationType = Int64(IOSAutomationElementType.textField.rawValue)
+            $0.traits = 1 << 24
+        }
+        await #expect(throws: IOSFieldEditor.unsupported) {
+            try await rig.perform(
+                .fill(applicationID: ElementInputRig.bundleID, target: ElementInputRig.target("password"), text: "private"),
+                rig.password())
+        }
+        #expect(rig.generation.edges.isEmpty)
+        #expect(rig.generation.touches.isEmpty)
+        #expect(!rig.ax.requestTypes.contains(8))
         await rig.stop()
     }
 
-    @Test("What the tree says of a secure field never carries its value")
-    func secureNodeNeverEchoes() throws {
+    @Test("Secure roles and secure traits both suppress field values", arguments: [true, false])
+    func secureNodeNeverEchoes(traitOnly: Bool) throws {
         let node = IOSDeviceAXNode(
             object: AXPTranslationObject(pid: 1, objectID: 5, isApplicationElement: false), parentIndex: nil, depth: 0,
             label: "Password", value: "hunter2", placeholder: "", valueDescription: "", identifier: "password",
             frame: CGRect(x: 0, y: 0, width: 100, height: 40),
-            automationType: IOSAutomationElementType.secureTextField.rawValue, role: 0, traits: 0, isElement: true,
+            automationType: (traitOnly ? IOSAutomationElementType.textField : .secureTextField).rawValue,
+            role: 0, traits: traitOnly ? 1 << 24 : 0, isElement: true,
             isEnabled: true, isSelected: false, isFocused: true, isVisible: true, isRemote: false, remotePID: 0,
             childCount: 0)
+        #expect(IOSDeviceAccessibilityPerceptionMapper.role(of: node) == .secureTextField)
         #expect(IOSDeviceElementReading.signature(of: node)?.value == nil)
         let candidate = IOSDeviceElementReading.candidate(of: node)
         #expect(candidate.value == nil)

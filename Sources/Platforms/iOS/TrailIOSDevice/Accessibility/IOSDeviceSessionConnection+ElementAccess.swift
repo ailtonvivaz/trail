@@ -251,27 +251,6 @@ enum IOSDeviceElementReading {
         )
     }
 
-    /// The field a grounded element stands for, for the text paths that read it back.
-    static func candidate(of grounding: GroundedElement) -> IOSAccessibilityCandidate {
-        let signature = grounding.signature
-        return IOSAccessibilityCandidate(
-            role: accessibilityRole(of: signature.role),
-            label: signature.label,
-            identifier: signature.accessibilityIdentifier,
-            value: signature.value,
-            frameInScreenPoints: signature.frameInScreenPoints,
-            activationPointInScreenPoints: grounding.activationPointInScreenPoints,
-            enabled: grounding.enabled,
-            placeholder: grounding.placeholder,
-            secure: signature.role == .secureTextField,
-            focused: grounding.focused
-        )
-    }
-
-    static func surface(of walk: IOSDeviceAXWalk, geometry: ScreenGeometry) -> IOSAccessibilitySurface {
-        IOSAccessibilitySurface(geometry: geometry, candidates: walk.nodes.map(candidate(of:)))
-    }
-
     /// The system keyboard is on screen: the tree holds a key or the keyboard container.
     static func keyboardShown(in walk: IOSDeviceAXWalk) -> Bool {
         walk.nodes.contains {
@@ -280,24 +259,30 @@ enum IOSDeviceElementReading {
         }
     }
 
-    /// A text entry holds focus that keys reach: it reports focus and the keyboard is on screen, or it is being
-    /// edited (VoiceOver and a hardware keyboard keep the software keyboard away).
-    static func textFocusHolder(in walk: IOSDeviceAXWalk) -> Bool {
+    static func focusedEditor(_ editor: IOSFieldEditor, in walk: IOSDeviceAXWalk) -> IOSDeviceAXNode? {
+        guard walk.truncation == nil,
+              walk.nodes.filter({ $0.identifier == editor.identifier }).count == 1 else { return nil }
         let keyboard = keyboardShown(in: walk)
-        return walk.nodes.contains { node in
-            guard isTextEntry(IOSDeviceAccessibilityPerceptionMapper.role(of: node)) else { return false }
-            // UIKit sets `UIAccessibilityTraitIsEditing` (bit 21) on the active first responder even when
-            // AXP attribute 28 (`isFocused`) reads false on iPad iOS 26.
-            return IOSAccessibilityTextFocus.isEditing(node.traits) || (node.isFocused && keyboard)
-        }
-    }
-
-    /// Keys typed now reach a focused field.
-    static func focusEvident(in walk: IOSDeviceAXWalk) -> Bool {
-        keyboardShown(in: walk) || walk.nodes.contains { node in
+        let holders = walk.nodes.filter { node in
             isTextEntry(IOSDeviceAccessibilityPerceptionMapper.role(of: node))
-                && IOSAccessibilityTextFocus.isEditing(node.traits)
+                && (IOSAccessibilityTextFocus.isEditing(node.traits) || (node.isFocused && keyboard))
         }
+        guard holders.count == 1, let node = holders.first, node.isVisible,
+              editor.matches(candidate(of: node), traits: node.traits) else { return nil }
+        var containers: [String] = []
+        var parent = node.parentIndex
+        while let index = parent {
+            guard walk.nodes.indices.contains(index) else { return nil }
+            let ancestor = walk.nodes[index]
+            let role = IOSDeviceAccessibilityPerceptionMapper.role(of: ancestor)
+            guard role != .list, role != .listItem else { return nil }
+            if role != .application, role != .window, let identifier = nonEmpty(ancestor.identifier) {
+                containers.append(identifier)
+            }
+            parent = ancestor.parentIndex
+        }
+        guard editor.matchesContainers(containers) else { return nil }
+        return node
     }
 
     private static func isTextEntry(_ role: PerceptionRole) -> Bool {

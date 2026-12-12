@@ -182,6 +182,14 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
         geometry: ScreenGeometry,
         view: IOSAccessibilityTreeView = .assistive
     ) async throws -> IOSSimulatorAccessibilityTreeReport {
+        try await withTree(deviceUDID: deviceUDID, geometry: geometry, view: view) { report, _, _ in report }
+    }
+
+    /// Keep the bridge token valid until the caller has finished using this tree's objects.
+    private func withTree<Result>(
+        deviceUDID: String, geometry: ScreenGeometry, view: IOSAccessibilityTreeView,
+        _ use: (IOSSimulatorAccessibilityTreeReport, [ObjectIdentifier: CapturedElement].Values, String) throws -> Result
+    ) async throws -> Result {
         try Task.checkCancellation()
         let device = try resolveBootedDevice(udid: deviceUDID)
         let translator = try resolveTranslator()
@@ -334,12 +342,13 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
         Self.log.debug(
             "AX tree read: nodes=\(nodes.count, privacy: .public) probes=\(Self.probeBudget - remainingProbeCount, privacy: .public) ms=\((DispatchTime.now().uptimeNanoseconds - traversalStarted) / 1_000_000, privacy: .public) requests=\(requests.count, privacy: .public) requestMs=\(requests.nanoseconds / 1_000_000, privacy: .public) truncation=\(truncation ?? "none", privacy: .private) recovered=\(recovery.recovered, privacy: .public) captures=\(steps.captures, privacy: .public) bindRequests=\(steps.bind, privacy: .public) batchRequests=\(steps.batch, privacy: .public) valueRequests=\(steps.value, privacy: .public) byRole=\(recovery.summary, privacy: .private)"
         )
-        return IOSSimulatorAccessibilityTreeReport(
+        let report = IOSSimulatorAccessibilityTreeReport(
             nodes: nodes,
             processIDs: processIDs,
             rootProcessID: processIDs.first ?? nil,
             truncationReason: truncation
         )
+        return try use(report, cache.values, token)
     }
 
     private static let log = TrailLogger(.ios, "accessibility.tree")
@@ -384,7 +393,8 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
         deviceUDID: String,
         pointsInScreenPoints: [CGPoint],
         geometry: ScreenGeometry,
-        view: IOSAccessibilityTreeView
+        view: IOSAccessibilityTreeView,
+        inspect: ((CapturedElement) throws -> Void)? = nil
     ) throws -> [AccessibilityNode?] {
         let displayID = Self.hitTestDisplayID(for: geometry)
         var cache: [ObjectIdentifier: CapturedElement] = [:]
@@ -424,6 +434,7 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
                     depth: 0,
                     cache: &cache
                 )
+                try inspect?(captured)
                 return try captured.node(index: 0, parentIndex: nil, depth: 0)
             }
         )
@@ -890,6 +901,7 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
             try probeNavigationOrder(of: element, role: role, children: children)
         }
         let captured = CapturedElement(
+            element: element,
             processID: Self.processID(of: element),
             role: role,
             subrole: subrole,
@@ -1588,6 +1600,18 @@ extension IOSSimulatorAccessibilityBridge: IOSSimulatorHostAccessibilitySettings
 }
 
 private struct CapturedElement {
+    let element: NSObject
+
+    var identity: IOSSimulatorFieldIdentity? {
+        let selector = NSSelectorFromString("translation")
+        guard let processID, element.responds(to: selector),
+              let translation = element.perform(selector)?.takeUnretainedValue() as? NSObject,
+              translation.responds(to: NSSelectorFromString("objectID")),
+              let number = translation.value(forKey: "objectID") as? NSNumber, number.uint64Value != 0
+        else { return nil }
+        return IOSSimulatorFieldIdentity(processID: processID, objectID: number.uint64Value)
+    }
+
     /// The guest process the element belongs to. The keyboard reports the app's own process;
     /// the status bar, found by hit-test over the app's area, reports SpringBoard's.
     let processID: Int32?
@@ -1799,5 +1823,88 @@ enum IOSSimulatorAccessibilityTranslatorCache {
             cache.removeAllObjects()
         }
         return evicted
+    }
+}
+
+extension IOSSimulatorAccessibilityBridge: IOSAccessibilityFieldWriting {
+    package func fieldIdentity(
+        deviceID: String, geometry: ScreenGeometry, point: NormalizedPoint, editor: IOSFieldEditor
+    ) async throws -> IOSSimulatorFieldIdentity {
+        guard editor.role != .secureTextField else { throw IOSFieldEditor.unsupported }
+        let viewport = geometry.viewportInScreenPoints
+        let location = CGPoint(x: viewport.x + point.x * viewport.width, y: viewport.y + point.y * viewport.height)
+        var identity: IOSSimulatorFieldIdentity?
+        _ = try hitTest(deviceUDID: deviceID, pointsInScreenPoints: [location], geometry: geometry,
+                        view: Self.perceptionView) { captured in
+            let candidate = IOSAccessibilitySurfaceAdapter.candidate(try captured.node(index: 0, parentIndex: nil, depth: 0))
+            guard editor.matches(candidate, traits: captured.traitsRaw) else { throw IOSFieldEditor.unidentified }
+            identity = captured.identity
+        }
+        guard let identity else { throw IOSFieldEditor.unidentified }
+        return identity
+    }
+
+    package func replaceFocusedValue(
+        deviceID: String, geometry: ScreenGeometry, applicationID: String,
+        editor: IOSFieldEditor, identity: IOSSimulatorFieldIdentity, text: String
+    ) async throws -> Bool {
+        try await withTree(deviceUDID: deviceID, geometry: geometry, view: Self.perceptionView) { report, objects, token in
+            let tree = IOSAccessibilitySurfaceAdapter.tree(report, geometry: geometry).attributed()
+            guard let receiver = IOSAccessibilityFocus.receiver(in: tree, editor: editor, applicationID: applicationID)
+            else { return false }
+            let matches = objects.filter { $0.identifier == editor.identifier }
+            guard matches.count == 1, let field = matches.first, field.identity == identity,
+                  field.processID == receiver.processID
+            else { throw IOSFieldEditor.unidentified }
+            try self.write(text, to: field, editor: editor, token: token)
+            return true
+        }
+    }
+
+    /// Keep the live translation and its bridge token through the write. A fresh hit-test
+    /// after checking focus could point at a different object.
+    private func write(_ text: String, to field: CapturedElement, editor: IOSFieldEditor, token: String) throws {
+        let object = field.element
+        func current() throws -> CapturedElement {
+            var cache: [ObjectIdentifier: CapturedElement] = [:]
+            let captured = try capture(object, token: token, depth: 0, cache: &cache)
+            let candidate = IOSAccessibilitySurfaceAdapter.candidate(try captured.node(index: 0, parentIndex: nil, depth: 0))
+            guard captured.identity == field.identity, editor.matches(candidate, traits: captured.traitsRaw),
+                  captured.focused == true || IOSAccessibilityTextFocus.isEditing(captured.traitsRaw)
+            else { throw IOSFieldEditor.unidentified }
+            return captured
+        }
+        try IOSSimulatorFieldWrite.replace(text, on: object) {
+            let field = try current()
+            guard !field.secure else { throw IOSFieldEditor.unsupported }
+            return field.value
+        }
+    }
+}
+
+enum IOSSimulatorFieldWrite {
+    /// The setter has no return value. The same live object must show the change before
+    /// the Runtime can verify it on the screen. A no-op or a failed read cannot be replayed.
+    static func replace(_ text: String, on object: NSObject, read: () throws -> String?) throws {
+        let check = NSSelectorFromString("accessibilityIsAttributeSettable:")
+        let set = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        guard object.responds(to: check), object.responds(to: set),
+              let canSet = class_getMethodImplementation(type(of: object), check),
+              let setter = class_getMethodImplementation(type(of: object), set)
+        else { throw IOSFieldEditor.unsupported }
+        typealias Check = @convention(c) (AnyObject, Selector, NSString) -> Bool
+        typealias SetValue = @convention(c) (AnyObject, Selector, NSString, NSString) -> Void
+        guard unsafeBitCast(canSet, to: Check.self)(object, check, "AXValue") else {
+            throw IOSFieldEditor.unsupported
+        }
+        let before = try read()
+        try Task.checkCancellation()
+        unsafeBitCast(setter, to: SetValue.self)(object, set, text as NSString, "AXValue")
+        do {
+            let after = try read()
+            guard !Task.isCancelled, after == text || (after != nil && after != before) else { throw IOSFieldEditor.uncertain }
+        } catch {
+            throw IOSFieldEditor.uncertain
+        }
     }
 }

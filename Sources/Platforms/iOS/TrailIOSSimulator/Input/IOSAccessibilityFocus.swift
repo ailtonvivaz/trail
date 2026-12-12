@@ -5,7 +5,7 @@ import TrailRuntime
 /// Keyboard focus on the accessibility path. A tap starts focus; it does not finish it. On a
 /// loaded Mac the field can take well over a frame to become first responder, and keys sent
 /// before that go nowhere (or to the field that had focus before).
-enum IOSAccessibilityFocus {
+package enum IOSAccessibilityFocus {
     /// How long a tapped field may take to take focus. Generous: a slow machine is the case.
     static let deadlineNanoseconds = IOSAccessibilityTextFocus.deadlineNanoseconds
     static let pollNanoseconds = IOSAccessibilityTextFocus.pollNanoseconds
@@ -35,18 +35,38 @@ enum IOSAccessibilityFocus {
     /// screen while keys still reach the field (sample Form and Focus).
     static func textFocusHolder(in tree: IOSAccessibilityTree) -> IOSAccessibilityCandidate? {
         let keyboard = keyboardShown(in: tree)
-        return tree.nodes.first { node in
-            node.candidate.focused == true && IOSAccessibilityFill.isTextEntry(node.candidate)
-                && (keyboard || isEditing(node.traitsRaw))
-        }?.candidate
+        guard tree.truncationReason == nil else { return nil }
+        let holders = tree.nodes.filter { node in
+            IOSAccessibilityFill.isTextEntry(node.candidate)
+                && (isEditing(node.traitsRaw) || (keyboard && node.candidate.focused == true))
+        }
+        return holders.count == 1 ? holders[0].candidate : nil
     }
 
-    /// Keys typed now reach a focused field: the keyboard is on screen, or a text field is being
-    /// edited (VoiceOver and a hardware keyboard keep the software keyboard away).
-    static func focusEvident(in tree: IOSAccessibilityTree) -> Bool {
-        keyboardShown(in: tree) || tree.nodes.contains { node in
-            node.candidate.focused == true && IOSAccessibilityFill.isTextEntry(node.candidate) && isEditing(node.traitsRaw)
+    package static func receiver(
+        in tree: IOSAccessibilityTree, editor: IOSFieldEditor, applicationID: String
+    ) -> IOSAccessibilityTreeNode? {
+        guard tree.rootBundleIdentifier == applicationID, let pid = tree.rootProcessID,
+              let holder = textFocusHolder(in: tree),
+              tree.nodes.filter({ $0.candidate.identifier == editor.identifier }).count == 1,
+              let node = tree.nodes.first(where: { $0.candidate == holder }),
+              node.processID == pid, editor.matches(holder, traits: node.traitsRaw)
+        else { return nil }
+        var containers: [String] = []
+        var parent = node.parentIndex
+        while let index = parent {
+            guard tree.nodes.indices.contains(index) else { return nil }
+            let ancestor = tree.nodes[index]
+            let role = IOSAccessibilityRoles.canonical(
+                role: ancestor.candidate.role, subrole: ancestor.candidate.subrole, traitsRaw: ancestor.traitsRaw)
+            guard role != .list, role != .listItem else { return nil }
+            if role != .application, role != .window, let identifier = ancestor.candidate.identifier {
+                containers.append(identifier)
+            }
+            parent = ancestor.parentIndex
         }
+        guard editor.matchesContainers(containers) else { return nil }
+        return node
     }
 
     /// `UIAccessibilityTraitIsEditing`, bit 21 (`AccessibilityTraitVocabulary`).
