@@ -223,17 +223,6 @@ private func version(pattern: String, in source: String) throws -> ContractVersi
     return ContractVersion(major: try integer(values[0]), minor: try integer(values[1]))
 }
 
-private func version(
-    majorPattern: String,
-    minorPattern: String,
-    in source: String
-) throws -> ContractVersion {
-    ContractVersion(
-        major: try integer(capture(majorPattern, in: source)),
-        minor: try integer(capture(minorPattern, in: source))
-    )
-}
-
 private func importedModule(in line: String) -> String? {
     let trimmed = line.trimmingCharacters(in: .whitespaces)
     guard !trimmed.hasPrefix("//") else { return nil }
@@ -241,8 +230,4 @@ private func importedModule(in line: String) -> String? {
     guard let index = tokens.firstIndex(of: "import"), tokens.indices.contains(index + 1)
     else { return nil }
     return tokens[index + 1].split(whereSeparator: { $0 == "." || $0 == ";" }).first.map(String.init)
-}
-
-private func difference(_ expected: Set<String>, _ actual: Set<String>) -> String {
-    "missing=\(expected.subtracting(actual).sorted()); unexpected=\(actual.subtracting(expected).sorted())"
 }

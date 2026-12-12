@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-JOBS = ("catalogs", "tools", "guides", "tests", "executables")
+JOBS = ("catalogs", "tools", "guides", "repository", "tests", "executables")
 COMMAND_BUNDLE = "TrailExecutableTests"
 TOOL_FILES = {
     "scripts/bench-ab.py", "scripts/benchmark-cli-e2e.py",
@@ -80,10 +80,13 @@ def affected(package, files, seeds):
         for consumer in reverse[pending.pop()] - changed:
             changed.add(consumer)
             pending.append(consumer)
-    tests = sorted(name for name in changed if targets[name]["type"] == "test")
-    if not tests or not seeds <= set(tests):
+    declared = {name for name, target in targets.items() if target["type"] == "test"}
+    tests = changed & declared
+    if not tests or not seeds <= tests:
         raise ValueError("no matching test bundle")
-    return tests, bool(kit & changed), "TrailCommandLine" in changed
+    # A single --build-tests avoids replanning each target when every bundle is affected.
+    selection = "all" if tests == declared else " ".join(sorted(tests))
+    return selection, bool(kit & changed), "TrailCommandLine" in changed
 
 
 def select(paths, graph=None):
@@ -104,7 +107,7 @@ def select(paths, graph=None):
         elif path.startswith("Apps/") and path.endswith(".xcstrings"):
             jobs.update(("catalogs", "tools"))
             if path in CATALOGS:
-                seeds.add("TrailAppUITests")
+                jobs.add("repository")
         elif path in ("scripts/xcstrings.py", "scripts/test_xcstrings.py"):
             jobs.update(("catalogs", "tools"))
         elif path in TOOL_FILES or path.startswith(".claude/skills/localize-ui-text/scripts/lochness/"):
@@ -120,16 +123,17 @@ def select(paths, graph=None):
             for prefix, consumers in FIXTURES.items():
                 if path.startswith(prefix):
                     seeds.update(consumers)
-        elif path.startswith("Apps/TrailDesktop/Sources/") and path.endswith(".swift"):
-            seeds.add("TrailLoggingTests")
+        elif path.startswith("Tests/Repository/Checks/") or (
+            path.startswith("Apps/TrailDesktop/Sources/") and path.endswith(".swift")
+        ):
+            jobs.add("repository")
+        elif path.startswith("Tests/Repository/"):
+            return FULL, "Unclassified repository check input"
         elif path.startswith(("Tests/", "Sources/")) and path != "Tests/README.md":
             files.append(path)
-            # Architecture and logging tests read source files directly.
+            # The repository contracts also read these files directly.
             if path.startswith("Sources/") and path.endswith(".swift"):
-                seeds.add("TrailLoggingTests")
-            if (path.startswith("Sources/Platforms/Android/TrailAndroidEmulator/") or
-                    path == "Sources/Client/TrailClient/Models/TrailClientModels.swift"):
-                seeds.add("TrailRuntimeTests")
+                jobs.add("repository")
         elif (path in ("LICENSE", "NOTICE", "glama.json", "Tests/README.md") or
               path.startswith(("docs/", ".github/ISSUE_TEMPLATE/")) or
               (path.endswith(".md") and ("/" not in path or path.startswith((".github/", ".claude/"))))):
@@ -145,7 +149,7 @@ def select(paths, graph=None):
     jobs.add("tests")
     if shipped or cli:
         jobs.add("executables")
-    return plan(jobs, " ".join(tests), command or cli), "SwiftPM consumers and file readers"
+    return plan(jobs, tests, command or cli), "SwiftPM consumers and file readers"
 
 
 def detect(event, graph):
@@ -163,9 +167,20 @@ def bundle_summary(result):
     bundles = result["targets"].split()
     if bundles == ["all"]:
         bundles = ["all root bundles"]
+    if result["repository"] == "run":
+        bundles.append("RepositoryTests")
     if result["command"] == "run":
         bundles.append(COMMAND_BUNDLE)
     return ", ".join(bundles) or "none"
+
+
+def write_summary(result, reason, summary):
+    labels = {"command": "CLI / MCP subprocesses", "executables": "Executables and smoke test",
+              "guides": "Guide symlinks", "repository": "Repository contracts"}
+    print(f"## CI impact\n\n{reason}\n\n| Check | Decision |\n|---|---|", file=summary)
+    for name in (*JOBS, "command"):
+        print(f"| {labels.get(name, name.title())} | {result[name]} |", file=summary)
+    print("\nTest bundles — " + bundle_summary(result), file=summary)
 
 
 def main():
@@ -176,12 +191,7 @@ def main():
             print("plan=" + json.dumps(result), file=output)
     if result is not None:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-            print(f"## CI impact\n\n{reason}\n\n| Check | Decision |\n|---|---|", file=summary)
-            for name in (*JOBS, "command"):
-                label = {"command": "CLI / MCP subprocesses", "executables": "Executables and smoke test",
-                         "guides": "Guide symlinks"}.get(name, name.title())
-                print(f"| {label} | {result[name]} |", file=summary)
-            print("\nTest bundles — " + bundle_summary(result), file=summary)
+            write_summary(result, reason, summary)
 
 
 if __name__ == "__main__":

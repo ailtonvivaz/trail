@@ -1,3 +1,4 @@
+from io import StringIO
 import os
 import subprocess
 import unittest
@@ -15,6 +16,8 @@ def graph():
                 targets=[
                     target("Leaf", "Sources/Core"),
                     target("TrailRuntime", "Sources/Core"),
+                    target("TrailLogging", "Sources/Core"),
+                    target("TrailAndroidEmulator", "Sources/Platforms/Android", "TrailRuntime"),
                     target("TrailClient", "Sources/Client"),
                     target("TrailMCP", "Sources/Client", "TrailClient"),
                     target("TrailCommandLine", "Sources/Client", "TrailMCP"),
@@ -22,7 +25,8 @@ def graph():
                     target("Support", "Tests/Support"),
                     target("TrailClientTests", "Tests/Client", "TrailClient"),
                     target("TrailAppUITests", "Tests/Client"),
-                    target("TrailLoggingTests", "Tests/Core"),
+                    target("TrailLoggingTests", "Tests/Core", "TrailLogging"),
+                    target("TrailAndroidEmulatorTests", "Tests/Platforms/Android", "TrailAndroidEmulator"),
                     target("TrailRuntimeTests", "Tests/Core", "TrailRuntime", "Support"),
                     target("TrailDaemonTests", "Tests/Server", "TrailDaemon", "Support"),
                     target("TrailCLITests", "Tests/Client", "TrailCommandLine"),
@@ -41,9 +45,6 @@ class ImpactTests(unittest.TestCase):
             ("scripts/check-agents-md.sh", ci.plan(["guides"])),
             ("scripts/test_xcstrings.py", ci.plan(["catalogs", "tools"])),
             ("Apps/TrailRemote/Resources/InfoPlist.xcstrings", ci.plan(["catalogs", "tools"])),
-            ("Apps/TrailDesktop/Resources/Localizable.xcstrings",
-             ci.plan(["catalogs", "tools", "tests"], "TrailAppUITests")),
-            ("Apps/TrailDesktop/Sources/Main.swift", ci.plan(["tests"], "TrailLoggingTests")),
             ("Executables/Sources/traild/Main.swift", ci.plan(["executables"])),
             ("Executables/Sources/trail/Main.swift", ci.plan(["executables"], command=True)),
             ("Executables/Tests/TrailExecutableTests/TrailMCPCommandTests.swift",
@@ -57,22 +58,56 @@ class ImpactTests(unittest.TestCase):
              ci.plan(["tests"], "TrailCLITests")),
             ("Tests/Client/TrailMCPTests/ServerTests.swift", ci.plan(["tests"], "TrailMCPTests")),
             ("Sources/Client/TrailMCP/Server.swift",
-             ci.plan(["tests", "executables"], "TrailCLITests TrailLoggingTests TrailMCPTests", True)),
+             ci.plan(["repository", "tests", "executables"], "TrailCLITests TrailMCPTests", True)),
             ("Sources/Client/TrailCommandLine/Main.swift",
-             ci.plan(["tests", "executables"], "TrailCLITests TrailLoggingTests", True)),
+             ci.plan(["repository", "tests", "executables"], "TrailCLITests", True)),
             ("Tests/Support/Support/Fake.swift", ci.plan(["tests"], "TrailDaemonTests TrailRuntimeTests")),
             ("Tests/Support/pairing-sas-vectors.json", ci.plan(["tests"], "TrailClientTests TrailDaemonTests")),
             ("Tests/Fixtures/CrashReports/ios-simulator/report.ips",
              ci.plan(["tests"], "TrailIOSSharedTests TrailIOSSimulatorToolsTests")),
             ("Tests/Core/TrailRuntimeTests/Fixtures/a.md", ci.plan(["tests"], "TrailRuntimeTests")),
+            ("Sources/Core/TrailLogging/Logger.swift",
+             ci.plan(["repository", "tests"], "TrailLoggingTests")),
+            ("Sources/Platforms/Android/TrailAndroidEmulator/Adapter.swift",
+             ci.plan(["repository", "tests"], "TrailAndroidEmulatorTests")),
             ("Sources/Core/TrailRuntime/Removed.swift",
-             ci.plan(["tests", "executables"], "TrailDaemonTests TrailLoggingTests TrailRuntimeTests")),
+             ci.plan(["repository", "tests", "executables"],
+                     "TrailAndroidEmulatorTests TrailDaemonTests TrailRuntimeTests")),
             ("Sources/Client/TrailClient/Models/TrailClientModels.swift",
-             ci.plan(["tests", "executables"],
-                     "TrailCLITests TrailClientTests TrailLoggingTests TrailMCPTests TrailRuntimeTests", True)),
+             ci.plan(["repository", "tests", "executables"],
+                     "TrailCLITests TrailClientTests TrailMCPTests", True)),
         ]:
             with self.subTest(path=path):
                 self.assertEqual(ci.select([path], graph)[0], expected)
+
+    def test_only_the_complete_root_selection_uses_one_build_for_all_tests(self):
+        paths = {t["name"]: t["path"] + "/Case.swift" for t in graph()["targets"] if t["type"] == "test"}
+        self.assertEqual(ci.select(list(paths.values()), graph)[0], ci.plan(["tests"], "all"))
+        for omitted in paths:
+            with self.subTest(omitted=omitted):
+                selected = sorted(paths.keys() - {omitted})
+                self.assertEqual(ci.select([paths[name] for name in selected], graph)[0],
+                                 ci.plan(["tests"], " ".join(selected)))
+
+    def test_repository_contract_inputs_do_not_need_the_root_graph(self):
+        for path, expected in [
+            ("Apps/TrailDesktop/Resources/Localizable.xcstrings", ci.plan(["repository", "catalogs", "tools"])),
+            ("Apps/TrailRemote/Resources/Localizable.xcstrings", ci.plan(["repository", "catalogs", "tools"])),
+            ("Apps/TrailDesktop/Sources/Views/Main.swift", ci.plan(["repository"])),
+            ("Tests/Repository/Checks/PlatformBoundaryTests.swift", ci.plan(["repository"])),
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(ci.select([path])[0], expected)
+
+    @patch.dict(os.environ, BASE_SHA="a" * 40, GITHUB_SHA="b" * 40)
+    def test_deleted_repository_check_and_renamed_sources_keep_their_checks(self):
+        removed = b":100644 000000 abc 000 D\0Tests/Repository/Checks/R1ArchitectureContractTests.swift\0"
+        added = b":000000 100644 000 abc A\0Tests/Core/TrailRuntimeTests/New.swift\0"
+        with patch.object(subprocess, "check_output", side_effect=["a" * 40, removed]):
+            self.assertEqual(ci.detect("pull_request", None)[0], ci.plan(["repository"]))
+        with patch.object(subprocess, "check_output", side_effect=["a" * 40, removed + added]):
+            self.assertEqual(ci.detect("pull_request", graph)[0],
+                             ci.plan(["repository", "tests"], "TrailRuntimeTests"))
 
     @patch.dict(os.environ, BASE_SHA="a" * 40, GITHUB_SHA="b" * 40)
     def test_executable_test_removal_and_moves_use_both_paths(self):
@@ -89,16 +124,20 @@ class ImpactTests(unittest.TestCase):
             ):
                 self.assertEqual(ci.detect("pull_request", graph if expected["targets"] else None)[0], expected)
 
-    def test_summary_names_the_selected_bundles_from_both_packages(self):
+    def test_summary_names_the_selected_bundles_from_all_packages(self):
         for result, expected in [
             (ci.plan([]), "none"),
             (ci.plan(["executables"], command=True), "TrailExecutableTests"),
             (ci.plan(["tests"], "TrailCLITests"), "TrailCLITests"),
             (ci.plan(["tests", "executables"], "TrailCLITests", True), "TrailCLITests, TrailExecutableTests"),
-            (ci.FULL, "all root bundles, TrailExecutableTests"),
+            (ci.plan(["repository"]), "RepositoryTests"),
+            (ci.FULL, "all root bundles, RepositoryTests, TrailExecutableTests"),
         ]:
             with self.subTest(result=result):
-                self.assertEqual(ci.bundle_summary(result), expected)
+                summary = StringIO()
+                ci.write_summary(result, "Selection", summary)
+                self.assertIn(f"| Repository contracts | {result['repository']} |", summary.getvalue())
+                self.assertIn(f"Test bundles — {expected}\n", summary.getvalue())
 
     def test_graph_is_only_requested_for_swift_inputs(self):
         self.assertIsNone(ci.select(["Tests/Support/Support/Fake.swift"])[0])
@@ -106,7 +145,8 @@ class ImpactTests(unittest.TestCase):
                          ci.plan(["guides", "tools", "catalogs"]))
 
     def test_complete_when_uncertain(self):
-        for path in ["Package.swift", "Executables/Package.resolved", ".github/workflows/ci.yml",
+        for path in ["Package.swift", "Executables/Package.resolved", "Tests/Repository/Package.swift",
+                     "Tests/Repository/Unknown.swift", ".github/workflows/ci.yml",
                      "Contracts/README.md", "Tests/Fixtures/new/file", "unknown",
                      "Sources/Core/TrailRuntime/openapi.yaml", "Tests/Unknown/deleted.swift"]:
             with self.subTest(path=path), patch.object(ci, "changed_files", return_value=["README.md", path]), \

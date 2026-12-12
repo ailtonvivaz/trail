@@ -1,3 +1,4 @@
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -21,10 +22,21 @@ def results(plan, graph):
 
 @patch("builtins.print")
 class GateTests(unittest.TestCase):
+    def test_repository_checks_must_run_even_when_the_process_succeeds(self, _):
+        cases = [f'<testcase classname="RepositoryTests.{suite}" name="{name}()"/>'
+                 for suite, name in (key.split(".") for key in sorted(ci_gate.REPOSITORY_CHECKS))]
+        ci_gate.check_repository(StringIO("<testsuite>" + "".join(cases) + "</testsuite>"))
+        for absent in ("", "<skipped/>", "<failure/>", "<error/>"):
+            replacement = cases[0].replace("/>", f">{absent}</testcase>") if absent else ""
+            xml = "<testsuite>" + replacement + "".join(cases[1:]) + "</testsuite>"
+            with self.subTest(absent=absent), self.assertRaisesRegex(ValueError, "repository checks"):
+                ci_gate.check_repository(StringIO(xml))
+
     def test_valid_full_partial_and_light_runs(self, _):
         ci_gate.check(results(ci.FULL, False), "push")
         ci_gate.check(results(ci.FULL, False), "workflow_dispatch")
         ci_gate.check(results(ci.plan([]), False), "pull_request")
+        ci_gate.check(results(ci.plan(["repository", "catalogs", "tools"]), False), "pull_request")
         ci_gate.check(results(ci.plan(["tests", "executables"], "One"), True), "pull_request")
 
     def test_unexpected_results(self, _):

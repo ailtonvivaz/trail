@@ -57,6 +57,21 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 scripts/ci_impact.py --graph
 
+  repository:
+    name: Repository contracts
+    needs: [changes, graph]
+    if: ${{ !cancelled() && fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').repository != 'skip' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check source boundaries, protocol versions and shared catalog keys
+        run: |
+          swift test --package-path Tests/Repository --disable-xctest --xunit-output "$RUNNER_TEMP/contracts.xml"
+          python3 scripts/ci_gate.py --repository-report "$RUNNER_TEMP/contracts.xml"
+
   catalogs:
     name: String Catalogs
     needs: [changes, graph]
@@ -133,6 +148,11 @@ jobs:
         run: python3 scripts/ci_build.py "$TARGETS"
       - name: Verify the lockfile
         run: git diff --exit-code -- Package.resolved
+      - name: Run each bundle in isolation
+        env:
+          BIN: ${{ steps.build.outputs.bin }}
+          TARGETS: ${{ steps.build.outputs.targets }}
+        run: python3 scripts/ci_test_targets.py --bin-path "$BIN" --targets "$TARGETS"
       - name: Save SwiftPM build
         if: needs.changes.outputs.pins == 'success' && steps.cache.outputs.key != ''
         uses: ./.github/actions/swift-cache
@@ -141,11 +161,6 @@ jobs:
           save-key: ${{ steps.cache.outputs.key }}
           save-repositories: ${{ steps.cache.outputs.repositories }}
           token: ${{ github.token }}
-      - name: Run each bundle in isolation
-        env:
-          BIN: ${{ steps.build.outputs.bin }}
-          TARGETS: ${{ steps.build.outputs.targets }}
-        run: python3 scripts/ci_test_targets.py --bin-path "$BIN" --targets "$TARGETS"
 
   # Executables links the dynamic TrailKit product from a separate package.
   executables:
@@ -211,7 +226,7 @@ jobs:
 
   ci:
     name: CI
-    needs: [changes, graph, catalogs, tools, guides, tests, executables]
+    needs: [changes, graph, repository, catalogs, tools, guides, tests, executables]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

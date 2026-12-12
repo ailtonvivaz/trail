@@ -1,9 +1,36 @@
 """Require successful jobs and steps for precisely the validated CI selection."""
 
+import argparse
 import json
 import os
+from xml.etree import ElementTree
 
 from ci_impact import FULL, JOBS
+
+
+REPOSITORY_CHECKS = {
+    "CanvasCatalogParityTests.catalogsAgreeOnCanvasKeys",
+    "PlatformBoundaryTests.platformChecksStayInPlatform",
+    "TrailLoggingBoundaryTests.noOtherLogger",
+    "TrailLoggingBoundaryTests.areaOwnership",
+    "TrailLoggingBoundaryTests.safeConformancesArePinned",
+    "R1ArchitectureContractTests.androidRunnerSessionBoundary",
+    "R1ArchitectureContractTests.runtimeImportBoundary",
+    "R1ArchitectureContractTests.publicProtocolDoesNotDrift",
+}
+
+
+def check_repository(report):
+    # A successful Swift invocation can still omit a suite behind a platform guard.
+    passed = set()
+    for case in ElementTree.parse(report).iter("testcase"):
+        suite = case.attrib["classname"].split(".")[-1]
+        name = case.attrib["name"].split("(")[0]
+        if not any(child.tag in ("failure", "error", "skipped") for child in case):
+            passed.add(f"{suite}.{name}")
+    if missing := REPOSITORY_CHECKS - passed:
+        raise ValueError(f"Missing or unsuccessful repository checks: {sorted(missing)}")
+    print(f"Verified {len(REPOSITORY_CHECKS)} repository checks on this platform.")
 
 
 def check(needs, event):
@@ -40,4 +67,10 @@ def check(needs, event):
 
 
 if __name__ == "__main__":
-    check(json.loads(os.environ["NEEDS"]), os.environ["GITHUB_EVENT_NAME"])
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repository-report")
+    args = parser.parse_args()
+    if args.repository_report:
+        check_repository(args.repository_report)
+    else:
+        check(json.loads(os.environ["NEEDS"]), os.environ["GITHUB_EVENT_NAME"])
