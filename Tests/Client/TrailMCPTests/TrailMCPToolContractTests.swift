@@ -47,11 +47,11 @@ struct TrailMCPToolContractTests {
 
     @Test("Running a Scenario advertises data erasure and accepts per-run confirmation")
     func scenarioConfirmation() throws {
-        let report = try TrailMCPCatalogReport.make(selection: .init(includesAll: true))
-        print("Catalog \(report.visibleBytes) visible, \(report.outputSchemaBytes) output, \(report.alwaysLoadVisibleBytes) always loaded")
         let tool = try #require(catalog().first { $0.tool.name == "run_scenario" }?.tool)
         #expect(tool.annotations.destructiveHint == true)
+        #expect(tool.annotations.idempotentHint == false)
         #expect(tool.description?.contains("clearData") == true)
+        #expect(tool.description?.contains("launch.clearState") == true)
         #expect(TrailMCPHumanInput.daemonConfirmedTools.contains(tool.name))
     }
 
