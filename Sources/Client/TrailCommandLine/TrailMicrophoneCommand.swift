@@ -39,7 +39,7 @@ private struct MicrophoneOptions: ParsableArguments {
 private struct MicrophoneGetCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "get",
-        abstract: "Show supported sources, microphone activity, Mac permission and recent changes."
+        abstract: "Show supported sources, microphone activity and recent changes."
     )
 
     @OptionGroup var options: MicrophoneOptions
@@ -52,24 +52,25 @@ private struct MicrophoneGetCommand: AsyncParsableCommand {
 private struct MicrophoneSetCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "set",
-        abstract: "Choose what the app hears through the device's microphone.",
+        abstract: "Choose the device's microphone input.",
         discussion: """
-        Choose silence, host, file or speech. Use off to stop simulation. Check support with 'trail microphone get'. \
-        On the iOS Simulator, pass --app and launch or relaunch the app after the first selection. \
-        File and speech playback starts when the app records with AVAudioRecorder. \
-        Choosing host may request access to the Mac microphone.
+        Check supported sources with 'trail microphone get'. On iOS Simulator, host uses the Mac's default \
+        input for the entire simulator. The host source requires --app to track one app. Start recording in the app \
+        and review any access requests in iOS and macOS. Use off to restore the previous input if it hasn't \
+        changed. This leaves the microphone available to apps.
         """
     )
 
     @OptionGroup var options: MicrophoneOptions
 
-    @OptionGroup var input: MicrophoneSourceOptions
+    @Argument(help: "Use host to select the Mac input or off to release it.")
+    var source: String
 
-    @Option(name: .long, help: "Bundle identifier of the app to use on the iOS Simulator.")
+    @Option(name: .long, help: "Bundle identifier of the installed app to observe. Required for host.")
     var app: String?
 
     mutating func run() async throws {
-        try await options.run(command: "microphone.set", selection: input.selection(app: app))
+        try await options.run(command: "microphone.set", selection: .init(source: source, applicationID: app))
     }
 }
 
@@ -120,16 +121,27 @@ private func microphoneDescription(_ state: MicrophoneState) -> String {
         "Microphone for \(state.deviceID)",
         "Source: \(state.source)",
         "Supported sources: \(state.supportedSources.joined(separator: ", "))",
-        "Mac microphone access: \(state.permission)",
     ]
+    if state.permission == "managedBySimulator" {
+        lines.append("The simulator and the app manage microphone access.")
+        if state.source == "host" {
+            lines.append("All apps in this simulator use the Mac's default input.")
+        }
+    } else {
+        lines.append("Mac microphone access: \(state.permission)")
+    }
     if let applicationID = state.applicationID { lines.append("App: \(applicationID)") }
     if let level = state.level { lines.append("Input level: \(level)") }
     if state.injecting {
-        lines.append("Sending audio")
+        lines.append(state.permission == "managedBySimulator" ? "The app has an active audio input." : "Sending audio")
     } else if ["file", "speech", "host"].contains(state.source) {
         lines.append("Waiting for the app to record")
     }
-    if state.pending { lines.append("Waiting for a source") }
+    if state.source == "releasing" {
+        lines.append("Use off again to restore the previous input.")
+    } else if state.pending {
+        lines.append("Waiting for a source")
+    }
     for event in state.history {
         let time = Date(timeIntervalSince1970: event.timestamp).ISO8601Format()
         var line = "\(time) \(event.source) \(event.kind)"

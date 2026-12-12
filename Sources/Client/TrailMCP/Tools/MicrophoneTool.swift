@@ -11,7 +11,7 @@ enum MicrophoneTool {
                 tool: Tool(
                     name: "get_microphone",
                     title: "Read microphone",
-                    description: "Reads supported microphone sources, the current source, Mac permission and recent activity. Change the source with set_microphone.",
+                    description: "Reads supported sources and recent activity. When permission is managedBySimulator, injecting means the app has an active input stream. Audio may be silent.",
                     inputSchema: TrailMCPSchema.rootObject(properties: TrailMCPToolSupport.inputProperties()),
                     annotations: TrailMCPToolSupport.readOnlyAnnotations(title: "Read microphone"),
                     outputSchema: outputSchema
@@ -28,11 +28,10 @@ enum MicrophoneTool {
                     name: "set_microphone",
                     title: "Set microphone",
                     description: """
-                        Chooses the device's microphone input. Check get_microphone for supported sources. \
-                        Use off to stop simulation. On the iOS Simulator, provide applicationId and launch or relaunch \
-                        the app after the first selection. File and speech playback starts when the app records with \
-                        AVAudioRecorder. Use path and optional loop for file, or text and optional voice and language \
-                        for speech. Choose host only when the user asks to use the Mac microphone. macOS may ask for permission.
+                        Check get_microphone for supported sources. Choose host only at the user's request. \
+                        On iOS Simulator, host selects the Mac's default input for the entire simulator. \
+                        Host requires applicationId for the installed app to observe. Recording may prompt for access in iOS and macOS. \
+                        Use off to restore the previous input if unchanged. Retry off if the source is releasing. Off does not mute the microphone.
                         """,
                     inputSchema: TrailMCPSchema.rootObject(properties: selectionProperties, required: ["source"]),
                     annotations: TrailMCPToolSupport.mutatingAnnotations(
@@ -80,11 +79,10 @@ enum MicrophoneTool {
         "language": TrailMCPSchema.string(description: "Speech language code, such as en-US."),
     ]
 
-    private static let selectionProperties: [String: Value] = {
-        var properties = TrailMCPToolSupport.inputProperties(presetProperties)
-        properties["source"] = TrailMCPSchema.string(enum: ["silence", "host", "file", "speech", "off"])
-        return properties
-    }()
+    private static let selectionProperties = TrailMCPToolSupport.inputProperties([
+        "source": TrailMCPSchema.string(enum: ["host", "off"]),
+        "applicationId": TrailMCPSchema.string(),
+    ])
 
     private static let outputSchema = TrailMCPSchema.rootObject(
         properties: [
@@ -135,7 +133,7 @@ enum MicrophonePresetTools {
                 tool: Tool(
                     name: "list_microphone_presets",
                     title: "List microphone presets",
-                    description: "Lists an app's file and speech presets. Pass a preset's selection to set_microphone to use it.",
+                    description: "Lists an app's file and speech presets. Check get_microphone for support before using a preset.",
                     inputSchema: TrailMCPSchema.rootObject(
                         properties: ["applicationId": TrailMCPSchema.string()], required: ["applicationId"]
                     ),

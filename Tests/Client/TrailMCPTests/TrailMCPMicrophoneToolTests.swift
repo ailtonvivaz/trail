@@ -21,14 +21,13 @@ struct TrailMCPMicrophoneToolTests {
     func dispatch() async throws {
         let state = MicrophoneState(
             deviceID: "ios:one",
-            supportedSources: ["silence", "speech"],
-            source: "speech",
+            supportedSources: ["host"],
+            source: "host",
             applicationID: "com.example.app",
             injecting: true,
             pending: false,
-            permission: "notDetermined",
-            history: [.init(source: "speech", kind: "started", timestamp: 42, text: "hello")],
-            level: 0.25
+            permission: "managedBySimulator",
+            history: [.init(source: "host", kind: "started", timestamp: 42)]
         )
         var handlers = FakeTrailMCPClient.Handlers()
         handlers.microphone = { _ in state }
@@ -39,8 +38,7 @@ struct TrailMCPMicrophoneToolTests {
         let set = try #require(tools.first { $0.tool.name == "set_microphone" })
 
         let change = try await set.handler([
-            "deviceId": "ios:one", "source": "speech", "applicationId": "com.example.app",
-            "text": "hello", "language": "en-US", "voice": "example",
+            "deviceId": "ios:one", "source": "host", "applicationId": "com.example.app",
         ])
         let read = try await get.handler([:])
         let output = try #require(change.structuredContent)
@@ -51,10 +49,7 @@ struct TrailMCPMicrophoneToolTests {
         #expect(await client.invocations == [
             .setMicrophone(
                 deviceID: "ios:one",
-                selection: .init(
-                    source: "speech", applicationID: "com.example.app",
-                    text: "hello", voice: "example", language: "en-US"
-                )
+                selection: .init(source: "host", applicationID: "com.example.app")
             ),
             .microphone(deviceID: "ios:default"),
         ])

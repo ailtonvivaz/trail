@@ -7,23 +7,35 @@ import TrailClient
 
 @Suite("Trail CLI microphone")
 struct TrailMicrophoneCommandTests {
-    @Test("set forwards the app and file options and prints the returned state")
-    func file() async throws {
+    @Test("set forwards the observed app and returns the native microphone state")
+    func host() async throws {
         let backend = MicrophoneBackend()
         try await TrailCommand.execute(
             arguments: [
-                "microphone", "set", "file", "--device", "ios:one", "--app", "com.example.app",
-                "--path", "/tmp/sound.wav", "--loop", "--json",
+                "microphone", "set", "host", "--device", "ios:one", "--app", "com.example.app",
+                "--json",
             ],
             environment: backend.environment
         )
 
         #expect(backend.selections.withLock { $0 } == [
-            MicrophoneSelection(source: "file", applicationID: "com.example.app", path: "/tmp/sound.wav", loop: true)
+            MicrophoneSelection(source: "host", applicationID: "com.example.app")
         ])
         let envelope = try JSONDecoder().decode(Envelope.self, from: Data(backend.output.withLock { $0 }.utf8))
         #expect(envelope.command == "microphone.set")
-        #expect(envelope.data == MicrophoneBackend.state("ios:one", "file"))
+        #expect(envelope.data == MicrophoneBackend.state("ios:one", "host"))
+    }
+
+    @Test("An active input makes no claim about the signal or host permission")
+    func nativeInput() async throws {
+        let backend = MicrophoneBackend()
+        try await TrailCommand.execute(
+            arguments: ["microphone", "set", "host", "--app", "com.example.app"], environment: backend.environment
+        )
+        let text = backend.output.withLock { $0 }
+        #expect(text.contains("All apps in this simulator use the Mac's default input."))
+        #expect(text.contains("The app has an active audio input."))
+        #expect(!text.contains("Sending audio"))
     }
 
     @Test("get reads the default device and includes recent activity")
@@ -123,11 +135,12 @@ private final class MicrophoneBackend: Sendable {
     static func state(_ deviceID: String, _ source: String) -> MicrophoneState {
         MicrophoneState(
             deviceID: deviceID,
-            supportedSources: ["silence", "file", "speech"],
+            supportedSources: source == "host" ? ["host"] : ["silence", "file", "speech"],
             source: source,
-            injecting: false,
+            applicationID: source == "host" ? "com.example.app" : nil,
+            injecting: source == "host",
             pending: false,
-            permission: "notDetermined",
+            permission: source == "host" ? "managedBySimulator" : "notDetermined",
             history: [.init(source: "speech", kind: "finished", timestamp: 1, duration: 2, text: "hello")]
         )
     }
