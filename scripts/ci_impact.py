@@ -12,6 +12,7 @@ COMMAND_BUNDLE = "TrailExecutableTests"
 TOOL_FILES = {
     "scripts/bench-ab.py", "scripts/benchmark-cli-e2e.py",
     "scripts/test_bench_ab.py", "scripts/test_benchmark_cli_e2e.py",
+    "scripts/test_ci_listener_smoke.py",
     "scripts/verification/perf/perf-result.schema.json",
 }
 FIXTURES = {
@@ -112,7 +113,9 @@ def select(paths, graph=None):
             jobs.update(("catalogs", "tools"))
         elif path in TOOL_FILES or path.startswith(".claude/skills/localize-ui-text/scripts/lochness/"):
             jobs.add("tools")
-        elif path in ("scripts/ci-listener-smoke.sh", "scripts/ci-deployment-target-gate.sh"):
+        elif path == "scripts/ci-listener-smoke.sh":
+            jobs.update(("tools", "executables"))
+        elif path == "scripts/ci-deployment-target-gate.sh":
             jobs.add("executables")
         elif executable_test or path.startswith(("Executables/Sources/trail/", "Executables/Sources/traild/")):
             jobs.add("executables")

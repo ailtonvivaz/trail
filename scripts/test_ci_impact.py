@@ -41,6 +41,9 @@ class ImpactTests(unittest.TestCase):
         for path, expected in [
             ("README.md", ci.plan([])),
             ("scripts/bench-ab.py", ci.plan(["tools"])),
+            ("scripts/ci-listener-smoke.sh", ci.plan(["tools", "executables"])),
+            ("scripts/test_ci_listener_smoke.py", ci.plan(["tools"])),
+            ("scripts/ci-deployment-target-gate.sh", ci.plan(["executables"])),
             ("Sources/Core/CLAUDE.md", ci.plan(["guides"])),
             ("scripts/check-agents-md.sh", ci.plan(["guides"])),
             ("scripts/test_xcstrings.py", ci.plan(["catalogs", "tools"])),
