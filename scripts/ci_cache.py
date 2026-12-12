@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 
 import ci_pins
@@ -50,6 +51,18 @@ def repository_key(document, name="Package.resolved"):
     pins = ci_pins.pins(document, name)
     digest = hashlib.sha256(json.dumps(pins, sort_keys=True).encode()).hexdigest()
     return f"{PREFIX}-repositories-{digest}"
+
+
+def omit_test_products(scratch):
+    # Run after testing. Retain objects and build records so SwiftPM can relink
+    # only requested bundles on the next runner. The archive includes out/.
+    products = scratch / "out/Products/Debug"
+    bundles = list(products.glob("*.xctest"))
+    if bundles:
+        excluded = Path(tempfile.mkdtemp(prefix="tested-", dir=scratch))
+        for bundle in bundles:
+            bundle.rename(excluded / bundle.name)
+        print(f"Kept {len(bundles)} linked test bundles out of the build cache.")
 
 
 def keys(kind, identity, pr, now):
@@ -121,6 +134,8 @@ def main():
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             if save:
                 STAMP.parent.mkdir(exist_ok=True)
+                if os.environ["KIND"] == "tests":
+                    omit_test_products(STAMP.parent)
                 STAMP.write_text(json.dumps(timestamps(inputs())))
                 print("save=true", file=output)
             if save_repositories:

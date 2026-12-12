@@ -8,6 +8,19 @@ import ci_cache as ci
 
 
 class CacheTests(unittest.TestCase):
+    def test_only_linked_test_bundles_leave_the_snapshot(self):
+        with tempfile.TemporaryDirectory() as temp:
+            scratch = Path(temp)
+            products = scratch / "out/Products/Debug"
+            products.mkdir(parents=True)
+            (scratch / "debug").symlink_to(products)
+            for name in ("One.xctest", "Two.xctest", "Shared.bundle", "Module.o", "Tool"):
+                (products / name).mkdir()
+            ci.omit_test_products(scratch)
+            ci.omit_test_products(scratch)
+            self.assertEqual(sorted(p.name for p in products.iterdir()), ["Module.o", "Shared.bundle", "Tool"])
+            self.assertEqual(len(list(scratch.glob("tested-*/*.xctest"))), 2)
+
     def test_only_unchanged_regular_files_recover_their_timestamps(self):
         with tempfile.TemporaryDirectory() as temp:
             same, edit, mode, link = [Path(temp) / name for name in ["same", "edit", "mode", "link"]]

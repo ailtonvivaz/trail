@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 import ci_build
+import ci_cache
 import ci_test_targets as runner
 
 
@@ -57,6 +58,14 @@ final class Legacy: XCTestCase {
                         self.assertIn("testLegacy", output)
                         self.assertEqual(output.count("REGULAR_MARKER"), 1)
                         self.assertNotIn("COMMAND_MARKER", output)
+                ci_cache.omit_test_products(Path(".build"))
+                self.assertFalse((products / "MixedTests.xctest").exists())
+                products, targets = ci_build.build("MixedTests")
+                self.assertFalse((products / "LegacyTests.xctest").exists())
+                status, output = runner.run_target("MixedTests", products)
+                self.assertEqual(status, 0, output)
+                self.assertIn("testLegacy", output)
+                self.assertEqual(output.count("REGULAR_MARKER"), 1)
                 products, targets = ci_build.build("TrailExecutableTests")
                 self.assertEqual(targets, ["TrailExecutableTests"])
                 self.assertFalse((products / "UnrelatedTests.xctest").exists())
