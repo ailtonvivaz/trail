@@ -20,13 +20,14 @@ public enum MicrophoneAudio {
     }
 
     /// Only an explicit choice of the Mac microphone may enter this path.
-    static func authorizeHost() async throws {
+    static func prepareHost() async throws -> HostMicrophoneCapture.Prepared {
         try Task.checkCancellation()
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
             _ = await AVCaptureDevice.requestAccess(for: .audio)
         }
         try Task.checkCancellation()
         try checkHostAccess()
+        return try HostMicrophoneCapture.Prepared()
     }
 
     private static func checkHostAccess() throws {
@@ -42,11 +43,12 @@ public enum MicrophoneAudio {
     // A guest recording may begin long after the user selected the source.
     // Never trigger a new permission prompt in response to an app event.
     static func startHost(
+        prepared: HostMicrophoneCapture.Prepared? = nil,
         onFailure: @escaping @Sendable () -> Void,
         onPCM: @escaping @Sendable (Data) -> Void
     ) throws -> HostMicrophoneCapture {
         try checkHostAccess()
-        return try HostMicrophoneCapture(onFailure: onFailure, onPCM: onPCM)
+        return try HostMicrophoneCapture(prepared: prepared, onFailure: onFailure, onPCM: onPCM)
     }
 
     public static func file(path: String) async throws -> Data {
@@ -244,6 +246,30 @@ private final class SpeechAudioResult: NSObject, AVSpeechSynthesizerDelegate, Se
 
 /// Owns a single capture. Dropping the handle also releases the microphone.
 public final class HostMicrophoneCapture: Sendable {
+    /// Configure AVFoundation on selection. No delegate or running session exists
+    /// until the app opens its reader and the permission has been checked again.
+    final class Prepared: Sendable {
+        private let configuration: Mutex<Configuration?>
+
+        fileprivate init() throws {
+            configuration = Mutex(try HostMicrophoneCapture.prepare())
+        }
+
+        fileprivate func take() -> sending Configuration? {
+            configuration.withLock { value in
+                let result = value
+                value = nil
+                return result
+            }
+        }
+    }
+
+    fileprivate struct Configuration {
+        let device: AVCaptureDevice
+        let session: AVCaptureSession
+        let output: AVCaptureAudioDataOutput
+    }
+
     private struct Recording {
         let session: AVCaptureSession
         let output: AVCaptureAudioDataOutput
@@ -254,6 +280,7 @@ public final class HostMicrophoneCapture: Sendable {
     private let recording = Mutex<Recording?>(nil)
 
     fileprivate init(
+        prepared: Prepared?,
         onFailure: @escaping @Sendable () -> Void,
         onPCM: @escaping @Sendable (Data) -> Void
     ) throws {
@@ -265,15 +292,13 @@ public final class HostMicrophoneCapture: Sendable {
             }
         }
         try recording.withLock {
-            $0 = try Self.start(onPCM: onPCM, failed: failed)
+            $0 = try Self.start(prepared: prepared, onPCM: onPCM, failed: failed)
         }
     }
 
-    private static func start(
-        onPCM: @escaping @Sendable (Data) -> Void,
-        failed: @escaping @Sendable (Notification) -> Void
-    ) throws -> Recording {
-        let unavailable = TrailError(code: .capabilityUnavailable, message: "The Mac microphone is unavailable.")
+    private static let unavailable = TrailError(code: .capabilityUnavailable, message: "The Mac microphone is unavailable.")
+
+    private static func prepare() throws -> Configuration {
         guard let device = AVCaptureDevice.default(for: .audio) else { throw unavailable }
         let input = try AVCaptureDeviceInput(device: device)
         let session = AVCaptureSession()
@@ -292,6 +317,22 @@ public final class HostMicrophoneCapture: Sendable {
         ]
         guard session.canAddOutput(output) else { throw unavailable }
         session.addOutput(output)
+        return Configuration(device: device, session: session, output: output)
+    }
+
+    private static func start(
+        prepared: Prepared?,
+        onPCM: @escaping @Sendable (Data) -> Void,
+        failed: @escaping @Sendable (Notification) -> Void
+    ) throws -> Recording {
+        let configuration: Configuration
+        if let prepared = prepared?.take(), prepared.device.isConnected,
+           prepared.device.uniqueID == AVCaptureDevice.default(for: .audio)?.uniqueID {
+            configuration = prepared
+        } else {
+            configuration = try prepare()
+        }
+        let (device, session, output) = (configuration.device, configuration.session, configuration.output)
         let delegate = MicrophoneSampleDelegate(onPCM: onPCM)
         output.setSampleBufferDelegate(delegate, queue: delegate.queue)
         let center = NotificationCenter.default

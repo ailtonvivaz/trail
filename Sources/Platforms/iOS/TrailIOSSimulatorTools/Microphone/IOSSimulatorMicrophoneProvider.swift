@@ -31,6 +31,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         let recordingID = UUID()
         var monitor: DispatchSourceFileSystemObject?
         var process: DispatchSourceProcess?
+        var prepared: HostMicrophoneCapture.Prepared?
         var capture: Capture?
         var pid: pid_t?
         var paused = false
@@ -86,7 +87,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
             switch selection.source {
             case "host":
                 guard mkfifo(url.path, 0o600) == 0 else { throw Self.inputError }
-                try await MicrophoneAudio.authorizeHost()
+                input.prepared = try await MicrophoneAudio.prepareHost()
             case "file":
                 try await MicrophoneAudio.file(path: selection.path ?? "").write(to: url)
             case "speech":
@@ -169,6 +170,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
                 let writer = SimulatorMicrophoneWriter(directory: directory)
                 do {
                     let session = try MicrophoneAudio.startHost(
+                        prepared: input.prepared,
                         onFailure: { [weak self] in
                             guard writer.close() else { return }
                             Task { await self?.captureEnded(id, directory, writer: writer, failed: true) }
@@ -179,6 +181,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
                             }
                         }
                     )
+                    inputs[id]?.prepared = nil
                     inputs[id]?.capture = Capture(writer: writer, session: session)
                     if input.paused {
                         inputs[id]?.paused = false
