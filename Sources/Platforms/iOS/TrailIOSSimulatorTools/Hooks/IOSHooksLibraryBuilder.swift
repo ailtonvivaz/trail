@@ -4,7 +4,7 @@ import Foundation
 import TrailIOSSimulator
 import TrailRuntime
 
-/// Builds `TrailHooks.dylib` (Network and Camera hooks) straight from `ios/TrailHooks` and
+/// Builds `TrailHooks.dylib` (network, camera and microphone hooks) straight from `ios/TrailHooks` and
 /// keeps it in the data directory's cache.
 ///
 /// The hooks are injected into the app under test with `DYLD_INSERT_LIBRARIES`. A cache entry is keyed by the hook sources, the Simulator SDK, the
@@ -15,7 +15,7 @@ public actor IOSHooksLibraryBuilder {
     static let deploymentTarget = "17.0"
     static let sourceFiles = [
         "TrailHooks.m", "TrailHooksGate.m", "TrailCameraHook.m", "TrailCameraFrame.c",
-        "TrailMicrophoneInput.m", "TrailMicrophoneRecorder.m",
+        "TrailMicrophoneInput.m", "TrailMicrophoneRecorder.m", "TrailMicrophoneEngine.m",
     ]
     static let frameworks = [
         "Foundation", "CFNetwork", "AVFoundation", "CoreMedia", "CoreVideo",

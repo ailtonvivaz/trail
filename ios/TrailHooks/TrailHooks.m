@@ -252,7 +252,10 @@ __attribute__((constructor)) static void trail_proxy_init(void) {
   trail_swizzle_nsurlsession();
   // Camera is the second feature of the SAME dylib: inert without `TRAIL_CAMERA_CONFIG`.
   trail_camera_install();
-  if (getenv("TRAIL_MICROPHONE_CONFIG")) trail_microphone_recorder_install();
+  if (getenv("TRAIL_MICROPHONE_CONFIG")) {
+    trail_microphone_recorder_install();
+    trail_microphone_engine_install();
+  }
   // The handshake needs Foundation → moved off the load path onto a background queue. The block only
   // runs after dyld has released its locks, so the app's main thread is not what waits.
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
