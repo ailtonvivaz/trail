@@ -116,6 +116,228 @@ struct ApplicationContextTeardownTests {
         }
     }
 
+    @Test("Selections survive recreation for their own client only")
+    func clientSelection() async throws {
+        let fixture = try makeFixture(idleRetentionNanoseconds: 100)
+        let device = fixture.device.deviceID
+        let first = try SessionOwnerRequest(clientKind: .cli, clientInstanceID: "one", operation: "select", correlationID: "a")
+        let second = try SessionOwnerRequest(clientKind: .mcp, clientInstanceID: "two", operation: "context", correlationID: "b")
+        do {
+            try await fixture.runtime.withSession(deviceID: device, owner: first) { access in
+                _ = try await access.selectApplication("app.vivaz.target")
+            }
+            _ = await fixture.runtime.releaseDeviceControl(for: device)
+            try await fixture.runtime.withSession(deviceID: device, owner: second) { access in
+                #expect(try await access.applicationContextSnapshot().selectedApplicationID == nil)
+                #expect(try await access.listApplications().selectedApplicationID == nil)
+                _ = try await access.selectApplication("com.example.other")
+            }
+            _ = await fixture.runtime.releaseDeviceControl(for: device)
+            await fixture.runtime.invalidateSession(deviceID: device, reason: TrailError(code: .deviceChanged, message: "Reconnect"))
+            try await fixture.runtime.withSession(deviceID: device, owner: first) { access in
+                let context = try await access.applicationContextSnapshot()
+                let apps = try await access.listApplications()
+                #expect(context.selectedApplicationID == "app.vivaz.target")
+                #expect(apps.selectedApplicationID == context.selectedApplicationID)
+            }
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+        _ = await fixture.runtime.shutdown()
+    }
+
+    @Test("Launch once, then read, tap, fill, scroll and wait without naming the app", .timeLimit(.minutes(1)))
+    func shortPath() async throws {
+        try await withAgent { access, connection in
+            let app = "app.vivaz.target"
+            _ = try await access.launchApplication(app)
+            let snapshot = try await access.capturePerceptionSnapshot()
+            #expect(snapshot.applicationID == app)
+            let query = try ElementQuery(value: "Search")
+            let tap = try InputActionRequest(
+                actionID: UUID().uuidString.lowercased(), action: .element(.tap(application: .foreground, query: query)),
+                scrollIntoView: true
+            )
+            _ = try await access.performInput(tap)
+            _ = try await access.performInput(InputActionRequest(
+                actionID: UUID().uuidString.lowercased(),
+                action: .element(.fill(application: .foreground, query: query, text: "Ada"))
+            ))
+            let scroll = try await access.scroll(ScrollRequest(until: ElementWaitCondition(query: query, until: .appears)))
+            #expect(scroll.outcome.swipes == 0)
+            let result = try await access.waitForSynchronization(SynchronizationWaitRequest(
+                policy: InputCompletionPolicy(mode: .element), element: ElementWaitCondition(query: query, until: .appears)
+            ))
+            #expect(result.terminal == .satisfied)
+            #expect(await connection.dispatches == [app, app])
+        }
+    }
+
+    @Test("Another app has focus. A read follows it and an implicit action or absence check refuses it")
+    func changedFocus() async throws {
+        try await withAgent { access, connection in
+            _ = try await access.selectApplication("com.example.other")
+            let snapshot = try await access.capturePerceptionSnapshot()
+            #expect(snapshot.applicationID == "app.vivaz.target")
+            let query = try ElementQuery(value: "Missing")
+            for scroll in [false, true] {
+                do {
+                    _ = try await access.performInput(InputActionRequest(
+                        actionID: UUID().uuidString.lowercased(), action: .element(.tap(application: .foreground, query: query)),
+                        scrollIntoView: scroll
+                    ))
+                    Issue.record("Dispatched into another app")
+                } catch let error as TrailError {
+                    #expect(error.code == .applicationNotForeground)
+                }
+            }
+            do {
+                _ = try await access.waitForSynchronization(SynchronizationWaitRequest(
+                    policy: InputCompletionPolicy(mode: .element), element: ElementWaitCondition(query: query, until: .disappears)
+                ))
+                Issue.record("Accepted absence in another app")
+            } catch let error as TrailError {
+                #expect(error.code == .applicationNotForeground)
+            }
+            #expect(await connection.dispatches == [])
+            _ = try await access.performInput(InputActionRequest(
+                actionID: UUID().uuidString.lowercased(),
+                action: .element(.tap(application: .identifier(snapshot.applicationID), query: ElementQuery(value: "Search")))
+            ))
+            let context = try await access.applicationContextSnapshot()
+            #expect(context.selectedApplicationID == "com.example.other")
+            #expect(await connection.dispatches == [snapshot.applicationID])
+        }
+    }
+
+    @Test("A change during a read cannot prove absence", .timeLimit(.minutes(1)))
+    func lostFocusDuringWait() async throws {
+        try await withAgent { access, connection in
+            let updates = try await access.observeApplicationContext()
+            await connection.reads.close()
+            let wait = Task {
+                try await access.waitForSynchronization(SynchronizationWaitRequest(
+                    policy: InputCompletionPolicy(mode: .element),
+                    element: ElementWaitCondition(query: ElementQuery(value: "Missing"), until: .disappears)
+                ))
+            }
+            await connection.reads.waitForArrivals(1)
+            await connection.emit(try ApplicationContextObservation(
+                surface: .systemUI(owner: "com.example.system"),
+                generation: 1, sequence: 2, observedAtMonotonicNanoseconds: 2
+            ))
+            for await update in updates where update.sequence == 2 { break }
+            await connection.reads.open()
+            let result = try await wait.value
+            #expect(result.terminal != .satisfied)
+            #expect(result.failureCode == .applicationContextChanged)
+            let overlay = try await access.capturePerceptionSnapshot()
+            #expect(overlay.applicationID == "com.example.system")
+            await #expect(throws: TrailError.self) {
+                _ = try await access.performInput(InputActionRequest(
+                    actionID: UUID().uuidString.lowercased(),
+                    action: .element(.tap(application: .foreground, query: ElementQuery(value: "Search")))
+                ))
+            }
+            #expect(await connection.dispatches == [])
+        }
+    }
+
+    @Test("Focus changes after grounding starts and before a tap", .timeLimit(.minutes(1)))
+    func changedDuringScrollIntoView() async throws {
+        try await withAgent { access, connection in
+            let updates = try await access.observeApplicationContext()
+            await connection.reads.close()
+            let action = Task {
+                try await access.performInput(InputActionRequest(
+                    actionID: UUID().uuidString.lowercased(),
+                    action: .element(.tap(application: .foreground, query: ElementQuery(value: "Search"))),
+                    scrollIntoView: true
+                ))
+            }
+            await connection.reads.waitForArrivals(1)
+            await connection.emit(try ApplicationContextObservation(
+                surface: .application("com.example.other"),
+                generation: 1, sequence: 2, observedAtMonotonicNanoseconds: 2
+            ))
+            for await update in updates where update.sequence == 2 { break }
+            await connection.reads.open()
+            await #expect(throws: TrailError.self) { try await action.value }
+            #expect(await connection.dispatches == [])
+        }
+    }
+
+    @Test("A visible app in a split screen may lack focus", .timeLimit(.minutes(1)))
+    func splitScreen() async throws {
+        try await withAgent { access, connection in
+            _ = try await access.selectApplication("app.vivaz.target")
+            let updates = try await access.observeApplicationContext()
+            await connection.emit(try ApplicationContextObservation(
+                surface: .application("com.example.other"),
+                visibleApplicationIDs: ["com.example.other", "app.vivaz.target"],
+                generation: 1, sequence: 2, observedAtMonotonicNanoseconds: 2
+            ))
+            for await update in updates where update.sequence == 2 { break }
+            let snapshot = try await access.capturePerceptionSnapshot()
+            #expect(snapshot.applicationID == "com.example.other")
+            await #expect(throws: TrailError.self) {
+                _ = try await access.scroll(ScrollRequest(until: ElementWaitCondition(
+                    query: ElementQuery(value: "Search"), until: .appears
+                )))
+            }
+            #expect(await connection.dispatches == [])
+        }
+    }
+
+    @Test("An element reference cannot cross a native generation")
+    func staleReference() async throws {
+        try await withAgent { access, connection in
+            let snapshot = try await access.capturePerceptionSnapshot()
+            let reference = ObservationReference(
+                snapshotID: snapshot.snapshotID, deviceID: access.deviceID, applicationID: snapshot.applicationID,
+                sessionID: access.sessionID, generation: access.generation + 1, mutationSequence: 0, semanticFingerprint: "old"
+            )
+            let query = try ElementQuery(stableID: "old", elementReference: "e1", referenceScreen: reference)
+            do {
+                _ = try await access.performInput(InputActionRequest(
+                    actionID: UUID().uuidString.lowercased(), action: .element(.tap(application: .foreground, query: query))
+                ))
+                Issue.record("Accepted an old generation")
+            } catch let error as TrailError {
+                #expect(error.code == .targetNotFound)
+            }
+            let condition = try ElementWaitCondition(query: query, until: .disappears)
+            await #expect(throws: TrailError.self) {
+                _ = try await access.waitForSynchronization(SynchronizationWaitRequest(
+                    policy: InputCompletionPolicy(mode: .element), element: condition
+                ))
+            }
+            await #expect(throws: TrailError.self) {
+                _ = try await access.scroll(ScrollRequest(within: query))
+            }
+            #expect(await connection.dispatches == [])
+        }
+    }
+
+    private func withAgent(
+        _ operation: @Sendable (DeviceSessionAccess, TeardownApplicationContextConnection) async throws -> Void
+    ) async throws {
+        let fixture = try makeFixture(idleRetentionNanoseconds: 100)
+        do {
+            try await fixture.runtime.withSession(
+                deviceID: fixture.device.deviceID,
+                owner: SessionOwnerRequest(clientKind: .cli, clientInstanceID: "task", operation: "input", correlationID: "c")
+            ) { access in
+                try await operation(access, fixture.connection)
+            }
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+        _ = await fixture.runtime.shutdown()
+    }
+
     private func waitForNoSessions(
         _ runtime: RuntimeCoordinator,
         maxAttempts: Int = 256
@@ -187,7 +409,7 @@ private final class TeardownTerminationProbe: Sendable {
     }
 }
 
-private actor TeardownApplicationContextConnection: ApplicationContextConnection, ApplicationConnection {
+private actor TeardownApplicationContextConnection: ApplicationContextConnection, ApplicationConnection, PerceptionOutputConnection, InputConnection {
     private let initial: ApplicationContextObservation
     private let stream: ApplicationContextObservationStream
     private let continuation: ApplicationContextObservationStream.Continuation
@@ -266,6 +488,7 @@ private actor TeardownApplicationContextConnection: ApplicationContextConnection
 
     func listInstalledApplications() async throws -> [InstalledApplication] {
         [
+            try InstalledApplication(applicationID: "com.example.other", name: "Other", isSystem: false),
             try InstalledApplication(
                 applicationID: "app.vivaz.target",
                 name: "Target",
@@ -292,8 +515,46 @@ private actor TeardownApplicationContextConnection: ApplicationContextConnection
         _ applicationID: String,
         options: ApplicationLaunchOptions
     ) async throws {
-        _ = (applicationID, options)
-        throw TrailError(code: .capabilityUnavailable, message: "Launch is unavailable in this fixture.")
+        guard initial.surface == .application(applicationID) else {
+            throw TrailError(code: .applicationNotInstalled, message: "Unknown app.")
+        }
+    }
+
+    private(set) var dispatches: [String] = []
+    private var value: String?
+
+    func performInput(_ request: PlatformInputActionRequest) async throws -> PlatformActionResult {
+        guard case let .element(action) = request.action else {
+            throw TrailError(code: .inputUnsupported, message: "Unexpected physical action.")
+        }
+        dispatches.append(action.applicationID)
+        if case let .fill(_, _, text) = action { value = text }
+        return PlatformActionResult(resolution: nil, resolutionNanoseconds: 0, dispatchNanoseconds: 0)
+    }
+
+    func readElementText(_ request: PlatformElementTextReadRequest) async throws -> PlatformElementTextRead {
+        .observed(.init(value: value, placeholder: nil, secure: false))
+    }
+
+    nonisolated let reads = FakeStageBarrier()
+
+    func emit(_ observation: ApplicationContextObservation) {
+        continuation.yield(observation)
+    }
+
+    func capturePerception(_ request: PerceptionRequest) async throws -> PlatformPerceptionObservation {
+        await reads.arriveAndWait()
+        let frame = try ScreenRect(x: 0, y: 0, width: 320, height: 600)
+        return try PlatformPerceptionObservation(
+            applicationID: request.applicationID,
+            geometry: ScreenGeometry(viewportInScreenPoints: frame, scale: 2),
+            nodes: [
+                PlatformPerceptionNode(index: 0, parentIndex: nil, role: .application, platformRole: "App",
+                                       frameInScreenPoints: frame, enabled: true),
+                PlatformPerceptionNode(index: 1, parentIndex: 0, role: .button, platformRole: "Button", label: "Search",
+                                       frameInScreenPoints: ScreenRect(x: 20, y: 80, width: 140, height: 50), enabled: true),
+            ]
+        )
     }
 
     func activateApplication(_ applicationID: String) async throws {

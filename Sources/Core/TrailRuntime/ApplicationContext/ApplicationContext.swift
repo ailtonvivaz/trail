@@ -170,7 +170,8 @@ public actor SessionApplicationContext {
     private let degradedCeilingNanoseconds: UInt64
 
     private var observation: ApplicationContextObservation?
-    private var selectedApplicationID: String?
+    private var selections: [ApplicationSelectionKey: String] = [:]
+    private var selectedApplicationID: String? { selections[.shared] }
     private var applicationPresence: ApplicationPresenceSnapshot?
     private var health: ApplicationContextHealth = .starting
     private var lastFailureCode: TrailErrorCode?
@@ -234,12 +235,20 @@ public actor SessionApplicationContext {
         }
     }
 
+    func restoreSelections(_ selections: [ApplicationSelectionKey: String]) {
+        self.selections = selections
+    }
+
     public func select(_ target: ApplicationTarget) throws -> String {
+        try select(target, for: .shared)
+    }
+
+    func select(_ target: ApplicationTarget, for key: ApplicationSelectionKey) throws -> String {
         switch target {
         case let .identifier(identifier):
-            selectedApplicationID = identifier
+            selections[key] = identifier
             if pendingForeground?.applicationID != identifier { pendingForeground = nil }
-            if let observation {
+            if key == .shared, let observation {
                 applicationPresence = ApplicationPresenceReducer.reduce(
                     selectedApplicationID: identifier,
                     previous: applicationPresence,
@@ -298,9 +307,15 @@ public actor SessionApplicationContext {
     }
 
     public func clearSelection(ifMatching applicationID: String) {
+        clearSelection(ifMatching: applicationID, for: .shared)
+    }
+
+    func clearSelection(ifMatching applicationID: String, for key: ApplicationSelectionKey) {
         if pendingForeground?.applicationID == applicationID { pendingForeground = nil }
-        guard selectedApplicationID == applicationID else { return }
-        selectedApplicationID = nil
+        guard selections[key] == applicationID else { return }
+        selections[key] = nil
+        defer { publishSnapshot() }
+        guard key == .shared, applicationPresence?.targetApplicationID == applicationID else { return }
         if let observation {
             applicationPresence = ApplicationPresenceReducer.reduce(
                 selectedApplicationID: nil,
@@ -308,7 +323,6 @@ public actor SessionApplicationContext {
                 observation: observation
             )
         }
-        publishSnapshot()
     }
 
     public func requireUnchanged(
@@ -439,12 +453,39 @@ public actor SessionApplicationContext {
         )
     }
 
-    public func snapshot() -> ApplicationContextSnapshot {
-        ApplicationContextSnapshot(
+    /// An explicit target may have just been brought forward outside Trail. Only a
+    /// conflicting or degraded observation needs a pull before resolving the operation.
+    func operationSnapshot(for key: ApplicationSelectionKey, requested: String?) async throws -> ApplicationContextSnapshot {
+        let current = snapshot(for: key)
+        guard !stopped, current.health != .healthy || (requested != nil && requested != current.focusedOwner) else {
+            return current
+        }
+        do {
+            apply(try await reconcile(isRecovery: health != .healthy), source: .pull)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            let failure = trailError(from: error)
+            health = .pullOnly
+            lastFailureCode = failure.code
+            publishSnapshot()
+            throw failure
+        }
+        return snapshot(for: key)
+    }
+
+    public func snapshot() -> ApplicationContextSnapshot { snapshot(for: .shared) }
+
+    func snapshot(for key: ApplicationSelectionKey) -> ApplicationContextSnapshot {
+        let selected = selections[key]
+        let presence = key == .shared ? applicationPresence : observation.map {
+            ApplicationPresenceReducer.reduce(selectedApplicationID: selected, previous: nil, observation: $0)
+        }
+        return ApplicationContextSnapshot(
             surface: observation?.surface ?? .unknown,
             visibleApplicationIDs: observation?.visibleApplicationIDs ?? [],
-            selectedApplicationID: selectedApplicationID,
-            applicationPresence: applicationPresence,
+            selectedApplicationID: selected,
+            applicationPresence: presence,
             homeApplicationID: observation?.homeApplicationID,
             generation: observation?.generation,
             sequence: observation?.sequence,
@@ -463,7 +504,11 @@ public actor SessionApplicationContext {
     /// Observes this Session's already-reduced application context without opening another
     /// platform observer, lease, or owner. The current snapshot is always the first value.
     public func observeSnapshots() -> ApplicationContextSnapshotStream {
-        snapshotHub.subscribe(initial: snapshot())
+        observeSnapshots(for: .shared)
+    }
+
+    func observeSnapshots(for key: ApplicationSelectionKey) -> ApplicationContextSnapshotStream {
+        snapshotHub.subscribe(initial: snapshot(for: key), key: key)
     }
 
     var snapshotSubscriberCount: Int {
@@ -492,7 +537,7 @@ public actor SessionApplicationContext {
         self.observerTask = nil
         self.heartbeatTask = nil
         self.recoveryTask = nil
-        snapshotHub.finish(with: snapshot())
+        snapshotHub.finish { snapshot(for: $0) }
     }
 
     private enum ObservationSource {
@@ -613,9 +658,9 @@ public actor SessionApplicationContext {
             if candidate.generation == current.generation,
                candidate.surface == current.surface,
                candidate.evidence == current.evidence,
-               // The selected app dying (or relaunching) behind the same surface is news.
-               selectedApplicationID.map({ candidate.runState?.isRunning($0) == current.runState?.isRunning($0) })
-                   ?? true
+               candidate.visibleApplicationIDs == current.visibleApplicationIDs,
+               candidate.homeApplicationID == current.homeApplicationID,
+               selections.values.allSatisfy({ candidate.runState?.isRunning($0) == current.runState?.isRunning($0) })
             {
                 // Platform observers may repeat the same foreground assertion. A fence changes
                 // only when the semantic surface changes; duplicate assertions must not make an
@@ -642,7 +687,7 @@ public actor SessionApplicationContext {
     }
 
     private func publishSnapshot() {
-        snapshotHub.publish(snapshot())
+        snapshotHub.publish { snapshot(for: $0) }
     }
 
     private func adding(_ duration: UInt64, to instant: UInt64) -> UInt64 {

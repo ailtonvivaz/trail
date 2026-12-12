@@ -7,13 +7,16 @@ extension DeviceSessionAccess {
     /// own verdict (`ScrollEngine`).
     public func scroll(_ request: ScrollRequest) async throws -> ScrollResult {
         let reader = try await screenReaderForAction(expecting: request.expectScreenReader)
-        var result = try await scrollBody(request)
+        let focus = try await operationFocus(request.applicationID)
+        var result = try await scrollBody(request, focus: focus)
         result.screenReader = reader
         return result
     }
 
-    private func scrollBody(_ request: ScrollRequest) async throws -> ScrollResult {
-        let applicationID = try await scrollApplicationID(request.applicationID)
+    private func scrollBody(_ request: ScrollRequest, focus: ApplicationFocus) async throws -> ScrollResult {
+        let applicationID = focus.identifier
+        try validateReference(request.until?.query, applicationID: applicationID)
+        try validateReference(request.within, applicationID: applicationID)
         let perceptionRequest = try PerceptionRequest(applicationID: applicationID)
         let clock = runtimeClock
         let deadline = runtimeDeadline(after: request.timeoutNanoseconds, clock: clock)
@@ -35,17 +38,22 @@ extension DeviceSessionAccess {
             deadline: deadline,
             clock: clock,
             read: {
-                try await access.capturePerceptionSnapshot(perceptionRequest)
+                try await focus.check()
+                let screen = try await access.capturePerceptionSnapshot(perceptionRequest)
+                try await focus.check()
+                return screen
             },
             swipe: { gesture in
-                let receipt = try await access.performInput(
+                let receipt = try await access.performScrollSwipe(
                     InputActionRequest(
                         actionID: UUID().uuidString.lowercased(),
                         action: .physical(.swipe(from: gesture.from, to: gesture.to, duration: gesture.duration)),
                         completion: settle,
                         scrollsPastScreenReader: true
-                    )
+                    ),
+                    focus: focus
                 )
+                try await focus.check()
                 lastSwipe.set(receipt.synchronization?.changed ?? false)
                 return receipt.synchronization?.terminalSnapshot
             },
@@ -58,32 +66,17 @@ extension DeviceSessionAccess {
 
     /// the input tools with `scrollIntoView` (J3): the same scroll, until the element is actionable,
     /// before the action. `nil` when the request did not ask for it.
-    func scrollIntoView(for request: InputActionRequest) async throws -> ScrollOutcome? {
-        guard request.scrollIntoView, case let .element(action) = request.action else { return nil }
-        let applicationID: String? = switch action.application {
-        case let .identifier(identifier): identifier
-        case .foreground: nil
-        }
-        let scrolled = try await scroll(
+    func scrollIntoView(for request: InputActionRequest, focus: ApplicationFocus?) async throws -> ScrollOutcome? {
+        guard request.scrollIntoView, case let .element(action) = request.action, let focus else { return nil }
+        let scrolled = try await scrollBody(
             ScrollRequest(
-                applicationID: applicationID,
+                applicationID: focus.identifier,
                 until: ElementWaitCondition(query: action.query, until: .actionable),
                 direction: .auto
-            )
+            ),
+            focus: focus
         )
         return scrolled.outcome
-    }
-
-    private func scrollApplicationID(_ requested: String?) async throws -> String {
-        if let requested { return requested }
-        let context = try await applicationContextSnapshot()
-        guard let selected = context.selectedApplicationID else {
-            throw TrailError(
-                code: .applicationNotForeground,
-                message: "No application is selected; pass the application to scroll."
-            )
-        }
-        return selected
     }
 
     private func scrollElementCoverage(of grounding: GroundedElement) async throws -> ElementCoverage? {

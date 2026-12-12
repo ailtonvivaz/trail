@@ -1,7 +1,22 @@
 import Foundation
 import Synchronization
 
+/// People share the device view. Each agent has a separate app of interest.
+enum ApplicationSelectionKey: Sendable, Hashable {
+    case shared
+    case agent(SessionClientKind, String)
+
+    init(_ owner: SessionOwnerSnapshot) {
+        self.init(kind: owner.clientKind, instanceID: owner.clientInstanceID)
+    }
+
+    init(kind: SessionClientKind, instanceID: String) {
+        self = kind.isAgentControlClient ? .agent(kind, instanceID) : .shared
+    }
+}
+
 struct LeaseIdentity: Sendable, Hashable {
+    let selection: ApplicationSelectionKey
     let token: GenerationToken
     let leaseID: String
 }
@@ -88,12 +103,27 @@ public struct DeviceSessionAccess: Sendable {
         try await slot.resolveDeviceFrame(lease: lease)
     }
 
+    func operationFocus(_ requested: String?, reading: Bool = false) async throws -> ApplicationFocus {
+        try await slot.operationFocus(requested, reading: reading, lease: lease)
+    }
+
     public func capturePerceptionSnapshot(
-        _ request: PerceptionRequest,
+        _ requested: PerceptionRequest? = nil,
     ) async throws -> PerceptionSnapshot {
+        let focus: ApplicationFocus?
+        let request: PerceptionRequest
+        if let requested {
+            focus = nil
+            request = requested
+        } else {
+            let current = try await operationFocus(nil, reading: true)
+            focus = current
+            request = try PerceptionRequest(applicationID: current.identifier)
+        }
         let presence = try await slot.requireReadableApplication(request.applicationID, lease: lease)
         let snapshot = try await slot.capturePerceptionSnapshot(request, lease: lease)
         let reader = try await screenReaderForAction(expecting: nil)
+        try await focus?.check()
         return snapshot.reading(presence: presence, screenReader: reader)
     }
 
@@ -101,11 +131,25 @@ public struct DeviceSessionAccess: Sendable {
         try await slot.captureVisualObservation(lease: lease)
     }
 
+    func performScrollSwipe(_ request: InputActionRequest, focus: ApplicationFocus) async throws -> ActionReceipt {
+        try await slot.performInput(request, focus: focus, lease: lease)
+    }
+
     public func performInput(_ request: InputActionRequest) async throws -> ActionReceipt {
         let reader = try await screenReaderForAction(expecting: request.expectScreenReader)
-        // The same scroll the `scroll` operation runs, before the action, only when asked.
-        let scrolled = try await scrollIntoView(for: request)
-        var receipt = try await slot.performInput(request, lease: lease)
+        let focus: ApplicationFocus?
+        if case let .element(action) = request.action {
+            let requested: String? = switch action.application {
+            case .foreground: nil
+            case let .identifier(id): id
+            }
+            focus = try await operationFocus(requested)
+            if let focus { try validateReference(action.query, applicationID: focus.identifier) }
+        } else {
+            focus = nil
+        }
+        let scrolled = try await scrollIntoView(for: request, focus: focus)
+        var receipt = try await slot.performInput(request, focus: focus, lease: lease)
         receipt.scroll = scrolled
         receipt.screenReader = reader
         return receipt
@@ -262,10 +306,12 @@ public struct DeviceSessionAccess: Sendable {
     public func waitForSynchronization(
         _ request: SynchronizationWaitRequest,
     ) async throws -> SynchronizationResult {
+        let focus = try await operationFocus(request.applicationID)
         if let condition = request.element {
-            return try await waitForElement(request, condition: condition)
+            try validateReference(condition.query, applicationID: focus.identifier)
+            return try await waitForElement(request, condition: condition, focus: focus)
         }
-        return try await slot.waitForSynchronization(request, lease: lease)
+        return try await slot.waitForSynchronization(request, focus: focus, lease: lease)
     }
 
     /// The Session's clock (see `ElementWaitOperation`).
