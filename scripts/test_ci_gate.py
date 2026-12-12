@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -11,7 +12,7 @@ def results(plan, graph):
     outputs = {"plan": json.dumps(plan)}
     jobs = {key: {"result": "success" if plan[key] == "run" else "skipped"} for key in ci.JOBS}
     jobs["executables"]["outputs"] = {"command": "success" if plan["command"] == "run" else "skipped"}
-    jobs["changes"] = {"result": "success", "outputs": {"graph": "true" if graph else "false"}}
+    jobs["changes"] = {"result": "success", "outputs": {"graph": "true" if graph else "false", "pins": "success"}}
     jobs["graph"] = {"result": "success" if graph else "skipped", "outputs": {}}
     jobs["graph" if graph else "changes"]["outputs"].update(outputs)
     return jobs
@@ -34,6 +35,11 @@ class GateTests(unittest.TestCase):
                     ci_gate.check(jobs, "pull_request")
 
     def test_missing_command_or_selection(self, _):
+        for status in ("skipped", "failure", ""):
+            jobs = results(ci.FULL, False)
+            jobs["changes"]["outputs"]["pins"] = status
+            with self.assertRaisesRegex(ValueError, "pin verification"):
+                ci_gate.check(jobs, "pull_request")
         jobs = results(ci.FULL, False)
         jobs["executables"]["outputs"]["command"] = "skipped"
         with self.assertRaises(ValueError):
@@ -49,6 +55,38 @@ class GateTests(unittest.TestCase):
 
 
 class BuildTests(unittest.TestCase):
+    @patch("ci_build.os.access", return_value=True)
+    @patch("ci_build.Path.is_file", return_value=True)
+    @patch("ci_build.subprocess.check_output")
+    @patch("ci_build.subprocess.run")
+    def test_executables_and_all_subprocess_bundles_share_a_single_build(self, run, output, *_):
+        output.side_effect = [json.dumps({"targets": [
+            {"name": "AdditionalTests", "type": "test"},
+            {"name": "TrailExecutableTests", "type": "test"},
+        ]}), "/products"]
+        scratch = Path(".build").resolve()
+        path, targets = ci_build.build("all", executables=True, scratch=scratch)
+        self.assertEqual(targets, ["AdditionalTests", "TrailExecutableTests"])
+        self.assertEqual(path, Path("/products"))
+        run.assert_called_once_with(["swift", "build", "--package-path", "Executables",
+                                     "--scratch-path", str(scratch), "--force-resolved-versions",
+                                     "--disable-index-store", "--build-tests"], check=True)
+        self.assertIn(str(scratch), output.call_args.args[0])
+
+    @patch("ci_build.subprocess.check_output", return_value='{"targets":[]}')
+    @patch("ci_build.subprocess.run")
+    def test_subprocess_target_is_required(self, *_):
+        with self.assertRaisesRegex(ValueError, "TrailExecutableTests"):
+            ci_build.build("all", executables=True)
+
+    @patch("ci_build.Path.is_file", return_value=False)
+    @patch("ci_build.subprocess.check_output", return_value="/missing")
+    @patch("ci_build.subprocess.run")
+    def test_smoke_only_still_requires_the_binaries(self, run, *_):
+        with self.assertRaises(FileNotFoundError):
+            ci_build.build("skip", executables=True)
+        self.assertNotIn("--build-tests", run.call_args.args[0])
+
     @patch("ci_build.Path.is_file", return_value=True)
     @patch("ci_build.subprocess.check_output", return_value="/bin")
     @patch("ci_build.subprocess.run")

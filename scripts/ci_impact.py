@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 JOBS = ("catalogs", "tools", "guides", "tests", "executables")
-CLI_TESTS = "Tests/Client/TrailCLITests/"
+COMMAND_BUNDLE = "TrailExecutableTests"
 TOOL_FILES = {
     "scripts/bench-ab.py", "scripts/benchmark-cli-e2e.py",
     "scripts/test_bench_ab.py", "scripts/test_benchmark_cli_e2e.py",
@@ -51,17 +51,6 @@ def changed_files(base, head):
     return paths
 
 
-def command_files(base, head):
-    # A suite can move or gain extensions in other files. Check both revisions.
-    paths = set()
-    for sha in (base, head):
-        matches = subprocess.check_output(
-            ["git", "grep", "-l", "-z", "-F", "TrailMCPCommandTests", sha, "--", CLI_TESTS]
-        )
-        paths.update(item.split(":", 1)[1] for item in matches.decode().split("\0") if item)
-    return paths
-
-
 def describe():
     return json.loads(subprocess.check_output(["swift", "package", "describe", "--type", "json"], timeout=90))
 
@@ -97,17 +86,20 @@ def affected(package, files, seeds):
     return tests, bool(kit & changed), "TrailCommandLine" in changed
 
 
-def select(paths, graph=None, commands=()):
+def select(paths, graph=None):
     if not paths:
         return FULL, "Empty diff"
     jobs, seeds, files = set(), set(), []
     command = False
     for path in paths:
         name = PurePosixPath(path).name
+        executable_test = path.startswith(f"Executables/Tests/{COMMAND_BUNDLE}/")
         if name in ("AGENTS.md", "CLAUDE.md") or path == "scripts/check-agents-md.sh":
             jobs.add("guides")
-        elif path.startswith("Contracts/") or name in ("Package.swift", "Package.resolved", "openapi.yaml",
-                                                       "openapi-generator-config.yaml"):
+            if not executable_test:
+                continue
+        if path.startswith("Contracts/") or name in ("Package.swift", "Package.resolved", "openapi.yaml",
+                                                     "openapi-generator-config.yaml"):
             return FULL, "Contract or package definition"
         elif path.startswith("Apps/") and path.endswith(".xcstrings"):
             jobs.update(("catalogs", "tools"))
@@ -119,9 +111,9 @@ def select(paths, graph=None, commands=()):
             jobs.add("tools")
         elif path in ("scripts/ci-listener-smoke.sh", "scripts/ci-deployment-target-gate.sh"):
             jobs.add("executables")
-        elif path.startswith(("Executables/Sources/trail/", "Executables/Sources/traild/")):
+        elif executable_test or path.startswith(("Executables/Sources/trail/", "Executables/Sources/traild/")):
             jobs.add("executables")
-            command |= path.startswith("Executables/Sources/trail/")
+            command |= executable_test or path.startswith("Executables/Sources/trail/")
         elif path == "Tests/Support/pairing-sas-vectors.json":
             seeds.update(("TrailClientTests", "TrailDaemonTests"))
         elif path.startswith(tuple(FIXTURES)):
@@ -138,9 +130,6 @@ def select(paths, graph=None, commands=()):
             if (path.startswith("Sources/Platforms/Android/TrailAndroidEmulator/") or
                     path == "Sources/Client/TrailClient/Models/TrailClientModels.swift"):
                 seeds.add("TrailRuntimeTests")
-            if path in commands or path == CLI_TESTS + "TrailMCPCommandTests.swift":
-                jobs.add("executables")
-                command = True
         elif (path in ("LICENSE", "NOTICE", "glama.json", "Tests/README.md") or
               path.startswith(("docs/", ".github/ISSUE_TEMPLATE/")) or
               (path.endswith(".md") and ("/" not in path or path.startswith((".github/", ".claude/"))))):
@@ -164,12 +153,19 @@ def detect(event, graph):
         return FULL, "Full validation"
     try:
         base, head = os.environ["BASE_SHA"], os.environ["GITHUB_SHA"]
-        paths = changed_files(base, head)
-        commands = command_files(base, head) if graph and any(p.startswith(CLI_TESTS) for p in paths) else ()
-        return select(paths, graph, commands)
+        return select(changed_files(base, head), graph)
     except (KeyError, IndexError, ValueError, TypeError, AttributeError, OSError, subprocess.SubprocessError) as error:
         # Never interpolate paths from the diff into a workflow command.
         return FULL, f"Uncertain impact ({type(error).__name__})"
+
+
+def bundle_summary(result):
+    bundles = result["targets"].split()
+    if bundles == ["all"]:
+        bundles = ["all root bundles"]
+    if result["command"] == "run":
+        bundles.append(COMMAND_BUNDLE)
+    return ", ".join(bundles) or "none"
 
 
 def main():
@@ -185,7 +181,7 @@ def main():
                 label = {"command": "CLI / MCP subprocesses", "executables": "Executables and smoke test",
                          "guides": "Guide symlinks"}.get(name, name.title())
                 print(f"| {label} | {result[name]} |", file=summary)
-            print("\nTest bundles — " + (result["targets"] or "none"), file=summary)
+            print("\nTest bundles — " + bundle_summary(result), file=summary)
 
 
 if __name__ == "__main__":

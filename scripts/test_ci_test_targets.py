@@ -17,9 +17,9 @@ import ci_test_targets as ci
 
 class TargetTests(unittest.TestCase):
     def test_invalid_selections_do_not_run(self):
-        for selection in [[""], ["One One"], ["../One"], ["One", "--command-tests"]]:
+        for selection in ["", "One One", "../One"]:
             with self.subTest(selection=selection), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                ci.main(["--bin-path", ".", "--targets", *selection])
+                ci.main(["--bin-path", ".", "--targets", selection])
 
     def test_missing_bundle_fails(self):
         with tempfile.TemporaryDirectory() as directory, redirect_stdout(io.StringIO()):
@@ -45,7 +45,7 @@ class TargetTests(unittest.TestCase):
     def test_homes_are_isolated_and_daemon_has_one_worker(self):
         homes = []
 
-        def inspect(bundle, command_tests, env, deadline, log):
+        def inspect(bundle, env, deadline, log):
             home = Path(env["TRAIL_HOME"])
             self.assertTrue(home.is_dir())
             homes.append(home)
@@ -57,15 +57,15 @@ class TargetTests(unittest.TestCase):
                 patch.dict(os.environ, {"TRAIL_HOME": "/original"}, clear=True):
             for target in [ci.DAEMON, "Other"]:
                 (Path(directory) / f"{target}.xctest").mkdir()
-                self.assertEqual(ci.run_target(target, Path(directory), False)[0], 0)
+                self.assertEqual(ci.run_target(target, Path(directory))[0], 0)
             self.assertEqual(os.environ["TRAIL_HOME"], "/original")
         self.assertEqual(len(set(homes)), 2)
         self.assertFalse(any(home.exists() for home in homes))
 
 
 class BundleTests(unittest.TestCase):
-    def run_bundle(self, xctest, testing, command_tests=False):
-        results = iter([testing] if command_tests else [xctest, testing])
+    def run_bundle(self, xctest, testing):
+        results = iter([xctest, testing])
 
         def execute(command, env, deadline, log):
             status, output = next(results)
@@ -73,28 +73,23 @@ class BundleTests(unittest.TestCase):
             return status
 
         with patch.object(ci, "execute", side_effect=execute) as runner:
-            status = ci.run_bundle(Path("TrailCLITests.xctest"), command_tests,
+            status = ci.run_bundle(Path("TrailExecutableTests.xctest"),
                                    {"DEVELOPER_DIR": "/Xcode"}, 300, io.StringIO())
         return status, runner.call_args_list
 
-    def test_only_the_command_suite_runs_with_the_binaries(self):
+    def test_both_frameworks_run_once_with_a_shared_deadline(self):
         swift = (0, "Test run with 1 test in 1 suite passed")
-        suite = r"^TrailCLITests\.TrailMCPCommandTests(/|$)"
-        for command_tests in [True, False]:
-            with self.subTest(command_tests=command_tests):
-                status, calls = self.run_bundle((0, "Executed 0 tests"), swift, command_tests)
-                self.assertEqual(status, 0)
-                self.assertEqual(len(calls), 1 if command_tests else 2)
-                if not command_tests:
-                    self.assertEqual(calls[0].args[0], ["xcrun", "xctest", "TrailCLITests.xctest"])
-                    self.assertEqual(calls[0].args[1]["SWIFT_TESTING_ENABLED"], "0")
-                    self.assertNotIn("SWIFT_TESTING_ENABLED", calls[-1].args[1])
-                    self.assertEqual(calls[0].args[2], calls[1].args[2])
-                self.assertEqual(calls[-1].args[0][1:], [
-                    "--test-bundle-path", "TrailCLITests.xctest/Contents/MacOS/TrailCLITests",
-                    "--filter" if command_tests else "--skip", suite,
-                    "--testing-library", "swift-testing",
-                ])
+        status, calls = self.run_bundle((0, "Executed 0 tests"), swift)
+        self.assertEqual(status, 0)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0].args[0], ["xcrun", "xctest", "TrailExecutableTests.xctest"])
+        self.assertEqual(calls[0].args[1]["SWIFT_TESTING_ENABLED"], "0")
+        self.assertNotIn("SWIFT_TESTING_ENABLED", calls[1].args[1])
+        self.assertEqual(calls[0].args[2], calls[1].args[2])
+        self.assertEqual(calls[1].args[0][1:], [
+            "--test-bundle-path", "TrailExecutableTests.xctest/Contents/MacOS/TrailExecutableTests",
+            "--testing-library", "swift-testing",
+        ])
 
     def test_empty_runs_and_either_framework_failing_are_fatal(self):
         xctest = (0, "Executed 2 tests")

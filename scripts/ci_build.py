@@ -1,27 +1,43 @@
 """Build a selection serially in one SwiftPM scratch directory."""
 
+import argparse
 import json
 import os
 from pathlib import Path
 import subprocess
-import sys
+
+from ci_impact import COMMAND_BUNDLE
 
 
-def build(selection):
-    command = ["swift", "build", "--force-resolved-versions", "--disable-index-store"]
+def build(selection, *, executables=False, scratch=None):
+    package = ["--package-path", "Executables"] if executables else []
+    options = [*package, "--scratch-path", str(scratch.resolve())] if scratch else package
+    command = ["swift", "build", *options, "--force-resolved-versions", "--disable-index-store"]
     if selection == "all":
         subprocess.run([*command, "--build-tests"], check=True)
         # Evaluate the manifest independently of the PR graph detector, even on fallback.
-        package = json.loads(subprocess.check_output(["swift", "package", "dump-package"]))
-        targets = sorted(t["name"] for t in package["targets"] if t["type"] == "test")
-    else:
+        manifest = json.loads(subprocess.check_output(["swift", "package", *package, "dump-package"]))
+        targets = sorted(t["name"] for t in manifest["targets"] if t["type"] == "test")
+        if executables and COMMAND_BUNDLE not in targets:
+            raise ValueError(f"Missing subprocess test target {COMMAND_BUNDLE}")
+    elif executables and selection == "skip":
+        subprocess.run(command, check=True)
+        targets = []
+    elif not executables:
         targets = selection.split()
         # SwiftPM accepts repeated --target flags but builds only the last one.
         for target in targets:
             subprocess.run([*command, "--target", target], check=True)
-    if not targets or not all(t.isascii() and t.isidentifier() for t in targets):
+    else:
+        raise ValueError("Unknown executable test selection")
+    if (not targets and not executables) or not all(t.isascii() and t.isidentifier() for t in targets):
         raise ValueError("Expected a nonempty selection of test bundles")
-    bin_path = Path(subprocess.check_output(["swift", "build", "--show-bin-path"], text=True).strip())
+    bin_path = Path(subprocess.check_output(["swift", "build", *options, "--show-bin-path"], text=True).strip())
+    if executables:
+        for name in ("trail", "traild"):
+            binary = bin_path / name
+            if not binary.is_file() or not os.access(binary, os.X_OK):
+                raise FileNotFoundError(binary)
     for name in targets:
         binary = bin_path / f"{name}.xctest/Contents/MacOS" / name
         if not binary.is_file():
@@ -30,7 +46,17 @@ def build(selection):
 
 
 if __name__ == "__main__":
-    path, targets = build(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("targets", nargs="?")
+    group.add_argument("--executables", choices=("run", "skip"))
+    parser.add_argument("--scratch-path", type=Path)
+    args = parser.parse_args()
+    if args.executables:
+        path, targets = build("all" if args.executables == "run" else "skip",
+                              executables=True, scratch=args.scratch_path)
+    else:
+        path, targets = build(args.targets, scratch=args.scratch_path)
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         print("bin=" + str(path), file=output)
         print("targets=" + " ".join(targets), file=output)

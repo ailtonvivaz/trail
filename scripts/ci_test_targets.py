@@ -14,8 +14,6 @@ import time
 
 
 DAEMON = "TrailDaemonTests"
-CLI = "TrailCLITests"
-COMMAND_SUITE = CLI + ".TrailMCPCommandTests"
 LIMIT = 300
 
 
@@ -65,27 +63,23 @@ def execute(command, environment, deadline, log):
             return 124
 
 
-def run_bundle(bundle, command_tests, environment, deadline, log):
+def run_bundle(bundle, environment, deadline, log):
     # swift test --skip-build still looks for every bundle in the package. Run the two
     # framework entry points separately so a partial build is sufficient.
-    ran_xctest = False
-    if not command_tests:
-        # Xcode also runs Swift Testing inside xctest unless explicitly disabled.
-        status = execute(["xcrun", "xctest", str(bundle)],
-                         dict(environment, SWIFT_TESTING_ENABLED="0"), deadline, log)
-        if status:
-            return status
-        log.seek(0)
-        ran_xctest = re.search(r"Executed [1-9]\d* tests?\b", log.read()) is not None
+    # Xcode also runs Swift Testing inside xctest unless explicitly disabled.
+    status = execute(["xcrun", "xctest", str(bundle)],
+                     dict(environment, SWIFT_TESTING_ENABLED="0"), deadline, log)
+    if status:
+        return status
+    log.seek(0)
+    ran_xctest = re.search(r"Executed [1-9]\d* tests?\b", log.read()) is not None
 
     developer = Path(environment.get("DEVELOPER_DIR") or
                      subprocess.check_output(["xcode-select", "-p"], text=True).strip())
     platform = developer / "Platforms/MacOSX.platform/Developer"
     helper = developer / "Toolchains/XcodeDefault.xctoolchain/usr/libexec/swift/pm/swiftpm-testing-helper"
-    command = [str(helper), "--test-bundle-path", str(bundle / "Contents/MacOS" / bundle.stem)]
-    if bundle.stem == CLI:
-        command.extend(["--filter" if command_tests else "--skip", rf"^{re.escape(COMMAND_SUITE)}(/|$)"])
-    command.extend(["--testing-library", "swift-testing"])
+    command = [str(helper), "--test-bundle-path", str(bundle / "Contents/MacOS" / bundle.stem),
+               "--testing-library", "swift-testing"]
     env = dict(environment, DYLD_FRAMEWORK_PATH=str(platform / "Library/Frameworks"),
                DYLD_LIBRARY_PATH=str(platform / "usr/lib"))
     start = log.tell()
@@ -103,7 +97,7 @@ def run_bundle(bundle, command_tests, environment, deadline, log):
     return 0
 
 
-def run_target(target, bin_path, command_tests):
+def run_target(target, bin_path):
     started = time.monotonic()
     bundle = bin_path / f"{target}.xctest"
     if not bundle.is_dir():
@@ -114,7 +108,7 @@ def run_target(target, bin_path, command_tests):
         if target == DAEMON:
             environment["SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH"] = "1"
         try:
-            status = run_bundle(bundle, command_tests, environment, started + LIMIT, log)
+            status = run_bundle(bundle, environment, started + LIMIT, log)
         except (OSError, subprocess.SubprocessError) as error:
             print(f"::error::Could not run {target}: {error}", file=log)
             status = 1
@@ -148,14 +142,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-path", required=True, type=Path)
     parser.add_argument("--targets", required=True, help="Space-separated test target names")
-    parser.add_argument("--command-tests", action="store_true", help=f"Only run {COMMAND_SUITE}")
     args = parser.parse_args(argv)
     targets = args.targets.split()
     if not targets or any(not name.isidentifier() for name in targets) or len(set(targets)) != len(targets):
         parser.error("Expected one or more distinct test targets")
-    if args.command_tests and targets != [CLI]:
-        parser.error("--command-tests requires only " + CLI)
-    return run_targets(targets, lambda target: run_target(target, args.bin_path.resolve(), args.command_tests))
+    bin_path = args.bin_path.resolve()
+    return run_targets(targets, lambda target: run_target(target, bin_path))
 
 
 if __name__ == "__main__":

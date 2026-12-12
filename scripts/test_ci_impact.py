@@ -26,6 +26,7 @@ def graph():
                     target("TrailRuntimeTests", "Tests/Core", "TrailRuntime", "Support"),
                     target("TrailDaemonTests", "Tests/Server", "TrailDaemon", "Support"),
                     target("TrailCLITests", "Tests/Client", "TrailCommandLine"),
+                    target("TrailMCPTests", "Tests/Client", "TrailMCP"),
                     target("TrailIOSSharedTests", "Tests/Platforms"),
                     target("TrailIOSSimulatorToolsTests", "Tests/Platforms"),
                 ])
@@ -45,9 +46,20 @@ class ImpactTests(unittest.TestCase):
             ("Apps/TrailDesktop/Sources/Main.swift", ci.plan(["tests"], "TrailLoggingTests")),
             ("Executables/Sources/traild/Main.swift", ci.plan(["executables"])),
             ("Executables/Sources/trail/Main.swift", ci.plan(["executables"], command=True)),
+            ("Executables/Tests/TrailExecutableTests/TrailMCPCommandTests.swift",
+             ci.plan(["executables"], command=True)),
+            ("Executables/Tests/TrailExecutableTests/Fixtures/request.json",
+             ci.plan(["executables"], command=True)),
+            ("Executables/Tests/TrailExecutableTests/CLAUDE.md",
+             ci.plan(["guides", "executables"], command=True)),
             ("Tests/Client/TrailCLITests/Other.swift", ci.plan(["tests"], "TrailCLITests")),
             ("Tests/Client/TrailCLITests/TrailMCPCommandTests.swift",
-             ci.plan(["tests", "executables"], "TrailCLITests", True)),
+             ci.plan(["tests"], "TrailCLITests")),
+            ("Tests/Client/TrailMCPTests/ServerTests.swift", ci.plan(["tests"], "TrailMCPTests")),
+            ("Sources/Client/TrailMCP/Server.swift",
+             ci.plan(["tests", "executables"], "TrailCLITests TrailLoggingTests TrailMCPTests", True)),
+            ("Sources/Client/TrailCommandLine/Main.swift",
+             ci.plan(["tests", "executables"], "TrailCLITests TrailLoggingTests", True)),
             ("Tests/Support/Support/Fake.swift", ci.plan(["tests"], "TrailDaemonTests TrailRuntimeTests")),
             ("Tests/Support/pairing-sas-vectors.json", ci.plan(["tests"], "TrailClientTests TrailDaemonTests")),
             ("Tests/Fixtures/CrashReports/ios-simulator/report.ips",
@@ -56,21 +68,37 @@ class ImpactTests(unittest.TestCase):
             ("Sources/Core/TrailRuntime/Removed.swift",
              ci.plan(["tests", "executables"], "TrailDaemonTests TrailLoggingTests TrailRuntimeTests")),
             ("Sources/Client/TrailClient/Models/TrailClientModels.swift",
-             ci.plan(["tests", "executables"], "TrailCLITests TrailClientTests TrailLoggingTests TrailRuntimeTests", True)),
+             ci.plan(["tests", "executables"],
+                     "TrailCLITests TrailClientTests TrailLoggingTests TrailMCPTests TrailRuntimeTests", True)),
         ]:
             with self.subTest(path=path):
                 self.assertEqual(ci.select([path], graph)[0], expected)
 
-    @patch.dict(os.environ, BASE_SHA="base", GITHUB_SHA="head")
-    def test_moved_and_removed_command_extensions_still_run_against_the_binary(self):
-        old = ci.CLI_TESTS + "Old.swift"
-        new = ci.CLI_TESTS + "New.swift"
-        for path in [old, new]:
-            with patch.object(ci, "changed_files", return_value=[path]), patch.object(
-                subprocess, "check_output", side_effect=[f"base:{old}\0".encode(), f"head:{new}\0".encode()]
+    @patch.dict(os.environ, BASE_SHA="a" * 40, GITHUB_SHA="b" * 40)
+    def test_executable_test_removal_and_moves_use_both_paths(self):
+        removed = b":100644 000000 abc 000 D\0Executables/Tests/TrailExecutableTests/Old.swift\0"
+        for added, expected in [
+            (b"", ci.plan(["executables"], command=True)),
+            (b":000000 100644 000 abc A\0Executables/Tests/TrailExecutableTests/New.swift\0",
+             ci.plan(["executables"], command=True)),
+            (b":000000 100644 000 abc A\0Tests/Client/TrailCLITests/New.swift\0",
+             ci.plan(["tests", "executables"], "TrailCLITests", True)),
+        ]:
+            with self.subTest(added=added), patch.object(
+                subprocess, "check_output", side_effect=["a" * 40, removed + added]
             ):
-                self.assertEqual(ci.detect("pull_request", graph)[0],
-                                 ci.plan(["tests", "executables"], "TrailCLITests", True))
+                self.assertEqual(ci.detect("pull_request", graph if expected["targets"] else None)[0], expected)
+
+    def test_summary_names_the_selected_bundles_from_both_packages(self):
+        for result, expected in [
+            (ci.plan([]), "none"),
+            (ci.plan(["executables"], command=True), "TrailExecutableTests"),
+            (ci.plan(["tests"], "TrailCLITests"), "TrailCLITests"),
+            (ci.plan(["tests", "executables"], "TrailCLITests", True), "TrailCLITests, TrailExecutableTests"),
+            (ci.FULL, "all root bundles, TrailExecutableTests"),
+        ]:
+            with self.subTest(result=result):
+                self.assertEqual(ci.bundle_summary(result), expected)
 
     def test_graph_is_only_requested_for_swift_inputs(self):
         self.assertIsNone(ci.select(["Tests/Support/Support/Fake.swift"])[0])

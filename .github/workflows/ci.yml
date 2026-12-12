@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      pins: ${{ steps.pins.outcome }}
       graph: ${{ steps.select.outputs.graph }}
       plan: ${{ steps.select.outputs.plan }}
     steps:
@@ -31,6 +32,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 scripts/ci_impact.py
       - name: Check SwiftPM pins across both packages
+        id: pins
         run: python3 scripts/ci_pins.py
 
   # Package.swift declares additional targets on macOS. Documentation and tooling
@@ -100,7 +102,10 @@ jobs:
       actions: read
     name: macOS / Swift 6.4
     needs: [changes, graph]
-    if: ${{ !cancelled() && fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').tests != 'skip' }}
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.pins != 'failure') &&
+      fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').tests != 'skip'
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -148,7 +153,10 @@ jobs:
       actions: read
     name: macOS / Executables
     needs: [changes, graph]
-    if: ${{ !cancelled() && fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').executables != 'skip' }}
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.pins != 'failure') &&
+      fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').executables != 'skip'
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -165,18 +173,18 @@ jobs:
         uses: ./.github/actions/swift-cache
         with:
           kind: executables
-      - name: Build traild and trail
-        run: swift build --package-path Executables --force-resolved-versions --disable-index-store
+      - name: Build traild, trail and any selected subprocess tests
+        id: build
+        run: python3 scripts/ci_build.py --executables "$COMMAND"
       - name: Verify the deployment target
-        run: scripts/ci-deployment-target-gate.sh "$(swift build --package-path Executables --show-bin-path)/traild"
+        env:
+          BIN: ${{ steps.build.outputs.bin }}
+        run: scripts/ci-deployment-target-gate.sh "$BIN/traild"
       - name: Check listener startup and shutdown
         env:
           TRAIL_HOME: ${{ runner.temp }}/trail-r1-${{ github.run_id }}-${{ github.run_attempt }}
-        run: scripts/ci-listener-smoke.sh
-      - name: Build the command tests
-        id: build
-        if: env.COMMAND == 'run'
-        run: python3 scripts/ci_build.py TrailCLITests
+          BIN: ${{ steps.build.outputs.bin }}
+        run: scripts/ci-listener-smoke.sh "$BIN"
       - name: Verify both lockfiles
         run: git diff --exit-code -- Executables/Package.resolved Package.resolved
       - name: Save SwiftPM build
@@ -194,7 +202,8 @@ jobs:
         if: env.COMMAND == 'run'
         env:
           BIN: ${{ steps.build.outputs.bin }}
-        run: python3 scripts/ci_test_targets.py --bin-path "$BIN" --targets TrailCLITests --command-tests
+          TARGETS: ${{ steps.build.outputs.targets }}
+        run: python3 scripts/ci_test_targets.py --bin-path "$BIN" --targets "$TARGETS"
 
   ci:
     name: CI

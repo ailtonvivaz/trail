@@ -9,6 +9,8 @@ from ci_impact import FULL, JOBS
 def check(needs, event):
     if set(needs) != {"changes", "graph", *JOBS} or needs["changes"]["result"] != "success":
         raise ValueError("Missing job or failed change detection")
+    if needs["changes"]["outputs"].get("pins") != "success":
+        raise ValueError("SwiftPM pin verification did not pass")
     graph = needs["changes"]["outputs"]["graph"]
     if graph not in ("true", "false"):
         raise ValueError("Missing graph decision")
