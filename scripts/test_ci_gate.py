@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -55,6 +56,18 @@ class GateTests(unittest.TestCase):
 
 
 class BuildTests(unittest.TestCase):
+    @patch.dict(os.environ, {"PATH": "/usr/bin", "HOME": "/Users/dev", "DEVELOPER_DIR": "/Developer",
+                            "GITHUB_OUTPUT": "volatile", "GITHUB_RUN_ID": "123", "GH_TOKEN": "secret"}, clear=True)
+    def test_manifest_inputs_are_stable_and_track_optional_library(self):
+        with patch("ci_build.Path.is_file", return_value=False):
+            before = ci_build.swift_environment()
+            os.environ.update(GITHUB_OUTPUT="other", GITHUB_RUN_ID="456")
+            self.assertEqual(ci_build.swift_environment(), before)
+        self.assertEqual(before, {"PATH": "/usr/bin", "HOME": "/Users/dev", "DEVELOPER_DIR": "/Developer",
+                                  "TRAIL_CI_IDEVICE": "False"})
+        with patch("ci_build.Path.is_file", return_value=True):
+            self.assertNotEqual(ci_build.swift_environment(), before)
+
     @patch("ci_build.os.access", return_value=True)
     @patch("ci_build.Path.is_file", return_value=True)
     @patch("ci_build.subprocess.check_output")
@@ -69,8 +82,10 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(targets, ["AdditionalTests", "TrailExecutableTests"])
         self.assertEqual(path, Path("/products"))
         run.assert_called_once_with(["swift", "build", "--package-path", "Executables",
-                                     "--scratch-path", str(scratch), "--force-resolved-versions",
-                                     "--disable-index-store", "--build-tests"], check=True)
+                                     "--scratch-path", str(scratch), "--manifest-cache", "local",
+                                     "--force-resolved-versions", "--disable-index-store",
+                                     "-debug-info-format", "none", "--build-tests"],
+                                    check=True, env=ci_build.swift_environment())
         self.assertIn(str(scratch), output.call_args.args[0])
 
     @patch("ci_build.subprocess.check_output", return_value='{"targets":[]}')

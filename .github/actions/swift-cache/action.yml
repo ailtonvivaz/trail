@@ -34,8 +34,8 @@ runs:
         PR: ${{ github.event.pull_request.number }}
         KIND: ${{ inputs.kind }}
         LOCKS: >-
-          ${{ inputs.kind == 'tests' && hashFiles('Package.swift', 'Package.resolved') ||
-              hashFiles('Package.swift', 'Package.resolved', 'Executables/Package.swift', 'Executables/Package.resolved') }}
+          ${{ inputs.kind == 'tests' && hashFiles('scripts/ci_build.py', 'Package.swift', 'Package.resolved') ||
+              hashFiles('scripts/ci_build.py', 'Package.swift', 'Package.resolved', 'Executables/Package.swift', 'Executables/Package.resolved') }}
       run: python3 scripts/ci_cache.py key
 
     - name: Restore pinned Git repositories
@@ -59,6 +59,7 @@ runs:
           .build/artifacts
           .build/workspace-state.json
           .build/plugins
+          .build/manifest.db
           .build/manifest.pif
           .build/out
           .build/debug
@@ -110,6 +111,7 @@ runs:
           .build/artifacts
           .build/workspace-state.json
           .build/plugins
+          .build/manifest.db
           .build/manifest.pif
           .build/out
           .build/debug

@@ -33,7 +33,7 @@ jobs:
           kind: tests
 
       - name: Build the tests
-        run: swift build --force-resolved-versions --disable-index-store --build-tests
+        run: python3 scripts/ci_build.py all
 
       - name: Boot an ephemeral iPhone Simulator for real conformance
         id: ios_simulator
