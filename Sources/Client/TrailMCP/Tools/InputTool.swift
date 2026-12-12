@@ -622,7 +622,7 @@ private extension InputTool {
         [
             Verb(
                 name: "tap", title: "Tap", kind: "tap", scope: .either,
-                description: "Taps a screen point (point, normalized 0..1) or an element (query). A point also works while the lock screen is showing; an element waits for the unlock. fingers 2...5 taps with that many fingers side by side at once (a two-finger tap), around the point or the element's center. Answers changed, terminal and screen (lines; elements with format full).",
+                description: "Taps a screen point (point, normalized 0..1) or an element (query). Stop at the lock screen. fingers 2...5 taps with that many fingers side by side at once (a two-finger tap), around the point or the element's center. Answers changed, terminal and screen (lines; elements with format full).",
                 fields: pointFields.merging(elementFields) { $1 }
                     .merging(["fingers": fingersSchema(minimum: 1, description: fingersTapDescription)]) { $1 },
                 actionKeys: ["point", "application", "query", "fingers"]
@@ -676,7 +676,7 @@ private extension InputTool {
             ),
             Verb(
                 name: "type_text", title: "Type text", kind: "type", scope: .elementOptional,
-                description: "Types text, appending: into the focused field, or into the element named by query (it taps it first). Works on the lock screen without query, so a PIN can be entered. To replace a value use fill.",
+                description: "Types text, appending: into the focused field, or into the element named by query (it taps it first). Leave device credentials to the owner. To replace a value use fill.",
                 fields: elementFields.merging(["text": TrailMCPSchema.string()]) { $1 },
                 required: ["text"],
                 actionKeys: ["application", "query", "text"]

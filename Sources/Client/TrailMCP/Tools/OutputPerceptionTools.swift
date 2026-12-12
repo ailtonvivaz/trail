@@ -311,32 +311,12 @@ enum OutputPerceptionTools {
     }
     switch screen.kind {
     case .lockScreen:
-      let entry = switch screen.credential {
-      case .pin: "PIN"
-      case .password: "password"
-      case .pattern: "pattern"
-      case .swipe, nil: "credential"
-      }
-      if screen.credential == .pattern {
-        let pattern = captureShows ? "Ask the user to unlock the device." : "A pattern can't be drawn blind: ask the user to unlock the device."
-        return "The lock screen's pattern entry is protected. \(black) \(pattern)"
-      }
-      return "The lock screen's \(entry) entry is protected. \(black) Ask the user to unlock the device, or for the \(entry), and type it (then press Enter)."
+      return "Stop. Let the owner unlock the device privately. Never request, enter or store the credential."
     case .credentialConfirmation:
-      let entry = switch screen.credential {
-      case .pin: "PIN"
-      case .password: "password"
-      case .pattern: "pattern"
-      case .swipe, nil: "credential"
-      }
-      if screen.credential == .pattern {
-        let pattern = captureShows ? "Ask the user, or press Back to cancel." : "A pattern can't be drawn blind: ask the user, or press Back to cancel."
-        return "Android asks for the device's pattern to go on, on a protected screen. \(black) \(pattern)"
-      }
-      return "Android asks for the device's \(entry) to go on, on a protected screen. \(black) Ask the user for the \(entry) and type it (then press Enter), or press Back to cancel."
+      return "Stop. Let the owner confirm privately on the device. Never request, enter or store the credential."
     case .biometricPrompt:
       let app = screen.packageName.map { " for \($0)" } ?? ""
-      return "A fingerprint prompt\(app) is showing and is protected. \(black) Use respond_biometric_prompt to match or fail the fingerprint, or ask the user."
+      return "A fingerprint prompt\(app) is showing and is protected. \(black) Only simulate an authorized app challenge on a supported emulator. Otherwise leave it to the owner."
     case .application:
       let app = screen.packageName.map { "\($0)'s" } ?? "An app's"
       return "\(app) screen is protected (FLAG_SECURE). \(black) snapshot may still read its elements; otherwise ask the user what it shows."

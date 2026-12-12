@@ -1105,7 +1105,7 @@ public struct SessionList: Codable, Hashable, Sendable {
 /// Whether the device's lock screen holds the Session back.
 ///
 /// `locked`: the lock screen shows. Screenshots, the screen stream and tap, type and key input
-/// work, so the user (or an agent the user gave the PIN to) can unlock it; what needs the
+/// work, so the owner can unlock it privately; what needs the
 /// unlocked device fails with `device_not_ready` and reason `device_locked`. `unlocking`: just
 /// unlocked, Trail is preparing it; retry in a few seconds. `unlocked`: fully usable. Trail
 /// never unlocks a device by itself.

@@ -23,7 +23,7 @@ struct TrailMCPProtectedScreenTests {
         let content = try #require(result.structuredContent?.objectValue)
         #expect(content["protectedScreen"]?.objectValue?["kind"] == "lockScreen")
         #expect(content["protectedScreen"]?.objectValue?["credential"] == "pin")
-        #expect(content["guidance"]?.stringValue?.contains("Ask the user to unlock the device, or for the PIN") == true)
+        #expect(content["guidance"]?.stringValue?.contains("Let the owner unlock the device privately.") == true)
         #expect(text(result) == "The screen is protected (lockScreen) on \(androidDevice).")
         #expect(
             TrailMCPSchemaConformance.violations(
@@ -83,12 +83,17 @@ struct TrailMCPProtectedScreenTests {
         #expect(result.isError != true)
     }
 
-    @Test("Guidance never tells an agent to draw a pattern blind")
-    func patternGuidance() {
-        let guidance = OutputPerceptionTools.protectedScreenGuidance(
-            ProtectedScreen(kind: .lockScreen, credential: .pattern)
-        )
-        #expect(guidance.contains("can't be drawn blind"))
+    @Test("Only the owner handles device credentials, even when they are visible",
+          arguments: [false, true])
+    func credentialGuidance(visible: Bool) {
+        for screen in [
+            ProtectedScreen(kind: .lockScreen, credential: .pattern),
+            ProtectedScreen(kind: .lockScreen, credential: .password),
+            ProtectedScreen(kind: .credentialConfirmation, credential: .pin),
+        ] {
+            let guidance = OutputPerceptionTools.protectedScreenGuidance(screen, captureShows: visible)
+            #expect(guidance.contains("Never request, enter or store the credential."))
+        }
     }
 
     @Test("On a device whose capture shows protected screens, guidance never says the image is black")

@@ -4,12 +4,12 @@ import TrailInstallation
 import TrailLogging
 import TrailMCP
 
-/// Puts Trail in the user's coding agents: the Trail skill in their skills folder and the Trail
+/// Puts Trail in the user's coding agents: the Trail skills in their skills folder and the Trail
 /// MCP server in their configuration.
 struct IntegrationsCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "integrations",
-        abstract: "Install the Trail skill and register the Trail MCP server in Claude Code and Codex.",
+        abstract: "Install Trail skills and register the Trail MCP server in Claude Code and Codex.",
         subcommands: [
             IntegrationsStatusCommand.self,
             IntegrationsInstallSkillCommand.self,
@@ -55,8 +55,8 @@ struct IntegrationsCommand: ParsableCommand {
         switch state {
         case .notInstalled: "not installed"
         case .installed: "installed"
-        case .outdated: "installed from another Trail version (install-skill updates it)"
-        case .foreign(let what): "not Trail's: \(what) (install-skill --force replaces it)"
+        case .outdated: "incomplete or outdated (run install-skill to update)"
+        case .foreign(let what): "conflict (\(what))"
         }
     }
 
@@ -73,7 +73,7 @@ struct IntegrationsCommand: ParsableCommand {
 struct IntegrationsStatusCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "status",
-        abstract: "Show whether each agent is detected and whether the Trail skill and MCP server are in it."
+        abstract: "Show whether each agent is detected and whether the Trail skills and MCP server are in it."
     )
 
     mutating func run() throws {
@@ -98,12 +98,12 @@ struct IntegrationsStatusCommand: ParsableCommand {
 struct IntegrationsInstallSkillCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "install-skill",
-        abstract: "Write this Trail's skill into an agent's skills folder (claude-code, codex, or all)."
+        abstract: "Install or update Trail skills for Claude Code, Codex, or both."
     )
 
     @Argument(help: "claude-code, codex, or all.") var agent: String
-    @Flag(name: .long, help: "Remove Trail's skill instead.") var remove = false
-    @Flag(name: .long, help: "Replace a skill folder or link Trail did not write.") var force = false
+    @Flag(name: .long, help: "Remove the unmodified Trail skills.") var remove = false
+    @Flag(name: .long, help: "Move conflicts to .trail-backup-<id> beside the skills folder before installing.") var force = false
 
     mutating func run() throws {
         for agent in try IntegrationsCommand.agents(agent) {

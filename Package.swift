@@ -533,9 +533,12 @@ var targets: [Target] = [
         ],
         path: "Tests/Client/TrailClientTests",
     ),
+    .executableTarget(name: "TrailSkillGenerator", path: "scripts/TrailSkillGenerator"),
+    .plugin(name: "TrailSkillPlugin", capability: .buildTool(), dependencies: ["TrailSkillGenerator"]),
     .target(
         name: "TrailMCP",
         dependencies: [
+            .product(name: "Crypto", package: "swift-crypto"),
             "TrailLogging",
             "TrailClient",
             "TrailInstallation",
@@ -544,10 +547,12 @@ var targets: [Target] = [
             .product(name: "ServiceLifecycle", package: "swift-service-lifecycle"),
         ],
         path: "Sources/Client/TrailMCP",
+        plugins: [.plugin(name: "TrailSkillPlugin")],
     ),
     .testTarget(
         name: "TrailMCPTests",
         dependencies: [
+            "TrailWorkspace",
             "TrailMCP",
             "TrailClient",
             "TrailInstallation",

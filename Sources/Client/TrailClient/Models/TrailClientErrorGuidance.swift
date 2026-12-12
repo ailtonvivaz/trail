@@ -177,10 +177,8 @@ public struct TrailClientErrorGuidance: Sendable {
         let reason = error.details.first { $0.key == "reason" }?.value
         switch reason {
         case "device_locked":
-            return "The device is locked: its lock screen is showing. Take a screenshot to see it. "
-                + "Ask the user to unlock it, or ask for the PIN and enter it with \(surface.input) "
-                + "(tap the field or keys, type the digits, press return). Screenshots, the "
-                + "screen stream and input work while locked; retry \(surface.call) once it is unlocked. "
+            return "The device is locked. Stop and ask the owner to unlock it privately. "
+                + "Never request, enter or store the PIN. Check app focus and read a fresh snapshot before continuing. "
                 + "More in \(surface.recoveryReference)."
         case "device_unlocking":
             return "The device was just unlocked and Trail is still preparing it. "
@@ -270,14 +268,14 @@ extension TrailClientErrorGuidance {
             return "More than one element matches that target. Add a role or an index, or use the id "
                 + "of the one you mean from \(surface.snapshot)."
         case .runnerUnavailable:
-            return "The helper that drives the app is not answering. Retry \(surface.call) once; if it "
-                + "fails again, check the device with \(surface.listDevices)."
+            return "The helper that drives the app is not answering. Check the device with \(surface.listDevices). "
+                + "Read the screen again before continuing. Do not repeat an action with an uncertain outcome."
         case .timeout:
-            return "The device did not answer in time. Read the screen with \(surface.snapshot) to "
-                + "see where it is, then retry \(surface.call)."
+            return "The device did not respond in time. Check the current screen with \(surface.snapshot). "
+                + "Do not repeat an action with an uncertain outcome."
         case .actionOutcomeUnknown:
-            return "The action may have happened. Read the screen with \(surface.snapshot) before "
-                + "repeating it, or it may run twice."
+            return "The action may have happened. Check the result with \(surface.snapshot). "
+                + "Do not repeat an action with an uncertain outcome."
         case .daemonUnavailable:
             return "Trail's background service is not reachable. Open the Trail app or retry in a "
                 + "few seconds; \(surface.listDevices) works again once it is back."

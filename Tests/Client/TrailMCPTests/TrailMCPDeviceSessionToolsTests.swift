@@ -423,7 +423,7 @@ func briefListContent() async throws {
         #expect(await fake.invocations == [.probeSession(deviceID: "short-ref")])
     }
 
-    @Test("A locked device's probe carries deviceLock and tells the agent what still works")
+    @Test("A locked device’s probe leaves unlocking to the user")
     func lockedProbeGuidesTheAgent() async throws {
         let expected = SessionProbeResult(
             session: makeSession(deviceID: "android:locked"),
@@ -448,7 +448,7 @@ func briefListContent() async throws {
             return
         }
         #expect(text.contains("locked"))
-        #expect(text.contains("ask the user"))
+        #expect(text.contains("ask the user to unlock it privately"))
     }
 
     @Test("A device_locked failure gives the agent Trail's own unlock guidance")
@@ -460,7 +460,7 @@ func briefListContent() async throws {
             details: [.init(key: "reason", value: "device_locked")]
         )
         let guidance = TrailMCPResult.agentGuidance(for: locked)
-        #expect(guidance?.contains("PIN") == true)
+        #expect(guidance?.contains("Never request, enter or store the PIN") == true)
         #expect(guidance?.contains("Daemon text") == false)
         #expect(TrailMCPResult.agentGuidance(for: TrailClientError(
             code: .deviceNotReady,

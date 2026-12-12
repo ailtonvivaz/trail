@@ -18,7 +18,7 @@ The daemon's clients in Swift: `TrailClient` (REST + WebSocket client, observati
   - CLI: `TrailCommandLine/` (root `TrailCommand.swift`); every device command takes `--device` and `--json`, and
     an effect that needs a yes takes `--confirm` (`TrailConfirmationOptions`).
   - The CLI↔MCP map: `cliCommands` in `TrailMCP/Skill/TrailSkill.swift`, one entry per tool; the agent guides in
-    `TrailSkillContent.swift`.
+    `skills/trail*/SKILL.md` and `skills/trail*/references/*.md` at the package root, embedded by `TrailSkillPlugin`.
 
 ## Responses
 

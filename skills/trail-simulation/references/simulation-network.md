@@ -1,0 +1,3 @@
+# Network conditions
+
+Check `trail network traffic status`. Use only authorized traffic with `source` set to `proxy` on a supported simulator or emulator. JavaScript traffic cannot be shaped. Conditions apply to intercepted requests. Check `trail network condition status --traffic example-traffic` with the actual traffic ID. For a scoped offline test use `trail network condition apply --traffic example-traffic --profile offline`. Check the app’s next request. Use `trail network condition clear --traffic example-traffic` only if previously unshaped. Physical Android refuses interception. Never infer device-wide connectivity from a proxy result.
