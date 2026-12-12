@@ -30,6 +30,8 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 scripts/ci_impact.py
+      - name: Check SwiftPM pins across both packages
+        run: python3 scripts/ci_pins.py
 
   # Package.swift declares additional targets on macOS. Documentation and tooling
   # changes can finish on Linux without waiting for an Xcode runner.
