@@ -7,6 +7,72 @@ import TrailRuntime
 
 @Suite("iOS Simulator shared Hooks coordinator")
 struct IOSSimulatorHooksCoordinatorCameraTests {
+    @Test("A live microphone source changes in place and releasing it preserves Camera")
+    func microphoneReconfiguration() async throws {
+        let fixture = try HooksCoordinatorFixture(testName: "microphone-live")
+        defer { fixture.removeTemporaryFiles() }
+        let executor = StatefulHooksCommandExecutor()
+        let coordinator = fixture.coordinator(executor: executor)
+        let owner = HookOwnerIdentity(sessionID: "session-live", generation: 1)
+        _ = try await coordinator.activateCamera(
+            nativeIdentifier: fixture.nativeIdentifier,
+            owner: owner,
+            applicationID: "com.example.Camera",
+            framePath: fixture.frameURL.path
+        )
+        let cameraEnvironment = executor.environment
+        var shared = cameraEnvironment
+        shared["TRAIL_HOOKS_BUNDLE_IDS"] = "com.example.Camera,com.example.Recorder"
+        shared["TRAIL_MICROPHONE_CONFIG"] = fixture.paths.microphoneConfig.path
+
+        for source in ["file", "silence"] {
+            let config = Data(#"{"source":"\#(source)"}"#.utf8)
+            try await coordinator.activateMicrophone(
+                nativeIdentifier: fixture.nativeIdentifier,
+                owner: owner,
+                applicationID: "com.example.Recorder",
+                config: config
+            )
+            #expect(try Data(contentsOf: fixture.paths.microphoneConfig) == config)
+            #expect(executor.environment == shared)
+        }
+
+        try await coordinator.deactivateMicrophone(nativeIdentifier: fixture.nativeIdentifier, owner: owner)
+        #expect(executor.environment == cameraEnvironment)
+        #expect(!FileManager.default.fileExists(atPath: fixture.paths.microphoneConfig.path))
+    }
+
+    @Test("Failed microphone deactivation restores the config and keeps the owner for retry")
+    func microphoneDeactivationRollback() async throws {
+        let fixture = try HooksCoordinatorFixture(testName: "microphone-rollback")
+        defer { fixture.removeTemporaryFiles() }
+        let executor = StatefulHooksCommandExecutor()
+        let coordinator = fixture.coordinator(executor: executor)
+        let owner = HookOwnerIdentity(sessionID: "session-retry", generation: 2)
+        let config = Data(#"{"source":"speech"}"#.utf8)
+        try await coordinator.activateMicrophone(
+            nativeIdentifier: fixture.nativeIdentifier,
+            owner: owner,
+            applicationID: "com.example.Recorder",
+            config: config
+        )
+        let environment = executor.environment
+        executor.failNextMutation(of: "TRAIL_MICROPHONE_CONFIG")
+
+        do {
+            try await coordinator.deactivateMicrophone(nativeIdentifier: fixture.nativeIdentifier, owner: owner)
+            Issue.record("Expected a microphone hook mutation failure")
+        } catch let error as TrailError {
+            #expect(error.code == .hostTransportUnavailable)
+        }
+        #expect(executor.environment == environment)
+        #expect(try Data(contentsOf: fixture.paths.microphoneConfig) == config)
+
+        try await coordinator.deactivateMicrophone(nativeIdentifier: fixture.nativeIdentifier, owner: owner)
+        #expect(executor.environment == [:])
+        #expect(!FileManager.default.fileExists(atPath: fixture.paths.microphoneConfig.path))
+    }
+
     @Test("Camera and Network share one hook owner without clearing each other")
     func cameraAndNetworkShareDesiredState() async throws {
         let fixture = try HooksCoordinatorFixture(testName: "shared-domains")

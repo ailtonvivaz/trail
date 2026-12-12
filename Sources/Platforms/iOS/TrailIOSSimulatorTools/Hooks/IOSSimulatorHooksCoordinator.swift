@@ -7,6 +7,7 @@ struct IOSSimulatorHooksPaths: Sendable {
     let directory: URL
     let networkConfig: URL
     let networkHandshake: URL
+    let microphoneConfig: URL
     let cameraConfig: URL
     let cameraHandshake: URL
     let cameraCaptureState: URL
@@ -21,6 +22,7 @@ struct IOSSimulatorHooksPaths: Sendable {
             .appendingPathComponent(String(safe), isDirectory: true)
         networkConfig = directory.appendingPathComponent("network.json")
         networkHandshake = directory.appendingPathComponent("network-handshake.json")
+        microphoneConfig = directory.appendingPathComponent("microphone.json")
         cameraConfig = directory.appendingPathComponent("camera.json")
         cameraHandshake = directory.appendingPathComponent("camera-handshake.json")
         cameraCaptureState = directory.appendingPathComponent("camera-capture.json")
@@ -29,7 +31,7 @@ struct IOSSimulatorHooksPaths: Sendable {
 
 /// Session generation that owns one shared-hooks domain on a Simulator.
 ///
-/// Network and Camera may coexist, but a stale Session generation cannot replace or clear the
+/// Network, Camera and Microphone can coexist. A stale Session generation cannot replace or clear the
 /// same domain owned by a newer generation.
 struct HookOwnerIdentity: Sendable, Hashable {
     let sessionID: String
@@ -50,6 +52,7 @@ public actor IOSSimulatorHooksCoordinator {
     private enum HookDomain: String, Sendable, Hashable {
         case network
         case camera
+        case microphone
     }
 
     private struct HookOwnerKey: Sendable, Hashable {
@@ -69,6 +72,7 @@ public actor IOSSimulatorHooksCoordinator {
         let bundleIDs: String?
         let proxyConfigPath: String?
         let cameraConfigPath: String?
+        let microphoneConfigPath: String?
     }
 
     private struct DeviceHookState: Sendable {
@@ -121,6 +125,7 @@ public actor IOSSimulatorHooksCoordinator {
         let networkConfig: Data?
         let networkHandshake: Data?
         let cameraConfig: Data?
+        let microphoneConfig: Data?
         let cameraHandshake: Data?
         let cameraCaptureState: Data?
     }
@@ -246,34 +251,16 @@ public actor IOSSimulatorHooksCoordinator {
         applicationID: String,
         caCertificatePath: String?
     ) async throws -> NetworkActivation {
-        try await beginTransaction(nativeIdentifier)
-        defer { endTransaction(nativeIdentifier) }
-
         let paths = paths(for: nativeIdentifier)
-        let previous = try await remoteState(nativeIdentifier: nativeIdentifier)
-        let localSnapshot = try localSnapshot(paths: paths)
-        let dylibURL = try await requireDylib(capability: HookDomain.network.rawValue)
-        var next = devices[nativeIdentifier] ?? DeviceHookState(
-            baseline: previous,
-            owners: [:],
-            releasedOwners: [:],
-            canonicalDylibPath: nil
-        )
-        try claim(
-            owner,
+        try await activate(
             domain: .network,
+            nativeIdentifier: nativeIdentifier,
+            owner: owner,
             applicationID: applicationID,
-            configPath: paths.networkConfig.path,
-            dylibPath: dylibURL.path,
-            state: &next,
-            nativeIdentifier: nativeIdentifier
-        )
-
-        var caInstalled = false
-        do {
-            try prepareDirectory(paths)
-            try removeIfPresent(paths.networkHandshake)
-            try write(
+            configPath: paths.networkConfig.path
+        ) { coordinator in
+            try coordinator.removeIfPresent(paths.networkHandshake)
+            try coordinator.write(
                 NetworkConfig(
                     enabled: true,
                     host: host,
@@ -287,32 +274,13 @@ public actor IOSSimulatorHooksCoordinator {
                 to: paths.networkConfig
             )
             if let caCertificatePath {
-                try await runSimctl([
+                try await coordinator.runSimctl([
                     "keychain", nativeIdentifier, "add-root-cert", caCertificatePath,
                 ])
-                caInstalled = true
             }
-            try await apply(
-                desiredState(for: next),
-                replacing: previous,
-                nativeIdentifier: nativeIdentifier
-            )
-            try Task.checkCancellation()
-            devices[nativeIdentifier] = next
-        } catch {
-            let localRollbackSucceeded = restore(localSnapshot, paths: paths)
-            let rollbackSucceeded = await restoreUncancelled(
-                previous,
-                nativeIdentifier: nativeIdentifier,
-                operation: "network activation"
-            )
-            if !localRollbackSucceeded || !rollbackSucceeded {
-                devices.removeValue(forKey: nativeIdentifier)
-            }
-            throw error
         }
 
-        return NetworkActivation(proxy: "\(host):\(port)", caInstalled: caInstalled)
+        return NetworkActivation(proxy: "\(host):\(port)", caInstalled: caCertificatePath != nil)
     }
 
     /// Compatibility clear preserves the exact command ordering while still reconciling
@@ -334,7 +302,8 @@ public actor IOSSimulatorHooksCoordinator {
                 dylibPath: observed.dylibPath,
                 bundleIDs: observed.bundleIDs,
                 proxyConfigPath: nil,
-                cameraConfigPath: observed.cameraConfigPath
+                cameraConfigPath: observed.cameraConfigPath,
+                microphoneConfigPath: observed.microphoneConfigPath
             )
             var next = devices[nativeIdentifier]
                 ?? recoveredState(from: observed, excluding: .network)
@@ -452,38 +421,21 @@ public actor IOSSimulatorHooksCoordinator {
         applicationID: String,
         framePath: String
     ) async throws -> CameraHookActivation {
-        try await beginTransaction(nativeIdentifier)
-        defer { endTransaction(nativeIdentifier) }
-
         let paths = paths(for: nativeIdentifier)
-        let previous = try await remoteState(nativeIdentifier: nativeIdentifier)
-        let localSnapshot = try localSnapshot(paths: paths)
-        let dylibURL = try await requireDylib(capability: HookDomain.camera.rawValue)
-        var next = devices[nativeIdentifier] ?? DeviceHookState(
-            baseline: previous,
-            owners: [:],
-            releasedOwners: [:],
-            canonicalDylibPath: nil
-        )
-        try claim(
-            owner,
+        try await activate(
             domain: .camera,
+            nativeIdentifier: nativeIdentifier,
+            owner: owner,
             applicationID: applicationID,
-            configPath: paths.cameraConfig.path,
-            dylibPath: dylibURL.path,
-            state: &next,
-            nativeIdentifier: nativeIdentifier
-        )
-
-        do {
-            try prepareDirectory(paths)
-            try carryOverCameraHandshake(
+            configPath: paths.cameraConfig.path
+        ) { coordinator in
+            try coordinator.carryOverCameraHandshake(
                 paths: paths,
                 owner: owner,
                 applicationID: applicationID,
                 nativeIdentifier: nativeIdentifier
             )
-            try write(
+            try coordinator.write(
                 CameraConfig(
                     enabled: true,
                     framePath: framePath,
@@ -495,24 +447,6 @@ public actor IOSSimulatorHooksCoordinator {
                 ),
                 to: paths.cameraConfig
             )
-            try await apply(
-                desiredState(for: next),
-                replacing: previous,
-                nativeIdentifier: nativeIdentifier
-            )
-            try Task.checkCancellation()
-            devices[nativeIdentifier] = next
-        } catch {
-            let localRollbackSucceeded = restore(localSnapshot, paths: paths)
-            let rollbackSucceeded = await restoreUncancelled(
-                previous,
-                nativeIdentifier: nativeIdentifier,
-                operation: "camera activation"
-            )
-            if !localRollbackSucceeded || !rollbackSucceeded {
-                devices.removeValue(forKey: nativeIdentifier)
-            }
-            throw error
         }
 
         return CameraHookActivation(
@@ -649,7 +583,93 @@ public actor IOSSimulatorHooksCoordinator {
         }
     }
 
+    // MARK: Microphone
+
+    nonisolated func microphoneHooksDirectory(for nativeIdentifier: String) -> URL {
+        IOSSimulatorHooksPaths(configuration: configuration, nativeIdentifier: nativeIdentifier).directory
+    }
+
+    func activateMicrophone(
+        nativeIdentifier: String,
+        owner: HookOwnerIdentity,
+        applicationID: String,
+        config: Data
+    ) async throws {
+        let paths = paths(for: nativeIdentifier)
+        try await activate(
+            domain: .microphone,
+            nativeIdentifier: nativeIdentifier,
+            owner: owner,
+            applicationID: applicationID,
+            configPath: paths.microphoneConfig.path
+        ) { _ in
+            try config.write(to: paths.microphoneConfig, options: .atomic)
+        }
+    }
+
+    func deactivateMicrophone(
+        nativeIdentifier: String,
+        owner: HookOwnerIdentity
+    ) async throws {
+        try await deactivate(domain: .microphone, nativeIdentifier: nativeIdentifier, owner: owner)
+    }
+
     // MARK: Transactions and ownership
+
+    private func activate(
+        domain: HookDomain,
+        nativeIdentifier: String,
+        owner: HookOwnerIdentity,
+        applicationID: String,
+        configPath: String,
+        prepare: @Sendable (isolated IOSSimulatorHooksCoordinator) async throws -> Void
+    ) async throws {
+        try await beginTransaction(nativeIdentifier)
+        defer { endTransaction(nativeIdentifier) }
+
+        let paths = paths(for: nativeIdentifier)
+        let previous = try await remoteState(nativeIdentifier: nativeIdentifier)
+        let localSnapshot = try localSnapshot(paths: paths)
+        let dylibURL = try await requireDylib(capability: domain.rawValue)
+        var next = devices[nativeIdentifier] ?? DeviceHookState(
+            baseline: previous,
+            owners: [:],
+            releasedOwners: [:],
+            canonicalDylibPath: nil
+        )
+        try claim(
+            owner,
+            domain: domain,
+            applicationID: applicationID,
+            configPath: configPath,
+            dylibPath: dylibURL.path,
+            state: &next,
+            nativeIdentifier: nativeIdentifier
+        )
+
+        do {
+            try prepareDirectory(paths)
+            try await prepare(self)
+            try await apply(
+                desiredState(for: next),
+                replacing: previous,
+                nativeIdentifier: nativeIdentifier
+            )
+            try Task.checkCancellation()
+            devices[nativeIdentifier] = next
+        } catch {
+            let localRollbackSucceeded = restore(localSnapshot, paths: paths)
+            let rollbackSucceeded = await restoreUncancelled(
+                previous,
+                nativeIdentifier: nativeIdentifier,
+                operation: "\(domain.rawValue) activation"
+            )
+            if !localRollbackSucceeded || !rollbackSucceeded {
+                devices.removeValue(forKey: nativeIdentifier)
+            }
+            throw error
+        }
+    }
 
     private func beginTransaction(_ nativeIdentifier: String) async throws {
         while transactions.contains(nativeIdentifier) {
@@ -717,7 +737,7 @@ public actor IOSSimulatorHooksCoordinator {
         {
             throw TrailError(
                 code: .claimConflict,
-                message: "Network and Camera must use the same immutable iOS hooks binary.",
+                message: "All iOS hooks must use the same immutable binary.",
                 details: [
                     .init(key: "device", value: nativeIdentifier),
                     .init(key: "domain", value: domain.rawValue),
@@ -854,6 +874,8 @@ public actor IOSSimulatorHooksCoordinator {
                 try write(disabledCameraConfig, to: paths.cameraConfig)
                 try removeIfPresent(paths.cameraHandshake)
                 try removeIfPresent(paths.cameraCaptureState)
+            case .microphone:
+                try removeIfPresent(paths.microphoneConfig)
             }
             try await apply(
                 desiredState(for: next),
@@ -880,15 +902,16 @@ public actor IOSSimulatorHooksCoordinator {
         from remote: RemoteState,
         excluding domain: HookDomain
     ) -> DeviceHookState {
-        let otherDomainHasConfiguration = switch domain {
-        case .network: remote.cameraConfigPath != nil
-        case .camera: remote.proxyConfigPath != nil
-        }
+        let proxy = domain == .network ? nil : remote.proxyConfigPath
+        let camera = domain == .camera ? nil : remote.cameraConfigPath
+        let microphone = domain == .microphone ? nil : remote.microphoneConfigPath
+        let otherDomainHasConfiguration = proxy != nil || camera != nil || microphone != nil
         let baseline = RemoteState(
             dylibPath: otherDomainHasConfiguration ? remote.dylibPath : nil,
             bundleIDs: otherDomainHasConfiguration ? remote.bundleIDs : nil,
-            proxyConfigPath: domain == .network ? nil : remote.proxyConfigPath,
-            cameraConfigPath: domain == .camera ? nil : remote.cameraConfigPath
+            proxyConfigPath: proxy,
+            cameraConfigPath: camera,
+            microphoneConfigPath: microphone
         )
         return DeviceHookState(
             baseline: baseline,
@@ -901,6 +924,7 @@ public actor IOSSimulatorHooksCoordinator {
     private func desiredState(for state: DeviceHookState) -> RemoteState {
         let network = state.owners.first { $0.key.domain == .network }?.value
         let camera = state.owners.first { $0.key.domain == .camera }?.value
+        let microphone = state.owners.first { $0.key.domain == .microphone }?.value
         var bundles = Self.bundleIDSet(state.baseline.bundleIDs)
         for owner in state.owners.values {
             bundles.insert(owner.applicationID)
@@ -912,7 +936,8 @@ public actor IOSSimulatorHooksCoordinator {
             dylibPath: dylib,
             bundleIDs: bundles.isEmpty ? nil : bundles.sorted().joined(separator: ","),
             proxyConfigPath: network?.configPath ?? state.baseline.proxyConfigPath,
-            cameraConfigPath: camera?.configPath ?? state.baseline.cameraConfigPath
+            cameraConfigPath: camera?.configPath ?? state.baseline.cameraConfigPath,
+            microphoneConfigPath: microphone?.configPath ?? state.baseline.microphoneConfigPath
         )
     }
 
@@ -998,6 +1023,7 @@ public actor IOSSimulatorHooksCoordinator {
             networkConfig: try readIfPresent(paths.networkConfig),
             networkHandshake: try readIfPresent(paths.networkHandshake),
             cameraConfig: try readIfPresent(paths.cameraConfig),
+            microphoneConfig: try readIfPresent(paths.microphoneConfig),
             cameraHandshake: try readIfPresent(paths.cameraHandshake),
             cameraCaptureState: try readIfPresent(paths.cameraCaptureState)
         )
@@ -1019,11 +1045,13 @@ public actor IOSSimulatorHooksCoordinator {
         let bundles = try await getenv("TRAIL_HOOKS_BUNDLE_IDS", nativeIdentifier: nativeIdentifier)
         let proxy = try await getenv("TRAIL_PROXY_CONFIG", nativeIdentifier: nativeIdentifier)
         let camera = try await getenv("TRAIL_CAMERA_CONFIG", nativeIdentifier: nativeIdentifier)
+        let microphone = try await getenv("TRAIL_MICROPHONE_CONFIG", nativeIdentifier: nativeIdentifier)
         return RemoteState(
             dylibPath: dylib,
             bundleIDs: bundles,
             proxyConfigPath: proxy,
-            cameraConfigPath: camera
+            cameraConfigPath: camera,
+            microphoneConfigPath: microphone
         )
     }
 
@@ -1036,6 +1064,7 @@ public actor IOSSimulatorHooksCoordinator {
             ("TRAIL_HOOKS_BUNDLE_IDS", current.bundleIDs, desired.bundleIDs),
             ("TRAIL_PROXY_CONFIG", current.proxyConfigPath, desired.proxyConfigPath),
             ("TRAIL_CAMERA_CONFIG", current.cameraConfigPath, desired.cameraConfigPath),
+            ("TRAIL_MICROPHONE_CONFIG", current.microphoneConfigPath, desired.microphoneConfigPath),
             ("DYLD_INSERT_LIBRARIES", current.dylibPath, desired.dylibPath),
         ]
         for (name, oldValue, newValue) in ordered where oldValue != newValue {
@@ -1058,6 +1087,7 @@ public actor IOSSimulatorHooksCoordinator {
     ) async throws {
         let ordered: [(String, String?, String?)] = [
             ("TRAIL_CAMERA_CONFIG", current.cameraConfigPath, desired.cameraConfigPath),
+            ("TRAIL_MICROPHONE_CONFIG", current.microphoneConfigPath, desired.microphoneConfigPath),
             ("DYLD_INSERT_LIBRARIES", current.dylibPath, desired.dylibPath),
             ("TRAIL_HOOKS_BUNDLE_IDS", current.bundleIDs, desired.bundleIDs),
         ]
@@ -1096,6 +1126,7 @@ public actor IOSSimulatorHooksCoordinator {
             ("TRAIL_HOOKS_BUNDLE_IDS", state.bundleIDs),
             ("TRAIL_PROXY_CONFIG", state.proxyConfigPath),
             ("TRAIL_CAMERA_CONFIG", state.cameraConfigPath),
+            ("TRAIL_MICROPHONE_CONFIG", state.microphoneConfigPath),
             ("DYLD_INSERT_LIBRARIES", state.dylibPath),
         ] {
             do {
@@ -1222,6 +1253,7 @@ public actor IOSSimulatorHooksCoordinator {
                 label: "network handshake"
             ),
             restore(snapshot.cameraConfig, to: paths.cameraConfig, label: "camera config"),
+            restore(snapshot.microphoneConfig, to: paths.microphoneConfig, label: "microphone config"),
             restore(
                 snapshot.cameraHandshake,
                 to: paths.cameraHandshake,

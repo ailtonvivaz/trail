@@ -13,7 +13,10 @@ import TrailRuntime
 public actor IOSHooksLibraryBuilder {
     /// The iOS version the hooks are built for.
     static let deploymentTarget = "17.0"
-    static let sourceFiles = ["TrailHooks.m", "TrailHooksGate.m", "TrailCameraHook.m", "TrailCameraFrame.c"]
+    static let sourceFiles = [
+        "TrailHooks.m", "TrailHooksGate.m", "TrailCameraHook.m", "TrailCameraFrame.c",
+        "TrailMicrophoneInput.m", "TrailMicrophoneRecorder.m",
+    ]
     static let frameworks = [
         "Foundation", "CFNetwork", "AVFoundation", "CoreMedia", "CoreVideo",
         "CoreImage", "CoreGraphics", "ImageIO", "QuartzCore",
