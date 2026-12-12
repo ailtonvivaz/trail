@@ -1,0 +1,131 @@
+public struct MicrophoneSelection: Codable, Hashable, Sendable {
+    public let source: String
+    public let applicationID: String?
+    public let path: String?
+    public let loop: Bool?
+    public let text: String?
+    public let voice: String?
+    public let language: String?
+
+    public init(
+        source: String,
+        applicationID: String? = nil,
+        path: String? = nil,
+        loop: Bool? = nil,
+        text: String? = nil,
+        voice: String? = nil,
+        language: String? = nil
+    ) {
+        self.source = source
+        self.applicationID = applicationID
+        self.path = path
+        self.loop = loop
+        self.text = text
+        self.voice = voice
+        self.language = language
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case source, path, loop, text, voice, language
+        case applicationID = "applicationId"
+    }
+}
+
+public struct MicrophonePreset: Codable, Hashable, Sendable, Identifiable {
+    /// Send an empty identifier when creating a new preset.
+    public let id: String
+    public let name: String
+    public let selection: MicrophoneSelection
+
+    public init(id: String = "", name: String, selection: MicrophoneSelection) {
+        self.id = id
+        self.name = name
+        self.selection = selection
+    }
+}
+
+public struct MicrophonePresetCollection: Codable, Hashable, Sendable {
+    public let applicationID: String
+    public let presets: [MicrophonePreset]
+
+    public init(applicationID: String, presets: [MicrophonePreset]) {
+        self.applicationID = applicationID
+        self.presets = presets
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case applicationID = "applicationId"
+        case presets
+    }
+}
+
+public struct MicrophoneState: Codable, Equatable, Sendable {
+    public let deviceID: String
+    public let supportedSources: [String]
+    public let unsupportedReason: String?
+    public let source: String
+    public let applicationID: String?
+    public let injecting: Bool
+    public let pending: Bool
+    public let permission: String
+    public let history: [MicrophoneEvent]
+    /// Measured audio level in 0...1, or nil when no measurement is available.
+    public let level: Double?
+
+    public init(
+        deviceID: String,
+        supportedSources: [String],
+        unsupportedReason: String? = nil,
+        source: String,
+        applicationID: String? = nil,
+        injecting: Bool,
+        pending: Bool,
+        permission: String,
+        history: [MicrophoneEvent],
+        level: Double? = nil
+    ) {
+        self.deviceID = deviceID
+        self.supportedSources = supportedSources
+        self.unsupportedReason = unsupportedReason
+        self.source = source
+        self.applicationID = applicationID
+        self.injecting = injecting
+        self.pending = pending
+        self.permission = permission
+        self.history = history
+        self.level = level
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case deviceID = "deviceId"
+        case supportedSources, unsupportedReason, source, injecting, pending, permission, history, level
+        case applicationID = "applicationId"
+    }
+}
+
+public struct MicrophoneEvent: Codable, Equatable, Sendable {
+    public let source: String
+    public let kind: String
+    /// Seconds since the Unix epoch.
+    public let timestamp: Double
+    /// Elapsed seconds for a completed injection.
+    public let duration: Double?
+    public let text: String?
+    public let fileName: String?
+
+    public init(
+        source: String,
+        kind: String,
+        timestamp: Double,
+        duration: Double? = nil,
+        text: String? = nil,
+        fileName: String? = nil
+    ) {
+        self.source = source
+        self.kind = kind
+        self.timestamp = timestamp
+        self.duration = duration
+        self.text = text
+        self.fileName = fileName
+    }
+}
