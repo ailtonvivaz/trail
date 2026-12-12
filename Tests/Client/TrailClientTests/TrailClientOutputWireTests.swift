@@ -5,12 +5,33 @@ import TrailAPITypes
 
 @Suite("TrailClient R2 output wire")
 struct TrailClientOutputWireTests {
+    @Test("An implicit read sends one request and returns the actual device and app")
+    func implicitRead() async throws {
+        let api = OutputAPIStub()
+        let wire = OpenAPIWireClient(api: api, requestedProtocol: .current)
+        let selector = "@session:mcp-01:@started"
+        let snapshot = try await wire.captureAgentPerceptionSnapshot(
+            deviceID: selector, applicationID: nil, clientKind: .mcp, clientInstanceID: "mcp-01"
+        )
+        let inputs = await api.recordedInputs()
+        #expect(inputs.perception.count == 1)
+        let input = try #require(inputs.perception.first)
+        switch input.body {
+        case let .json(body):
+            #expect(body.deviceId == selector)
+            #expect(body.applicationId == nil)
+            #expect(body.clientInstanceId == "mcp-01")
+        }
+        #expect(snapshot.deviceID == outputDeviceID)
+        #expect(snapshot.applicationID == outputApplicationID)
+    }
+
     @Test("AOT requests use the protocol and exact output identity bodies")
     func outputRequestsAndResponsesMapWithoutGeneratedTypesEscaping() async throws {
         let api = OutputAPIStub()
         let wire = OpenAPIWireClient(
             api: api,
-            requestedProtocol: TrailProtocolVersion(major: 0, minor: 1)
+            requestedProtocol: TrailProtocolVersion.current
         )
 
         let screenshot = try await wire.captureScreenImage(
@@ -32,7 +53,7 @@ struct TrailClientOutputWireTests {
         )
 
         #expect(screenshot.png == samplePNG())
-        #expect(screenshot.metadata.protocolVersion == TrailProtocolVersion(major: 0, minor: 1))
+        #expect(screenshot.metadata.protocolVersion == TrailProtocolVersion.current)
         #expect(screenshot.metadata.correlationID == "corr-output")
         #expect(screenshot.geometry.devicePhysicalOrientation == nil)
         #expect(snapshot.applicationID == outputApplicationID)
@@ -47,7 +68,7 @@ struct TrailClientOutputWireTests {
 
         let inputs = await api.recordedInputs()
         let screenshotInput = try #require(inputs.screenshot.first)
-        #expect(screenshotInput.headers.xTrailProtocolVersion == "0.1")
+        #expect(screenshotInput.headers.xTrailProtocolVersion == TrailProtocolVersion.current.description)
         switch screenshotInput.body {
         case let .json(body):
             #expect(body.deviceId == outputDeviceID)
@@ -57,7 +78,7 @@ struct TrailClientOutputWireTests {
 
         #expect(inputs.perception.count == 2)
         let perceptionInput = try #require(inputs.perception.first)
-        #expect(perceptionInput.headers.xTrailProtocolVersion == "0.1")
+        #expect(perceptionInput.headers.xTrailProtocolVersion == TrailProtocolVersion.current.description)
         switch perceptionInput.body {
         case let .json(body):
             #expect(body.deviceId == outputDeviceID)
@@ -83,7 +104,7 @@ struct TrailClientOutputWireTests {
         let api = OutputAPIStub(screenshotOutput: corruptedScreenshot(corruption))
         let wire = OpenAPIWireClient(
             api: api,
-            requestedProtocol: TrailProtocolVersion(major: 0, minor: 1)
+            requestedProtocol: TrailProtocolVersion.current
         )
 
         do {
@@ -105,7 +126,7 @@ struct TrailClientOutputWireTests {
         let api = OutputAPIStub(screenshotOutput: .default(
             statusCode: 409,
             .init(
-                headers: .init(xTrailProtocolVersion: "0.1"),
+                headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),
                 body: .json(.init(
                     ok: false,
                     error: .init(
@@ -121,7 +142,7 @@ struct TrailClientOutputWireTests {
         ))
         let wire = OpenAPIWireClient(
             api: api,
-            requestedProtocol: TrailProtocolVersion(major: 0, minor: 1)
+            requestedProtocol: TrailProtocolVersion.current
         )
 
         do {
@@ -143,12 +164,12 @@ struct TrailClientOutputWireTests {
     @Test("Perception rejects a projection other than the one requested")
     func perceptionProjectionMismatchIsRejected() async {
         let api = OutputAPIStub(perceptionOutput: .ok(.init(
-            headers: .init(xTrailProtocolVersion: "0.1"),
+            headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),
             body: .json(samplePerceptionResponse(projection: .agent))
         )))
         let wire = OpenAPIWireClient(
             api: api,
-            requestedProtocol: TrailProtocolVersion(major: 0, minor: 1)
+            requestedProtocol: TrailProtocolVersion.current
         )
 
         do {
@@ -170,12 +191,12 @@ struct TrailClientOutputWireTests {
     @Test("Perception rejects a tree whose parent does not precede its child")
     func invalidPerceptionTreeIsNotPublished() async {
         let api = OutputAPIStub(perceptionOutput: .ok(.init(
-            headers: .init(xTrailProtocolVersion: "0.1"),
+            headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),
             body: .json(samplePerceptionResponse(invalidParent: true))
         )))
         let wire = OpenAPIWireClient(
             api: api,
-            requestedProtocol: TrailProtocolVersion(major: 0, minor: 1)
+            requestedProtocol: TrailProtocolVersion.current
         )
 
         do {
@@ -250,7 +271,7 @@ private actor OutputAPIStub: APIProtocol {
         perceptionInputs.append(input)
         if case let .json(body) = input.body, body.projection == .agent {
             return .ok(.init(
-                headers: .init(xTrailProtocolVersion: "0.1"),
+                headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),
                 body: .json(samplePerceptionResponse(projection: .agent))
             ))
         }
@@ -320,7 +341,7 @@ private enum UnexpectedAPICall: Error {
 
 private func sampleScreenOutput() -> Operations.GetScreenInfo.Output {
     .ok(.init(
-        headers: .init(xTrailProtocolVersion: "0.1"),
+        headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),
         body: .json(.init(
             deviceId: outputDeviceID,
             geometry: sampleWireGeometry(),
@@ -338,14 +359,16 @@ private func sampleScreenshotOutput() -> Operations.CaptureScreenImage.Output {
 
 private func samplePerceptionOutput() -> Operations.CapturePerceptionSnapshot.Output {
     .ok(.init(
-        headers: .init(xTrailProtocolVersion: "0.1"),
+        headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),
         body: .json(samplePerceptionResponse())
     ))
 }
 
 private func sampleWireMetadata() -> Components.Schemas.ResponseMetadata {
     .init(
-        protocolVersion: .init(major: 0, minor: 1),
+        protocolVersion: .init(
+            major: Int(TrailProtocolVersion.current.major), minor: Int(TrailProtocolVersion.current.minor)
+        ),
         correlationId: "corr-output"
     )
 }
@@ -454,7 +477,7 @@ private func screenshotOK(
 ) -> Operations.CaptureScreenImage.Output.Ok {
     .init(
         headers: .init(
-            xTrailProtocolVersion: "0.1",
+            xTrailProtocolVersion: TrailProtocolVersion.current.description,
             xTrailCorrelationID: correlationID,
             xTrailDeviceID: outputDeviceID,
             xTrailSessionID: "session-output",

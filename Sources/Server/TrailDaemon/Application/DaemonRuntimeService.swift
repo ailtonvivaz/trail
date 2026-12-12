@@ -1116,6 +1116,11 @@ struct DaemonRuntimeService: Sendable {
         }
     }
 
+    func applicationScope(_ explicit: String?, deviceID: DeviceID, owner: SessionOwnerRequest) async -> String? {
+        if let explicit { return explicit }
+        return await runtime.selectedApplicationID(deviceID: deviceID, owner: owner)
+    }
+
     func listApplications(
         deviceID: DeviceID,
         owner: SessionOwnerRequest
@@ -2079,7 +2084,7 @@ struct DaemonRuntimeService: Sendable {
     func capturePerceptionSnapshot(
         deviceID: DeviceID,
         owner: SessionOwnerRequest,
-        request: PerceptionRequest
+        request: PerceptionRequest?
     ) async throws -> PerceptionSnapshot {
         do {
             return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in

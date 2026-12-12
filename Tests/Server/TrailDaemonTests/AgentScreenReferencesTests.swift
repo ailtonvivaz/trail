@@ -23,14 +23,19 @@ struct AgentScreenReferencesTests {
         let registry = AgentScreenReferences()
         let device = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "A")
         let other = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "B")
-        #expect(registry.stableID(forReference: "@e1", deviceID: device) == nil)
+        let first = AgentScreenReferences.Reader(deviceID: device, kind: .cli, instanceID: "first")
+        let second = AgentScreenReferences.Reader(deviceID: device, kind: .cli, instanceID: "second")
+        let another = AgentScreenReferences.Reader(deviceID: other, kind: .cli, instanceID: "first")
+        #expect(registry.resolve("@e1", for: first) == nil)
 
         let snapshot = try PerceptionSnapshot.referenceFixture()
-        registry.record(snapshot, deviceID: device)
+        registry.record(snapshot, for: first)
         let element = try #require(snapshot.elements.first { $0.elementID == "node-1" })
-        #expect(registry.stableID(forReference: "@e1", deviceID: device) == element.stableID)
-        #expect(registry.stableID(forReference: "e1", deviceID: other) == nil)
-        #expect(registry.stableID(forReference: "e999", deviceID: device) == nil)
+        #expect(registry.resolve("@e1", for: first)?.stableID == element.stableID)
+        #expect(registry.resolve("e1", for: another) == nil)
+        #expect(registry.resolve("e1", for: second) == nil)
+        #expect(registry.resolve("e1", for: first)?.screen == snapshot.reference)
+        #expect(registry.resolve("e999", for: first) == nil)
     }
 }
 

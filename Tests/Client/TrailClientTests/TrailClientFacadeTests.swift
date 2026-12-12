@@ -1218,7 +1218,7 @@ private actor WireRecorder {
     func perception(
         token: String,
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         clientKind: TrailClientKind,
         clientInstanceID: String,
     ) throws -> PerceptionSnapshot {
@@ -1230,7 +1230,7 @@ private actor WireRecorder {
             clientKind: clientKind,
             clientInstanceID: clientInstanceID,
         ))
-        return samplePerceptionSnapshot(applicationID: applicationID)
+        return samplePerceptionSnapshot(applicationID: applicationID ?? "com.example.app")
     }
 
     func performInput(
@@ -1549,7 +1549,7 @@ private struct RecordingWire: TrailClientWire {
 
     func capturePerceptionSnapshot(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         clientKind: TrailClientKind,
         clientInstanceID: String,
     ) async throws -> PerceptionSnapshot {

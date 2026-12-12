@@ -2,7 +2,12 @@ openapi: 3.1.0
 info:
   title: Trail Local API
   version: 0.3.0
-  description: Public local protocol for the Trail runtime.
+  description: >-
+    CLI and MCP use @session:<clientInstanceId>:<selector> for a default device.
+    The daemon binds that default to a canonical device for its lifetime.
+    Plain selectors override it for one call. App selection belongs to the
+    client and device. Element references belong to that client's last screen
+    on the same device, app and native session generation.
 servers:
   - url: http://127.0.0.1:{port}
     variables:
@@ -10448,9 +10453,10 @@ components:
         metadata:
           $ref: "#/components/schemas/ResponseMetadata"
     PerceptionSnapshotRequest:
+      description: Omit applicationId to read the focused surface without changing the selection.
       type: object
       additionalProperties: false
-      required: [deviceId, clientKind, clientInstanceId, applicationId]
+      required: [deviceId, clientKind, clientInstanceId]
       properties:
         deviceId:
           type: string
@@ -10665,7 +10671,7 @@ components:
           type: string
           minLength: 1
         applicationId:
-          description: The scrolled application; absent = the Session's selected application.
+          description: Omit to scroll the selected app in focus or the focused app when unselected.
           type: string
           minLength: 1
           maxLength: 255
@@ -11762,6 +11768,7 @@ components:
         receipt: { $ref: "#/components/schemas/ActionReceipt" }
         metadata: { $ref: "#/components/schemas/ResponseMetadata" }
     SynchronizationWaitRequest:
+      description: Omit applicationId to require the selected app in focus or use the current focus when unselected. A wait keeps its initial target.
       type: object
       additionalProperties: false
       required: [deviceId, clientKind, clientInstanceId, policy]

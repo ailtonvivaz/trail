@@ -359,11 +359,10 @@ struct DaemonCrashMonitorTests {
     func confirmedEndBeforeActionDoesNotWait() async throws {
         let grace = FakeRuntimeClock()
         let (monitor, provider, _) = try await Self.started(graceClock: grace)
-        await monitor.noteSelectedApplication(deviceID: Self.device, applicationID: Self.app)
         let endedAt = Date()
         provider.send(Self.ended(at: endedAt))
         await Self.settle(monitor, provider)
-        try await monitor.guardAction(deviceID: Self.device) {
+        try await monitor.guardAction(deviceID: Self.device, applicationID: Self.app) {
             // The iOS watcher confirms the same end 0.3 s later.
             provider.send(.processExited(CrashProcessExit(
                 pid: 42,
@@ -383,9 +382,8 @@ struct DaemonCrashMonitorTests {
     func unknownAppEndWaits() async throws {
         let grace = FakeRuntimeClock()
         let (monitor, provider, _) = try await Self.started(graceClock: grace)
-        await monitor.noteSelectedApplication(deviceID: Self.device, applicationID: Self.app)
         let outcome = Task {
-            try await monitor.guardAction(deviceID: Self.device) {
+            try await monitor.guardAction(deviceID: Self.device, applicationID: Self.app) {
                 provider.send(Self.ended(app: nil))
                 await Self.settle(monitor, provider)
             }
@@ -404,8 +402,7 @@ struct DaemonCrashMonitorTests {
     func finishedActionWaitsForDeathEvidence() async throws {
         let grace = FakeRuntimeClock()
         let (monitor, provider, _) = try await Self.started(graceClock: grace)
-        await monitor.noteSelectedApplication(deviceID: Self.device, applicationID: Self.app)
-        async let outcome: Void = monitor.guardAction(deviceID: Self.device) {
+        async let outcome: Void = monitor.guardAction(deviceID: Self.device, applicationID: Self.app) {
             provider.send(Self.ended())
             await Self.settle(monitor, provider)
         }
@@ -427,9 +424,8 @@ struct DaemonCrashMonitorTests {
     func finishedActionDeathWithoutCrash() async throws {
         let grace = FakeRuntimeClock()
         let (monitor, provider, store) = try await Self.started(graceClock: grace)
-        await monitor.noteSelectedApplication(deviceID: Self.device, applicationID: Self.app)
         let outcome = Task {
-            try await monitor.guardAction(deviceID: Self.device) {
+            try await monitor.guardAction(deviceID: Self.device, applicationID: Self.app) {
                 provider.send(Self.ended())
                 await Self.settle(monitor, provider)
                 return 7
@@ -483,8 +479,7 @@ struct DaemonCrashMonitorTests {
     func otherAppDeathDoesNotWait() async throws {
         let grace = FakeRuntimeClock()
         let (monitor, provider, _) = try await Self.started(graceClock: grace)
-        await monitor.noteSelectedApplication(deviceID: Self.device, applicationID: Self.app)
-        try await monitor.guardAction(deviceID: Self.device) {
+        try await monitor.guardAction(deviceID: Self.device, applicationID: Self.app) {
             provider.send(Self.ended(pid: 77, app: "com.other"))
             await Self.settle(monitor, provider)
         }
@@ -758,13 +753,12 @@ struct DaemonCrashMonitorTests {
     @Test("A crash of another app does not fail an action about the selected app")
     func noticeIsScopedToTheApp() async throws {
         let (monitor, provider, store) = try await Self.started()
-        await monitor.noteSelectedApplication(deviceID: Self.device, applicationID: Self.app)
         provider.send(Self.signal(pid: 77, app: "com.other"))
         provider.send(Self.exit(pid: 77, app: "com.other"))
         await Self.settle(monitor, provider)
         #expect(!store.reports().isEmpty)
         let ran = LockedFlag()
-        try await monitor.guardAction(deviceID: Self.device) { ran.set() }
+        try await monitor.guardAction(deviceID: Self.device, applicationID: Self.app) { ran.set() }
         #expect(ran.value)
         // An action that names the other app meets its crash.
         await #expect(throws: TrailError.self) {

@@ -315,7 +315,7 @@ struct DaemonWireTests {
         #expect(healthResponse.headers.xTrailProtocolVersion == DaemonWireProtocol.currentText)
         #expect(health.daemonBootId == "daemon-wire-boot")
         #expect(health.metadata.correlationId == "corr-rest")
-        #expect(health.metadata.protocolVersion == .init(major: 0, minor: 3))
+        #expect(health.metadata.protocolVersion == DaemonWireMapper.protocolVersion(.current))
         #expect(health.adapters.map(\.adapterId) == ["fake-ios-simulator"])
 
         let readinessOutput = try await handler.getHostReadiness(.init(headers: .init(
@@ -432,7 +432,7 @@ struct DaemonWireTests {
         #expect(logs.operations.map(\.operationId) == ["backfill", "follow"])
         #expect(logs.operations.map(\.status) == [.ready, .unavailable])
         #expect(tools.metadata.correlationId == "corr-rest")
-        #expect(tools.metadata.protocolVersion == .init(major: 0, minor: 3))
+        #expect(tools.metadata.protocolVersion == DaemonWireMapper.protocolVersion(.current))
 
         let sessionsOutput = try await handler.listSessions(.init(headers: .init(
             xTrailProtocolVersion: DaemonWireProtocol.currentText
@@ -482,7 +482,7 @@ struct DaemonWireTests {
         #expect(body.lookbackSeconds == 17)
         #expect(body.entries.map(\.raw) == ["recent", "older"])
         #expect(body.metadata.correlationId == "corr-log")
-        #expect(body.metadata.protocolVersion == .init(major: 0, minor: 3))
+        #expect(body.metadata.protocolVersion == DaemonWireMapper.protocolVersion(.current))
 
         let observation = try #require(await fixture.logProbe.observation())
         let expectedRequest = try LogBackfillRequest(
@@ -527,7 +527,7 @@ struct DaemonWireTests {
         #expect(body.deviceId == fixture.device.deviceID.rawValue)
         #expect(body.applicationId == "com.example.trail")
         #expect(body.sources.map(\.sourceId) == ["Library/Preferences/com.example.trail.plist"])
-        #expect(body.metadata.protocolVersion == .init(major: 0, minor: 3))
+        #expect(body.metadata.protocolVersion == DaemonWireMapper.protocolVersion(.current))
 
         let snapshot = try #require(try await fixture.application.sessionSnapshots().first)
         #expect(snapshot.refcount == 0)

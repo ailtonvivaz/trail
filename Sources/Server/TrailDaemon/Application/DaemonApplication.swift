@@ -1073,38 +1073,24 @@ private let deviceModelStore: DaemonDeviceModelStore
         case let .uninstall(applicationID):
             return try await crashMonitor.expectingExit(deviceID: deviceID, applicationID: applicationID, operation: perform)
         case let .launch(applicationID, options) where options.relaunch:
-            return try await Self.noteSelection(crashMonitor, deviceID: deviceID, receipt: crashMonitor.expectingExit(
+            return try await crashMonitor.expectingExit(
                 deviceID: deviceID,
                 applicationID: applicationID,
                 operation: perform
-            ))
+            )
         case .install:
             // Installing over an installed app ends it; which app is known only after.
             return try await crashMonitor.expectingExit(deviceID: deviceID, applicationID: nil, operation: perform)
         case let .activate(applicationID):
-            return try await Self.noteSelection(crashMonitor, deviceID: deviceID, receipt: crashMonitor.guardAction(
+            return try await crashMonitor.guardAction(
                 deviceID: deviceID,
-                applicationID: applicationID,
+                applicationID: await runtimeService.applicationScope(applicationID, deviceID: deviceID, owner: owner),
                 reopensApplication: true,
                 operation: perform
-            ))
-        case .select, .launch:
-            return try await Self.noteSelection(crashMonitor, deviceID: deviceID, receipt: perform())
-        case .openURL:
+            )
+        case .select, .launch, .openURL:
             return try await perform()
         }
-    }
-
-    /// The Runtime's selected app after the operation scopes the crashes later actions meet.
-    private static func noteSelection(
-        _ crashMonitor: DaemonCrashMonitor,
-        deviceID: DeviceID,
-        receipt: ApplicationOperationReceipt
-    ) async -> ApplicationOperationReceipt {
-        if let selected = receipt.selectedApplicationID {
-            await crashMonitor.noteSelectedApplication(deviceID: deviceID, applicationID: selected)
-        }
-        return receipt
     }
 
     /// Installed apps with their bundle path, so the crash watcher names a process by its app.
@@ -3445,7 +3431,7 @@ private let deviceModelStore: DaemonDeviceModelStore
     func capturePerceptionSnapshot(
         deviceID: DeviceID,
         owner: SessionOwnerRequest,
-        request: PerceptionRequest
+        request: PerceptionRequest?
     ) async throws -> PerceptionSnapshot {
         try requireAdmission()
         return try await runtimeService.capturePerceptionSnapshot(
@@ -3469,7 +3455,7 @@ private let deviceModelStore: DaemonDeviceModelStore
         guard let crashMonitor else { return try await perform() }
         return try await crashMonitor.guardAction(
             deviceID: deviceID,
-            applicationID: request.applicationID,
+            applicationID: await runtimeService.applicationScope(request.applicationID, deviceID: deviceID, owner: owner),
             operation: perform
         )
     }
@@ -3487,13 +3473,13 @@ private let deviceModelStore: DaemonDeviceModelStore
         guard let crashMonitor else { return try await perform() }
         return try await crashMonitor.guardAction(
             deviceID: deviceID,
-            applicationID: Self.targetApplication(of: request),
+            applicationID: await runtimeService.applicationScope(Self.targetApplication(of: request), deviceID: deviceID, owner: owner),
             operation: perform
         )
     }
 
     /// The app an input names (its element's app, or the one its completion watches); nil when it
-    /// acts on whatever is in front, so the crash monitor falls back to the selected app.
+    /// acts on whatever is in front, so the runtime supplies the client's selection.
     static func targetApplication(of request: InputActionRequest) -> String? {
         if case let .element(action) = request.action, case let .identifier(applicationID) = action.application {
             return applicationID
@@ -3512,7 +3498,11 @@ private let deviceModelStore: DaemonDeviceModelStore
             try await runtimeService.waitForSynchronization(deviceID: deviceID, owner: owner, request: request)
         }
         guard let crashMonitor else { return try await perform() }
-        return try await crashMonitor.guardAction(deviceID: deviceID, applicationID: request.applicationID, operation: perform)
+        return try await crashMonitor.guardAction(
+            deviceID: deviceID,
+            applicationID: await runtimeService.applicationScope(request.applicationID, deviceID: deviceID, owner: owner),
+            operation: perform
+        )
     }
 
     func openSessionHold(

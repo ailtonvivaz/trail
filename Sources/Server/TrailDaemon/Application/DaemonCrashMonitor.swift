@@ -140,9 +140,6 @@ actor DaemonCrashMonitor {
         /// Processes that ended lately, crash or not, stamped with the host's clock: what tells an
         /// action that finished whether its app died meanwhile.
         var deaths: [Death] = []
-        /// The app Trail last selected, launched or activated on the device: what an action is
-        /// about when it names no app itself.
-        var selectedApplicationID: String?
         /// When each app's process last started: a crash older than its app's latest start is
         /// no longer what an action meets.
         var lastStarts: [String: Date] = [:]
@@ -837,11 +834,6 @@ actor DaemonCrashMonitor {
 
     // MARK: Actions and waits meet the crash
 
-    /// Trail selected, launched or activated this app: actions that name no app are about it.
-    func noteSelectedApplication(deviceID: DeviceID, applicationID: String) {
-        watches[deviceID]?.selectedApplicationID = applicationID
-    }
-
     /// Whether a crash of `applicationID` concerns an action scoped to `scope` (nil: any user app).
     /// A crash whose app is unknown (no bundle read) may be the scoped app's, so it concerns it.
     static func concerns(_ applicationID: String?, scope: String?) -> Bool {
@@ -853,16 +845,15 @@ actor DaemonCrashMonitor {
     /// it at once with `application_crashed`; one that happened since the last action (≤ 5 min
     /// ago) and that no action answered with yet fails the next one before it runs.
     ///
-    /// The app is the one the action names, else the one Trail last selected on the device, else
-    /// any user app.
+    /// The caller supplies the action's app or the client's selection. Nil covers any user app.
     func guardAction<Value: Sendable>(
         deviceID: DeviceID,
         applicationID: String? = nil,
         reopensApplication: Bool = false,
         operation: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
-        guard let watch = watches[deviceID] else { return try await operation() }
-        let scope = applicationID ?? watch.selectedApplicationID
+        guard watches[deviceID] != nil else { return try await operation() }
+        let scope = applicationID
         // An action that brings the app back (activate) is the answer to its earlier crash, like a
         // launch: the crash is past news, not a reason to refuse.
         if let notice = takeNotice(deviceID: deviceID, scope: scope), !reopensApplication,

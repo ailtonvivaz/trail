@@ -511,19 +511,19 @@ protocol TrailClientWire: TrailClientCoreWire {
     ) async throws -> ScreenCapture
     func capturePerceptionSnapshot(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         clientKind: TrailClientKind,
         clientInstanceID: String,
     ) async throws -> PerceptionSnapshot
     func captureAgentPerceptionSnapshot(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> PerceptionSnapshot
     func captureAgentPerceptionSnapshot(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         include: Set<PerceptionLayer>,
         clientKind: TrailClientKind,
         clientInstanceID: String
@@ -557,7 +557,7 @@ protocol TrailClientWire: TrailClientCoreWire {
     /// `policy.mode` is `element`.
     func waitForElement(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         clientKind: TrailClientKind,
         clientInstanceID: String,
         policy: InputCompletionPolicy,
@@ -581,7 +581,7 @@ extension TrailClientWire {
 
     func waitForElement(
         deviceID _: String,
-        applicationID _: String,
+        applicationID _: String?,
         clientKind _: TrailClientKind,
         clientInstanceID _: String,
         policy _: InputCompletionPolicy,
@@ -611,7 +611,7 @@ extension TrailClientWire {
 
     func captureAgentPerceptionSnapshot(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> PerceptionSnapshot {
@@ -626,7 +626,7 @@ extension TrailClientWire {
     /// A wire without layers (a test double) reads the lean projection.
     func captureAgentPerceptionSnapshot(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         include _: Set<PerceptionLayer>,
         clientKind: TrailClientKind,
         clientInstanceID: String

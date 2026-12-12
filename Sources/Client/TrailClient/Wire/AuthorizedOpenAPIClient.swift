@@ -3552,7 +3552,7 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
 
     func capturePerceptionSnapshot(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> PerceptionSnapshot {
@@ -3567,7 +3567,7 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
 
     func captureAgentPerceptionSnapshot(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> PerceptionSnapshot {
@@ -3582,7 +3582,7 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
 
     func captureAgentPerceptionSnapshot(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         include: Set<PerceptionLayer>,
         clientKind: TrailClientKind,
         clientInstanceID: String
@@ -3599,7 +3599,7 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
 
     private func capturePerceptionSnapshot(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         clientKind: TrailClientKind,
         clientInstanceID: String,
         projection: Components.Schemas.PerceptionProjection?,
@@ -3633,7 +3633,7 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
                     )
                 }
                 try validatePerceptionProjection(snapshot, requested: projection)
-                guard snapshot.applicationID == applicationID else {
+                if let applicationID, snapshot.applicationID != applicationID {
                     throw TrailClientError(
                         code: .protocolMismatch,
                         message: "The daemon returned perception for a different application.",
@@ -3741,7 +3741,7 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
 
     func waitForElement(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         clientKind: TrailClientKind,
         clientInstanceID: String,
         policy: InputCompletionPolicy,
