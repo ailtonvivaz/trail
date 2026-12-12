@@ -9,6 +9,30 @@ import TrailRuntime
 
 @Suite("Android Session on a locked device")
 struct AndroidLockedSessionConnectionTests {
+    @Test("Directed edits never fall back to the emulator keyboard")
+    func directedInput() async throws {
+        let fixture = try LockedConnectionFixture()
+        #expect(fixture.connection.elementGrounding == .runtime)
+        let target = try ElementTarget(accessibilityIdentifier: "email", role: .textField)
+        let actions: [PlatformInputAction] = [
+            .element(.fill(applicationID: "com.example", target: target, text: "A")),
+            .element(.type(applicationID: "com.example", target: target, text: "B")),
+        ]
+        for action in actions {
+            await #expect(throws: TrailError.deviceLocked(capability: "elementInput")) {
+                _ = try await fixture.connection.performInput(PlatformInputActionRequest(actionID: "locked", action: action))
+            }
+        }
+        await fixture.connection.beginUnlocking()
+        await fixture.connection.activateRunner(fixture.raw)
+        for action in actions {
+            _ = try await fixture.connection.performInput(PlatformInputActionRequest(actionID: "edit", action: action))
+        }
+        #expect(fixture.raw.actions.withLock { $0 } == actions)
+        #expect(fixture.input.events.isEmpty)
+        _ = await fixture.connection.shutdown()
+    }
+
     @Test("A locked Session pings over ADB, reads its geometry over ADB and reports the lock")
     func lockedSessionIsUsable() async throws {
         let fixture = try LockedConnectionFixture()
@@ -440,7 +464,10 @@ final class LockedFakeRunner: AndroidRunnerSessionCapabilityConnection, AndroidR
         )
     }
 
-    func performInput(_: PlatformInputActionRequest) async throws -> PlatformActionResult {
+    let actions = Mutex<[PlatformInputAction]>([])
+
+    func performInput(_ request: PlatformInputActionRequest) async throws -> PlatformActionResult {
+        actions.withLock { $0.append(request.action) }
         counts.withLock { $0.input += 1 }
         return PlatformActionResult(resolution: nil, resolutionNanoseconds: 0, dispatchNanoseconds: 1)
     }

@@ -332,6 +332,33 @@ struct AndroidKeyguardTests {
 
 @Suite("Android physical device Session", .timeLimit(.minutes(1)))
 struct AndroidDeviceSessionConnectionTests {
+    @Test("A directed edit stays on its Runner target, even after a refusal")
+    func directedInput() async throws {
+        let shell = DeviceShell()
+        let connection = try makeConnection(shell: shell)
+        let runner = FakeRunner()
+        await connection.activateRunner(runner)
+        #expect(connection.elementGrounding == .runtime)
+        let target = try ElementTarget(accessibilityIdentifier: "email", role: .textField)
+        let actions: [PlatformInputAction] = [
+            .element(.fill(applicationID: "com.example", target: target, text: "A")),
+            .element(.type(applicationID: "com.example", target: target, text: "B")),
+        ]
+        for action in actions {
+            _ = try await connection.performInput(PlatformInputActionRequest(actionID: "edit", action: action))
+        }
+        let refusal = TrailError(code: .targetNotActionable, message: "The field lost focus.")
+        await runner.failInputs(with: refusal)
+        for action in actions {
+            await #expect(throws: refusal) {
+                _ = try await connection.performInput(PlatformInputActionRequest(actionID: "refuse", action: action))
+            }
+        }
+        #expect(await runner.inputs == actions)
+        #expect(await shell.socketCommands.isEmpty)
+        _ = await connection.shutdown()
+    }
+
     @Test("The lock screen locks the Session, covers the app in the context and comes off with it")
     func keyguardLocksAndCovers() async throws {
         let shell = DeviceShell()
