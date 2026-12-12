@@ -564,6 +564,11 @@ private struct CompanionTestAdapter: SessionAdapter {
 }
 
 private struct CompanionHarness {
+    struct ClockRead: Equatable {
+        let elapsed: TimeInterval
+        let installedAppsReads: Int
+    }
+
     let clock: TestClock
     let connection: CompanionTestConnection
     let runtime: RuntimeCoordinator
@@ -581,7 +586,8 @@ private struct CompanionHarness {
         ],
         processes: [IOSDeviceProcess] = [],
         resolveFailure: IOSDeviceServiceFailure? = nil,
-        failureCooldown: TimeInterval = 10
+        failureCooldown: TimeInterval = 10,
+        clockReads: AsyncStream<ClockRead>.Continuation? = nil
     ) async throws -> CompanionHarness {
         let clock = TestClock(start)
         let connection = CompanionTestConnection(
@@ -609,7 +615,16 @@ private struct CompanionHarness {
             daemonBootID: "daemon-companion-test",
             adapters: [CompanionTestAdapter(device: device, connection: connection)]
         )
-        let companion = IOSDeviceLogCompanion(failureCooldown: failureCooldown) { clock.now }
+        let companion = IOSDeviceLogCompanion(failureCooldown: failureCooldown) { [weak connection] in
+            let instant = clock.now
+            if let clockReads, let connection {
+                clockReads.yield(ClockRead(
+                    elapsed: instant.timeIntervalSince(start),
+                    installedAppsReads: connection.installedAppsReads
+                ))
+            }
+            return instant
+        }
         let generations = runtime.sessionGenerations(deviceID: deviceID)
         let companionTask = Task { await companion.run(generations: generations) }
         let handle = try await runtime.openSession(
@@ -692,20 +707,25 @@ struct IOSDeviceLogCompanionTests {
         await harness.finish()
     }
 
-    @Test("After a resolvedPID failure, activity.fire() within the cooldown does not retry until the clock advances")
+    @Test(
+        "After a resolvedPID failure, activity.fire() within the cooldown does not retry until the clock advances",
+        .timeLimit(.minutes(1))
+    )
     func failureCooldownThrottlesRetries() async throws {
+        let clockReads = AsyncStream<CompanionHarness.ClockRead>.makeStream()
+        var reads = clockReads.stream.makeAsyncIterator()
         let harness = try await CompanionHarness.make(
             resolveFailure: .timeout("appservice timed out"),
-            failureCooldown: 10
+            failureCooldown: 10,
+            clockReads: clockReads.continuation
         )
 
-        #expect(try await harness.eventually { harness.connection.installedAppsReads == 1 })
+        // The companion samples the clock when it records the failure and checks each activity.
+        #expect(await reads.next() == .init(elapsed: 0, installedAppsReads: 1))
 
         harness.clock.advance(5)
-        let beforeImmediate = harness.connection.selectedApplicationReads
         harness.connection.activity.fire()
-        #expect(try await harness.eventually { harness.connection.selectedApplicationReads > beforeImmediate })
-        #expect(harness.connection.installedAppsReads == 1)
+        #expect(await reads.next() == .init(elapsed: 5, installedAppsReads: 1))
 
         harness.clock.advance(5)
         harness.connection.update(
@@ -715,6 +735,7 @@ struct IOSDeviceLogCompanionTests {
             resolveFailure: .some(nil)
         )
         harness.connection.activity.fire()
+        #expect(await reads.next() == .init(elapsed: 10, installedAppsReads: 1))
 
         #expect(try await harness.eventually { harness.connection.streamPIDs == [412] })
         #expect(harness.connection.installedAppsReads == 2)
