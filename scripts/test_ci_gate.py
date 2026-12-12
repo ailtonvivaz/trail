@@ -40,6 +40,9 @@ class GateTests(unittest.TestCase):
             ci_gate.check(jobs, "pull_request")
         with self.assertRaises(ValueError):
             ci_gate.check(results(ci.plan(["tests"]), True), "pull_request")
+        for invalid in [ci.plan([], "One"), ci.plan([], command=True)]:
+            with self.assertRaises(ValueError):
+                ci_gate.check(results(invalid, False), "pull_request")
         for event in ["push", "workflow_dispatch"]:
             with self.assertRaises(ValueError):
                 ci_gate.check(results(ci.plan([]), False), event)

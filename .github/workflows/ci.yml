@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -167,7 +167,7 @@ jobs:
         run: swift build --package-path Executables --force-resolved-versions --disable-index-store
       - name: Verify the deployment target
         run: scripts/ci-deployment-target-gate.sh "$(swift build --package-path Executables --show-bin-path)/traild"
-      - name: Prove the real loopback listener
+      - name: Check listener startup and shutdown
         env:
           TRAIL_HOME: ${{ runner.temp }}/trail-r1-${{ github.run_id }}-${{ github.run_attempt }}
         run: scripts/ci-listener-smoke.sh
@@ -184,6 +184,9 @@ jobs:
           kind: executables
           save-key: ${{ steps.cache.outputs.key }}
           token: ${{ github.token }}
+      - name: Verify bundle selection and both test frameworks
+        if: ${{ fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').targets == 'all' }}
+        run: python3 scripts/test_ci_bundles.py
       - name: Test CLI and MCP subprocesses
         id: command
         if: env.COMMAND == 'run'

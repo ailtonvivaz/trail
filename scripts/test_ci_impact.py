@@ -9,10 +9,11 @@ import ci_impact as ci
 def graph():
     def target(name, folder, *dependencies):
         return dict(name=name, type="test" if name.endswith("Tests") else "library",
-                    path=folder + "/" + name, target_dependencies=list(dependencies))
+                    path=folder + "/" + name, target_dependencies=list(dependencies or (("Leaf",) if name.endswith("Tests") else ())))
 
     return dict(products=[dict(name="TrailKit", targets=["TrailCommandLine", "TrailDaemon"])],
                 targets=[
+                    target("Leaf", "Sources/Core"),
                     target("TrailRuntime", "Sources/Core"),
                     target("TrailClient", "Sources/Client"),
                     target("TrailMCP", "Sources/Client", "TrailClient"),
@@ -34,6 +35,7 @@ class ImpactTests(unittest.TestCase):
     def test_paths(self):
         for path, expected in [
             ("README.md", ci.plan([])),
+            ("scripts/bench-ab.py", ci.plan(["tools"])),
             ("Sources/Core/CLAUDE.md", ci.plan(["guides"])),
             ("scripts/check-agents-md.sh", ci.plan(["guides"])),
             ("scripts/test_xcstrings.py", ci.plan(["catalogs", "tools"])),
@@ -58,6 +60,17 @@ class ImpactTests(unittest.TestCase):
         ]:
             with self.subTest(path=path):
                 self.assertEqual(ci.select([path], graph)[0], expected)
+
+    @patch.dict(os.environ, BASE_SHA="base", GITHUB_SHA="head")
+    def test_moved_and_removed_command_extensions_still_run_against_the_binary(self):
+        old = ci.CLI_TESTS + "Old.swift"
+        new = ci.CLI_TESTS + "New.swift"
+        for path in [old, new]:
+            with patch.object(ci, "changed_files", return_value=[path]), patch.object(
+                subprocess, "check_output", side_effect=[f"base:{old}\0".encode(), f"head:{new}\0".encode()]
+            ):
+                self.assertEqual(ci.detect("pull_request", graph)[0],
+                                 ci.plan(["tests", "executables"], "TrailCLITests", True))
 
     def test_graph_is_only_requested_for_swift_inputs(self):
         self.assertIsNone(ci.select(["Tests/Support/Support/Fake.swift"])[0])

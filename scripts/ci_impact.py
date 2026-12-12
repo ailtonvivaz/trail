@@ -2,13 +2,18 @@
 
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 import re
 import subprocess
 import sys
 
 JOBS = ("catalogs", "tools", "guides", "tests", "executables")
-COMMAND = "TrailMCPCommandTests.swift"
+CLI_TESTS = "Tests/Client/TrailCLITests/"
+TOOL_FILES = {
+    "scripts/bench-ab.py", "scripts/benchmark-cli-e2e.py",
+    "scripts/test_bench_ab.py", "scripts/test_benchmark_cli_e2e.py",
+    "scripts/verification/perf/perf-result.schema.json",
+}
 FIXTURES = {
     "Tests/Fixtures/CrashReports/android-emulator/": {"TrailAndroidEmulatorToolsTests"},
     "Tests/Fixtures/CrashReports/ios-simulator/": {"TrailIOSSharedTests", "TrailIOSSimulatorToolsTests"},
@@ -46,6 +51,17 @@ def changed_files(base, head):
     return paths
 
 
+def command_files(base, head):
+    # A suite can move or gain extensions in other files. Check both revisions.
+    paths = set()
+    for sha in (base, head):
+        matches = subprocess.check_output(
+            ["git", "grep", "-l", "-z", "-F", "TrailMCPCommandTests", sha, "--", CLI_TESTS]
+        )
+        paths.update(item.split(":", 1)[1] for item in matches.decode().split("\0") if item)
+    return paths
+
+
 def describe():
     return json.loads(subprocess.check_output(["swift", "package", "describe", "--type", "json"], timeout=90))
 
@@ -59,6 +75,8 @@ def affected(package, files, seeds):
         raise ValueError("missing target")
     reverse = {name: set() for name in targets}
     for name, target in targets.items():
+        if target["type"] == "test" and not target.get("target_dependencies"):
+            raise ValueError("test dependencies unavailable")
         for dependency in target.get("target_dependencies", []):
             reverse[dependency].add(name)
     if not all(reverse.get(n) for n in ("TrailRuntime", "TrailClient", "TrailCommandLine")):
@@ -79,7 +97,7 @@ def affected(package, files, seeds):
     return tests, bool(kit & changed), "TrailCommandLine" in changed
 
 
-def select(paths, graph=None):
+def select(paths, graph=None, commands=()):
     if not paths:
         return FULL, "Empty diff"
     jobs, seeds, files = set(), set(), []
@@ -97,7 +115,7 @@ def select(paths, graph=None):
                 seeds.add("TrailAppUITests")
         elif path in ("scripts/xcstrings.py", "scripts/test_xcstrings.py"):
             jobs.update(("catalogs", "tools"))
-        elif path.startswith(".claude/skills/localize-ui-text/scripts/lochness/"):
+        elif path in TOOL_FILES or path.startswith(".claude/skills/localize-ui-text/scripts/lochness/"):
             jobs.add("tools")
         elif path in ("scripts/ci-listener-smoke.sh", "scripts/ci-deployment-target-gate.sh"):
             jobs.add("executables")
@@ -120,7 +138,7 @@ def select(paths, graph=None):
             if (path.startswith("Sources/Platforms/Android/TrailAndroidEmulator/") or
                     path == "Sources/Client/TrailClient/Models/TrailClientModels.swift"):
                 seeds.add("TrailRuntimeTests")
-            if name == COMMAND:
+            if path in commands or path == CLI_TESTS + "TrailMCPCommandTests.swift":
                 jobs.add("executables")
                 command = True
         elif (path in ("LICENSE", "NOTICE", "glama.json", "Tests/README.md") or
@@ -145,8 +163,11 @@ def detect(event, graph):
     if event != "pull_request":
         return FULL, "Full validation"
     try:
-        return select(changed_files(os.environ["BASE_SHA"], os.environ["GITHUB_SHA"]), graph)
-    except (KeyError, ValueError, TypeError, OSError, subprocess.SubprocessError) as error:
+        base, head = os.environ["BASE_SHA"], os.environ["GITHUB_SHA"]
+        paths = changed_files(base, head)
+        commands = command_files(base, head) if graph and any(p.startswith(CLI_TESTS) for p in paths) else ()
+        return select(paths, graph, commands)
+    except (KeyError, IndexError, ValueError, TypeError, AttributeError, OSError, subprocess.SubprocessError) as error:
         # Never interpolate paths from the diff into a workflow command.
         return FULL, f"Uncertain impact ({type(error).__name__})"
 
@@ -161,7 +182,8 @@ def main():
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
             print(f"## CI impact\n\n{reason}\n\n| Check | Decision |\n|---|---|", file=summary)
             for name in (*JOBS, "command"):
-                label = "CLI / MCP subprocesses" if name == "command" else name.title()
+                label = {"command": "CLI / MCP subprocesses", "executables": "Executables and smoke test",
+                         "guides": "Guide symlinks"}.get(name, name.title())
                 print(f"| {label} | {result[name]} |", file=summary)
             print("\nTest bundles — " + (result["targets"] or "none"), file=summary)
 

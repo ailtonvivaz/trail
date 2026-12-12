@@ -18,8 +18,10 @@ def check(needs, event):
     plan = json.loads(needs["graph" if required else "changes"]["outputs"]["plan"])
     if event != "pull_request" and plan != FULL:
         raise ValueError("Main and manual runs require every check")
-    if plan["tests"] == "run" and not plan["targets"].split():
-        raise ValueError("No test targets selected")
+    if (plan["tests"] == "run") != bool(plan["targets"].split()):
+        raise ValueError("Test job and bundle selection disagree")
+    if plan["command"] == "run" and plan["executables"] != "run":
+        raise ValueError("Command tests require the executables")
     if required and plan["tests"] != "run":
         raise ValueError("Graph analysis did not select any tests")
     for name in (*JOBS, "command"):
