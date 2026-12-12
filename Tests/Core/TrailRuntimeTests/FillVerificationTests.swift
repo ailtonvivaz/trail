@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import TrailRuntimeTestSupport
 @testable import TrailRuntime
@@ -252,6 +253,79 @@ struct FillLocateTests {
 
 @Suite("Runtime fill action", .timeLimit(.minutes(1)))
 struct RuntimeFillActionTests {
+    enum Change: CaseIterable, Sendable {
+        case otherFocus, missingFocus, ambiguousFocus, replacement, window, row
+    }
+
+    @Test("A settled mismatch cannot authorize a second edit after the receiver changes",
+          arguments: Change.allCases)
+    func refillRecipient(_ change: Change) async throws {
+        let before = try Self.editors()
+        let after = try Self.editors(change)
+        let effects = Mutex((buffers: ["old", "keep"], writes: [Int]()))
+        let input = FakeInputFixture { action in
+            guard case let .element(.fill(_, target, text)) = action else {
+                throw TrailError(code: .internal, message: "Expected a fill.")
+            }
+            // The provider resolves the exact identifier anew on every dispatch. The app
+            // drops a character on the first edit, then changes after the last settled read.
+            return try effects.withLock { state in
+                let tree = state.writes.isEmpty ? before : after
+                let fields = tree.nodes.filter { $0.role == .textField }
+                guard let index = fields.firstIndex(where: {
+                    $0.accessibilityIdentifier == target.accessibilityIdentifier
+                }) else { throw TrailError(code: .targetNotFound, message: "Editor detached.") }
+                state.buffers[index] = state.writes.isEmpty ? String(text.dropLast()) : text
+                state.writes.append(index)
+                return PlatformActionResult(
+                    resolution: InputResolution(method: .nativeElement, target: target,
+                                                frameInScreenPoints: fields[index].frameInScreenPoints),
+                    resolutionNanoseconds: 10, dispatchNanoseconds: 20)
+            }
+        }
+        let fixture = try Self.makeFixture(fieldValue: "old", input: input)
+        // One grounding and five reads at 0, 150, 300, 450 and 600 ms.
+        await fixture.adapter.setPerceptionSequence(
+            [before] + Array(repeating: try Self.editors(value: "ne"), count: 5) + [after],
+            applicationID: "app.vivaz.sample")
+        do {
+            let receipt = try await fixture.runtime.withSession(
+                deviceID: fixture.device.deviceID, owner: Self.owner("receiver")
+            ) { try await $0.performInput(Self.request(text: "new")) }
+            #expect(receipt.fillVerification == FillVerification(
+                outcome: .unverifiable, unverifiableReason: .targetNotFound))
+        } catch {
+            Issue.record(error)
+        }
+        #expect(await Self.inputEvents(fixture) == ["element:fill"])
+        #expect(effects.withLock { $0.writes } == [0])
+        #expect(effects.withLock { $0.buffers } == ["ne", "keep"])
+        _ = await fixture.runtime.shutdown()
+    }
+
+    private static func editors(_ change: Change? = nil, value: String = "old") throws -> PlatformPerceptionObservation {
+        let geometry = try Self.fieldObservation(value: nil).geometry
+        let screen = geometry.viewportInScreenPoints
+        let reused = change == .window || change == .row
+        let firstID = reused || change == .replacement ? "detached" : "field"
+        let firstFocus: Bool? = change == .missingFocus ? nil : !reused && change != .otherFocus
+        return PlatformPerceptionObservation(applicationID: "app.vivaz.sample", geometry: geometry, nodes: [
+            PlatformPerceptionNode(index: 0, parentIndex: nil, role: .application, platformRole: "Application",
+                                   frameInScreenPoints: screen, enabled: true),
+            PlatformPerceptionNode(index: 1, parentIndex: 0, role: change == .row ? .listItem : .window,
+                                   platformRole: "Container", accessibilityIdentifier: change == .window ? "sheet" : "main",
+                                   frameInScreenPoints: screen, enabled: true),
+            PlatformPerceptionNode(index: 2, parentIndex: 1, role: .textField, platformRole: "TextField",
+                                   accessibilityIdentifier: firstID, value: change == nil ? value : "ne",
+                                   frameInScreenPoints: try ScreenRect(x: 10, y: 20, width: 80, height: 44),
+                                   enabled: true, focused: firstFocus),
+            PlatformPerceptionNode(index: 3, parentIndex: 1, role: .textField, platformRole: "TextField",
+                                   accessibilityIdentifier: reused ? "field" : "other", value: "keep",
+                                   frameInScreenPoints: try ScreenRect(x: 10, y: 90, width: 80, height: 44),
+                                   enabled: true, focused: reused || change == .otherFocus || change == .ambiguousFocus),
+        ])
+    }
+
     @Test("A replacement at the same point cannot confirm or trigger another fill", arguments: ["GRU", "other"])
     func replaced(_ value: String) async throws {
         let fixture = try Self.makeFixture(fieldValue: "old")
@@ -356,14 +430,15 @@ struct RuntimeFillActionTests {
         _ = await fixture.runtime.shutdown()
     }
 
-    @Test("A field that settles wrong (late app re-render) is filled again and then matches")
-    func refillAfterSettledMismatch() async throws {
+    @Test("A settled mismatch only needs a second edit if the focused field still holds it",
+          arguments: [true, false])
+    func refillAfterSettledMismatch(correctedBeforeDispatch: Bool) async throws {
         let fixture = try Self.makeFixture(fieldValue: "GRU")
         let wrong = try Self.fieldObservation(value: "RU")
         let right = try Self.fieldObservation(value: "GRU")
-        // Wrong for longer than one settle window, then right for good (the last one repeats).
+        // The app corrects the value either just before dispatch or after the second edit.
         await fixture.adapter.setPerceptionSequence(
-            Array(repeating: wrong, count: 6) + [right],
+            Array(repeating: wrong, count: correctedBeforeDispatch ? 6 : 7) + [right],
             applicationID: "app.vivaz.sample"
         )
         let receipt = try await fixture.runtime.withSession(
@@ -375,9 +450,10 @@ struct RuntimeFillActionTests {
         #expect(receipt.fillVerification == FillVerification(
             outcome: .matched,
             observedValue: "GRU",
-            attempts: 2
+            attempts: correctedBeforeDispatch ? 1 : 2
         ))
-        #expect(await Self.inputEvents(fixture) == ["element:fill", "element:fill"])
+        let expected = correctedBeforeDispatch ? ["element:fill"] : ["element:fill", "element:fill"]
+        #expect(await Self.inputEvents(fixture) == expected)
         _ = await fixture.runtime.shutdown()
     }
 
@@ -577,7 +653,7 @@ struct RuntimeFillActionTests {
                     accessibilityIdentifier: id,
                     value: value,
                     frameInScreenPoints: try ScreenRect(x: 10, y: 20, width: 80, height: 44),
-                    enabled: true
+                    enabled: true, focused: true
                 ),
             ]
         )
@@ -585,7 +661,8 @@ struct RuntimeFillActionTests {
 
     private static func makeFixture(
         fieldValue: String?,
-        role: PerceptionRole = .textField
+        role: PerceptionRole = .textField,
+        input: FakeInputFixture? = nil
     ) throws -> Fixture {
         let device = try DeviceDescriptor(
             deviceID: DeviceID(namespace: .iOSSimulator, nativeIdentifier: "fill-device"),
@@ -624,7 +701,7 @@ struct RuntimeFillActionTests {
                     accessibilityIdentifier: "field",
                     value: fieldValue,
                     frameInScreenPoints: frame,
-                    enabled: true
+                    enabled: true, focused: true
                 ),
             ]
         )
@@ -638,9 +715,9 @@ struct RuntimeFillActionTests {
             ),
             perceptionByApplicationID: [applicationID: perception]
         )
-        var inputFixture = FakeInputFixture(result: PlatformActionResult(
+        var inputFixture = try input ?? FakeInputFixture(result: PlatformActionResult(
             resolution: InputResolution(
-                method: .nativeElement, target: try ElementTarget(accessibilityIdentifier: "field", role: role),
+                method: .nativeElement, target: ElementTarget(accessibilityIdentifier: "field", role: role),
                 frameInScreenPoints: frame),
             resolutionNanoseconds: 10,
             dispatchNanoseconds: 20

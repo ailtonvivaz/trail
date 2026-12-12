@@ -2772,6 +2772,7 @@ actor SessionSlot {
                 while true {
                     let readBack = try await Self.verifyFill(
                         expected: text,
+                        canRetry: attempt < FillVerifier.maximumAttempts,
                         read: readRequest,
                         editor: editor,
                         applicationContext: applicationContext,
@@ -2787,8 +2788,8 @@ actor SessionSlot {
                     switch readBack {
                     case let .verified(verification):
                         fillVerification = verification.withAttempts(attempt)
-                    case let .mismatch(observed):
-                        guard attempt < FillVerifier.maximumAttempts,
+                    case let .mismatch(observed, retryGrounding):
+                        guard let retryGrounding,
                               !Task.isCancelled,
                               clock.now() < deadline
                         else {
@@ -2804,12 +2805,14 @@ actor SessionSlot {
                             category: "input",
                             "Fill read-back settled on a different value; filling again. actionId=\(request.actionID, privacy: .id) attempt=\(attempt, privacy: .public) observedLength=\(observed.count, privacy: .private) expectedLength=\(text.count, privacy: .private)"
                         )
-                        // Same request as the first dispatch: the platform resolves the field
-                        // again, finds it focused and clears then inserts without a new tap.
+                        // Keep the original target even if the query named its old value.
+                        let refillRequest = PlatformInputActionRequest(
+                            actionID: request.actionID, action: platformRequest.action, grounding: retryGrounding
+                        )
                         try await focus?.check()
                         let refillStartedAt = clock.now()
                         let refill = try await Self.performElementMatchingInput(
-                            platformRequest,
+                            refillRequest,
                             focus: focus,
                             request: request,
                             applicationID: applicationID,
@@ -2920,7 +2923,7 @@ actor SessionSlot {
     enum FillReadBack: Sendable, Equatable {
         case verified(FillVerification)
         /// The field settled on (or still held, at the window's end) this other value.
-        case mismatch(String)
+        case mismatch(String, retryGrounding: GroundedElement?)
     }
 
     /// The one fill verification, for every platform: read the same field again and classify.
@@ -2929,6 +2932,7 @@ actor SessionSlot {
     /// window ends.
     static func verifyFill(
         expected: String,
+        canRetry: Bool,
         read request: PlatformElementTextReadRequest,
         editor: DirectedTextField?,
         applicationContext: SessionApplicationContext?,
@@ -2950,6 +2954,7 @@ actor SessionSlot {
         let giveUpAt = clock.now() &+ fillVerificationWindowNanoseconds
         var lastObserved: String? = nil
         var lastChangedAt = clock.now()
+        var settledMismatch: String?
         while true {
             let reading = await readFilledField(
                 request,
@@ -2976,12 +2981,12 @@ actor SessionSlot {
                     "Fill read-back failed; actionId=\(actionID, privacy: .id) cause=\(cause, privacy: .private)"
                 )
                 return .verified(FillVerification(outcome: .unverifiable, unverifiableReason: .unreadable))
-            case let .read(value):
+            case let .read(element, snapshot):
                 // An exact match (or an unreadable field) is final at once. A masked value and a
                 // mismatch are final only once the field stopped changing: a mask rewrites in
                 // steps (a mask hyphen lands after the digits, measured on a production iOS app), and a late
                 // app re-render rewrites the keys.
-                let classified = FillVerifier.classify(expected: expected, reading: value)
+                let classified = FillVerifier.classify(expected: expected, reading: FillVerifier.reading(of: element))
                 let observed: String
                 switch classified {
                 case let .verified(verification) where verification.outcome != .transformed:
@@ -2989,6 +2994,16 @@ actor SessionSlot {
                 case let .verified(verification):
                     observed = verification.observedValue ?? ""
                 case let .mismatch(text):
+                    if let settledMismatch {
+                        guard element.focused == true, !snapshot.elements.contains(where: {
+                            $0.elementID != element.elementID && $0.focused == true && FillVerifier.isTextEntry($0.role)
+                        }) else {
+                            return .verified(.init(outcome: .unverifiable, unverifiableReason: .targetNotFound))
+                        }
+                        let grounding = text == settledMismatch
+                            ? ElementQueryResolver.grounding(for: element, in: snapshot) : nil
+                        return .mismatch(text, retryGrounding: grounding)
+                    }
                     observed = text
                 }
                 let now = clock.now()
@@ -2999,7 +3014,11 @@ actor SessionSlot {
                 if now >= giveUpAt || now &- lastChangedAt >= fillVerificationStableNanoseconds {
                     switch classified {
                     case let .verified(verification): return .verified(verification)
-                    case .mismatch: return .mismatch(observed)
+                    case .mismatch:
+                        guard canRetry else { return .mismatch(observed, retryGrounding: nil) }
+                        // Recheck identity, focus and the settled value on a fresh tree before writing again.
+                        settledMismatch = observed
+                        continue
                     }
                 }
                 try await clock.sleep(untilMonotonicNanoseconds: min(
@@ -3011,7 +3030,7 @@ actor SessionSlot {
     }
 
     private enum FilledFieldReading: Sendable {
-        case read(PlatformElementTextReading)
+        case read(PerceptionElement, PerceptionSnapshot)
         case notFound(String)
         case failed(String)
     }
@@ -3048,7 +3067,7 @@ actor SessionSlot {
                 guard let element = editor.locate(in: snapshot) else {
                     return .notFound("perception_\(snapshot.snapshotID)")
                 }
-                return .read(FillVerifier.reading(of: element))
+                return .read(element, snapshot)
             }
         } catch let error as TrailError where error.code == .targetNotFound {
             return .notFound(error.code.rawValue)

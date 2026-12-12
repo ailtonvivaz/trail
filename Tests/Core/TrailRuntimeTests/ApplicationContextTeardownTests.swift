@@ -604,7 +604,7 @@ private actor TeardownApplicationContextConnection: ApplicationContextConnection
                                        frameInScreenPoints: frame, enabled: true),
                 PlatformPerceptionNode(index: 1, parentIndex: 0, role: .textField, platformRole: "TextField",
                                        accessibilityIdentifier: "search", label: "Search", value: value,
-                                       frameInScreenPoints: ScreenRect(x: 20, y: 80, width: 140, height: 50), enabled: true),
+                                       frameInScreenPoints: ScreenRect(x: 20, y: 80, width: 140, height: 50), enabled: true, focused: true),
             ]
         )
     }
