@@ -73,6 +73,15 @@ struct TrailCommandApplicationEnvironment: Sendable {
     var export: @Sendable (String, String?, URL) async throws -> ApplicationExport = { _, _, _ in
         try unavailableOperation()
     }
+    var microphonePresets: @Sendable (String) async throws -> MicrophonePresetCollection = { _ in
+        try unavailableOperation()
+    }
+    var saveMicrophonePreset: @Sendable (MicrophonePreset) async throws -> MicrophonePresetCollection = { _ in
+        try unavailableOperation()
+    }
+    var deleteMicrophonePreset: @Sendable (String, String) async throws -> MicrophonePresetCollection = { _, _ in
+        try unavailableOperation()
+    }
     var savedDeepLinks: @Sendable (String) async throws -> SavedDeepLinkCollection = { _ in
         try unavailableOperation()
     }
@@ -111,6 +120,9 @@ struct TrailCommandApplicationEnvironment: Sendable {
             clearData: { try await client.clearApplicationData(deviceID: $0, applicationID: $1) },
             details: { try await client.applicationDetails(deviceID: $0, applicationID: $1, includeDataSize: $2) },
             export: { try await client.exportApplication(deviceID: $0, applicationID: $1, destination: $2) },
+            microphonePresets: { try await client.microphonePresets(applicationID: $0) },
+            saveMicrophonePreset: { try await client.saveMicrophonePreset($0) },
+            deleteMicrophonePreset: { try await client.deleteMicrophonePreset(id: $1, applicationID: $0) },
             savedDeepLinks: { try await client.savedDeepLinks(applicationID: $0) },
             saveDeepLink: { try await client.saveDeepLink(applicationID: $0, name: $1, url: $2) },
             deleteDeepLink: { try await client.deleteSavedDeepLink(applicationID: $0, linkID: $1) }
@@ -270,6 +282,10 @@ struct TrailCommandObservationEnvironment: Sendable {
         -> AsyncThrowingStream<TrailObserved<TrailObservedReading<CameraRuntimeHealthResult>>, any Error> = { _ in
             unavailableStream()
         }
+    var microphone: @Sendable (String)
+        -> AsyncThrowingStream<TrailObserved<MicrophoneState>, any Error> = { _ in
+            unavailableStream()
+        }
     /// One device's Location trip as the trip player pushes it.
     var locationTrip: @Sendable (String)
         -> AsyncThrowingStream<TrailObserved<LocationTripStatus>, any Error> = { _ in
@@ -318,6 +334,10 @@ struct TrailCommandObservationEnvironment: Sendable {
     /// One device's simulated location.
     var location: @Sendable (String)
         -> AsyncThrowingStream<TrailObserved<TrailObservedReading<LocationReadbackResult>>, any Error> = { _ in
+            unavailableStream()
+        }
+    var microphonePresets: @Sendable (String)
+        -> AsyncThrowingStream<TrailObserved<MicrophonePresetCollection>, any Error> = { _ in
             unavailableStream()
         }
     /// One application's saved Deep Links.
@@ -467,6 +487,9 @@ struct TrailCommandObservationEnvironment: Sendable {
                     deviceID: $0
                 ))
             },
+            microphone: {
+                client.observe(TrailObservationTopic<MicrophoneState>.microphone(deviceID: $0))
+            },
             locationTrip: {
                 client.observe(TrailObservationTopic<LocationTripStatus>.locationTrip(deviceID: $0))
             },
@@ -504,6 +527,9 @@ struct TrailCommandObservationEnvironment: Sendable {
             },
             location: {
                 client.observe(TrailObservationTopic<TrailObservedReading<LocationReadbackResult>>.location(deviceID: $0))
+            },
+            microphonePresets: {
+                client.observe(TrailObservationTopic<MicrophonePresetCollection>.microphonePresets(applicationID: $0))
             },
             deepLinks: { client.observe(TrailObservationTopic<SavedDeepLinkCollection>.deepLinks(applicationID: $0)) },
             appDataSources: { deviceID, applicationID in
@@ -831,6 +857,8 @@ struct TrailCommandEnvironment: Sendable {
     let reactNativeStatus: @Sendable (String, String) async throws -> ReactNativeStatus
     let reconnectReactNative: @Sendable (String, String) async throws -> ReactNativeStatus
     let stopNetworkTraffic: @Sendable (String) async throws -> NetworkTrafficState
+    let microphone: @Sendable (String) async throws -> MicrophoneState
+    let setMicrophone: @Sendable (String, MicrophoneSelection) async throws -> MicrophoneState
     let describeCamera: @Sendable (String) async throws -> CameraDescriptionResult
     let setCameraSource: @Sendable (
         String,
@@ -1408,6 +1436,12 @@ struct TrailCommandEnvironment: Sendable {
                 message: "No Network capture stop operation was configured."
             )
         },
+        microphone: @escaping @Sendable (String) async throws -> MicrophoneState = { _ in
+            throw TrailClientError(code: .internal, message: "No microphone read operation was configured.")
+        },
+        setMicrophone: @escaping @Sendable (String, MicrophoneSelection) async throws -> MicrophoneState = { _, _ in
+            throw TrailClientError(code: .internal, message: "No microphone change operation was configured.")
+        },
         describeCamera: @escaping @Sendable (String) async throws -> CameraDescriptionResult = { _ in
             throw TrailClientError(code: .internal, message: "No Camera describe operation was configured.")
         },
@@ -1657,6 +1691,8 @@ struct TrailCommandEnvironment: Sendable {
         self.reactNativeStatus = reactNativeStatus
         self.reconnectReactNative = reconnectReactNative
         self.stopNetworkTraffic = stopNetworkTraffic
+        self.microphone = microphone
+        self.setMicrophone = setMicrophone
         self.describeCamera = describeCamera
         self.setCameraSource = setCameraSource
         self.confirmCameraActive = confirmCameraActive
@@ -1955,6 +1991,8 @@ struct TrailCommandEnvironment: Sendable {
             reactNativeStatus: { try await client.reactNativeStatus(deviceID: $0, applicationID: $1) },
             reconnectReactNative: { try await client.reconnectReactNative(deviceID: $0, applicationID: $1) },
             stopNetworkTraffic: { try await client.stopNetworkTraffic(deviceID: $0) },
+            microphone: { try await client.microphone(deviceID: $0) },
+            setMicrophone: { try await client.setMicrophone($1, deviceID: $0) },
             describeCamera: { try await client.describeCamera(deviceID: $0) },
             setCameraSource: { deviceID, selection in
                 try await client.setCameraSource(deviceID: deviceID, selection: selection)

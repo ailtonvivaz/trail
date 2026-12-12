@@ -27,6 +27,7 @@ struct TrailCommand: AsyncParsableCommand {
             NetworkCommand.self,
             ReactNativeCommand.self,
             CameraCommand.self,
+            MicrophoneCommand.self,
             ScreenCommand.self,
             StreamCommand.self,
             SnapshotCommand.self,
