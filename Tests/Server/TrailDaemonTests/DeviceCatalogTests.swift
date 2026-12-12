@@ -95,6 +95,39 @@ struct DeviceCatalogTests {
         #expect(await catalog.discoveryCount() == 1)
     }
 
+    @Test("Two clients keep independent defaults through overrides and disconnection")
+    func clientDefaults() async throws {
+        let a = try Self.device(nativeID: "a", name: "First")
+        let b = try Self.device(nativeID: "b", name: "Second")
+        let probe = ResidentCatalogDiscoveryProbe(snapshot: .init(devices: [a], diagnostics: []))
+        let catalog = DeviceCatalog(discover: { await probe.discover() })
+        let first = "@session:cli-first:@started"
+        let second = "@session:mcp-second:Second"
+        #expect(try await catalog.resolve(first) == a)
+        await probe.replaceDevices([a, b])
+        await catalog.invalidate()
+        #expect(try await catalog.resolve(second) == b)
+        do {
+            _ = try await catalog.resolve("@session:third:@started")
+            Issue.record("A new task needs an unambiguous default")
+        } catch let error as TrailError {
+            #expect(error.code == .deviceAmbiguous)
+        }
+        #expect(try await catalog.resolve(first) == a)
+        #expect(try await catalog.resolve(b.deviceID.rawValue) == b)
+        #expect(try await catalog.resolve(first) == a)
+        await probe.replaceDevices([b])
+        await catalog.invalidate()
+        do {
+            _ = try await catalog.resolve(first)
+            Issue.record("The client followed the remaining device.")
+        } catch let error as TrailError {
+            #expect(error.code == .deviceNotFound)
+            #expect(error.details.contains(.init(key: "deviceId", value: a.deviceID.rawValue)))
+        }
+        #expect(try await catalog.resolve(second) == b)
+    }
+
     private static func device(nativeID: String, name: String) throws -> DeviceDescriptor {
         try DeviceDescriptor(
             deviceID: DeviceID(namespace: .iOSSimulator, nativeIdentifier: nativeID),
@@ -129,7 +162,11 @@ private actor CatalogDiscoveryProbe {
 }
 
 private actor ResidentCatalogDiscoveryProbe {
-    private let snapshot: DeviceDiscoverySnapshot
+    private var snapshot: DeviceDiscoverySnapshot
+
+    func replaceDevices(_ devices: [DeviceDescriptor]) {
+        snapshot = .init(devices: devices, diagnostics: [])
+    }
     private(set) var count = 0
 
     init(snapshot: DeviceDiscoverySnapshot) {

@@ -106,6 +106,12 @@ public enum ClientIdentityDetector {
         parentProcesses: [ClientParentProcess],
         fallbackInstanceID: String
     ) -> TrailClientIdentity {
+        if let session = identityToken(environment["TRAIL_SESSION_ID"]) {
+            return TrailClientIdentity(kind: .cli, instanceID: "cli-task-\(session)", name: environment["TERM_PROGRAM"].flatMap(terminalName))
+        }
+        if let thread = identityToken(environment["CODEX_THREAD_ID"]) {
+            return TrailClientIdentity(kind: .cli, instanceID: "cli-codex-\(thread)", name: "Codex")
+        }
         // Claude Code exports these to every command its tools run.
         if environment["CLAUDECODE"] == "1" {
             let agent = KnownAgent.all[0]

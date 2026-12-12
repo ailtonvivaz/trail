@@ -5,6 +5,19 @@ import Testing
 @Suite struct TrailClientIdentityTests {
     private let fallback = "cli-fallback"
 
+    @Test("A launcher names independent tasks across fresh CLI processes", arguments: ["TRAIL_SESSION_ID", "CODEX_THREAD_ID"])
+    func taskIdentity(key: String) {
+        func identity(_ task: String, _ process: Int32) -> TrailClientIdentity {
+            ClientIdentityDetector.cli(
+                environment: [key: task, "TERM_SESSION_ID": "shared"],
+                parentProcesses: [.init(pid: process, executablePath: "codex")],
+                fallbackInstanceID: fallback
+            )
+        }
+        #expect(identity("first", 1) == identity("first", 2))
+        #expect(identity("first", 1) != identity("second", 1))
+    }
+
     @Test func claudeCodeSessionGivesOneIdentityForTheWholeSession() {
         let environment = ["CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "8a65f2da-77c3-4fac-9ce9-d0d995f7ca8a", "CLAUDE_PID": "79582"]
         let first = ClientIdentityDetector.cli(environment: environment, parentProcesses: [], fallbackInstanceID: "cli-a")
