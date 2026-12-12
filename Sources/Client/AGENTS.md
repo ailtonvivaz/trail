@@ -41,10 +41,13 @@ The daemon's clients in Swift: `TrailClient` (REST + WebSocket client, observati
 | --- | --- |
 | `TrailClientTests` | client calls, topic decoding, brief types |
 | `TrailCLITests` | CLI output, `--json` envelope, errors |
+| `TrailExecutableTests` in `Executables` | the built CLI's MCP catalog, stdio handshake, EOF and signals |
 | `TrailMCPTests` | each tool over `FakeTrailMCPClient`, catalog, toolsets, hints, budgets, the CLI↔MCP map |
 | `TrailAppUITests` | shared UI state and presentation |
 
-- `TrailMCPTests` needs the executables built first: `swift build --package-path Executables`.
+- For CLI or MCP subprocess checks on macOS, run
+  `timeout 900 swift test --package-path Executables --filter '^TrailExecutableTests\.'`.
+  The root package tests the command parser and client identity without starting the CLI.
 - Touched the MCP surface? Run the whole target once before opening a pull request:
   `timeout 1200 swift test --filter 'TrailMCPTests\.'`. The catalog and budget tests
   (`TrailMCPToolsetTests`, `TrailMCPToolContractTests`, `TrailMCPServerTests`, `TrailSkillTests`) fail when a tool

@@ -194,9 +194,13 @@ struct AndroidRunnerArtifactMaterializerTests {
         let project = fixture.root.appendingPathComponent("runner-project", isDirectory: true)
         try fixture.writeFile(project.appendingPathComponent("app/src/main/kotlin/Runner.kt"), contents: "source")
         try fixture.writeFile(project.appendingPathComponent("app/build.gradle.kts"), contents: "plugins {}")
-        let generation = "sha256-" + (try #require(AndroidRunnerSourceFreshness.fingerprint(
+        // Gradle hashes the sorted UTF-8 paths and contents with big-endian length prefixes.
+        // Keep this vector independent of the Swift implementation that checks freshness.
+        let generation = "sha256-fdc60ffae34bbc6fab28c835cb2f5fe0ebe6731f7d9c08b6f6b9aeb3cdf3cff8"
+        let fingerprint = try #require(AndroidRunnerSourceFreshness.fingerprint(
             of: AndroidRunnerSourceFreshness.inputFiles(in: project)
-        )))
+        ))
+        #expect("sha256-\(fingerprint)" == generation)
         let artifacts = project.appendingPathComponent("app/build/trail-artifacts", isDirectory: true)
         try fixture.writeArtifact(root: artifacts, versionCode: 1, payload: "apk", artifactGeneration: generation)
         try fixture.setModified(artifacts.appendingPathComponent("trail-runner.manifest.json"), secondsAgo: 60)
@@ -212,16 +216,19 @@ struct AndroidRunnerArtifactMaterializerTests {
         #expect(try Data(contentsOf: artifact.apkURL) == Data("apk".utf8))
     }
 
-    @Test("The fingerprint is Gradle's: it matches the APK built from this tree")
+    private static let project = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("android", isDirectory: true)
+    private static let manifestURL = project.appendingPathComponent("app/build/trail-artifacts/trail-runner-android.manifest.json")
+
+    @Test("The fingerprint matches the APK built from this tree",
+          .enabled(if: FileManager.default.fileExists(atPath: AndroidRunnerArtifactMaterializerTests.manifestURL.path)))
     func fingerprintMatchesGradle() throws {
-        // `android` as checked out, against the manifest Gradle wrote for it, when built.
-        let project = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("android", isDirectory: true)
-        let manifestURL = project.appendingPathComponent("app/build/trail-artifacts/trail-runner-android.manifest.json")
-        guard let data = try? Data(contentsOf: manifestURL),
-              let manifest = try? JSONDecoder().decode(AndroidRunnerArtifactManifest.self, from: data)
-        else { return } // Not built on this machine: nothing to compare.
+        let project = Self.project
+        let manifestURL = Self.manifestURL
+        let data = try Data(contentsOf: manifestURL)
+        let manifest = try JSONDecoder().decode(AndroidRunnerArtifactManifest.self, from: data)
         // An untracked local build made before the sources last changed says nothing about the algorithm:
         // the product reports it stale (`staleInput`) and the fix is a rebuild, not this test.
         let builtAt = (try? manifestURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)

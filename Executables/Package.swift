@@ -35,3 +35,8 @@ let package = Package(
     ],
     swiftLanguageModes: [.v6],
 )
+
+#if os(macOS)
+    // Exercise the built CLI as a subprocess without linking TrailKit into the test bundle.
+    package.targets.append(.testTarget(name: "TrailExecutableTests"))
+#endif
