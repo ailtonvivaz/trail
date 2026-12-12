@@ -32,7 +32,7 @@ struct DaemonScreenStreamRouteTests {
         try await Self.expectUpgradeRejected(
             port: host.port,
             token: host.token,
-            protocolVersion: "0.1"
+            protocolVersion: "0.2"
         )
         try await Self.expectUpgradeRejected(
             port: host.port,

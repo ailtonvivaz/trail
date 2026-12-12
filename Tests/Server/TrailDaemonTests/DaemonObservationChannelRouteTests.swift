@@ -19,7 +19,7 @@ struct DaemonObservationChannelRouteTests {
         defer { host.task.cancel() }
 
         try await Self.expectUpgradeRejected(port: host.port, token: nil, protocolVersion: DaemonWireProtocol.currentText)
-        try await Self.expectUpgradeRejected(port: host.port, token: host.token, protocolVersion: "0.1")
+        try await Self.expectUpgradeRejected(port: host.port, token: host.token, protocolVersion: "0.2")
         try await Self.expectUpgradeRejected(
             port: host.port,
             token: host.token,
