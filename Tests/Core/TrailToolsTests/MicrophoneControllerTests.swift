@@ -1,0 +1,347 @@
+import Synchronization
+import Testing
+import TrailRuntime
+import TrailRuntimeTestSupport
+import TrailTools
+
+@Suite("Microphone controller", .timeLimit(.minutes(1)))
+struct MicrophoneControllerTests {
+    private let deviceID: DeviceID
+    private let provider = RecordingMicrophoneProvider()
+    private let clock = FakeRuntimeClock()
+    private let controller: MicrophoneController
+    private let timeline = Timeline()
+    private let file = MicrophoneSelection(source: "file", applicationID: "com.example.app", path: "/tmp/test.wav")
+    private let speech = MicrophoneSelection(source: "speech", applicationID: "com.example.app", text: "Hello")
+    private let host = MicrophoneSelection(source: "host", applicationID: "com.example.app")
+
+    init() throws {
+        deviceID = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "simulation")
+        controller = MicrophoneController(provider: provider, clock: clock, timestamp: { 42 }) { [timeline] _, event in
+            timeline.events.withLock { $0.append(event) }
+        }
+    }
+
+    private final class Timeline: Sendable {
+        let events = Mutex<[MicrophoneEvent]>([])
+    }
+
+    @Test("A subscription replays the current state and reports actual capture times")
+    func lifecycle() async throws {
+        try await withSession { access in
+            let selected = try await controller.set(file, using: access)
+            let selection = MicrophoneEvent(source: "file", kind: "selected", timestamp: 42, fileName: "test.wav")
+            #expect(selected == snapshot(source: "file", history: [selection]))
+            var changes = await controller.changes(deviceID: deviceID).makeAsyncIterator()
+            #expect(await changes.next() == selected)
+
+            await provider.emit(.started)
+            let start = MicrophoneEvent(source: "file", kind: "started", timestamp: 42, fileName: "test.wav")
+            #expect(await changes.next() == snapshot(source: "file", injecting: true, history: [selection, start]))
+
+            await provider.emit(.finished(duration: 2.25))
+            let end = MicrophoneEvent(source: "file", kind: "finished", timestamp: 42, duration: 2.25, fileName: "test.wav")
+            #expect(await changes.next() == snapshot(source: "silence", history: [selection, start, end]))
+            #expect(timeline.events.withLock { $0 } == [selection, start, end])
+        }
+    }
+
+    @Test("Levels are live only during capture and do not fill history")
+    func liveLevels() async throws {
+        try await withSession { access in
+            _ = try await controller.set(host, using: access)
+            var changes = await controller.changes(deviceID: deviceID).makeAsyncIterator()
+            _ = await changes.next()
+            await provider.emit(.level(0.75))
+            await provider.emit(.started)
+            let events: [MicrophoneEvent] = [
+                .init(source: "host", kind: "selected", timestamp: 42),
+                .init(source: "host", kind: "started", timestamp: 42),
+            ]
+            #expect(await changes.next() == snapshot(source: "host", injecting: true, history: events))
+            await provider.emit(.level(.nan))
+            for (sample, level) in [(-0.1, 0.0), (0.375, 0.375), (1.1, 1.0)] {
+                await provider.emit(.level(sample))
+                #expect(await changes.next() == snapshot(source: "host", injecting: true, history: events, level: level))
+            }
+            await provider.emit(.finished(duration: 1))
+            let end = MicrophoneEvent(source: "host", kind: "finished", timestamp: 42, duration: 1)
+            #expect(await changes.next() == snapshot(source: "silence", history: events + [end]))
+        }
+    }
+
+    @Test("Presets require a target app and a replayable selection")
+    func presets() throws {
+        #expect(try file.validatedForPreset() == file)
+        #expect(try speech.validatedForPreset() == speech)
+        #expect(throws: TrailError.self) { try host.validatedForPreset() }
+        #expect(throws: TrailError.self) {
+            try MicrophoneSelection(source: "speech", text: "Hello").validatedForPreset()
+        }
+        #expect(throws: TrailError.self) {
+            try MicrophoneSelection(source: "file", applicationID: "com.example.app").validatedForPreset()
+        }
+    }
+
+    @Test("Changing the source closes host capture and ignores a late producer callback")
+    func replacement() async throws {
+        try await withSession { access in
+            _ = try await controller.set(host, using: access)
+            var changes = await controller.changes(deviceID: deviceID).makeAsyncIterator()
+            _ = await changes.next()
+            await provider.emit(.started)
+            _ = await changes.next()
+            clock.advance(by: 500_000_000)
+            _ = try await controller.set(speech, using: access)
+            _ = await changes.next()
+            await provider.emit(.finished(duration: 9), at: 0)
+            await provider.emit(.started, at: 1)
+            let expected: [MicrophoneEvent] = [
+                .init(source: "host", kind: "selected", timestamp: 42),
+                .init(source: "host", kind: "started", timestamp: 42),
+                .init(source: "host", kind: "finished", timestamp: 42, duration: 0.5),
+                .init(source: "speech", kind: "selected", timestamp: 42, text: "Hello"),
+                .init(source: "speech", kind: "started", timestamp: 42, text: "Hello"),
+            ]
+            #expect(await changes.next() == snapshot(source: "speech", injecting: true, history: expected))
+            #expect(timeline.events.withLock { $0 } == expected)
+        }
+    }
+
+    @Test("Silence can use the previously selected app")
+    func implicitTarget() async throws {
+        try await withSession { access in
+            _ = try await controller.set(file, using: access)
+            let result = try await controller.set(.init(source: "silence"), using: access)
+            #expect(result == snapshot(source: "silence", history: [
+                .init(source: "file", kind: "selected", timestamp: 42, fileName: "test.wav"),
+                .init(source: "silence", kind: "selected", timestamp: 42),
+            ]))
+            #expect(await provider.selections == [file, .init(source: "silence", applicationID: "com.example.app")])
+        }
+    }
+
+    @Test("Turning simulation off releases the app and the provider exactly once")
+    func turnOff() async throws {
+        try await withSession { access in
+            _ = try await controller.set(file, using: access)
+            let result = try await controller.set(.init(source: "off"), using: access)
+            #expect(result == snapshot(source: "off", app: nil, history: [
+                .init(source: "file", kind: "selected", timestamp: 42, fileName: "test.wav"),
+                .init(source: "off", kind: "selected", timestamp: 42),
+            ]))
+            let repeated = try await controller.set(.init(source: "off"), using: access)
+            #expect(repeated == result)
+            #expect(await provider.selections == [file])
+            #expect(await provider.stopped == [deviceID])
+        }
+    }
+
+    @Test("If the app cannot be released, capture stops and turning simulation off can be retried")
+    func retryTurnOff() async throws {
+        try await withSession { access in
+            #expect(await controller.state(deviceID: deviceID) == snapshot(source: "off", app: nil, history: []))
+            _ = try await controller.set(host, using: access)
+            var changes = await controller.changes(deviceID: deviceID).makeAsyncIterator()
+            _ = await changes.next()
+            await provider.emit(.started)
+            _ = await changes.next()
+            clock.advance(by: 500_000_000)
+            await provider.failNext()
+            await #expect(throws: RecordingMicrophoneProvider.Failure.unavailable) {
+                try await controller.set(.init(source: "off"), using: access)
+            }
+            let events: [MicrophoneEvent] = [
+                .init(source: "host", kind: "selected", timestamp: 42),
+                .init(source: "host", kind: "started", timestamp: 42),
+                .init(source: "host", kind: "finished", timestamp: 42, duration: 0.5),
+                .init(source: "off", kind: "failed", timestamp: 42),
+            ]
+            #expect(await changes.next() == snapshot(source: "silence", history: events))
+            let result = try await controller.set(.init(source: "off"), using: access)
+            let released = events + [MicrophoneEvent(source: "off", kind: "selected", timestamp: 42)]
+            #expect(result == snapshot(source: "off", app: nil, history: released))
+            #expect(await changes.next() == result)
+            #expect(timeline.events.withLock { $0 } == released)
+            #expect(await provider.stopped == [deviceID, deviceID])
+        }
+    }
+
+    @Test("A failed preparation preserves the previous selection and can be retried")
+    func prepareFailure() async throws {
+        try await withSession { access in
+            let original = try await controller.set(file, using: access)
+            await provider.failNext()
+            await #expect(throws: RecordingMicrophoneProvider.Failure.unavailable) {
+                try await controller.set(speech, using: access)
+            }
+            #expect(await controller.state(deviceID: deviceID) == original)
+            _ = try await controller.set(speech, using: access)
+            #expect(await provider.selections == [file, speech])
+        }
+    }
+
+    @Test("A failed producer returns to silence")
+    func producerFailure() async throws {
+        try await withSession { access in
+            _ = try await controller.set(speech, using: access)
+            var changes = await controller.changes(deviceID: deviceID).makeAsyncIterator()
+            _ = await changes.next()
+            await provider.emit(.failed)
+            #expect(await changes.next() == snapshot(source: "silence", history: [
+                .init(source: "speech", kind: "selected", timestamp: 42, text: "Hello"),
+                .init(source: "speech", kind: "failed", timestamp: 42, text: "Hello"),
+            ]))
+        }
+    }
+
+    @Test("Long utterances evict old entries before they can overflow the response")
+    func historyBudget() async throws {
+        try await withSession { access in
+            let utterance = String(repeating: "x", count: 8192)
+            let choice = MicrophoneSelection(source: "speech", applicationID: "com.example.app", text: utterance)
+            _ = try await controller.set(file, using: access)
+            for _ in 0..<4 { _ = try await controller.set(choice, using: access) }
+            let event = MicrophoneEvent(source: "speech", kind: "selected", timestamp: 42, text: utterance)
+            let state = await controller.state(deviceID: deviceID)
+            #expect(state.history == Array(repeating: event, count: 4))
+        }
+    }
+
+    @Test("A second mutation conflicts while the provider prepares audio")
+    func conflict() async throws {
+        try await withSession { access in
+            await provider.barrier.close()
+            let request = Task { try await controller.set(file, using: access) }
+            await provider.barrier.waitForArrivals(1)
+            await #expect(throws: TrailError(
+                code: .claimConflict, message: "The microphone source is changing. Try again.", retryable: true
+            )) { try await controller.set(host, using: access) }
+            request.cancel()
+            await provider.barrier.open()
+            await #expect(throws: CancellationError.self) { try await request.value }
+            #expect(await provider.selections == [])
+            _ = try await controller.set(speech, using: access)
+            #expect(await provider.selections == [speech])
+        }
+    }
+
+    @Test("Shutdown clears the app, stops the provider once and finishes observation")
+    func shutdown() async throws {
+        try await withSession { access in
+            let selected = try await controller.set(host, using: access)
+            var changes = await controller.changes(deviceID: deviceID).makeAsyncIterator()
+            _ = await changes.next()
+            await controller.shutdown()
+            await controller.stop(deviceID: deviceID)
+            #expect(await changes.next() == snapshot(source: "off", app: nil, history: selected.history))
+            #expect(await changes.next() == nil)
+            #expect(await provider.stopped == [deviceID])
+            await #expect(throws: CancellationError.self) { try await controller.set(file, using: access) }
+        }
+    }
+
+    @Test("Unavailable sources report why", arguments: [DeviceNamespace.iOSDevice, .androidDevice, .androidEmulator])
+    func unsupported(_ namespace: DeviceNamespace) async throws {
+        let other = try DeviceID(namespace: namespace, nativeIdentifier: "test")
+        let expected = MicrophoneState(
+            deviceID: other.rawValue,
+            supportedSources: [],
+            unsupportedReason: namespace == .androidEmulator ? "androidCaptureUnavailable" : "physicalDevice",
+            source: "unsupported", injecting: false, pending: false, permission: "notDetermined", history: []
+        )
+        #expect(await controller.state(deviceID: other) == expected)
+    }
+
+    @Test("Invalid selections never reach the permission gate", arguments: [
+        MicrophoneSelection(source: "host"),
+        MicrophoneSelection(source: "host", applicationID: "com.example.app", path: "/tmp/input.wav"),
+        MicrophoneSelection(source: "host", applicationID: "com.example.app,other"),
+        MicrophoneSelection(source: "file", applicationID: "com.example.app", path: "relative"),
+        MicrophoneSelection(source: "speech", applicationID: "com.example.app", text: " "),
+        MicrophoneSelection(source: "speech", applicationID: "com.example.app", text: String(repeating: "x", count: 8193)),
+    ])
+    func invalid(_ selection: MicrophoneSelection) async throws {
+        try await withSession { access in
+            let error = await #expect(throws: TrailError.self) { try await controller.set(selection, using: access) }
+            #expect(error?.code == .invalidArgument)
+            #expect(await provider.selections == [])
+        }
+    }
+
+    private func snapshot(
+        source: String,
+        app: String? = "com.example.app",
+        injecting: Bool = false,
+        history: [MicrophoneEvent],
+        level: Double? = nil
+    ) -> MicrophoneState {
+        MicrophoneState(
+            deviceID: deviceID.rawValue, supportedSources: provider.supportedSources(for: deviceID),
+            source: source, applicationID: app, injecting: injecting, pending: false,
+            permission: provider.permission, history: history, level: level
+        )
+    }
+
+    private func withSession(_ body: (DeviceSessionAccess) async throws -> Void) async throws {
+        let device = try DeviceDescriptor(
+            deviceID: deviceID, platform: .iOS, environment: .simulator,
+            name: "Example", runtime: "test", observedState: .started,
+            bootIdentity: "boot", observedMonotonicNanoseconds: 1
+        )
+        let runtime = try RuntimeCoordinator(
+            daemonBootID: "test", adapters: [FakeSessionAdapter(namespace: .iOSSimulator, devices: [device])],
+            clock: clock, idGenerator: FakeIDGenerator()
+        )
+        let owner = try SessionOwnerRequest(
+            clientKind: .test, clientInstanceID: "example", operation: "tools.microphone", correlationID: "test"
+        )
+        try await closingOnExit({
+            await controller.shutdown()
+            _ = await runtime.shutdown()
+        }) {
+            try await runtime.withSessionHandle(deviceID: deviceID, owner: owner) { try await body($0.access) }
+        }
+    }
+}
+
+private actor RecordingMicrophoneProvider: MicrophoneProvider {
+    enum Failure: Error { case unavailable }
+    nonisolated let permission = "notDetermined"
+    let barrier = FakeStageBarrier()
+    private var callbacks: [@Sendable (MicrophoneProviderEvent) -> Void] = []
+    private var failing = false
+    private(set) var selections: [MicrophoneSelection] = []
+    private(set) var stopped: [DeviceID] = []
+
+    nonisolated func supportedSources(for deviceID: DeviceID) -> [String] {
+        deviceID.namespace == .androidEmulator ? [] : ["silence", "host", "file", "speech"]
+    }
+
+    func failNext() { failing = true }
+
+    func set(
+        _ selection: MicrophoneSelection,
+        using access: DeviceSessionAccess,
+        onEvent: @escaping @Sendable (MicrophoneProviderEvent) -> Void
+    ) async throws {
+        await barrier.arriveAndWait()
+        try Task.checkCancellation()
+        if failing {
+            failing = false
+            throw Failure.unavailable
+        }
+        selections.append(selection)
+        callbacks.append(onEvent)
+    }
+
+    func emit(_ event: MicrophoneProviderEvent, at index: Int = 0) { callbacks[index](event) }
+
+    func stop(deviceID: DeviceID) async throws {
+        stopped.append(deviceID)
+        if failing {
+            failing = false
+            throw Failure.unavailable
+        }
+    }
+}

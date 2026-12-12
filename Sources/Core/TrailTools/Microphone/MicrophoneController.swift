@@ -1,0 +1,271 @@
+import Foundation
+import TrailLogging
+import TrailRuntime
+
+/// One source per device. Selecting a file or speech arms it until the app starts recording.
+public actor MicrophoneController {
+    private struct Input {
+        let selection: MicrophoneSelection
+        var startedAt: UInt64?
+        var level: Double?
+        var listener: Task<Void, Never>?
+    }
+
+    private static let logger = TrailLogger(.tools, "microphone")
+    private let provider: (any MicrophoneProvider)?
+    private let clock: any RuntimeClock
+    private let timestamp: @Sendable () -> Double
+    private let onEvent: @Sendable (DeviceID, MicrophoneEvent) -> Void
+    private var inputs: [DeviceID: Input] = [:]
+    private var history: [DeviceID: [MicrophoneEvent]] = [:]
+    private var observers: [DeviceID: [UUID: AsyncStream<MicrophoneState>.Continuation]] = [:]
+    private var preparing: [DeviceID: Task<Void, Error>] = [:]
+    private var stopping: [DeviceID: Task<Void, Error>] = [:]
+    private var closed = false
+
+    public init(
+        provider: (any MicrophoneProvider)? = nil,
+        clock: any RuntimeClock = ContinuousRuntimeClock(),
+        timestamp: @escaping @Sendable () -> Double = { Date().timeIntervalSince1970 },
+        onEvent: @escaping @Sendable (DeviceID, MicrophoneEvent) -> Void = { _, _ in }
+    ) {
+        self.provider = provider
+        self.clock = clock
+        self.timestamp = timestamp
+        self.onEvent = onEvent
+    }
+
+    public func state(deviceID: DeviceID) -> MicrophoneState {
+        let physical = deviceID.namespace.environment == .physical
+        let sources = physical ? [] : provider?.supportedSources(for: deviceID) ?? []
+        let reason: String?
+        switch deviceID.namespace {
+        case _ where !sources.isEmpty: reason = nil
+        case .iOSDevice, .androidDevice: reason = "physicalDevice"
+        case .androidEmulator: reason = "androidCaptureUnavailable"
+        case .iOSSimulator: reason = "unavailable"
+        }
+        let input = inputs[deviceID]
+        return MicrophoneState(
+            deviceID: deviceID.rawValue,
+            supportedSources: sources,
+            unsupportedReason: reason,
+            source: sources.isEmpty ? "unsupported" : input?.selection.source ?? "off",
+            applicationID: input?.selection.applicationID,
+            injecting: input?.startedAt != nil,
+            pending: false,
+            permission: provider?.permission ?? "unavailable",
+            history: history[deviceID] ?? [],
+            level: input?.level
+        )
+    }
+
+    public func changes(deviceID: DeviceID) -> AsyncStream<MicrophoneState> {
+        let (stream, continuation) = AsyncStream<MicrophoneState>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        continuation.yield(state(deviceID: deviceID))
+        guard !closed else {
+            continuation.finish()
+            return stream
+        }
+        let id = UUID()
+        observers[deviceID, default: [:]][id] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.removeObserver(id, deviceID: deviceID) }
+        }
+        return stream
+    }
+
+    private func removeObserver(_ id: UUID, deviceID: DeviceID) {
+        observers[deviceID]?[id] = nil
+        if observers[deviceID]?.isEmpty == true { observers[deviceID] = nil }
+    }
+
+    private func publish(_ deviceID: DeviceID) {
+        guard let listeners = observers[deviceID] else { return }
+        let snapshot = state(deviceID: deviceID)
+        for listener in listeners.values { listener.yield(snapshot) }
+    }
+
+    public func set(
+        _ selection: MicrophoneSelection,
+        using access: DeviceSessionAccess
+    ) async throws -> MicrophoneState {
+        try Task.checkCancellation()
+        let deviceID = access.deviceID
+        guard !closed else { throw CancellationError() }
+        guard preparing[deviceID] == nil, stopping[deviceID] == nil else {
+            throw TrailError(code: .claimConflict, message: "The microphone source is changing. Try again.", retryable: true)
+        }
+        let current = state(deviceID: deviceID)
+        try current.requireSupport()
+        let validated = try selection.validated(for: deviceID, previousApplicationID: current.applicationID)
+        if validated.source == "off" {
+            try await stop(deviceID: deviceID, explicit: true)
+            return state(deviceID: deviceID)
+        }
+        guard let provider, current.supportedSources.contains(validated.source) else {
+            throw TrailError(code: .capabilityUnavailable, message: "Choose a supported microphone source.")
+        }
+
+        // A provider can start and finish inside set(). Queue in order until the replacement
+        // commits so a failed preparation never contributes events to the current capture.
+        let (events, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
+        let preparation = Task {
+            try Task.checkCancellation()
+            try await provider.set(validated, using: access) { sink.yield($0) }
+        }
+        preparing[deviceID] = preparation
+        defer {
+            if preparing[deviceID] == preparation { preparing[deviceID] = nil }
+            // Host authorization applies to every simulator, including idle ones.
+            if current.permission != provider.permission {
+                for observed in observers.keys { publish(observed) }
+            }
+        }
+        do {
+            try await withTaskCancellationHandler {
+                try await preparation.value
+            } onCancel: {
+                preparation.cancel()
+            }
+        } catch {
+            sink.finish()
+            throw error
+        }
+        guard preparing[deviceID] == preparation else {
+            sink.finish()
+            throw CancellationError()
+        }
+        guard !preparation.isCancelled, !Task.isCancelled, !closed else {
+            sink.finish()
+            await stop(deviceID: deviceID)
+            throw CancellationError()
+        }
+
+        endCurrentInput(deviceID)
+        inputs[deviceID] = Input(selection: validated)
+        record("selected", selection: validated, deviceID: deviceID)
+        publish(deviceID)
+        if validated.source == "silence" {
+            sink.finish()
+        } else {
+            inputs[deviceID]?.listener = Task { [weak self] in
+                for await event in events {
+                    guard let self else { return }
+                    await self.receive(event, deviceID: deviceID)
+                }
+            }
+        }
+        return state(deviceID: deviceID)
+    }
+
+    private func receive(_ event: MicrophoneProviderEvent, deviceID: DeviceID) {
+        // A queued callback from an old listener may reach the actor after a replacement.
+        guard !Task.isCancelled, let input = inputs[deviceID] else { return }
+        switch event {
+        case .started:
+            guard input.startedAt == nil else { return }
+            inputs[deviceID]?.startedAt = clock.now()
+            record("started", selection: input.selection, deviceID: deviceID)
+        case let .level(sample):
+            guard input.startedAt != nil, sample.isFinite else { return }
+            let level = min(1, max(0, sample))
+            guard input.level != level else { return }
+            inputs[deviceID]?.level = level
+        case let .finished(duration):
+            endCurrentInput(deviceID, duration: duration)
+        case .failed:
+            endCurrentInput(deviceID, failed: true)
+        }
+        if inputs[deviceID] == nil {
+            inputs[deviceID] = Input(selection: .init(source: "silence", applicationID: input.selection.applicationID))
+        }
+        publish(deviceID)
+    }
+
+    private func endCurrentInput(_ deviceID: DeviceID, duration: Double? = nil, failed: Bool = false) {
+        guard let input = inputs.removeValue(forKey: deviceID) else { return }
+        input.listener?.cancel()
+        guard failed || input.startedAt != nil || duration != nil else { return }
+        let elapsed = input.startedAt.map { Double(clock.now() - $0) / 1_000_000_000 }
+        record(
+            failed ? "failed" : "finished",
+            selection: input.selection,
+            deviceID: deviceID,
+            duration: duration ?? elapsed
+        )
+    }
+
+    private func record(
+        _ kind: String, selection: MicrophoneSelection, deviceID: DeviceID, duration: Double? = nil
+    ) {
+        let event = MicrophoneEvent(
+            source: selection.source,
+            kind: kind,
+            timestamp: timestamp(),
+            duration: duration,
+            text: selection.text,
+            fileName: selection.path.map { URL(fileURLWithPath: $0).lastPathComponent }
+        )
+        var events = history[deviceID] ?? []
+        events.append(event)
+        // JSON escaping can expand a byte to six bytes. Keep room for fixed fields and
+        // the response envelope even when every event contains a long utterance.
+        var remaining = 32 * 1024
+        let recent = events.suffix(100).reversed().prefix { item in
+            remaining -= (item.text?.utf8.count ?? 0) + (item.fileName?.utf8.count ?? 0)
+            return remaining >= 0
+        }
+        history[deviceID] = Array(recent.reversed())
+        onEvent(deviceID, event)
+    }
+
+    public func stop(deviceID: DeviceID) async {
+        do {
+            try await stop(deviceID: deviceID, explicit: false)
+        } catch {
+            Self.logger.debug("Could not release microphone simulation: \(error: error)")
+        }
+    }
+
+    private func stop(deviceID: DeviceID, explicit: Bool) async throws {
+        if let task = stopping[deviceID] {
+            try await task.value
+            return
+        }
+        let preparation = preparing.removeValue(forKey: deviceID)
+        guard inputs[deviceID] != nil || preparation != nil else { return }
+        preparation?.cancel()
+        let app = inputs[deviceID]?.selection.applicationID
+        endCurrentInput(deviceID)
+        // Capture ends immediately. The app remains muted until the provider releases it.
+        inputs[deviceID] = Input(selection: .init(source: "silence", applicationID: app))
+        let task = Task<Void, Error> {
+            defer {
+                stopping[deviceID] = nil
+                publish(deviceID)
+            }
+            _ = await preparation?.result
+            do {
+                try await provider?.stop(deviceID: deviceID)
+            } catch {
+                record("failed", selection: .init(source: "off"), deviceID: deviceID)
+                throw error
+            }
+            inputs[deviceID] = nil
+            if explicit { record("selected", selection: .init(source: "off"), deviceID: deviceID) }
+        }
+        stopping[deviceID] = task
+        try await task.value
+    }
+
+    public func shutdown() async {
+        closed = true
+        let devices = Set(inputs.keys).union(preparing.keys).union(stopping.keys)
+        for deviceID in devices { await stop(deviceID: deviceID) }
+        for listeners in observers.values {
+            for listener in listeners.values { listener.finish() }
+        }
+        observers.removeAll()
+    }
+}
