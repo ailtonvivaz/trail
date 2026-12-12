@@ -16,6 +16,7 @@ struct TrailMCPHumanInput: Sendable {
     static let confirmedTools: Set<String> = [
         "erase_app",
         "delete_capture",
+        "delete_microphone_preset",
         "forget_device",
         "delete_device",
         "restart_adb_server",
@@ -212,6 +213,10 @@ struct TrailMCPHumanInput: Sendable {
             case "clear_data": return "Erase the data of \(application)\(device)"
             default: return "Uninstall \(application) and its data\(device)"
             }
+        case "delete_microphone_preset":
+            let preset = arguments["presetId"]?.stringValue ?? "the selected preset"
+            let app = arguments["applicationId"]?.stringValue ?? "the selected app"
+            return "Delete microphone preset \(preset) for \(app)"
         case "delete_capture":
             let ids = arguments["captureIds"]?.arrayValue?.compactMap(\.stringValue)
                 ?? arguments["captureId"]?.stringValue.map { [$0] } ?? []

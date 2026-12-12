@@ -77,6 +77,9 @@ protocol TrailMCPClient: Sendable {
     func observeCamera(
         deviceID: String
     ) -> AsyncThrowingStream<TrailObserved<TrailObservedReading<CameraRuntimeHealthResult>>, any Error>
+    func observeMicrophone(
+        deviceID: String
+    ) -> AsyncThrowingStream<TrailObserved<MicrophoneState>, any Error>
     /// The device's Location trip as the trip player pushes it (`locationTrip`).
     func observeLocationTrip(
         deviceID: String
@@ -116,6 +119,9 @@ protocol TrailMCPClient: Sendable {
     ) -> AsyncThrowingStream<TrailObserved<TrailObservedReading<LocationReadbackResult>>, any Error>
     /// The saved places (`locationPlaces` topic).
     func observeLocationPlaces() -> AsyncThrowingStream<TrailObserved<LocationPlacesSnapshot>, any Error>
+    func observeMicrophonePresets(
+        applicationID: String
+    ) -> AsyncThrowingStream<TrailObserved<MicrophonePresetCollection>, any Error>
     /// One application's saved Deep Links (`deepLinks` topic).
     func observeDeepLinks(
         applicationID: String
@@ -556,6 +562,8 @@ protocol TrailMCPClient: Sendable {
         limit: Int,
         filter: NetworkFlowQueryFilter
     ) async throws -> NetworkFlowQueryResult
+    func microphone(deviceID: String) async throws -> MicrophoneState
+    func setMicrophone(_ selection: MicrophoneSelection, deviceID: String) async throws -> MicrophoneState
     func describeCamera(deviceID: String) async throws -> CameraDescriptionResult
     func setCameraSource(
         deviceID: String,
@@ -623,6 +631,9 @@ protocol TrailMCPClient: Sendable {
         deviceID: String,
         applicationID: String
     ) async throws -> ApplicationIconResult
+    func microphonePresets(applicationID: String) async throws -> MicrophonePresetCollection
+    func saveMicrophonePreset(_ preset: MicrophonePreset) async throws -> MicrophonePresetCollection
+    func deleteMicrophonePreset(id: String, applicationID: String) async throws -> MicrophonePresetCollection
     func savedDeepLinks(applicationID: String) async throws -> SavedDeepLinkCollection
     func saveDeepLink(
         applicationID: String,
@@ -793,6 +804,12 @@ extension TrailMCPClient {
         Self.unavailableObservation()
     }
 
+    func observeMicrophone(
+        deviceID _: String
+    ) -> AsyncThrowingStream<TrailObserved<MicrophoneState>, any Error> {
+        Self.unavailableObservation()
+    }
+
     func observeLocationTrip(
         deviceID _: String
     ) -> AsyncThrowingStream<TrailObserved<LocationTripStatus>, any Error> {
@@ -848,6 +865,12 @@ extension TrailMCPClient {
     }
 
     func observeLocationPlaces() -> AsyncThrowingStream<TrailObserved<LocationPlacesSnapshot>, any Error> {
+        Self.unavailableObservation()
+    }
+
+    func observeMicrophonePresets(
+        applicationID _: String
+    ) -> AsyncThrowingStream<TrailObserved<MicrophonePresetCollection>, any Error> {
         Self.unavailableObservation()
     }
 
@@ -1165,6 +1188,12 @@ extension TrailClient: TrailMCPClient {
         observe(TrailObservationTopic<TrailObservedReading<CameraRuntimeHealthResult>>.camera(deviceID: deviceID))
     }
 
+    func observeMicrophone(
+        deviceID: String
+    ) -> AsyncThrowingStream<TrailObserved<MicrophoneState>, any Error> {
+        observe(TrailObservationTopic<MicrophoneState>.microphone(deviceID: deviceID))
+    }
+
     func observeLocationTrip(
         deviceID: String
     ) -> AsyncThrowingStream<TrailObserved<LocationTripStatus>, any Error> {
@@ -1223,6 +1252,12 @@ extension TrailClient: TrailMCPClient {
 
     func observeLocationPlaces() -> AsyncThrowingStream<TrailObserved<LocationPlacesSnapshot>, any Error> {
         observe(TrailObservationTopic<LocationPlacesSnapshot>.locationPlaces)
+    }
+
+    func observeMicrophonePresets(
+        applicationID: String
+    ) -> AsyncThrowingStream<TrailObserved<MicrophonePresetCollection>, any Error> {
+        observe(TrailObservationTopic<MicrophonePresetCollection>.microphonePresets(applicationID: applicationID))
     }
 
     func observeDeepLinks(

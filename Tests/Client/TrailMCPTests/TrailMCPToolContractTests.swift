@@ -20,6 +20,7 @@ struct TrailMCPToolContractTests {
         "forget_device",
         "delete_device",
         "delete_deep_link",
+        "delete_microphone_preset",
         "delete_location_place",
         "reset_permissions",
         "restore_simulator_services",

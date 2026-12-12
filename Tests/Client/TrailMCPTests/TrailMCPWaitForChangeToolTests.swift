@@ -19,10 +19,10 @@ struct TrailMCPWaitForChangeToolTests {
         #expect(definition.tool.name == "wait_for_state_change")
         #expect(input["additionalProperties"] == false)
         #expect(topics == [
-            "devices", "sessions", "applicationContext", "permissions", "camera", "locationTrip", "locationTripPath",
+            "devices", "sessions", "applicationContext", "permissions", "camera", "microphone", "locationTrip", "locationTripPath",
             "deviceDrivers",
             "screenReader", "screenReaderCursor", "networkCondition", "hostCameras", "screenGeometry", "location", "locationPlaces",
-            "deepLinks", "appDataSources", "appDataContent", "appDataTable", "perception", "accessibilityTree",
+            "deepLinks", "microphonePresets", "appDataSources", "appDataContent", "appDataTable", "perception", "accessibilityTree",
             "screenGate", "fold", "performance", "simulatorServices", "accessibilitySettings", "reactNative",
             "networkTraffic", "biometricEnrollment", "captures", "commandLink", "applications", "regional", "rotationLock", "crashes",
         ])
@@ -399,7 +399,7 @@ struct TrailMCPWaitForChangeToolTests {
         #expect(structured["value"]?.objectValue?["phase"] == "playing")
         #expect(seen.all == ["ios:one"])
 
-        for topic in ["camera", "locationTrip"] {
+        for topic in ["camera", "microphone", "locationTrip"] {
             await #expect(throws: TrailMCPArgumentError.self) {
                 _ = try await definition.handler([
                     "topic": .string(topic), "deviceId": "ios:one", "applicationId": "dev.trail.Sample",
