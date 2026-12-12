@@ -140,7 +140,7 @@ public struct DeviceSessionAccess: Sendable {
         let focus: ApplicationFocus?
         if case let .element(action) = request.action {
             let requested: String? = switch action.application {
-            case .foreground: nil
+            case .foreground: request.completion.applicationID
             case let .identifier(id): id
             }
             focus = try await operationFocus(requested)

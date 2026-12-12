@@ -28,7 +28,7 @@ Only if the latest snapshot still identifies the intended Details button as `e12
 trail tap @e12 --completion change
 ```
 
-Without an app, a snapshot follows focus. Element actions, scrolling and waits require the selected app in focus, or use the focused app when none is selected. After a switch, check context and take another snapshot. To target a different app for one tap, use `--app` or set `application` in MCP. If you supply `completion.applicationId` for an element, name the same app.
+Without an app, a snapshot follows focus. Element actions, scrolling and waits require the selected app in focus, or use the focused app when none is selected. After a switch, check context and take another snapshot. To target a different app for one tap, use `--app` or set `application` in MCP. If you supply `completion.applicationId` for an element, name the same app. For physical input with semantic completion, include `applicationId` in `completion`.
 
 ```json
 {"query":{"elementId":"e12"},"completion":{"mode":"change"}}

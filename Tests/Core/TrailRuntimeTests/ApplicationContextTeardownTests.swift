@@ -170,6 +170,16 @@ struct ApplicationContextTeardownTests {
                 policy: InputCompletionPolicy(mode: .element), element: ElementWaitCondition(query: query, until: .appears)
             ))
             #expect(result.terminal == .satisfied)
+            do {
+                _ = try await access.performInput(InputActionRequest(
+                    actionID: UUID().uuidString.lowercased(),
+                    action: .element(.tap(application: .foreground, query: query)),
+                    completion: InputCompletionPolicy(mode: .change, applicationID: "com.example.other")
+                ))
+                Issue.record("Dispatched despite a conflicting app in the completion policy")
+            } catch let error as TrailError {
+                #expect(error.code == .applicationNotForeground)
+            }
             #expect(await connection.dispatches == [app, app])
         }
     }
