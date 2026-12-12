@@ -80,14 +80,14 @@ private actor FakeConnector {
                 bearerToken: "live-token",
                 daemonBootID: "daemon-live-test",
                 processID: 60,
-                protocolVersion: TrailProtocolVersion(major: 0, minor: 1)
+                protocolVersion: .current
             ).naming(clientName)
         )
     }
 }
 
 private let welcome = """
-{"type":"observe.welcome","version":{"major":0,"minor":1},"daemonBootId":"boot","topics":[],\
+{"type":"observe.welcome","version":{"major":\(TrailProtocolVersion.current.major),"minor":\(TrailProtocolVersion.current.minor)},"daemonBootId":"boot","topics":[],\
 "limits":{"maximumSubscriptions":64,"maximumMessageBytes":1048576,"maximumServerMessageBytes":16777216}}
 """
 

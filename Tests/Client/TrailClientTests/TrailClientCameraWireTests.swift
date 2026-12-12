@@ -242,14 +242,14 @@ private actor CameraAPIStub: APIProtocol {
             )
         }
         return .ok(.init(
-            headers: .init(xTrailProtocolVersion: "0.1"),
+            headers: .init(xTrailProtocolVersion: currentCameraProtocolText),
             body: .json(.init(
                 deviceId: responseDeviceID,
                 sessionId: "session-camera",
                 generation: 7,
                 description: description,
                 metadata: .init(
-                    protocolVersion: .init(major: 0, minor: 1),
+                    protocolVersion: currentCameraWireProtocol,
                     correlationId: "corr-camera-describe",
                 ),
             )),
@@ -284,7 +284,7 @@ private actor CameraAPIStub: APIProtocol {
                 : nil,
         )
         return .ok(.init(
-            headers: .init(xTrailProtocolVersion: "0.1"),
+            headers: .init(xTrailProtocolVersion: currentCameraProtocolText),
             body: .json(.init(
                 deviceId: responseDeviceID,
                 sessionId: "session-camera",
@@ -296,7 +296,7 @@ private actor CameraAPIStub: APIProtocol {
                     current: current,
                 ),
                 metadata: .init(
-                    protocolVersion: .init(major: 0, minor: 1),
+                    protocolVersion: currentCameraWireProtocol,
                     correlationId: "corr-camera-set",
                 ),
             )),
@@ -311,7 +311,7 @@ private actor CameraAPIStub: APIProtocol {
         previewInput = input
         return .ok(.init(
             headers: .init(
-                xTrailProtocolVersion: "0.1",
+                xTrailProtocolVersion: currentCameraProtocolText,
                 cacheControl: .noStore,
                 xTrailCorrelationID: "corr-camera-preview",
                 xTrailDeviceID: responseDeviceID,

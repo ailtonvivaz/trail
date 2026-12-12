@@ -577,7 +577,7 @@ enum RemoteAccessTestSupport {
                 collector.response.fail(error)
                 throw error
             }
-            var request = "\(method) \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nX-Trail-Protocol-Version: 0.1\r\nConnection: close\r\n"
+            var request = "\(method) \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nX-Trail-Protocol-Version: \(DaemonWireProtocol.currentText)\r\nConnection: close\r\n"
             if let origin { request += "Origin: \(origin)\r\n" }
             if let body {
                 request += "Content-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"

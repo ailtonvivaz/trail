@@ -1190,7 +1190,7 @@ struct DaemonScreenStreamWireTests {
             let wire = try DaemonScreenStreamWireSession(
                 application: fixture.application,
                 connectionID: "details-\(minor)",
-                selectedProtocolVersion: ProtocolVersion(major: 0, minor: 1)
+                selectedProtocolVersion: .current
             )
             _ = try #require(try await wire.receiveText(
                 Self.openText(deviceID: fixture.device.deviceID.rawValue)

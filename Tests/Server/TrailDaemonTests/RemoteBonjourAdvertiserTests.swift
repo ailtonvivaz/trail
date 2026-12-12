@@ -18,7 +18,7 @@ struct RemoteBonjourAdvertiserTests {
             protocolVersion: DaemonWireProtocol.currentText
         )
         let entries = announcement.txtEntries.map { "\($0.key)=\($0.value)" }
-        #expect(entries == ["id=d1", "fp=abababababababab", "pv=0.1", "np=0"])
+        #expect(entries == ["id=d1", "fp=abababababababab", "pv=\(DaemonWireProtocol.currentText)", "np=0"])
     }
 
     @Test("np says whether a nearby pairing request is accepted now")
