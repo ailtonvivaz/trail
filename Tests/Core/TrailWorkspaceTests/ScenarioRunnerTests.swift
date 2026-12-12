@@ -8,9 +8,11 @@ import TrailRuntimeTestSupport
 struct ScenarioRunnerTests {
     static let applicationID = "app.trail.fixture"
 
-    @Test("Steps pass in order; the first failure stops the Run and skips the rest; evidence per step")
+    @Test("Steps run in order and the first failure skips later input while preserving evidence")
     func firstFailureStops() async throws {
-        let fixture = try Self.makeFixture()
+        let actions = RecordedActions()
+        let fixture = try Self.makeFixture(onAction: { actions.append($0) })
+        // The fake screen stays on the same button after a tap.
         let scenario = try ScenarioParser.parse("""
         name: Runner
         app: \(Self.applicationID)
@@ -18,6 +20,7 @@ struct ScenarioRunnerTests {
           SECRET: { secret: true, required: true }
         steps:
           - tap: Continue
+            timeout: 200ms
           - assertVisible: { id: primary, role: button }
           - assertText: { id: primary, text: Continue }
           - assertVisible: Missing
@@ -28,6 +31,7 @@ struct ScenarioRunnerTests {
 
         #expect(run.verdict == .failed)
         #expect(run.steps.map(\.verdict) == [.passed, .passed, .passed, .failed, .skipped])
+        #expect(actions.all.count == 1)
         #expect(run.steps[3].code == ScenarioRunStep.Code.assertionFailed)
         #expect(run.steps[3].message?.contains("notFound") == true)
         #expect(run.steps[0].evidence?.screenshot == "steps/000-screenshot.png")

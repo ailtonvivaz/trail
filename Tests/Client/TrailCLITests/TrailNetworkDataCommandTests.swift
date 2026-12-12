@@ -1,3 +1,4 @@
+import ArgumentParser
 import CryptoKit
 import Foundation
 import Synchronization
@@ -89,12 +90,21 @@ struct TrailNetworkDataCommandTests {
         #expect(seen.withLock { $0 } == ["nil|c1|list|20|api.example.com|post|5xx|/v2"])
     }
 
-    @Test("filters are refused outside list")
-    func filtersOnlyForList() async throws {
-        await #expect(throws: (any Error).self) {
+    @Test("invalid detail arguments fail before any network call", arguments: [
+        ["--flow", "f", "--host", "x"],
+        [],
+    ])
+    func invalidDetail(arguments: [String]) async throws {
+        var network = TrailCommandNetworkEnvironment()
+        network.flows = { _, _, _, _, _, _ in
+            Issue.record("An invalid detail request reached the network client")
+            throw unexpected()
+        }
+        let environment = makeNetworkEnvironment(network, recorder: NetworkDataRecorder())
+        await #expect(throws: ValidationError.self) {
             try await TrailCommand.execute(
-                arguments: ["network", "flows", "detail", "--traffic", "c1", "--flow", "f", "--host", "x"],
-                environment: makeNetworkEnvironment(TrailCommandNetworkEnvironment(), recorder: NetworkDataRecorder())
+                arguments: ["network", "flows", "detail", "--traffic", "c1"] + arguments,
+                environment: environment
             )
         }
     }
@@ -132,16 +142,6 @@ struct TrailNetworkDataCommandTests {
             environment: makeNetworkEnvironment(network, recorder: raw)
         )
         #expect(raw.output.withLock { $0 }.contains("Binary body of \(gzip.count) bytes"))
-    }
-
-    @Test("flows detail requires --flow before any Network call")
-    func flowsValidatesFlow() async throws {
-        await #expect(throws: (any Error).self) {
-            try await TrailCommand.execute(
-                arguments: ["network", "flows", "detail", "--traffic", "c1"],
-                environment: makeNetworkEnvironment(TrailCommandNetworkEnvironment(), recorder: NetworkDataRecorder())
-            )
-        }
     }
 }
 
