@@ -1,0 +1,75 @@
+name: SwiftPM build cache
+description: Reuse one compatible snapshot of the package and its pinned checkouts.
+inputs:
+  kind:
+    required: true
+    description: tests or executables
+  save-key:
+    required: false
+    description: Save this key after a successful build instead of restoring.
+    default: ''
+  token:
+    required: false
+    description: Read cache usage before saving a PR snapshot.
+    default: ''
+outputs:
+  key:
+    description: Cache key to save on a miss.
+    value: ${{ steps.restore.outputs.cache-hit != 'true' && steps.keys.outputs.key || '' }}
+runs:
+  using: composite
+  steps:
+    - name: Identify the toolchain and pinned packages
+      id: keys
+      if: inputs.save-key == ''
+      shell: bash
+      env:
+        PR: ${{ github.event.pull_request.number }}
+        KIND: ${{ inputs.kind }}
+        LOCKS: ${{ hashFiles('Package.swift', 'Package.resolved', 'Executables/Package.swift', 'Executables/Package.resolved') }}
+      run: python3 scripts/ci_cache.py key
+
+    - name: Restore compiled modules and checkouts
+      id: restore
+      if: inputs.save-key == ''
+      uses: actions/cache/restore@v5
+      with:
+        path: |
+          .build
+          ${{ inputs.kind == 'executables' && 'Executables/.build' || '' }}
+        key: ${{ steps.keys.outputs.key }}
+        restore-keys: ${{ steps.keys.outputs.base }}
+
+    - name: Restore timestamps for identical sources
+      if: inputs.save-key == '' && steps.restore.outputs.cache-matched-key != ''
+      shell: bash
+      run: python3 scripts/ci_cache.py restore
+
+    - name: Check available cache space and record input timestamps
+      id: prepare
+      if: >-
+        inputs.save-key != '' &&
+        ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+         (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PR: ${{ github.event.pull_request.number }}
+        KIND: ${{ inputs.kind }}
+      run: |
+        if [[ -n "$PR" ]]; then
+          usage=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" || echo '{}')
+        else
+          usage='{}'
+        fi
+        unset GH_TOKEN
+        python3 scripts/ci_cache.py save <<< "$usage"
+
+    - name: Save compiled modules and checkouts
+      if: steps.prepare.outputs.save == 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: |
+          .build
+          ${{ inputs.kind == 'executables' && 'Executables/.build' || '' }}
+        key: ${{ inputs.save-key }}
