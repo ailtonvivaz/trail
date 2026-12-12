@@ -259,7 +259,7 @@ struct RemoteListenerHardeningTests {
         let talking = try await connect()
         let body = #"{"requestId":"req-x"}"#
         try await talking.writeAndFlush(ByteBuffer(string:
-            "POST /v0/remote-pairing-reads HTTP/1.1\r\nHost: x\r\nX-Trail-Protocol-Version: 0.1\r\n"
+            "POST /v0/remote-pairing-reads HTTP/1.1\r\nHost: x\r\nX-Trail-Protocol-Version: \(DaemonWireProtocol.currentText)\r\n"
                 + "Content-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"
         ))
         // Only the TLS handshake, then silence.

@@ -76,7 +76,7 @@ struct DaemonSecurityBoundaryMatrixTests {
         #expect(restBody == nil)
 
         let selectedVersion = try await requestGuard.authorize(request: request)
-        #expect(selectedVersion == .init(major: 0, minor: 3))
+        #expect(selectedVersion == .current)
     }
 
     @Test("an authenticated hold cannot inject server-owned owner fields")
