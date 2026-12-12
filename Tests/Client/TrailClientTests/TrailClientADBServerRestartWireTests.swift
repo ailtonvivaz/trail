@@ -19,7 +19,9 @@ struct TrailClientADBServerRestartWireTests {
 
     @Test("A daemon that answers another protocol is a protocol mismatch")
     func rejectsOtherResponseProtocol() async {
-        let api = ADBServerRestartAPIStub(responseProtocol: "0.3")
+        let older = TrailProtocolVersion(major: 0, minor: 2)
+        #expect(older != .current)
+        let api = ADBServerRestartAPIStub(responseProtocol: older.description)
         let wire = CoreOpenAPIWire(api: api, requestedProtocol: .current)
 
         do {
@@ -27,6 +29,11 @@ struct TrailClientADBServerRestartWireTests {
             Issue.record("Expected a protocol mismatch.")
         } catch let error as TrailClientError {
             #expect(error.code == .protocolMismatch)
+            #expect(error.message == "The daemon selected an incompatible protocol version.")
+            #expect(error.details == [
+                .init(key: "requested", value: TrailProtocolVersion.current.description),
+                .init(key: "received", value: "0.2"),
+            ])
         } catch {
             Issue.record("Unexpected error type: \(error)")
         }

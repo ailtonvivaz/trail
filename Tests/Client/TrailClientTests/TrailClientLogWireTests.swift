@@ -102,9 +102,10 @@ struct TrailClientLogWireTests {
 
     @Test("A log backfill answered in another protocol is a protocol mismatch")
     func rejectsOtherProtocol() async {
+        #expect(currentLogProtocolText != "0.2")
         let api = LogBackfillAPIStub(output: sampleLogBackfillOutput(
-            headerProtocol: "0.3",
-            metadataProtocol: .init(major: 0, minor: 3)
+            headerProtocol: "0.2",
+            metadataProtocol: .init(major: 0, minor: 2)
         ))
         let wire = OpenAPIWireClient(api: api, requestedProtocol: .current)
 
@@ -125,7 +126,7 @@ struct TrailClientLogWireTests {
     @Test("Log metadata must exactly equal the selected protocol header")
     func rejectsMetadataProtocolMismatch() async {
         let api = LogBackfillAPIStub(output: sampleLogBackfillOutput(
-            metadataProtocol: .init(major: 0, minor: 3)
+            metadataProtocol: .init(major: 0, minor: 2)
         ))
         let wire = OpenAPIWireClient(api: api, requestedProtocol: .current)
 
@@ -146,7 +147,7 @@ struct TrailClientLogWireTests {
             #expect(error.message == "The daemon response metadata selected an incompatible protocol version.")
             #expect(error.details == [
                 .init(key: "requested", value: currentLogProtocolText),
-                .init(key: "received", value: "0.3"),
+                .init(key: "received", value: "0.2"),
             ])
         } catch {
             Issue.record("Unexpected error type: \(error)")
@@ -196,7 +197,7 @@ struct TrailClientLogWireTests {
         let api = LogBackfillAPIStub(output: .default(
             statusCode: 409,
             .init(
-                headers: .init(xTrailProtocolVersion: "0.1"),
+                headers: .init(xTrailProtocolVersion: currentLogProtocolText),
                 body: .json(.init(
                     ok: false,
                     error: .init(

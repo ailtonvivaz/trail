@@ -380,6 +380,44 @@ struct TrailMCPHumanInputTests {
         }
     }
 
+    @Test("Scenario confirmation applies to the same file contents and resolved device")
+    func scenarioConfirmation() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".trailscn")
+        try "original".write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, elicitation: { _ in
+            try "changed".write(to: file, atomically: true, encoding: .utf8)
+            return .init(action: .accept, content: ["confirm": .bool(true)])
+        }) { client in
+            _ = try await call(client, "run_scenario", ["path": .string(file.path), "deviceId": .string("ios")])
+            #expect(await recorder.questions == ["original", "original"])
+            #expect(await recorder.writes == [false, true])
+            #expect(await recorder.used.last == "ios-simulator:one")
+        }
+    }
+
+    @Test("Scenario confirmation cannot be reused without a canonical device ID")
+    func invalidScenarioDevice() {
+        for id in [nil, "ios", "@started", "ios-simulator:", "ios-simulator:one two"] {
+            let error = TrailClientError(
+                code: .confirmationRequired, message: "Confirm data erasure.",
+                details: id.map { [.init(key: "deviceId", value: $0)] } ?? []
+            )
+            #expect(throws: TrailClientError.self) { try ScenarioTool.confirmedDevice(error) }
+        }
+    }
+
+    @Test("Declining a Scenario leaves the plan unconfirmed")
+    func declinedScenario() async throws {
+        let recorder = Recorder()
+        try await withServer(recorder: recorder, elicitation: { _ in .init(action: .decline) }) { client in
+            let result = try await call(client, "run_scenario", ["source": .string("original")])
+            #expect(result.isError == true)
+            #expect(await recorder.writes == [false])
+        }
+    }
+
     // MARK: Harness
 
     private func withServer(
@@ -391,6 +429,22 @@ struct TrailMCPHumanInputTests {
     ) async throws {
         var handlers = FakeTrailMCPClient.Handlers()
         let metadata = Self.metadata
+        handlers.validateScenario = { _, _ in
+            try JSONDecoder().decode(TrailScenarioValidation.self, from: Data(#"""
+            {"valid":true,"diagnostics":[],"summary":{"name":"Example","app":"com.example.app","steps":1,"variables":[]}}
+            """#.utf8))
+        }
+        handlers.startScenarioRun = { device, source in
+            await recorder.ask(source)
+            await recorder.use(device)
+            if await recorder.write(confirmed: TrailCallConfirmation.isConfirmed, asks: true) {
+                throw TrailClientError(code: .confirmationRequired, message: "Confirm data erasure.", details: [
+                    .init(key: "deviceId", value: "ios-simulator:one"),
+                    .init(key: "scope", value: "everyCall"),
+                ])
+            }
+            return try JSONDecoder().decode(TrailScenarioRunStart.self, from: Data(#"{"diagnostics":[]}"#.utf8))
+        }
         handlers.deleteCaptures = { ids in
             await recorder.delete(ids)
             return CaptureDeleteResult(deleted: ids, metadata: metadata)

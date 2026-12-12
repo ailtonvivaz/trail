@@ -363,7 +363,7 @@ private func openHold(
 private func acquiredEvent(deviceID: String = holdDeviceID) -> String {
     """
     {
-      "version":{"major":0,"minor":1},
+      "version":{"major":\(TrailProtocolVersion.current.major),"minor":\(TrailProtocolVersion.current.minor)},
       "sequence":1,
       "type":"session.acquired",
       "correlationId":"\(holdAcquireRequestID)",
@@ -394,7 +394,7 @@ private func releasedEvent(
 ) -> String {
     """
     {
-      "version":{"major":0,"minor":1},
+      "version":{"major":\(TrailProtocolVersion.current.major),"minor":\(TrailProtocolVersion.current.minor)},
       "sequence":\(sequence),
       "type":"session.released",
       "correlationId":"\(correlationID)",
@@ -408,7 +408,7 @@ private func releasedEvent(
 private func errorEvent(sequence: Int, code: String) -> String {
     """
     {
-      "version":{"major":0,"minor":1},
+      "version":{"major":\(TrailProtocolVersion.current.major),"minor":\(TrailProtocolVersion.current.minor)},
       "sequence":\(sequence),
       "type":"error",
       "correlationId":"corr-error",

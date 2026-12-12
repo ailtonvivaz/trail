@@ -170,7 +170,7 @@ public enum TrailSkill {
         "get_clipboard": "trail clipboard",
         "set_clipboard": "trail clipboard [--confirm]",
         "get_scenario": "trail scenario validate|schema",
-        "run_scenario": "trail scenario run",
+        "run_scenario": "trail scenario run [--confirm]",
         "cancel_scenario": "Ctrl-C in the active trail scenario run",
         "get_command_link": "trail cli status",
         "set_command_link": "trail cli install|remove",

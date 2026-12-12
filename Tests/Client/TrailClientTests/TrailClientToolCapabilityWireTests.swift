@@ -250,8 +250,9 @@ struct TrailClientToolCapabilityWireTests {
 
     @Test("Tool metadata protocol must match the selected response header")
     func rejectsMetadataProtocolMismatchPrecisely() async {
+        #expect(currentToolProtocolText != "0.2")
         let api = ToolCapabilityAPIStub(output: sampleToolOutput(
-            metadataProtocol: .init(major: 0, minor: 3)
+            metadataProtocol: .init(major: 0, minor: 2)
         ))
         let client = OpenAPIWireClient(api: api, requestedProtocol: .current)
 
@@ -267,7 +268,7 @@ struct TrailClientToolCapabilityWireTests {
             #expect(error.message == "The daemon response metadata selected an incompatible protocol version.")
             #expect(error.details == [
                 .init(key: "requested", value: currentToolProtocolText),
-                .init(key: "received", value: "0.3"),
+                .init(key: "received", value: "0.2"),
             ])
         } catch {
             Issue.record("Unexpected error type: \(error)")

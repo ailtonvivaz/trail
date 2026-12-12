@@ -87,6 +87,19 @@ public struct ScenarioRunner: Sendable {
     ) async -> ScenarioRun {
         var run = initialRun(request)
         let mask = request.environment.mask
+        do throws(TrailError) {
+            guard request.device.id == access.deviceID.rawValue else {
+                throw TrailError(code: .deviceChanged, message: "The device changed before the Run started.")
+            }
+            try ScenarioEffects(request.scenario).requireConfirmation(on: access.deviceID)
+        } catch {
+            run.error = .init(code: error.code.rawValue, message: mask.apply(error.message))
+            run.verdict = .failed
+            run.finishedAt = now()
+            skipRemaining(&run, from: 0)
+            await observe(run)
+            return run
+        }
         do {
             _ = try store.prepare(runID: run.id)
         } catch {

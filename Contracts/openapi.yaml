@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Trail Local API
-  version: 0.1.0
+  version: 0.3.0
   description: Public local protocol for the Trail runtime.
 servers:
   - url: http://127.0.0.1:{port}
@@ -3401,8 +3401,12 @@ paths:
       operationId: startScenarioRun
       description: >-
         Validates a Scenario and starts its Run on the device, under one Session owner held until the Run ends. Answers at once; the Run's steps arrive on the `scenarioRun` observation topic. An invalid file starts nothing and comes back with its diagnostics. One Run per device at a time (`claim_conflict`).
+        The whole plan is checked before the first step. clearData and launch.clearState erase
+        app data and require Trail-Confirm: true for this call, including on virtual devices.
+        Otherwise confirmation_required names the device and all affected applications.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
+        - $ref: "#/components/parameters/TrailConfirm"
       requestBody:
         required: true
         content:
@@ -13691,6 +13695,10 @@ components:
         platform:
           $ref: "#/components/schemas/DevicePlatform"
         steps: { type: integer, minimum: 1 }
+        erasesDataFor:
+          type: array
+          description: Application IDs whose data this Scenario explicitly erases.
+          items: { type: string }
         variables:
           type: array
           description: Declared variables, in file order.

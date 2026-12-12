@@ -14,6 +14,7 @@ struct TrailMCPToolContractTests {
     /// destructive.
     static let destructiveTools: Set<String> = [
         "erase_app",
+        "run_scenario",
         "delete_capture",
         "forget_device",
         "delete_device",
@@ -43,6 +44,16 @@ struct TrailMCPToolContractTests {
         "restart_accessibility_service",
         "set_regional_settings",
     ]
+
+    @Test("Running a Scenario advertises data erasure and accepts per-run confirmation")
+    func scenarioConfirmation() throws {
+        let tool = try #require(catalog().first { $0.tool.name == "run_scenario" }?.tool)
+        #expect(tool.annotations.destructiveHint == true)
+        #expect(tool.annotations.idempotentHint == false)
+        #expect(tool.description?.contains("clearData") == true)
+        #expect(tool.description?.contains("launch.clearState") == true)
+        #expect(TrailMCPHumanInput.daemonConfirmedTools.contains(tool.name))
+    }
 
     @Test("every tool states all four hints on purpose")
     func annotationsAreExplicit() {

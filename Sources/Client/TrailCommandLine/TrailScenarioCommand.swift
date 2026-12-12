@@ -72,7 +72,7 @@ struct ScenarioCommand: ParsableCommand {
                     let result = try await environment.scenario.validate(source, file)
                     results.append(ScenarioValidationOutput(file: file, result: result))
                     if result.valid {
-                        human.append("\(file): valid (\(result.summary?.steps ?? 0) steps)")
+                        human.append("\(file): valid (\(result.summary?.steps ?? 0) steps)" + result.erasureWarning)
                     } else {
                         allValid = false
                         human += result.diagnostics.map { $0.formatted(fileName: file) }
@@ -92,8 +92,9 @@ struct ScenarioCommand: ParsableCommand {
     struct Run: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "run",
-            abstract: "Run a Scenario on the device, step by step; Ctrl-C cancels the Run."
+            abstract: "Run a Scenario. Clearing app data requires --confirm. Press Ctrl-C to cancel."
         )
+        @OptionGroup var confirmation: TrailConfirmationOptions
         @Argument(help: "Scenario file.") var file: String
         @Option(name: .long, help: TrailCLIHelp.device) var device: String?
         @Option(name: .long, help: "A variable value, NAME=value. Repeatable; wins over --env-file and the environment.")
@@ -106,6 +107,7 @@ struct ScenarioCommand: ParsableCommand {
             let file = file
             let device = device
             let env = env
+            let confirmed = confirmation.confirm
             let envFile = envFile
             let json = json
             try await runCommand(command: "scenario.run", json: json) { environment, output in
@@ -134,7 +136,9 @@ struct ScenarioCommand: ParsableCommand {
                     process: environment.variables
                 )
                 let selected = try await selectDevice(explicitDeviceID: device, environment: environment, output: output)
-                let started = try await environment.scenario.start(selected.deviceID, source, file, values)
+                let started = try await TrailCallConfirmation.$isConfirmed.withValue(confirmed) {
+                    try await environment.scenario.start(selected.deviceID, source, file, values)
+                }
                 guard let run = started.run else {
                     passed = false
                     try output.success(
@@ -146,10 +150,10 @@ struct ScenarioCommand: ParsableCommand {
                     return
                 }
                 if !json {
-                    environment.writeStandardError("Running \(run.scenario.name) on \(run.device.name ?? run.device.id) (\(run.steps.count) steps)\n")
+                    environment.writeStandardError("Running \(run.scenario.name) (\(run.id)) on \(run.device.name ?? run.device.id) (\(run.steps.count) steps)\n")
                 }
                 let printer = ScenarioStepPrinter()
-                let deviceID = selected.deviceID
+                let deviceID = run.device.id
                 let final = try await withThrowingTaskGroup(of: TrailScenarioRunResult?.self) { group in
                     group.addTask {
                         try await environment.scenario.follow(deviceID, run.id) { result in

@@ -315,7 +315,7 @@ struct DaemonWireTests {
         #expect(healthResponse.headers.xTrailProtocolVersion == DaemonWireProtocol.currentText)
         #expect(health.daemonBootId == "daemon-wire-boot")
         #expect(health.metadata.correlationId == "corr-rest")
-        #expect(health.metadata.protocolVersion == .init(major: 0, minor: 1))
+        #expect(health.metadata.protocolVersion == .init(major: 0, minor: 3))
         #expect(health.adapters.map(\.adapterId) == ["fake-ios-simulator"])
 
         let readinessOutput = try await handler.getHostReadiness(.init(headers: .init(
@@ -432,7 +432,7 @@ struct DaemonWireTests {
         #expect(logs.operations.map(\.operationId) == ["backfill", "follow"])
         #expect(logs.operations.map(\.status) == [.ready, .unavailable])
         #expect(tools.metadata.correlationId == "corr-rest")
-        #expect(tools.metadata.protocolVersion == .init(major: 0, minor: 1))
+        #expect(tools.metadata.protocolVersion == .init(major: 0, minor: 3))
 
         let sessionsOutput = try await handler.listSessions(.init(headers: .init(
             xTrailProtocolVersion: DaemonWireProtocol.currentText
@@ -482,7 +482,7 @@ struct DaemonWireTests {
         #expect(body.lookbackSeconds == 17)
         #expect(body.entries.map(\.raw) == ["recent", "older"])
         #expect(body.metadata.correlationId == "corr-log")
-        #expect(body.metadata.protocolVersion == .init(major: 0, minor: 1))
+        #expect(body.metadata.protocolVersion == .init(major: 0, minor: 3))
 
         let observation = try #require(await fixture.logProbe.observation())
         let expectedRequest = try LogBackfillRequest(
@@ -527,7 +527,7 @@ struct DaemonWireTests {
         #expect(body.deviceId == fixture.device.deviceID.rawValue)
         #expect(body.applicationId == "com.example.trail")
         #expect(body.sources.map(\.sourceId) == ["Library/Preferences/com.example.trail.plist"])
-        #expect(body.metadata.protocolVersion == .init(major: 0, minor: 1))
+        #expect(body.metadata.protocolVersion == .init(major: 0, minor: 3))
 
         let snapshot = try #require(try await fixture.application.sessionSnapshots().first)
         #expect(snapshot.refcount == 0)
@@ -577,6 +577,35 @@ struct DaemonWireTests {
         #expect(snapshot.refcount == 0)
         #expect(snapshot.owners.isEmpty)
         _ = await (await fixture.application.beginShutdown()).value
+    }
+
+    @Test("A 0.2 client cannot authorize a Scenario on a 0.3 daemon")
+    func scenarioRequiresCompatibleClient() async throws {
+        let fixture = try Fixture.make()
+        try await closingOnExit({ _ = await (await fixture.application.beginShutdown()).value }) {
+            let handler = DaemonOpenAPIHandler(
+                application: fixture.application,
+                correlationGenerator: FixedCorrelationIDGenerator(value: "corr-scenario")
+            )
+            let output = try await SessionCallConfirmation.$isConfirmed.withValue(true) {
+                try await handler.startScenarioRun(.init(
+                    headers: .init(xTrailProtocolVersion: "0.2", trailConfirm: true),
+                    body: .json(.init(
+                        deviceId: fixture.device.deviceID.rawValue, clientKind: .mcp, clientInstanceId: "example",
+                        source: "name: Example\napp: com.example.app\nsteps:\n  - clearData: {}",
+                        fileName: "example.trailscn", env: .init(additionalProperties: [:])
+                    ))
+                ))
+            }
+            guard case let .default(statusCode, response) = output else {
+                Issue.record("Expected the daemon to refuse the incompatible client.")
+                return
+            }
+            #expect(statusCode == 426)
+            #expect(response.headers.xTrailProtocolVersion == "0.3")
+            #expect(try response.body.json.error.code == .protocolMismatch)
+            #expect(await fixture.adapter.recordedEvents().isEmpty)
+        }
     }
 
     @Test("major mismatch and malformed protocol versions use the stable error envelope")

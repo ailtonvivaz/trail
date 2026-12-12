@@ -28,6 +28,7 @@ public struct TrailScenarioSummary: Codable, Sendable, Hashable {
     public let app: String
     public let platform: String?
     public let steps: Int
+    public let erasesDataFor: [String]?
     public let variables: [TrailScenarioVariable]
 }
 
@@ -35,6 +36,11 @@ public struct TrailScenarioValidation: Codable, Sendable, Hashable {
     public let valid: Bool
     public let diagnostics: [TrailScenarioDiagnostic]
     public let summary: TrailScenarioSummary?
+
+    package var erasureWarning: String {
+        guard let apps = summary?.erasesDataFor, !apps.isEmpty else { return "" }
+        return " This Scenario erases app data for " + apps.joined(separator: ", ") + "."
+    }
 }
 
 public struct TrailScenarioRun: Codable, Sendable, Hashable {

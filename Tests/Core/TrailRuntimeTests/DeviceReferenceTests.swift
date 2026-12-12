@@ -86,6 +86,20 @@ struct DeviceReferenceTests {
         }
     }
 
+    @Test("A missing canonical ID cannot select another device by name")
+    func missingCanonicalID() throws {
+        let original = try device(namespace: .iOSSimulator, nativeID: "one", name: "Example")
+        let selector = original.deviceID.rawValue
+        let replacement = try device(namespace: .iOSSimulator, nativeID: "two", name: selector)
+        let catalog = DeviceReferenceCatalog()
+
+        #expect(try catalog.resolve(selector, from: [replacement, original]) == original)
+        let error = #expect(throws: TrailError.self) {
+            try catalog.resolve(selector, from: [replacement])
+        }
+        #expect(error?.code == .deviceNotFound)
+    }
+
     @Test("Platform and name ambiguity never select the first device")
     func ambiguity() throws {
         let devices = try [
