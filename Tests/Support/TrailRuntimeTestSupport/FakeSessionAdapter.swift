@@ -44,6 +44,7 @@ public struct FakeOutputFixture: Sendable {
 }
 
 public struct FakeInputFixture: Sendable {
+    public var elementGrounding: ElementGrounding = .platform
     private let operation: @Sendable (PlatformInputAction) throws -> PlatformActionResult
     private let interactivePointerOperation: @Sendable (InteractivePointerEvent) throws -> Void
     /// The device's screen reader as the fake reports it (nil: no reader).
@@ -849,6 +850,7 @@ private struct FakeInputDeviceSessionConnection: InputConnection, ScreenReaderSt
     let token: GenerationToken
     let state: FakeAdapterState
     let fixture: FakeInputFixture
+    var elementGrounding: ElementGrounding { fixture.elementGrounding }
 
     func ping() async throws {
         try await lifecycle.ping()
@@ -937,6 +939,7 @@ private struct FakeOutputInputDeviceSessionConnection: ScreenOutputConnection,
     let state: FakeAdapterState
     let outputFixture: FakeOutputFixture
     let inputFixture: FakeInputFixture
+    var elementGrounding: ElementGrounding { inputFixture.elementGrounding }
     /// A foldable stream device; without it the device has no hinge.
     let foldFixture: FakeFoldFixture?
 
