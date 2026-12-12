@@ -50,7 +50,7 @@ Homebrew checks the major macOS version only: it may install Trail on 26.0–26.
 
 ## Connect an agent
 
-On first launch, Trail Desktop’s onboarding connects Claude Code or Codex from the Agents page. To register the MCP server and install the Trail skill from the terminal:
+On first launch, Trail Desktop’s onboarding connects Claude Code or Codex from the Agents page. To register the MCP server and install the Trail skills, run the following commands.
 
 ```sh
 trail integrations connect claude-code
@@ -58,6 +58,19 @@ trail integrations install-skill claude-code
 ```
 
 Replace `claude-code` with `codex` for Codex. For other MCP clients, register `trail mcp` as a local stdio server.
+
+The [product skills](skills/) each include a `SKILL.md` and a `references/` folder.
+The installer adds `trail` for everyday navigation and six skills you can use independently.
+Choose `trail-testing` for interactive regression checks, `trail-scenarios` for Scenario files,
+`trail-accessibility` for screen reader journeys, `trail-debugging` for logs and network failures,
+`trail-evidence` for screenshots and video, or `trail-simulation` for device conditions.
+Read the same guides with `trail guide` or open `skill://trail/SKILL.md` in an MCP client.
+
+Run `trail integrations status` to check the installation. Repeat `install-skill` to update the set.
+For example, `trail integrations install-skill codex --remove` removes the set from Codex.
+Local edits, extra files and links block automatic updates and removal. Review conflicts before using
+`--force` to install. Trail saves the displaced folders in `.trail-backup-<id>` beside the agent’s
+`skills` folder. Installing skills leaves MCP toolsets unchanged.
 
 ## Use it
 

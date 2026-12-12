@@ -243,7 +243,7 @@ struct TrailCommandTests {
         #expect(await backend.recordedCalls() == ["probeSession:@started"])
     }
 
-    @Test("session probe says when the device is locked and what still works")
+    @Test("session probe reports the lock and leaves unlocking to the owner")
     func probeReportsLockedDevice() async throws {
         let locked = SessionProbeResult(
             session: makeSession(deviceID: "ios:one"),
@@ -258,7 +258,8 @@ struct TrailCommandTests {
             environment: await FakeCommandBackend(probeResult: locked).environment(output: human)
         )
         #expect(human.standardOutput.contains("Device lock: locked"))
-        #expect(human.standardOutput.contains("input work"))
+        #expect(human.standardOutput.contains("let the owner unlock it privately"))
+        #expect(human.standardOutput.contains("Never request, enter or store the PIN"))
 
         let json = CapturedCommandOutput()
         try await TrailCommand.execute(

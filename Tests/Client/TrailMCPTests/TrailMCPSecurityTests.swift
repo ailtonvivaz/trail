@@ -238,6 +238,7 @@ struct TrailMCPSecurityTests {
                 try importedModules(in: String(contentsOf: file, encoding: .utf8))
             })
         let expectedImports: Set<String> = [
+            "Crypto",
             "Foundation",
             "Logging",
             "MCP",
@@ -250,6 +251,7 @@ struct TrailMCPSecurityTests {
             in: repository.read("Package.swift"),
         )
         let expectedDependencies: Set<String> = [
+            "Crypto",
             "TrailClient",
             "TrailInstallation",
             "TrailLogging",
@@ -427,7 +429,7 @@ private func importedModules(in source: String) -> [String] {
 }
 
 private func trailMCPDependencies(in manifest: String) throws -> Set<String> {
-    let targetPattern = #"(?s)\.target\(\s*name:\s*\"TrailMCP\"\s*,\s*dependencies:\s*\[(.*?)\]\s*,?\s*(?:path:\s*\"[^\"]*\"\s*,?\s*)?\)"#
+    let targetPattern = #"(?s)\.target\(\s*name:\s*\"TrailMCP\"\s*,\s*dependencies:\s*\[(.*?)\]\s*,?\s*(?:path:\s*\"[^\"]*\"\s*,?\s*)?(?:plugins:\s*\[.*?\]\s*,?\s*)?\)"#
     let dependencyBlock = try firstCapture(targetPattern, in: manifest)
     let directTargets = captures(#"(?m)^\s*\"([^\"]+)\"\s*,?\s*$"#, in: dependencyBlock)
     let products = captures(#"\.product\(\s*name:\s*\"([^\"]+)\""#, in: dependencyBlock)

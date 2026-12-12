@@ -237,11 +237,8 @@ enum DeviceSessionTools {
                 title: "Probe a Trail session",
                 description:
                     "Acquires, probes, and releases a finite Trail session for a selected device. "
-                    + "deviceLock tells whether the device's lock screen holds it back: while "
-                    + "locked, screenshots, the screen stream and the gestures and typing tools (tap, type_text, press_key) "
-                    + "work, everything else fails with device_not_ready until the device is "
-                    + "unlocked. Trail never unlocks it by itself: ask the user to unlock it, or "
-                    + "for the PIN to enter it. unlocking means retry in a few seconds.",
+                    + "If deviceLock is locked, stop and let the owner unlock privately. Never request, enter or store the PIN. "
+                    + "If unlocking, wait for the device to become ready.",
                 inputSchema: TrailMCPSchema.rootObject(
                     properties: [
                         "deviceId": TrailMCPSchema.string(
@@ -266,8 +263,7 @@ enum DeviceSessionTools {
                 let output = try await client.probeSession(deviceID: deviceID)
                 let lock: String = switch output.deviceLock {
                 case .locked?:
-                    " The device is locked: its lock screen is showing. Screenshots and input "
-                        + "work; ask the user to unlock it or for the PIN."
+                    " The device is locked. Stop and ask the user to unlock it privately. Never request, enter or store the PIN."
                 case .unlocking?:
                     " The device was just unlocked; Trail is preparing it, retry shortly."
                 case .unlocked?, nil:

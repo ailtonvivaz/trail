@@ -23,6 +23,11 @@ struct TrailMCPServerTests {
         #expect(listed.resources.allSatisfy { $0.mimeType == "text/markdown" })
         #expect(listed.resources.allSatisfy { $0.annotations?.audience == [.assistant] })
         #expect(listed.resources.first?.name == "trail")
+        for (resource, file) in zip(listed.resources, TrailSkill.files()) {
+            if let description = file.skillDescription {
+                #expect(resource.description == description)
+            }
+        }
         #expect(skill.first?.text == TrailSkill.markdown(topic: nil))
         #expect(recovery.first?.text == TrailSkill.markdown(topic: "recovery"))
         #expect(recovery.first?.mimeType == "text/markdown")

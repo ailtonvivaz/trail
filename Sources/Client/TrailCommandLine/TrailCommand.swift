@@ -790,8 +790,7 @@ func deviceLockLines(_ lock: DeviceLockState?) -> String {
     case nil:
         ""
     case .locked:
-        "\nDevice lock: locked — the lock screen is showing. Screenshots, the screen stream and "
-            + "tap/type/key input work; ask the user to unlock it (or for the PIN to enter it)."
+        "\nDevice lock: locked. Stop and let the owner unlock it privately. Never request, enter or store the PIN."
     case .unlocking:
         "\nDevice lock: unlocking — the device was unlocked and Trail is preparing it; retry shortly."
     case .unlocked:

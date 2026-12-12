@@ -266,8 +266,8 @@ struct TrailMCPAgentGuidanceTests {
         (TrailClientErrorCode.targetNotFound, "snapshot"),
         (TrailClientErrorCode.targetAmbiguous, "role or an index"),
         (TrailClientErrorCode.runnerUnavailable, "list_devices"),
-        (TrailClientErrorCode.timeout, "retry this tool"),
-        (TrailClientErrorCode.actionOutcomeUnknown, "before repeating"),
+        (TrailClientErrorCode.timeout, "Do not repeat"),
+        (TrailClientErrorCode.actionOutcomeUnknown, "Do not repeat"),
         (TrailClientErrorCode.daemonUnavailable, "Trail app"),
     ])
     func loopGuidance(code: TrailClientErrorCode, hint: String) {
@@ -326,11 +326,9 @@ struct TrailMCPAgentGuidanceTests {
         #expect(guidance(.deviceAmbiguous) == "More than one device is running and this call named none. "
             + "List them with list_devices, ask the user which one if it is not clear, and call again "
             + "with its deviceId.")
-        #expect(guidance(.deviceNotReady, reason: "device_locked") == "The device is locked: its lock "
-            + "screen is showing. Take a screenshot to see it. Ask the user to unlock it, or ask for the "
-            + "PIN and enter it with tap or type_text (tap the field or keys, type the digits, press return). "
-            + "Screenshots, the screen stream and input work while locked; retry this tool once it is "
-            + "unlocked. More in skill://trail/references/recovery.md.")
+        #expect(guidance(.deviceNotReady, reason: "device_locked") == "The device is locked. Stop and ask the owner "
+            + "to unlock it privately. Never request, enter or store the PIN. Check app focus and read a fresh "
+            + "snapshot before continuing. More in skill://trail/references/recovery.md.")
         #expect(guidance(.deviceNotReady, reason: "device_unlocking") == "The device was just unlocked "
             + "and Trail is still preparing it. Retry this tool in a few seconds.")
     }

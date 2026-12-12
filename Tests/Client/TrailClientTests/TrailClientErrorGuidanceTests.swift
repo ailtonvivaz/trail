@@ -26,6 +26,7 @@ struct TrailClientErrorGuidanceTests {
         #expect(locked.guidance(for: .cli)?.contains("trail guide recovery") == true)
         #expect(locked.guidance(for: .mcp)?.contains("skill://trail/references/recovery.md") == true)
         #expect(locked.guidance(for: .cli)?.contains("Daemon text") == false)
+        #expect(locked.guidance(for: .cli)?.contains("Never request, enter or store the PIN") == true)
 
         let unlocking = TrailClientError(
             code: .deviceNotReady,

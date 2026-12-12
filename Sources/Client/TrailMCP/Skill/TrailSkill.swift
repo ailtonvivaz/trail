@@ -3,7 +3,7 @@ import TrailLogging
 import MCP
 import TrailClient
 
-/// The Trail skill as files: `SKILL.md` and `references/<topic>.md`. Every surface reads these:
+/// Trail skills share their files across all surfaces:
 /// the MCP server lists them as resources, `trail guide` prints one, and the skill installer
 /// writes them to disk, so what an agent reads never depends on where it reads it.
 public enum TrailSkill {
@@ -12,32 +12,38 @@ public enum TrailSkill {
         public let path: String
         public let markdown: String
 
-        public var uri: String { "\(TrailSkill.uriPrefix)\(path)" }
+        let package: String
+
+        init(path: String, markdown: String, package: String = TrailSkill.name) {
+            self.path = path
+            self.markdown = markdown
+            self.package = package
+        }
+
+        public var uri: String {
+            TrailSkill.uriPrefix + (topic.map { "references/\($0).md" } ?? "SKILL.md")
+        }
     }
 
     public static let name = "trail"
     static let uriPrefix = "skill://trail/"
 
     /// Topics a person or an agent can ask for by name, in reading order.
-    public static let topics = TrailSkillContent.staticReferences.map(\.topic) + ["commands"]
+    public static let topics = guides.compactMap(\.topic) + ["commands"]
 
-    /// Every file of the skill, `SKILL.md` first.
+    /// All guides and the command map generated from this build.
     public static func files() -> [File] {
         files(client: catalogClient())
     }
 
     static func files(client: any TrailMCPClient) -> [File] {
-        [File(path: "SKILL.md", markdown: TrailSkillContent.skill)]
-            + TrailSkillContent.staticReferences.map { reference in
-                File(path: "references/\(reference.topic).md", markdown: reference.markdown)
-            }
-            + [File(path: "references/commands.md", markdown: commandsReference(client: client))]
+        guides + [File(path: "references/commands.md", markdown: commandsReference(client: client))]
     }
 
-    /// One topic's reference, or `SKILL.md` for `nil`.
+    /// Look up an embedded entry without constructing the tool catalog.
     public static func markdown(topic: String?) -> String? {
-        guard let topic else { return TrailSkillContent.skill }
-        return files().first { $0.path == "references/\(topic).md" }?.markdown
+        if topic == "commands" { return commandsReference(client: catalogClient()) }
+        return guides.first { $0.topic == topic }?.markdown
     }
 
     /// A client that only builds the catalog: listing tools never calls the daemon.
@@ -165,7 +171,7 @@ public enum TrailSkill {
         "set_clipboard": "trail clipboard [--confirm]",
         "get_scenario": "trail scenario validate|schema",
         "run_scenario": "trail scenario run",
-        "cancel_scenario": "trail scenario run",
+        "cancel_scenario": "Ctrl-C in the active trail scenario run",
         "get_command_link": "trail cli status",
         "set_command_link": "trail cli install|remove",
         "get_regional_settings": "trail regional",
@@ -197,8 +203,8 @@ public enum TrailSkill {
         var lines = [
             "# Commands",
             "",
-            "Each Trail MCP tool and the `trail` CLI command that does the same, by toolset. `read` changes nothing; `erases` and physical-device effects (location, clipboard, accessibility, screen-reader) ask the user first (`confirm: true` in MCP, `--confirm` in CLI).",
-            "The MCP server lists only the enabled toolsets (`list_toolsets`, `set_toolsets`); the CLI has every command always.",
+            "MCP tools and related `trail` commands by toolset. Check the operation before acting. Ask before erasing data or changing device state. Use `confirm: true` or `--confirm` only for an approved effect that requires confirmation.",
+            "MCP lists enabled toolsets. Check `list_toolsets` and ask before using `set_toolsets`. CLI commands are independent of MCP selection. Read a Scenario Run by ID with `get_scenario` in MCP.",
         ]
         var listed = Set<String>()
         for toolset in TrailToolset.allCases {

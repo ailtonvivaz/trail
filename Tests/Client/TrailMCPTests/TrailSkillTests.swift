@@ -4,6 +4,7 @@ import Testing
 import TrailClient
 import TrailInstallation
 import TrailLogging
+import TrailWorkspace
 
 @testable import TrailMCP
 
@@ -12,12 +13,18 @@ struct TrailSkillTests {
     @Test("the skill is SKILL.md and one reference per topic, in reading order")
     func files() {
         let files = TrailSkill.files()
-        #expect(files.map(\.path) == ["SKILL.md"] + TrailSkill.topics.map { "references/\($0).md" })
-        #expect(TrailSkill.topics == ["workflow", "recovery", "evidence", "accessibility", "commands"])
+        #expect(files.compactMap(\.topic) == TrailSkill.topics)
+        #expect(Set(files.map(\.uri)).count == files.count)
+        #expect(TrailSkill.topics.last == "commands")
+        for topic in ["workflow", "recovery", "accessibility", "evidence", "simulation-media", "simulation-device"] {
+            #expect(TrailSkill.topics.contains(topic))
+        }
+        for file in files {
+            #expect(TrailSkill.markdown(topic: file.topic) == file.markdown)
+        }
         #expect(files.allSatisfy { $0.uri.hasPrefix("skill://trail/") && !$0.markdown.isEmpty })
         #expect(files[0].markdown.hasPrefix("---\nname: trail\ndescription: "))
         #expect(TrailSkill.markdown(topic: nil) == files[0].markdown)
-        #expect(TrailSkill.markdown(topic: "recovery") == files[2].markdown)
         #expect(TrailSkill.markdown(topic: "unknown") == nil)
     }
 
@@ -105,6 +112,150 @@ struct TrailSkillTests {
         #expect(TrailSkill.files()[0].markdown.contains("`screen`"))
     }
 
+    @Test("Every relative link resolves within its skill and every file is reachable")
+    func links() throws {
+        let packages = TrailSkill.packages(files: TrailSkill.files())
+        #expect(packages.map(\.name) == [
+            "trail", "trail-accessibility", "trail-debugging", "trail-evidence",
+            "trail-scenarios", "trail-simulation", "trail-testing",
+        ])
+        for package in packages {
+            let files = Dictionary(uniqueKeysWithValues: package.files.map { ($0.path, $0.markdown) })
+            let entry = try #require(files["SKILL.md"])
+            #expect(entry.utf8.count <= 2_900, "\(package.name) should defer details to references")
+            #expect(entry.hasPrefix("---\nname: \(package.name)\ndescription: "))
+            var visited = Set<String>()
+            #expect(files.keys.contains { $0.hasPrefix("references/") })
+            var pending = ["SKILL.md"]
+            if package.name == "trail" {
+                #expect(entry.contains("`trail guide commands`"))
+                pending.append("references/commands.md")
+            }
+            while let path = pending.popLast() {
+                guard visited.insert(path).inserted else { continue }
+                let markdown = try #require(files[path], "\(package.name)/\(path)")
+                for match in markdown.matches(of: /\]\(([^)]+)\)/) {
+                    let directory = (path as NSString).deletingLastPathComponent
+                    pending.append((directory as NSString).appendingPathComponent(String(match.output.1)))
+                }
+            }
+            #expect(visited == Set(files.keys))
+        }
+    }
+
+    @Test("The package embeds every product guide byte for byte")
+    func embeddedMarkdown() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let directory = root.appendingPathComponent("skills")
+        let enumerator = try #require(FileManager.default.enumerator(atPath: directory.path))
+        let source = enumerator.compactMap { $0 as? String }.filter { $0.hasSuffix(".md") }
+        let files = TrailSkill.guides
+        let names = files.map { "\($0.package)/\($0.path)" }
+        #expect(source.sorted() == names.sorted())
+        for (name, file) in zip(names, files) {
+            let bytes = try Data(contentsOf: directory.appendingPathComponent(name))
+            #expect(bytes == Data(file.markdown.utf8))
+        }
+    }
+
+    @Test("Relative resource links resolve to the same bytes as the installed file")
+    func resourceLinks() throws {
+        let guides = TrailSkill.guides
+        for file in guides {
+            let base = try #require(URL(string: file.uri))
+            for match in file.markdown.matches(of: /\]\(([^)]+)\)/) {
+                let path = String(match.output.1)
+                let url = try #require(URL(string: path, relativeTo: base)?.absoluteString)
+                let target = try #require(guides.first { $0.matches(uri: url) })
+                #expect(target.package == file.package)
+                #expect(target.path == path)
+            }
+        }
+    }
+
+    @Test("Every distributed Scenario example parses with the shipping YAML reader")
+    func scenario() throws {
+        var counts = [String: Int]()
+        for file in TrailSkill.guides {
+            for example in file.markdown.matches(of: /```yaml\n([^`]+)```/) {
+                let scenario = try ScenarioParser.parse(String(example.output.1)).get()
+                counts[try #require(file.topic)] = scenario.steps.count
+            }
+        }
+        #expect(counts == ["scenarios-example": 5, "scenarios-authoring": 7])
+    }
+
+    @Test("The reader guide covers the commands this build exposes")
+    func readerCommands() throws {
+        let guide = TrailSkill.guides.filter { $0.package == "trail-accessibility" }.map(\.markdown).joined()
+        let tool = try #require(catalog().first { $0.tool.name == "perform_screen_reader_action" })
+        for name in [
+            "first", "last", "next", "previous", "activate", "longPress", "escape", "magicTap",
+            "rotorNext", "rotorPrevious", "rotorUp", "rotorDown", "scrollUp", "scrollDown", "scrollLeft", "scrollRight",
+        ] {
+            #expect(guide.contains("`\(name)`"))
+            let arguments: Value = .object(["operation": .string("do"), "command": .string(name)])
+            #expect(TrailMCPSchemaConformance.violations(of: arguments, against: tool.tool.inputSchema) == [])
+        }
+    }
+
+    @Test("The published MCP examples match the input schemas")
+    func schemas() throws {
+        let tools = Dictionary(uniqueKeysWithValues: catalog().map { ($0.tool.name, $0.tool) })
+        let root = TrailSkill.files()[0].markdown
+        let tap = try exampleText("workflow")
+        #expect(root.contains(tap))
+        let scenarios = try #require(TrailSkill.markdown(topic: "scenarios"))
+        let schema = try #require(scenarios.firstMatch(of: /`(\{[^`]+\})`/))
+        let arguments = try JSONDecoder().decode(Value.self, from: Data(schema.output.1.utf8))
+        let getScenario = try #require(tools["get_scenario"])
+        #expect(TrailMCPSchemaConformance.violations(of: arguments, against: getScenario.inputSchema) == [])
+        for (topic, name) in [
+            ("workflow", "tap"), ("testing-waits", "wait_for_element"),
+            ("accessibility-reader", "get_screen_reader"), ("evidence-video", "capture_screen"),
+            ("accessibility-tree", "get_accessibility_tree"), ("accessibility-speech", "get_screen_reader"),
+            ("accessibility-rotor", "perform_screen_reader_action"),
+        ] {
+            let tool = try #require(tools[name])
+            let example = try example(topic)
+            #expect(TrailMCPSchemaConformance.violations(of: example, against: tool.inputSchema) == [])
+        }
+    }
+
+    @Test("The documented tap reaches the current reference once even when delivery is uncertain")
+    func uncertainTap() async throws {
+        let failure = TrailClientError(code: .actionOutcomeUnknown, message: "Disconnected after dispatch")
+        var handlers = FakeTrailMCPClient.Handlers()
+        handlers.performInput = { _, _, _, _ in throw failure }
+        let client = FakeTrailMCPClient(handlers: handlers)
+        let tools = InputTool.definitions(client: client, environmentDeviceID: "ios-simulator:example")
+        let tap = try #require(tools.first { $0.tool.name == "tap" })
+        let arguments = try #require(example("workflow").objectValue)
+        await #expect(throws: failure) { try await tap.handler(arguments) }
+        let calls = await client.invocations
+        #expect(calls.count == 1)
+        guard case let .performInput(device, action, _, completion, _) = calls.first else {
+            Issue.record("Expected one tap")
+            return
+        }
+        let query = try ElementQuery(elementID: "e12")
+        #expect(device == "ios-simulator:example")
+        #expect(action == .element(.tap(application: .identifier("com.example.app"), query: query)))
+        #expect(completion.mode == .change)
+        #expect(completion.applicationID == "com.example.app")
+    }
+
+    private func example(_ topic: String) throws -> Value {
+        try JSONDecoder().decode(Value.self, from: Data(exampleText(topic).utf8))
+    }
+
+    private func exampleText(_ topic: String) throws -> String {
+        let guide = try #require(TrailSkill.markdown(topic: topic))
+        let json = try #require(guide.firstMatch(of: /```json\n([^`]+)```/))
+        return String(json.output.1).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private func catalog() -> [TrailMCPToolDefinition] {
         TrailMCPToolCatalog.current(
             client: FakeTrailMCPClient(),
@@ -134,23 +285,130 @@ struct TrailSkillInstallationTests {
             try String(contentsOf: directory.appendingPathComponent("references/workflow.md"), encoding: .utf8)
                 == "# Workflow\n")
 
-        try Data("old".utf8).write(to: directory.appendingPathComponent("SKILL.md"))
-        #expect(TrailSkillInstallation.state(for: agent, home: home, files: files) == .outdated)
-        try TrailSkillInstallation.install(for: agent, home: home, files: files)
-        #expect(TrailSkillInstallation.state(for: agent, home: home, files: files) == .installed)
+        let next = [files[0], TrailSkill.File(path: "references/workflow.md", markdown: "# Updated\n")]
+        #expect(TrailSkillInstallation.state(for: agent, home: home, files: next) == .outdated)
+        try TrailSkillInstallation.install(for: agent, home: home, files: next)
+        #expect(TrailSkillInstallation.state(for: agent, home: home, files: next) == .installed)
 
         try TrailSkillInstallation.remove(for: agent, home: home)
         #expect(!FileManager.default.fileExists(atPath: directory.path))
     }
 
-    @Test("an extra file makes the skill outdated")
-    func extraFile() throws {
+    @Test("Both agents receive the exact guides and repeated installs and removals are safe",
+          arguments: TrailAgent.allCases)
+    func distribution(agent: TrailAgent) throws {
         let home = try temporaryHome()
         defer { try? FileManager.default.removeItem(at: home) }
-        try TrailSkillInstallation.install(for: .codex, home: home, files: files)
+        let env = ["CLAUDE_CONFIG_DIR": "~/claude", "CODEX_HOME": home.path + "/codex"]
+        let parent = agent.skillsDirectory(home: home, environment: env)
+        for _ in 0..<2 {
+            try TrailSkillInstallation.install(for: agent, home: home, environment: env)
+            #expect(TrailSkillInstallation.state(for: agent, home: home, environment: env) == .installed)
+        }
+        for package in TrailSkill.packages(files: TrailSkill.files()) {
+            let dir = parent.appendingPathComponent(package.name)
+            for file in package.files {
+                let data = try Data(contentsOf: dir.appendingPathComponent(file.path))
+                #expect(data == Data(file.markdown.utf8))
+            }
+        }
+        for _ in 0..<2 {
+            try TrailSkillInstallation.remove(for: agent, home: home, environment: env)
+            #expect(TrailSkillInstallation.state(for: agent, home: home, environment: env) == .notInstalled)
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: parent.path) == [])
+    }
+
+    @Test("Edits, extra files and forged legacy markers survive both update and removal",
+          arguments: ["SKILL.md", "references/workflow.md", ".hidden", ".trail-skill"])
+    func edited(path: String) throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
         let directory = TrailSkillInstallation.directory(for: .codex, home: home)
-        try Data("x".utf8).write(to: directory.appendingPathComponent("references/stale.md"))
-        #expect(TrailSkillInstallation.state(for: .codex, home: home, files: files) == .outdated)
+        try TrailSkillInstallation.install(for: .codex, home: home)
+        let url = directory.appendingPathComponent(path)
+        let content = Data((path == ".trail-skill"
+            ? "Written by Trail; `trail integrations install-skill` replaces it.\n" : "mine").utf8)
+        try content.write(to: url)
+        guard case .foreign = TrailSkillInstallation.state(for: .codex, home: home) else {
+            Issue.record("Expected a conflict at \(path)")
+            return
+        }
+        #expect(throws: TrailSkillInstallation.Error.self) {
+            try TrailSkillInstallation.install(for: .codex, home: home)
+        }
+        #expect(throws: TrailSkillInstallation.Error.self) {
+            try TrailSkillInstallation.remove(for: .codex, home: home)
+        }
+        #expect(try Data(contentsOf: url) == content)
+    }
+
+    @Test("A specialist conflict blocks the entire update and explicit replacement keeps a backup")
+    func specialistConflict() throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let manager = FileManager.default
+        let config = TrailAgent.codex.configurationDirectory(home: home, environment: [:])
+        let parent = config.appendingPathComponent("skills")
+        let foreign = parent.appendingPathComponent("trail-simulation")
+        try manager.createDirectory(at: foreign, withIntermediateDirectories: true)
+        try Data("mine".utf8).write(to: foreign.appendingPathComponent("notes"))
+        #expect(throws: TrailSkillInstallation.Error.self) {
+            try TrailSkillInstallation.install(for: .codex, home: home)
+        }
+        #expect(try manager.contentsOfDirectory(atPath: parent.path) == ["trail-simulation"])
+        try TrailSkillInstallation.install(for: .codex, home: home, replacingForeign: true)
+        let names = try manager.contentsOfDirectory(atPath: config.path)
+        let backup = try #require(names.first { $0.hasPrefix(".trail-backup-") })
+        let notes = config.appendingPathComponent("\(backup)/trail-simulation/notes")
+        #expect(try Data(contentsOf: notes) == Data("mine".utf8))
+        #expect(TrailSkillInstallation.state(for: .codex, home: home) == .installed)
+    }
+
+    @Test("A linked skills parent is never followed even on explicit replacement")
+    func linkedParent() throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let manager = FileManager.default
+        let parent = TrailAgent.codex.skillsDirectory(home: home, environment: [:])
+        try manager.createDirectory(at: parent.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let outside = home.appendingPathComponent("outside")
+        try manager.createDirectory(at: outside, withIntermediateDirectories: false)
+        try manager.createSymbolicLink(at: parent, withDestinationURL: outside)
+        #expect(throws: TrailSkillInstallation.Error.self) {
+            try TrailSkillInstallation.install(for: .codex, home: home, replacingForeign: true)
+        }
+        #expect(try manager.contentsOfDirectory(atPath: outside.path) == [])
+    }
+
+    @Test("A missing specialist can be restored without replacing the other skills")
+    func missingSkill() throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        try TrailSkillInstallation.install(for: .codex, home: home)
+        let parent = TrailAgent.codex.skillsDirectory(home: home, environment: [:])
+        try FileManager.default.removeItem(at: parent.appendingPathComponent("trail-evidence"))
+        #expect(TrailSkillInstallation.state(for: .codex, home: home) == .outdated)
+        try TrailSkillInstallation.install(for: .codex, home: home)
+        #expect(TrailSkillInstallation.state(for: .codex, home: home) == .installed)
+    }
+
+    @Test("A link in references cannot direct writes outside the skill")
+    func linkedReference() throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let manager = FileManager.default
+        try TrailSkillInstallation.install(for: .codex, home: home)
+        let directory = TrailSkillInstallation.directory(for: .codex, home: home)
+        let reference = directory.appendingPathComponent("references/workflow.md")
+        let outside = home.appendingPathComponent("original")
+        try manager.moveItem(at: reference, to: outside)
+        try manager.createSymbolicLink(at: reference, withDestinationURL: outside)
+        #expect(throws: TrailSkillInstallation.Error.self) {
+            try TrailSkillInstallation.remove(for: .codex, home: home)
+        }
+        try TrailSkillInstallation.install(for: .codex, home: home, replacingForeign: true)
+        #expect(try String(contentsOf: outside, encoding: .utf8) == TrailSkill.markdown(topic: "workflow"))
     }
 
     @Test("leaves what Trail did not write unless forced")
@@ -192,7 +450,7 @@ struct TrailSkillInstallationTests {
         )
         #expect(
             TrailSkillInstallation.state(for: .codex, home: home, files: files)
-                == .foreign("a link to /Applications/Trail.app/Contents/Resources/runtime/skills/trail"))
+                == .foreign("trail is a file or link"))
         try TrailSkillInstallation.install(for: .codex, home: home, replacingForeign: true, files: files)
         #expect(TrailSkillInstallation.state(for: .codex, home: home, files: files) == .installed)
     }
