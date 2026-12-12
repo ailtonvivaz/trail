@@ -8,27 +8,52 @@ import subprocess
 import sys
 import time
 
+import ci_pins
 
 STAMP = Path(".build/ci-inputs.json")
-# Allow room for one test build and one executable build on main. The latest
-# compressed archives measured 2.29 and 2.50 GB. Admission is advisory because
-# other runs can save concurrently and the service reports sizes after upload.
-RESERVATION = 2_600_000_000
+# The shared Git repositories take about 650 MB. Each job retains its own
+# checkouts alongside the matching build database and object files.
+REPOSITORIES = 750_000_000
+RESERVATION = {"tests": 1_900_000_000, "executables": 1_100_000_000}
 BUDGET = 10_000_000_000
+PREFIX = "swift-v3"
 
 
-def room_for_pr(listing, kind):
+def pr_admission(listing, kind, repositories, ref, build_key):
+    """Return whether to save the build and whether it also needs the Git objects."""
     caches = listing["actions_caches"]
-    if len(caches) != listing["total_count"]:
-        return False
-    # At most one active PR snapshot per build kind across the repository.
-    if any(entry["key"].startswith(f"swift-v2-{kind}-pr-") for entry in caches):
-        return False
-    return sum(entry["size_in_bytes"] for entry in caches) + RESERVATION <= BUDGET
+    if not isinstance(caches, list) or len(caches) != listing["total_count"]:
+        return False, False
+    if any(not isinstance(entry, dict) or not isinstance(entry.get("key"), str)
+           or type(entry.get("size_in_bytes")) is not int or entry["size_in_bytes"] < 0 for entry in caches):
+        return False, False
+    # Reserve for both jobs when they race to save against the same inventory.
+    pending = {name for name in RESERVATION
+               if not any(e["key"].startswith(f"{PREFIX}-{name}-pr-") for e in caches)}
+    save_build = kind in pending
+    # A build can survive eviction of the repositories it references. Allow
+    # that PR to repair the missing layer without taking another build slot.
+    if not save_build and not any(e["key"] == build_key and e.get("ref") == ref for e in caches):
+        return False, False
+    outstanding = sum(RESERVATION[name] for name in pending) if save_build else 0
+    # The other job may have populated this key since our restore step.
+    save_repositories = bool(repositories) and not any(
+        e["key"] == repositories and e.get("ref") in (ref, "refs/heads/main") for e in caches)
+    if save_repositories:
+        outstanding += REPOSITORIES
+    if sum(entry["size_in_bytes"] for entry in caches) + outstanding > BUDGET:
+        return False, False
+    return save_build, save_repositories
+
+
+def repository_key(document, name="Package.resolved"):
+    pins = ci_pins.pins(document, name)
+    digest = hashlib.sha256(json.dumps(pins, sort_keys=True).encode()).hexdigest()
+    return f"{PREFIX}-repositories-{digest}"
 
 
 def keys(kind, identity, pr, now):
-    prefix = f"swift-v2-{kind}"
+    prefix = f"{PREFIX}-{kind}"
     main = f"{prefix}-main-{identity}-"
     # A fixed PR key seeds later pushes without uploading another multi-GB
     # archive for every commit. Refresh the default branch at most weekly.
@@ -69,27 +94,37 @@ def main():
         toolchain = subprocess.check_output(["xcodebuild", "-version"])
         sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-build-version"])
         identity = hashlib.sha256(toolchain + sdk + os.environ["LOCKS"].encode()).hexdigest()
+        lock = "Executables/Package.resolved" if kind == "executables" else "Package.resolved"
         key, base = keys(kind, identity, os.getenv("PR"), time.time())
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print(f"key={key}\nbase={base}", file=output)
+            print("repositories=" + repository_key(ci_pins.read(lock), lock), file=output)
     elif operation == "restore":
         if STAMP.is_file():
             count = len(timestamps(inputs(), json.loads(STAMP.read_text())))
             print(f"Restored timestamps for {count} unchanged inputs.")
     elif operation == "save":
+        repositories = os.getenv("SAVE_REPOSITORIES")
+        save = True
+        save_repositories = bool(repositories)
         if os.getenv("PR"):
             try:
                 listing = json.load(sys.stdin)
-                if not room_for_pr(listing, os.environ["KIND"]):
+                save, save_repositories = pr_admission(
+                    listing, os.environ["KIND"], repositories, os.environ["GITHUB_REF"], os.environ["SAVE_KEY"])
+                if not save and not save_repositories:
                     print("Skipping PR snapshot to stay within the cache budget.")
                     return
             except (ValueError, TypeError, KeyError) as error:
                 print(f"Skipping PR snapshot because cache usage is unavailable ({type(error).__name__}).")
                 return
-        STAMP.parent.mkdir(exist_ok=True)
-        STAMP.write_text(json.dumps(timestamps(inputs())))
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-            print("save=true", file=output)
+            if save:
+                STAMP.parent.mkdir(exist_ok=True)
+                STAMP.write_text(json.dumps(timestamps(inputs())))
+                print("save=true", file=output)
+            if save_repositories:
+                print("repositories=true", file=output)
     else:
         raise ValueError("Unknown cache operation")
 

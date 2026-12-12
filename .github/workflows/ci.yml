@@ -134,11 +134,12 @@ jobs:
       - name: Verify the lockfile
         run: git diff --exit-code -- Package.resolved
       - name: Save SwiftPM build
-        if: steps.cache.outputs.key != ''
+        if: needs.changes.outputs.pins == 'success' && steps.cache.outputs.key != ''
         uses: ./.github/actions/swift-cache
         with:
           kind: tests
           save-key: ${{ steps.cache.outputs.key }}
+          save-repositories: ${{ steps.cache.outputs.repositories }}
           token: ${{ github.token }}
       - name: Run each bundle in isolation
         env:
@@ -175,7 +176,9 @@ jobs:
           kind: executables
       - name: Build traild, trail and any selected subprocess tests
         id: build
-        run: python3 scripts/ci_build.py --executables "$COMMAND"
+        # The two jobs run on separate machines. Keeping the scratch path
+        # identical lets them reuse the same pinned Git repositories.
+        run: python3 scripts/ci_build.py --executables "$COMMAND" --scratch-path .build
       - name: Verify the deployment target
         env:
           BIN: ${{ steps.build.outputs.bin }}
@@ -188,11 +191,12 @@ jobs:
       - name: Verify both lockfiles
         run: git diff --exit-code -- Executables/Package.resolved Package.resolved
       - name: Save SwiftPM build
-        if: steps.cache.outputs.key != ''
+        if: needs.changes.outputs.pins == 'success' && steps.cache.outputs.key != ''
         uses: ./.github/actions/swift-cache
         with:
           kind: executables
           save-key: ${{ steps.cache.outputs.key }}
+          save-repositories: ${{ steps.cache.outputs.repositories }}
           token: ${{ github.token }}
       - name: Verify bundle selection and both test frameworks
         if: ${{ fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').targets == 'all' }}

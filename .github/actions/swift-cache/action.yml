@@ -1,5 +1,5 @@
 name: SwiftPM build cache
-description: Reuse one compatible snapshot of the package and its pinned checkouts.
+description: Share pinned repositories and restore each incremental build separately.
 inputs:
   kind:
     required: true
@@ -7,6 +7,10 @@ inputs:
   save-key:
     required: false
     description: Save this key after a successful build instead of restoring.
+    default: ''
+  save-repositories:
+    required: false
+    description: Save the pinned repositories under this key after a miss.
     default: ''
   token:
     required: false
@@ -16,6 +20,9 @@ outputs:
   key:
     description: Cache key to save on a miss.
     value: ${{ steps.restore.outputs.cache-hit != 'true' && steps.keys.outputs.key || '' }}
+  repositories:
+    description: Pinned repository key to save on a miss.
+    value: ${{ steps.repositories.outputs.cache-hit != 'true' && steps.keys.outputs.repositories || '' }}
 runs:
   using: composite
   steps:
@@ -26,17 +33,36 @@ runs:
       env:
         PR: ${{ github.event.pull_request.number }}
         KIND: ${{ inputs.kind }}
-        LOCKS: ${{ hashFiles('Package.swift', 'Package.resolved', 'Executables/Package.swift', 'Executables/Package.resolved') }}
+        LOCKS: >-
+          ${{ inputs.kind == 'tests' && hashFiles('Package.swift', 'Package.resolved') ||
+              hashFiles('Package.swift', 'Package.resolved', 'Executables/Package.swift', 'Executables/Package.resolved') }}
       run: python3 scripts/ci_cache.py key
 
-    - name: Restore compiled modules and checkouts
-      id: restore
+    - name: Restore pinned Git repositories
+      id: repositories
       if: inputs.save-key == ''
       uses: actions/cache/restore@v5
       with:
+        path: .build/repositories
+        key: ${{ steps.keys.outputs.repositories }}
+
+    # Git checkouts refer to objects in .build/repositories. Without them a
+    # clean SwiftPM build is safer than a partial working copy.
+    - name: Restore compiled modules and checkouts
+      id: restore
+      if: inputs.save-key == '' && steps.repositories.outputs.cache-hit == 'true'
+      uses: actions/cache/restore@v5
+      with:
         path: |
-          .build
-          ${{ inputs.kind == 'executables' && 'Executables/.build' || '' }}
+          .build/checkouts
+          .build/.buildSystem_debug
+          .build/artifacts
+          .build/workspace-state.json
+          .build/plugins
+          .build/manifest.pif
+          .build/out
+          .build/debug
+          .build/ci-inputs.json
         key: ${{ steps.keys.outputs.key }}
         restore-keys: ${{ steps.keys.outputs.base }}
 
@@ -54,6 +80,8 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
+        SAVE_KEY: ${{ inputs.save-key }}
+        SAVE_REPOSITORIES: ${{ inputs.save-repositories }}
         PR: ${{ github.event.pull_request.number }}
         KIND: ${{ inputs.kind }}
       run: |
@@ -65,11 +93,25 @@ runs:
         unset GH_TOKEN
         python3 scripts/ci_cache.py save <<< "$usage"
 
+    - name: Save pinned Git repositories
+      if: steps.prepare.outputs.repositories == 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: .build/repositories
+        key: ${{ inputs.save-repositories }}
+
     - name: Save compiled modules and checkouts
       if: steps.prepare.outputs.save == 'true'
       uses: actions/cache/save@v5
       with:
         path: |
-          .build
-          ${{ inputs.kind == 'executables' && 'Executables/.build' || '' }}
+          .build/checkouts
+          .build/.buildSystem_debug
+          .build/artifacts
+          .build/workspace-state.json
+          .build/plugins
+          .build/manifest.pif
+          .build/out
+          .build/debug
+          .build/ci-inputs.json
         key: ${{ inputs.save-key }}
