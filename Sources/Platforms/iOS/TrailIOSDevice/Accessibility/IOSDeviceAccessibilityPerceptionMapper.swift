@@ -9,7 +9,7 @@ public enum IOSDeviceAccessibilityPerceptionMapper {
     /// `UIAccessibilityTraitHeader`.
     static let headerTraitBit: UInt64 = 1 << 16
     /// The secure-text trait of the remote service: the value of such a field is never read out.
-    static let secureTraitBit: UInt64 = 1 << 24
+    static let secureTraitBit = IOSAccessibilityRoles.secureTextFieldTraitBit
     /// The remote service's `scrollable` trait (`AccessibilityTraitVocabulary`, bit 33): set on the elements
     /// inside a scrolling area, not on the area. The service sends no scroll-view node for a list (measured on
     /// Ajustes, iOS 27.3: a flat list under the app's group), so the area is the parent the trait starts under.

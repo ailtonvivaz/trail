@@ -74,6 +74,7 @@ struct IOSDeviceAccessibilityPerceptionMapperTests {
         ])
         #expect(observation.nodes[1].value == nil)
         #expect(observation.nodes[2].value == nil)
+        #expect(observation.nodes[2].role == .secureTextField)
     }
 
     @Test("Keyboard keys mark the keyboard visible; scroll containers are scrollable; headers are headings")

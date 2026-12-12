@@ -201,6 +201,20 @@ struct IOSAccessibilityElementTargetingTests {
         )
     }
 
+    @Test("A secure trait alone withholds the simulator field value and marks it secure")
+    func secureTrait() throws {
+        let tree = IOSAccessibilityTree(
+            geometry: try Self.geometry(),
+            nodes: [
+                try Self.node(0, parent: nil, role: "AXApplication", owner: "com.example.app"),
+                try Self.node(1, parent: 0, role: "AXTextField", identifier: "field", value: "hidden", traits: 1 << 24),
+            ],
+            rootProcessID: 10, truncationReason: nil, rootBundleIdentifier: "com.example.app")
+        let observation = try IOSAccessibilityPerceptionMapper.observation(tree, applicationID: "com.example.app")
+        #expect(observation.nodes[1].role == .secureTextField)
+        #expect(observation.nodes[1].value == nil)
+    }
+
     @Test("Perception drops another application's nodes, marks keys, reports focus only on text fields")
     func perceptionMapping() throws {
         let tree = IOSAccessibilityTree(

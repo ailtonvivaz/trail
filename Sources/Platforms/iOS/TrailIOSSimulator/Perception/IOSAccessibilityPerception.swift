@@ -150,13 +150,15 @@ public enum IOSAccessibilityPerceptionMapper {
         let keyboardPlaceholders = keyboard.map { keyboardPlaceholders(in: kept, keyboard: $0) } ?? []
         var nodes = try kept.enumerated().map { offset, node in
             let candidate = node.candidate
-            let role = offset == keyboard || keyboardPlaceholders.contains(offset)
-                ? .keyboard
-                : IOSAccessibilityRoles.canonical(
-                role: candidate.role,
-                subrole: candidate.subrole,
-                traitsRaw: node.traitsRaw
-            )
+            let role: PerceptionRole
+            if candidate.secure {
+                role = .secureTextField
+            } else if offset == keyboard || keyboardPlaceholders.contains(offset) {
+                role = .keyboard
+            } else {
+                role = IOSAccessibilityRoles.canonical(
+                    role: candidate.role, subrole: candidate.subrole, traitsRaw: node.traitsRaw)
+            }
             if role == .key || role == .keyboard { keyboardVisible = true }
             let isText = IOSAccessibilityFill.isTextEntry(candidate)
             return PlatformPerceptionNode(
@@ -175,7 +177,7 @@ public enum IOSAccessibilityPerceptionMapper {
                 accessibilityIdentifier: clip(candidate.identifier, &textClipped),
                 label: clip(candidate.label, &textClipped),
                 title: nil,
-                value: candidate.secure ? nil : clip(candidate.value, &textClipped),
+                value: role == .secureTextField ? nil : clip(candidate.value, &textClipped),
                 placeholder: clip(candidate.placeholder, &textClipped),
                 frameInScreenPoints: candidate.frameInScreenPoints ?? zeroRect,
                 // UIKit answers AXEnabled for every real element; an absent one is synthetic.
