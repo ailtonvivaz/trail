@@ -75,12 +75,27 @@ Local edits, extra files and links block automatic updates and removal. Review c
 ## Use it
 
 ```sh
-trail devices list                                  # devices Trail can see
-trail app launch com.example.app --device <device>  # start an app
-trail snapshot --app com.example.app --device <device>  # read the screen, one line per element
-trail tap "Sign in" --app com.example.app --device <device>  # tap by accessibility ID or visible text
-trail screen image screen.png --device <device>     # write the current screen to a file
+trail devices list
+trail app launch com.example.app
+trail snapshot
+trail tap "Sign in" --completion change
+trail wait element appears "Welcome"
+trail screen image screen.png
 ```
+
+With one device running, Trail remembers its ID for this session while the daemon runs. With several, set
+`export TRAIL_DEVICE=ios` in one shell and `export TRAIL_DEVICE=android` in another if each platform has one
+running device. For automation, use canonical IDs from `trail devices list`. Pass `--device` for a single
+command. If the default goes offline, reconnect it or choose another device explicitly.
+
+A launcher that starts a fresh CLI process for each step can pass the same `TRAIL_SESSION_ID` to every step
+of one task (1–64 ASCII letters, digits, dots, underscores or hyphens). Use a different ID for each task.
+Each MCP server has its own session. Start it with `TRAIL_DEVICE` or pass `deviceId` per call.
+
+`trail app select com.example.app` selects an app without opening it. Launch and activate also select it.
+`snapshot` follows focus. Element actions, scrolling and waits expect the selected app in focus, or use the
+focused app if none is selected. After switching apps, read the screen and use `--app` for one step or
+select the new app. Use `trail app context` to check both focus and selection.
 
 Run `trail --help` or `trail <command> --help` for the rest.
 

@@ -258,7 +258,7 @@ actor FakeTrailMCPClient: TrailMCPClient {
             throw FakeTrailMCPClientError.unimplemented
         }
         var capturePerceptionSnapshot:
-            @Sendable (String, String) async throws -> PerceptionSnapshot = {
+            @Sendable (String, String?) async throws -> PerceptionSnapshot = {
                 _, _ in
                 throw FakeTrailMCPClientError.unimplemented
             }
@@ -652,7 +652,7 @@ actor FakeTrailMCPClient: TrailMCPClient {
         case screenInfo(deviceID: String)
         case captureScreenImage(deviceID: String)
         case protectedScreen(deviceID: String)
-        case capturePerceptionSnapshot(deviceID: String, applicationID: String)
+        case capturePerceptionSnapshot(deviceID: String, applicationID: String?)
         case performInput(
             deviceID: String,
             action: InputAction,
@@ -1114,7 +1114,7 @@ actor FakeTrailMCPClient: TrailMCPClient {
 
     func capturePerceptionSnapshot(
         deviceID: String,
-        applicationID: String
+        applicationID: String?
     ) async throws -> PerceptionSnapshot {
         invocations.append(
             .capturePerceptionSnapshot(deviceID: deviceID, applicationID: applicationID)
@@ -1169,7 +1169,7 @@ actor FakeTrailMCPClient: TrailMCPClient {
 
     func waitForAgentElement(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         condition: ElementWaitCondition,
         timeoutMilliseconds: UInt64,
         pollIntervalMilliseconds: UInt64
@@ -2119,7 +2119,7 @@ struct FakeScroll: Sendable, Hashable {
 
 struct FakeElementWait: Sendable, Hashable {
     let deviceID: String
-    let applicationID: String
+    let applicationID: String?
     let condition: ElementWaitCondition
     let timeoutMilliseconds: UInt64
     let pollIntervalMilliseconds: UInt64

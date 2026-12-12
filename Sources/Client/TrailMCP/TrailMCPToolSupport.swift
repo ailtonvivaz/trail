@@ -4,7 +4,7 @@ import TrailClient
 enum TrailMCPToolSupport {
     static let deviceIDSchema = TrailMCPSchema.string(
         description:
-            "Device selector: canonical ID, short reference, exact name, or unique platform. Uses TRAIL_DEVICE or automatic selection when omitted."
+            "ID, short reference, exact name or unique platform. Overrides the session default for this call."
     )
 
     static func inputProperties(

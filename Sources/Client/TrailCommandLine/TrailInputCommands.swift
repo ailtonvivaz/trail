@@ -10,7 +10,7 @@ struct InputLeafOptions: ParsableArguments {
     var json = false
 
 
-    @Option(name: .long, help: "Target this application instead of the current foreground app.")
+    @Option(name: .long, help: "Require this app for one action. Element actions otherwise expect the selected app in focus.")
     var app: String?
 
     @Option(name: .long, help: "Completion policy: dispatch, change, or settled.")

@@ -22,14 +22,28 @@ public struct ApplicationBrief: Codable, Hashable, Sendable {
     }
 }
 
-/// The application on the front: `{"app":"com.x","surface":"application"}`. `visible` only when
-/// more than one application is on screen (a split screen), the focused one first.
+/// The focused surface and the client's selection on this device. A split screen lists
+/// the focused application first.
 public struct ApplicationFrontBrief: Codable, Hashable, Sendable {
     public let app: String?
     public let surface: ApplicationContextSurface
     public let visible: [String]?
 
-    public init(app: String? = nil, surface: ApplicationContextSurface, visible: [String]? = nil) {
+    public let deviceID: String?
+    public let selectedApplicationID: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case app, surface, visible
+        case deviceID = "deviceId"
+        case selectedApplicationID = "selectedApplicationId"
+    }
+
+    public init(
+        app: String? = nil, surface: ApplicationContextSurface, visible: [String]? = nil,
+        deviceID: String? = nil, selectedApplicationID: String? = nil
+    ) {
+        self.deviceID = deviceID
+        self.selectedApplicationID = selectedApplicationID
         self.app = app
         self.surface = surface
         self.visible = visible
@@ -39,7 +53,9 @@ public struct ApplicationFrontBrief: Codable, Hashable, Sendable {
         self.init(
             app: context.surfaceApplicationID,
             surface: context.surface,
-            visible: context.visibleApplicationIDs.flatMap { $0.count > 1 ? $0 : nil }
+            visible: context.visibleApplicationIDs.flatMap { $0.count > 1 ? $0 : nil },
+            deviceID: context.deviceID,
+            selectedApplicationID: context.selectedApplicationID
         )
     }
 }

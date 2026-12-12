@@ -81,7 +81,19 @@ struct TrailMCPElementWaitToolTests {
         #expect(await client.elementWaits.count == 1)
     }
 
-    @Test("element without element mode, or element mode without element or app, is refused")
+    @Test("An omitted app reaches the runtime in one wait")
+    func implicitApp() async throws {
+        let client = FakeTrailMCPClient(handlers: .init(waitForElement: { Self.result(until: $0.condition.until) }))
+        let tool = try #require(Self.definition(client: client))
+        _ = try await tool.handler([
+            "policy": ["mode": "element"],
+            "element": ["query": ["value": "Go"], "until": "appears"],
+        ])
+        let waits = await client.elementWaits
+        #expect(waits.map(\.applicationID) == [nil])
+    }
+
+    @Test("An element and element mode must occur together")
     func refusesMismatches() async throws {
         let definition = try #require(Self.definition(client: FakeTrailMCPClient()))
         await #expect(throws: TrailMCPArgumentError.self) {
@@ -95,12 +107,6 @@ struct TrailMCPElementWaitToolTests {
             _ = try await definition.handler([
                 "applicationId": .string(Self.applicationID),
                 "policy": ["mode": "element"],
-            ])
-        }
-        await #expect(throws: TrailMCPArgumentError.self) {
-            _ = try await definition.handler([
-                "policy": ["mode": "element"],
-                "element": ["query": ["value": "Go"], "until": "appears"],
             ])
         }
         await #expect(throws: (any Error).self) {
@@ -120,7 +126,7 @@ struct TrailMCPElementWaitToolTests {
         let until = try #require(properties["until"]?.objectValue?["enum"]?.arrayValue)
         #expect(until == ["appears", "disappears", "actionable", "hasText"])
         #expect(properties["query"]?.objectValue?["additionalProperties"] == false)
-        #expect(wait.tool.inputSchema.objectValue?["required"] == ["applicationId", "query", "until"])
+        #expect(wait.tool.inputSchema.objectValue?["required"] == ["query", "until"])
 
         let input = try #require(InputTool.definitions(
             client: FakeTrailMCPClient(),

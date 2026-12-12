@@ -247,6 +247,22 @@ struct TrailInputCommandTests {
         #expect(completion.quietWindowMilliseconds == 180)
     }
 
+    @Test("Implicit waits leave the application for the runtime", arguments: [
+        ["wait", "screen-change"], ["wait", "settled"], ["wait", "element", "appears", "Search"],
+    ])
+    func implicitWait(arguments: [String]) async throws {
+        let backend = InputCommandBackend()
+        try await TrailCommand.execute(arguments: arguments, environment: backend.environment(capture: InputCommandCapture()))
+        if arguments[1] == "element" {
+            let call = try #require(backend.elementWaitCall)
+            #expect(call.applicationID == nil)
+        } else {
+            let call = try #require(backend.waitCall)
+            #expect(call.applicationID == nil)
+            #expect(call.policy.applicationID == nil)
+        }
+    }
+
     @Test("Explicit wait transports policy and prints the Runtime terminal")
     func explicitWait() async throws {
         let capture = InputCommandCapture()
@@ -439,7 +455,7 @@ private let inputCLIActionID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 
 private struct InputWaitCall: Sendable {
     let deviceID: String
-    let applicationID: String
+    let applicationID: String?
     let policy: InputCompletionPolicy
     let baseline: ObservationReference?
 }
@@ -511,7 +527,7 @@ private final class InputCommandBackend: Sendable {
                         baseline: baseline
                     )
                 }
-                return inputCLIWaitResult(deviceID: deviceID, applicationID: applicationID)
+                return inputCLIWaitResult(deviceID: deviceID, applicationID: applicationID ?? "app.example")
             },
             waitForElement: { deviceID, applicationID, condition, timeout, poll in
                 self.state.withLock {
@@ -748,7 +764,7 @@ private func inputCLIUnexpected() -> TrailClientError {
 
 private struct InputElementWaitCall: Sendable {
     let deviceID: String
-    let applicationID: String
+    let applicationID: String?
     let condition: ElementWaitCondition
     let timeoutMilliseconds: UInt64
     let pollIntervalMilliseconds: UInt64

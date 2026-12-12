@@ -224,8 +224,8 @@ struct SnapshotCommand: AsyncParsableCommand {
         abstract: "Read the screen of an app: one line per element; --json gives the full canonical snapshot."
     )
 
-    @Option(name: .long, help: "Bundle identifier of the foreground application.")
-    var app: String
+    @Option(name: .long, help: "App identifier. Omit to read the focused surface.")
+    var app: String?
 
     @Option(name: .long, help: TrailCLIHelp.device)
     var device: String?
@@ -366,7 +366,7 @@ enum TrailCLIHelp {
     /// Every `--device` accepts the same selectors: the daemon resolves them, and each result
     /// carries the canonical device ID.
     static var device: ArgumentHelp {
-        "Device ID, short reference, exact name, or unique platform. Overrides TRAIL_DEVICE."
+        "Device ID, short reference, exact name, or unique platform. Overrides the session default (TRAIL_DEVICE or the only started device) for this call."
     }
 }
 
@@ -375,25 +375,18 @@ func selectDevice(
     environment: TrailCommandEnvironment,
     output: TrailCommandOutput
 ) async throws -> SelectedDevice {
-    if let explicitDeviceID {
-        guard !explicitDeviceID.isEmpty else {
-            throw TrailClientError(
-                code: .invalidArgument,
-                message: "--device must not be empty."
-            )
-        }
-        return SelectedDevice(deviceID: explicitDeviceID)
+    if let task = environment.variables["TRAIL_SESSION_ID"], !ClientIdentityDetector.isValidSessionID(task) {
+        throw TrailClientError(
+            code: .invalidArgument,
+            message: "TRAIL_SESSION_ID must contain 1–64 ASCII letters, digits, dots, underscores or hyphens."
+        )
     }
-    if let environmentDevice = environment.variables["TRAIL_DEVICE"] {
-        guard !environmentDevice.isEmpty else {
-            throw TrailClientError(
-                code: .invalidArgument,
-                message: "TRAIL_DEVICE must not be empty."
-            )
-        }
-        return SelectedDevice(deviceID: environmentDevice)
-    }
-    return SelectedDevice(deviceID: "@started")
+    return SelectedDevice(deviceID: try sessionDeviceSelector(
+        explicit: explicitDeviceID,
+        environment: environment.variables["TRAIL_DEVICE"],
+        clientInstanceID: environment.clientInstanceID,
+        parameter: "--device"
+    ))
 }
 
 func absoluteOutputURL(_ path: String, relativeTo currentDirectory: URL) throws -> URL {

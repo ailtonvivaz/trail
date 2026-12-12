@@ -24,6 +24,17 @@ struct TrailMCPAppToolTests {
         #expect(await client.invocations == [operation.invocation])
     }
 
+    @Test("MCP clients in one process bind independently")
+    func sessionDefaults() throws {
+        let first = TrailClient(clientKind: .mcp)
+        let second = TrailClient(clientKind: .mcp)
+        let original = try first.deviceSelector(explicitDeviceID: nil, environmentDeviceID: nil)
+        #expect(original == "@session:\(first.clientInstanceID):@started")
+        #expect(try second.deviceSelector(explicitDeviceID: nil, environmentDeviceID: nil) != original)
+        #expect(try first.deviceSelector(explicitDeviceID: "B", environmentDeviceID: nil) == "B")
+        #expect(try first.deviceSelector(explicitDeviceID: nil, environmentDeviceID: nil) == original)
+    }
+
     @Test("the brief receipt is operation, app and completed; no metadata, ids or counters")
     func briefReceiptContent() async throws {
         let definition = try appDefinition(client: makeAppClient())
@@ -38,6 +49,7 @@ struct TrailMCPAppToolTests {
         #expect(
             front.structuredContent
                 == [
+                    "deviceId": .string(appCanonicalDeviceID), "selectedApplicationId": .string(appApplicationID),
                     "app": "com.example.Other", "surface": "application",
                     "visible": ["com.example.Other", "com.example.Sample"],
                 ])

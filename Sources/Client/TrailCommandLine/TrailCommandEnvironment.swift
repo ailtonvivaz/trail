@@ -663,6 +663,7 @@ struct TrailCommandNetworkEventStream: Sendable {
 
 struct TrailCommandEnvironment: Sendable {
     let variables: [String: String]
+    let clientInstanceID: String?
     let daemonStatus: @Sendable () async -> DaemonStatus
     let hostReadiness: @Sendable () async throws -> HostReadinessReport
     let daemonHealth: @Sendable () async throws -> DaemonHealth?
@@ -845,10 +846,10 @@ struct TrailCommandEnvironment: Sendable {
     let screenInfo: @Sendable (String) async throws -> ScreenInfo
     let protectedScreen: @Sendable (String) async throws -> ProtectedScreenResult
     let captureScreenImage: @Sendable (String) async throws -> ScreenCapture
-    let capturePerceptionSnapshot: @Sendable (String, String) async throws -> PerceptionSnapshot
+    let capturePerceptionSnapshot: @Sendable (String, String?) async throws -> PerceptionSnapshot
     /// The agent projection (J7: the compact text the CLI prints by default).
     /// Device, application, layers kept beside the lean default.
-    let captureAgentPerceptionSnapshot: @Sendable (String, String, Set<PerceptionLayer>) async throws -> PerceptionSnapshot
+    let captureAgentPerceptionSnapshot: @Sendable (String, String?, Set<PerceptionLayer>) async throws -> PerceptionSnapshot
     /// Device, action, completion, scrollIntoView (J3), screen reader expectation.
     let performInput: @Sendable (
         String,
@@ -861,14 +862,14 @@ struct TrailCommandEnvironment: Sendable {
     let scroll: @Sendable (String, ScrollRequest) async throws -> ScrollResult
     let waitForSynchronization: @Sendable (
         String,
-        String,
+        String?,
         InputCompletionPolicy,
         ObservationReference?
     ) async throws -> SynchronizationWaitResult
     /// Device, application, condition, timeout and poll (ms) (D7).
     let waitForElement: @Sendable (
         String,
-        String,
+        String?,
         ElementWaitCondition,
         UInt64,
         UInt64
@@ -893,6 +894,7 @@ struct TrailCommandEnvironment: Sendable {
 
     init(
         variables: [String: String] = [:],
+        clientInstanceID: String? = nil,
         daemonStatus: @escaping @Sendable () async -> DaemonStatus,
         hostReadiness: @escaping @Sendable () async throws -> HostReadinessReport = {
             throw TrailClientError(
@@ -1452,7 +1454,7 @@ struct TrailCommandEnvironment: Sendable {
                 message: "No screen image operation was configured."
             )
         },
-        capturePerceptionSnapshot: @escaping @Sendable (String, String) async throws -> PerceptionSnapshot = { _, _ in
+        capturePerceptionSnapshot: @escaping @Sendable (String, String?) async throws -> PerceptionSnapshot = { _, _ in
             throw TrailClientError(
                 code: .internal,
                 message: "No perception operation was configured."
@@ -1460,7 +1462,7 @@ struct TrailCommandEnvironment: Sendable {
         },
         captureAgentPerceptionSnapshot: @escaping @Sendable (
             String,
-            String,
+            String?,
             Set<PerceptionLayer>
         ) async throws -> PerceptionSnapshot = { _, _, _ in
             throw TrailClientError(
@@ -1488,7 +1490,7 @@ struct TrailCommandEnvironment: Sendable {
         },
         waitForSynchronization: @escaping @Sendable (
             String,
-            String,
+            String?,
             InputCompletionPolicy,
             ObservationReference?
         ) async throws -> SynchronizationWaitResult = { _, _, _, _ in
@@ -1499,7 +1501,7 @@ struct TrailCommandEnvironment: Sendable {
         },
         waitForElement: @escaping @Sendable (
             String,
-            String,
+            String?,
             ElementWaitCondition,
             UInt64,
             UInt64
@@ -1530,6 +1532,7 @@ struct TrailCommandEnvironment: Sendable {
     ) {
         self.commandLink = commandLink ?? TrailCommandLink(environment: variables)
         self.variables = variables
+        self.clientInstanceID = clientInstanceID
         self.daemonStatus = daemonStatus
         self.hostReadiness = hostReadiness
         self.daemonHealth = daemonHealth
@@ -1672,6 +1675,7 @@ struct TrailCommandEnvironment: Sendable {
     ) -> Self {
         Self(
             variables: variables,
+            clientInstanceID: client.clientInstanceID,
             daemonStatus: { await client.daemonStatus() },
             hostReadiness: { try await client.hostReadiness() },
             daemonHealth: { try await client.daemonHealth() },

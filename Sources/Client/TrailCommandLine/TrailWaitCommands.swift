@@ -17,8 +17,8 @@ struct WaitOptions: ParsableArguments {
     @Option(name: .long, help: TrailCLIHelp.device)
     var device: String?
 
-    @Option(name: .long, help: "Bundle identifier whose perception is observed.")
-    var app: String
+    @Option(name: .long, help: "App to watch. Defaults to the selected app in focus or the focused app.")
+    var app: String?
 
     @Option(name: .long, help: "Total synchronization deadline in milliseconds.")
     var timeoutMs = Int(SynchronizationLimits.defaultTimeoutMilliseconds)
@@ -158,8 +158,8 @@ struct WaitElementCommand: AsyncParsableCommand {
     @Option(name: .long, help: TrailCLIHelp.device)
     var device: String?
 
-    @Option(name: .long, help: "Bundle identifier of the application the element belongs to.")
-    var app: String
+    @Option(name: .long, help: "App to watch. Defaults to the selected app in focus or the focused app.")
+    var app: String?
 
     @Option(name: .long, help: "Total wait deadline in milliseconds.")
     var timeoutMs = Int(SynchronizationLimits.defaultTimeoutMilliseconds)

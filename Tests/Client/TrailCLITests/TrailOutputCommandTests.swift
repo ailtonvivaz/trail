@@ -10,6 +10,31 @@ import TrailInstallation
 
 @Suite("Trail CLI output commands")
 struct TrailOutputCommandTests {
+    @Test("Two tasks in one directory keep their defaults across fresh invocations")
+    func sessionDefaults() async throws {
+        let backend = OutputCommandBackend()
+        for (task, arguments) in [("first", ["screen"]), ("second", ["screen"]),
+                                  ("first", ["screen", "--device", "B"]), ("first", ["screen"])] {
+            try await TrailCommand.execute(
+                arguments: arguments,
+                environment: backend.environment(
+                    variables: task == "second" ? ["TRAIL_DEVICE": "B"] : [:],
+                    clientInstanceID: task, output: OutputCapture()
+                )
+            )
+        }
+        await #expect(throws: (any Error).self) {
+            try await TrailCommand.execute(
+                arguments: ["screen"],
+                environment: backend.environment(variables: ["TRAIL_SESSION_ID": "two tasks"], output: OutputCapture())
+            )
+        }
+        #expect(backend.calls == [
+            "screenInfo:@session:first:@started", "screenInfo:@session:second:B",
+            "screenInfo:B", "screenInfo:@session:first:@started",
+        ])
+    }
+
     @Test("screen uses shared device precedence and emits the stable JSON envelope")
     func screenJSON() async throws {
         let output = OutputCapture()
@@ -277,9 +302,16 @@ struct TrailOutputCommandTests {
         await #expect(throws: (any Error).self) { try await invalid.run() }
     }
 
-    @Test("snapshot requires --app and screen image requires an output path")
+    @Test("Snapshot accepts an implicit target")
+    func implicitTargets() async throws {
+        let backend = OutputCommandBackend()
+        try await TrailCommand.execute(arguments: ["snapshot"], environment: backend.environment(output: OutputCapture()))
+        #expect(backend.calls == ["captureAgentPerceptionSnapshot:@started:focus"])
+    }
+
+    @Test("An explicit app and a screen image path require values")
     func requiredArguments() async {
-        for arguments in [["snapshot"], ["screen", "image"], ["snapshot", "--app"]] {
+        for arguments in [["screen", "image"], ["snapshot", "--app"]] {
             do {
                 _ = try await TrailCommand.asyncParseAsRoot(arguments)
                 Issue.record("Unexpectedly parsed incomplete command: \(arguments)")
@@ -344,12 +376,14 @@ private final class OutputCommandBackend: Sendable {
 
     func environment(
         variables: [String: String] = [:],
+        clientInstanceID: String? = nil,
         output: OutputCapture,
         currentDirectory: URL = URL(fileURLWithPath: "/tmp", isDirectory: true),
         takeDaemonNotice: @escaping @Sendable () -> DaemonCoexistence.Notice? = { nil }
     ) -> TrailCommandEnvironment {
         TrailCommandEnvironment(
             variables: variables,
+            clientInstanceID: clientInstanceID,
             daemonStatus: { .stopped },
             ensureDaemon: { throw outputTestError },
             shutdownDaemon: { throw outputTestError },
@@ -379,11 +413,11 @@ private final class OutputCommandBackend: Sendable {
                 return self.screenshot
             },
             capturePerceptionSnapshot: { deviceID, applicationID in
-                self.record("capturePerceptionSnapshot:\(deviceID):\(applicationID)")
+                self.record("capturePerceptionSnapshot:\(deviceID):\(applicationID ?? "focus")")
                 return outputSnapshot
             },
             captureAgentPerceptionSnapshot: { deviceID, applicationID, _ in
-                self.record("captureAgentPerceptionSnapshot:\(deviceID):\(applicationID)")
+                self.record("captureAgentPerceptionSnapshot:\(deviceID):\(applicationID ?? "focus")")
                 return outputSnapshot
             },
             currentDirectory: currentDirectory,

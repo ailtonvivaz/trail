@@ -11,6 +11,7 @@ protocol TrailMCPScreenStreamHandle: Sendable {
 extension ScreenStream: TrailMCPScreenStreamHandle {}
 
 protocol TrailMCPClient: Sendable {
+    var deviceSessionID: String? { get }
     /// The daemon coexistence notice this client observed, handed out once
     /// (`TrailClient.takeDaemonNotice`). Clients without a daemon have none.
     func takeDaemonNotice() -> DaemonCoexistence.Notice?
@@ -223,15 +224,15 @@ protocol TrailMCPClient: Sendable {
     func setPhysicalDevicePreferences(_ preferences: PhysicalDevicePreferences) async throws -> PhysicalDevicePreferences
     func capturePerceptionSnapshot(
         deviceID: String,
-        applicationID: String
+        applicationID: String?
     ) async throws -> PerceptionSnapshot
     func captureAgentPerceptionSnapshot(
         deviceID: String,
-        applicationID: String
+        applicationID: String?
     ) async throws -> PerceptionSnapshot
     func captureAgentPerceptionSnapshot(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         include: Set<PerceptionLayer>
     ) async throws -> PerceptionSnapshot
     func performInput(
@@ -285,7 +286,7 @@ protocol TrailMCPClient: Sendable {
     /// Element wait (D7) with the agent's compact snapshot.
     func waitForAgentElement(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         condition: ElementWaitCondition,
         timeoutMilliseconds: UInt64,
         pollIntervalMilliseconds: UInt64
@@ -617,7 +618,7 @@ protocol TrailMCPClient: Sendable {
 extension TrailMCPClient {
     func captureAgentPerceptionSnapshot(
         deviceID: String,
-        applicationID: String
+        applicationID: String?
     ) async throws -> PerceptionSnapshot {
         try await capturePerceptionSnapshot(deviceID: deviceID, applicationID: applicationID)
     }
@@ -625,7 +626,7 @@ extension TrailMCPClient {
     /// A client without layers (a test double) reads the lean projection.
     func captureAgentPerceptionSnapshot(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         include _: Set<PerceptionLayer>
     ) async throws -> PerceptionSnapshot {
         try await captureAgentPerceptionSnapshot(deviceID: deviceID, applicationID: applicationID)
@@ -1033,7 +1034,7 @@ extension TrailMCPClient {
 extension TrailMCPClient {
     func waitForAgentElement(
         deviceID _: String,
-        applicationID _: String,
+        applicationID _: String?,
         condition _: ElementWaitCondition,
         timeoutMilliseconds _: UInt64,
         pollIntervalMilliseconds _: UInt64
@@ -1081,6 +1082,7 @@ extension TrailMCPClient {
 }
 
 extension TrailClient: TrailMCPClient {
+    var deviceSessionID: String? { clientInstanceID }
     func observeToolsets() -> AsyncThrowingStream<TrailObserved<TrailToolsetSettings>, any Error> {
         observe(TrailObservationTopic<TrailToolsetSettings>.toolsets)
     }
@@ -1370,23 +1372,22 @@ extension TrailClient: TrailMCPClient {
 }
 
 extension TrailMCPClient {
+    var deviceSessionID: String? { nil }
+
     func deviceSelector(
         explicitDeviceID: String?,
         environmentDeviceID: String?
     ) throws -> String {
-        if let explicitDeviceID {
-            guard !explicitDeviceID.isEmpty else {
-                throw TrailMCPArgumentError(message: "deviceId must not be empty.")
-            }
-            return explicitDeviceID
+        do {
+            return try sessionDeviceSelector(
+                explicit: explicitDeviceID,
+                environment: environmentDeviceID,
+                clientInstanceID: deviceSessionID,
+                parameter: "deviceId"
+            )
+        } catch let error as TrailClientError {
+            throw TrailMCPArgumentError(message: error.message)
         }
-        if let environmentDeviceID {
-            guard !environmentDeviceID.isEmpty else {
-                throw TrailMCPArgumentError(message: "TRAIL_DEVICE must not be empty.")
-            }
-            return environmentDeviceID
-        }
-        return "@started"
     }
 }
 

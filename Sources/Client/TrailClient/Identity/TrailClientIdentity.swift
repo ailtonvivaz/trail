@@ -173,6 +173,10 @@ public enum ClientIdentityDetector {
         }
     }
 
+    package static func isValidSessionID(_ value: String) -> Bool {
+        identityToken(value) != nil
+    }
+
     /// A value safe inside an instance id: letters, digits, `-`, `_`, `.`, at most 64 bytes.
     static func identityToken(_ raw: String?) -> String? {
         guard let raw, !raw.isEmpty, raw.utf8.count <= 64 else { return nil }
