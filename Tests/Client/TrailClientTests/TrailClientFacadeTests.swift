@@ -4,6 +4,40 @@ import Testing
 
 @Suite("TrailClient public façade")
 struct TrailClientFacadeTests {
+    @Test("A confirmed Scenario requires compatible registry and endpoint versions, even after validation",
+          arguments: [(1, 1), (2, 2), (2, 3), (3, 2)])
+    func scenarioProtocol(registryMinor: Int, endpointMinor: Int) async throws {
+        for validated in [false, true] {
+            let old = LoadedDaemonState(
+                registry: loadedState(token: "old", version: .init(major: 0, minor: UInt16(registryMinor))).registry,
+                endpoint: loadedState(token: "old", version: .init(major: 0, minor: UInt16(endpointMinor))).endpoint
+            )
+            let lifecycle = LifecycleStub(ensureStates: validated ? [loadedState(token: "current"), old] : [old])
+            let wire = WireRecorder()
+            let client = makeClient(lifecycle: lifecycle, wire: wire)
+            if validated { _ = try await client.validateScenario(source: "source", fileName: "example") }
+            let error = await #expect(throws: TrailClientError.self) {
+                try await TrailCallConfirmation.$isConfirmed.withValue(true) {
+                    try await client.startScenarioRun(deviceID: "device", source: "source", fileName: "example", environment: [:])
+                }
+            }
+            #expect(error?.code == .protocolMismatch)
+            #expect(await wire.callCount() == 0)
+        }
+    }
+
+    @Test("Scenario start is never resent after an authentication failure")
+    func scenarioSingleAttempt() async {
+        let lifecycle = LifecycleStub(ensureStates: [loadedState(token: "first"), loadedState(token: "second")])
+        let wire = WireRecorder()
+        let client = makeClient(lifecycle: lifecycle, wire: wire)
+        let error = await #expect(throws: TrailClientError.self) {
+            try await client.startScenarioRun(deviceID: "device", source: "source", fileName: "example", environment: [:])
+        }
+        #expect(error?.code == .unauthenticated)
+        #expect(await wire.tokens() == ["first"])
+    }
+
     @Test("daemonStatus is read-only")
     func daemonStatusDoesNotEnsureOrResolveAnEndpoint() async {
         let lifecycle = LifecycleStub(status: .stopped)
@@ -1257,6 +1291,7 @@ private actor WireRecorder {
     func outputCalls() -> [OutputCall] { observedOutputCalls }
     func inputCalls() -> [InputCall] { observedInputCalls }
     func scrollCalls() -> [ScrollCall] { observedScrollCalls }
+    func recordStart(_ token: String) { observedTokens.append(token) }
     func callCount() -> Int { observedTokens.count }
 
     private func admit(_ token: String) throws {
@@ -1280,6 +1315,18 @@ private struct RecordingWireFactory: TrailClientWireFactory {
 }
 
 private struct RecordingWire: TrailClientWire {
+    func validateScenario(source: String, fileName: String) async throws -> TrailScenarioValidation {
+        .init(valid: true, diagnostics: [], summary: nil)
+    }
+
+    func startScenarioRun(
+        deviceID: String, source: String, fileName: String, environment: [String: String],
+        clientKind: TrailClientKind, clientInstanceID: String
+    ) async throws -> TrailScenarioRunStart {
+        await recorder.recordStart(endpoint.bearerToken)
+        throw TrailClientError(code: .unauthenticated, message: "Expired credentials.")
+    }
+
     func simulatorProfileCatalog() async throws -> TrailSimulatorProfileCatalog {
         throw TrailClientError(code: .internal, message: "unused")
     }
@@ -1688,11 +1735,12 @@ private func loadedState(
     token: String,
     bootID: String = "boot-one",
     processID: Int32 = 40,
+    version: TrailProtocolVersion = .current,
 ) -> LoadedDaemonState {
     let baseURL = URL(string: "http://127.0.0.1:43123")!
     let registry = ClientDaemonRegistry(
         schemaVersion: ClientDaemonRegistry.currentSchemaVersion,
-        protocolVersion: .current,
+        protocolVersion: version,
         pid: processID,
         processStartIdentity: "darwin:\(processID):100:1",
         daemonBootID: bootID,
@@ -1711,7 +1759,7 @@ private func loadedState(
             bearerToken: token,
             daemonBootID: bootID,
             processID: processID,
-            protocolVersion: .current,
+            protocolVersion: version,
         ),
     )
 }

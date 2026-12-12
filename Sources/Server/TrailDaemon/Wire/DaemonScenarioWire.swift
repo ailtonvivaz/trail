@@ -24,6 +24,7 @@ enum DaemonScenarioWire {
             app: scenario.app,
             platform: scenario.platform.map(platform),
             steps: scenario.steps.count,
+            erasesDataFor: ScenarioEffects(scenario).erasesDataFor.sorted(),
             variables: scenario.env.map { variable in
                 .init(
                     name: variable.name,

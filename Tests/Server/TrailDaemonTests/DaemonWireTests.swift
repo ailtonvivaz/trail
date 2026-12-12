@@ -579,6 +579,35 @@ struct DaemonWireTests {
         _ = await (await fixture.application.beginShutdown()).value
     }
 
+    @Test("A 0.2 client cannot authorize a Scenario on a 0.3 daemon")
+    func scenarioRequiresCompatibleClient() async throws {
+        let fixture = try Fixture.make()
+        try await closingOnExit({ _ = await (await fixture.application.beginShutdown()).value }) {
+            let handler = DaemonOpenAPIHandler(
+                application: fixture.application,
+                correlationGenerator: FixedCorrelationIDGenerator(value: "corr-scenario")
+            )
+            let output = try await SessionCallConfirmation.$isConfirmed.withValue(true) {
+                try await handler.startScenarioRun(.init(
+                    headers: .init(xTrailProtocolVersion: "0.2", trailConfirm: true),
+                    body: .json(.init(
+                        deviceId: fixture.device.deviceID.rawValue, clientKind: .mcp, clientInstanceId: "example",
+                        source: "name: Example\napp: com.example.app\nsteps:\n  - clearData: {}",
+                        fileName: "example.trailscn", env: .init(additionalProperties: [:])
+                    ))
+                ))
+            }
+            guard case let .default(statusCode, response) = output else {
+                Issue.record("Expected the daemon to refuse the incompatible client.")
+                return
+            }
+            #expect(statusCode == 426)
+            #expect(response.headers.xTrailProtocolVersion == "0.3")
+            #expect(try response.body.json.error.code == .protocolMismatch)
+            #expect(await fixture.adapter.recordedEvents().isEmpty)
+        }
+    }
+
     @Test("major mismatch and malformed protocol versions use the stable error envelope")
     func protocolErrorsAreStable() async throws {
         let fixture = try Fixture.make()

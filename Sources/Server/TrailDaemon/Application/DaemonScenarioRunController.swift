@@ -48,6 +48,7 @@ actor DaemonScenarioRunController {
                 details: [.init(key: "runId", value: running)]
             )
         }
+        try ScenarioEffects(scenario).requireConfirmation(on: deviceID)
         let environment = try ScenarioEnvironment(scenario: scenario, provided: provided)
         // Reserve the device before the first suspension: a second start (reentrant actor) for
         // the same device must see it busy.

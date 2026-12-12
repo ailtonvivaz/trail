@@ -168,6 +168,96 @@ struct ScenarioRunnerTests {
         }
     }
 
+    @Test("The effect set covers every verb and combines every explicit erase target")
+    func planEffects() throws {
+        var seen = Set<ScenarioVerb>()
+        for url in ScenarioParserTests.validCases {
+            let plan = try ScenarioParser.parse(String(contentsOf: url, encoding: .utf8)).get()
+            for step in plan.steps {
+                seen.insert(step.action.verb)
+                let effects = ScenarioEffects(Scenario(name: plan.name, app: plan.app, steps: [step]))
+                switch step.action {
+                case let .launch(app, true, _), let .clearData(app):
+                    #expect(effects.erasesDataFor == [app ?? plan.app])
+                default:
+                    #expect(effects.erasesDataFor.isEmpty)
+                }
+            }
+        }
+        #expect(seen == Set(ScenarioVerb.allCases))
+        let plan = try ScenarioParser.parse("""
+        name: Effects
+        app: com.example.app
+        steps:
+          - tap: Continue
+          - openUrl: exampleapp://home
+          - launch: { clearState: true, app: com.example.other }
+          - clearData
+          - clearData
+        """).get()
+        let effects = ScenarioEffects(plan)
+        #expect(effects.erasesDataFor == ["com.example.app", "com.example.other"])
+        #expect(effects.changesLifecycle && effects.sendsInput && effects.opensURL)
+    }
+
+    @Test("An unconfirmed erase blocks the entire plan", arguments: [
+        "launch: { clearState: true }",
+        "launch: {}\n  - clearData: { app: com.example.other }"
+    ])
+    func unconfirmedErase(steps: String) async throws {
+        let base = try Self.makeFixture(platform: .android)
+        let provider = ScenarioApplications()
+        let adapter = ScenarioApplicationAdapter(device: base.device, connection: provider)
+        let runtime = try RuntimeCoordinator(daemonBootID: "scenario", adapters: [adapter])
+        let fixture = Fixture(device: base.device, adapter: base.adapter, runtime: runtime, store: base.store)
+        let scenario = try ScenarioParser.parse("""
+        name: Launch
+        app: \(Self.applicationID)
+        steps:
+          - \(steps)
+        """).get()
+        let (run, _) = try await Self.run(scenario, fixture: fixture)
+        #expect(run.error?.code == TrailErrorCode.confirmationRequired.rawValue)
+        let events = await provider.events
+        #expect(events == [])
+        _ = await runtime.shutdown()
+    }
+
+    @Test("A confirmed plan erases only its targets, and launch alone needs no confirmation")
+    func confirmedErase() async throws {
+        let base = try Self.makeFixture(platform: .android)
+        let provider = ScenarioApplications()
+        let adapter = ScenarioApplicationAdapter(device: base.device, connection: provider)
+        let runtime = try RuntimeCoordinator(daemonBootID: "scenario", adapters: [adapter])
+        let fixture = Fixture(device: base.device, adapter: base.adapter, runtime: runtime, store: base.store)
+        let simple = try ScenarioParser.parse("""
+        name: Launch
+        app: \(Self.applicationID)
+        steps:
+          - launch: {}
+        """).get()
+        let destructive = try ScenarioParser.parse("""
+        name: Reset
+        app: \(Self.applicationID)
+        steps:
+          - launch: { clearState: true }
+          - clearData: { app: com.example.other }
+        """).get()
+        _ = try await Self.run(simple, fixture: fixture)
+        let (result, _) = try await SessionCallConfirmation.$isConfirmed.withValue(true) {
+            try await Self.run(destructive, fixture: fixture)
+        }
+        #expect(result.verdict == .passed)
+        let (next, _) = try await Self.run(destructive, fixture: fixture)
+        #expect(next.error?.code == TrailErrorCode.confirmationRequired.rawValue)
+        let events = await provider.events
+        #expect(events == [
+            "launch " + Self.applicationID, "clear " + Self.applicationID,
+            "launch " + Self.applicationID, "clear com.example.other",
+        ])
+        _ = await runtime.shutdown()
+    }
+
     // MARK: Fixture
 
     struct Fixture: Sendable {
@@ -310,4 +400,43 @@ struct ScenarioRunnerTests {
         }
         return Data([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13] + Array("IHDR".utf8) + bytes(width) + bytes(height))
     }
+}
+
+private struct ScenarioApplicationAdapter: SessionAdapter {
+    let adapterID = "scenario-application"
+    let namespace = DeviceNamespace.androidEmulator
+    let device: DeviceDescriptor
+    let connection: ScenarioApplications
+
+    func discoverDevices() async throws -> [DeviceDescriptor] { [device] }
+    func resolveDevice(_ deviceID: DeviceID) async throws -> DeviceDescriptor { device }
+    func createSession(
+        for device: DeviceDescriptor, token: GenerationToken, policy: RuntimePolicy
+    ) async throws -> any DeviceSessionConnection { connection }
+    func recoverSessionAbsence(for deviceID: DeviceID) async -> SessionTeardownReport {
+        SessionTeardownReport(resourceAbsenceProven: true)
+    }
+    func shutdownAdapter() async -> [CleanupFailure] { [] }
+}
+
+private actor ScenarioApplications: ApplicationConnection {
+    private(set) var events: [String] = []
+    private let unused = TrailError(code: .capabilityUnavailable, message: "Unsupported application operation.")
+
+    func ping() async throws {}
+    func shutdown() async -> SessionTeardownReport { SessionTeardownReport(resourceAbsenceProven: true) }
+    func launchApplication(_ applicationID: String, options: ApplicationLaunchOptions) async throws {
+        events.append("launch " + applicationID)
+    }
+    func clearApplicationData(_ applicationID: String) async throws { events.append("clear " + applicationID) }
+    func listInstalledApplications() async throws -> [InstalledApplication] { [] }
+    func applicationIcon(_ applicationID: String) async throws -> ApplicationIcon { throw unused }
+    func installApplication(at bundleURL: URL) async throws -> String? { throw unused }
+    func uninstallApplication(_ applicationID: String) async throws { throw unused }
+    func activateApplication(_ applicationID: String) async throws { throw unused }
+    func terminateApplication(_ applicationID: String) async throws { throw unused }
+    func resetApplication(_ applicationID: String) async throws { throw unused }
+    func openApplicationURL(_ url: URL) async throws { throw unused }
+    func applicationDetails(_ applicationID: String, includeDataSize: Bool) async throws -> ApplicationDetails { throw unused }
+    func exportApplication(_ applicationID: String, to directory: URL) async throws -> [URL] { throw unused }
 }

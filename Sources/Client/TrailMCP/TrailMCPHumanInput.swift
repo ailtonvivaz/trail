@@ -46,10 +46,9 @@ struct TrailMCPHumanInput: Sendable {
         return operations.contains(operation)
     }
 
-    /// The tools whose changes the daemon may refuse with `confirmation_required` (an effect on
-    /// a physical device Trail asks the person for, once per Session). They take `confirm: true` too,
-    /// but only the daemon decides whether a call needs it.
+    /// The daemon decides which calls need confirmation, per call or per Session.
     static let daemonConfirmedTools: Set<String> = [
+        "run_scenario",
         "set_location",
         "delete_location_place",
         "control_location_trip",

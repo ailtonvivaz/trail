@@ -5,6 +5,34 @@ import TrailTools
 @testable import TrailDaemon
 
 struct DaemonApplicationTests {
+    @Test("A late erase requires per-call confirmation before the simulator session opens")
+    func scenarioRefusal() async throws {
+        let fixture = try Fixture.make()
+        let error = await #expect(throws: TrailError.self) {
+            try await fixture.application.startScenarioRun(
+                deviceID: fixture.device.deviceID,
+                owner: Self.owner(index: 0, operation: "scenario.run"),
+                source: """
+                name: Example
+                app: com.example.app
+                steps:
+                  - launch: {}
+                  - clearData: { app: com.example.other }
+                  - launch: { clearState: true }
+                """,
+                fileName: "example.trailscn",
+                environment: [:]
+            )
+        }
+        #expect(error?.code == .confirmationRequired)
+        #expect(error?.details.contains(.init(key: "scope", value: "everyCall")) == true)
+        #expect(error?.details.contains(.init(key: "deviceId", value: fixture.device.deviceID.rawValue)) == true)
+        #expect(error?.message.contains("com.example.app") == true)
+        #expect(error?.message.contains("com.example.other") == true)
+        #expect(await fixture.adapter.recordedEvents().allSatisfy { $0.stage != .create })
+        _ = await (await fixture.application.beginShutdown()).value
+    }
+
     @Test("Health exposes one boot identity and deterministically ordered adapter descriptors")
     func healthAndDiscovery() async throws {
         let fixture = try Fixture.make()

@@ -96,7 +96,12 @@ public struct DeviceReferenceCatalog: Sendable {
             throw invalidSelector(selector, reason: "empty")
         }
 
-        if let canonical = devices.first(where: { $0.deviceID.rawValue == selector }) {
+        // A resolved ID can outlive the device's presence, including while awaiting confirmation.
+        // Never reinterpret that identity as another device's display name.
+        if let id = DeviceID(rawValue: selector) {
+            let canonical = try requireUnique(
+                devices.filter { $0.deviceID == id }, selector: selector, kind: "canonical"
+            )
             return switch scope {
             case .started: try requireStarted(canonical, selector: selector)
             case .discovered: canonical

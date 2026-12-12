@@ -60,9 +60,9 @@ enum ScenarioTool {
                 .mutating(
                     name: "run_scenario",
                     title: "Run a Scenario",
-                    description: "Runs a Scenario file on the device step by step (verbs and selectors of tap, swipe, scroll, type_text, the waits and launch_app) and returns the Run: verdict per step, failure reason, evidence folder.",
+                    description: "Runs a Scenario and returns step verdicts and evidence. clearData and launch.clearState erase app data on any device. Ask before passing confirm: true.",
                     operations: ["run"],
-                    destructive: false,
+                    destructive: true,
                     idempotent: false
                 ),
                 .mutating(
@@ -104,7 +104,7 @@ enum ScenarioTool {
                         let (source, fileName) = try sourceAndName(decoded)
                         let result = try await client.validateScenario(source: source, fileName: fileName)
                         let text = result.valid
-                            ? "\(fileName) is a valid Scenario (\(result.summary?.steps ?? 0) steps)."
+                            ? "\(fileName) is a valid Scenario (\(result.summary?.steps ?? 0) steps)." + result.erasureWarning
                             : result.diagnostics.map { $0.formatted(fileName: fileName) }.joined(separator: "\n")
                         return try TrailMCPResult.success(text: text, output: result)
                     case .read:
@@ -151,7 +151,7 @@ enum ScenarioTool {
                         }
                         let wait = min(decoded.waitSeconds ?? defaultWaitSeconds, maximumWaitSeconds)
                         let result = try await client.followScenarioRun(
-                            deviceID: deviceID,
+                            deviceID: run.device.id,
                             runID: run.id,
                             deadline: .now + .seconds(wait),
                             progress: { _ in }
@@ -179,6 +179,31 @@ enum ScenarioTool {
         if let error = run.error { lines.append("\(error.code): \(error.message)") }
         lines.append("Evidence: \(result.runDirectory)")
         return lines.joined(separator: "\n")
+    }
+
+    /// Pin the bytes before elicitation. A file at the same path can change while the user decides.
+    static func pinSource(_ arguments: [String: Value]) throws -> [String: Value] {
+        guard arguments["path"] != nil else { return arguments }
+        var input = arguments
+        input.removeValue(forKey: "confirm")
+        guard input["operation"] == nil || input["operation"] == .string("run") else {
+            throw TrailMCPArgumentError(message: "Expected a run operation.")
+        }
+        input["operation"] = .string("run")
+        let (source, name) = try sourceAndName(decode(input))
+        var pinned = arguments
+        pinned.removeValue(forKey: "path")
+        pinned["fileName"] = .string(name)
+        pinned["source"] = .string(source)
+        return pinned
+    }
+
+    static func confirmedDevice(_ error: TrailClientError) throws -> String {
+        let ids = error.details.filter { $0.key == "deviceId" }.map(\.value)
+        guard ids.count == 1, let id = ids.first,
+              id.wholeMatch(of: #/(?:ios-simulator|ios-device|android-emulator|android-device):(?:[a-zA-Z0-9._~-]|%[0-9A-F]{2})+/#) != nil
+        else { throw error }
+        return id
     }
 
     private static func sourceAndName(_ arguments: Arguments) throws -> (String, String) {
@@ -289,6 +314,7 @@ private enum ScenarioSchemas {
             "app": TrailMCPSchema.string(),
             "platform": TrailMCPSchema.string(),
             "steps": TrailMCPSchema.integer(minimum: 1),
+            "erasesDataFor": TrailMCPSchema.array(items: TrailMCPSchema.string()),
             "variables": TrailMCPSchema.array(items: TrailMCPSchema.object(
                 properties: [
                     "name": TrailMCPSchema.string(),

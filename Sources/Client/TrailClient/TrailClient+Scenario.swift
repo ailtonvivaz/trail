@@ -18,16 +18,20 @@ extension TrailClient {
         fileName: String,
         environment: [String: String]
     ) async throws -> TrailScenarioRunStart {
-        try await withEnsuredHostWire {
-            try await $0.startScenarioRun(
-                deviceID: deviceID,
-                source: source,
-                fileName: fileName,
-                environment: environment,
-                clientKind: clientKind,
-                clientInstanceID: clientInstanceID
-            )
+        // A Run can erase data. Never negotiate down or replay a start on a refreshed endpoint.
+        let host = try requireHostServices()
+        let state = try await ensureDaemonState()
+        guard state.registry.protocolVersion == .current, state.endpoint.protocolVersion == .current else {
+            throw TrailClientError(code: .protocolMismatch, message: "Update the daemon before running a Scenario.")
         }
+        return try await host.wireFactory.makeClient(for: state.endpoint.naming(clientName)).startScenarioRun(
+            deviceID: deviceID,
+            source: source,
+            fileName: fileName,
+            environment: environment,
+            clientKind: clientKind,
+            clientInstanceID: clientInstanceID
+        )
     }
 
     public func readScenarioRun(runID: String) async throws -> TrailScenarioRunResult {

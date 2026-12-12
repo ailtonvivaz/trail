@@ -36,7 +36,24 @@ actor FakeTrailMCPClient: TrailMCPClient {
         try await handlers.remoteAccess(action)
     }
 
+    func validateScenario(source: String, fileName: String) async throws -> TrailScenarioValidation {
+        try await handlers.validateScenario(source, fileName)
+    }
+
+    func startScenarioRun(
+        deviceID: String, source: String, fileName: String, environment: [String: String]
+    ) async throws -> TrailScenarioRunStart {
+        try await handlers.startScenarioRun(deviceID, source)
+    }
+
     struct Handlers: Sendable {
+        var validateScenario: @Sendable (String, String) async throws -> TrailScenarioValidation = { _, _ in
+            throw FakeTrailMCPClientError.unimplemented
+        }
+        var startScenarioRun: @Sendable (String, String) async throws -> TrailScenarioRunStart = { _, _ in
+            throw FakeTrailMCPClientError.unimplemented
+        }
+
         var remoteAccess: @Sendable (TrailRemoteAccessAction) async throws -> TrailRemoteAccessStatus = { _ in
             throw FakeTrailMCPClientError.unimplemented
         }

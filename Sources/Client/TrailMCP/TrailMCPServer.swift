@@ -105,7 +105,7 @@ enum TrailMCPToolCatalog {
         var tool = Tool(
             name: source.name,
             title: source.title,
-            description: TrailMCPHumanInput.daemonConfirmedTools.contains(source.name)
+            description: source.name != "run_scenario" && TrailMCPHumanInput.daemonConfirmedTools.contains(source.name)
                 ? source.description.map { $0 + TrailMCPHumanInput.daemonConfirmationGuidance }
                 : source.description,
             inputSchema: TrailMCPHumanInput.addingConfirm(to: source.inputSchema),
@@ -677,7 +677,8 @@ actor TrailMCPServer {
         note: String?,
         humanInput: TrailMCPHumanInput
     ) async throws -> CallTool.Result {
-        var arguments = arguments
+        let isScenario = definition.tool.name == "run_scenario"
+        var arguments = try isScenario ? ScenarioTool.pinSource(arguments) : arguments
         var note = note
         var askedDevice = false
         var askedConfirmation = false
@@ -685,6 +686,7 @@ actor TrailMCPServer {
             do {
                 return try await perform(definition, arguments, note: note, humanInput: humanInput)
             } catch let error as TrailClientError where error.code == .deviceAmbiguous && !askedDevice {
+                if isScenario && (askedConfirmation || arguments["confirm"] == .bool(true)) { throw error }
                 askedDevice = true
                 guard let chosen = try await humanInput.chooseDevice(
                     tool: definition.tool,
@@ -696,6 +698,10 @@ actor TrailMCPServer {
                 where error.code == .confirmationRequired && !askedConfirmation
             {
                 askedConfirmation = true
+                if isScenario {
+                    guard arguments["confirm"] != .bool(true) else { throw error }
+                    arguments["deviceId"] = .string(try ScenarioTool.confirmedDevice(error))
+                }
                 guard let decision = try await humanInput.confirmDaemonRefusal(
                     tool: definition.tool,
                     error: error,
