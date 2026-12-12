@@ -7,252 +7,172 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  localization:
-    name: String Catalogs
-    runs-on: macos-15
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Test the catalog tool
-        run: python3 scripts/test_xcstrings.py
-
-      - name: Round-trip and complete translations in every catalog
-        run: |
-          git ls-files '*.xcstrings' | while read -r catalog; do
-            python3 scripts/xcstrings.py roundtrip "$catalog"
-            # Every key has a value in every language the catalog already has.
-            python3 scripts/xcstrings.py check "$catalog"
-          done
-
-      - name: The lochness CLI loads
-        run: .claude/skills/localize-ui-text/scripts/lochness/lochness-cli --help > /dev/null
-
-      - name: Every AGENTS.md has a CLAUDE.md symlink
-        run: bash scripts/check-agents-md.sh
-
-  # The workflow runs on every pull request so the CI check below always reports. A change that only touches
-  # documentation skips the macOS jobs. If the detection itself fails, the macOS jobs
-  # still run.
   changes:
     name: Changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      code: ${{ steps.diff.outputs.code }}
+      graph: ${{ steps.select.outputs.graph }}
+      plan: ${{ steps.select.outputs.plan }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
-
-      - name: Detect a change beyond documentation
-        id: diff
-        shell: bash
+          fetch-depth: 2
+          persist-credentials: false
+      - id: select
         env:
-          EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          case "$EVENT" in
-            pull_request) range="$BASE_SHA...$GITHUB_SHA" ;;
-            push) range="$BEFORE_SHA..$GITHUB_SHA" ;;
-            *) range="" ;;
-          esac
-          if [ -z "$range" ] || ! files="$(git diff --name-only "$range")"; then
-            echo "No comparable base; running everything."
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "$files"
-          code="$(printf '%s\n' "$files" | grep -Ev '(^|/)[^/]+\.md$|^docs/|^LICENSE$|^NOTICE$|^glama\.json$|^\.github/ISSUE_TEMPLATE/' || true)"
-          if [ -n "$code" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; else echo "code=false" >> "$GITHUB_OUTPUT"; fi
+        run: python3 scripts/ci_impact.py
 
-  # Two jobs on two machines, in parallel. `Executables/` is its own package and builds the root
-  # package again as a dependency with other settings (a shared scratch path does not avoid it), so
-  # the tests and the shipped executables never share a build.
-  macos:
-    name: macOS / Swift 6.4
+  # Package.swift declares additional targets on macOS. Documentation and tooling
+  # changes can finish on Linux without waiting for an Xcode runner.
+  graph:
+    name: SwiftPM impact
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    # GitHub-hosted Xcode 27 image (macOS 27), built with Xcode 27.2, the newest release on it.
+    if: ${{ needs.changes.outputs.graph == 'true' }}
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.select.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/ci_impact.py --graph
+
+  catalogs:
+    name: String Catalogs
+    needs: [changes, graph]
+    if: ${{ !cancelled() && fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').catalogs != 'skip' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check round trips and translation coverage
+        shell: bash
+        run: |
+          git ls-files -z '*.xcstrings' | while IFS= read -r -d '' catalog; do
+            python3 scripts/xcstrings.py roundtrip "$catalog"
+            python3 scripts/xcstrings.py check "$catalog"
+          done
+
+  tools:
+    name: Repository tools
+    needs: [changes, graph]
+    if: ${{ !cancelled() && fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').tools != 'skip' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test CI and repository tools
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Load the lochness CLI
+        run: .claude/skills/localize-ui-text/scripts/lochness/lochness-cli --help > /dev/null
+
+  guides:
+    name: Guide symlinks
+    needs: [changes, graph]
+    if: ${{ !cancelled() && fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').guides != 'skip' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - run: bash scripts/check-agents-md.sh
+
+  tests:
+    name: macOS / Swift 6.4
+    needs: [changes, graph]
+    if: ${{ !cancelled() && fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').tests != 'skip' }}
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 90
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      # Building and running are different requirements. Trail is BUILT with Xcode 27 and the
-      # macOS 27 SDK (the package's macOS 26.3 deployment target is built against the macOS 27 SDK), and RUNS on macOS
-      # 26.3 with Xcode 26.2. This gate is the build side; the running side is asserted from the
-      # binary in the Executables job.
-      - name: Require the build toolchain (Xcode 27, macOS 27)
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Require Xcode 27 and macOS 27
         shell: bash
         run: |
           xcodebuild -version
           sw_vers -productVersion
           test "$(xcodebuild -version | awk 'NR==1{split($2,v,".");print v[1]}')" -ge 27
           test "$(sw_vers -productVersion | cut -d. -f1)" -ge 27
-
-      # The fetched dependencies, keyed by the lockfile alone: they change only with it.
-      - name: Restore SwiftPM dependencies
-        id: dependencies
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/Library/Caches/org.swift.swiftpm
-          key: swiftpm-dependencies-${{ hashFiles('Package.resolved') }}
-
-      # A key per commit, restored from the newest build of the same toolchain: a fixed key would
-      # hit forever and never take the newer build. Restored here and saved at the end even when a
-      # test fails, so one failing test does not throw the compilation away. Only main saves: a
-      # pull request's cache is visible to nobody else, and the repository has 10 GB of cache.
-      # The nightly iOS Simulator workflow restores this same build. The build compares file
-      # contents, not times, so a fresh checkout reuses what it restores.
-      - name: Restore the test build
+      - name: Build selected test bundles
         id: build
-        uses: actions/cache/restore@v5
-        with:
-          path: .build
-          key: swift-tests-macos-xcode-27.2-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
-          restore-keys: |
-            swift-tests-macos-xcode-27.2-${{ hashFiles('Package.resolved') }}-
-            swift-tests-macos-xcode-27.2-
-
-      - name: Resolve pinned dependencies
-        run: swift package resolve
-
-      - name: Verify the lockfile is current
-        run: git diff --exit-code -- Package.resolved
-
-      # TrailMCPCommandTests runs the built `trail`, which the Executables job builds: it runs there.
-      # TrailDaemonTests runs one test at a time: in parallel it sometimes stops with every test
-      # suspended and every thread idle (a cause still open); in series it takes about 22 s.
-      - name: Test every target in its own process
-        shell: bash
         env:
-          SERIAL_TEST_TARGETS: TrailDaemonTests
-        run: scripts/ci-test-targets.sh 300 --skip '^TrailCLITests\.TrailMCPCommandTests'
+          TARGETS: ${{ fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').targets || 'all' }}
+        run: python3 scripts/ci_build.py "$TARGETS"
+      - name: Verify the lockfile
+        run: git diff --exit-code -- Package.resolved
+      - name: Run each bundle in isolation
+        env:
+          BIN: ${{ steps.build.outputs.bin }}
+          TARGETS: ${{ steps.build.outputs.targets }}
+        run: python3 scripts/ci_test_targets.py --bin-path "$BIN" --targets "$TARGETS"
 
-
-      - name: Save the test build
-        if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.build.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v5
-        with:
-          path: .build
-          key: ${{ steps.build.outputs.cache-primary-key }}
-
-      - name: Save SwiftPM dependencies
-        if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.dependencies.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v5
-        with:
-          path: ~/Library/Caches/org.swift.swiftpm
-          key: ${{ steps.dependencies.outputs.cache-primary-key }}
-
+  # Executables links the dynamic TrailKit product from a separate package.
   executables:
     name: macOS / Executables
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    needs: [changes, graph]
+    if: ${{ !cancelled() && fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').executables != 'skip' }}
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      COMMAND: ${{ fromJSON(needs.graph.outputs.plan || needs.changes.outputs.plan || '{}').command || 'run' }}
+    outputs:
+      command: ${{ steps.command.outcome }}
     timeout-minutes: 60
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Restore SwiftPM dependencies
-        id: dependencies
-        uses: actions/cache/restore@v5
+      - uses: actions/checkout@v6
         with:
-          path: ~/Library/Caches/org.swift.swiftpm
-          key: swiftpm-dependencies-${{ hashFiles('Executables/Package.resolved') }}
-
-      # Executables/.build holds trail and traild; .build only the TrailCLITests bundle.
-      - name: Restore the executables build
-        id: build
-        uses: actions/cache/restore@v5
-        with:
-          path: |
-            Executables/.build
-            .build
-          key: swift-executables-macos-xcode-27.2-${{ hashFiles('Executables/Package.resolved') }}-${{ github.sha }}
-          restore-keys: |
-            swift-executables-macos-xcode-27.2-${{ hashFiles('Executables/Package.resolved') }}-
-            swift-executables-macos-xcode-27.2-
-
-      # traild and trail live in their own package (they link the one TrailKit dynamic library).
-      - name: Build the executables (traild, trail)
-        run: swift build --package-path Executables
-
-      - name: Verify the lockfile is current
-        run: git diff --exit-code -- Executables/Package.resolved
-
-      # Without this the declared running minimum silently returns to the build's own on the
-      # first rebase of Package.swift and nobody sees it.
-      - name: Lock the declared running minimum into the binary
-        shell: bash
+          persist-credentials: false
+      - name: Build traild and trail
+        run: swift build --package-path Executables --force-resolved-versions --disable-index-store
+      - name: Verify the deployment target
         run: scripts/ci-deployment-target-gate.sh "$(swift build --package-path Executables --show-bin-path)/traild"
-
       - name: Prove the real loopback listener
-        shell: bash
         env:
           TRAIL_HOME: ${{ runner.temp }}/trail-r1-${{ github.run_id }}-${{ github.run_attempt }}
         run: scripts/ci-listener-smoke.sh
+      - name: Build the command tests
+        id: build
+        if: env.COMMAND == 'run'
+        run: python3 scripts/ci_build.py TrailCLITests
+      - name: Verify both lockfiles
+        run: git diff --exit-code -- Executables/Package.resolved Package.resolved
+      - name: Test CLI and MCP subprocesses
+        id: command
+        if: env.COMMAND == 'run'
+        env:
+          BIN: ${{ steps.build.outputs.bin }}
+        run: python3 scripts/ci_test_targets.py --bin-path "$BIN" --targets TrailCLITests --command-tests
 
-      # The end-to-end tests of the CLI and MCP server run the trail binary built above. Only their
-      # test bundle is built here (it needs neither the Runtime nor the platforms); `xctest` runs that
-      # one bundle, where `swift test --skip-build` would ask for every test target's.
-      - name: Test the trail binary (TrailMCPCommandTests)
-        shell: bash
-        run: |
-          swift build --target TrailCLITests
-          perl -e 'alarm shift; exec @ARGV' 300 xcrun xctest -XCTest TrailCLITests.TrailMCPCommandTests \
-            "$(swift build --show-bin-path)/TrailCLITests.xctest"
-
-      - name: Save the executables build
-        if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.build.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v5
-        with:
-          path: |
-            Executables/.build
-            .build
-          key: ${{ steps.build.outputs.cache-primary-key }}
-
-      - name: Save SwiftPM dependencies
-        if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.dependencies.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v5
-        with:
-          path: ~/Library/Caches/org.swift.swiftpm
-          key: ${{ steps.dependencies.outputs.cache-primary-key }}
-
-  # The one required check on main: it passes when every job passed or was skipped on purpose
-  # (the macOS jobs for a documentation-only change), so jobs can be added or renamed without
-  # touching the branch rules.
   ci:
     name: CI
-    needs: [localization, changes, macos, executables]
+    needs: [changes, graph, catalogs, tools, guides, tests, executables]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every job passed or was skipped
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Verify each job against the impact plan
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "Results: $RESULTS"
-          for result in $RESULTS; do
-            case "$result" in
-              success|skipped) ;;
-              *) echo "::error::A CI job ended as $result."; exit 1 ;;
-            esac
-          done
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/ci_gate.py
