@@ -238,8 +238,10 @@ struct TrailMCPServerTests {
         // deferred names. Ceilings are the measure + 5%; the always-load set is the one that counts.
         // Multi-touch (pinch in basic without alwaysLoad, fingers on tap/swipe): basic visible 55 731 bytes,
         // ceiling 58 518; the always-load set is unchanged.
+        // Reference targeting (`query.elementId` on the always-load action tools): always-load set 13 771 bytes,
+        // ceiling 13 800.
         #expect(drive.alwaysLoadCount == 6)
-        #expect(drive.alwaysLoadVisibleBytes < 13_682, "always-load visible: \(drive.alwaysLoadVisibleBytes) bytes")
+        #expect(drive.alwaysLoadVisibleBytes < 13_800, "always-load visible: \(drive.alwaysLoadVisibleBytes) bytes")
         #expect(drive.visibleBytes < 58_518, "basic visible: \(drive.visibleBytes) bytes")
         #expect(
             (drive.largestVisibleTool?.visibleBytes ?? 0) < 3_665,
