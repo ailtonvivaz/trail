@@ -14,7 +14,7 @@ struct IOSSimulatorNetworkToolProviderTests {
         let fixture = try NetworkCoordinatorFixture(testName: "provider-configure")
         defer { fixture.removeTemporaryFiles() }
         let executor = ScriptedNetworkCommandExecutor(
-            outcomes: fiveEmptyEnvironmentReads + threeSuccesses
+            outcomes: fourEmptyEnvironmentReads + threeSuccesses
         )
         let coordinator = fixture.coordinator(executor: executor)
         let provider = IOSSimulatorToolsProvider(
@@ -46,7 +46,7 @@ struct IOSSimulatorNetworkToolProviderTests {
         #expect(pair.1.mechanism == "dyld-hooks")
         #expect(pair.1.caInstalled == false)
         #expect(pair.1.requiresRelaunch)
-        #expect(executor.invocations.count == 8)
+        #expect(executor.invocations.count == 7)
         #expect(executor.invocations.allSatisfy { $0.timeoutNanoseconds == fixture.timeout })
 
         let config = try fixture.readNetworkConfig()
@@ -73,7 +73,6 @@ struct IOSSimulatorNetworkToolProviderTests {
             .success(stdout: previousBundles + "\n"),
             .success(stdout: ""),
             .success(stdout: previousCamera + "\n"),
-            .success(stdout: ""),
             .success(),
             .success(),
             .success(),
@@ -98,7 +97,6 @@ struct IOSSimulatorNetworkToolProviderTests {
             fixture.launchctl(["getenv", "TRAIL_HOOKS_BUNDLE_IDS"]),
             fixture.launchctl(["getenv", "TRAIL_PROXY_CONFIG"]),
             fixture.launchctl(["getenv", "TRAIL_CAMERA_CONFIG"]),
-            fixture.launchctl(["getenv", "TRAIL_MICROPHONE_CONFIG"]),
             fixture.simctl(["keychain", fixture.nativeIdentifier, "add-root-cert", caPath]),
             fixture.launchctl([
                 "setenv", "TRAIL_HOOKS_BUNDLE_IDS",
@@ -132,7 +130,6 @@ struct IOSSimulatorNetworkToolProviderTests {
             .success(stdout: "com.example.Camera,com.example.Network"),
             .success(stdout: fixture.paths.networkConfig.path),
             .success(stdout: "/active/camera.json"),
-            .success(stdout: ""),
         ])
         let coordinator = fixture.coordinator(executor: executor)
 
@@ -144,7 +141,6 @@ struct IOSSimulatorNetworkToolProviderTests {
             fixture.launchctl(["getenv", "TRAIL_HOOKS_BUNDLE_IDS"]),
             fixture.launchctl(["getenv", "TRAIL_PROXY_CONFIG"]),
             fixture.launchctl(["getenv", "TRAIL_CAMERA_CONFIG"]),
-            fixture.launchctl(["getenv", "TRAIL_MICROPHONE_CONFIG"]),
         ])
         let config = try fixture.readNetworkConfig()
         #expect(config.enabled == false)
@@ -165,7 +161,6 @@ struct IOSSimulatorNetworkToolProviderTests {
             .success(stdout: "com.example.Network"),
             .success(stdout: fixture.paths.networkConfig.path),
             .success(stdout: ""),
-            .success(stdout: ""),
             .success(),
             .success(),
         ])
@@ -179,7 +174,6 @@ struct IOSSimulatorNetworkToolProviderTests {
             fixture.launchctl(["getenv", "TRAIL_HOOKS_BUNDLE_IDS"]),
             fixture.launchctl(["getenv", "TRAIL_PROXY_CONFIG"]),
             fixture.launchctl(["getenv", "TRAIL_CAMERA_CONFIG"]),
-            fixture.launchctl(["getenv", "TRAIL_MICROPHONE_CONFIG"]),
             fixture.launchctl(["unsetenv", "DYLD_INSERT_LIBRARIES"]),
             fixture.launchctl(["unsetenv", "TRAIL_HOOKS_BUNDLE_IDS"]),
         ])
@@ -202,10 +196,8 @@ struct IOSSimulatorNetworkToolProviderTests {
             .success(stdout: previousBundles),
             .success(stdout: previousProxy),
             .success(stdout: ""),
-            .success(stdout: ""),
             .success(),
             .exit(17),
-            .success(),
             .success(),
             .success(),
             .success(),
@@ -238,7 +230,6 @@ struct IOSSimulatorNetworkToolProviderTests {
             fixture.launchctl(["getenv", "TRAIL_HOOKS_BUNDLE_IDS"]),
             fixture.launchctl(["getenv", "TRAIL_PROXY_CONFIG"]),
             fixture.launchctl(["getenv", "TRAIL_CAMERA_CONFIG"]),
-            fixture.launchctl(["getenv", "TRAIL_MICROPHONE_CONFIG"]),
             fixture.launchctl([
                 "setenv", "TRAIL_HOOKS_BUNDLE_IDS",
                 "com.example.Failure,com.example.Previous",
@@ -249,7 +240,6 @@ struct IOSSimulatorNetworkToolProviderTests {
             fixture.launchctl(["setenv", "TRAIL_HOOKS_BUNDLE_IDS", previousBundles]),
             fixture.launchctl(["setenv", "TRAIL_PROXY_CONFIG", previousProxy]),
             fixture.launchctl(["unsetenv", "TRAIL_CAMERA_CONFIG"]),
-            fixture.launchctl(["unsetenv", "TRAIL_MICROPHONE_CONFIG"]),
             fixture.launchctl(["setenv", "DYLD_INSERT_LIBRARIES", previousDylib]),
         ])
         #expect(try Data(contentsOf: fixture.paths.networkConfig) == previousConfig)
@@ -271,9 +261,7 @@ struct IOSSimulatorNetworkToolProviderTests {
                 .success(stdout: previousBundles),
                 .success(stdout: previousProxy),
                 .success(stdout: previousCamera),
-                .success(stdout: ""),
                 .suspendUntilCancelled,
-                .success(),
                 .success(),
                 .success(),
                 .success(),
@@ -309,7 +297,6 @@ struct IOSSimulatorNetworkToolProviderTests {
             fixture.launchctl(["getenv", "TRAIL_HOOKS_BUNDLE_IDS"]),
             fixture.launchctl(["getenv", "TRAIL_PROXY_CONFIG"]),
             fixture.launchctl(["getenv", "TRAIL_CAMERA_CONFIG"]),
-            fixture.launchctl(["getenv", "TRAIL_MICROPHONE_CONFIG"]),
             fixture.launchctl([
                 "setenv", "TRAIL_HOOKS_BUNDLE_IDS",
                 "com.example.Cancel,com.example.CancelPrevious",
@@ -317,7 +304,6 @@ struct IOSSimulatorNetworkToolProviderTests {
             fixture.launchctl(["setenv", "TRAIL_HOOKS_BUNDLE_IDS", previousBundles]),
             fixture.launchctl(["setenv", "TRAIL_PROXY_CONFIG", previousProxy]),
             fixture.launchctl(["setenv", "TRAIL_CAMERA_CONFIG", previousCamera]),
-            fixture.launchctl(["unsetenv", "TRAIL_MICROPHONE_CONFIG"]),
             fixture.launchctl(["setenv", "DYLD_INSERT_LIBRARIES", previousDylib]),
         ])
         #expect(!FileManager.default.fileExists(atPath: fixture.paths.networkConfig.path))
@@ -424,8 +410,8 @@ struct IOSSimulatorNetworkToolProviderTests {
     }
 }
 
-private let fiveEmptyEnvironmentReads: [ScriptedNetworkCommandExecutor.Outcome] = [
-    .success(), .success(), .success(), .success(), .success(),
+private let fourEmptyEnvironmentReads: [ScriptedNetworkCommandExecutor.Outcome] = [
+    .success(), .success(), .success(), .success(),
 ]
 
 private let threeSuccesses: [ScriptedNetworkCommandExecutor.Outcome] = [

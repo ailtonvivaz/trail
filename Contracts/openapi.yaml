@@ -13863,12 +13863,12 @@ components:
         clientInstanceId: { type: string, minLength: 1, maxLength: 256 }
         source:
           type: string
-          description: Select a supported source or use off to disable replacement. Only host can request microphone access.
+          description: Select a supported source. On iOS Simulator, host follows the Mac's default input for the entire simulator. Use off to release the route without muting the microphone.
         applicationId:
           type: string
           minLength: 1
           maxLength: 255
-          description: Target app on the iOS Simulator. Silence may reuse the previous selection. Optional for off.
+          description: On iOS Simulator, identifies the app whose audio input activity to observe. Optional for off.
         path: { type: string, description: Absolute path to the audio file on the host. }
         loop: { type: boolean, description: Repeat the file until the source changes. }
         text: { type: string, description: Text to speak. }
@@ -13887,11 +13887,15 @@ components:
         unsupportedReason: { type: string }
         source:
           type: string
-          description: Active input, off when the app uses its normal input, or unsupported.
+          description: Active input, off when released, releasing when restoration needs a retry, or unsupported.
         applicationId: { type: string }
-        injecting: { type: boolean }
-        pending: { type: boolean, description: A capture is waiting for a source choice. }
-        permission: { type: string, description: Host microphone authorization status. }
+        injecting:
+          type: boolean
+          description: For native host input, the selected app has an active input stream. This does not confirm permission or an audible signal.
+        pending: { type: boolean, description: A source choice or release is pending. Retry off if the source is releasing. }
+        permission:
+          type: string
+          description: Host microphone authorization status. managedBySimulator means the simulator and the app handle access independently of Trail. unavailable means the device has no supported sources.
         history:
           type: array
           description: The most recent events in chronological order.

@@ -7,7 +7,5 @@
 	     without it, even after the user allows access. -->
 	<key>com.apple.security.device.camera</key>
 	<true/>
-	<key>com.apple.security.device.audio-input</key>
-	<true/>
 </dict>
 </plist>

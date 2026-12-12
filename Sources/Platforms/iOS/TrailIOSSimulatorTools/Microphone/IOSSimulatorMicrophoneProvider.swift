@@ -1,66 +1,61 @@
-import Darwin
 import Foundation
-import Synchronization
+import TrailIOSSimulator
 import TrailLogging
 import TrailRuntime
 import TrailTools
 
-/// Each selection has its own inbox. An old app or a late callback cannot finish a replacement.
+/// The simulator owns its audio route. The application ID scopes activity reporting only.
 public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
-    private struct Configuration: Encodable {
-        let applicationId: String
-        let source: String
-        let loop: Bool
-        let directory: String
-    }
+    struct Route: Sendable {
+        let select: @Sendable (@escaping @Sendable () -> Void) async throws -> Void
+        let ownsHost: @Sendable () async throws -> Bool
+        let restore: @Sendable () async throws -> Void
 
-    private struct Capture {
-        let writer: SimulatorMicrophoneWriter
-        let session: HostMicrophoneCapture
-
-        func stop() {
-            writer.close()
-            session.stop()
+        static func simulator(_ udid: String) -> Self {
+            let route = IOSSimulatorAudioRoute(udid: udid)
+            return Self(
+                select: { _ = try await route.selectHost(onChange: $0) },
+                ownsHost: { try await route.ownsHost() },
+                restore: { _ = try await route.restore() }
+            )
         }
     }
+
+    typealias Close = @Sendable () -> Void
+    typealias Observe = @Sendable (String, String, @escaping @Sendable (Bool) -> Void) throws -> Close
 
     private struct Input {
-        let directory: URL
+        let token: UUID
+        let route: Route
+        let close: Close
         let onEvent: @Sendable (MicrophoneProviderEvent) -> Void
-        let usesHost: Bool
-        let recordingID = UUID()
-        var monitor: DispatchSourceFileSystemObject?
-        var process: DispatchSourceProcess?
-        var prepared: HostMicrophoneCapture.Prepared?
-        var capture: Capture?
-        var pid: pid_t?
-        var paused = false
-
-        func close() {
-            monitor?.cancel()
-            process?.cancel()
-            capture?.stop()
-            do {
-                try FileManager.default.removeItem(at: directory)
-            } catch {
-                IOSSimulatorMicrophoneProvider.logger.debug("Could not remove microphone input: \(error: error)")
-            }
-        }
     }
 
     private static let logger = TrailLogger(.ios, "microphone")
-    private let hooks: IOSSimulatorHooksCoordinator
+    private let makeRoute: @Sendable (String) -> Route
+    private let observe: Observe
     private var inputs: [DeviceID: Input] = [:]
-    private var owners: [DeviceID: HookOwnerIdentity] = [:]
+    private var pendingRestores: [DeviceID: Route] = [:]
 
-    public init(hooks: IOSSimulatorHooksCoordinator) {
-        self.hooks = hooks
+    public init() {
+        makeRoute = Route.simulator
+        observe = { udid, app, changed in
+            let activity = try SimulatorMicrophoneActivity(
+                nativeIdentifier: udid, applicationID: app, onChange: changed
+            )
+            return { activity.close() }
+        }
     }
 
-    public nonisolated var permission: String { MicrophoneAudio.permission }
+    init(makeRoute: @escaping @Sendable (String) -> Route, observe: @escaping Observe) {
+        self.makeRoute = makeRoute
+        self.observe = observe
+    }
+
+    public nonisolated var permission: String { "managedBySimulator" }
 
     public nonisolated func supportedSources(for deviceID: DeviceID) -> [String] {
-        deviceID.namespace == .iOSSimulator ? ["silence", "host", "file", "speech"] : []
+        deviceID.namespace == .iOSSimulator ? ["host"] : []
     }
 
     public func set(
@@ -69,262 +64,98 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         onEvent: @escaping @Sendable (MicrophoneProviderEvent) -> Void
     ) async throws {
         let id = access.deviceID
-        guard id.namespace == .iOSSimulator, let app = selection.applicationID,
+        guard supportedSources(for: id).contains(selection.source) else {
+            throw TrailError(code: .capabilityUnavailable, message: "Choose a supported microphone source.")
+        }
+        guard let app = selection.applicationID,
               try await access.listApplications().applications.contains(where: { $0.applicationID == app && !$0.isSystem })
         else {
             throw TrailError(code: .invalidArgument, message: "Choose an installed simulator app.")
         }
+        try await selectHost(deviceID: id, applicationID: app, onEvent: onEvent)
+    }
 
-        let owner = HookOwnerIdentity(sessionID: access.sessionID, generation: access.generation)
-        let directory = hooks.microphoneHooksDirectory(for: id.nativeIdentifier)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(
-            at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
-        )
-        var input = Input(directory: directory, onEvent: onEvent, usesHost: selection.source == "host")
+    func selectHost(
+        deviceID id: DeviceID, applicationID: String,
+        onEvent: @escaping @Sendable (MicrophoneProviderEvent) -> Void
+    ) async throws {
+        try Task.checkCancellation()
+        try await retryRestore(id)
+        let previous = inputs[id]
+        let token = previous?.token ?? UUID()
+        let route = previous?.route ?? makeRoute(id.nativeIdentifier)
+        let close = try observe(id.nativeIdentifier, applicationID) { running in
+            onEvent(running ? .started : .finished(duration: nil))
+        }
         do {
-            let url = directory.appendingPathComponent("input")
-            switch selection.source {
-            case "host":
-                guard mkfifo(url.path, 0o600) == 0 else { throw Self.inputError }
-                input.prepared = try await MicrophoneAudio.prepareHost()
-            case "file":
-                try await MicrophoneAudio.file(path: selection.path ?? "").write(to: url)
-            case "speech":
-                try await MicrophoneAudio.speech(
-                    text: selection.text ?? "", voice: selection.voice, language: selection.language
-                ).write(to: url)
-            case "silence": break
-            default: throw Self.inputError
+            // Switching the observed app must preserve the original route for off.
+            if previous == nil {
+                try await route.select { [weak self] in
+                    Task { await self?.inputChanged(id, token: token) }
+                }
             }
             try Task.checkCancellation()
-            if selection.source != "silence" {
-                let fd = open(directory.path, O_EVTONLY | O_CLOEXEC)
-                guard fd >= 0 else { throw Self.inputError }
-                let monitor = DispatchSource.makeFileSystemObjectSource(
-                    fileDescriptor: fd, eventMask: .write, queue: .global(qos: .userInitiated)
-                )
-                monitor.setCancelHandler { Darwin.close(fd) }
-                monitor.setEventHandler { [weak self] in
-                    Task { await self?.readMarkers(id, directory) }
-                }
-                monitor.resume()
-                input.monitor = monitor
+            guard try await route.ownsHost(), inputs[id]?.token == previous?.token else {
+                throw TrailError(code: .capabilityUnavailable, message: "The simulator's audio input changed. Try again.")
             }
-            let config = Configuration(
-                applicationId: app, source: selection.source, loop: selection.loop == true, directory: directory.path
-            )
-            try await hooks.activateMicrophone(
-                nativeIdentifier: id.nativeIdentifier, owner: owner, applicationID: app,
-                config: JSONEncoder().encode(config)
-            )
+            try Task.checkCancellation()
         } catch {
-            input.close()
+            close()
+            if previous == nil {
+                pendingRestores[id] = route
+                do {
+                    try await retryRestore(id)
+                } catch {
+                    Self.logger.debug("Could not restore simulator input after selection: \(error: error)")
+                    throw TrailError(
+                        code: .actionOutcomeUnknown,
+                        message: "The simulator input may have changed. Use off to retry restoring it.",
+                        retryable: true
+                    )
+                }
+            }
             throw error
         }
-        inputs.updateValue(input, forKey: id)?.close()
-        owners[id] = owner
-        readMarkers(id, directory)
+        inputs[id] = Input(token: token, route: route, close: close, onEvent: onEvent)
+        previous?.close()
     }
 
-    private static var inputError: TrailError {
-        TrailError(code: .capabilityUnavailable, message: "Could not prepare the simulator microphone.")
-    }
-
-    private func readMarkers(_ id: DeviceID, _ directory: URL, exited: UUID? = nil) {
-        guard var input = inputs[id], input.directory == directory else { return }
-        if let exited, input.recordingID != exited { return }
-        if input.pid == nil {
-            guard let data = FileManager.default.contents(atPath: directory.appendingPathComponent("started").path),
-                  let pid = Int32(String(decoding: data, as: UTF8.self)), pid > 0 else { return }
-            input.pid = pid
-            let process = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .global())
-            let recordingID = input.recordingID
-            process.setEventHandler { [weak self] in
-                Task { await self?.readMarkers(id, directory, exited: recordingID) }
-            }
-            input.process = process
-            inputs[id] = input
-            input.onEvent(.started)
-            process.resume()
-        }
-        guard let pid = input.pid else { return }
-        let alive = exited == nil && (!input.usesHost || input.capture != nil ||
-            IOSSimulatorHostProcess.isAlive(Int(pid), nativeIdentifier: id.nativeIdentifier))
-        switch SimulatorMicrophoneReader.state(in: directory, processAlive: alive, usesHost: input.usesHost) {
-        case let .finished(duration):
-            finish(id, directory, event: .finished(duration: duration))
-            return
-        case .failed:
-            finish(id, directory, event: .failed)
-            return
-        case .paused:
-            guard !input.paused else { return }
-            input.capture?.stop()
-            inputs[id]?.capture = nil
-            inputs[id]?.paused = true
-            input.onEvent(.paused)
-            return
-        case .ready:
-            if input.usesHost && input.capture == nil {
-                let writer = SimulatorMicrophoneWriter(directory: directory)
-                do {
-                    let session = try MicrophoneAudio.startHost(
-                        prepared: input.prepared,
-                        onFailure: { [weak self] in
-                            guard writer.close() else { return }
-                            Task { await self?.captureEnded(id, directory, writer: writer, failed: true) }
-                        },
-                        onPCM: { [weak self] data in
-                            if writer.send(data) == .readerLost {
-                                Task { await self?.captureEnded(id, directory, writer: writer, failed: false) }
-                            }
-                        }
-                    )
-                    inputs[id]?.prepared = nil
-                    inputs[id]?.capture = Capture(writer: writer, session: session)
-                    if input.paused {
-                        inputs[id]?.paused = false
-                        input.onEvent(.resumed)
-                    }
-                } catch {
-                    writer.close()
-                    Self.logger.debug("Could not start microphone capture: \(error: error)")
-                    finish(id, directory, event: .failed)
-                    return
-                }
-            }
-        }
-        if let data = FileManager.default.contents(atPath: directory.appendingPathComponent("level").path),
-                  let peak = Double(String(decoding: data, as: UTF8.self)) {
-            input.onEvent(.level(peak))
-        }
-    }
-
-    private func captureEnded(_ id: DeviceID, _ directory: URL, writer: SimulatorMicrophoneWriter, failed: Bool) {
-        guard let capture = inputs[id]?.capture, capture.writer === writer else { return }
-        capture.stop()
-        inputs[id]?.capture = nil
-        if failed {
-            finish(id, directory, event: .failed)
-        } else {
-            // Pause and resume can be coalesced into a single directory notification.
-            // Recheck now in case it arrived before the old writer reported the loss.
-            readMarkers(id, directory)
-        }
-    }
-
-    private func finish(_ id: DeviceID, _ directory: URL, event: MicrophoneProviderEvent) {
-        guard let input = inputs[id], input.directory == directory else { return }
-        if input.usesHost, case .finished = event {
-            input.process?.cancel()
-            input.capture?.stop()
-            do {
-                try SimulatorMicrophoneReader.prepareNextRecording(in: directory)
-                inputs[id] = Input(
-                    directory: directory, onEvent: input.onEvent, usesHost: true, monitor: input.monitor
-                )
-                input.onEvent(event)
-            } catch {
-                Self.logger.debug("Could not reset microphone input: \(error: error)")
-                inputs[id] = nil
-                input.close()
-                input.onEvent(.failed)
-            }
+    private func inputChanged(_ id: DeviceID, token: UUID) async {
+        guard let input = inputs[id], input.token == token else { return }
+        do {
+            guard try await !input.route.ownsHost() else { return }
+        } catch {
+            Self.logger.debug("Could not check simulator input: \(error: error)")
             return
         }
+        guard let current = inputs[id], current.token == token else { return }
         inputs[id] = nil
-        input.close()
-        input.onEvent(event)
+        current.close()
+        current.onEvent(.failed)
+        // The route checks ownership before restoring. A newer choice belongs to its caller.
+        do {
+            try await current.route.restore()
+        } catch {
+            Self.logger.debug("Could not release the changed simulator input: \(error: error)")
+        }
     }
 
-    public func stop(deviceID: DeviceID) async throws {
+    public func stop(deviceID id: DeviceID) async throws {
+        if let input = inputs.removeValue(forKey: id) {
+            input.close()
+            pendingRestores[id] = input.route
+        }
+        try await retryRestore(id)
+    }
+
+    public func discard(deviceID: DeviceID) async {
         inputs.removeValue(forKey: deviceID)?.close()
-        guard let owner = owners[deviceID] else { return }
-        try await hooks.deactivateMicrophone(nativeIdentifier: deviceID.nativeIdentifier, owner: owner)
-        owners[deviceID] = nil
-    }
-}
-
-enum SimulatorMicrophoneReader: Equatable {
-    case ready, paused, failed, finished(Double)
-
-    // The hook waits for the start marker to disappear. Replace the pipe before
-    // releasing it so the next recording can never inherit buffered samples.
-    static func prepareNextRecording(in directory: URL) throws {
-        let path = directory.appendingPathComponent("input").path
-        guard unlink(path) == 0, mkfifo(path, 0o600) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
-        for marker in ["level", "paused", "finished", "started"] {
-            if unlink(directory.appendingPathComponent(marker).path) != 0 && errno != ENOENT {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            }
-        }
+        pendingRestores[deviceID] = nil
     }
 
-    static func state(in directory: URL, processAlive: Bool, usesHost: Bool = true) -> Self {
-        if let data = FileManager.default.contents(atPath: directory.appendingPathComponent("finished").path),
-           let duration = Double(String(decoding: data, as: UTF8.self)), duration.isFinite, duration >= 0 {
-            return .finished(duration)
-        }
-        guard processAlive else { return .failed }
-        guard usesHost else { return .ready }
-        guard !FileManager.default.fileExists(atPath: directory.appendingPathComponent("paused").path),
-              let fd = SimulatorMicrophoneWriter.openPipe(in: directory) else { return .paused }
-        Darwin.close(fd)
-        return .ready
-    }
-}
-
-/// One writer per capture, including when resuming the same guest recording.
-/// Revocation waits for an outstanding nonblocking write before releasing the session.
-final class SimulatorMicrophoneWriter: Sendable {
-    enum Result { case sent, dropped, inactive, readerLost }
-
-    private let directory: URL
-    private let active = Mutex(true)
-
-    init(directory: URL) {
-        self.directory = directory
-    }
-
-    @discardableResult
-    func close() -> Bool {
-        active.withLock {
-            let wasActive = $0
-            $0 = false
-            return wasActive
-        }
-    }
-
-    fileprivate static func openPipe(in directory: URL) -> Int32? {
-        let path = directory.appendingPathComponent("input").path
-        let fd = Darwin.open(path, O_WRONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
-        guard fd >= 0 else { return nil }
-        var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFIFO,
-              fcntl(fd, F_SETNOSIGPIPE, 1) == 0 else {
-            Darwin.close(fd)
-            return nil
-        }
-        return fd
-    }
-
-    func send(_ data: Data) -> Result {
-        active.withLock { active in
-            guard active else { return .inactive }
-            guard let fd = Self.openPipe(in: directory) else {
-                active = false
-                return .readerLost
-            }
-            defer { Darwin.close(fd) }
-            let written = data.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
-            if written < 0 && errno == EPIPE {
-                active = false
-                return .readerLost
-            }
-            return written == data.count ? .sent : .dropped
-        }
+    private func retryRestore(_ id: DeviceID) async throws {
+        guard let route = pendingRestores[id] else { return }
+        try await Task { try await route.restore() }.value
+        pendingRestores[id] = nil
     }
 }

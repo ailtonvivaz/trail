@@ -535,7 +535,7 @@ public enum TrailDaemonBootstrap {
                 androidToolsProvider,
                 androidDeviceToolsProvider,
             ],
-            microphoneProvider: IOSSimulatorMicrophoneProvider(hooks: hooksCoordinator),
+            microphoneProvider: IOSSimulatorMicrophoneProvider(),
             recoverPendingWork: { await iosAdapter.recoverPendingSlimBoots() },
             simulatorProfileStore: profileStore,
             simulatorProfileOperations: iosAdapter,

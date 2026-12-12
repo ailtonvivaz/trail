@@ -32,7 +32,6 @@ struct IOSHooksLibraryBuilderTests {
         #expect(compile.arguments.contains("-dynamiclib"))
         #expect(compile.arguments.contains("-mios-simulator-version-min=17.0"))
         #expect(compile.arguments.contains(sources.appendingPathComponent("TrailHooks.m").path))
-        #expect(compile.arguments.contains(sources.appendingPathComponent("TrailMicrophoneEngine.m").path))
         // Nothing staged is left next to the published entry.
         let entries = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("cache").path)
         #expect(entries.count == 1 && !entries[0].hasPrefix("."))

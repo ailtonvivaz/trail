@@ -3,7 +3,7 @@ import TrailRuntime
 import TrailTools
 
 /// A source outlives the command that selected it. The caller's finite lease enforces
-/// agent control on every change. A daemon lease keeps the hook's generation alive
+/// agent control on every change. A daemon lease keeps the simulator session alive
 /// without indefinitely reserving the device for the last agent.
 actor DaemonMicrophoneSessions {
     private struct Hold {
@@ -15,6 +15,7 @@ actor DaemonMicrophoneSessions {
     private let service: DaemonRuntimeService
     private let controller: MicrophoneController
     private var holds: [DeviceID: Hold] = [:]
+    private var idleWatches: [DeviceID: Task<Void, Never>] = [:]
     private var opening: Set<DeviceID> = []
     private var interrupted: Set<DeviceID> = []
     private var closed = false
@@ -30,9 +31,11 @@ actor DaemonMicrophoneSessions {
         guard opening.insert(deviceID).inserted else {
             throw TrailError(code: .claimConflict, message: "The microphone source is changing. Try again.", retryable: true)
         }
+        idleWatches.removeValue(forKey: deviceID)?.cancel()
         defer {
             opening.remove(deviceID)
             interrupted.remove(deviceID)
+            if let hold = holds[deviceID] { watchForRelease(hold.handle) }
         }
         if selection.source == "off" {
             let state = try await controller.set(selection, using: access)
@@ -75,9 +78,32 @@ actor DaemonMicrophoneSessions {
         do {
             return try await controller.set(selection, using: access)
         } catch {
-            if isNew { await retire(hold.handle) }
+            if isNew { await stop(deviceID: deviceID, endingSession: false) }
             throw error
         }
+    }
+
+    // The user can change the simulator's input outside Trail. Subscribe after each
+    // mutation so the initial snapshot also covers a release during selection.
+    private func watchForRelease(_ handle: SessionHandle) {
+        let id = handle.access.deviceID
+        idleWatches[id] = Task { [weak self, controller] in
+            for await state in await controller.changes(deviceID: id) {
+                guard !Task.isCancelled else { return }
+                if state.source == "off" {
+                    await self?.releaseIdle(handle)
+                    return
+                }
+            }
+        }
+    }
+
+    private func releaseIdle(_ handle: SessionHandle) async {
+        let id = handle.access.deviceID
+        guard !Task.isCancelled, holds[id]?.handle === handle else { return }
+        idleWatches[id] = nil
+        holds.removeValue(forKey: id)?.watch.cancel()
+        await handle.close()
     }
 
     private func retire(_ handle: SessionHandle) async {
@@ -86,11 +112,12 @@ actor DaemonMicrophoneSessions {
         await stop(deviceID: deviceID)
     }
 
-    func stop(deviceID: DeviceID) async {
+    func stop(deviceID: DeviceID, endingSession: Bool = true) async {
         if opening.contains(deviceID) { interrupted.insert(deviceID) }
+        idleWatches.removeValue(forKey: deviceID)?.cancel()
         guard let hold = holds.removeValue(forKey: deviceID) else { return }
         hold.watch.cancel()
-        await controller.stop(deviceID: deviceID)
+        await controller.stop(deviceID: deviceID, endingSession: endingSession)
         await hold.handle.close()
     }
 
@@ -130,7 +157,8 @@ final class DaemonMicrophoneTimelines: Sendable {
 
 extension HostReadinessProbe {
     func checkingMicrophone(permission: String?) throws -> Self {
-        guard environment == .simulator, let permission, permission != "authorized" else { return self }
+        guard environment == .simulator, let permission,
+              ["notDetermined", "denied", "restricted"].contains(permission) else { return self }
         let message = permission == "notDetermined"
             ? "Choose the Mac microphone as the source to request access."
             : "Allow microphone access in System Settings to use the Mac microphone."

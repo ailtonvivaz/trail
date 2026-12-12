@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import TrailLogging
 import TrailRuntime
 
@@ -70,8 +71,8 @@ public actor MicrophoneController {
             source: sources.isEmpty ? "unsupported" : input?.selection.source ?? "off",
             applicationID: input?.selection.applicationID,
             injecting: input?.capture?.injecting == true,
-            pending: false,
-            permission: provider?.permission ?? "unavailable",
+            pending: input?.selection.source == "releasing",
+            permission: sources.isEmpty ? "unavailable" : provider?.permission ?? "unavailable",
             history: history[deviceID] ?? [],
             level: input?.level
         )
@@ -121,15 +122,25 @@ public actor MicrophoneController {
             return state(deviceID: deviceID)
         }
         guard let provider, current.supportedSources.contains(validated.source) else {
-            throw TrailError(code: .capabilityUnavailable, message: "Choose a supported microphone source.")
+            let options = current.supportedSources.joined(separator: ", ")
+            throw TrailError(
+                code: .capabilityUnavailable,
+                message: "This device supports \(options). Use off to restore the previous input."
+            )
         }
 
         // A provider can start and finish inside set(). Queue in order until the replacement
         // commits so a failed preparation never contributes events to the current capture.
+        let initial = Mutex<[MicrophoneProviderEvent]?>([])
         let (events, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
         let preparation = Task {
             try Task.checkCancellation()
-            try await provider.set(validated, using: access) { sink.yield($0) }
+            try await provider.set(validated, using: access) { event in
+                initial.withLock { buffer in
+                    if buffer != nil { buffer?.append(event) }
+                    else { sink.yield(event) }
+                }
+            }
         }
         preparing[deviceID] = preparation
         defer {
@@ -147,6 +158,12 @@ public actor MicrophoneController {
             }
         } catch {
             sink.finish()
+            if preparing[deviceID] == preparation, inputs[deviceID] == nil,
+               (error as? TrailError)?.code == .actionOutcomeUnknown {
+                inputs[deviceID] = Input(selection: .init(source: "releasing"))
+                record("failed", selection: validated, deviceID: deviceID)
+                publish(deviceID)
+            }
             throw error
         }
         guard preparing[deviceID] == preparation else {
@@ -162,8 +179,15 @@ public actor MicrophoneController {
         endCurrentInput(deviceID)
         inputs[deviceID] = Input(selection: validated)
         record("selected", selection: validated, deviceID: deviceID)
+        // Include the initial activity snapshot in the command response, even when
+        // the selected app opened the microphone before the route was selected.
+        let snapshot = initial.withLock { buffer in
+            defer { buffer = nil }
+            return buffer ?? []
+        }
+        for event in snapshot { receive(event, deviceID: deviceID, notify: false) }
         publish(deviceID)
-        if validated.source == "silence" {
+        if inputs[deviceID]?.selection != validated || validated.source == "silence" {
             sink.finish()
         } else {
             inputs[deviceID]?.listener = Task { [weak self] in
@@ -176,7 +200,7 @@ public actor MicrophoneController {
         return state(deviceID: deviceID)
     }
 
-    private func receive(_ event: MicrophoneProviderEvent, deviceID: DeviceID) {
+    private func receive(_ event: MicrophoneProviderEvent, deviceID: DeviceID, notify: Bool = true) {
         // A queued callback from an old listener may reach the actor after a replacement.
         guard !Task.isCancelled, let input = inputs[deviceID] else { return }
         switch event {
@@ -208,21 +232,22 @@ public actor MicrophoneController {
         case .failed:
             endCurrentInput(deviceID, failed: true)
         }
-        if inputs[deviceID] == nil {
+        if inputs[deviceID] == nil, provider?.supportedSources(for: deviceID).contains("silence") == true {
             inputs[deviceID] = Input(selection: .init(source: "silence", applicationID: input.selection.applicationID))
         }
-        publish(deviceID)
+        if notify { publish(deviceID) }
     }
 
     private func endCurrentInput(_ deviceID: DeviceID, duration: Double? = nil, failed: Bool = false) {
         guard let input = inputs.removeValue(forKey: deviceID) else { return }
         input.listener?.cancel()
         guard failed || input.capture != nil || duration != nil else { return }
+        let elapsed = provider?.permission == "managedBySimulator" ? nil : input.capture?.duration(at: clock.now())
         record(
             failed ? "failed" : "finished",
             selection: input.selection,
             deviceID: deviceID,
-            duration: duration ?? input.capture?.duration(at: clock.now())
+            duration: duration ?? elapsed
         )
     }
 
@@ -250,11 +275,16 @@ public actor MicrophoneController {
         onEvent(deviceID, event)
     }
 
-    public func stop(deviceID: DeviceID) async {
+    public func stop(deviceID: DeviceID, endingSession: Bool = false) async {
         do {
             try await stop(deviceID: deviceID, explicit: false)
         } catch {
             Self.logger.debug("Could not release microphone simulation: \(error: error)")
+            if endingSession {
+                await provider?.discard(deviceID: deviceID)
+                inputs[deviceID] = nil
+                publish(deviceID)
+            }
         }
     }
 
@@ -266,10 +296,14 @@ public actor MicrophoneController {
         let preparation = preparing.removeValue(forKey: deviceID)
         guard inputs[deviceID] != nil || preparation != nil else { return }
         preparation?.cancel()
-        let app = inputs[deviceID]?.selection.applicationID
+        let previous = inputs[deviceID]?.selection
         endCurrentInput(deviceID)
-        // Capture ends immediately. The app remains muted until the provider releases it.
-        inputs[deviceID] = Input(selection: .init(source: "silence", applicationID: app))
+        // Keep a failed release retryable without claiming that a native route mutes the app.
+        if provider?.supportedSources(for: deviceID).contains("silence") == true {
+            inputs[deviceID] = Input(selection: .init(source: "silence", applicationID: previous?.applicationID))
+        } else {
+            inputs[deviceID] = Input(selection: .init(source: "releasing"))
+        }
         let task = Task<Void, Error> {
             defer {
                 stopping[deviceID] = nil
@@ -292,7 +326,7 @@ public actor MicrophoneController {
     public func shutdown() async {
         closed = true
         let devices = Set(inputs.keys).union(preparing.keys).union(stopping.keys)
-        for deviceID in devices { await stop(deviceID: deviceID) }
+        for deviceID in devices { await stop(deviceID: deviceID, endingSession: true) }
         for listeners in observers.values {
             for listener in listeners.values { listener.finish() }
         }

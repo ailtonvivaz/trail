@@ -5,8 +5,6 @@
 	<!-- Hardened runtime blocks the camera without it, even after the user allows access. -->
 	<key>com.apple.security.device.camera</key>
 	<true/>
-	<key>com.apple.security.device.audio-input</key>
-	<true/>
 	<!-- Debug only: the ad-hoc signed TrailKit.framework has no Team ID, and library validation
 	     refuses it under hardened runtime. Release is Developer ID (one Team ID) and needs no
 	     exception. Keep this file out of Release (project.yml CODE_SIGN_ENTITLEMENTS). -->

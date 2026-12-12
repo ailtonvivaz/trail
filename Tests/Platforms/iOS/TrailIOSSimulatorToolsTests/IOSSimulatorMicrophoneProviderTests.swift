@@ -1,128 +1,167 @@
-import Darwin
-import Foundation
+import Synchronization
 import Testing
 @testable import TrailIOSSimulatorTools
+import TrailRuntime
+import TrailTools
 
-@Suite("Simulator microphone reader", .timeLimit(.minutes(1)))
+@Suite("Native simulator microphone provider", .timeLimit(.minutes(1)))
 struct IOSSimulatorMicrophoneProviderTests {
-    @Test("An input FIFO without a reader cannot start the Mac microphone")
-    func noReader() throws {
-        try withPipe { directory in
-            #expect(SimulatorMicrophoneReader.state(in: directory, processAlive: true) == .paused)
+    private let deviceID: DeviceID
+    private let rig = MicrophoneRig()
+    private let provider: IOSSimulatorMicrophoneProvider
+    private let app = "com.example.app"
+
+    init() throws {
+        deviceID = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "SIMULATOR")
+        provider = IOSSimulatorMicrophoneProvider(makeRoute: rig.route, observe: rig.observe)
+    }
+
+    @Test("Only an explicit iOS Simulator host selection can change the route")
+    func capabilities() throws {
+        #expect(provider.permission == "managedBySimulator")
+        #expect(provider.supportedSources(for: deviceID) == ["host"])
+        for namespace in [DeviceNamespace.androidEmulator, .iOSDevice, .androidDevice] {
+            let id = try DeviceID(namespace: namespace, nativeIdentifier: "TESTSERIAL01")
+            #expect(provider.supportedSources(for: id).isEmpty)
+        }
+        #expect(rig.log.isEmpty)
+    }
+
+    @Test("Replacing the observed app keeps the original route until off")
+    func replace() async throws {
+        let (stream, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
+        var events = stream.makeAsyncIterator()
+        try await provider.selectHost(deviceID: deviceID, applicationID: app) { sink.yield($0) }
+        rig.activity(true)
+        rig.activity(false)
+        guard case .started = await events.next(), case .finished(nil) = await events.next() else {
+            Issue.record("Expected the app's input to open and close.")
+            return
+        }
+        try await provider.selectHost(deviceID: deviceID, applicationID: "com.example.other") { _ in }
+        try await provider.stop(deviceID: deviceID)
+        try await provider.stop(deviceID: deviceID)
+        #expect(rig.log == [
+            "observe SIMULATOR com.example.app", "select SIMULATOR",
+            "observe SIMULATOR com.example.other", "close com.example.app",
+            "close com.example.other", "restore",
+        ])
+    }
+
+    @Test("A failed observer leaves the current app and route intact")
+    func observerFailure() async throws {
+        try await provider.selectHost(deviceID: deviceID, applicationID: app) { _ in }
+        rig.fail("observe")
+        await #expect(throws: MicrophoneRig.Failure.unavailable) {
+            try await provider.selectHost(deviceID: deviceID, applicationID: "com.example.other") { _ in }
+        }
+        try await provider.stop(deviceID: deviceID)
+        #expect(rig.log == ["observe SIMULATOR com.example.app", "select SIMULATOR", "close com.example.app", "restore"])
+    }
+
+    @Test("A failed route change releases the observer and rolls back")
+    func rollback() async {
+        rig.fail("select")
+        await #expect(throws: MicrophoneRig.Failure.unavailable) {
+            try await provider.selectHost(deviceID: deviceID, applicationID: app) { _ in }
+        }
+        #expect(rig.log == ["observe SIMULATOR com.example.app", "select SIMULATOR", "close com.example.app", "restore"])
+    }
+
+    @Test("A failed restore remains retryable without reopening the app monitor")
+    func restoreRetry() async throws {
+        try await provider.selectHost(deviceID: deviceID, applicationID: app) { _ in }
+        rig.fail("restore")
+        await #expect(throws: MicrophoneRig.Failure.unavailable) { try await provider.stop(deviceID: deviceID) }
+        try await provider.stop(deviceID: deviceID)
+        #expect(rig.log.suffix(3) == ["close com.example.app", "restore", "restore"])
+    }
+
+    @Test("An external change releases the monitor and reports lost ownership")
+    func externalChange() async throws {
+        let (stream, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
+        var events = stream.makeAsyncIterator()
+        try await provider.selectHost(deviceID: deviceID, applicationID: app) { sink.yield($0) }
+        rig.externalChange()
+        guard case .failed = await events.next() else {
+            Issue.record("Expected the selection to end.")
+            return
+        }
+        #expect(rig.log.contains("close com.example.app"))
+    }
+
+    @Test("Cancellation before selection opens no audio resources")
+    func cancelled() async {
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await provider.selectHost(deviceID: deviceID, applicationID: app) { _ in }
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(rig.log.isEmpty)
+    }
+}
+
+private final class MicrophoneRig: Sendable {
+    enum Failure: Error { case unavailable }
+
+    private struct State {
+        var log: [String] = []
+        var failure: String?
+        var ownsHost = true
+        var change: (@Sendable () -> Void)?
+        var activity: (@Sendable (Bool) -> Void)?
+    }
+
+    private let state = Mutex(State())
+    var log: [String] { state.withLock { $0.log } }
+
+    func fail(_ operation: String) { state.withLock { $0.failure = operation } }
+
+    private func check(_ operation: String) throws {
+        try state.withLock {
+            guard $0.failure == operation else { return }
+            $0.failure = nil
+            throw Failure.unavailable
         }
     }
 
-    @Test("An exited app can report a final duration but cannot start capture")
-    func processExited() throws {
-        try withPipe { directory in
-            let reader = try openReader(directory)
-            defer { Darwin.close(reader) }
-            #expect(SimulatorMicrophoneReader.state(in: directory, processAlive: false) == .failed)
-            try Data("0.125".utf8).write(to: directory.appendingPathComponent("finished"))
-            #expect(SimulatorMicrophoneReader.state(in: directory, processAlive: false) == .finished(0.125))
-        }
+    func activity(_ running: Bool) {
+        state.withLock { $0.activity }?(running)
     }
 
-    @Test("A paused reader cannot restart capture until the pause marker disappears")
-    func pauseMarker() throws {
-        try withPipe { directory in
-            let reader = try openReader(directory)
-            defer { Darwin.close(reader) }
-            let paused = directory.appendingPathComponent("paused")
-            try Data().write(to: paused)
-            #expect(SimulatorMicrophoneReader.state(in: directory, processAlive: true) == .paused)
-            try FileManager.default.removeItem(at: paused)
-            #expect(SimulatorMicrophoneReader.state(in: directory, processAlive: true) == .ready)
+    func externalChange() {
+        let change = state.withLock {
+            $0.ownsHost = false
+            return $0.change
         }
+        change?()
     }
 
-    @Test("Only the new capture can write after a rapid pause and resume")
-    func resume() throws {
-        try withPipe { directory in
-            let previous = SimulatorMicrophoneWriter(directory: directory)
-            let first = try openReader(directory)
-            Darwin.close(first)
-            #expect(previous.send(Data([1, 2])) == .readerLost)
-            let reader = try openReader(directory)
-            defer { Darwin.close(reader) }
-            #expect(SimulatorMicrophoneReader.state(in: directory, processAlive: true) == .ready)
-            let current = SimulatorMicrophoneWriter(directory: directory)
-            #expect(!previous.close())
-            #expect(previous.send(Data([3, 4])) == .inactive)
-            #expect(current.send(Data([5, 6])) == .sent)
-            var bytes = [UInt8](repeating: 0, count: 4)
-            let count = bytes.withUnsafeMutableBytes { Darwin.read(reader, $0.baseAddress, $0.count) }
-            #expect(count == 2)
-            #expect(bytes == [5, 6, 0, 0])
-        }
-    }
-
-    @Test("Late failure and PCM callbacks are ignored after shutdown")
-    func shutdown() throws {
-        try withPipe { directory in
-            let reader = try openReader(directory)
-            defer { Darwin.close(reader) }
-            let writer = SimulatorMicrophoneWriter(directory: directory)
-            #expect(writer.close())
-            #expect(!writer.close())
-            #expect(writer.send(Data([3, 4])) == .inactive)
-            var byte: UInt8 = 0
-            let count = Darwin.read(reader, &byte, 1)
-            let empty = count == 0 || (count == -1 && errno == EAGAIN)
-            #expect(empty)
-        }
-    }
-
-    @Test("A regular file cannot stand in for the input FIFO")
-    func wrongFileType() throws {
-        try withPipe { directory in
-            let input = directory.appendingPathComponent("input")
-            try FileManager.default.removeItem(at: input)
-            try Data([9]).write(to: input)
-            #expect(SimulatorMicrophoneReader.state(in: directory, processAlive: true) == .paused)
-            #expect(SimulatorMicrophoneWriter(directory: directory).send(Data([3, 4])) == .readerLost)
-            #expect(try Data(contentsOf: input) == Data([9]))
-        }
-    }
-
-    @Test("The next recording waits for its own reader and starts with an empty pipe")
-    func nextRecording() throws {
-        try withPipe { directory in
-            let first = try openReader(directory)
-            defer { Darwin.close(first) }
-            let previous = SimulatorMicrophoneWriter(directory: directory)
-            #expect(previous.send(Data([7, 8])) == .sent)
-            previous.close()
-            let markers = ["started", "level", "finished", "paused"]
-            for marker in markers {
-                try Data("1".utf8).write(to: directory.appendingPathComponent(marker))
+    func route(_ udid: String) -> IOSSimulatorMicrophoneProvider.Route {
+        .init(
+            select: { [self] callback in
+                state.withLock {
+                    $0.change = callback
+                    $0.log.append("select \(udid)")
+                }
+                try check("select")
+            },
+            ownsHost: { [self] in state.withLock { $0.ownsHost } },
+            restore: { [self] in
+                state.withLock { $0.log.append("restore") }
+                try check("restore")
             }
-            try SimulatorMicrophoneReader.prepareNextRecording(in: directory)
-            #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["input"])
-            #expect(SimulatorMicrophoneReader.state(in: directory, processAlive: true) == .paused)
-            let second = try openReader(directory)
-            defer { Darwin.close(second) }
-            #expect(SimulatorMicrophoneReader.state(in: directory, processAlive: true) == .ready)
-            var byte: UInt8 = 0
-            #expect(Darwin.read(second, &byte, 1) == 0)
-            #expect(previous.send(Data([1, 2])) == .inactive)
-            #expect(SimulatorMicrophoneWriter(directory: directory).send(Data([3, 4])) == .sent)
-            #expect(Darwin.read(second, &byte, 1) == 1)
-            #expect(byte == 3)
+        )
+    }
+
+    func observe(
+        _ udid: String, _ app: String, _ callback: @escaping @Sendable (Bool) -> Void
+    ) throws -> IOSSimulatorMicrophoneProvider.Close {
+        try check("observe")
+        state.withLock {
+            $0.log.append("observe \(udid) \(app)")
+            $0.activity = callback
         }
-    }
-
-    private func withPipe(_ body: (URL) throws -> Void) throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        try #require(mkfifo(directory.appendingPathComponent("input").path, 0o600) == 0)
-        try body(directory)
-    }
-
-    private func openReader(_ directory: URL) throws -> Int32 {
-        let fd = open(directory.appendingPathComponent("input").path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
-        try #require(fd >= 0)
-        return fd
+        return { [self] in state.withLock { $0.log.append("close \(app)") } }
     }
 }

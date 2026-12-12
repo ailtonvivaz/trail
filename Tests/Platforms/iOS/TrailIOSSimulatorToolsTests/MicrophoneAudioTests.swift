@@ -40,15 +40,6 @@ struct MicrophoneAudioTests {
         await #expect(throws: CancellationError.self) { try await task.value }
     }
 
-    @Test("A cancelled Mac microphone selection stops before checking access or preparing input")
-    func cancelledHost() async {
-        let task = Task<Void, any Error> {
-            withUnsafeCurrentTask { $0?.cancel() }
-            _ = try await MicrophoneAudio.prepareHost()
-        }
-        await #expect(throws: CancellationError.self) { try await task.value }
-    }
-
     @Test("Resampling 24 kHz audio produces the complete 48 kHz interval")
     func resample() throws {
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))

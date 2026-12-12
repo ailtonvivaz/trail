@@ -43,7 +43,7 @@ public struct MicrophoneSelection: Codable, Equatable, Sendable {
         try validateFields()
         if deviceID.namespace == .iOSSimulator, applicationID == nil, source != "off" {
             guard source == "silence", let previousApplicationID else {
-                throw invalid("applicationId", "Choose an app to simulate its microphone.")
+                throw invalid("applicationId", "Choose an app to track its microphone activity.")
             }
             return Self(source: source, applicationID: previousApplicationID)
         }
@@ -150,7 +150,8 @@ public enum MicrophoneProviderEvent: Sendable {
     case paused
     case resumed
     case level(Double)
-    case finished(duration: Double)
+    /// Native stream activity does not establish the duration of a recording.
+    case finished(duration: Double?)
     case failed
 }
 
@@ -171,4 +172,11 @@ public protocol MicrophoneProvider: Sendable {
     /// Stop sending audio even if releasing the app fails. Preserve ownership on
     /// failure so a later stop can retry the release.
     func stop(deviceID: DeviceID) async throws
+
+    /// Release obsolete resources after the device session itself has ended.
+    func discard(deviceID: DeviceID) async
+}
+
+extension MicrophoneProvider {
+    public func discard(deviceID: DeviceID) async {}
 }

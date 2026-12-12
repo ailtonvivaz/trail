@@ -23,6 +23,7 @@ struct DaemonMicrophoneTests {
     }
 
     private let deviceID: DeviceID
+    private let runtime: DaemonRuntimeService
     private let application: DaemonApplication
     private let owner: SessionOwnerRequest
     private let selection = MicrophoneSelection(source: "speech", applicationID: "com.example.app", text: "Hello")
@@ -40,10 +41,42 @@ struct DaemonMicrophoneTests {
             daemonBootID: "boot", adapters: [FakeSessionAdapter(devices: [device])],
             clock: clock, idGenerator: FakeIDGenerator()
         )
+        runtime = service
         application = DaemonApplication(
             runtimeService: service, screenStreamClock: clock, microphoneProvider: Provider()
         )
         owner = try SessionOwnerRequest(clientKind: .cli, clientInstanceID: "one", operation: "set", correlationID: "c1")
+    }
+
+    private actor NativeProvider: MicrophoneProvider {
+        nonisolated let permission = "managedBySimulator"
+        nonisolated func supportedSources(for deviceID: DeviceID) -> [String] { ["host"] }
+        private var callback: (@Sendable (MicrophoneProviderEvent) -> Void)?
+        func set(
+            _ selection: MicrophoneSelection,
+            using access: DeviceSessionAccess,
+            onEvent: @escaping @Sendable (MicrophoneProviderEvent) -> Void
+        ) async throws { callback = onEvent }
+        func stop(deviceID: DeviceID) async throws { callback = nil }
+        func changeInput() { callback?(.failed) }
+    }
+
+    @Test("An external input change releases the daemon lease without asking for Trail access")
+    func nativeRelease() async throws {
+        let provider = NativeProvider()
+        let native = DaemonApplication(runtimeService: runtime, microphoneProvider: provider)
+        let report = try await native.hostReadiness()
+        #expect(!report.probes.flatMap(\.hostChecks).contains { $0.code == "host_microphone" })
+        _ = try await native.setMicrophone(
+            deviceID: deviceID, selection: .init(source: "host", applicationID: "com.example.app"), owner: owner
+        )
+        #expect(try await native.sessionSnapshots().flatMap(\.owners).map(\.clientKind) == [.daemon])
+        var events = runtime.leaseChanges.changes().makeAsyncIterator()
+        await provider.changeInput()
+        _ = try #require(await events.next())
+        #expect(try await native.sessionSnapshots().flatMap(\.owners) == [])
+        #expect(await native.microphoneController.state(deviceID: deviceID).source == "off")
+        _ = await native.beginShutdown().value
     }
 
     @Test("The provider keeps only a daemon lease until the simulator stops")

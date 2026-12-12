@@ -46,6 +46,64 @@ struct MicrophoneControllerTests {
         }
     }
 
+    @Test("An already active native stream is included in set without inventing a recording duration")
+    func initialActivity() async throws {
+        let native = RecordingMicrophoneProvider(native: true)
+        let control = MicrophoneController(provider: native, clock: clock)
+        await native.setActive()
+        try await withSession { access in
+            let initial = try await control.set(host, using: access)
+            #expect(initial.injecting)
+            #expect(initial.history.map(\.kind) == ["selected", "started"])
+            var changes = await control.changes(deviceID: deviceID).makeAsyncIterator()
+            #expect(await changes.next() == initial)
+            clock.advance(by: 3_500_000_000)
+            await native.emit(.finished(duration: nil))
+            let idle = try #require(await changes.next())
+            #expect(idle.history.map(\.kind) == ["selected", "started", "finished"])
+            #expect(idle.history.last?.duration == nil)
+            #expect(!idle.injecting)
+            await native.emit(.failed)
+            let external = try #require(await changes.next())
+            #expect(external.source == "off")
+            #expect(external.applicationID == nil)
+            #expect(external.history.last?.kind == "failed")
+        }
+    }
+
+    @Test("A failed first rollback remains visible and off retries it")
+    func unresolvedRoute() async throws {
+        let native = RecordingMicrophoneProvider(native: true)
+        let control = MicrophoneController(provider: native)
+        await native.failRollback()
+        try await withSession { access in
+            await #expect(throws: TrailError.self) { try await control.set(host, using: access) }
+            let pending = await control.state(deviceID: deviceID)
+            #expect(pending.source == "releasing")
+            #expect(pending.pending)
+            let result = try await control.set(.init(source: "off"), using: access)
+            #expect(result.source == "off")
+            #expect(!result.pending)
+            #expect(await native.stopped == [deviceID])
+        }
+    }
+
+    @Test("A lost simulator session cannot leave a phantom host selection")
+    func sessionEnded() async throws {
+        let native = RecordingMicrophoneProvider(native: true)
+        let control = MicrophoneController(provider: native)
+        try await withSession { access in
+            _ = try await control.set(host, using: access)
+            await native.failNext()
+            await control.stop(deviceID: deviceID, endingSession: true)
+            let state = await control.state(deviceID: deviceID)
+            #expect(state.source == "off")
+            #expect(!state.pending)
+            #expect(state.history.last?.kind == "failed")
+            #expect(await native.discarded == [deviceID])
+        }
+    }
+
     @Test("Levels are live only during capture and do not fill history")
     func liveLevels() async throws {
         try await withSession { access in
@@ -325,7 +383,7 @@ struct MicrophoneControllerTests {
             deviceID: other.rawValue,
             supportedSources: [],
             unsupportedReason: namespace == .androidEmulator ? "androidCaptureUnavailable" : "physicalDevice",
-            source: "unsupported", injecting: false, pending: false, permission: "notDetermined", history: []
+            source: "unsupported", injecting: false, pending: false, permission: "unavailable", history: []
         )
         #expect(await controller.state(deviceID: other) == expected)
     }
@@ -384,7 +442,19 @@ struct MicrophoneControllerTests {
 
 private actor RecordingMicrophoneProvider: MicrophoneProvider {
     enum Failure: Error { case unavailable }
-    nonisolated let permission = "notDetermined"
+    nonisolated let permission: String
+    private var rollbackFailure = false
+    private var initiallyActive = false
+    private(set) var discarded: [DeviceID] = []
+
+    init(native: Bool = false) {
+        permission = native ? "managedBySimulator" : "notDetermined"
+    }
+
+    func failRollback() { rollbackFailure = true }
+    func setActive() { initiallyActive = true }
+    func discard(deviceID: DeviceID) async { discarded.append(deviceID) }
+
     let barrier = FakeStageBarrier()
     private var callbacks: [@Sendable (MicrophoneProviderEvent) -> Void] = []
     private var failing = false
@@ -392,7 +462,8 @@ private actor RecordingMicrophoneProvider: MicrophoneProvider {
     private(set) var stopped: [DeviceID] = []
 
     nonisolated func supportedSources(for deviceID: DeviceID) -> [String] {
-        deviceID.namespace == .androidEmulator ? [] : ["silence", "host", "file", "speech"]
+        guard deviceID.namespace != .androidEmulator else { return [] }
+        return permission == "managedBySimulator" ? ["host"] : ["silence", "host", "file", "speech"]
     }
 
     func failNext() { failing = true }
@@ -408,6 +479,10 @@ private actor RecordingMicrophoneProvider: MicrophoneProvider {
             failing = false
             throw Failure.unavailable
         }
+        if rollbackFailure {
+            throw TrailError(code: .actionOutcomeUnknown, message: "Could not restore the input.")
+        }
+        if initiallyActive { onEvent(.started) }
         selections.append(selection)
         callbacks.append(onEvent)
     }
