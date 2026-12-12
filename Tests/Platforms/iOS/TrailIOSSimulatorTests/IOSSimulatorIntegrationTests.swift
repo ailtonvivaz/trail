@@ -4,12 +4,24 @@ import TrailRuntime
 import TrailRuntimeTestSupport
 @testable import TrailIOSSimulator
 
-@Suite("iOS Simulator integration", .serialized)
+extension Tag {
+    @Tag static var live: Self
+}
+
+// The integration workflow creates its own Simulator. Local runs must claim a Simulator
+// explicitly before the reboot test can manage its lifecycle.
+private func ownsSelectedSimulator(_ environment: [String: String]) -> Bool {
+    environment["GITHUB_ACTIONS"] == "true" || environment["TRAIL_IOS_INTEGRATION_DEVICE_OWNED"] == "1"
+}
+
+@Suite(
+    "iOS Simulator integration", .serialized, .tags(.live),
+    .enabled(if: ProcessInfo.processInfo.environment["TRAIL_RUN_IOS_INTEGRATION"] == "1")
+)
 struct IOSSimulatorIntegrationTests {
     @Test("Real adapter passes the shared Session lifecycle")
     func realConformance() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard environment["TRAIL_RUN_IOS_INTEGRATION"] == "1" else { return }
 
         let testHome = FileManager.default.temporaryDirectory.appendingPathComponent(
             "trail-ios-integration-\(UUID().uuidString.lowercased())",
@@ -59,13 +71,13 @@ struct IOSSimulatorIntegrationTests {
         }
     }
 
-    @Test("Real adapter captures Screen, PNG, and app-scoped perception without app lifecycle")
+    @Test(
+        "Real adapter captures Screen, PNG, and app-scoped perception without app lifecycle",
+        .enabled(if: ProcessInfo.processInfo.environment["TRAIL_IOS_INTEGRATION_APP"]?.isEmpty == false)
+    )
     func realOutputConformance() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard environment["TRAIL_RUN_IOS_INTEGRATION"] == "1",
-              let applicationID = environment["TRAIL_IOS_INTEGRATION_APP"],
-              !applicationID.isEmpty
-        else { return }
+        let applicationID = try #require(environment["TRAIL_IOS_INTEGRATION_APP"])
 
         let testHome = FileManager.default.temporaryDirectory.appendingPathComponent(
             "trail-ios-output-integration-\(UUID().uuidString.lowercased())",
@@ -135,7 +147,6 @@ struct IOSSimulatorIntegrationTests {
     )
     func realApplicationLifecycleConformance() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard environment["TRAIL_RUN_IOS_INTEGRATION"] == "1" else { return }
 
         let artifactPath = try #require(
             environment["TRAIL_IOS_INTEGRATION_APP_ARTIFACT"],
@@ -280,7 +291,6 @@ struct IOSSimulatorIntegrationTests {
     )
     func realInputConformance() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard environment["TRAIL_RUN_IOS_INTEGRATION"] == "1" else { return }
 
         let artifactPath = try #require(
             environment["TRAIL_IOS_INTEGRATION_APP_ARTIFACT"],
@@ -511,7 +521,6 @@ struct IOSSimulatorIntegrationTests {
     )
     func realInteractivePointerConformance() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard environment["TRAIL_RUN_IOS_INTEGRATION"] == "1" else { return }
 
         let artifactPath = try #require(
             environment["TRAIL_IOS_INTEGRATION_APP_ARTIFACT"],
@@ -666,17 +675,13 @@ struct IOSSimulatorIntegrationTests {
         }
     }
 
-    @Test("A real Simulator reboot fences the old generation without being booted by Trail")
+    @Test(
+        "A real Simulator reboot fences the old generation without being booted by Trail",
+        .enabled(if: ownsSelectedSimulator(ProcessInfo.processInfo.environment))
+    )
     func rebootFencesOldGeneration() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard environment["TRAIL_RUN_IOS_INTEGRATION"] == "1" else { return }
-
-        // This test intentionally owns the selected Simulator lifecycle. GitHub Actions creates
-        // an ephemeral shutdown Simulator immediately before this suite; local runs must opt in
-        // explicitly so a developer's unrelated booted Simulator is never shut down.
-        let ownsSelectedSimulator = environment["GITHUB_ACTIONS"] == "true"
-            || environment["TRAIL_IOS_INTEGRATION_DEVICE_OWNED"] == "1"
-        guard ownsSelectedSimulator else { return }
+        try #require(environment["TRAIL_RUN_IOS_INTEGRATION"] == "1" && ownsSelectedSimulator(environment))
 
         let explicitDevice = try #require(
             environment["TRAIL_IOS_INTEGRATION_DEVICE"],
