@@ -1875,6 +1875,121 @@ paths:
                 $ref: "#/components/schemas/NetworkFlowQueryResponse"
         default:
           $ref: "#/components/responses/ErrorResponse"
+  /v0/microphone-presets/query:
+    post:
+      operationId: listMicrophonePresets
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MicrophonePresetApplicationRequest"
+      responses:
+        "200":
+          description: Saved speech and file sources for one app.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MicrophonePresetCollection"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/microphone-presets:
+    post:
+      operationId: saveMicrophonePreset
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MicrophonePreset"
+      responses:
+        "200":
+          description: Saved sources after adding or editing a preset. Saving never changes the active microphone.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MicrophonePresetCollection"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/microphone-preset-deletions:
+    post:
+      operationId: deleteMicrophonePreset
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MicrophonePresetDeleteRequest"
+      responses:
+        "200":
+          description: Saved sources after removing the preset.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MicrophonePresetCollection"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/microphone-descriptions:
+    post:
+      operationId: getMicrophone
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MicrophoneDeviceRequest"
+      responses:
+        "200":
+          description: Microphone support, source and history. Reading never requests microphone access.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MicrophoneState"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/microphone-sources:
+    post:
+      operationId: setMicrophone
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MicrophoneSetSourceRequest"
+      responses:
+        "200":
+          description: Microphone state after selecting the source.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MicrophoneState"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
   /v0/camera-descriptions:
     post:
       operationId: describeCamera
@@ -13683,6 +13798,124 @@ components:
           maxItems: 2
           items: { $ref: "#/components/schemas/NetworkBodySchemaSummary" }
         metadata: { $ref: "#/components/schemas/ResponseMetadata" }
+    MicrophonePresetApplicationRequest:
+      type: object
+      additionalProperties: false
+      required: [applicationId]
+      properties:
+        applicationId: { type: string, minLength: 1, maxLength: 255 }
+    MicrophonePresetDeleteRequest:
+      type: object
+      additionalProperties: false
+      required: [id, applicationId]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" }
+        applicationId: { type: string, minLength: 1, maxLength: 255 }
+    MicrophoneSelection:
+      type: object
+      additionalProperties: false
+      required: [source, applicationId]
+      properties:
+        source: { type: string, description: A file or speech source. }
+        applicationId: { type: string, minLength: 1, maxLength: 255 }
+        path: { type: string, description: Absolute audio file path on the host. }
+        loop: { type: boolean }
+        text: { type: string }
+        voice: { type: string }
+        language: { type: string }
+    MicrophonePreset:
+      type: object
+      additionalProperties: false
+      required: [id, name, selection]
+      properties:
+        id:
+          type: string
+          description: Send an empty string to create a preset. Use the returned identifier to edit it.
+          maxLength: 128
+          pattern: "^[A-Za-z0-9_-]*$"
+        name: { type: string, minLength: 1, maxLength: 128 }
+        selection: { $ref: "#/components/schemas/MicrophoneSelection" }
+    MicrophonePresetCollection:
+      type: object
+      additionalProperties: false
+      required: [applicationId, presets]
+      properties:
+        applicationId: { type: string }
+        presets:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/MicrophonePreset" }
+    MicrophoneDeviceRequest:
+      type: object
+      additionalProperties: false
+      required: [deviceId, clientKind, clientInstanceId]
+      properties:
+        deviceId: { type: string, minLength: 1, maxLength: 512 }
+        clientKind: { $ref: "#/components/schemas/ClientKind" }
+        clientInstanceId: { type: string, minLength: 1, maxLength: 256 }
+    MicrophoneSetSourceRequest:
+      type: object
+      additionalProperties: false
+      required: [deviceId, clientKind, clientInstanceId, source]
+      properties:
+        deviceId: { type: string, minLength: 1, maxLength: 512 }
+        clientKind: { $ref: "#/components/schemas/ClientKind" }
+        clientInstanceId: { type: string, minLength: 1, maxLength: 256 }
+        source:
+          type: string
+          description: Select a supported source or use off to disable replacement. Only host can request microphone access.
+        applicationId:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Target app on the iOS Simulator. Silence may reuse the previous selection. Optional for off.
+        path: { type: string, description: Absolute path to the audio file on the host. }
+        loop: { type: boolean, description: Repeat the file until the source changes. }
+        text: { type: string, description: Text to speak. }
+        voice: { type: string, description: Speech voice identifier. }
+        language: { type: string, description: Speech language tag. }
+    MicrophoneState:
+      type: object
+      additionalProperties: false
+      required: [deviceId, supportedSources, source, injecting, pending, permission, history]
+      properties:
+        deviceId: { type: string }
+        supportedSources:
+          description: Available inputs among silence, host, file and speech. Empty on unsupported devices.
+          type: array
+          items: { type: string }
+        unsupportedReason: { type: string }
+        source:
+          type: string
+          description: Active input, off when the app uses its normal input, or unsupported.
+        applicationId: { type: string }
+        injecting: { type: boolean }
+        pending: { type: boolean, description: A capture is waiting for a source choice. }
+        permission: { type: string, description: Host microphone authorization status. }
+        history:
+          type: array
+          description: The most recent events in chronological order.
+          maxItems: 100
+          items: { $ref: "#/components/schemas/MicrophoneEvent" }
+        level:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: Normalized audio level. Absent when the provider has no current measurement.
+    MicrophoneEvent:
+      type: object
+      additionalProperties: false
+      required: [source, kind, timestamp]
+      properties:
+        source: { type: string }
+        kind:
+          type: string
+          description: Source selection (selected) or delivery status (started, finished, failed).
+        timestamp: { type: number, format: double, description: Seconds since the Unix epoch. }
+        duration: { type: number, format: double, minimum: 0, description: Duration in seconds. }
+        text: { type: string }
+        fileName: { type: string }
     CameraDeviceRequest:
       type: object
       additionalProperties: false

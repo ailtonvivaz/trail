@@ -1,0 +1,52 @@
+import TrailAPITypes
+import TrailTools
+
+extension DaemonWireMapper {
+    static func microphone(_ state: MicrophoneState) -> Components.Schemas.MicrophoneState {
+        .init(
+            deviceId: state.deviceID,
+            supportedSources: state.supportedSources,
+            unsupportedReason: state.unsupportedReason,
+            source: state.source,
+            applicationId: state.applicationID,
+            injecting: state.injecting,
+            pending: state.pending,
+            permission: state.permission,
+            history: state.history.map {
+                .init(
+                    source: $0.source,
+                    kind: $0.kind,
+                    timestamp: $0.timestamp,
+                    duration: $0.duration,
+                    text: $0.text,
+                    fileName: $0.fileName
+                )
+            },
+            level: state.level
+        )
+    }
+
+    static func microphonePresets(
+        _ library: DaemonMicrophonePresetStore.Library
+    ) -> Components.Schemas.MicrophonePresetCollection {
+        .init(
+            applicationId: library.applicationID,
+            presets: library.presets.map { preset in
+                let selection = preset.selection
+                return .init(
+                    id: preset.id,
+                    name: preset.name,
+                    selection: .init(
+                        source: selection.source,
+                        applicationId: library.applicationID,
+                        path: selection.path,
+                        loop: selection.loop,
+                        text: selection.text,
+                        voice: selection.voice,
+                        language: selection.language
+                    )
+                )
+            }
+        )
+    }
+}

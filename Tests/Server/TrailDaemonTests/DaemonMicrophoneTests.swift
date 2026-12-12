@@ -1,0 +1,162 @@
+import Foundation
+import Testing
+import TrailAPITypes
+import TrailRuntime
+import TrailRuntimeTestSupport
+import TrailTools
+@testable import TrailDaemon
+
+@Suite("Daemon microphone", .timeLimit(.minutes(1)))
+struct DaemonMicrophoneTests {
+    private struct Provider: MicrophoneProvider {
+        let permission = "notDetermined"
+
+        func supportedSources(for deviceID: DeviceID) -> [String] { ["silence", "speech"] }
+
+        func set(
+            _ selection: MicrophoneSelection,
+            using access: DeviceSessionAccess,
+            onEvent: @escaping @Sendable (MicrophoneProviderEvent) -> Void
+        ) async throws {}
+
+        func stop(deviceID: DeviceID) async {}
+    }
+
+    private let deviceID: DeviceID
+    private let application: DaemonApplication
+    private let owner: SessionOwnerRequest
+    private let selection = MicrophoneSelection(source: "speech", applicationID: "com.example.app", text: "Hello")
+
+    init() throws {
+        let id = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "SIMULATOR")
+        deviceID = id
+        let device = try DeviceDescriptor(
+            deviceID: id, platform: .iOS, environment: .simulator,
+            name: "Simulator", runtime: "iOS", observedState: .started, bootIdentity: "boot",
+            observedMonotonicNanoseconds: 1
+        )
+        let clock = FakeRuntimeClock(now: 1_000)
+        let service = try DaemonRuntimeService(
+            daemonBootID: "boot", adapters: [FakeSessionAdapter(devices: [device])],
+            clock: clock, idGenerator: FakeIDGenerator()
+        )
+        application = DaemonApplication(
+            runtimeService: service, screenStreamClock: clock, microphoneProvider: Provider()
+        )
+        owner = try SessionOwnerRequest(clientKind: .cli, clientInstanceID: "one", operation: "set", correlationID: "c1")
+    }
+
+    @Test("The provider keeps only a daemon lease until the simulator stops")
+    func leaseLifetime() async throws {
+        _ = try await application.setMicrophone(deviceID: deviceID, selection: selection, owner: owner)
+        let leases = try await application.sessionSnapshots().flatMap(\.owners)
+        #expect(leases.map(\.clientKind) == [.daemon])
+        _ = try await application.stopDevice(deviceID: deviceID)
+        let reset = await application.microphoneController.state(deviceID: deviceID)
+        #expect(reset.source == "off")
+        #expect(reset.applicationID == nil)
+        #expect(try await application.sessionSnapshots().flatMap(\.owners) == [])
+        _ = await application.beginShutdown().value
+    }
+
+    @Test("Disabling microphone simulation releases the retained lease")
+    func disableSimulation() async throws {
+        _ = try await application.setMicrophone(deviceID: deviceID, selection: selection, owner: owner)
+        let state = try await application.setMicrophone(
+            deviceID: deviceID, selection: .init(source: "off"), owner: owner
+        )
+        #expect(state.source == "off")
+        #expect(state.applicationID == nil)
+        #expect(try await application.sessionSnapshots().flatMap(\.owners) == [])
+        _ = await application.beginShutdown().value
+    }
+
+    @Test("The topic replays the current source and pushes the same state as a selection")
+    func observation() async throws {
+        let registry = ObservationTopicRegistry.standard(application: application)
+        let topic = try #require(registry.descriptor(named: "microphone"))
+        let feed = try await topic.makeFeed(
+            ObservationKey(topic: "microphone", deviceID: deviceID),
+            ObservationClientIdentity(kind: "test", instanceID: "observer")
+        )
+        let (bodies, continuation) = AsyncStream<Data>.makeStream()
+        let running = Task {
+            defer { continuation.finish() }
+            try await feed.run { body in continuation.yield(body) }
+        }
+        defer { running.cancel() }
+        var iterator = bodies.makeAsyncIterator()
+        let snapshot = try #require(await iterator.next())
+        let decoder = JSONDecoder()
+        let initial = try decoder.decode(Components.Schemas.MicrophoneState.self, from: snapshot)
+        #expect(initial.source == "off")
+        #expect(try await application.sessionSnapshots() == [])
+        let state = try await application.setMicrophone(deviceID: deviceID, selection: selection, owner: owner)
+        let change = try #require(await iterator.next())
+        let pushed = try decoder.decode(Components.Schemas.MicrophoneState.self, from: change)
+        #expect(pushed == DaemonWireMapper.microphone(state))
+        _ = await application.beginShutdown().value
+    }
+
+    @Test("Changing a source still checks the second agent's control reservation")
+    func agentControl() async throws {
+        let previous = try await application.setMicrophone(deviceID: deviceID, selection: selection, owner: owner)
+        let other = try SessionOwnerRequest(clientKind: .mcp, clientInstanceID: "two", operation: "set", correlationID: "c2")
+        let error = await #expect(throws: TrailError.self) {
+            try await application.setMicrophone(deviceID: deviceID, selection: .init(source: "silence"), owner: other)
+        }
+        #expect(error?.code == .deviceControlConflict)
+        #expect(await application.microphoneController.state(deviceID: deviceID) == previous)
+        _ = await application.beginShutdown().value
+    }
+
+    @Test("A rejected first selection releases both leases")
+    func failedSelection() async throws {
+        let error = await #expect(throws: TrailError.self) {
+            try await application.setMicrophone(deviceID: deviceID, selection: .init(source: "speech"), owner: owner)
+        }
+        #expect(error?.code == .invalidArgument)
+        #expect(try await application.sessionSnapshots().flatMap(\.owners) == [])
+        _ = await application.beginShutdown().value
+    }
+
+    @Test("A physical device reports unsupported without acquiring a session", arguments: [
+        DeviceNamespace.iOSDevice, .androidDevice,
+    ])
+    func physicalDevice(namespace: DeviceNamespace) async throws {
+        let physical = try DeviceID(namespace: namespace, nativeIdentifier: "TESTSERIAL01")
+        let state = try await application.microphone(deviceID: physical, owner: owner)
+        #expect(state.source == "unsupported")
+        #expect(state.unsupportedReason == "physicalDevice")
+        #expect(try await application.sessionSnapshots() == [])
+        _ = await application.beginShutdown().value
+    }
+
+    @Test("Doctor flags missing permission while the simulator stays ready")
+    func readiness() async throws {
+        let report = try await application.hostReadiness()
+        #expect(report.canUseTrail)
+        let checks = report.probes.flatMap(\.hostChecks)
+        #expect(checks.map(\.code) == ["host_microphone"])
+        #expect(checks.map(\.status) == [.attention])
+        _ = await application.beginShutdown().value
+    }
+
+    @Test("Only a recording on the same device receives the event, on its video clock")
+    func timeline() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let timeline = try ScreenVideoTimeline(url: url, startedAtMonotonicNanoseconds: 50)
+        let timelines = DaemonMicrophoneTimelines()
+        let other = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "OTHER")
+        let event = MicrophoneEvent(source: "file", kind: "finished", timestamp: 42, duration: 1, fileName: "test.wav")
+        timelines.replace(with: [deviceID: timeline])
+        timelines.append(event, deviceID: other, at: 60)
+        timelines.append(event, deviceID: deviceID, at: 70)
+        timelines.replace(with: [:])
+        timelines.append(event, deviceID: deviceID, at: 80)
+        timeline.close()
+        let received = try JSONDecoder().decode(ScreenVideoEvent.self, from: Data(contentsOf: url))
+        #expect(received == ScreenVideoEvent(t: 20, kind: .microphone, microphone: event))
+    }
+}

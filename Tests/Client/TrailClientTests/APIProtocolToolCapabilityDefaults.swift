@@ -584,6 +584,32 @@ extension APIProtocol {
         )
     }
 
+    func listMicrophonePresets(
+        _ input: Operations.ListMicrophonePresets.Input
+    ) async throws -> Operations.ListMicrophonePresets.Output {
+        throw TrailClientError(code: .internal, message: "Unexpected microphone preset list.")
+    }
+
+    func saveMicrophonePreset(
+        _ input: Operations.SaveMicrophonePreset.Input
+    ) async throws -> Operations.SaveMicrophonePreset.Output {
+        throw TrailClientError(code: .internal, message: "Unexpected microphone preset save.")
+    }
+
+    func deleteMicrophonePreset(
+        _ input: Operations.DeleteMicrophonePreset.Input
+    ) async throws -> Operations.DeleteMicrophonePreset.Output {
+        throw TrailClientError(code: .internal, message: "Unexpected microphone preset deletion.")
+    }
+
+    func getMicrophone(_ input: Operations.GetMicrophone.Input) async throws -> Operations.GetMicrophone.Output {
+        throw TrailClientError(code: .internal, message: "Unexpected microphone read.")
+    }
+
+    func setMicrophone(_ input: Operations.SetMicrophone.Input) async throws -> Operations.SetMicrophone.Output {
+        throw TrailClientError(code: .internal, message: "Unexpected microphone change.")
+    }
+
     func describeCamera(
         _ input: Operations.DescribeCamera.Input
     ) async throws -> Operations.DescribeCamera.Output {

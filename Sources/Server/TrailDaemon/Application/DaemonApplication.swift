@@ -20,6 +20,12 @@ actor DaemonApplication {
     nonisolated let networkEventBroker: NetworkEventBroker
     private let networkTrafficController: DaemonNetworkTrafficController
     private let cameraController: DaemonCameraController
+    nonisolated let microphoneController: MicrophoneController
+    private let microphonePresetStore: DaemonMicrophonePresetStore
+    private let microphoneSessions: DaemonMicrophoneSessions
+    private let microphoneProvider: (any MicrophoneProvider)?
+    private let microphoneGrantSignal = ChangeSignal<Int>()
+    private let microphoneTimelines = DaemonMicrophoneTimelines()
     private let deviceFrameStore: DaemonDeviceFrameStore
 private let deviceModelStore: DaemonDeviceModelStore
     /// The last shell repair asked for each device; the next one waits for it.
@@ -376,7 +382,12 @@ private let deviceModelStore: DaemonDeviceModelStore
     private var scenarioRunController: DaemonScenarioRunController?
     private let actionBatches = DaemonActionBatchController()
     /// The video being recorded on each device; at most one per device.
-    private var videos: [DeviceID: DaemonVideoCaptureController] = [:]
+    private var videos: [DeviceID: DaemonVideoCaptureController] = [:] {
+        didSet {
+            // Shutdown drains the microphone before closing each active video's timeline.
+            if phase == .accepting { microphoneTimelines.replace(with: videos.mapValues(\.timeline)) }
+        }
+    }
     /// One reader of each device's speech journal, shared by the screen reader topics and the
     /// video recordings (which keep what the reader says on their timeline).
     private(set) lazy var screenReaderSpeechFollower = ObservationTopicRegistry.makeScreenReaderSpeechFollower(
@@ -430,6 +441,7 @@ private let deviceModelStore: DaemonDeviceModelStore
         physicalDevicePreferences: PhysicalDevicePreferencesController? = nil,
         // The default never creates a tap (a probe that learns nothing); the bootstrap passes the real probe.
         systemAudio: SystemAudioRecordingIntent = SystemAudioRecordingIntent(probe: { .notDetermined }),
+        microphoneProvider: (any MicrophoneProvider)? = nil,
         commandLink: TrailCommandLink = TrailCommandLink(),
         simulatorProfileStore: (any SimulatorProfileConfiguring)? = nil,
         simulatorProfileOperations: (any SimulatorProfileOperating)? = nil,
@@ -474,6 +486,17 @@ private let deviceModelStore: DaemonDeviceModelStore
             .standardizedFileURL
         self.quitSettings = DaemonQuitSettingsStore(dataDirectory: self.productDataDirectory)
         self.systemAudio = systemAudio
+        self.microphoneProvider = microphoneProvider
+        self.microphonePresetStore = DaemonMicrophonePresetStore(dataDirectory: self.productDataDirectory)
+        let timelines = microphoneTimelines
+        self.microphoneController = MicrophoneController(
+            provider: microphoneProvider,
+            clock: screenStreamClock,
+            onEvent: { deviceID, event in
+                timelines.append(event, deviceID: deviceID, at: screenStreamClock.now())
+            }
+        )
+        self.microphoneSessions = DaemonMicrophoneSessions(service: runtimeService, controller: microphoneController)
         self.captureSettings = DaemonCaptureSettingsStore(
             dataDirectory: self.productDataDirectory,
             systemAudio: systemAudio
@@ -564,7 +587,7 @@ private let deviceModelStore: DaemonDeviceModelStore
 
     func hostReadiness() async throws -> HostReadinessReport {
         try requireAdmission()
-        return try await runtimeService.hostReadiness()
+        return try await runtimeService.hostReadiness(microphonePermission: microphoneProvider?.permission)
     }
 
     /// A signal each time the host readiness may read differently: a device appeared or went
@@ -577,6 +600,7 @@ private let deviceModelStore: DaemonDeviceModelStore
             platformSetup.structuralChanges(),
             adbLocalNetworkEvidenceChanges(),
             frameRepairSignal.changes(),
+            microphoneGrantSignal.changes(),
         ])
     }
 
@@ -776,6 +800,7 @@ private let deviceModelStore: DaemonDeviceModelStore
         runtimeTransition: @escaping @Sendable () async throws -> Result
     ) async throws -> Result {
         let runtimeStop = Task { try await runtimeTransition() }
+        await microphoneSessions.stop(deviceID: deviceID)
 
         let targetPendingScreen = keepingSessionOwners ? [] : pendingScreenStreamOpens.values.filter {
             $0.deviceID == deviceID
@@ -1144,6 +1169,7 @@ private let deviceModelStore: DaemonDeviceModelStore
         let runtimeService = runtimeService
         let crashMonitor = crashMonitor
         let cameraController = cameraController
+        let microphoneSessions = microphoneSessions
         syncSessionCompanions(only: DaemonApplication.startedDevices(observation.initial))
         enum Change: Sendable {
             case devices(DeviceDiscoverySnapshot)
@@ -1175,6 +1201,7 @@ private let deviceModelStore: DaemonDeviceModelStore
                     latest = snapshot
                     started = DaemonApplication.startedDevices(snapshot)
                     await cameraController.devicesObserved(snapshot)
+                    await microphoneSessions.devicesObserved(snapshot)
                     await self?.syncSessionCompanions(only: started)
                 case let .owned(devices):
                     ownedNow = devices
@@ -3072,6 +3099,54 @@ private let deviceModelStore: DaemonDeviceModelStore
         return try await networkTrafficController.reconcileCondition(trafficID: trafficID)
     }
 
+    nonisolated func microphonePresetChanges(applicationID: String) -> AsyncStream<Void> {
+        microphonePresetStore.changes(applicationID: applicationID)
+    }
+
+    func microphonePresets(applicationID: String) async throws -> DaemonMicrophonePresetStore.Library {
+        try requireAdmission()
+        return try await microphonePresetStore.list(applicationID: applicationID)
+    }
+
+    func saveMicrophonePreset(
+        id: String,
+        name: String,
+        selection: MicrophoneSelection
+    ) async throws -> DaemonMicrophonePresetStore.Library {
+        try requireAdmission()
+        return try await microphonePresetStore.save(id: id, name: name, selection: selection)
+    }
+
+    func deleteMicrophonePreset(applicationID: String, id: String) async throws -> DaemonMicrophonePresetStore.Library {
+        try requireAdmission()
+        return try await microphonePresetStore.delete(applicationID: applicationID, id: id)
+    }
+
+    func microphone(deviceID: DeviceID, owner: SessionOwnerRequest) async throws -> MicrophoneState {
+        try requireAdmission()
+        let state = await microphoneController.state(deviceID: deviceID)
+        guard state.unsupportedReason == nil else { return state }
+        return try await runtimeService.withMicrophoneSession(deviceID: deviceID, owner: owner) { [microphoneController] _ in
+            await microphoneController.state(deviceID: deviceID)
+        }
+    }
+
+    func setMicrophone(
+        deviceID: DeviceID,
+        selection: MicrophoneSelection,
+        owner: SessionOwnerRequest
+    ) async throws -> MicrophoneState {
+        try requireAdmission()
+        let state = await microphoneController.state(deviceID: deviceID)
+        try state.requireSupport()
+        defer {
+            if state.permission != microphoneProvider?.permission { microphoneGrantSignal.notifyAll() }
+        }
+        return try await runtimeService.withMicrophoneSession(deviceID: deviceID, owner: owner) { [microphoneSessions] access in
+            try await microphoneSessions.set(selection, using: access)
+        }
+    }
+
     func describeCamera(
         deviceID: DeviceID,
         owner: SessionOwnerRequest
@@ -4151,6 +4226,8 @@ private let deviceModelStore: DaemonDeviceModelStore
         let networkEventBroker = self.networkEventBroker
         let networkTrafficController = self.networkTrafficController
         let cameraController = self.cameraController
+        let microphoneSessions = self.microphoneSessions
+        let microphoneTimelines = self.microphoneTimelines
         let platformSetup = self.platformSetup
         let runtimeService = self.runtimeService
         let daemonBootID = runtimeService.daemonBootID
@@ -4158,9 +4235,14 @@ private let deviceModelStore: DaemonDeviceModelStore
         let logger = Self.shutdownLogger
         let task = Task { [weak self] in
             logger.info("Daemon shutdown started")
-            // Connections first: their closes release Runtime leases the Runtime then tears down.
+            // Finish microphone events before closing videos. Closing connections releases
+            // the leases the Runtime then tears down.
             // Each stage is bounded, so one close that never resumes cannot keep the process
             // alive with its listener already gone.
+            _ = await DaemonShutdownStage.run(
+                "microphone", timeout: stageTimeout, logger: logger
+            ) { await microphoneSessions.shutdown() }
+            microphoneTimelines.replace(with: [:])
             _ = await DaemonShutdownStage.run(
                 "connections", timeout: stageTimeout, logger: logger
             ) {

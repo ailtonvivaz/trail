@@ -305,7 +305,7 @@ struct DaemonRuntimeService: Sendable {
 
     private static let ownershipLogger = TrailLogger(.daemon, "device-ownership")
 
-    func hostReadiness() async throws -> HostReadinessReport {
+    func hostReadiness(microphonePermission: String? = nil) async throws -> HostReadinessReport {
         let probes = try await withThrowingTaskGroup(
             of: HostReadinessProbe.self,
             returning: [HostReadinessProbe].self
@@ -313,7 +313,8 @@ struct DaemonRuntimeService: Sendable {
             for adapter in adapters {
                 group.addTask {
                     do {
-                        return try await adapter.probeHostReadiness()
+                        let probe = try await adapter.probeHostReadiness()
+                        return try probe.checkingMicrophone(permission: microphonePermission)
                     } catch is CancellationError {
                         throw CancellationError()
                     } catch let error as TrailError where error.code == .cancelled {
@@ -1584,6 +1585,18 @@ struct DaemonRuntimeService: Sendable {
             return try await toolbox.probeNetworkProxy(request, using: access)
         } catch {
             throw Self.publicError(error, operation: "probe Network proxy")
+        }
+    }
+
+    func withMicrophoneSession(
+        deviceID: DeviceID,
+        owner: SessionOwnerRequest,
+        operation: @Sendable (DeviceSessionAccess) async throws -> MicrophoneState
+    ) async throws -> MicrophoneState {
+        do {
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, operation: operation)
+        } catch {
+            throw Self.publicError(error, operation: "access the microphone")
         }
     }
 

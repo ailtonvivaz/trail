@@ -194,6 +194,7 @@ public enum TrailDaemonBootstrap {
             productDataDirectory: configuration.dataDirectory,
             physicalDevicePreferences: physicalDevicePreferences,
             systemAudio: systemAudio,
+            microphoneProvider: platform.microphoneProvider,
             simulatorProfileStore: platform.simulatorProfileStore,
             simulatorProfileOperations: platform.simulatorProfileOperations,
             platformSetupProviders: platform.platformSetupProviders,
@@ -320,6 +321,7 @@ public enum TrailDaemonBootstrap {
     private struct PlatformComposition {
         let adapters: [any SessionAdapter]
         let toolProviders: [any ToolProvider]
+        var microphoneProvider: (any MicrophoneProvider)?
         /// Work a previous daemon left unfinished on a device, undone before this one serves.
         var recoverPendingWork: @Sendable () async -> Void = {}
         /// How Trail runs Simulators: the config everyone shares, and the platform that applies it.
@@ -533,6 +535,7 @@ public enum TrailDaemonBootstrap {
                 androidToolsProvider,
                 androidDeviceToolsProvider,
             ],
+            microphoneProvider: IOSSimulatorMicrophoneProvider(hooks: hooksCoordinator),
             recoverPendingWork: { await iosAdapter.recoverPendingSlimBoots() },
             simulatorProfileStore: profileStore,
             simulatorProfileOperations: iosAdapter,
