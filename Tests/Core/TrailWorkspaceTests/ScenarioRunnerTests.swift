@@ -10,9 +10,15 @@ struct ScenarioRunnerTests {
 
     @Test("Steps run in order and the first failure skips later input while preserving evidence")
     func firstFailureStops() async throws {
-        let actions = RecordedActions()
-        let fixture = try Self.makeFixture(onAction: { actions.append($0) })
-        // The fake screen stays on the same button after a tap.
+        let (taps, input) = AsyncStream<Void>.makeStream()
+        let fixture = try Self.makeFixture(onAction: { _ in input.yield(()) })
+        let next = try Self.observation(button: "Done")
+        // Advance the fake screen on dispatch, independent of how many reads grounding needs.
+        async let update: Void = {
+            for await _ in taps {
+                await fixture.adapter.setPerceptionSequence([next], applicationID: Self.applicationID)
+            }
+        }()
         let scenario = try ScenarioParser.parse("""
         name: Runner
         app: \(Self.applicationID)
@@ -20,18 +26,21 @@ struct ScenarioRunnerTests {
           SECRET: { secret: true, required: true }
         steps:
           - tap: Continue
-            timeout: 200ms
           - assertVisible: { id: primary, role: button }
-          - assertText: { id: primary, text: Continue }
+          - assertText: { id: primary, text: Done }
           - assertVisible: Missing
             timeout: 200ms
-          - tap: Continue
+          - tap: Done
         """).get()
         let (run, published) = try await Self.run(scenario, fixture: fixture, env: ["SECRET": "hunter2"])
 
+        input.finish()
+        await update
+        let inputs = await fixture.adapter.recordedEvents().filter { $0.stage == .input }
         #expect(run.verdict == .failed)
         #expect(run.steps.map(\.verdict) == [.passed, .passed, .passed, .failed, .skipped])
-        #expect(actions.all.count == 1)
+        #expect(inputs.map(\.detail) == ["element:tap"])
+        #expect(run.steps[0].message == nil)
         #expect(run.steps[3].code == ScenarioRunStep.Code.assertionFailed)
         #expect(run.steps[3].message?.contains("notFound") == true)
         #expect(run.steps[0].evidence?.screenshot == "steps/000-screenshot.png")
@@ -211,29 +220,13 @@ struct ScenarioRunnerTests {
         return (run, published.all)
     }
 
-    static func makeFixture(
-        platform: DevicePlatform = .iOS,
-        onAction: (@Sendable (PlatformInputAction) -> Void)? = nil
-    ) throws -> Fixture {
-        let device = try DeviceDescriptor(
-            deviceID: DeviceID(
-                namespace: platform == .iOS ? .iOSSimulator : .androidEmulator,
-                nativeIdentifier: "scenario-device"
-            ),
-            platform: platform,
-            environment: platform == .iOS ? .simulator : .emulator,
-            name: "Scenario Device",
-            runtime: "Fake",
-            observedState: .started,
-            bootIdentity: "boot-scenario",
-            observedMonotonicNanoseconds: 1
-        )
+    static func observation(button: String) throws -> PlatformPerceptionObservation {
         let geometry = try ScreenGeometry(
             viewportInScreenPoints: ScreenRect(x: 0, y: 0, width: 100, height: 200),
             pixelSize: ScreenPixelSize(width: 200, height: 400),
             scale: 2
         )
-        let observation = PlatformPerceptionObservation(
+        return PlatformPerceptionObservation(
             applicationID: applicationID,
             geometry: geometry,
             nodes: [
@@ -251,12 +244,33 @@ struct ScenarioRunnerTests {
                     role: .button,
                     platformRole: "Button",
                     accessibilityIdentifier: "primary",
-                    label: "Continue",
+                    label: button,
                     frameInScreenPoints: try ScreenRect(x: 10, y: 20, width: 80, height: 44),
                     enabled: true
                 ),
             ]
         )
+    }
+
+    static func makeFixture(
+        platform: DevicePlatform = .iOS,
+        onAction: (@Sendable (PlatformInputAction) -> Void)? = nil
+    ) throws -> Fixture {
+        let device = try DeviceDescriptor(
+            deviceID: DeviceID(
+                namespace: platform == .iOS ? .iOSSimulator : .androidEmulator,
+                nativeIdentifier: "scenario-device"
+            ),
+            platform: platform,
+            environment: platform == .iOS ? .simulator : .emulator,
+            name: "Scenario Device",
+            runtime: "Fake",
+            observedState: .started,
+            bootIdentity: "boot-scenario",
+            observedMonotonicNanoseconds: 1
+        )
+        let observation = try observation(button: "Continue")
+        let geometry = observation.geometry
         let output = FakeOutputFixture(
             screen: geometry,
             screenshot: try PlatformScreenshot(
