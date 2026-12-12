@@ -108,11 +108,13 @@ surface only proves it calls the core and shapes the answer:
 | Daemon routes and topics | `TrailDaemonTests` (including `ObservationTopicContractTests`), `TrailWireContractTests` |
 | Client calls and topic decoding | `TrailClientTests` |
 | CLI output and envelope | `TrailCLITests` |
-| MCP tool, catalog, budgets, skill map | `TrailMCPTests` (build `swift build --package-path Executables` first) |
+| MCP tool, catalog, budgets, skill map | `TrailMCPTests` |
+| CLI and MCP subprocesses on macOS | `TrailExecutableTests` in the `Executables` package |
 | App logic that cannot move to a package | `Apps/TrailDesktop/Tests` |
 
 Touched the MCP surface? Run the whole target once before you open the pull request:
-`timeout 1200 swift test --filter 'TrailMCPTests\.'`.
+`timeout 1200 swift test --filter 'TrailMCPTests\.'`. On macOS, also check the built CLI with
+`timeout 900 swift test --package-path Executables --filter '^TrailExecutableTests\.'`.
 
 ## 9. See it work
 

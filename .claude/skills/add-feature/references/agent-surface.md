@@ -78,7 +78,7 @@ agreement in the proposal issue.
 
 ## Tests to run
 
-All in `TrailMCPTests` (build `swift build --package-path Executables` first):
+The root package covers these cases in `TrailMCPTests`.
 
 - `TrailMCPToolsetTests`: one toolset per tool, summaries, all four hints.
 - `TrailMCPToolContractTests`: description length, destructive and interrupting lists, always-load set.
@@ -88,3 +88,5 @@ All in `TrailMCPTests` (build `swift build --package-path Executables` first):
   `FakeTrailMCPClient`.
 
 Run the whole target once before you open the pull request: `timeout 1200 swift test --filter 'TrailMCPTests\.'`.
+On macOS, run `timeout 900 swift test --package-path Executables --filter '^TrailExecutableTests\.'`
+to verify the catalog and stdio behavior of the built CLI.
