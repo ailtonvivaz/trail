@@ -126,6 +126,37 @@ struct DeviceCatalogTests {
             #expect(error.details.contains(.init(key: "deviceId", value: a.deviceID.rawValue)))
         }
         #expect(try await catalog.resolve(second) == b)
+        await probe.replaceDevices([a, b])
+        await catalog.invalidate()
+        #expect(try await catalog.resolve(first) == a)
+    }
+
+    @Test("A replacement with the same name and platform cannot inherit a binding")
+    func replacedDevice() async throws {
+        let original = try Self.device(nativeID: "a", name: "Phone")
+        let replacement = try Self.device(nativeID: "b", name: "Phone")
+        let probe = ResidentCatalogDiscoveryProbe(snapshot: .init(devices: [], diagnostics: []))
+        let catalog = DeviceCatalog(discover: { await probe.discover() })
+        await #expect(throws: TrailError.self) {
+            _ = try await catalog.resolve("@session:one:@started")
+        }
+        let defaults = ["@session:one:@started", "@session:two:Phone", "@session:three:ios"]
+        await probe.replaceDevices([original])
+        await catalog.invalidate()
+        for selector in defaults {
+            #expect(try await catalog.resolve(selector) == original)
+        }
+        await probe.replaceDevices([replacement])
+        await catalog.invalidate()
+        for selector in defaults {
+            do {
+                _ = try await catalog.resolve(selector)
+                Issue.record("A replacement inherited the binding")
+            } catch let error as TrailError {
+                #expect(error.code == .deviceNotFound)
+            }
+        }
+        #expect(try await catalog.resolve("Phone") == replacement)
     }
 
     private static func device(nativeID: String, name: String) throws -> DeviceDescriptor {
