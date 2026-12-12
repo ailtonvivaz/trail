@@ -59,10 +59,14 @@ struct DeviceMirrorFrame<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vi
                     DeviceShellView(
                         frame: frame,
                         onHardwareButton: isLive ? { [model] button, phase in
+                            if model.presence.isControlledByAgent {
+                                if phase == .down { model.presence.notifyBlockedInput() }
+                                return
+                            }
                             model.hardwareButton(button, phase: phase)
                         } : nil,
-                        // Another client uses the device: the ring around it, in that client's color.
-                        presenceGlow: isLive ? model.presence.ringColor.map { Color(platform: $0) } : nil
+                        // An agent controls the device: the ring around it, in that agent's brand color.
+                        presenceGlow: isLive ? model.presence.ringColor : nil
                     ) { _ in
                         screenContent(shellTurns: shellTurns)
                     } fallback: {

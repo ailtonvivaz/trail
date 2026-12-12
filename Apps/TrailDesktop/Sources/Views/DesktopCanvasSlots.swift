@@ -15,6 +15,10 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
     var detached = false
     /// An app file is dragged over the canvas (`DeviceCanvasView`).
     var isInstallDropTargeted = false
+    /// Whether a video recording is active on this device (Capture never drops while recording).
+    var isRecording = false
+
+    var hasTrailingCapture: Bool { true }
 
     @ViewBuilder
     func header() -> some View {

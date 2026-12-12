@@ -44,6 +44,7 @@ private let requiredClientErrorCodes: [TrailClientErrorCode] = [
     .fillVerificationFailed,
     .runnerIncompatible,
     .claimConflict,
+    .deviceControlConflict,
     .cancelled,
     .timeout,
     .sessionStale,

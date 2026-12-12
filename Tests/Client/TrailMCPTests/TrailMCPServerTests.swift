@@ -64,7 +64,7 @@ struct TrailMCPServerTests {
         }
 
         let first = tools()
-        #expect(first.count == 131)
+        #expect(first.count == 133)
         #expect(first == tools())
     }
 
@@ -174,7 +174,7 @@ struct TrailMCPServerTests {
         }
 
         #expect(Set(try names(.default)) == Set(TrailToolset.basic.toolNames))
-        #expect(try names(.init(includesAll: true)).count == 131)
+        #expect(try names(.init(includesAll: true)).count == 133)
     }
 
     @Test("toolsets and exact tools compose as a stable union")

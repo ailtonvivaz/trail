@@ -6942,82 +6942,6 @@
         }
       }
     },
-    "presence.legend.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Using This Device"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usando Este Dispositivo"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在使用此设备"
-          }
-        }
-      }
-    },
-    "presence.using.more %@ %lld": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%1$@ and %2$lld more are using this device"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%1$@ and %2$lld more are using this device"
-                }
-              }
-            }
-          }
-        },
-        "pt-BR": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%1$@ e mais %2$lld estão usando este dispositivo"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%1$@ e mais %2$lld estão usando este dispositivo"
-                }
-              }
-            }
-          }
-        },
-        "zh-Hans": {
-          "variations": {
-            "plural": {
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%1$@和另外%2$lld个客户端正在使用此设备"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "presence.using.one %@": {
       "extractionState": "manual",
       "localizations": {
@@ -7037,29 +6961,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@正在使用此设备"
-          }
-        }
-      }
-    },
-    "presence.using.two %@ %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ and %2$@ are using this device"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ e %2$@ estão usando este dispositivo"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@和%2$@正在使用此设备"
           }
         }
       }
@@ -9864,6 +9765,150 @@
           "stringUnit": {
             "state": "translated",
             "value": "你已在Trail中停止使用此设备。再次使用以继续。"
+          }
+        }
+      }
+    },
+    "control.agent_using %@": {
+      "comment": "Bottom watch-mode pill label showing which agent is currently using the device.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is using"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ está usando"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@正在使用"
+          }
+        }
+      }
+    },
+    "control.take_over": {
+      "comment": "Bottom watch-mode button that clears the controlling agent reservation and restores human controls.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take Over"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assumir"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接管"
+          }
+        }
+      }
+    },
+    "control.take_over_help": {
+      "comment": "Help tooltip for the Take Over button in watch mode.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take over control of this device"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assumir o controle deste dispositivo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接管此设备的控制权"
+          }
+        }
+      }
+    },
+    "error.device_control_conflict": {
+      "comment": "Error message shown when another agent holds exclusive control of the device.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another tool is using this device. Take over control or wait a moment, then try again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outra ferramenta está usando este dispositivo. Assuma o controle ou aguarde um momento e tente novamente."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一工具正在使用此设备。请接管控制权或稍候重试。"
+          }
+        }
+      }
+    },
+    "input.fold_poses_more_help": {
+      "comment": "Help tooltip for the overflow button that opens additional foldable poses.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More fold poses"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais poses de dobra"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多折叠姿态"
+          }
+        }
+      }
+    },
+    "input.fold_pose_help": {
+      "comment": "Help tooltip for the single foldable pose menu button in compact widths.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose fold pose"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolher pose de dobra"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择折叠姿态"
           }
         }
       }

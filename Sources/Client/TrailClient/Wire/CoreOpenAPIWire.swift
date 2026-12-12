@@ -162,6 +162,46 @@ struct CoreOpenAPIWire: TrailClientCoreWire, WireResponseValidating {
         }
     }
 
+    func deviceControl(deviceID: String) async throws -> DeviceControlState {
+        do {
+            switch try await api.getDeviceControl(
+                headers: .init(xTrailProtocolVersion: requestedProtocol.description),
+                body: .json(.init(deviceId: deviceID))
+            ) {
+            case let .ok(response):
+                try validateProtocolHeader(response.headers.xTrailProtocolVersion)
+                let state = try GeneratedModelMapper.deviceControl(response.body.json)
+                try validateMetadata(state.metadata)
+                return state
+            case let .default(_, response):
+                try validateProtocolHeader(response.headers.xTrailProtocolVersion)
+                throw GeneratedModelMapper.clientError(try response.body.json.error)
+            }
+        } catch {
+            throw normalize(error)
+        }
+    }
+
+    func releaseDeviceControl(deviceID: String) async throws -> DeviceControlReleaseReceipt {
+        do {
+            switch try await api.releaseDeviceControl(
+                headers: .init(xTrailProtocolVersion: requestedProtocol.description),
+                body: .json(.init(deviceId: deviceID))
+            ) {
+            case let .ok(response):
+                try validateProtocolHeader(response.headers.xTrailProtocolVersion)
+                let receipt = try GeneratedModelMapper.deviceControlRelease(response.body.json)
+                try validateMetadata(receipt.metadata)
+                return receipt
+            case let .default(_, response):
+                try validateProtocolHeader(response.headers.xTrailProtocolVersion)
+                throw GeneratedModelMapper.clientError(try response.body.json.error)
+            }
+        } catch {
+            throw normalize(error)
+        }
+    }
+
     func useDevice(deviceID: String) async throws -> DeviceUseReceipt {
         do {
             // The daemon answers when the use is in use or failed, up to its own 60 s deadline.

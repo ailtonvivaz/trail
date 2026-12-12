@@ -1,29 +1,32 @@
 import AppKit
 import Observation
 import SwiftUI
+import TrailAppUI
 
-/// One window per detached device (`DesktopAppState.detachDevice`): the device's canvas as the main
-/// window shows it, without the app pill, the sidebar or the inspector, which stays in the main
-/// window and follows the selected device. Title and system in the title bar, one toolbar capsule
-/// (back to the main window, the device menu), as Device Hub. A phone's window keeps the device's
-/// shape; a foldable changes shape with every pose, so its window opens about square.
+/// One window per detached device (`DesktopAppState.detachDevice`): the device's canvas without
+/// the app pill, sidebar or inspector. Uses a native unified title bar (`window.title`,
+/// `window.subtitle`, traffic lights) paired with an `NSTitlebarAccessoryViewController(.right)`
+/// so trailing controls fold cleanly into `⋯` without AppKit's `»` overflow chevron, and opens
+/// fitted to the device's ideal shape while allowing free resize down to a compact minimum.
 @MainActor
 final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
     private let state: DesktopAppState
     private let focusMainWindow: () -> Void
     private var windows: [String: NSWindow] = [:]
     private var minimums: [String: DetachedWindowMinimum] = [:]
+    private var accessories: [String: DetachedTitlebarAccessory] = [:]
+    /// The shape each window was last fitted to: an observation that fires for a write of the
+    /// same value (an agent acting rewrites the workspace's state) must not undo the owner's resize.
+    private var shapes: [String: WindowShape] = [:]
 
     /// The title bar's height over the content (`fullSizeContentView`).
     static let titlebarHeight: CGFloat = 52
-    /// Traffic lights, the title and subtitle, the toolbar capsule.
-    private static let toolbarMinimumWidth: CGFloat = 300
+    /// Minimum width for traffic lights and trailing controls.
+    private static let toolbarMinimumWidth: CGFloat = 210
     /// The controls row: pill height plus the detached spacing above and margin under it.
     private static var controlsHeight: CGFloat {
         38 + DeviceCanvasView.detachedControlsSpacing + DeviceCanvasView.detachedBottomMargin
     }
-    /// A foldable's window, never smaller: the poses row and the 3D model fit.
-    private static let foldableMinimum = NSSize(width: 480, height: 640)
 
     init(state: DesktopAppState, focusMainWindow: @escaping () -> Void) {
         self.state = state
@@ -45,27 +48,44 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
             rootView: DetachedDeviceView(
                 state: state,
                 deviceID: deviceID,
-                minimum: minimum,
-                focusMainWindow: focusMainWindow
+                minimum: minimum
             )
             .environment(state.captures)
         )
         // The hosting controller owns the window's minimum: it comes from the view's min frame.
         host.sizingOptions = [.minSize]
-        host.sceneBridgingOptions = [.toolbars, .title]
         let window = NSWindow(contentViewController: host)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
+        // Empty unified toolbar keeps the 52 pt titlebar height and native title/subtitle while
+        // trailing controls live in `DetachedTitlebarAccessory` so AppKit never collapses `⋯` into `»`.
+        window.toolbar = NSToolbar(identifier: "DetachedDevice")
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.title = workspace.device.name
+        window.subtitle = workspace.device.runtimeDisplayName ?? ""
         window.tabbingMode = .disallowed
+
+        let accessory = DetachedTitlebarAccessory(
+            state: state,
+            deviceID: deviceID,
+            window: window,
+            focusMainWindow: focusMainWindow
+        )
+        window.addTitlebarAccessoryViewController(accessory)
+        accessories[deviceID] = accessory
+
         let autosave = "DetachedDevice \(deviceID)"
         fit(window, workspace: workspace, minimum: minimum, turning: false)
         window.setFrameAutosaveName(autosave)
         if !window.setFrameUsingName(autosave) {
-            window.center()
+            if let area = (NSApp.mainWindow?.screen ?? NSScreen.main)?.visibleFrame {
+                let size = window.frame.size
+                window.setFrameOrigin(NSPoint(x: area.midX - size.width / 2, y: area.midY - size.height / 2))
+            } else {
+                window.center()
+            }
         }
         windows[deviceID] = window
         observeShape(of: deviceID, window: window)
@@ -80,6 +100,7 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
     func close(_ deviceID: String) {
         guard let window = windows.removeValue(forKey: deviceID) else { return }
         minimums[deviceID] = nil
+        accessories[deviceID] = nil
         window.close()
     }
 
@@ -102,29 +123,35 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
         else { return }
         windows[deviceID] = nil
         minimums[deviceID] = nil
+        accessories[deviceID] = nil
         // Closing the window is going back: the device returns to the main window.
         state.attachDevice(deviceID)
     }
 
-    /// A phone locks resize to its canvas' shape (shell plus controls row and title bar) and
-    /// swaps it, keeping its scale, on a turn. The shell is the device's own when known.
+    /// Opens fitted to the device's ideal shape, then allows free resize down to the compact
+    /// minimum (no `contentAspectRatio` lock, matching foldables and macOS window tiling).
     private func fit(
         _ window: NSWindow,
         workspace: DeviceWorkspaceController,
         minimum: DetachedWindowMinimum,
-        turning: Bool
+        turning: Bool,
+        resizesWindow: Bool = true
     ) {
         let visibleHeight = (window.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
+        let compactRow: CGFloat = workspace.device.platform == .android ? 200 : 170
+        let minWidth = max(compactRow + DeviceCanvasView.margin * 2, Self.toolbarMinimumWidth)
+        window.contentResizeIncrements = NSSize(width: 1, height: 1)
+
         if workspace.isFoldable {
-            window.resizeIncrements = NSSize(width: 1, height: 1)
-            minimum.size = Self.foldableMinimum
-            if !turning {
+            minimum.size = CGSize(width: max(minWidth, 260), height: 420)
+            if !turning, resizesWindow {
                 // The box every pose fits in, so a pose never resizes the window.
                 let side = visibleHeight * 0.72
                 window.setContentSize(NSSize(width: side, height: side))
             }
             return
         }
+
         let frameSize = workspace.deviceFrame.frame?.frameSize ?? CGSize(width: 300, height: 640)
         let upright = frameSize.width / max(frameSize.height, 1)
         let long: CGFloat = 640
@@ -132,18 +159,18 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
             ? NSSize(width: long, height: long * upright)
             : NSSize(width: long * upright, height: long)
         let base = NSSize(
-            width: shell.width + DeviceCanvasView.margin * 2,
+            width: max(shell.width, 300) + DeviceCanvasView.margin * 2,
             height: shell.height + Self.controlsHeight + Self.titlebarHeight
         )
-        let previous = window.contentAspectRatio
-        let current = window.contentRect(forFrameRect: window.frame).size
-        let scale = turning && previous.height > 0
-            ? max(current.width, current.height) / max(previous.width, previous.height)
-            : visibleHeight * 0.8 / max(base.width, base.height)
-        window.contentAspectRatio = base
-        let minimumScale = max(Self.minimumRowWidth(workspace) / base.width, 0.45)
-        minimum.size = CGSize(width: base.width * minimumScale, height: base.height * minimumScale)
-        let size = NSSize(width: base.width * scale, height: base.height * scale)
+        let minHeight: CGFloat = workspace.screenShowsWide ? 260 : 380
+        minimum.size = CGSize(width: minWidth, height: minHeight)
+        guard resizesWindow else { return }
+
+        let scale = visibleHeight * 0.8 / max(base.width, base.height)
+        let size = NSSize(
+            width: max(base.width * scale, minWidth),
+            height: max(base.height * scale, minHeight)
+        )
         guard turning else {
             window.setContentSize(size)
             return
@@ -158,21 +185,17 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
         window.setFrame(window.frameRect(forContentRect: content), display: true, animate: true)
     }
 
-    /// Never narrower than the controls row (the pills never clip) nor the title bar's items.
-    private static func minimumRowWidth(_ workspace: DeviceWorkspaceController) -> CGFloat {
-        let pills: CGFloat = workspace.device.platform == .android ? 260 : 230
-        return max(pills + DeviceCanvasView.margin * 2, toolbarMinimumWidth)
-    }
-
-    /// The window follows the device's shape: a turn, its shell resolving, the workspace replaced
-    /// by a new daemon boot.
+    /// The window follows the device's shape and title metadata across turns, shell resolutions,
+    /// and daemon restarts.
     private func observeShape(of deviceID: String, window: NSWindow) {
         let shape = withObservationTracking {
             let workspace = state.detachedWorkspaces[deviceID]
             return WindowShape(
                 wide: workspace?.screenShowsWide ?? false,
                 frame: workspace?.deviceFrame.frame?.frameSize,
-                foldable: workspace?.isFoldable ?? false
+                foldable: workspace?.isFoldable ?? false,
+                name: workspace?.device.name ?? "",
+                subtitle: workspace?.device.runtimeDisplayName ?? ""
             )
         } onChange: { [weak self, weak window] in
             Task { @MainActor in
@@ -180,17 +203,146 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
                       let workspace = self.state.detachedWorkspaces[deviceID],
                       let minimum = self.minimums[deviceID]
                 else { return }
-                self.fit(window, workspace: workspace, minimum: minimum, turning: true)
+                window.title = workspace.device.name
+                window.subtitle = workspace.device.runtimeDisplayName ?? ""
+                let previous = self.shapes[deviceID]
                 self.observeShape(of: deviceID, window: window)
+                guard let current = self.shapes[deviceID], current != previous else { return }
+                // Only a turn or a fold changes the window's size; a new shell or a rename only
+                // refreshes the minimum, so a window the owner made smaller stays as they left it.
+                let reshapes = previous.map { $0.wide != current.wide || $0.foldable != current.foldable } ?? true
+                self.fit(window, workspace: workspace, minimum: minimum, turning: true, resizesWindow: reshapes)
             }
         }
-        _ = shape
+        shapes[deviceID] = shape
     }
 
     private struct WindowShape: Equatable {
         let wide: Bool
         let frame: CGSize?
         let foldable: Bool
+        let name: String
+        let subtitle: String
+    }
+}
+
+/// Official AppKit `.right` titlebar accessory for detached device windows: keeps native
+/// `window.title`, `window.subtitle`, and traffic lights while showing `[ pip.exit | ⋯ ]` when
+/// wide (`>= 270 pt`), folding "Return to Main Window" into `⋯` when narrow (`245–269 pt`), and
+/// hiding the truncated title (`< 245 pt`) while surfacing the device header inside `⋯`.
+@MainActor
+private final class DetachedTitlebarAccessory: NSTitlebarAccessoryViewController {
+    @Observable
+    final class Model {
+        var compact = false
+        var titleHidden = false
+    }
+
+    private let model = Model()
+    private var resizeObserver: (any NSObjectProtocol)?
+
+    init(
+        state: DesktopAppState,
+        deviceID: String,
+        window: NSWindow,
+        focusMainWindow: @escaping () -> Void
+    ) {
+        super.init(nibName: nil, bundle: nil)
+        layoutAttribute = .right
+        let reattach: @MainActor () -> Void = {
+            state.attachAndSelectDevice(deviceID)
+            focusMainWindow()
+        }
+        let hosting = NSHostingView(
+            rootView: DetachedTitlebarControls(
+                state: state,
+                deviceID: deviceID,
+                model: model,
+                onReattach: reattach
+            )
+        )
+        view = hosting
+        updateLayout(for: window, force: true)
+        resizeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResizeNotification,
+            object: window,
+            queue: .main
+        ) { [weak self, weak window] _ in
+            MainActor.assumeIsolated {
+                guard let self, let window else { return }
+                self.updateLayout(for: window, force: false)
+            }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is unavailable")
+    }
+
+    isolated deinit {
+        if let resizeObserver {
+            NotificationCenter.default.removeObserver(resizeObserver)
+        }
+    }
+
+    private func updateLayout(for window: NSWindow, force: Bool) {
+        let width = window.frame.width
+        let shouldCompact = width < 270
+        let shouldHideTitle = width < 245
+        if force || model.titleHidden != shouldHideTitle {
+            model.titleHidden = shouldHideTitle
+            window.titleVisibility = shouldHideTitle ? .hidden : .visible
+        }
+        guard force || model.compact != shouldCompact else { return }
+        model.compact = shouldCompact
+        let slotWidth: CGFloat = shouldCompact ? 54 : 92
+        view.setFrameSize(NSSize(width: slotWidth, height: max(view.frame.height, DetachedDeviceWindows.titlebarHeight)))
+    }
+}
+
+private struct DetachedTitlebarControls: View {
+    @Bindable var state: DesktopAppState
+    let deviceID: String
+    let model: DetachedTitlebarAccessory.Model
+    let onReattach: @MainActor () -> Void
+    @Namespace private var glass
+
+    /// Return to Main Window moves into the `⋯` menu when the window is too narrow to show its button.
+    private var foldedReattach: (() -> Void)? {
+        guard model.compact else { return nil }
+        return { onReattach() }
+    }
+
+    var body: some View {
+        if let workspace = state.detachedWorkspaces[deviceID] {
+            let headerTitle: String? = if model.titleHidden {
+                if let runtime = workspace.device.runtimeDisplayName, !runtime.isEmpty {
+                    "\(workspace.device.name) · \(runtime)"
+                } else {
+                    workspace.device.name
+                }
+            } else {
+                nil
+            }
+            GlassEffectContainer(spacing: 8) {
+                ControlPill(glass: ("detachedToolbar", glass)) {
+                    if !model.compact {
+                        Button("window.attach", systemImage: "pip.exit", action: onReattach)
+                            .help(Text("window.attach_help"))
+                    }
+                    DeviceActionsMenu(
+                        workspace: workspace,
+                        headerTitle: headerTitle,
+                        onReattach: foldedReattach
+                    )
+                }
+            }
+            .fixedSize()
+            .animation(.smooth(duration: 0.2), value: model.compact)
+            .padding(.trailing, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        }
     }
 }
 
@@ -201,31 +353,18 @@ final class DetachedWindowMinimum {
     var size: CGSize?
 }
 
-/// The detached device's canvas and its toolbar. Reads the workspace from the state, so a new
-/// daemon boot's workspace replaces the old one in place.
+/// The detached device's canvas. Reads the workspace from the state so a new daemon boot's
+/// workspace replaces the old one in place.
 struct DetachedDeviceView: View {
     @Bindable var state: DesktopAppState
     let deviceID: String
     let minimum: DetachedWindowMinimum
-    let focusMainWindow: () -> Void
 
     var body: some View {
         Group {
             if let workspace = state.detachedWorkspaces[deviceID] {
                 DetachedDeviceCanvas(workspace: workspace, state: state)
                     .id(ObjectIdentifier(workspace))
-                    .navigationSubtitle(workspace.device.runtimeDisplayName ?? "")
-                    .toolbar {
-                        ToolbarSpacer(.flexible)
-                        ToolbarItemGroup(placement: .primaryAction) {
-                            Button("window.attach", systemImage: "pip.exit") {
-                                state.attachAndSelectDevice(deviceID)
-                                focusMainWindow()
-                            }
-                            .help(Text("window.attach_help"))
-                            DeviceActionsMenu(workspace: workspace)
-                        }
-                    }
             } else {
                 Color(nsColor: .underPageBackgroundColor)
             }
@@ -263,7 +402,7 @@ struct DeviceButtonsMenu: View {
                     }
                 }
             }
-            .disabled(workspace?.acceptsInput != true)
+            .disabled(workspace?.acceptsInput != true || workspace?.presence.isControlledByAgent == true)
         }
     }
 }
@@ -272,13 +411,27 @@ struct DeviceButtonsMenu: View {
 /// (`DeviceDetailToolbar`) and in a detached window's. Only the main window's offers Stop Using.
 struct DeviceActionsMenu: View {
     @Bindable var workspace: DeviceWorkspaceController
+    /// Shown at the top of the menu when a mini detached window hides its title bar label.
+    var headerTitle: String? = nil
+    /// Provided when a narrow detached window folds Return to Main Window into this menu.
+    var onReattach: (() -> Void)? = nil
     /// Stop Using a physical device (it is used, not powered by Trail); nil leaves the item out.
-    var onStopUsing: (() -> Void)?
+    var onStopUsing: (() -> Void)? = nil
 
     var body: some View {
         Menu("input.more", systemImage: "ellipsis") {
+            if let headerTitle {
+                Section(headerTitle) {
+                    if let onReattach {
+                        Button("window.attach", systemImage: "pip.exit", action: onReattach)
+                    }
+                }
+            } else if let onReattach {
+                Button("window.attach", systemImage: "pip.exit", action: onReattach)
+                Divider()
+            }
             Button("input.shake", systemImage: "iphone.radiowaves.left.and.right", action: workspace.shake)
-                .disabled(!workspace.acceptsInput)
+                .disabled(!workspace.acceptsInput || workspace.presence.isControlledByAgent)
             DeviceButtonsMenu(workspace: workspace)
             Divider()
             Button("workspace.show_device", systemImage: "arrow.up.forward.app",
@@ -296,6 +449,7 @@ struct DeviceActionsMenu: View {
                     .disabled(!workspace.device.canStopUsing)
             }
         }
+        .labelStyle(.iconOnly)
         .menuIndicator(.hidden)
         .help(Text("input.more_help"))
     }

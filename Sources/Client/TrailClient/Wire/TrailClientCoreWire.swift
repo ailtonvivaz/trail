@@ -38,6 +38,8 @@ protocol TrailClientCoreWire: Sendable {
     func stopDevice(deviceID: String) async throws -> DeviceStopReceipt
     func restartDevice(deviceID: String) async throws -> DeviceRestartReceipt
     func takeOverDevice(deviceID: String) async throws -> DeviceTakeOverReceipt
+    func deviceControl(deviceID: String) async throws -> DeviceControlState
+    func releaseDeviceControl(deviceID: String) async throws -> DeviceControlReleaseReceipt
     func useDevice(deviceID: String) async throws -> DeviceUseReceipt
     func releaseDevice(deviceID: String) async throws -> DeviceUseReleaseReceipt
     func deviceFold(
@@ -111,6 +113,20 @@ extension TrailClientCoreWire {
         throw TrailClientError(
             code: .internal,
             message: "No device take over operation was configured."
+        )
+    }
+
+    func deviceControl(deviceID _: String) async throws -> DeviceControlState {
+        throw TrailClientError(
+            code: .internal,
+            message: "No device control read operation was configured."
+        )
+    }
+
+    func releaseDeviceControl(deviceID _: String) async throws -> DeviceControlReleaseReceipt {
+        throw TrailClientError(
+            code: .internal,
+            message: "No device control release operation was configured."
         )
     }
 

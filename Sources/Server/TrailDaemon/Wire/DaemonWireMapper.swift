@@ -3155,6 +3155,7 @@ enum DaemonWireMapper {
         case .simulatorFeatureDisabled: .simulatorFeatureDisabled
         case .screenReaderStateMismatch: .screenReaderStateMismatch
         case .claimConflict: .claimConflict
+        case .deviceControlConflict: .deviceControlConflict
         case .deviceInUse: .deviceInUse
         case .deviceInUseByThisTrail: .deviceInUseByThisTrail
         case .confirmationRequired: .confirmationRequired
@@ -4817,9 +4818,10 @@ enum DaemonWireMapper {
         )
     }
 
-    /// Who uses one device.
+    /// Who uses one device, plus its current single-agent exclusive controller if any.
     static func deviceDrivers(
         _ drivers: [DeviceDriverPresence.Driver],
+        controller: DeviceControlHolder? = nil,
         deviceID: DeviceID
     ) -> Components.Schemas.DeviceDriversResponse {
         .init(
@@ -4830,7 +4832,47 @@ enum DaemonWireMapper {
                     active: $0.active,
                     sinceMonotonicNanoseconds: Int(clamping: $0.sinceMonotonicNanoseconds)
                 )
-            }
+            },
+            controller: controller.map(deviceDriver(_:))
+        )
+    }
+
+    static func deviceDriver(_ holder: DeviceControlHolder) -> Components.Schemas.DeviceDriver {
+        .init(
+            client: .init(
+                kind: clientKind(holder.clientKind),
+                instanceId: holder.clientInstanceID,
+                name: holder.clientName
+            ),
+            active: holder.active,
+            sinceMonotonicNanoseconds: Int(clamping: holder.sinceMonotonicNanoseconds)
+        )
+    }
+
+    static func deviceControl(
+        deviceID: DeviceID,
+        controller: DeviceControlHolder?,
+        correlationID: String,
+        protocolVersion: ProtocolVersion
+    ) -> Components.Schemas.DeviceControlResponse {
+        .init(
+            deviceId: deviceID.rawValue,
+            controller: controller.map(deviceDriver(_:)),
+            metadata: metadata(correlationID: correlationID, protocolVersion: protocolVersion)
+        )
+    }
+
+    static func deviceControlRelease(
+        deviceID: DeviceID,
+        previousController: DeviceControlHolder?,
+        correlationID: String,
+        protocolVersion: ProtocolVersion
+    ) -> Components.Schemas.DeviceControlReleaseResponse {
+        .init(
+            deviceId: deviceID.rawValue,
+            released: previousController != nil,
+            previousController: previousController.map(deviceDriver(_:)),
+            metadata: metadata(correlationID: correlationID, protocolVersion: protocolVersion)
         )
     }
 
@@ -4885,6 +4927,7 @@ enum DaemonWireMapper {
              .simulatorFeatureDisabled,
              .screenReaderStateMismatch,
              .claimConflict,
+             .deviceControlConflict,
              .deviceInUse,
              .deviceInUseByThisTrail,
              .confirmationRequired,

@@ -11,9 +11,9 @@ public struct DeviceShellView<Display: View, Fallback: View>: View {
     let frame: MirrorDeviceFrame
     /// Presses the frame's hardware buttons; nil where the frame is only a picture.
     let onHardwareButton: ((MirrorHardwareButton, HardwareButtonPhase) -> Void)?
-    /// The presence ring's color while another client uses the device (`DevicePresenceController`);
+    /// The presence ring's color while an agent controls the device (`DevicePresenceController`);
     /// nil without one.
-    let presenceGlow: Color?
+    let presenceGlow: MirrorPlatformColor?
     let display: (CGSize) -> Display
     let fallback: () -> Fallback
     /// Read only by the buttons: a pointer move never re-renders the shell or the live screen.
@@ -22,7 +22,7 @@ public struct DeviceShellView<Display: View, Fallback: View>: View {
     public init(
         frame: MirrorDeviceFrame,
         onHardwareButton: ((MirrorHardwareButton, HardwareButtonPhase) -> Void)? = nil,
-        presenceGlow: Color? = nil,
+        presenceGlow: MirrorPlatformColor? = nil,
         @ViewBuilder display: @escaping (CGSize) -> Display,
         @ViewBuilder fallback: @escaping () -> Fallback
     ) {
@@ -129,26 +129,30 @@ public struct DeviceShellView<Display: View, Fallback: View>: View {
         )
     }
 
-    /// The presence ring (`PresenceGlow`) around the device's silhouette: the shell's artwork with
-    /// its display opening filled, drawn behind the shell. Only this copy is composited: a
-    /// compositing group over the live screen would flatten SwiftUI above the video view. The
-    /// filled opening also keeps the glow out of any gap the picture leaves, and is dark, as the
-    /// device's own screen.
-    private func presenceRing(layout: DeviceMirrorLayout, color: Color) -> some View {
-        PresenceGlow(color: color) {
-            ZStack(alignment: .topLeading) {
-                ForEach(frame.underlays) { layer in
-                    artwork(layer, layout: layout)
-                }
-                displayShape(layout: layout)
-                    .fill(.black)
-                    .frame(width: layout.displayRect.width, height: layout.displayRect.height)
-                    .position(x: layout.displayRect.midX, y: layout.displayRect.midY)
-                ForEach(frame.overlays) { layer in
-                    artwork(layer, layout: layout)
-                }
-            }
-        }
+    /// Single-pass Metal SDF presence glow aligned behind the opaque device shell using the exact
+    /// `frameRect` and `cornerRadii` from `layout`.
+    private func presenceRing(layout: DeviceMirrorLayout, color: MirrorPlatformColor) -> some View {
+        let pad = PresenceGlow.defaultPad
+        let inset = CGSize(
+            width: max(2, layout.frameRect.width * 0.022),
+            height: max(1.5, layout.frameRect.height * 0.008)
+        )
+        let bezelWidth = max(0, (layout.frameRect.width - layout.displayRect.width) * 0.5)
+        let displayCorner = max(
+            frame.cornerRadii.topLeft,
+            frame.cornerRadii.topRight,
+            frame.cornerRadii.bottomLeft,
+            frame.cornerRadii.bottomRight
+        ) * layout.scale
+        let outerCorner: CGFloat? = displayCorner > 0 ? displayCorner + bezelWidth : nil
+        return PresenceGlow(
+            color: color,
+            cornerRadius: outerCorner,
+            inset: inset,
+            pad: pad
+        )
+        .frame(width: layout.frameRect.width + pad * 2, height: layout.frameRect.height + pad * 2)
+        .position(x: layout.frameRect.midX, y: layout.frameRect.midY)
     }
 
     @ViewBuilder

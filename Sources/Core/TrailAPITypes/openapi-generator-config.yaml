@@ -54,6 +54,10 @@ typeOverrides:
     ClientKind: TrailCoreAPI.Components.Schemas.ClientKind
     DeviceDriversResponse: TrailCoreAPI.Components.Schemas.DeviceDriversResponse
     DeviceDriver: TrailCoreAPI.Components.Schemas.DeviceDriver
+    DeviceControlRequest: TrailCoreAPI.Components.Schemas.DeviceControlRequest
+    DeviceControlResponse: TrailCoreAPI.Components.Schemas.DeviceControlResponse
+    DeviceControlReleaseRequest: TrailCoreAPI.Components.Schemas.DeviceControlReleaseRequest
+    DeviceControlReleaseResponse: TrailCoreAPI.Components.Schemas.DeviceControlReleaseResponse
     ClientName: Swift.String
     ClientAuthor: TrailCoreAPI.Components.Schemas.ClientAuthor
     SessionClaim: TrailCoreAPI.Components.Schemas.SessionClaim

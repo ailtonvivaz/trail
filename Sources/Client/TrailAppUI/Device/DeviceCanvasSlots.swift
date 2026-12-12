@@ -38,6 +38,10 @@ public protocol DeviceCanvasSlots {
     @ViewBuilder func screenOverlay(_ screen: CanvasScreenContext) -> ScreenOverlay
     /// After the device controls, in their glass container (the Desktop: the capture pill).
     @ViewBuilder func trailingPills(glass: Namespace.ID) -> TrailingPills
+    /// Whether `trailingPills` renders a Capture pill (`[ 📷 ● ]`) that participates in responsive bottom-bar fit.
+    var hasTrailingCapture: Bool { get }
+    /// Whether a video recording is currently active on this device (Capture is never dropped while recording).
+    var isRecording: Bool { get }
     /// The layer that takes input over the live 2D screen, as big as its viewport (the Desktop:
     /// pointer, keyboard and the inspectors' hover). The canvas draws the touch it leaves.
     @ViewBuilder func screenInput(_ screen: CanvasScreenContext) -> ScreenInput
@@ -69,6 +73,11 @@ public struct CanvasFoldContext {
     public let driver: FoldDeviceDriver
     /// The touch the canvas draws onto the lit screen.
     public let touch: Binding<TouchTrail>
+}
+
+extension DeviceCanvasSlots {
+    public var hasTrailingCapture: Bool { false }
+    public var isRecording: Bool { false }
 }
 
 extension DeviceCanvasSlots where Header == EmptyView {

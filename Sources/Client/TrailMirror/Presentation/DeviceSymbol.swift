@@ -43,11 +43,26 @@ public enum DeviceSymbol {
 
     /// The symbol: the system's, else Trail's copy, else the system name (which draws nothing).
     @MainActor public static func image(_ systemName: String) -> Image {
-        // Trail's own drawings (the Pixel Fold's `trail.fold.*`) are never a system name.
+        // Trail's own drawings (the Pixel Fold's `trail.fold.*`, agent marks `trail.agent.*`) are never a system name.
         if systemName.hasPrefix("trail.") { return Image(systemName, bundle: .module) }
         if bundled.contains(systemName), !systemHas(systemName) || forcesCopy {
             return Image("trail.\(systemName)", bundle: .module)
         }
         return Image(systemName: systemName)
     }
+
+    #if canImport(AppKit)
+    /// AppKit image for native `NSMenuItem` icons, resolving custom `trail.*` symbols from `TrailMirror`'s bundle.
+    @MainActor public static func menuImage(_ systemName: String) -> NSImage? {
+        if systemName.hasPrefix("trail.") {
+            return Bundle.module.image(forResource: systemName)
+                ?? NSImage(systemSymbolName: systemName, accessibilityDescription: nil)
+        }
+        if bundled.contains(systemName), !systemHas(systemName) || forcesCopy {
+            return Bundle.module.image(forResource: "trail.\(systemName)")
+                ?? NSImage(systemSymbolName: systemName, accessibilityDescription: nil)
+        }
+        return NSImage(systemSymbolName: systemName, accessibilityDescription: nil)
+    }
+    #endif
 }

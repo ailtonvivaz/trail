@@ -193,6 +193,8 @@ private func assertToolsListResponse(_ response: [String: Any]) throws {
         "use_device",
         "release_device",
         "take_over_device",
+        "get_device_control",
+        "release_device_control",
         "get_device_preferences",
         "set_device_preferences",
         "list_captures",

@@ -102,7 +102,8 @@ extension TrailToolset {
         case .device:
             [
                 "list_sessions", "probe_session",
-                "release_device", "take_over_device", "forget_device", "delete_device",
+                "release_device", "take_over_device", "get_device_control", "release_device_control",
+                "forget_device", "delete_device",
                 "get_device_preferences", "set_device_preferences",
                 "get_device_model", "get_device_frame", "repair_device_frame", "show_device",
                 "get_fold", "set_fold",

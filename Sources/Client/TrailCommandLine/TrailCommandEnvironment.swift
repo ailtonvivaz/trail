@@ -675,6 +675,8 @@ struct TrailCommandEnvironment: Sendable {
     let stopDevice: @Sendable (String) async throws -> DeviceStopReceipt
     let restartDevice: @Sendable (String) async throws -> DeviceRestartReceipt
     let takeOverDevice: @Sendable (String) async throws -> DeviceTakeOverReceipt
+    let deviceControl: @Sendable (String) async throws -> DeviceControlState
+    let releaseDeviceControl: @Sendable (String) async throws -> DeviceControlReleaseReceipt
     let resolveDeviceModel: @Sendable (String) async throws -> DeviceModelDescriptor
     /// Downloads the model into a new temporary file and returns it; the caller removes it.
     let downloadDeviceModel: @Sendable (DeviceModelDescriptor) async throws -> URL
@@ -918,6 +920,12 @@ struct TrailCommandEnvironment: Sendable {
         },
         takeOverDevice: @escaping @Sendable (String) async throws -> DeviceTakeOverReceipt = { _ in
             throw TrailClientError(code: .internal, message: "No device take over operation was configured.")
+        },
+        deviceControl: @escaping @Sendable (String) async throws -> DeviceControlState = { _ in
+            throw TrailClientError(code: .internal, message: "No device control operation was configured.")
+        },
+        releaseDeviceControl: @escaping @Sendable (String) async throws -> DeviceControlReleaseReceipt = { _ in
+            throw TrailClientError(code: .internal, message: "No device control release operation was configured.")
         },
         resolveDeviceModel: @escaping @Sendable (String) async throws -> DeviceModelDescriptor = { _ in
             throw TrailClientError(code: .internal, message: "No device model operation was configured.")
@@ -1533,6 +1541,8 @@ struct TrailCommandEnvironment: Sendable {
         self.stopDevice = stopDevice
         self.restartDevice = restartDevice
         self.takeOverDevice = takeOverDevice
+        self.deviceControl = deviceControl
+        self.releaseDeviceControl = releaseDeviceControl
         self.resolveDeviceModel = resolveDeviceModel
         self.downloadDeviceModel = downloadDeviceModel
         self.forgetDevice = forgetDevice
@@ -1673,6 +1683,8 @@ struct TrailCommandEnvironment: Sendable {
             stopDevice: { try await client.stopDevice(deviceID: $0) },
             restartDevice: { try await client.restartDevice(deviceID: $0) },
             takeOverDevice: { try await client.takeOverDevice(deviceID: $0) },
+            deviceControl: { try await client.deviceControl(deviceID: $0) },
+            releaseDeviceControl: { try await client.releaseDeviceControl(deviceID: $0) },
             resolveDeviceModel: { try await client.resolveDeviceModel(deviceID: $0) },
             downloadDeviceModel: { try await client.downloadDeviceModel($0) },
             forgetDevice: { try await client.forgetDevice(deviceID: $0) },

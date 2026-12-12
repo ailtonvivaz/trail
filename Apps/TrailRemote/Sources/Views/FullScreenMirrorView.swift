@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import TrailAppUI
 import TrailMirror
 
 /// Full Screen (study.md §4.2): the device's screen fills this display 1:1, with nothing of this
@@ -59,17 +60,30 @@ struct FullScreenMirrorView: View {
         }
         .ignoresSafeArea()
         .overlay(alignment: .top) {
-            if showsHint, !presenter.isLeaving {
-                CanvasStatusPill {
-                    Image(systemName: "hand.draw")
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    Text("mirror.full_screen.leave_hint")
+            if !presenter.isLeaving {
+                if let agent = workspace.presence.controllingAgent {
+                    AgentControlPill(
+                        agent: agent,
+                        nudge: workspace.presence.nudgeCount
+                    ) {
+                        workspace.presence.takeOver()
+                    }
+                    .padding(.top, 56)
+                    .padding(.horizontal, 16)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                } else if showsHint {
+                    CanvasStatusPill {
+                        Image(systemName: "hand.draw")
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        Text("mirror.full_screen.leave_hint")
+                    }
+                    .padding(.top, 60)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
-                .padding(.top, 60)
-                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
         }
+        .animation(.smooth, value: workspace.presence.controllingAgent)
         .statusBarHidden()
         // The Home indicator stays: iOS defers the bottom edge only while it shows.
         .defersSystemGestures(on: .all)
@@ -80,6 +94,7 @@ struct FullScreenMirrorView: View {
             presenter.dismiss()
         }
         .remoteHaptic(trigger: holdCount) { _, _ in RemoteFeedback.gesture }
+        .remoteHaptic(trigger: workspace.presence.nudgeCount) { _, new in new > 0 ? RemoteFeedback.blocked : nil }
         .background { PhysicalOrientationReader { turns in workspace.hold(turns: turns) } }
         .background { RemoteMirrorVisibility(workspace: workspace) }
         .onAppear {

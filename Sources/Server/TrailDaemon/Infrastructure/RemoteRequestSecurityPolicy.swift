@@ -24,6 +24,9 @@ struct RemoteRequestSecurityPolicy: Sendable {
         "stopDevice",
         "restartDevice",
         "takeOverDevice",
+        // Single-agent exclusive control: inspect who controls a device and Take Over immediately.
+        "getDeviceControl",
+        "releaseDeviceControl",
         // A physical device opens only when its user asks (Use) and closes on Stop Using; the
         // paired device is the same user's, so it may ask too. Forgetting and
         // deleting a device stay on the Mac.

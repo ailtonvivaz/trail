@@ -15,16 +15,25 @@ struct MainWindowView: View {
     let navigation: InspectorNavigation
     /// Which platforms the person left for later: they leave the sidebar footer.
     let onboarding: OnboardingController
+    /// Opens Settings on a tab (the sidebar footer's cards). The app hands it in: `NSApp.delegate` is
+    /// SwiftUI's own wrapper, so the app delegate cannot be reached from the view by a cast.
+    let openSettings: @MainActor (DesktopSettingsTab) -> Void
     /// One gallery for as long as the window lives: its selection and filters survive leaving it.
     @State private var gallery: GalleryModel
     @State private var columnVisibility = NavigationSplitViewVisibility.automatic
     /// The detail column's last size, read once when the device's shape changes (never lays out).
     @State private var detailProbe = DetailSizeProbe()
 
-    init(state: DesktopAppState, navigation: InspectorNavigation, onboarding: OnboardingController) {
+    init(
+        state: DesktopAppState,
+        navigation: InspectorNavigation,
+        onboarding: OnboardingController,
+        openSettings: @escaping @MainActor (DesktopSettingsTab) -> Void
+    ) {
         self.state = state
         self.navigation = navigation
         self.onboarding = onboarding
+        self.openSettings = openSettings
         _gallery = State(initialValue: GalleryModel(library: state.captures))
     }
 
@@ -34,7 +43,7 @@ struct MainWindowView: View {
             DeviceSidebarView(
                 state: state,
                 skippedPlatforms: onboarding.skipped,
-                openSettings: { tab in (NSApp.delegate as? DesktopAppDelegate)?.showSettings(tab: tab) },
+                openSettings: openSettings,
                 showsFilter: columnVisibility != .detailOnly,
                 openGalleryInNewWindow: { state.captures.showInWindow(nil) }
             )

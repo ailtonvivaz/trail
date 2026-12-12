@@ -494,10 +494,66 @@ struct DaemonOpenAPIHandler: APIProtocol {
             case let .json(request): request
             }
             let deviceID = try await application.resolveDeviceSelector(request.deviceId)
-            let drivers = await application.deviceDrivers.drivers(for: deviceID)
+            let snapshot = await application.deviceDrivers.snapshot(for: deviceID)
             return .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),
-                body: .json(DaemonWireMapper.deviceDrivers(drivers, deviceID: deviceID))
+                body: .json(DaemonWireMapper.deviceDrivers(
+                    snapshot.drivers,
+                    controller: snapshot.controller,
+                    deviceID: deviceID
+                ))
+            ))
+        } catch {
+            let failure = errorResponse(error, context: context)
+            return .default(statusCode: failure.statusCode, failure.response)
+        }
+    }
+
+    func getDeviceControl(
+        _ input: Operations.GetDeviceControl.Input
+    ) async throws -> Operations.GetDeviceControl.Output {
+        let context = requestContext(for: input.headers.xTrailProtocolVersion)
+        do {
+            let context = try context.get()
+            let request: Components.Schemas.DeviceControlRequest = switch input.body {
+            case let .json(request): request
+            }
+            let deviceID = try await application.resolveDeviceSelector(request.deviceId)
+            let controller = try await application.deviceControlHolder(for: deviceID)
+            return .ok(.init(
+                headers: .init(xTrailProtocolVersion: context.protocolText),
+                body: .json(DaemonWireMapper.deviceControl(
+                    deviceID: deviceID,
+                    controller: controller,
+                    correlationID: context.correlationID,
+                    protocolVersion: context.protocolVersion
+                ))
+            ))
+        } catch {
+            let failure = errorResponse(error, context: context)
+            return .default(statusCode: failure.statusCode, failure.response)
+        }
+    }
+
+    func releaseDeviceControl(
+        _ input: Operations.ReleaseDeviceControl.Input
+    ) async throws -> Operations.ReleaseDeviceControl.Output {
+        let context = requestContext(for: input.headers.xTrailProtocolVersion)
+        do {
+            let context = try context.get()
+            let request: Components.Schemas.DeviceControlReleaseRequest = switch input.body {
+            case let .json(request): request
+            }
+            let deviceID = try await application.resolveDeviceSelector(request.deviceId)
+            let previous = try await application.releaseDeviceControl(for: deviceID)
+            return .ok(.init(
+                headers: .init(xTrailProtocolVersion: context.protocolText),
+                body: .json(DaemonWireMapper.deviceControlRelease(
+                    deviceID: deviceID,
+                    previousController: previous,
+                    correlationID: context.correlationID,
+                    protocolVersion: context.protocolVersion
+                ))
             ))
         } catch {
             let failure = errorResponse(error, context: context)

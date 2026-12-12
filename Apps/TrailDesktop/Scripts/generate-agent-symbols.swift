@@ -3,14 +3,15 @@
 //
 //   swift Apps/TrailDesktop/Scripts/generate-agent-symbols.swift
 //
-// Source SVGs: @lobehub/icons-static-svg@1.106.0 (MIT License, https://github.com/lobehub/lobe-icons)
-//   - icons/claude.svg (Anthropic Claude spark)
-//   - icons/openai.svg (OpenAI / Codex blossom)
-//   - icons/cursor.svg (Cursor cube mark)
+// Source SVGs:
+//   - trail.agent.claude: @lobehub/icons-static-svg@1.106.0 icons/claude.svg (MIT, https://github.com/lobehub/lobe-icons)
+//   - trail.agent.codex: 6-lobe cloud + terminal prompt cutout
+//   - trail.agent.cursor: @lobehub/icons-static-svg@1.106.0 icons/cursor.svg (MIT, https://github.com/lobehub/lobe-icons)
 //
-// Writes the Regular-M template into Apps/TrailDesktop/Resources/Symbols.xcassets (and any catalog in
-// TRAIL_EXTRA_SYMBOL_CATALOGS). Paths are converted to
-// CoreGraphics and normalized with `.evenOdd` so cutouts (OpenAI petals, Cursor cube) render with
+// Writes the Regular-M template into Apps/TrailDesktop/Resources/Symbols.xcassets and
+// Sources/Client/TrailMirror/Resources/Symbols.xcassets (shared by Trail Desktop and Trail Remote,
+// plus any catalog in TRAIL_EXTRA_SYMBOL_CATALOGS). Paths are converted to
+// CoreGraphics and normalized with `.evenOdd` so cutouts render with
 // clean non-zero winding and zero seams.
 import CoreGraphics
 import Foundation
@@ -35,8 +36,8 @@ let specs: [AgentSymbolSpec] = [
     ),
     AgentSymbolSpec(
         name: "trail.agent.codex",
-        sourceLabel: "@lobehub/icons-static-svg@1.106.0 icons/openai.svg (MIT)",
-        pathData: "M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z",
+        sourceLabel: "Codex 6-lobe cloud + prompt cutout",
+        pathData: "M1452.37 1049.97C1453.54 1049.77 1454.75 1049.69 1455.98 1049.69C1470.43 1049.69 1482.15 1061.40 1482.15 1075.86C1482.15 1077.84 1481.93 1079.78 1481.50 1081.63C1484.97 1086.05 1487.03 1091.63 1487.03 1097.69C1487.03 1109.44 1479.29 1119.37 1468.63 1122.68C1464.75 1132.26 1455.36 1139 1444.40 1139C1437.55 1139 1431.31 1136.37 1426.66 1132.03C1425.49 1132.23 1424.28 1132.31 1423.05 1132.31C1408.60 1132.31 1396.88 1120.60 1396.88 1106.14C1396.88 1104.16 1397.10 1102.22 1397.53 1100.37C1394.06 1095.95 1392 1090.37 1392 1084.31C1392 1072.56 1399.74 1062.63 1410.40 1059.32C1414.28 1049.74 1423.67 1043 1434.63 1043C1441.49 1043 1447.72 1045.63 1452.37 1049.97ZM1440.99 1098.07C1438.25 1098.07 1436.03 1100.29 1436.03 1103.03C1436.03 1105.77 1438.25 1107.99 1440.99 1107.99L1459.99 1107.99C1462.73 1107.99 1464.95 1105.77 1464.95 1103.03C1464.95 1100.29 1462.73 1098.07 1459.99 1098.07ZM1416.78 1074.02C1414.98 1076.09 1415.20 1079.22 1417.26 1081.02L1427.75 1090.16L1417.26 1099.29C1415.20 1101.09 1414.98 1104.22 1416.78 1106.29C1418.58 1108.35 1421.72 1108.57 1423.78 1106.77L1438.55 1093.89C1440.82 1091.92 1440.82 1088.39 1438.55 1086.42L1423.78 1073.54C1421.72 1071.74 1418.58 1071.96 1416.78 1074.02Z",
         glyphHeight: 96,
         drop: 13
     ),
@@ -319,12 +320,14 @@ func generateTemplate(for spec: AgentSymbolSpec) -> String {
 }
 
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+let repoRoot = root.appending(path: "../..").standardized
 // Extra catalogs to keep in sync (for example a design mock), colon-separated, relative to the
 // repository root: TRAIL_EXTRA_SYMBOL_CATALOGS=path/to/Symbols.xcassets
 let extraCatalogs = (ProcessInfo.processInfo.environment["TRAIL_EXTRA_SYMBOL_CATALOGS"] ?? "")
-    .split(separator: ":").map { (root.appending(path: "../..").standardized).appending(path: String($0)).standardized }
+    .split(separator: ":").map { repoRoot.appending(path: String($0)).standardized }
 let targets = [
     root.appending(path: "Resources/Symbols.xcassets"),
+    repoRoot.appending(path: "Sources/Client/TrailMirror/Resources/Symbols.xcassets"),
 ] + extraCatalogs
 
 for catalog in targets {

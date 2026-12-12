@@ -32,10 +32,6 @@ struct ApplicationPill: View {
                     .contentTransition(.interpolate)
                     .disabled(!actionsEnabled)
             }
-            if !presence.drivers.isEmpty {
-                Divider().frame(height: 16)
-                DevicePresenceButton(presence: presence, touches: touches)
-            }
         }
         .font(.callout)
         .lineLimit(1)
@@ -45,7 +41,6 @@ struct ApplicationPill: View {
         .glassEffect(.regular, in: .capsule)
         .animation(Self.animation, value: statusKey)
         .animation(Self.animation, value: controller.selectedApplicationID)
-        .animation(Self.animation, value: presence.drivers.isEmpty)
         .alert(
             confirming.map { Text($0.title(controller.selectedApplication?.name ?? "")) } ?? Text(verbatim: ""),
             isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),

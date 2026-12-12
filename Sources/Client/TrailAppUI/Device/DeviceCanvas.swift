@@ -97,10 +97,16 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
                         screenArea = frame
                     }
 
-                // Each pill gates itself on input.
-                DeviceControls(model: model) { glass in
-                    trailingPills(glass: glass)
+                // Each pill gates itself on input; DeviceControls morphs into AgentControlPill in Watch mode.
+                DeviceControls(
+                    model: model,
+                    hasCapture: slots.hasTrailingCapture,
+                    isRecording: slots.isRecording
+                ) { glass in
+                    slots.trailingPills(glass: glass)
                 }
+                // Follows who controls the device while the canvas is shown.
+                .task(id: ObjectIdentifier(model)) { await model.presence.follow() }
                 // Every toast, in one place: right above the controls, never over them.
                 .overlay(alignment: .top) {
                     CanvasToastHost(toast: model.canvasToast, spacing: layout.spacing)
@@ -116,21 +122,6 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
             .easeInOut(duration: FoldMirrorController.fadeDuration),
             value: foldMirror?.threeDOpacity
         )
-    }
-
-    /// The app's own pills, then who else uses the device.
-    private func trailingPills(glass: Namespace.ID) -> some View {
-        HStack(spacing: 8) {
-            slots.trailingPills(glass: glass)
-            if showsPresencePill, !model.presence.drivers.isEmpty {
-                ControlPill(glass: ("presence", glass)) {
-                    DevicePresenceButton(presence: model.presence, touches: model.canvasStream?.remoteTouches)
-                }
-            }
-        }
-        .animation(.smooth, value: model.presence.drivers.isEmpty)
-        // Follows who uses the device while its controls show; nobody once they go.
-        .task(id: ObjectIdentifier(model)) { await model.presence.follow() }
     }
 
     private var screen: some View {

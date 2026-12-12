@@ -207,7 +207,18 @@ import Testing
     @Test func wireCarriesClientActiveAndSince() {
         var presence = DeviceDriverPresence()
         _ = presence.apply([session(device, [owner("cli-1", name: "Ghostty", at: 7)])], now: 8)
-        let wire = DaemonWireMapper.deviceDrivers(presence.drivers(for: device), deviceID: device)
+        let holder = DeviceControlHolder(
+            clientKind: .cli,
+            clientInstanceID: "cli-1",
+            clientName: "Ghostty",
+            active: true,
+            sinceMonotonicNanoseconds: 7
+        )
+        let wire = DaemonWireMapper.deviceDrivers(
+            presence.drivers(for: device),
+            controller: holder,
+            deviceID: device
+        )
         #expect(wire.deviceId == device.rawValue)
         #expect(wire.drivers.count == 1)
         #expect(wire.drivers.first?.client.kind == .cli)
@@ -215,6 +226,22 @@ import Testing
         #expect(wire.drivers.first?.client.name == "Ghostty")
         #expect(wire.drivers.first?.active == true)
         #expect(wire.drivers.first?.sinceMonotonicNanoseconds == 7)
+        #expect(wire.controller?.client.instanceId == "cli-1")
+        #expect(wire.controller?.client.name == "Ghostty")
+        #expect(wire.controller?.active == true)
+    }
+
+    @Test func clearGraceDropsIdleDriverImmediatelyOnTakeOver() {
+        var presence = DeviceDriverPresence()
+        _ = presence.apply([session(device, [owner("mcp-claude", kind: .mcp, name: "Claude Code", at: second)])], now: second)
+        _ = presence.apply([], now: 2 * second)
+        #expect(presence.drivers(for: device).map(\.active) == [false])
+        let cleared = presence.clearGrace(for: device, instanceID: "mcp-claude")
+        #expect(cleared)
+        #expect(presence.drivers(for: device).isEmpty)
+        #expect(presence.nextDeadline() == nil)
+        let clearedAgain = presence.clearGrace(for: device, instanceID: "mcp-claude")
+        #expect(!clearedAgain)
     }
 }
 

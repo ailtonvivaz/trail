@@ -43,6 +43,7 @@ struct DaemonErrorCodeMatrixTests {
             "fill_verification_failed",
             "runner_incompatible",
             "claim_conflict",
+            "device_control_conflict",
             "cancelled",
             "timeout",
             "session_stale",
@@ -126,6 +127,12 @@ private let daemonErrorCases: [DaemonErrorCase] = [
         expectedRawCode: "claim_conflict",
         expectedHTTPStatus: 409,
         retryable: false
+    ),
+    .init(
+        code: .deviceControlConflict,
+        expectedRawCode: "device_control_conflict",
+        expectedHTTPStatus: 409,
+        retryable: true
     ),
     .init(
         code: .cancelled,

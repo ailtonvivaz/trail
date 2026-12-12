@@ -52,6 +52,9 @@ public enum TrailErrorCode: String, Codable, Sendable, CaseIterable {
     /// on or off by itself (D9).
     case screenReaderStateMismatch = "screen_reader_state_mismatch"
     case claimConflict = "claim_conflict"
+    /// Another agent (CLI or MCP client) currently holds exclusive control of this device.
+    /// Details name the holder; control frees after inactivity or when released.
+    case deviceControlConflict = "device_control_conflict"
     /// Another Trail on this Mac (another build, worktree or data folder) holds the device. Its
     /// details name the holder; the device is taken over only when the user asks.
     case deviceInUse = "device_in_use"

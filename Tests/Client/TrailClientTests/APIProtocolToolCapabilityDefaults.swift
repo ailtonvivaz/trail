@@ -718,6 +718,26 @@ extension APIProtocol {
         )
     }
 
+    func getDeviceControl(
+        _ input: Operations.GetDeviceControl.Input
+    ) async throws -> Operations.GetDeviceControl.Output {
+        _ = input
+        throw TrailClientError(
+            code: .internal,
+            message: "The test API stub does not implement device control reads."
+        )
+    }
+
+    func releaseDeviceControl(
+        _ input: Operations.ReleaseDeviceControl.Input
+    ) async throws -> Operations.ReleaseDeviceControl.Output {
+        _ = input
+        throw TrailClientError(
+            code: .internal,
+            message: "The test API stub does not implement device control release."
+        )
+    }
+
     func getProtectedScreen(
         _ input: Operations.GetProtectedScreen.Input
     ) async throws -> Operations.GetProtectedScreen.Output {

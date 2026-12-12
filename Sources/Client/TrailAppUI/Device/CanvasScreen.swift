@@ -68,15 +68,20 @@ struct CanvasScreen<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: View {
                     // own behind the video: nothing is composited over the live screen.
                     // Only under a picture: a black block on the canvas is never shown.
                     if !hasShell, hasPresentedFrame {
-                        let glow = model.presence.ringColor.map { Color(platform: $0) }
+                        let glow = model.presence.ringColor
+                        let pad = PresenceGlow.defaultPad
                         Group {
                             if let glow {
-                                // The glow takes the picture's size: a silhouette placed with
-                                // `position` fills the canvas and lights all of it.
-                                PresenceGlow(color: glow) {
-                                    screenShape(fitted: transform.fittedRect.size).fill(.black)
-                                }
-                                .frame(width: transform.fittedRect.width, height: transform.fittedRect.height)
+                                PresenceGlow(
+                                    color: glow,
+                                    cornerRadius: screenCornerRadius(fitted: transform.fittedRect.size),
+                                    inset: .zero,
+                                    pad: pad
+                                )
+                                .frame(
+                                    width: transform.fittedRect.width + pad * 2,
+                                    height: transform.fittedRect.height + pad * 2
+                                )
                                 .position(x: transform.fittedRect.midX, y: transform.fittedRect.midY)
                                 .transition(.opacity)
                             }
@@ -158,6 +163,14 @@ struct CanvasScreen<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: View {
             topTrailingRadius: native[1] * points,
             style: .circular
         )
+    }
+
+    private func screenCornerRadius(fitted: CGSize) -> CGFloat {
+        guard turnsWithDevice, let screen = model.screenGeometry, let radii = screen.cornerRadii,
+              screen.pixelWidth > 0, screen.pixelHeight > 0
+        else { return 0 }
+        let points = min(fitted.width, fitted.height) / CGFloat(min(screen.pixelWidth, screen.pixelHeight))
+        return max(radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft) * points
     }
 
     private func coordinateTransform(stream: MirrorStreamSession?, viewportSize: CGSize) -> ScreenCoordinateTransform? {

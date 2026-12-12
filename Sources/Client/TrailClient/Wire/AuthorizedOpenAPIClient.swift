@@ -4290,6 +4290,14 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
         try await core.takeOverDevice(deviceID: deviceID)
     }
 
+    func deviceControl(deviceID: String) async throws -> DeviceControlState {
+        try await core.deviceControl(deviceID: deviceID)
+    }
+
+    func releaseDeviceControl(deviceID: String) async throws -> DeviceControlReleaseReceipt {
+        try await core.releaseDeviceControl(deviceID: deviceID)
+    }
+
     func useDevice(deviceID: String) async throws -> DeviceUseReceipt {
         try await core.useDevice(deviceID: deviceID)
     }

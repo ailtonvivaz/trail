@@ -10,6 +10,9 @@ import TrailMirror
 /// picture (`MirrorTouchPointer`), and so is each other client's cursor over the mirror, in its
 /// color (`RemoteTouchCursorLayer`).
 ///
+/// While an agent holds the device a click does nothing, so the ring carries an X in place of the
+/// dot (`blocked`), in the agent's color and never heavier than the ring's own hover look.
+///
 /// `shape` takes a circle of diameter 1 to the ring in view points, y down: a scale on the flat
 /// mirror, the screen's projection under the point in 3D, so it flattens and leans with it.
 public enum TouchPointerPicture {
@@ -33,8 +36,17 @@ public enum TouchPointerPicture {
         )
     }
 
-    /// Draws the picture centered in `rect` (y down), in `color`.
-    public static func draw(in context: CGContext, rect: CGRect, shape: CGAffineTransform, pressed: Bool, color: CGColor) {
+    /// Draws the picture centered in `rect` (y down), in `color`. `blocked` puts an X where the
+    /// dot is; a blocked pointer is never pressed.
+    public static func draw(
+        in context: CGContext,
+        rect: CGRect,
+        shape: CGAffineTransform,
+        pressed: Bool,
+        blocked: Bool = false,
+        color: CGColor
+    ) {
+        let pressed = pressed && !blocked
         let linear = CGAffineTransform(a: shape.a, b: shape.b, c: shape.c, d: shape.d, tx: 0, ty: 0)
         let fill = pressed ? 0.3 : 0.15
         let stroke = pressed ? 1 : 0.55
@@ -63,12 +75,45 @@ public enum TouchPointerPicture {
         context.strokeEllipse(in: disc.insetBy(dx: unit, dy: unit))
         context.restoreGState()
 
+        if blocked {
+            drawCross(in: context, rect: rect, linear: linear, color: color)
+            return
+        }
+
         let dotSide: CGFloat = 2.5
         let dotRect = CGRect(x: rect.midX - dotSide / 2, y: rect.midY - dotSide / 2, width: dotSide, height: dotSide)
         context.setFillColor(white)
         context.fillEllipse(in: dotRect.insetBy(dx: -0.5, dy: -0.5))
         context.setFillColor(color.copy(alpha: dot) ?? color)
         context.fillEllipse(in: dotRect)
+    }
+}
+
+extension TouchPointerPicture {
+    /// The X of a blocked pointer: a fifth of the ring's diameter each way, thin, with a hairline of
+    /// white around it so it reads on a screen of the same color. It follows the ring's shape.
+    fileprivate static func drawCross(in context: CGContext, rect: CGRect, linear: CGAffineTransform, color: CGColor) {
+        let reach: CGFloat = 0.16
+        let diameter = max(hypot(linear.a, linear.c), hypot(linear.b, linear.d))
+        let width = max(1, diameter * 0.057)
+        var place = linear.concatenating(CGAffineTransform(translationX: rect.midX, y: rect.midY))
+        let cross = CGMutablePath()
+        cross.move(to: CGPoint(x: -reach, y: -reach))
+        cross.addLine(to: CGPoint(x: reach, y: reach))
+        cross.move(to: CGPoint(x: reach, y: -reach))
+        cross.addLine(to: CGPoint(x: -reach, y: reach))
+        let placed = cross.copy(using: &place) ?? cross
+        context.saveGState()
+        context.setLineCap(.round)
+        context.addPath(placed)
+        context.setStrokeColor(CGColor(gray: 1, alpha: 0.35))
+        context.setLineWidth(width + 0.75)
+        context.strokePath()
+        context.addPath(placed)
+        context.setStrokeColor(color.copy(alpha: 0.8) ?? color)
+        context.setLineWidth(width)
+        context.strokePath()
+        context.restoreGState()
     }
 }
 

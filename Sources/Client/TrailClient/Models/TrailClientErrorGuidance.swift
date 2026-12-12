@@ -28,6 +28,8 @@ public struct TrailClientErrorGuidance: Sendable {
         let setScreenReader: String
         /// The surface's way to search places by text (before a trip).
         let searchPlaces: String
+        /// The surface's way to release another agent's exclusive device control.
+        let releaseDeviceControl: String
 
         public static let mcp = Surface(
             listDevices: "list_devices",
@@ -44,7 +46,8 @@ public struct TrailClientErrorGuidance: Sendable {
             connectDevice: "connect_device (operation address; toolset device, which set_toolsets turns on)",
             useOverWifi: "connect_device, operation wifi_on_device; toolset device, which set_toolsets turns on",
             setScreenReader: "set_screen_reader (toolset screen-reader, which set_toolsets turns on)",
-            searchPlaces: "get_location (operation search)"
+            searchPlaces: "get_location (operation search)",
+            releaseDeviceControl: "release_device_control (toolset device, with confirm: true)"
         )
 
         public static let cli = Surface(
@@ -62,7 +65,8 @@ public struct TrailClientErrorGuidance: Sendable {
             connectDevice: "trail devices connect <ip:port>",
             useOverWifi: "trail devices wifi",
             setScreenReader: "trail screen-reader",
-            searchPlaces: "trail location search"
+            searchPlaces: "trail location search",
+            releaseDeviceControl: "trail devices control release --confirm"
         )
     }
 
@@ -140,6 +144,11 @@ public struct TrailClientErrorGuidance: Sendable {
             default:
                 break
             }
+        }
+        if error.code == .deviceControlConflict {
+            let holder = error.details.first(where: { $0.key == "holderName" })?.value ?? "Another agent"
+            return "\(holder) currently controls this device. Wait for it to finish, or ask the "
+                + "user before releasing control with \(surface.releaseDeviceControl)."
         }
         if let loop = loopGuidance(for: error.code, surface: surface) {
             return loop
@@ -272,6 +281,9 @@ extension TrailClientErrorGuidance {
         case .daemonUnavailable:
             return "Trail's background service is not reachable. Open the Trail app or retry in a "
                 + "few seconds; \(surface.listDevices) works again once it is back."
+        case .deviceControlConflict:
+            return "Another agent currently controls this device. Wait for it to finish, or ask the "
+                + "user before releasing control with \(surface.releaseDeviceControl)."
         default:
             return nil
         }

@@ -254,6 +254,7 @@ struct DevicesCommand: ParsableCommand {
             DeviceStopCommand.self,
             DeviceRestartCommand.self,
             DeviceTakeOverCommand.self,
+            DeviceControlCommand.self,
             DeviceUseCommand.self,
             DeviceReleaseCommand.self,
             DeviceForgetCommand.self,

@@ -42,7 +42,11 @@ struct FoldMirrorCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vie
                     .allowsHitTesting(false)
                 slots.foldInput(CanvasFoldContext(driver: driver, touch: $touch))
                     .frame(width: proxy.size.width, height: proxy.size.height)
-                FoldEdgeGrip(driver: driver, isReady: model.isReady, pointer: pointer.location)
+                FoldEdgeGrip(
+                    driver: driver,
+                    isReady: model.isReady && !model.presence.isControlledByAgent,
+                    pointer: pointer.location
+                )
                 // Each remote client's cursor and name, where the lit screen shows its finger.
                 if let touches = model.canvasStream?.remoteTouches {
                     FoldRemoteTouchTags(foldMirror: foldMirror, touches: touches)
@@ -58,6 +62,10 @@ struct FoldMirrorCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vie
                         revealBands: (revealBands[HardwareButtonHoverBand.axis(of: anchor.outward)] ?? [])
                             .filter { $0.normal == anchor.outward },
                         onEdge: model.isReady ? { [model] button, phase in
+                            if model.presence.isControlledByAgent {
+                                if phase == .down { model.presence.notifyBlockedInput() }
+                                return
+                            }
                             model.hardwareButton(button, phase: phase)
                         } : nil,
                         onState: { foldMirror.buttonStateChanged(anchor.id, state: $0) }

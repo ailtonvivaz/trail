@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import TrailClient
 #if canImport(AppKit)
 import AppKit
 public typealias MirrorPlatformColor = NSColor
@@ -8,29 +9,57 @@ import UIKit
 public typealias MirrorPlatformColor = UIColor
 #endif
 
-/// How the mirror tells one client from another (another Desktop, the CLI, an MCP server): a shape
-/// by arrival order and a color from the session's palette. Client only, never on the wire.
+/// How the mirror represents an external client: its symbol (known agent logo, `terminal` for CLI,
+/// or `sparkles` fallback), fixed semantic brand color, and arrival shape. Client only, never on the wire.
 public struct DriverAppearance: Equatable {
     /// `PresenceShape(kind:)`.
     public let shape: Int
     public let color: MirrorPlatformColor
+    /// Custom `trail.agent.*` symbol name in `TrailMirror`'s catalog or a system SF Symbol name.
+    public let symbolName: String
 
-    public init(shape: Int, color: MirrorPlatformColor) {
+    public init(shape: Int, color: MirrorPlatformColor, symbolName: String = "sparkles") {
         self.shape = shape
         self.color = color
+        self.symbolName = symbolName
+    }
+
+    /// Fixed brand logo and semantic system color for known coding agents, with `terminal` (CLI) /
+    /// `sparkles` (unknown) and `.systemPurple` as the generic agent fallback.
+    public static func brand(for author: TrailClientAuthor) -> (symbolName: String, color: MirrorPlatformColor) {
+        let lowerName = author.name?.lowercased() ?? ""
+        let lowerID = author.instanceID.lowercased()
+        if lowerName.contains("claude") || lowerID.contains("-claude-") {
+            return ("trail.agent.claude", .systemOrange)
+        }
+        if lowerName.contains("codex") || lowerName.contains("openai") || lowerID.contains("-codex-") {
+            return ("trail.agent.codex", .systemIndigo)
+        }
+        if lowerName.contains("cursor") || lowerName.contains("grok") || lowerID.contains("-cursor-") {
+            return ("trail.agent.cursor", .systemTeal)
+        }
+        switch author.kind {
+        case .cli:
+            return ("terminal", .systemPurple)
+        case .desktop, .remote:
+            return ("macwindow", .systemCyan)
+        case .mcp, .test, .unknown, .daemon:
+            return ("sparkles", .systemPurple)
+        }
     }
 }
 
 /// Every client this device's mirror has seen, keyed by instance id (a client's session), with the
 /// appearance it got when it first showed up. Stable for the app's life: the same agent keeps its
-/// color and shape across touches, presence comings and goings and stream reconnects.
+/// color, symbol and shape across touches, presence comings and goings and stream reconnects.
 @MainActor
 @Observable
 public final class DriverAppearanceRegistry {
     @ObservationIgnored private let palette: [MirrorPlatformColor]
     private var slots: [String: Int] = [:]
+    private var brands: [String: (symbolName: String, color: MirrorPlatformColor)] = [:]
 
-    /// `palette` is the order colors are handed out in; the app's is shuffled once per launch.
+    /// `palette` is the order colors are handed out in when no author identity is provided.
     public init(palette: [MirrorPlatformColor] = DriverAppearanceRegistry.sessionPalette) {
         #if canImport(AppKit)
         self.palette = palette.isEmpty ? [.controlAccentColor] : palette
@@ -39,15 +68,28 @@ public final class DriverAppearanceRegistry {
         #endif
     }
 
-    /// Gives `instanceID` its appearance if it has none yet (the next shape and color in order).
+    /// Gives `instanceID` a palette appearance if it has none yet.
     public func register(_ instanceID: String) {
         guard slots[instanceID] == nil else { return }
         slots[instanceID] = slots.count
     }
 
+    /// Registers `author` with its fixed semantic brand color and logo (updating if a display name
+    /// arrives after the initial unnamed registration).
+    public func register(_ author: TrailClientAuthor) {
+        if slots[author.instanceID] == nil {
+            slots[author.instanceID] = slots.count
+        }
+        brands[author.instanceID] = DriverAppearance.brand(for: author)
+    }
+
     /// The appearance of a client already registered.
     public func appearance(for instanceID: String) -> DriverAppearance? {
-        slots[instanceID].map { DriverAppearance(shape: $0, color: palette[$0 % palette.count]) }
+        guard let slot = slots[instanceID] else { return nil }
+        if let brand = brands[instanceID] {
+            return DriverAppearance(shape: slot, color: brand.color, symbolName: brand.symbolName)
+        }
+        return DriverAppearance(shape: slot, color: palette[slot % palette.count])
     }
 
     /// The system colors a client can get, without the one nearest the system accent color (the

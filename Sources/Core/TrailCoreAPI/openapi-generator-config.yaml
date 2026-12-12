@@ -25,6 +25,8 @@ filter:
     - stopDevice
     - restartDevice
     - takeOverDevice
+    - getDeviceControl
+    - releaseDeviceControl
     - useDevice
     - releaseDevice
     - useDeviceOverWifi

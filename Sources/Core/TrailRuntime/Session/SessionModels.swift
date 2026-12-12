@@ -42,6 +42,15 @@ public enum SessionClientKind: String, Codable, Sendable, CaseIterable {
         case .test, .unknown, .daemon: false
         }
     }
+
+    /// Whether an owner of this kind participates in single-agent exclusive device control.
+    /// Desktop and Remote represent the same human and never reserve exclusive agent control.
+    public var isAgentControlClient: Bool {
+        switch self {
+        case .cli, .mcp: true
+        case .desktop, .remote, .test, .unknown, .daemon: false
+        }
+    }
 }
 
 /// A client's display name as the daemon keeps it: data, never localized ("Claude Code").

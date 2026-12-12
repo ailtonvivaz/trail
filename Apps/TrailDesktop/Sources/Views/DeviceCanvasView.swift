@@ -13,6 +13,7 @@ struct DeviceCanvasView: View {
     /// app stays in the main window), no top margin (the title bar separates), pills closer, and
     /// who else uses the device as its own pill in the controls.
     var detached = false
+    @Environment(CaptureLibrary.self) private var captures
     @State private var isInstallDropTargeted = false
 
     /// Space around the app pill, the mirror and the device controls.
@@ -34,7 +35,8 @@ struct DeviceCanvasView: View {
             slots: DesktopCanvasSlots(
                 workspace: workspace,
                 detached: detached,
-                isInstallDropTargeted: isInstallDropTargeted
+                isInstallDropTargeted: isInstallDropTargeted,
+                isRecording: captures.isRecording(deviceID: workspace.device.id)
             ),
             layout: detached ? .compact : .standard,
             // The main window shows who else uses the device in its app pill.

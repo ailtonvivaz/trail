@@ -43,6 +43,10 @@ struct RemoteDeviceService: RotationLockServicing, DeviceFrameServicing, DeviceP
 
     var presenceInstanceID: String { client.clientInstanceID }
 
+    func releaseDeviceControl(deviceID: String) async throws -> DeviceControlReleaseReceipt {
+        try await client.releaseDeviceControl(deviceID: Self.macDeviceID(deviceID))
+    }
+
     func useDeviceOverWifi(deviceID: String) async throws {
         _ = try await client.useDeviceOverWifi(deviceID: Self.macDeviceID(deviceID))
     }

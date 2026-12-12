@@ -9,6 +9,22 @@ extension TrailClient {
             try await wire.deviceDrivers(deviceID: deviceID)
         }
     }
+
+    /// Reads the single agent currently holding exclusive control of the device, or `nil` when free.
+    public func deviceControl(deviceID: String) async throws -> DeviceControlState {
+        try validateOperationIdentity(deviceID: deviceID)
+        return try await withEnsuredWire { wire in
+            try await wire.deviceControl(deviceID: deviceID)
+        }
+    }
+
+    /// Immediately clears any active agent's exclusive control reservation on the device (human Take Over).
+    public func releaseDeviceControl(deviceID: String) async throws -> DeviceControlReleaseReceipt {
+        try validateOperationIdentity(deviceID: deviceID)
+        return try await withEnsuredWire { wire in
+            try await wire.releaseDeviceControl(deviceID: deviceID)
+        }
+    }
 }
 
 extension OpenAPIWireClient {

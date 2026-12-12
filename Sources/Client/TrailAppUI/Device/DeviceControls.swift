@@ -3,95 +3,311 @@ import TrailClient
 import TrailMedia
 import TrailMirror
 
-/// The pills under the device, as Device Hub lays them out: Home and Rotate, then (on a foldable)
-/// how the device is held. What an app keeps of the screen (the Desktop's Screenshot, Record and
-/// Captures) comes in `trailing`, inside the same glass container so its pills morph with these.
-/// Holding Option swaps the poses for the hinge slider at the same width. On a finger (`.touch`
-/// density) there is no Option: a long press on Rotate offers the left turn, and the poses that
-/// are not Closed or Open go behind "More".
+/// Responsive tier for foldable poses: all poses inline -> `[ Closed, Open, ⋯ ]` -> single pose menu.
+public enum FoldBodyFit: Equatable, Sendable {
+    case all
+    case compact
+    case menu
+}
+
+/// Pure `Sendable` breakpoint resolution for the bottom device control bar.
 ///
-/// Shake, restart and shut down live in the device menu (⋯) in the Desktop's window toolbar; app
-/// lifecycle in the app pill above the mirror.
-/// What the last device's controls showed, kept outside the generic view (a generic type has no
-/// stored statics) so a new one starts from it.
+/// Computed inside `.onGeometryChange(for: DeviceControlsFit.self)` so resizing fires layout
+/// updates only when crossing a breakpoint (zero hidden SwiftUI probes, zero per-pixel re-renders).
+public struct DeviceControlsFit: Equatable, Sendable {
+    public struct Inputs: Sendable {
+        public let agentWidths: (full: CGFloat, compact: CGFloat, icon: CGFloat)?
+        public let allowsCapture: Bool
+        public let recording: Bool
+        public let isAndroid: Bool
+        public let canRotate: Bool
+        public let hasRotationLock: Bool
+        public let foldable: Bool
+        public let foldSlots: Int
+        public let buttonSide: CGFloat
+        public let buttonSpacing: CGFloat
+
+        public init(
+            agentWidths: (full: CGFloat, compact: CGFloat, icon: CGFloat)?,
+            allowsCapture: Bool,
+            recording: Bool,
+            isAndroid: Bool,
+            canRotate: Bool,
+            hasRotationLock: Bool,
+            foldable: Bool,
+            foldSlots: Int,
+            buttonSide: CGFloat = 30,
+            buttonSpacing: CGFloat = 4
+        ) {
+            self.agentWidths = agentWidths
+            self.allowsCapture = allowsCapture
+            self.recording = recording
+            self.isAndroid = isAndroid
+            self.canRotate = canRotate
+            self.hasRotationLock = hasRotationLock
+            self.foldable = foldable
+            self.foldSlots = foldSlots
+            self.buttonSide = buttonSide
+            self.buttonSpacing = buttonSpacing
+        }
+    }
+
+    public var agent: AgentBarFit
+    public var fold: FoldBodyFit
+    public var showsNormalCapture: Bool
+
+    public init(agent: AgentBarFit, fold: FoldBodyFit, showsNormalCapture: Bool) {
+        self.agent = agent
+        self.fold = fold
+        self.showsNormalCapture = showsNormalCapture
+    }
+
+    public static let `default` = DeviceControlsFit(
+        agent: .fullWithCapture,
+        fold: .all,
+        showsNormalCapture: true
+    )
+
+    public nonisolated static func iconPillWidth(
+        slots: Int,
+        buttonSide: CGFloat = 30,
+        buttonSpacing: CGFloat = 4
+    ) -> CGFloat {
+        CGFloat(slots) * buttonSide + CGFloat(max(0, slots - 1)) * buttonSpacing + 8
+    }
+
+    public nonisolated static func resolve(inputs: Inputs, availableWidth: CGFloat) -> DeviceControlsFit {
+        let captureWidth: CGFloat = if inputs.allowsCapture || inputs.recording {
+            inputs.recording
+                ? max(116, iconPillWidth(slots: 2, buttonSide: inputs.buttonSide, buttonSpacing: inputs.buttonSpacing) + 44)
+                : iconPillWidth(slots: 2, buttonSide: inputs.buttonSide, buttonSpacing: inputs.buttonSpacing)
+        } else {
+            0
+        }
+        let captureTotal: CGFloat = captureWidth > 0 ? captureWidth + 8 : 0
+
+        let agentFit: AgentBarFit
+        if let widths = inputs.agentWidths {
+            agentFit = AgentBarFit.resolve(
+                availableWidth: availableWidth,
+                fullWidth: widths.full,
+                compactWidth: widths.compact,
+                iconWidth: widths.icon,
+                captureWidth: captureWidth,
+                allowsCapture: inputs.allowsCapture,
+                mustKeepCapture: inputs.recording
+            )
+        } else {
+            agentFit = (inputs.allowsCapture || inputs.recording) ? .fullWithCapture : .fullOnly
+        }
+
+        let systemWidth = iconPillWidth(
+            slots: inputs.isAndroid ? 3 : 2,
+            buttonSide: inputs.buttonSide,
+            buttonSpacing: inputs.buttonSpacing
+        )
+        let rotationWidth: CGFloat = inputs.canRotate
+            ? iconPillWidth(
+                slots: inputs.hasRotationLock ? 2 : 1,
+                buttonSide: inputs.buttonSide,
+                buttonSpacing: inputs.buttonSpacing
+            )
+            : 0
+        let baseNormalWidth = systemWidth + (rotationWidth > 0 ? 8 + rotationWidth : 0)
+
+        let defaultFold: FoldBodyFit = .all
+        guard availableWidth > 0 else {
+            return DeviceControlsFit(
+                agent: agentFit,
+                fold: defaultFold,
+                showsNormalCapture: inputs.allowsCapture || inputs.recording
+            )
+        }
+        guard inputs.foldable, inputs.foldSlots > 0 else {
+            let fitsCapture = inputs.allowsCapture
+                && (inputs.recording || baseNormalWidth + captureTotal <= availableWidth)
+            return DeviceControlsFit(
+                agent: agentFit,
+                fold: defaultFold,
+                showsNormalCapture: fitsCapture || inputs.recording
+            )
+        }
+
+        let allSlots = inputs.foldSlots
+        let compactSlots = min(3, allSlots)
+        let allTotal = baseNormalWidth + 8 + iconPillWidth(
+            slots: allSlots,
+            buttonSide: inputs.buttonSide,
+            buttonSpacing: inputs.buttonSpacing
+        )
+        let compactTotal = baseNormalWidth + 8 + iconPillWidth(
+            slots: compactSlots,
+            buttonSide: inputs.buttonSide,
+            buttonSpacing: inputs.buttonSpacing
+        )
+        let menuTotal = baseNormalWidth + 8 + iconPillWidth(
+            slots: 1,
+            buttonSide: inputs.buttonSide,
+            buttonSpacing: inputs.buttonSpacing
+        )
+
+        let wantsCapture = inputs.allowsCapture || inputs.recording
+        if allTotal + (wantsCapture ? captureTotal : 0) <= availableWidth {
+            return DeviceControlsFit(agent: agentFit, fold: .all, showsNormalCapture: wantsCapture)
+        }
+        if compactTotal + (wantsCapture ? captureTotal : 0) <= availableWidth {
+            return DeviceControlsFit(agent: agentFit, fold: .compact, showsNormalCapture: wantsCapture)
+        }
+        if menuTotal + (wantsCapture ? captureTotal : 0) <= availableWidth {
+            return DeviceControlsFit(agent: agentFit, fold: .menu, showsNormalCapture: wantsCapture)
+        }
+        if inputs.recording {
+            return DeviceControlsFit(agent: agentFit, fold: .menu, showsNormalCapture: true)
+        }
+        if compactTotal <= availableWidth {
+            return DeviceControlsFit(agent: agentFit, fold: .compact, showsNormalCapture: false)
+        }
+        return DeviceControlsFit(agent: agentFit, fold: .menu, showsNormalCapture: false)
+    }
+}
+
+/// The pills under the device: Home, Rotate, and (on a foldable) poses, plus Capture in `trailing`.
+/// While an agent controls the device, input pills morph smoothly inside `GlassEffectContainer`
+/// into `AgentControlPill` (`[ <logo> <Name> is using | Take Over ]`) beside Capture.
+///
+/// What the last device's controls showed, kept outside the generic view so a new device starts from it.
 @MainActor private var lastShowedControlPoses = false
 
 public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
     let model: Model
+    let hasCapture: Bool
+    let isRecording: Bool
     /// Gets the glass namespace of the container, so the app's pills can name their glass in it.
     let trailing: (Namespace.ID) -> Trailing
     @Environment(\.canvasDensity) private var density
-    /// When Home was last activated: a second activation within the double-activation interval
-    /// opens the App Switcher, as pressing the button twice does. The first is never held back.
     @State private var lastHomeActivation: Date?
     @State private var optionHeld = false
     @State private var hingeEditing = false
-    /// The pose icons' turn, following the device's orientation the short way round.
     @State private var poseIconAngle: Double = 0
-    /// The rotate icon's turn: portrait at 0, a quarter turn per change of the screen's shape,
-    /// in the direction of the last turn asked (opening the Duo turns it clockwise).
     @State private var rotateIconAngle: Double = 0
     @State private var rotateClockwise = true
+    @State private var fit = DeviceControlsFit.default
     @Namespace private var glass
-    /// Whether the poses pill shows. Each device gets its own controls, so this starts from what
-    /// the last one showed and animates to the device's own once known: the pill morphs out
-    /// when a foldable gives way to another device, and never pops in late for a foldable.
     @State private var showsPoses = lastShowedControlPoses
 
-    public init(model: Model, @ViewBuilder trailing: @escaping (Namespace.ID) -> Trailing) {
+    public init(
+        model: Model,
+        hasCapture: Bool = false,
+        isRecording: Bool = false,
+        @ViewBuilder trailing: @escaping (Namespace.ID) -> Trailing
+    ) {
         self.model = model
+        self.hasCapture = hasCapture
+        self.isRecording = isRecording
         self.trailing = trailing
     }
 
     public var body: some View {
         let controls = model.controls
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                // Input waits for the session.
-                systemPill
-                    .disabled(!controls.acceptsInput)
-                if controls.canRotate {
-                    rotationPill(controls)
-                        .disabled(!controls.acceptsInput)
-                }
-                // A pill with no pose would be an empty capsule: it waits for the poses the Mac
-                // reports (the driver reads the fold again until it does).
-                if showsPoses, !controls.supportedPoses.isEmpty {
-                    bodyPill(controls)
-                        .disabled(!controls.acceptsInput)
-                }
-                trailing(glass)
-            }
-        }
-        // Pills that come and go (another device) morph out of the system pill.
-        .animation(.smooth, value: controls.foldability)
-        .animation(.smooth, value: controls.canRotate)
-        .onChange(of: controls.foldability, initial: true) { _, foldability in
-            guard let foldability else { return }
-            lastShowedControlPoses = foldability
-            guard showsPoses != foldability else { return }
-            withAnimation(.smooth) { showsPoses = foldability }
-        }
-        .onChange(of: controls.acceptsInput, initial: true) { _, accepts in
-            AppUILog.canvas.info(
-                "Device controls accept input=\(accepts, privacy: .public) device=\(model.canvasDevice.id, privacy: .id) blockers=\(model.controls.inputBlockers.joined(separator: ","), privacy: .private)"
+        let shown = shownPoses(controls)
+        let controllingAgent = model.presence.controllingAgent
+        let agentWidths: (full: CGFloat, compact: CGFloat, icon: CGFloat)? = controllingAgent.map { agent in
+            let name = agent.client.displayName
+            let usingSentence = String(localized: "control.agent_using \(name)")
+            let takeOverTitle = String(localized: "control.take_over")
+            return AgentBarFit.pillWidths(
+                agentName: name,
+                usingSentence: usingSentence,
+                takeOverTitle: takeOverTitle,
+                density: density
             )
         }
-        .onOptionKeyChanged { held in
-            optionHeld = held
-        }
-        .onAppear { poseIconAngle = Self.turn(controls.physicalOrientation) }
-        .onChange(of: controls.physicalOrientation) { previous, orientation in
-            let delta = (Self.turn(orientation) - poseIconAngle).remainder(dividingBy: 360)
-            // The fold is read after the pill shows: the first known orientation is where the
-            // device already is, not a turn, so it is placed without animating.
-            guard previous != nil else {
-                poseIconAngle += delta
-                return
+        let inputs = DeviceControlsFit.Inputs(
+            agentWidths: agentWidths,
+            allowsCapture: hasCapture,
+            recording: isRecording,
+            isAndroid: model.canvasDevice.platform == .android,
+            canRotate: controls.canRotate,
+            hasRotationLock: model.rotationLock.automatic != nil,
+            foldable: showsPoses && !shown.isEmpty,
+            foldSlots: shown.count,
+            buttonSide: density.buttonSide,
+            buttonSpacing: density.buttonSpacing
+        )
+
+        // Zero-min-width backing bar reads the true proposed width and quantizes it to
+        // `DeviceControlsFit` inside `.onGeometryChange`, so live resizing never inflates parent
+        // layout or re-renders per pixel.
+        Color.clear
+            .frame(minWidth: 0, maxWidth: .infinity)
+            .frame(height: density.buttonSide + 8)
+            .onGeometryChange(for: DeviceControlsFit.self) { proxy in
+                DeviceControlsFit.resolve(inputs: inputs, availableWidth: proxy.size.width)
+            } action: { newFit in
+                fit = newFit
             }
-            withAnimation(.snappy) { poseIconAngle += delta }
-        }
-        .accessibilityElement(children: .contain)
+            .overlay {
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        if let agent = controllingAgent {
+                            AgentControlPill(
+                                agent: agent,
+                                glass: ("system", glass),
+                                showsName: fit.agent.showsName,
+                                showsVerb: fit.agent.showsVerb,
+                                nudge: model.presence.nudgeCount
+                            ) {
+                                model.presence.takeOver()
+                            }
+                            if fit.agent.showsCapture {
+                                trailing(glass)
+                            }
+                        } else {
+                            systemPill
+                                .disabled(!controls.acceptsInput)
+                            if controls.canRotate {
+                                rotationPill(controls)
+                                    .disabled(!controls.acceptsInput)
+                            }
+                            if showsPoses, !shown.isEmpty {
+                                bodyPill(controls, poses: shown, fit: fit.fold)
+                                    .disabled(!controls.acceptsInput)
+                            }
+                            if fit.showsNormalCapture {
+                                trailing(glass)
+                            }
+                        }
+                    }
+                }
+            }
+            .animation(.smooth(duration: 0.25), value: fit)
+            .animation(.smooth, value: controls.foldability)
+            .animation(.smooth, value: controls.canRotate)
+            .animation(.smooth, value: controllingAgent)
+            .onChange(of: controls.foldability, initial: true) { _, foldability in
+                guard let foldability else { return }
+                lastShowedControlPoses = foldability
+                guard showsPoses != foldability else { return }
+                withAnimation(.smooth) { showsPoses = foldability }
+            }
+            .onChange(of: controls.acceptsInput, initial: true) { _, accepts in
+                AppUILog.canvas.info(
+                    "Device controls accept input=\(accepts, privacy: .public) device=\(model.canvasDevice.id, privacy: .id) blockers=\(model.controls.inputBlockers.joined(separator: ","), privacy: .private)"
+                )
+            }
+            .onOptionKeyChanged { held in
+                optionHeld = held
+            }
+            .onAppear { poseIconAngle = Self.turn(controls.physicalOrientation) }
+            .onChange(of: controls.physicalOrientation) { previous, orientation in
+                let delta = (Self.turn(orientation) - poseIconAngle).remainder(dividingBy: 360)
+                guard previous != nil else {
+                    poseIconAngle += delta
+                    return
+                }
+                withAnimation(.snappy) { poseIconAngle += delta }
+            }
+            .accessibilityElement(children: .contain)
     }
 
     // MARK: - System
@@ -102,7 +318,6 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
             Button("input.home", systemImage: "house", action: pressHome)
                 .help(Text(isAndroid ? "input.home_help.android" : "input.home_help"))
 
-            // iOS has no system Back; its edge-swipe stand-in stays in the menu bar.
             if isAndroid {
                 Button("input.back", systemImage: "chevron.backward") { model.perform(.back) }
                     .help(Text("input.back_help"))
@@ -115,8 +330,6 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
         }
     }
 
-    /// Home on every activation; the second one within the interval also opens the App Switcher
-    /// (Android: Recents), as the hardware button pressed twice.
     private func pressHome() {
         let now = Date.now
         if let lastHomeActivation, now.timeIntervalSince(lastHomeActivation) <= PlatformTiming.doubleActivationInterval {
@@ -130,11 +343,9 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
 
     // MARK: - Rotation
 
-    /// How the device is held, in a group of its own on every device.
     private func rotationPill(_ controls: DeviceControlsState) -> some View {
         ControlPill(glass: ("rotation", glass)) {
             rotateControl
-            // A device in the user's hand: its rotation lock, lit while locked.
             if let automatic = model.rotationLock.automatic {
                 Toggle("rotation_lock.locked", systemImage: "lock.rotation", isOn: Binding(
                     get: { !automatic },
@@ -162,8 +373,6 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
         model.perform(.rotate(clockwise: clockwise))
     }
 
-    /// A click turns right, or left while Option is held. A finger has no Option: a tap turns
-    /// right and a long press opens the two turns.
     @ViewBuilder
     private var rotateControl: some View {
         switch density {
@@ -191,9 +400,6 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
         Label {
             Text(left ? "input.rotate_left" : "input.rotate_right")
         } icon: {
-            // One symbol turned to the lit screen's shape, the way the device turned.
-            // Its arrows run counterclockwise as drawn, so the default (clockwise) turn
-            // shows it mirrored.
             Image(systemName: "rectangle.portrait.rotate")
                 .scaleEffect(x: left ? 1 : -1)
                 .rotationEffect(.degrees(rotateIconAngle))
@@ -202,43 +408,79 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
 
     // MARK: - How the device is held
 
-    /// Every pose; how the device is held is Girar's. The daemon turns the tent and the laptop
-    /// to their own orientation and keeps it for the others. Which half stays still is chosen by
-    /// turning the 3D model by hand.
     private static var allPoses: [FoldPoseName] { [.closed, .book, .open, .laptop, .tent] }
 
-    /// Only the poses the daemon says this device can hold (a Pixel Fold has no tent).
     private func shownPoses(_ controls: DeviceControlsState) -> [FoldPoseName] {
         Self.allPoses.filter(controls.supportedPoses.contains)
     }
 
-    /// The poses drawn in the pill itself and the ones behind "More". The Mac keeps all inline; a
-    /// finger has room for Closed and Open, and a single other pose is shown directly rather than
-    /// behind a menu of one.
-    private func split(_ controls: DeviceControlsState) -> (inline: [FoldPoseName], more: [FoldPoseName]) {
-        let shown = shownPoses(controls)
-        guard density == .touch else { return (shown, []) }
-        let inline = shown.filter { $0 == .closed || $0 == .open }
-        let more = shown.filter { !inline.contains($0) }
-        return more.count == 1 ? (shown, []) : (inline, more)
-    }
-
-    private func bodyPill(_ controls: DeviceControlsState) -> some View {
-        let poses = split(controls)
+    private func bodyPill(_ controls: DeviceControlsState, poses: [FoldPoseName], fit: FoldBodyFit) -> some View {
+        let slots: Int = switch fit {
+        case .all: poses.count
+        case .compact: min(3, poses.count)
+        case .menu: 1
+        }
         return ControlPill(glass: ("body", glass)) {
             if showsHinge {
-                hingeSlider(controls, slots: poses.inline.count + (poses.more.isEmpty ? 0 : 1))
+                hingeSlider(controls, slots: max(slots, 3))
             } else {
-                ForEach(poses.inline, id: \.self) { pose in
-                    poseButton(pose)
-                }
-                if !poses.more.isEmpty {
-                    // Every pose, the ones in the pill too: the menu then says which one the
-                    // device rests in, whichever it is.
-                    morePoses(shownPoses(controls), tintedFor: poses.more)
+                switch fit {
+                case .all:
+                    ForEach(poses, id: \.self) { pose in
+                        poseButton(pose)
+                    }
+                case .compact:
+                    let primary = poses.filter { $0 == .closed || $0 == .open }
+                    let hidden = poses.filter { !primary.contains($0) }
+                    if hidden.count == 1 {
+                        ForEach(poses, id: \.self) { pose in poseButton(pose) }
+                    } else {
+                        ForEach(primary, id: \.self) { pose in poseButton(pose) }
+                        if !hidden.isEmpty {
+                            let holdsHidden = hidden.contains { model.restsInShape(of: $0) }
+                            poseMenuButton(
+                                title: "input.more",
+                                systemImage: "ellipsis",
+                                help: "input.fold_poses_more_help",
+                                isTinted: holdsHidden,
+                                poses: poses
+                            )
+                        }
+                    }
+                case .menu:
+                    let current = poses.first { model.restsInShape(of: $0) } ?? poses[0]
+                    poseMenuButton(
+                        title: current.title,
+                        systemImage: current.systemImage(on: model.canvasDevice.platform),
+                        help: "input.fold_pose_help",
+                        isTinted: true,
+                        poses: poses
+                    )
                 }
             }
         }
+    }
+
+    private func poseMenuButton(
+        title: LocalizedStringResource,
+        systemImage: String,
+        help: LocalizedStringResource,
+        isTinted: Bool,
+        poses: [FoldPoseName]
+    ) -> some View {
+        UpwardMenuButton(title: title, systemImage: systemImage, isTinted: isTinted) {
+            poses.map { pose in
+                .action(
+                    title: String(localized: pose.title),
+                    systemImage: pose.systemImage(on: model.canvasDevice.platform),
+                    checked: model.restsInShape(of: pose)
+                ) {
+                    model.perform(.setPose(pose))
+                }
+            }
+        }
+        .help(Text(help))
+        .accessibilityAddTraits(isTinted ? .isSelected : [])
     }
 
     private func poseButton(_ pose: FoldPoseName) -> some View {
@@ -257,43 +499,15 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
         Label {
             Text(pose.title)
         } icon: {
-            // Held the way the device is held now, as Device Hub draws them; a pose
-            // with its own orientation keeps its preset drawing.
             DeviceSymbol.image(pose.systemImage(on: model.canvasDevice.platform))
                 .rotationEffect(.degrees(pose.keepsHeldOrientation ? poseIconAngle : 0))
         }
     }
 
-    /// Every pose behind the finger's pill, which has no room for all of them. The one the device
-    /// rests in is checked; between two poses (the hinge at any other angle) none is. The button
-    /// is tinted while the device rests in a pose only the menu has (`hidden`), as a pose button.
-    private func morePoses(_ poses: [FoldPoseName], tintedFor hidden: [FoldPoseName]) -> some View {
-        let holdsCurrent = hidden.contains { model.restsInShape(of: $0) }
-        return Menu {
-            ForEach(poses, id: \.self) { pose in
-                Toggle(isOn: Binding {
-                    model.restsInShape(of: pose)
-                } set: { _ in
-                    model.perform(.setPose(pose))
-                }) {
-                    poseLabel(pose)
-                }
-            }
-        } label: {
-            Label("input.more", systemImage: "ellipsis")
-        }
-        .menuIndicator(.hidden)
-        .foregroundStyle(holdsCurrent ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-        .accessibilityAddTraits(holdsCurrent ? .isSelected : [])
-    }
-
-    /// The slider stays while it is dragged, even if Option is let go.
     private var showsHinge: Bool { optionHeld || hingeEditing }
 
     // MARK: - Hinge
 
-    /// Takes exactly the space of the buttons it replaces (a button's side each, one spacing
-    /// apart), so the pill keeps its width when Option swaps them.
     private func hingeSlider(_ controls: DeviceControlsState, slots: Int) -> some View {
         let count = max(slots, 1)
         return Slider(value: hingeAngle(), in: 0 ... 180) {
@@ -309,7 +523,6 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
         .help(Text("input.hinge_angle_help"))
     }
 
-    /// Degrees clockwise the device is turned from portrait (landscape-left: top turned left).
     private static func turn(_ orientation: String?) -> Double {
         switch orientation.flatMap(DevicePhysicalOrientation.init(rawValue:)) {
         case .landscapeLeft: -90
@@ -319,7 +532,6 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
         }
     }
 
-    /// Follows the hinge as poses change it; dragging moves the real hinge live.
     private func hingeAngle() -> Binding<Double> {
         Binding(
             get: { model.controls.hingeAngle },

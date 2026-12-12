@@ -391,13 +391,15 @@ public struct DeviceSessionAccess: Sendable {
 public final class SessionHandle: Sendable {
     private let slot: SessionSlot
     private let lease: LeaseIdentity
+    private let onClose: (@Sendable () async -> Void)?
     private let isClosed = Mutex(false)
 
     public let access: DeviceSessionAccess
 
-    init(slot: SessionSlot, grant: LeaseGrant) {
+    init(slot: SessionSlot, grant: LeaseGrant, onClose: (@Sendable () async -> Void)? = nil) {
         self.slot = slot
         lease = grant.identity
+        self.onClose = onClose
         access = grant.access
     }
 
@@ -416,6 +418,9 @@ public final class SessionHandle: Sendable {
         }
         guard shouldClose else { return }
         await slot.release(lease: lease)
+        if let onClose {
+            await onClose()
+        }
     }
 
     public func withClaim<Result: Sendable>(

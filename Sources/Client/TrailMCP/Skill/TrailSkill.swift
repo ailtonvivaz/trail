@@ -97,6 +97,8 @@ public enum TrailSkill {
         "use_device": "trail devices use <device>",
         "release_device": "trail devices release <device> [--confirm]",
         "take_over_device": "trail devices take-over <device> [--confirm]",
+        "get_device_control": "trail devices control [--device <device>]",
+        "release_device_control": "trail devices control release [--device <device>] [--confirm]",
         "get_device_preferences": "trail devices wifi-on-plug",
         "set_device_preferences": "trail devices wifi-on-plug on|off",
         "list_captures": "trail capture list",

@@ -75,6 +75,7 @@ enum TrailSkillContent {
         - A known physical device stays listed as `disconnected` until forgotten (`forget_device`).
         - A physical device opens for a directed command and is released by it; `use_device` keeps it open
           (`usage.state` `inUse`) until `release_device`; `release_device` and `take_over_device` (from another Trail) interrupt others and need `confirm`.
+        - One agent controls a device at a time; another agent gets `device_control_conflict` until it finishes or control is cleared (`get_device_control`, `release_device_control` with `confirm`).
         - `probe_session` checks that Trail can hold the device; `deviceLock: locked` means
           the lock screen is up (see recovery).
 

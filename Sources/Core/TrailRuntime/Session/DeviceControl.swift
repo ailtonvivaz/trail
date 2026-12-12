@@ -1,0 +1,538 @@
+import Foundation
+
+/// The single agent (CLI or MCP client) currently holding exclusive control of a device.
+///
+/// Desktop and Trail Remote represent the same human and never hold an agent control reservation.
+/// While an agent holds control, competing agents receive `device_control_conflict` until the
+/// reservation expires after inactivity or the human releases control (Take Over).
+public struct DeviceControlHolder: Codable, Sendable, Hashable {
+    public let clientKind: SessionClientKind
+    public let clientInstanceID: String
+    public let clientName: String?
+    /// True while the agent holds at least one active Session lease; false during the inactivity
+    /// grace after its last lease ended.
+    public let active: Bool
+    /// Daemon monotonic timestamp when this reservation began; stable while the agent keeps control.
+    public let sinceMonotonicNanoseconds: UInt64
+
+    public init(
+        clientKind: SessionClientKind,
+        clientInstanceID: String,
+        clientName: String?,
+        active: Bool,
+        sinceMonotonicNanoseconds: UInt64
+    ) {
+        self.clientKind = clientKind
+        self.clientInstanceID = clientInstanceID
+        self.clientName = clientName
+        self.active = active
+        self.sinceMonotonicNanoseconds = sinceMonotonicNanoseconds
+    }
+
+    /// Human-readable label used in conflict errors (client name when provided, else client kind).
+    public var displayLabel: String {
+        if let clientName, !clientName.isEmpty {
+            return clientName
+        }
+        switch clientKind {
+        case .mcp: return "MCP client"
+        case .cli: return "CLI client"
+        default: return clientKind.rawValue
+        }
+    }
+}
+
+/// Pure, clock-driven state machine for single-agent exclusive device control.
+public struct DeviceControlState: Sendable, Hashable {
+    /// How long an agent retains control after its last Session lease ends so consecutive commands
+    /// (for example `snapshot` -> think -> `tap`) do not flicker or yield mid-turn.
+    public static let defaultGraceNanoseconds: UInt64 = 15_000_000_000
+
+    private struct Entry: Sendable, Hashable {
+        var clientKind: SessionClientKind
+        var clientInstanceID: String
+        var clientName: String?
+        var since: UInt64
+        /// Tokens for `openSession` calls still waiting for a Session lease.
+        var pendingTokens: Set<String>
+        /// Active Session lease ids currently held by this agent.
+        var activeLeaseIDs: Set<String>
+        /// Leases that ended before their bind arrived (a retire can release a lease between the
+        /// slot's grant and `bindLease`); the bind then adds nothing to hold. Only kept while an open
+        /// is pending, so it never outlives the opens it could belong to.
+        var earlyReleasedLeaseIDs: Set<String> = []
+        /// Monotonic time the last active lease or pending open ended; nil while active.
+        var releasedAt: UInt64?
+
+        var isActive: Bool {
+            !pendingTokens.isEmpty || !activeLeaseIDs.isEmpty
+        }
+
+        func holder() -> DeviceControlHolder {
+            DeviceControlHolder(
+                clientKind: clientKind,
+                clientInstanceID: clientInstanceID,
+                clientName: clientName,
+                active: isActive,
+                sinceMonotonicNanoseconds: since
+            )
+        }
+    }
+
+    private struct DeviceRecord: Sendable, Hashable {
+        var holder: Entry?
+        /// Pending tokens that existed when Take Over cleared control; binding or cancelling them
+        /// must not re-establish the cleared reservation.
+        var revokedPendingTokens: Set<String> = []
+        /// Lease ids that were active when Take Over cleared control; releasing them must not
+        /// start a grace period.
+        var revokedLeaseIDs: Set<String> = []
+
+        var isEmpty: Bool {
+            holder == nil && revokedPendingTokens.isEmpty && revokedLeaseIDs.isEmpty
+        }
+    }
+
+    public let graceNanoseconds: UInt64
+    private var devices: [DeviceID: DeviceRecord] = [:]
+
+    public init(graceNanoseconds: UInt64 = Self.defaultGraceNanoseconds) {
+        self.graceNanoseconds = graceNanoseconds
+    }
+
+    /// Current controlling agent for `deviceID` at `now`, or `nil` when free.
+    public func holder(for deviceID: DeviceID, now: UInt64) -> DeviceControlHolder? {
+        guard let entry = devices[deviceID]?.holder else { return nil }
+        if let releasedAt = entry.releasedAt, now >= releasedAt &+ graceNanoseconds {
+            return nil
+        }
+        return entry.holder()
+    }
+
+    /// All devices currently controlled by an agent at `now`.
+    public func allHolders(now: UInt64) -> [DeviceID: DeviceControlHolder] {
+        var result: [DeviceID: DeviceControlHolder] = [:]
+        for deviceID in devices.keys {
+            if let current = holder(for: deviceID, now: now) {
+                result[deviceID] = current
+            }
+        }
+        return result
+    }
+
+    /// Next monotonic timestamp when a grace period expires, if any device is in grace.
+    public func nextDeadline() -> UInt64? {
+        devices.values.compactMap { $0.holder?.releasedAt.map { $0 &+ graceNanoseconds } }.min()
+    }
+
+    /// Reserves control for `owner` before a Session opens, or throws `deviceControlConflict` when
+    /// another agent holds control. Returns `changed == true` when the visible holder changed, and
+    /// `createdNewReservation == true` when the device was free prior to this call.
+    public mutating func beginOpening(
+        deviceID: DeviceID,
+        owner: SessionOwnerRequest,
+        token: String,
+        now: UInt64
+    ) throws -> (changed: Bool, createdNewReservation: Bool) {
+        guard owner.clientKind.isAgentControlClient else {
+            return (false, false)
+        }
+        _ = expireDevice(deviceID, now: now)
+        var record = devices[deviceID] ?? DeviceRecord()
+        let previous = record.holder?.holder()
+
+        if var existing = record.holder {
+            guard existing.clientInstanceID == owner.clientInstanceID else {
+                throw Self.conflictError(deviceID: deviceID, holder: existing.holder())
+            }
+            existing.pendingTokens.insert(token)
+            if let name = owner.clientName {
+                existing.clientName = name
+            }
+            existing.releasedAt = nil
+            record.holder = existing
+            devices[deviceID] = record
+            return (previous != existing.holder(), false)
+        }
+
+        let created = Entry(
+            clientKind: owner.clientKind,
+            clientInstanceID: owner.clientInstanceID,
+            clientName: owner.clientName,
+            since: now,
+            pendingTokens: [token],
+            activeLeaseIDs: [],
+            releasedAt: nil
+        )
+        record.holder = created
+        devices[deviceID] = record
+        return (previous != created.holder(), true)
+    }
+
+    /// Transfers a pending open token to its granted Session `leaseID`. A lease that already ended
+    /// (`leaseReleased` came first) holds nothing: its owner's grace starts at `now` instead.
+    public mutating func bindLease(
+        deviceID: DeviceID,
+        token: String,
+        leaseID: String,
+        now: UInt64
+    ) -> Bool {
+        guard var record = devices[deviceID] else { return false }
+        if record.revokedPendingTokens.remove(token) != nil {
+            record.revokedLeaseIDs.insert(leaseID)
+            devices[deviceID] = record.isEmpty ? nil : record
+            return false
+        }
+        guard var entry = record.holder, entry.pendingTokens.contains(token) else {
+            return false
+        }
+        let previous = entry.holder()
+        entry.pendingTokens.remove(token)
+        if entry.earlyReleasedLeaseIDs.remove(leaseID) != nil {
+            if !entry.isActive { entry.releasedAt = now }
+        } else {
+            entry.activeLeaseIDs.insert(leaseID)
+            entry.releasedAt = nil
+        }
+        if entry.pendingTokens.isEmpty { entry.earlyReleasedLeaseIDs.removeAll() }
+        record.holder = entry
+        devices[deviceID] = record
+        return previous != entry.holder()
+    }
+
+    /// Cleans up a pending open that failed or was cancelled before a Session lease was granted.
+    /// If this open created a brand-new reservation and nothing else is active, reverts to free
+    /// immediately so a failed open on an off device leaves no lingering control lock.
+    public mutating func cancelOpening(
+        deviceID: DeviceID,
+        token: String,
+        createdNewReservation: Bool,
+        now: UInt64
+    ) -> Bool {
+        guard var record = devices[deviceID] else { return false }
+        if record.revokedPendingTokens.remove(token) != nil {
+            devices[deviceID] = record.isEmpty ? nil : record
+            return false
+        }
+        guard var entry = record.holder, entry.pendingTokens.contains(token) else {
+            return false
+        }
+        let previous = entry.holder()
+        entry.pendingTokens.remove(token)
+        if entry.pendingTokens.isEmpty { entry.earlyReleasedLeaseIDs.removeAll() }
+        if !entry.isActive {
+            if createdNewReservation {
+                record.holder = nil
+            } else {
+                entry.releasedAt = now
+                record.holder = entry
+            }
+        } else {
+            record.holder = entry
+        }
+        devices[deviceID] = record.isEmpty ? nil : record
+        return previous != record.holder?.holder()
+    }
+
+    /// Records that a Session lease ended; when the controlling agent holds no more active leases,
+    /// starts its inactivity grace period.
+    public mutating func leaseReleased(
+        deviceID: DeviceID,
+        leaseID: String,
+        now: UInt64
+    ) -> Bool {
+        guard var record = devices[deviceID] else { return false }
+        if record.revokedLeaseIDs.remove(leaseID) != nil {
+            devices[deviceID] = record.isEmpty ? nil : record
+            return false
+        }
+        guard var entry = record.holder else { return false }
+        guard entry.activeLeaseIDs.contains(leaseID) else {
+            // A release that beat the bind of its own lease: remember it, or the bind would leave a
+            // lease nobody releases and the device locked. Without a pending open it is a stale call.
+            if !entry.pendingTokens.isEmpty {
+                entry.earlyReleasedLeaseIDs.insert(leaseID)
+                record.holder = entry
+                devices[deviceID] = record
+            }
+            return false
+        }
+        let previous = entry.holder()
+        entry.activeLeaseIDs.remove(leaseID)
+        if !entry.isActive {
+            entry.releasedAt = now
+        }
+        record.holder = entry
+        devices[deviceID] = record
+        return previous != entry.holder()
+    }
+
+    /// Immediately clears any active agent control reservation on `deviceID` (human Take Over or
+    /// explicit control release). Does not lock the device for humans.
+    public mutating func releaseControl(
+        deviceID: DeviceID,
+        now: UInt64
+    ) -> (previous: DeviceControlHolder?, changed: Bool) {
+        _ = expireDevice(deviceID, now: now)
+        guard var record = devices[deviceID], let entry = record.holder else {
+            return (nil, false)
+        }
+        let previous = entry.holder()
+        record.revokedPendingTokens.formUnion(entry.pendingTokens)
+        record.revokedLeaseIDs.formUnion(entry.activeLeaseIDs)
+        record.holder = nil
+        devices[deviceID] = record.isEmpty ? nil : record
+        return (previous, true)
+    }
+
+    /// Drops control state for a device that stopped, restarted, or was deleted.
+    public mutating func deviceStopped(deviceID: DeviceID) -> Bool {
+        guard let record = devices.removeValue(forKey: deviceID) else { return false }
+        return record.holder != nil
+    }
+
+    /// Expires all reservations whose inactivity grace elapsed by `now`; returns affected devices.
+    public mutating func expire(now: UInt64) -> Set<DeviceID> {
+        var changed: Set<DeviceID> = []
+        for deviceID in Array(devices.keys) {
+            if expireDevice(deviceID, now: now) {
+                changed.insert(deviceID)
+            }
+        }
+        return changed
+    }
+
+    private mutating func expireDevice(_ deviceID: DeviceID, now: UInt64) -> Bool {
+        guard var record = devices[deviceID],
+              let entry = record.holder,
+              let releasedAt = entry.releasedAt,
+              now >= releasedAt &+ graceNanoseconds
+        else { return false }
+        record.holder = nil
+        devices[deviceID] = record.isEmpty ? nil : record
+        return true
+    }
+
+    public static func conflictError(deviceID: DeviceID, holder: DeviceControlHolder) -> TrailError {
+        let label = holder.displayLabel
+        var details: [TrailErrorDetail] = [
+            .init(key: "deviceId", value: deviceID.rawValue),
+            .init(key: "holderInstanceId", value: holder.clientInstanceID),
+            .init(key: "holderKind", value: holder.clientKind.rawValue),
+            .init(key: "holderActive", value: holder.active ? "true" : "false"),
+        ]
+        if let name = holder.clientName, !name.isEmpty {
+            details.append(.init(key: "holderName", value: name))
+        }
+        details.append(.init(
+            key: "remediation",
+            value: "Wait for \(label) to finish, or release control with `trail devices control release --device \(deviceID.rawValue) --confirm` (MCP: `release_device_control`)."
+        ))
+        return TrailError(
+            code: .deviceControlConflict,
+            message: "\(label) is currently using this device. Wait for it to finish, or release control.",
+            retryable: true,
+            details: details
+        )
+    }
+}
+
+/// Actor coordinating single-agent exclusive device control across a `RuntimeCoordinator`, with
+/// clock-driven inactivity expiry and live change notifications for `/v0/observations`.
+actor DeviceControlCoordinator {
+    struct PendingReservation: Sendable {
+        let token: String
+        let createdNewReservation: Bool
+    }
+
+    private let clock: any RuntimeClock
+    private let idGenerator: any RuntimeIDGenerator
+    private var state: DeviceControlState
+    private var listeners: [UUID: AsyncStream<Set<DeviceID>>.Continuation] = [:]
+    private var deadline: (at: UInt64, task: Task<Void, Never>)?
+    private var stopped = false
+
+    init(
+        clock: any RuntimeClock,
+        idGenerator: any RuntimeIDGenerator,
+        graceNanoseconds: UInt64 = DeviceControlState.defaultGraceNanoseconds
+    ) {
+        self.clock = clock
+        self.idGenerator = idGenerator
+        self.state = DeviceControlState(graceNanoseconds: graceNanoseconds)
+    }
+
+    func holder(for deviceID: DeviceID) -> DeviceControlHolder? {
+        let now = clock.now()
+        let expired = state.expire(now: now)
+        if !expired.isEmpty {
+            notify(expired)
+        }
+        return state.holder(for: deviceID, now: now)
+    }
+
+    func allHolders() -> [DeviceID: DeviceControlHolder] {
+        let now = clock.now()
+        let expired = state.expire(now: now)
+        if !expired.isEmpty {
+            notify(expired)
+        }
+        return state.allHolders(now: now)
+    }
+
+    func beginOpening(deviceID: DeviceID, owner: SessionOwnerRequest) throws -> PendingReservation? {
+        guard owner.clientKind.isAgentControlClient else { return nil }
+        let token = idGenerator.makeID(prefix: "control")
+        let outcome = try state.beginOpening(deviceID: deviceID, owner: owner, token: token, now: clock.now())
+        if outcome.changed {
+            notify([deviceID])
+        } else {
+            scheduleDeadline()
+        }
+        return PendingReservation(token: token, createdNewReservation: outcome.createdNewReservation)
+    }
+
+    func bindLease(deviceID: DeviceID, reservation: PendingReservation, leaseID: String) {
+        let changed = state.bindLease(
+            deviceID: deviceID,
+            token: reservation.token,
+            leaseID: leaseID,
+            now: clock.now()
+        )
+        if changed {
+            notify([deviceID])
+        } else {
+            scheduleDeadline()
+        }
+    }
+
+    func cancelOpening(deviceID: DeviceID, reservation: PendingReservation) {
+        let changed = state.cancelOpening(
+            deviceID: deviceID,
+            token: reservation.token,
+            createdNewReservation: reservation.createdNewReservation,
+            now: clock.now()
+        )
+        if changed {
+            notify([deviceID])
+        } else {
+            scheduleDeadline()
+        }
+    }
+
+    func leaseReleased(deviceID: DeviceID, leaseID: String) {
+        let changed = state.leaseReleased(deviceID: deviceID, leaseID: leaseID, now: clock.now())
+        if changed {
+            notify([deviceID])
+        } else {
+            scheduleDeadline()
+        }
+    }
+
+    func releaseControl(for deviceID: DeviceID) -> DeviceControlHolder? {
+        let outcome = state.releaseControl(deviceID: deviceID, now: clock.now())
+        if outcome.changed {
+            notify([deviceID])
+        } else {
+            scheduleDeadline()
+        }
+        return outcome.previous
+    }
+
+    func deviceStopped(deviceID: DeviceID) {
+        if state.deviceStopped(deviceID: deviceID) {
+            notify([deviceID])
+        } else {
+            scheduleDeadline()
+        }
+    }
+
+    func changes() -> AsyncStream<Set<DeviceID>> {
+        let (stream, continuation) = AsyncStream<Set<DeviceID>>.makeStream(bufferingPolicy: .bufferingNewest(16))
+        guard !stopped else {
+            continuation.finish()
+            return stream
+        }
+        let id = UUID()
+        listeners[id] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.removeListener(id) }
+        }
+        return stream
+    }
+
+    func stop() {
+        stopped = true
+        deadline?.task.cancel()
+        deadline = nil
+        for continuation in listeners.values {
+            continuation.finish()
+        }
+        listeners = [:]
+    }
+
+    private func removeListener(_ id: UUID) {
+        listeners[id] = nil
+    }
+
+    private func expire() {
+        deadline = nil
+        let changed = state.expire(now: clock.now())
+        notify(changed)
+    }
+
+    private func notify(_ changed: Set<DeviceID>) {
+        if !changed.isEmpty {
+            for continuation in listeners.values {
+                continuation.yield(changed)
+            }
+        }
+        scheduleDeadline()
+    }
+
+    private func scheduleDeadline() {
+        guard !stopped else { return }
+        guard let next = state.nextDeadline() else {
+            deadline?.task.cancel()
+            deadline = nil
+            return
+        }
+        guard deadline?.at != next else { return }
+        deadline?.task.cancel()
+        let clock = clock
+        deadline = (next, Task { [weak self] in
+            do {
+                try await clock.sleep(untilMonotonicNanoseconds: next)
+            } catch {
+                // Replaced by a nearer deadline, cleared by Take Over, or stopped.
+                return
+            }
+            await self?.expire()
+        })
+    }
+}
+
+/// Forwards every Session lease release (including forced session retirement/teardown) to
+/// `DeviceControlCoordinator` while passing all lease changes through to the downstream sink.
+final class DeviceControlLeaseReleaseSink: SessionLeaseChangeSink {
+    private let downstream: any SessionLeaseChangeSink
+    private let deviceControl: DeviceControlCoordinator
+
+    init(
+        downstream: any SessionLeaseChangeSink,
+        deviceControl: DeviceControlCoordinator
+    ) {
+        self.downstream = downstream
+        self.deviceControl = deviceControl
+    }
+
+    func record(_ change: SessionLeaseChange) {
+        downstream.record(change)
+        if change.kind == .released, change.owner.clientKind.isAgentControlClient {
+            let deviceControl = self.deviceControl
+            Task {
+                await deviceControl.leaseReleased(deviceID: change.deviceID, leaseID: change.leaseID)
+            }
+        }
+    }
+}
