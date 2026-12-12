@@ -66,7 +66,84 @@ struct MicrophoneControllerTests {
             }
             await provider.emit(.finished(duration: 1))
             let end = MicrophoneEvent(source: "host", kind: "finished", timestamp: 42, duration: 1)
-            #expect(await changes.next() == snapshot(source: "silence", history: events + [end]))
+            #expect(await changes.next() == snapshot(source: "host", history: events + [end]))
+        }
+    }
+
+    @Test("One Mac microphone selection serves two recordings and stays idle between them")
+    func repeatHostCapture() async throws {
+        try await withSession { access in
+            let selected = try await controller.set(host, using: access)
+            var changes = await controller.changes(deviceID: deviceID).makeAsyncIterator()
+            #expect(await changes.next() == selected)
+            var events = [MicrophoneEvent(source: "host", kind: "selected", timestamp: 42)]
+            for duration in [1.0, 2.5] {
+                await provider.emit(.started)
+                events.append(.init(source: "host", kind: "started", timestamp: 42))
+                #expect(await changes.next() == snapshot(source: "host", injecting: true, history: events))
+                await provider.emit(.finished(duration: duration))
+                events.append(.init(source: "host", kind: "finished", timestamp: 42, duration: duration))
+                #expect(await changes.next() == snapshot(source: "host", history: events))
+            }
+            let released = try await controller.set(.init(source: "off"), using: access)
+            events.append(.init(source: "off", kind: "selected", timestamp: 42))
+            #expect(released == snapshot(source: "off", app: nil, history: events))
+            #expect(timeline.events.withLock { $0 } == events)
+            #expect(await provider.selections == [host])
+            #expect(await provider.stopped == [deviceID])
+        }
+    }
+
+    @Test("A pause silences the meter and excludes paused time from the same recording")
+    func hostPause() async throws {
+        try await withSession { access in
+            _ = try await controller.set(host, using: access)
+            var changes = await controller.changes(deviceID: deviceID).makeAsyncIterator()
+            _ = await changes.next()
+            await provider.emit(.started)
+            let events: [MicrophoneEvent] = [
+                .init(source: "host", kind: "selected", timestamp: 42),
+                .init(source: "host", kind: "started", timestamp: 42),
+            ]
+            #expect(await changes.next() == snapshot(source: "host", injecting: true, history: events))
+            await provider.emit(.level(0.5))
+            #expect(await changes.next() == snapshot(source: "host", injecting: true, history: events, level: 0.5))
+            clock.advance(by: 250_000_000)
+            await provider.emit(.paused)
+            #expect(await changes.next() == snapshot(source: "host", history: events, level: 0))
+            clock.advance(by: 5_000_000_000)
+            await provider.emit(.level(0.75))
+            await provider.emit(.resumed)
+            #expect(await changes.next() == snapshot(source: "host", injecting: true, history: events, level: 0))
+            clock.advance(by: 500_000_000)
+            await provider.emit(.paused)
+            #expect(await changes.next() == snapshot(source: "host", history: events, level: 0))
+            clock.advance(by: 1_000_000_000)
+            let released = try await controller.set(.init(source: "off"), using: access)
+            let history = events + [
+                .init(source: "host", kind: "finished", timestamp: 42, duration: 0.75),
+                .init(source: "off", kind: "selected", timestamp: 42),
+            ]
+            #expect(released == snapshot(source: "off", app: nil, history: history))
+            #expect(timeline.events.withLock { $0 } == history)
+        }
+    }
+
+    @Test("A failed Mac microphone capture falls back to silence")
+    func hostFailure() async throws {
+        try await withSession { access in
+            _ = try await controller.set(host, using: access)
+            var changes = await controller.changes(deviceID: deviceID).makeAsyncIterator()
+            _ = await changes.next()
+            await provider.emit(.started)
+            _ = await changes.next()
+            clock.advance(by: 500_000_000)
+            await provider.emit(.failed)
+            #expect(await changes.next() == snapshot(source: "silence", history: [
+                .init(source: "host", kind: "selected", timestamp: 42),
+                .init(source: "host", kind: "started", timestamp: 42),
+                .init(source: "host", kind: "failed", timestamp: 42, duration: 0.5),
+            ]))
         }
     }
 

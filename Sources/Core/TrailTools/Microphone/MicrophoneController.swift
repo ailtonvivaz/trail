@@ -4,9 +4,26 @@ import TrailRuntime
 
 /// One source per device. Selecting a file or speech arms it until the app starts recording.
 public actor MicrophoneController {
+    private enum Capture {
+        case active(since: UInt64)
+        case paused(elapsed: UInt64)
+
+        var injecting: Bool {
+            if case .active = self { return true }
+            return false
+        }
+
+        func duration(at now: UInt64) -> Double {
+            switch self {
+            case let .active(since): Double(now - since) / 1_000_000_000
+            case let .paused(elapsed): Double(elapsed) / 1_000_000_000
+            }
+        }
+    }
+
     private struct Input {
         let selection: MicrophoneSelection
-        var startedAt: UInt64?
+        var capture: Capture?
         var level: Double?
         var listener: Task<Void, Never>?
     }
@@ -52,7 +69,7 @@ public actor MicrophoneController {
             unsupportedReason: reason,
             source: sources.isEmpty ? "unsupported" : input?.selection.source ?? "off",
             applicationID: input?.selection.applicationID,
-            injecting: input?.startedAt != nil,
+            injecting: input?.capture?.injecting == true,
             pending: false,
             permission: provider?.permission ?? "unavailable",
             history: history[deviceID] ?? [],
@@ -164,16 +181,30 @@ public actor MicrophoneController {
         guard !Task.isCancelled, let input = inputs[deviceID] else { return }
         switch event {
         case .started:
-            guard input.startedAt == nil else { return }
-            inputs[deviceID]?.startedAt = clock.now()
+            guard input.capture == nil else { return }
+            inputs[deviceID]?.capture = .active(since: clock.now())
             record("started", selection: input.selection, deviceID: deviceID)
+        case .paused:
+            guard input.selection.source == "host", case let .active(since) = input.capture else { return }
+            inputs[deviceID]?.capture = .paused(elapsed: clock.now() - since)
+            inputs[deviceID]?.level = 0
+        case .resumed:
+            guard input.selection.source == "host", case let .paused(elapsed) = input.capture else { return }
+            inputs[deviceID]?.capture = .active(since: clock.now() - elapsed)
         case let .level(sample):
-            guard input.startedAt != nil, sample.isFinite else { return }
+            guard input.capture?.injecting == true, sample.isFinite else { return }
             let level = min(1, max(0, sample))
             guard input.level != level else { return }
             inputs[deviceID]?.level = level
         case let .finished(duration):
-            endCurrentInput(deviceID, duration: duration)
+            if input.selection.source == "host" {
+                guard input.capture != nil else { return }
+                inputs[deviceID]?.capture = nil
+                inputs[deviceID]?.level = nil
+                record("finished", selection: input.selection, deviceID: deviceID, duration: duration)
+            } else {
+                endCurrentInput(deviceID, duration: duration)
+            }
         case .failed:
             endCurrentInput(deviceID, failed: true)
         }
@@ -186,13 +217,12 @@ public actor MicrophoneController {
     private func endCurrentInput(_ deviceID: DeviceID, duration: Double? = nil, failed: Bool = false) {
         guard let input = inputs.removeValue(forKey: deviceID) else { return }
         input.listener?.cancel()
-        guard failed || input.startedAt != nil || duration != nil else { return }
-        let elapsed = input.startedAt.map { Double(clock.now() - $0) / 1_000_000_000 }
+        guard failed || input.capture != nil || duration != nil else { return }
         record(
             failed ? "failed" : "finished",
             selection: input.selection,
             deviceID: deviceID,
-            duration: duration ?? elapsed
+            duration: duration ?? input.capture?.duration(at: clock.now())
         )
     }
 

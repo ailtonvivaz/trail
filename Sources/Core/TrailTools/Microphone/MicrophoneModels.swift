@@ -147,6 +147,8 @@ public struct MicrophoneState: Equatable, Sendable {
 
 public enum MicrophoneProviderEvent: Sendable {
     case started
+    case paused
+    case resumed
     case level(Double)
     case finished(duration: Double)
     case failed
@@ -157,8 +159,9 @@ public protocol MicrophoneProvider: Sendable {
     var permission: String { get }
     func supportedSources(for deviceID: DeviceID) -> [String]
 
-    /// Replace the source only on success. Report events in capture order, ending with
-    /// finished or failed once the producer has stopped and the input is silent.
+    /// Replace the source only on success. Report events in capture order. A host
+    /// selection can pause and resume within a recording and start a new recording
+    /// after finishing. A failure ends the selection for every source.
     func set(
         _ selection: MicrophoneSelection,
         using access: DeviceSessionAccess,

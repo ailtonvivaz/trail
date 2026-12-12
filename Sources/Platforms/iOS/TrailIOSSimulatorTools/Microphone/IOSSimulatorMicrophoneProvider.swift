@@ -28,10 +28,12 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         let directory: URL
         let onEvent: @Sendable (MicrophoneProviderEvent) -> Void
         let usesHost: Bool
+        let recordingID = UUID()
         var monitor: DispatchSourceFileSystemObject?
         var process: DispatchSourceProcess?
         var capture: Capture?
         var pid: pid_t?
+        var paused = false
 
         func close() {
             monitor?.cancel()
@@ -128,15 +130,17 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         TrailError(code: .capabilityUnavailable, message: "Could not prepare the simulator microphone.")
     }
 
-    private func readMarkers(_ id: DeviceID, _ directory: URL, exited: Bool = false) {
+    private func readMarkers(_ id: DeviceID, _ directory: URL, exited: UUID? = nil) {
         guard var input = inputs[id], input.directory == directory else { return }
+        if let exited, input.recordingID != exited { return }
         if input.pid == nil {
             guard let data = FileManager.default.contents(atPath: directory.appendingPathComponent("started").path),
                   let pid = Int32(String(decoding: data, as: UTF8.self)), pid > 0 else { return }
             input.pid = pid
             let process = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .global())
+            let recordingID = input.recordingID
             process.setEventHandler { [weak self] in
-                Task { await self?.readMarkers(id, directory, exited: true) }
+                Task { await self?.readMarkers(id, directory, exited: recordingID) }
             }
             input.process = process
             inputs[id] = input
@@ -144,7 +148,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
             process.resume()
         }
         guard let pid = input.pid else { return }
-        let alive = !exited && (!input.usesHost || input.capture != nil ||
+        let alive = exited == nil && (!input.usesHost || input.capture != nil ||
             IOSSimulatorHostProcess.isAlive(Int(pid), nativeIdentifier: id.nativeIdentifier))
         switch SimulatorMicrophoneReader.state(in: directory, processAlive: alive, usesHost: input.usesHost) {
         case let .finished(duration):
@@ -154,9 +158,11 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
             finish(id, directory, event: .failed)
             return
         case .paused:
+            guard !input.paused else { return }
             input.capture?.stop()
             inputs[id]?.capture = nil
-            input.onEvent(.level(0))
+            inputs[id]?.paused = true
+            input.onEvent(.paused)
             return
         case .ready:
             if input.usesHost && input.capture == nil {
@@ -174,6 +180,10 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
                         }
                     )
                     inputs[id]?.capture = Capture(writer: writer, session: session)
+                    if input.paused {
+                        inputs[id]?.paused = false
+                        input.onEvent(.resumed)
+                    }
                 } catch {
                     writer.close()
                     Self.logger.debug("Could not start microphone capture: \(error: error)")
@@ -203,6 +213,23 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
 
     private func finish(_ id: DeviceID, _ directory: URL, event: MicrophoneProviderEvent) {
         guard let input = inputs[id], input.directory == directory else { return }
+        if input.usesHost, case .finished = event {
+            input.process?.cancel()
+            input.capture?.stop()
+            do {
+                try SimulatorMicrophoneReader.prepareNextRecording(in: directory)
+                inputs[id] = Input(
+                    directory: directory, onEvent: input.onEvent, usesHost: true, monitor: input.monitor
+                )
+                input.onEvent(event)
+            } catch {
+                Self.logger.debug("Could not reset microphone input: \(error: error)")
+                inputs[id] = nil
+                input.close()
+                input.onEvent(.failed)
+            }
+            return
+        }
         inputs[id] = nil
         input.close()
         input.onEvent(event)
@@ -218,6 +245,20 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
 
 enum SimulatorMicrophoneReader: Equatable {
     case ready, paused, failed, finished(Double)
+
+    // The hook waits for the start marker to disappear. Replace the pipe before
+    // releasing it so the next recording can never inherit buffered samples.
+    static func prepareNextRecording(in directory: URL) throws {
+        let path = directory.appendingPathComponent("input").path
+        guard unlink(path) == 0, mkfifo(path, 0o600) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        for marker in ["level", "paused", "finished", "started"] {
+            if unlink(directory.appendingPathComponent(marker).path) != 0 && errno != ENOENT {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        }
+    }
 
     static func state(in directory: URL, processAlive: Bool, usesHost: Bool = true) -> Self {
         if let data = FileManager.default.contents(atPath: directory.appendingPathComponent("finished").path),

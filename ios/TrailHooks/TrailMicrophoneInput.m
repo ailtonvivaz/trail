@@ -117,18 +117,22 @@ BOOL trail_microphone_current(NSString *directory) {
   // No live reader while paused. The producer discards samples until the next fill.
   if (!_live) return;
   _live = nil;
+  _peak = 0;
+  unlink([_directory stringByAppendingPathComponent:@"level"].fileSystemRepresentation);
   if (![[NSData data] writeToFile:[_directory stringByAppendingPathComponent:@"paused"] atomically:YES]) {
     [self stop];
   }
 }
 
 - (void)stop {
+  BOOL wasLive = _active && !_samples;
   _live = nil;
   _samples = nil;
   if (!_active) return;
   _active = NO;
   [@(_duration).stringValue writeToFile:[_directory stringByAppendingPathComponent:@"finished"]
                             atomically:YES encoding:NSUTF8StringEncoding error:nil];
+  if (wasLive) _directory = nil;
 }
 
 - (void)dealloc {
@@ -143,7 +147,14 @@ BOOL trail_microphone_current(NSString *directory) {
   _directory = [config[@"directory"] copy];
   if (!_directory || [config[@"source"] isEqual:@"silence"]) return;
   NSString *path = [_directory stringByAppendingPathComponent:@"input"];
+  NSString *started = [_directory stringByAppendingPathComponent:@"started"];
   if ([config[@"source"] isEqual:@"host"]) {
+    // A fast restart can arrive while the producer is retiring the old pipe.
+    // Retry on the next buffer without ever reading the previous session.
+    if (access(started.fileSystemRepresentation, F_OK) == 0) {
+      _directory = nil;
+      return;
+    }
     _live = [[TrailLiveInput alloc] initWithPath:path];
     if (!_live) return;
   } else {
@@ -155,7 +166,6 @@ BOOL trail_microphone_current(NSString *directory) {
   // Link a fully written marker so the producer can read the PID immediately,
   // even when two recorders compete for the same selection.
   NSString *temp = [_directory stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
-  NSString *started = [_directory stringByAppendingPathComponent:@"started"];
   if ([pid writeToFile:temp options:NSDataWritingWithoutOverwriting error:nil]) {
     _active = link(temp.fileSystemRepresentation, started.fileSystemRepresentation) == 0;
     unlink(temp.fileSystemRepresentation);

@@ -85,6 +85,33 @@ struct IOSSimulatorMicrophoneProviderTests {
         }
     }
 
+    @Test("The next recording waits for its own reader and starts with an empty pipe")
+    func nextRecording() throws {
+        try withPipe { directory in
+            let first = try openReader(directory)
+            defer { Darwin.close(first) }
+            let previous = SimulatorMicrophoneWriter(directory: directory)
+            #expect(previous.send(Data([7, 8])) == .sent)
+            previous.close()
+            let markers = ["started", "level", "finished", "paused"]
+            for marker in markers {
+                try Data("1".utf8).write(to: directory.appendingPathComponent(marker))
+            }
+            try SimulatorMicrophoneReader.prepareNextRecording(in: directory)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["input"])
+            #expect(SimulatorMicrophoneReader.state(in: directory, processAlive: true) == .paused)
+            let second = try openReader(directory)
+            defer { Darwin.close(second) }
+            #expect(SimulatorMicrophoneReader.state(in: directory, processAlive: true) == .ready)
+            var byte: UInt8 = 0
+            #expect(Darwin.read(second, &byte, 1) == 0)
+            #expect(previous.send(Data([1, 2])) == .inactive)
+            #expect(SimulatorMicrophoneWriter(directory: directory).send(Data([3, 4])) == .sent)
+            #expect(Darwin.read(second, &byte, 1) == 1)
+            #expect(byte == 3)
+        }
+    }
+
     private func withPipe(_ body: (URL) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
