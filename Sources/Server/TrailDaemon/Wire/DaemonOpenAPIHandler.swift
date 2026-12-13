@@ -7,7 +7,7 @@ import TrailAPITypes
 struct DaemonOpenAPIHandler: APIProtocol {
     typealias ShutdownObserver = @Sendable (Task<DaemonShutdownResult, Never>) async -> Void
 
-    private let application: DaemonApplication
+    let application: DaemonApplication
     private let correlationGenerator: any DaemonCorrelationIDGenerating
     private let shutdownObserver: ShutdownObserver
     /// Trail Remote's access; nil where the daemon offers none (tests, other hosts).

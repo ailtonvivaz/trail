@@ -156,8 +156,13 @@ struct ToolSpec: Sendable {
         if let mode { object["mode"] = .string(mode) }
         object["signal"] = object["signal"] ?? .string("semantic")
         object["timeoutMilliseconds"] = object["timeoutMilliseconds"] ?? .integer(ToolCallDefaults.synchronizationTimeoutMilliseconds)
-        object["pollIntervalMilliseconds"] = object["pollIntervalMilliseconds"] ?? .integer(ToolCallDefaults.pollIntervalMilliseconds)
-        object["quietWindowMilliseconds"] = object["quietWindowMilliseconds"] ?? .integer(ToolCallDefaults.quietWindowMilliseconds)
+        // Left-out knobs never exceed a short timeout the step gave.
+        var timeout = Int.max
+        if case let .integer(value)? = object["timeoutMilliseconds"] { timeout = value }
+        object["pollIntervalMilliseconds"] = object["pollIntervalMilliseconds"]
+            ?? .integer(min(ToolCallDefaults.pollIntervalMilliseconds, timeout))
+        object["quietWindowMilliseconds"] = object["quietWindowMilliseconds"]
+            ?? .integer(min(ToolCallDefaults.quietWindowMilliseconds, timeout))
         object["visualDifferenceThresholdPermille"] = object["visualDifferenceThresholdPermille"]
             ?? .integer(ToolCallDefaults.visualDifferenceThresholdPermille)
         return .object(object)

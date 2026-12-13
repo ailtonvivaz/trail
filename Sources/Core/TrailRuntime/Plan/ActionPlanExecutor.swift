@@ -314,24 +314,20 @@ public struct ActionPlanExecutor: Sendable {
 
     // MARK: Policies
 
-    /// The default completion of an input step: settled on the element's app when it names one,
-    /// else on the screen as the runtime selects it.
+    /// The default completion of an input step: settled on the element's app (its accessibility
+    /// tree) when the step names one, else on the screen image.
     static func settledPolicy(for action: InputAction, timeout: UInt64) throws -> InputCompletionPolicy {
         var application: String?
         if case let .element(element) = action, case let .identifier(identifier) = element.application {
             application = identifier
         }
-        return try settledPolicy(application: application, timeout: timeout, signal: .semantic)
+        return try settledPolicy(application: application, timeout: timeout)
     }
 
-    static func settledPolicy(
-        application: String?,
-        timeout: UInt64,
-        signal: SynchronizationSignal? = nil
-    ) throws -> InputCompletionPolicy {
+    static func settledPolicy(application: String?, timeout: UInt64) throws -> InputCompletionPolicy {
         try InputCompletionPolicy(
             mode: .settled,
-            signal: signal ?? (application == nil ? .visual : .semantic),
+            signal: application == nil ? .visual : .semantic,
             applicationID: application,
             timeoutMilliseconds: timeout,
             pollIntervalMilliseconds: min(100, timeout),

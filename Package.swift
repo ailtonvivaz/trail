@@ -130,6 +130,7 @@ var daemonDependencies: [Target.Dependency] = [
     "TrailTools",
 "TrailRemotePairing",
     "TrailWorkspace",
+    "TrailToolCalls",
     .product(name: "Crypto", package: "swift-crypto"),
     .product(name: "Logging", package: "swift-log"),
     .product(name: "HTTPTypes", package: "swift-http-types"),
