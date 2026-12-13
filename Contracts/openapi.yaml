@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Trail Local API
-  version: 0.3.0
+  version: 0.4.0
   description: >-
     CLI and MCP use @session:<clientInstanceId>:<selector> for a default device.
     The daemon binds that default to a canonical device for its lifetime.
@@ -3374,6 +3374,118 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SynchronizationWaitResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/action-batches:
+    post:
+      operationId: runActionBatch
+      description: >-
+        Runs an ordered list of agent tool calls (`{"tap": {...}}`, the same names and arguments as the MCP tools) on
+        one device and answers when the last step ends. Every step is checked before the first one runs: an unknown
+        tool, a bad argument or a stale `@eN` refuses the whole batch with `invalid_argument` (details `step`, `tool`,
+        `field`) and nothing runs. Each step then runs through the same path as its own call, one after another; an
+        element step first waits for its target to be actionable, and an input step without `completion` waits for
+        the screen to settle. The first failing step stops the batch; the steps after it are skipped, and an input
+        whose effect is uncertain is never sent again. `${NAME}` in a text argument takes its value from `secrets`,
+        which never appears in a result, a detail or a log. A step that erases app data requires Trail-Confirm.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+        - $ref: "#/components/parameters/TrailConfirm"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionBatchRequest"
+      responses:
+        "200":
+          description: The batch ran; `result.verdict` says how it ended.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionBatchResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/action-batch-queries:
+    post:
+      operationId: readActionBatch
+      description: >-
+        Reads a recent batch by id, running or finished: its result and each step's full answer. The daemon keeps the
+        last batches of each device for a limited time, in memory only.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionBatchQueryRequest"
+      responses:
+        "200":
+          description: The batch.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionBatchDetailResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/action-batch-cancellations:
+    post:
+      operationId: cancelActionBatch
+      description: >-
+        Cancels a running batch: the current step ends the way a cancelled call of that tool ends, the rest are
+        skipped. Answers with the result once the batch ended; a finished batch is returned as is.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionBatchQueryRequest"
+      responses:
+        "200":
+          description: The ended batch.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionBatchResponse"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/element-assertions:
+    post:
+      operationId: assertElement
+      description: >-
+        Checks that one element reaches a state within the timeout, with the element wait's query and condition.
+        Unlike the wait, the answer is a verdict: `passed` false means the app did not show what was expected; a
+        screen that could not be read is an error, never a failed assertion.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ElementAssertionRequest"
+      responses:
+        "200":
+          description: The assertion ran to a verdict.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ElementAssertionResponse"
         default:
           $ref: "#/components/responses/ErrorResponse"
   /v0/scenario-validations:
@@ -13833,6 +13945,144 @@ components:
       properties:
         code: { type: string }
         message: { type: string }
+    ActionBatchRequest:
+      description: >-
+        At most 20 steps and 16 KiB of steps. Each step is an object with one tool key and, beside it, the optional
+        step keys `id`, `title` and `timeout` (`500ms`, `5s`; the step's implicit wait and settle).
+      type: object
+      additionalProperties: false
+      required: [deviceId, clientKind, clientInstanceId, batchId, steps]
+      properties:
+        deviceId: { type: string, minLength: 1 }
+        clientKind: { $ref: "#/components/schemas/ClientKind" }
+        clientInstanceId: { type: string, minLength: 1 }
+        batchId: { type: string, format: uuid, description: "Chosen by the client, so it can cancel the batch while it runs." }
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/ActionBatchStep"
+        secrets:
+          description: Values of the `${NAME}` placeholders the steps use. Never echoed.
+          type: object
+          maxProperties: 32
+          additionalProperties: { type: string, maxLength: 16384 }
+        perceptionProjection: { $ref: "#/components/schemas/PerceptionProjection" }
+    ActionBatchStep:
+      description: "`{\"fill\": {\"query\": \"@e3\", \"text\": \"Ada\"}}`: one tool key with that tool's arguments."
+      type: object
+      minProperties: 1
+      maxProperties: 4
+      additionalProperties: true
+    ActionBatchVerdict:
+      type: string
+      enum: [running, passed, failed, cancelled]
+    ActionBatchStepVerdict:
+      type: string
+      enum: [pending, running, passed, failed, skipped]
+    ActionBatchStepResult:
+      type: object
+      additionalProperties: false
+      required: [index, tool, summary, verdict]
+      properties:
+        index: { type: integer, minimum: 0 }
+        id: { type: string }
+        title: { type: string }
+        tool: { type: string }
+        summary: { type: string, description: "The step in a few words, secrets masked: `fill @e3`." }
+        verdict: { $ref: "#/components/schemas/ActionBatchStepVerdict" }
+        code:
+          type: string
+          description: "`sync_timeout` (a wait), `assertion_failed` (an assertion), `cancelled`, or the error code of the tool."
+        message: { type: string }
+        durationMilliseconds: { type: integer, format: int64, minimum: 0 }
+        effectUncertain:
+          description: The input may have reached the device before the step failed; the batch did not send it again.
+          type: boolean
+        note: { type: string, description: "Something worth knowing about a passed step (a settle that timed out)." }
+    ActionBatchResult:
+      type: object
+      additionalProperties: false
+      required: [batchId, deviceId, verdict, startedAt, steps]
+      properties:
+        batchId: { type: string }
+        deviceId: { type: string }
+        verdict: { $ref: "#/components/schemas/ActionBatchVerdict" }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        stoppedAt: { type: integer, minimum: 0, description: "The step that ended the batch early." }
+        steps:
+          type: array
+          items: { $ref: "#/components/schemas/ActionBatchStepResult" }
+        synchronization:
+          description: The screen after the last step that ran.
+          $ref: "#/components/schemas/SynchronizationResult"
+    ActionBatchResponse:
+      type: object
+      additionalProperties: false
+      required: [result, metadata]
+      properties:
+        result: { $ref: "#/components/schemas/ActionBatchResult" }
+        metadata: { $ref: "#/components/schemas/ResponseMetadata" }
+    ActionBatchQueryRequest:
+      type: object
+      additionalProperties: false
+      required: [batchId]
+      properties:
+        batchId: { type: string, minLength: 1 }
+    ActionBatchStepDetail:
+      description: The full answer of one step, as its own call would have given it.
+      type: object
+      additionalProperties: false
+      required: [index]
+      properties:
+        index: { type: integer, minimum: 0 }
+        receipt: { $ref: "#/components/schemas/ActionReceipt" }
+        synchronization: { $ref: "#/components/schemas/SynchronizationResult" }
+        scroll: { $ref: "#/components/schemas/ScrollOutcome" }
+        element:
+          description: The scroll target as the last read saw it.
+          $ref: "#/components/schemas/ElementWaitOutcome"
+        applicationOperation: { $ref: "#/components/schemas/ApplicationOperation" }
+        applicationId: { type: string }
+    ActionBatchDetail:
+      type: object
+      additionalProperties: false
+      required: [result, steps]
+      properties:
+        result: { $ref: "#/components/schemas/ActionBatchResult" }
+        steps:
+          type: array
+          items: { $ref: "#/components/schemas/ActionBatchStepDetail" }
+    ActionBatchDetailResponse:
+      type: object
+      additionalProperties: false
+      required: [detail, metadata]
+      properties:
+        detail: { $ref: "#/components/schemas/ActionBatchDetail" }
+        metadata: { $ref: "#/components/schemas/ResponseMetadata" }
+    ElementAssertionRequest:
+      type: object
+      additionalProperties: false
+      required: [deviceId, clientKind, clientInstanceId, element, timeoutMilliseconds]
+      properties:
+        deviceId: { type: string, minLength: 1 }
+        clientKind: { $ref: "#/components/schemas/ClientKind" }
+        clientInstanceId: { type: string, minLength: 1 }
+        applicationId: { type: string, minLength: 1, maxLength: 255 }
+        element: { $ref: "#/components/schemas/ElementWaitCondition" }
+        timeoutMilliseconds: { type: integer, minimum: 1, maximum: 60000 }
+        pollIntervalMilliseconds: { type: integer, minimum: 10, maximum: 5000 }
+        perceptionProjection: { $ref: "#/components/schemas/PerceptionProjection" }
+    ElementAssertionResponse:
+      type: object
+      additionalProperties: false
+      required: [passed, result, metadata]
+      properties:
+        passed: { type: boolean }
+        result: { $ref: "#/components/schemas/SynchronizationResult" }
+        metadata: { $ref: "#/components/schemas/ResponseMetadata" }
     ScenarioRunStep:
       type: object
       additionalProperties: false
