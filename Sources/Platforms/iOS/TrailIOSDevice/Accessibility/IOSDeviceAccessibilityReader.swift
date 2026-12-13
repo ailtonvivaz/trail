@@ -96,7 +96,8 @@ struct IOSDeviceAccessibilityReader: Sendable {
         _ object: AXPTranslationObject, parentIndex: Int?, depth: Int
     ) async throws -> (node: IOSDeviceAXNode, children: [AXPTranslationObject])? {
         let response = try await requester.request(.attributes(of: object))
-        guard response.error == 0, case .dictionary = response.result else { return nil }
+        guard response.error == 0, response.object == nil || response.object == object,
+              case .dictionary = response.result else { return nil }
         return Self.makeNode(object: object, attributes: response.result, parentIndex: parentIndex, depth: depth)
     }
 

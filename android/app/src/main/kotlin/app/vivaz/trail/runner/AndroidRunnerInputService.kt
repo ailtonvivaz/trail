@@ -207,16 +207,8 @@ internal class AndroidRunnerInputService(
           )
         }
         val text = request.text
-        val keyEvents = text?.takeIf(String::isNotEmpty)?.let { characterMap.getEvents(it.toCharArray()) }
-        // Decided before any mutation: a fill that could clear but not insert would leave the
-        // caller an emptied field and an error. A clear inserts nothing and needs no mode.
-        val textMode = if (request.kind == "type" || (request.kind == "fill" && !text.isNullOrEmpty())) {
-          elementTextMode(
-            hasKeyEvents = keyEvents != null,
-            supportsSetText = node.supportsSetText,
-          )
-        } else {
-          null
+        if (request.kind == "type" || request.kind == "fill") {
+          requireDirectedTextAction(target, node.supportsSetText && !node.password)
         }
         val point = bounds.center()
         val resolution = nativeElementResolution(target, bounds, geometry.scale)
@@ -226,34 +218,9 @@ internal class AndroidRunnerInputService(
           val dispatch = dispatcher()
           when (request.kind) {
             "tap", "doubleTap", "longPress" -> dispatch.dispatchMotion(request, point, null)
-            "type" -> when (textMode) {
-              RunnerElementTextMode.DIRECT_SET_TEXT -> dispatch.dispatchElementSetText(
-                node = node,
-                point = point,
-                applicationID = owner,
-                target = target,
-                focusedAtResolution = focusedAtResolution,
-                text = requireNotNull(text),
-              )
-              RunnerElementTextMode.KEY_EVENTS -> dispatch.dispatchElementKeyEvents(
-                node = node,
-                point = point,
-                applicationID = owner,
-                target = target,
-                focusedAtResolution = focusedAtResolution,
-                events = requireNotNull(keyEvents),
-              )
-              null -> throw RunnerCommandError.invalidArgument("Element text mode is missing.")
-            }
-            "fill" -> dispatch.dispatchElementFill(
-              node = node,
-              point = point,
-              applicationID = owner,
-              target = target,
-              focusedAtResolution = focusedAtResolution,
-              text = requireNotNull(text),
-              textMode = textMode,
-              events = keyEvents,
+            "type", "fill" -> dispatch.dispatchElementText(
+              node, point, owner, target, focusedAtResolution, requireNotNull(text),
+              replace = request.kind == "fill",
             )
             else -> throw RunnerCommandError.invalidArgument("Element input kind is invalid.")
           }
@@ -654,132 +621,36 @@ private class AndroidInputDispatcher(
     inject(KeyEvent(downTime, upTime, KeyEvent.ACTION_UP, keyCode, 0).withKeyboardSource())
   }
 
-  fun dispatchElementKeyEvents(
-    node: AndroidInputNode,
-    point: RunnerPixelPoint,
-    applicationID: String,
-    target: RunnerElementTargetPayload,
-    focusedAtResolution: Boolean,
-    events: Array<KeyEvent>,
-  ) = withFocusedElement(node, point, applicationID, target, focusedAtResolution) {
-    dispatchCharacterEvents(events)
-  }
-
-  fun dispatchElementSetText(
+  /** Global key events follow focus even if it moves during injection. One node action also
+   * removes the interval between clearing the field and inserting the requested value. */
+  fun dispatchElementText(
     node: AndroidInputNode,
     point: RunnerPixelPoint,
     applicationID: String,
     target: RunnerElementTargetPayload,
     focusedAtResolution: Boolean,
     text: String,
+    replace: Boolean,
   ) = withFocusedElement(node, point, applicationID, target, focusedAtResolution) { focused ->
-    dispatchSetText(focused, text)
-  }
-
-  /**
-   * Replaces the focused field's value: select all and delete, then insert exactly as `type`
-   * does. The amount to delete comes from the field's own text (`AccessibilityNodeInfo.text`),
-   * never from the state description, which is what the legacy runtime sized it by (PR #8).
-   */
-  fun dispatchElementFill(
-    node: AndroidInputNode,
-    point: RunnerPixelPoint,
-    applicationID: String,
-    target: RunnerElementTargetPayload,
-    focusedAtResolution: Boolean,
-    text: String,
-    textMode: RunnerElementTextMode?,
-    events: Array<KeyEvent>?,
-  ) = withFocusedElement(node, point, applicationID, target, focusedAtResolution) { focused ->
-    // A field that already holds exactly the requested value needs no select-all, delete and typing:
-    // each of those raises the system's selection toolbar and a burst of accessibility events.
-    if (text.isNotEmpty() && focused.fillContentLength == text.length && focused.text == text) {
-      return@withFocusedElement
-    }
-    fillClearedThenInsert(
-      clear = { clearFocusedField(focused) },
-      insertsText = text.isNotEmpty(),
-      awaitInputIdle = { awaitInputIdle("clear") },
-      isFocused = {
-        focused.refresh()
-        focused.focused
+    val initial = focused.editingState()
+    val replacement = editResolvedField(
+      resolved = node.node,
+      focused = focused.node,
+      refresh = { node.refresh() },
+      ready = {
+        node.focusState().isFocusedEditable && node.packageName == applicationID &&
+          node.snapshot().matches(target) && node.supportsSetText && !node.password
       },
-      // The clear already went out: a field that lost focus now is an unknown outcome.
-      lostFocus = { throw targetDivergence(mutationAttempted) },
-      onInputNotIdle = { logInputNotIdle("clear") },
-      insert = {
-        when (requireNotNull(textMode)) {
-          RunnerElementTextMode.KEY_EVENTS -> dispatchCharacterEvents(requireNotNull(events))
-          RunnerElementTextMode.DIRECT_SET_TEXT -> setWholeText(focused, text)
-        }
+      write = {
+        val value = if (replace) text else initial.inserting(text, node.editingState())
+        if (Thread.currentThread().isInterrupted) throw targetDivergence(false)
+        setWholeText(node, value)
+        value
       },
     )
-  }
-
-  /**
-   * Select all with ACTION_SET_SELECTION(0, length) and one DEL. When the field does not offer
-   * the selection action, or the selection does not hold, or text is left after the DEL, the
-   * fallback is key deletion: `length + margin` DEL and as many FORWARD_DEL, which empties the
-   * field wherever focus left the caret (PR #5) and goes through the same key path a person
-   * uses. ACTION_SET_TEXT is deliberately not the fallback: on a controlled React Native field
-   * it raced the JS value and doubled the text (rc.11).
-   */
-  private fun clearFocusedField(focused: AndroidInputNode): Boolean {
-    val length = focused.fillContentLength
-    if (length == 0) return false
-    if (focused.supportsSetSelection) {
-      mutationAttempted = true
-      val arguments = Bundle().apply {
-        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
-        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, length)
-      }
-      val accepted = try {
-        focused.node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, arguments)
-      } catch (error: RuntimeException) {
-        throw RunnerInputOutcomeUnknownException("Android selection failed after mutation began.", error)
-      }
-      if (accepted) {
-        focused.refresh()
-        if (selectionCoversWholeText(focused.selectionStart, focused.selectionEnd, length)) {
-          dispatchKeyCode(KeyEvent.KEYCODE_DEL)
-          focused.refresh()
-          val remaining = focused.fillContentLength
-          if (remaining == 0) return true
-          Log.d(LOG_TAG, "Fill select-all left $remaining characters; deleting by key.")
-          deleteByKey(remaining)
-          return true
-        }
-      }
-      Log.d(LOG_TAG, "Fill selection did not hold (accepted=$accepted); deleting by key.")
-    }
-    deleteByKey(length)
-    return true
-  }
-
-  private fun deleteByKey(length: Int) {
-    val count = fillKeyDeleteCount(length)
-    repeat(count) { dispatchKeyCode(KeyEvent.KEYCODE_DEL) }
-    repeat(count) { dispatchKeyCode(KeyEvent.KEYCODE_FORWARD_DEL) }
-  }
-
-  /** The field is already empty: ACTION_SET_TEXT with the new value whole, nothing merged. */
-  private fun setWholeText(node: AndroidInputNode, text: String) {
-    try {
-      if (!node.supportsSetText) unsupportedOrUnknown(
-        "The focused Android field does not support ACTION_SET_TEXT.",
-      )
-      mutationAttempted = true
-      val arguments = Bundle().apply {
-        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-      }
-      val accepted = try {
-        node.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
-      } catch (error: RuntimeException) {
-        throw RunnerInputOutcomeUnknownException("Android text dispatch failed after mutation began.", error)
-      }
-      if (!accepted) unknown("Android rejected ACTION_SET_TEXT after mutation dispatch began.")
-    } catch (error: RunnerAccessibilityCaptureException) {
-      throw accessibilityFailure(error)
+    val observed = node.editingState().text
+    if (Thread.currentThread().isInterrupted || (observed == initial.text && observed != replacement)) {
+      throw targetDivergence(true)
     }
   }
 
@@ -796,15 +667,14 @@ private class AndroidInputDispatcher(
         resolvedNode = node,
         focusedAtResolution = focusedAtResolution,
         isFocused = { candidate ->
-          candidate.refresh()
-          candidate.focused
+          candidate.refresh() && candidate.focusState().isFocusedEditable
         },
         focusByTap = {
           tap(point)
           // The tap may change focus without invalidating Compose's cached accessibility nodes.
           // Refresh before the outcome fence so the acknowledgement is based on the live target.
           refreshRunnerAccessibilityCache(automation)
-          awaitFocusedTarget(applicationID, target)
+          awaitFocusedTarget(applicationID, target, node)
         },
         awaitInputIdle = { awaitInputIdle("focus") },
         release = AndroidInputNode::close,
@@ -821,10 +691,17 @@ private class AndroidInputDispatcher(
         onInputNotIdle = { logInputNotIdle("focus") },
       )
       try {
-        if (focused.packageName != applicationID || !focused.snapshot().matches(target)) {
-          throw targetDivergence(mutationAttempted)
+        // Even when the original node still claims focus, ask the input service for
+        // the receiver. A cached flag alone cannot identify a keyboard destination.
+        val receiver = focusedInputResolver()
+        try {
+          if (receiver.node != focused.node || !receiver.refresh() || !receiver.focusState().isFocusedEditable) {
+            throw targetDivergence(false)
+          }
+          operation(receiver)
+        } finally {
+          receiver.close()
         }
-        operation(focused)
       } finally {
         if (focused !== node) focused.close()
       }
@@ -835,18 +712,16 @@ private class AndroidInputDispatcher(
 
   fun dispatchSetText(node: AndroidInputNode, text: String) {
     try {
+      setWholeText(node, node.insertion(text))
+    } catch (error: RunnerAccessibilityCaptureException) {
+      throw accessibilityFailure(error)
+    }
+  }
+
+  private fun setWholeText(node: AndroidInputNode, replacement: String) {
+    try {
       if (!node.supportsSetText) unsupportedOrUnknown(
         "The focused Android field does not support ACTION_SET_TEXT.",
-      )
-      val replacement = replacementText(
-        existing = accessibilityTextForReplacement(
-          accessibilityText = node.text,
-          isShowingHintText = node.isShowingHintText,
-        ),
-        selectionStart = node.selectionStart,
-        selectionEnd = node.selectionEnd,
-        inserted = text,
-        password = node.password,
       )
       mutationAttempted = true
       val arguments = Bundle().apply {
@@ -897,6 +772,7 @@ private class AndroidInputDispatcher(
   private fun awaitFocusedTarget(
     applicationID: String,
     target: RunnerElementTargetPayload,
+    resolved: AndroidInputNode,
   ): AndroidInputNode? = acquireBounded(
     timeoutMilliseconds = FOCUS_HANDOFF_TIMEOUT_MILLISECONDS,
     pollMilliseconds = FOCUS_HANDOFF_POLL_MILLISECONDS,
@@ -912,11 +788,13 @@ private class AndroidInputDispatcher(
     } catch (error: RunnerAccessibilityCaptureException) {
       unknown("Android input focus became unavailable after target dispatch.", error)
     }
-    if (focused.packageName == applicationID && focused.snapshot().matches(target)) {
-      focused
-    } else {
-      focused.close()
-      null
+    var accepted = false
+    try {
+      accepted = focused.node == resolved.node && focused.refresh() && focused.focusState().isFocusedEditable &&
+        focused.packageName == applicationID && focused.snapshot().matches(target)
+      if (accepted) focused else null
+    } finally {
+      if (!accepted) focused.close()
     }
   }
 
@@ -1161,25 +1039,20 @@ private class AndroidInputNode(val node: AccessibilityNodeInfo) : AutoCloseable 
     }
   val supportsSetText: Boolean
     get() = readNode { node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT } }
-  val supportsSetSelection: Boolean
-    get() = readNode { node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_SELECTION } }
+  fun refresh(): Boolean = readNode { node.refresh() }
 
-  /**
-   * How many characters a fill has to remove. Only the length of the raw text is read, also for
-   * a password field (whose text, when exposed, is its masked form of the same length).
-   */
-  val fillContentLength: Int
-    get() = readNode {
-      fillDeletableLength(
-        rawTextLength = node.text?.length,
-        isShowingHintText = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && node.isShowingHintText,
-        password = node.isPassword,
-      )
-    }
+  fun editingState() = RunnerEditingState(
+    accessibilityTextForReplacement(text, isShowingHintText).orEmpty(), selectionStart, selectionEnd,
+  )
 
-  fun refresh() {
-    readNode { node.refresh() }
-  }
+  fun insertion(inserted: String): String = replacementText(
+    existing = accessibilityTextForReplacement(text, isShowingHintText),
+    selectionStart = selectionStart,
+    selectionEnd = selectionEnd,
+    inserted = inserted,
+    password = password,
+  )
+
   val text: String? get() = readNode { if (node.isPassword) null else node.text?.toString() }
   val selectionStart: Int get() = readNode { node.textSelectionStart }
   val selectionEnd: Int get() = readNode { node.textSelectionEnd }

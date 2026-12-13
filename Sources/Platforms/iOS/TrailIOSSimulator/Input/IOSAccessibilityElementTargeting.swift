@@ -27,3 +27,31 @@ public protocol IOSAccessibilitySurfaceReading: Sendable {
         geometry: ScreenGeometry
     ) async throws -> IOSAccessibilityCandidate?
 }
+
+package struct IOSSimulatorFieldIdentity: Equatable, Sendable {
+    package let processID: Int32
+    package let objectID: UInt64
+
+    package init(processID: Int32, objectID: UInt64) {
+        self.processID = processID
+        self.objectID = objectID
+    }
+}
+
+package protocol IOSAccessibilityFieldWriting: Sendable {
+    func fieldIdentity(
+        deviceID: String, geometry: ScreenGeometry, point: NormalizedPoint, editor: IOSFieldEditor
+    ) async throws -> IOSSimulatorFieldIdentity
+
+    /// The identity of the object holding keyboard focus when it is the field `editor` names;
+    /// nil when focus is elsewhere or has yet to arrive.
+    func focusedFieldIdentity(
+        deviceID: String, geometry: ScreenGeometry, applicationID: String, editor: IOSFieldEditor
+    ) async throws -> IOSSimulatorFieldIdentity?
+
+    /// Returns false only while focus has yet to arrive, before any edit was attempted.
+    func replaceFocusedValue(
+        deviceID: String, geometry: ScreenGeometry, applicationID: String,
+        editor: IOSFieldEditor, identity: IOSSimulatorFieldIdentity, text: String
+    ) async throws -> Bool
+}

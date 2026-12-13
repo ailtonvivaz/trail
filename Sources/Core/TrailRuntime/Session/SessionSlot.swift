@@ -2745,6 +2745,15 @@ actor SessionSlot {
                     )
                 }
             }
+            let editor: DirectedTextField?
+            if case let .element(action) = platformRequest.action,
+               let groundingBaseline, platformRequest.grounding != nil,
+               platform.resolution?.target == action.target
+            {
+                editor = DirectedTextField(target: action.target, in: groundingBaseline)
+            } else {
+                editor = nil
+            }
             var fillVerification: FillVerification? = nil
             if !Task.isCancelled,
                case let .element(.fill(_, query, text)) = request.action,
@@ -2763,7 +2772,10 @@ actor SessionSlot {
                 while true {
                     let readBack = try await Self.verifyFill(
                         expected: text,
+                        canRetry: attempt < FillVerifier.maximumAttempts,
                         read: readRequest,
+                        editor: editor,
+                        applicationContext: applicationContext,
                         actionID: request.actionID,
                         input: input,
                         perception: perception,
@@ -2776,8 +2788,8 @@ actor SessionSlot {
                     switch readBack {
                     case let .verified(verification):
                         fillVerification = verification.withAttempts(attempt)
-                    case let .mismatch(observed):
-                        guard attempt < FillVerifier.maximumAttempts,
+                    case let .mismatch(observed, retryGrounding):
+                        guard let retryGrounding,
                               !Task.isCancelled,
                               clock.now() < deadline
                         else {
@@ -2793,12 +2805,14 @@ actor SessionSlot {
                             category: "input",
                             "Fill read-back settled on a different value; filling again. actionId=\(request.actionID, privacy: .id) attempt=\(attempt, privacy: .public) observedLength=\(observed.count, privacy: .private) expectedLength=\(text.count, privacy: .private)"
                         )
-                        // Same request as the first dispatch: the platform resolves the field
-                        // again, finds it focused and clears then inserts without a new tap.
+                        // Keep the original target even if the query named its old value.
+                        let refillRequest = PlatformInputActionRequest(
+                            actionID: request.actionID, action: platformRequest.action, grounding: retryGrounding
+                        )
                         try await focus?.check()
                         let refillStartedAt = clock.now()
                         let refill = try await Self.performElementMatchingInput(
-                            platformRequest,
+                            refillRequest,
                             focus: focus,
                             request: request,
                             applicationID: applicationID,
@@ -2812,6 +2826,10 @@ actor SessionSlot {
                             clock: clock,
                             idGenerator: idGenerator,
                         )
+                        guard refill.resolution?.target == dispatched.target else {
+                            throw TrailError(code: .actionOutcomeUnknown,
+                                             message: "Trail couldn’t verify which field changed. Check the screen before trying again.")
+                        }
                         dispatches.append(PerformedDispatch(startedAt: refillStartedAt, touches: refill.touches))
                         Self.publishPerformedTouches(
                             refill.touches,
@@ -2827,15 +2845,11 @@ actor SessionSlot {
                 }
             }
             var typedField: TypedFieldReading? = nil
-            if case let .element(.type(_, query, _)) = request.action,
-               case let .element(dispatched) = platformRequest.action
-            {
+            if case .element(.type) = request.action, let editor {
                 // The settle already read the screen after the last key: echo the field from that
                 // read instead of asking the device again.
                 typedField = TypedFieldReading.read(
-                    query: query,
-                    target: dispatched.target,
-                    frame: platform.resolution?.frameInScreenPoints,
+                    field: editor,
                     synchronization: synchronization,
                 )
             }
@@ -2909,7 +2923,7 @@ actor SessionSlot {
     enum FillReadBack: Sendable, Equatable {
         case verified(FillVerification)
         /// The field settled on (or still held, at the window's end) this other value.
-        case mismatch(String)
+        case mismatch(String, retryGrounding: GroundedElement?)
     }
 
     /// The one fill verification, for every platform: read the same field again and classify.
@@ -2918,7 +2932,10 @@ actor SessionSlot {
     /// window ends.
     static func verifyFill(
         expected: String,
+        canRetry: Bool,
         read request: PlatformElementTextReadRequest,
+        editor: DirectedTextField?,
+        applicationContext: SessionApplicationContext?,
         actionID: String,
         input: any InputConnection,
         perception: (any PerceptionOutputConnection)?,
@@ -2928,12 +2945,21 @@ actor SessionSlot {
         clock: any RuntimeClock,
         idGenerator: any RuntimeIDGenerator,
     ) async throws -> FillReadBack {
+        guard let editor else {
+            return .verified(.init(outcome: .unverifiable, unverifiableReason: .targetNotFound))
+        }
+        if request.target.role == .secureTextField {
+            return .verified(.init(outcome: .unverifiable, unverifiableReason: .secureField))
+        }
         let giveUpAt = clock.now() &+ fillVerificationWindowNanoseconds
         var lastObserved: String? = nil
         var lastChangedAt = clock.now()
+        var settledMismatch: String?
         while true {
             let reading = await readFilledField(
                 request,
+                editor: editor,
+                applicationContext: applicationContext,
                 input: input,
                 perception: perception,
                 deviceID: deviceID,
@@ -2955,12 +2981,12 @@ actor SessionSlot {
                     "Fill read-back failed; actionId=\(actionID, privacy: .id) cause=\(cause, privacy: .private)"
                 )
                 return .verified(FillVerification(outcome: .unverifiable, unverifiableReason: .unreadable))
-            case let .read(value):
+            case let .read(element, snapshot):
                 // An exact match (or an unreadable field) is final at once. A masked value and a
                 // mismatch are final only once the field stopped changing: a mask rewrites in
                 // steps (a mask hyphen lands after the digits, measured on a production iOS app), and a late
                 // app re-render rewrites the keys.
-                let classified = FillVerifier.classify(expected: expected, reading: value)
+                let classified = FillVerifier.classify(expected: expected, reading: FillVerifier.reading(of: element))
                 let observed: String
                 switch classified {
                 case let .verified(verification) where verification.outcome != .transformed:
@@ -2968,6 +2994,16 @@ actor SessionSlot {
                 case let .verified(verification):
                     observed = verification.observedValue ?? ""
                 case let .mismatch(text):
+                    if let settledMismatch {
+                        guard element.focused == true, !snapshot.elements.contains(where: {
+                            $0.elementID != element.elementID && $0.focused == true && FillVerifier.isTextEntry($0.role)
+                        }) else {
+                            return .verified(.init(outcome: .unverifiable, unverifiableReason: .targetNotFound))
+                        }
+                        let grounding = text == settledMismatch
+                            ? ElementQueryResolver.grounding(for: element, in: snapshot) : nil
+                        return .mismatch(text, retryGrounding: grounding)
+                    }
                     observed = text
                 }
                 let now = clock.now()
@@ -2978,7 +3014,11 @@ actor SessionSlot {
                 if now >= giveUpAt || now &- lastChangedAt >= fillVerificationStableNanoseconds {
                     switch classified {
                     case let .verified(verification): return .verified(verification)
-                    case .mismatch: return .mismatch(observed)
+                    case .mismatch:
+                        guard canRetry else { return .mismatch(observed, retryGrounding: nil) }
+                        // Recheck identity, focus and the settled value on a fresh tree before writing again.
+                        settledMismatch = observed
+                        continue
                     }
                 }
                 try await clock.sleep(untilMonotonicNanoseconds: min(
@@ -2990,13 +3030,15 @@ actor SessionSlot {
     }
 
     private enum FilledFieldReading: Sendable {
-        case read(PlatformElementTextReading)
+        case read(PerceptionElement, PerceptionSnapshot)
         case notFound(String)
         case failed(String)
     }
 
     private static func readFilledField(
         _ request: PlatformElementTextReadRequest,
+        editor: DirectedTextField,
+        applicationContext: SessionApplicationContext?,
         input: any InputConnection,
         perception: (any PerceptionOutputConnection)?,
         deviceID: DeviceID,
@@ -3007,8 +3049,9 @@ actor SessionSlot {
     ) async -> FilledFieldReading {
         do {
             switch try await input.readElementText(request) {
-            case let .observed(reading):
-                return .read(reading)
+            case .observed:
+                // A value alone cannot identify the field that supplied it.
+                return .failed("unbound_reading")
             case .viaPerception:
                 guard let perception else { return .failed("perception_unavailable") }
                 let snapshot = try await capturePerceptionSnapshot(
@@ -3019,16 +3062,12 @@ actor SessionSlot {
                     mutationSequence: mutationSequence,
                     clock: clock,
                     idGenerator: idGenerator,
+                    applicationContext: applicationContext,
                 )
-                guard let element = FillVerifier.locate(
-                    query: request.query,
-                    target: request.target,
-                    frame: request.frameInScreenPoints,
-                    in: snapshot,
-                ) else {
+                guard let element = editor.locate(in: snapshot) else {
                     return .notFound("perception_\(snapshot.snapshotID)")
                 }
-                return .read(FillVerifier.reading(of: element))
+                return .read(element, snapshot)
             }
         } catch let error as TrailError where error.code == .targetNotFound {
             return .notFound(error.code.rawValue)
@@ -5580,7 +5619,13 @@ actor SessionSlot {
         guard case let .element(action) = request.action else {
             return platformRequest(for: request)
         }
-        let grounded = try ElementQueryResolver.resolve(action.query, in: snapshot)
+        let grounded: ResolvedElementQuery
+        switch action {
+        case .fill, .type:
+            grounded = try ElementQueryResolver.resolveEditor(action.query, in: snapshot)
+        default:
+            grounded = try ElementQueryResolver.resolve(action.query, in: snapshot)
+        }
         if case let .multiTouch(_, _, gesture) = action {
             // Same resolution as a tap; the fingers then go around the element's center.
             let center = try elementCenter(of: grounded, in: snapshot)

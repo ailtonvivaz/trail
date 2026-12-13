@@ -19,7 +19,11 @@ enum TolerantElementRegrounding {
         guard case let .element(action) = request.action else { return nil }
         // A multi-touch element action is grounded in the Runtime to a physical gesture: the
         // platform never resolves its query, so there is nothing to retry.
-        if case .multiTouch = action { return nil }
+        // A text edit must never acquire a new destination when the original one disappears.
+        switch action {
+        case .multiTouch, .fill, .type: return nil
+        default: break
+        }
         let resolved: ResolvedElementQuery
         do {
             resolved = try ElementQueryResolver.resolve(action.query, in: snapshot)

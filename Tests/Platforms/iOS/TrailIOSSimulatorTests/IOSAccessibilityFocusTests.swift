@@ -35,6 +35,32 @@ struct IOSAccessibilityFocusTests {
         )
     }
 
+    @Test("Only a single editor in the selected process may receive a simulator fill")
+    func receiver() throws {
+        let frame = try ScreenRect(x: 10, y: 20, width: 100, height: 40)
+        let editor = try IOSFieldEditor(
+            target: ElementTarget(accessibilityIdentifier: "A"),
+            grounding: GroundedElement(
+                elementID: "field", signature: ElementSignature(
+                    role: .textField, platformRole: "AXTextField", accessibilityIdentifier: "A", frameInScreenPoints: frame),
+                activationPointInScreenPoints: nil, enabled: true, focused: nil, placeholder: nil, descendants: []))
+        func receiver(_ ids: [String], pid: Int32 = 1, truncated: Bool = false) throws -> String? {
+            let nodes = ids.enumerated().map { index, id in
+                IOSAccessibilityTreeNode(index: index, parentIndex: nil, candidate: IOSAccessibilityCandidate(
+                    role: "AXTextField", identifier: id, enabled: true, focused: true), traitsRaw: 1 << 21, processID: pid)
+            }
+            let tree = IOSAccessibilityTree(geometry: try Self.geometry(), nodes: nodes, rootProcessID: 1,
+                                           truncationReason: truncated ? "limit" : nil, rootBundleIdentifier: "com.example.app")
+            return IOSAccessibilityFocus.receiver(in: tree, editor: editor, applicationID: "com.example.app")?.candidate.identifier
+        }
+        #expect(try receiver(["A"]) == "A")
+        #expect(try receiver(["B"]) == nil)
+        #expect(try receiver(["A", "B"]) == nil)
+        #expect(try receiver(["A", "A"]) == nil)
+        #expect(try receiver(["A"], pid: 2) == nil)
+        #expect(try receiver(["A"], truncated: true) == nil)
+    }
+
     @Test("A field that already has focus is not tapped again; anything else is")
     func tapOnlyWithoutFocus() throws {
         // Measured: tapping a focused field opened the edit menu and `type "ab"`

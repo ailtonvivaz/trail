@@ -98,24 +98,15 @@ public struct TypedFieldReading: Sendable, Hashable {
         self.clipped = secure ? false : clipped
     }
 
-    /// The typed field in the completion's final snapshot, found as a fill finds it again: the
-    /// caller's query, the dispatched target, then the text field over the resolved frame.
-    /// `nil` when the completion never observed the screen after the action or the field left it.
+    /// Echo only the resolved editor from the completion's own post-action observation.
     static func read(
-        query: ElementQuery,
-        target: ElementTarget,
-        frame: ScreenRect?,
+        field: DirectedTextField,
         synchronization: SynchronizationResult?
     ) -> TypedFieldReading? {
         guard let synchronization,
               synchronization.observationCount > 0,
               let snapshot = synchronization.terminalSnapshot,
-              let element = FillVerifier.locate(
-                  query: query,
-                  target: target,
-                  frame: frame,
-                  in: snapshot
-              )
+              let element = field.locate(in: snapshot)
         else { return nil }
         return TypedFieldReading(element: element)
     }
@@ -131,8 +122,8 @@ public struct PlatformElementTextReading: Sendable, Hashable {
     public let secure: Bool
 
     public init(value: String?, placeholder: String?, secure: Bool) {
-        self.value = value
-        self.placeholder = placeholder
+        self.value = secure ? nil : value
+        self.placeholder = secure ? nil : placeholder
         self.secure = secure
     }
 }
@@ -143,8 +134,7 @@ public struct PlatformElementTextReadRequest: Sendable, Hashable {
     public let target: ElementTarget
     /// The query the caller wrote, for surfaces that resolve queries rather than targets.
     public let query: ElementQuery
-    /// Where the element was when the action resolved it; lets a reader find a field whose
-    /// selector matched its old text.
+    /// The original frame is diagnostic only. It cannot establish field identity.
     public let frameInScreenPoints: ScreenRect?
 
     public init(
@@ -250,51 +240,11 @@ enum FillVerifier {
             : String(text.prefix(maximumDetailCharacters)) + "…"
     }
 
-    /// Finds the filled field again in a fresh Perception snapshot: by the caller's query first,
-    /// then, when that no longer matches (a query naming the old text), by the text field that
-    /// covers the frame the action resolved.
-    static func locate(
-        query: ElementQuery,
-        target: ElementTarget,
-        frame: ScreenRect?,
-        in snapshot: PerceptionSnapshot
-    ) -> PerceptionElement? {
-        if let resolved = try? ElementQueryResolver.resolve(query, in: snapshot),
-           isTextEntry(resolved.element.role)
-        {
-            return resolved.element
-        }
-        if let grounded = try? ElementTargetResolver.resolve(target, in: snapshot),
-           isTextEntry(grounded.element.role)
-        {
-            return grounded.element
-        }
-        guard let frame, frame.width > 0, frame.height > 0 else { return nil }
-        let best = snapshot.elements
-            .filter { isTextEntry($0.role) }
-            .map { ($0, overlap(frame, $0.frameInScreenPoints)) }
-            .max { $0.1 < $1.1 }
-        guard let best, best.1 >= 0.5 else { return nil }
-        return best.0
-    }
-
     static func isTextEntry(_ role: PerceptionRole) -> Bool {
         switch role {
         case .textField, .secureTextField, .textArea, .searchField: true
         default: false
         }
-    }
-
-    /// Intersection over union of two frames.
-    static func overlap(_ lhs: ScreenRect, _ rhs: ScreenRect) -> Double {
-        let left = max(lhs.x, rhs.x)
-        let right = min(lhs.x + lhs.width, rhs.x + rhs.width)
-        let top = max(lhs.y, rhs.y)
-        let bottom = min(lhs.y + lhs.height, rhs.y + rhs.height)
-        guard right > left, bottom > top else { return 0 }
-        let intersection = (right - left) * (bottom - top)
-        let union = lhs.width * lhs.height + rhs.width * rhs.height - intersection
-        return union > 0 ? intersection / union : 0
     }
 
     static func reading(of element: PerceptionElement) -> PlatformElementTextReading {

@@ -123,32 +123,18 @@ internal fun <N : Any> acquireTextEntryFocus(
   return focused
 }
 
-/**
- * A fill's clear, then its insert, with the same readiness gate between them as after focus.
- *
- * Clearing a React Native field is itself a change the app answers: `onChangeText("")`, the
- * floating label animating back, the value prop's round trip. Keys typed before that settles
- * were swallowed — "ada.lovelace@example.com" read "a.lovelace@…" on a production app's login, deterministically, while a
- * separate clear and then type matched. So when the clear changed the field,
- * the insert waits for a quiet accessibility stream (bounded; types anyway after the bound) and
- * for focus to still be there. An already-empty field has nothing to answer and types at once.
- */
-internal fun fillClearedThenInsert(
-  clear: () -> Boolean,
-  insertsText: Boolean,
-  awaitInputIdle: () -> Boolean,
-  isFocused: () -> Boolean,
-  lostFocus: () -> Nothing,
-  onInputNotIdle: () -> Unit,
-  insert: () -> Unit,
-) {
-  val cleared = clear()
-  if (!insertsText) return
-  if (cleared) {
-    if (!awaitInputIdle()) onInputNotIdle()
-    if (!isFocused()) lostFocus()
-  }
-  insert()
+/** A refresh failure invalidates all cached flags, including focus. Never switch nodes by selector. */
+internal fun <N, Result> editResolvedField(
+  resolved: N,
+  focused: N,
+  refresh: (N) -> Boolean,
+  ready: (N) -> Boolean,
+  write: (N) -> Result,
+): Result {
+  if (resolved != focused || !refresh(resolved) || !ready(resolved)) throw targetDivergence(false)
+  val result = write(resolved)
+  if (!refresh(resolved) || !ready(resolved)) throw targetDivergence(true)
+  return result
 }
 
 /** Bounded polling primitive used only for the post-tap focus handoff. */
@@ -214,21 +200,25 @@ internal fun pacedMotionEventTimeMilliseconds(
   return maxOf(targetMilliseconds, nowMilliseconds())
 }
 
-internal enum class RunnerElementTextMode {
-  KEY_EVENTS,
-  DIRECT_SET_TEXT,
+/** Capture selection and text together. Replacing a stale selection can destroy concurrent edits. */
+internal class RunnerEditingState(val text: String, val start: Int, val end: Int) {
+  fun inserting(inserted: String, current: RunnerEditingState): String {
+    if (current.text != text || current.start != start || current.end != end ||
+      start !in 0..text.length || end !in start..text.length
+    ) throw RunnerCommandError.targetNotActionable(
+      "Android could not verify the current selection. Check the field before typing.",
+    )
+    return text.replaceRange(start, end, inserted)
+  }
 }
 
-internal fun elementTextMode(hasKeyEvents: Boolean, supportsSetText: Boolean): RunnerElementTextMode =
-  if (hasKeyEvents) {
-    RunnerElementTextMode.KEY_EVENTS
-  } else if (supportsSetText) {
-    RunnerElementTextMode.DIRECT_SET_TEXT
-  } else {
+internal fun requireDirectedTextAction(target: RunnerElementTargetPayload, supportsSetText: Boolean) {
+  if (!supportsSetText || target.accessibilityIdentifier.isNullOrBlank() || target.ordinal != null) {
     throw RunnerCommandError.targetNotActionable(
-      "The selected Android element cannot accept text input.",
+      "Android cannot edit this field directly. Check its identifier and support for setting text.",
     )
   }
+}
 
 internal data class RunnerPixelPoint(val x: Float, val y: Float)
 
@@ -331,7 +321,7 @@ internal fun nativeElementResolution(
 internal fun targetDivergence(mutationAttempted: Boolean): Exception =
   if (mutationAttempted) {
     RunnerInputOutcomeUnknownException(
-      "Android focused a different field after target dispatch.",
+      "The Android field may have changed. Check its value before trying again.",
     )
   } else {
     RunnerCommandError.targetNotActionable(
@@ -357,28 +347,6 @@ internal fun replacementText(
   if (!validSelection) return current + inserted
   return current.replaceRange(selectionStart, selectionEnd, inserted)
 }
-
-/** Extra key deletes beyond the field's length, so a fill leaves the field empty. */
-internal const val FILL_KEY_DELETE_MARGIN = 8
-
-/**
- * A password field may expose no text at all; its length is then unknown. Deleting in an empty
- * field does nothing, so a bounded generous count clears any realistic password.
- */
-internal const val FILL_UNKNOWN_PASSWORD_LENGTH = 64
-
-internal fun fillDeletableLength(rawTextLength: Int?, isShowingHintText: Boolean, password: Boolean): Int =
-  when {
-    isShowingHintText -> 0
-    rawTextLength != null -> rawTextLength
-    password -> FILL_UNKNOWN_PASSWORD_LENGTH
-    else -> 0
-  }
-
-internal fun fillKeyDeleteCount(length: Int): Int = length + FILL_KEY_DELETE_MARGIN
-
-internal fun selectionCoversWholeText(selectionStart: Int, selectionEnd: Int, length: Int): Boolean =
-  minOf(selectionStart, selectionEnd) == 0 && maxOf(selectionStart, selectionEnd) == length
 
 /** Android may expose a field's hint through AccessibilityNodeInfo.text while its value is empty. */
 internal fun accessibilityTextForReplacement(

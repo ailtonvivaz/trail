@@ -722,7 +722,10 @@ final class FakeGeneration: IOSDeviceGeneration {
         try record(FakeEdge(page: button.page, usage: button.usage, edge: edge))
     }
 
+    let receiveKey = Mutex<(@Sendable (UInt16) throws -> Void)?>(nil)
+
     func key(usage: UInt16, edge: IOSDeviceInputEdge) async throws {
+        if edge == .down { try receiveKey.withLock { $0 }?(usage) }
         try record(FakeEdge(page: 0x07, usage: usage, edge: edge))
     }
 

@@ -4,6 +4,7 @@ import TrailRuntime
 /// The one mapping from an accessibility role to Trail's canonical role, for Perception and for
 /// the role filter of a target alike: a role the snapshot shows is the role a query matches.
 public enum IOSAccessibilityRoles {
+    public static let secureTextFieldTraitBit: UInt64 = 1 << 24
     /// `UIAccessibilityTraitKeyboardKey`. Keys of the software keyboard carry it; the keyboard is
     /// part of the app's own tree (same process).
     public static let keyboardKeyTraitBit: UInt64 = 1 << 5
@@ -15,7 +16,7 @@ public enum IOSAccessibilityRoles {
 
     /// The trait-driven part of the mapping, as a pure function over a base role and the traits:
     /// what the simulator (AX role strings) and the physical device (`XCUIElementType`) both apply
-    /// after choosing a base role. Order matters: keyboard key, secure field, link, activity.
+    /// after choosing a base role. Secure fields take precedence over other traits.
     ///
     /// - Parameters:
     ///   - isSecureTextField: the element is a secure text field by subrole.
@@ -27,8 +28,10 @@ public enum IOSAccessibilityRoles {
         isGenericElement: Bool = false,
         traitsRaw: UInt64?
     ) -> PerceptionRole {
+        if base == .secureTextField || isSecureTextField || (traitsRaw ?? 0) & secureTextFieldTraitBit != 0 {
+            return .secureTextField
+        }
         if let traitsRaw, traitsRaw & keyboardKeyTraitBit != 0 { return .key }
-        if isSecureTextField { return .secureTextField }
         if let traitsRaw {
             if base == .button, traitsRaw & linkTraitBit != 0 { return .link }
             if isGenericElement, traitsRaw & updatesFrequentlyTraitBit != 0 {

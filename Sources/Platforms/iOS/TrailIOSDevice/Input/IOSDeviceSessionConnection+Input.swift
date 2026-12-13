@@ -15,8 +15,8 @@ import TrailRuntime
 /// A contact that begins on a screen edge (the mirror's pointer or a swipe/drag from 0 or 1) goes through
 /// Indigo's digitizer marked with that edge, so it makes the system edge gesture (Home, App Switcher,
 /// Notification and Control Center), with no mirror open too.
-/// Element-scoped actions are grounded by the Runtime and become taps at the element's point, keys for typing
-/// (`+ElementInput.swift`); Back and shake have no channel and answer `input_unsupported`.
+/// Element input uses the grounded accessibility object (`+ElementInput.swift`). Only explicit typing into
+/// the current focus uses hardware keys. Back and shake answer `input_unsupported`.
 ///
 /// Every send reports one of three results, which `touchError` maps: delivered; not delivered (the tunnel is
 /// gone, or the device refused it locally: retryable, nothing happened); outcome unknown (no

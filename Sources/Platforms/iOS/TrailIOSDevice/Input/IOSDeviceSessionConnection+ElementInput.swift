@@ -12,9 +12,9 @@ import TrailRuntime
 /// 2. a hit test at that point, refusing `covered` when something else is on top (the tree has no `isHittable`);
 /// 3. an ordinary HID touch there, converted from the UI's space to the portrait panel's, every touch
 ///    reported as a `PerformedTouch` in the UI's upright space like the point-scoped path;
-/// 4. `type` taps the field first (unless it already holds focus), waits for focus and types through Indigo;
-///    `fill` puts the caret at the real end, deletes what the field holds reading it back, then types.
+/// 4. a fill writes the focused accessibility object directly. Hardware keys have no destination.
 ///
+/// The remote service has no proven selected-text setter for insertion at the caret.
 /// Not done: the native action (type 7) as an alternative for a covered target, and
 /// translating taps into VoiceOver gestures: with VoiceOver on, a touch only moves the reader's cursor
 /// (measured on the iPhone, iOS 27.3: Back tapped, nothing changed), so element input is refused
@@ -57,15 +57,6 @@ extension IOSDeviceSessionConnection {
                 details: base + [.init(key: "reason", value: "screen_reader_active")]
             )
         }
-        // Text the keyboard cannot type is refused before anything is touched.
-        let typed: String? = switch action {
-        case let .type(_, _, text): text
-        case let .fill(_, _, text): text
-        default: nil
-        }
-        if let typed, case let .failure(untypeable) = IOSDeviceKeyMap.strokes(for: typed) {
-            throw Self.untypeableError(untypeable.character)
-        }
         guard let space = try await elementSpace(applicationID: action.applicationID) else {
             throw TrailError(
                 code: .capabilityUnavailable,
@@ -99,15 +90,18 @@ extension IOSDeviceSessionConnection {
             try await touch({ .doubleTap(point: $0) }, at: point, in: space, actionID: actionID, log: &log)
         case let .longPress(_, _, duration):
             try await touch({ .longPress(point: $0, duration: duration) }, at: point, in: space, actionID: actionID, log: &log)
-        case let .type(applicationID, _, text):
-            try await typeIntoField(
-                text, into: grounding, at: point, in: space, applicationID: applicationID, actionID: actionID, log: &log
-            )
+        case .type:
+            throw IOSFieldEditor.unsupportedInsertion
         case let .fill(applicationID, target, text):
-            try await fill(
-                text, into: grounding, target: target, at: point, in: space, applicationID: applicationID,
-                actionID: actionID, log: &log
-            )
+            let editor = try IOSFieldEditor(target: target, grounding: grounding)
+            guard editor.role != .secureTextField else { throw IOSFieldEditor.unsupported }
+            let queryPoint = hitTestPoint(forUIPoint: uiPoint, in: space)
+            guard let hit = try await hitTestOccupant(atUIPoint: queryPoint),
+                  editor.matches(IOSDeviceElementReading.candidate(of: hit), traits: hit.traits)
+            else { throw IOSFieldEditor.unidentified }
+            try Task.checkCancellation()
+            try await touch({ .tap(point: $0) }, at: point, in: space, actionID: actionID, log: &log)
+            try await replaceValue(text, editor: editor, object: hit.object, applicationID: applicationID)
         }
         return PlatformActionResult(
             resolution: resolution,
@@ -208,192 +202,26 @@ extension IOSDeviceSessionConnection {
         if let touch = PerformedTouch(make(point)) { log.add([touch], stepStartedAtNanoseconds: started) }
     }
 
-    private func press(_ key: InputKey, actionID: String) async throws {
-        _ = try await performInput(PlatformInputActionRequest(actionID: actionID, action: .physical(.pressKey(key))))
-    }
-
-    private func typeFocused(_ text: String, actionID: String) async throws {
-        _ = try await performInput(PlatformInputActionRequest(actionID: actionID, action: .physical(.typeFocused(text: text))))
-    }
-
-    // MARK: Type
-
-    private func typeIntoField(
-        _ text: String,
-        into grounding: GroundedElement,
-        at point: NormalizedPoint,
-        in space: IOSDeviceElementSpace,
-        applicationID: String,
-        actionID: String,
-        log: inout PerformedTouchLog
-    ) async throws {
-        let candidate = IOSDeviceElementReading.candidate(of: grounding)
-        // The snapshot the field was grounded in already says whether the keyboard is up; the tree is read again
-        // only when it shows none or a limit cut it. An editing field is focus too (no keyboard with VoiceOver).
-        var keyboardShown = grounding.keyboardShown == true
-        if !keyboardShown {
-            do {
-                keyboardShown = IOSDeviceElementReading.focusEvident(in: try await readApplicationTree(applicationID: applicationID))
-            } catch {
-                Self.logger.debug(
-                    "physical device keyboard read before typing failed; tapping the field first",
-                    ["device": .id(udid), "error.type": .type(of: error), "error": .error(error)]
-                )
-            }
-        }
-        // A field that already has focus is not tapped again: the tap would open the edit menu and eat the first key.
-        if IOSAccessibilityTextFocus.needsTap(candidate, keyboardShown: keyboardShown) {
-            try await touch({ .tap(point: $0) }, at: point, in: space, actionID: actionID, log: &log)
-            try await awaitTextFocus(requiredFor: candidate, applicationID: applicationID, actionID: actionID)
-        }
-        try await typeFocused(text, actionID: actionID)
-    }
-
-    /// Waits for the tap to give a text field keyboard focus. Nothing has been typed yet, so a field that never takes
-    /// focus is a refusal the caller can retry, not an unknown outcome. A target that is not itself a text field (a
-    /// wrapper that forwards focus) keeps going after the wait: keys go to whatever has focus.
-    private func awaitTextFocus(
-        requiredFor target: IOSAccessibilityCandidate, applicationID: String, actionID: String
+    private func replaceValue(
+        _ text: String, editor: IOSFieldEditor, object: AXPTranslationObject, applicationID: String
     ) async throws {
         let started = clock.now()
         while true {
-            do {
-                if IOSDeviceElementReading.textFocusHolder(in: try await readApplicationTree(applicationID: applicationID)) {
-                    return
+            try Task.checkCancellation()
+            let walk = try await readApplicationTree(applicationID: applicationID)
+            if let node = IOSDeviceElementReading.focusedEditor(editor, in: walk) {
+                guard node.object == object else { throw IOSFieldEditor.unidentified }
+                let (session, _) = try await requireReadableAccessibility()
+                try await session.withReader { reader in
+                    try await reader.replaceValue(text, of: node, editor: editor)
                 }
-            } catch {
-                if error is CancellationError || Task.isCancelled { throw CancellationError() }
-                Self.logger.debug(
-                    "physical device focus read-back failed; retrying",
-                    ["device": .id(udid), "error.type": .type(of: error), "error": .error(error)]
-                )
+                return
             }
-            if clock.now() &- started >= IOSAccessibilityTextFocus.deadlineNanoseconds { break }
+            guard clock.now() &- started < IOSAccessibilityTextFocus.deadlineNanoseconds else {
+                throw IOSFieldEditor.unidentified
+            }
             try await sleepInput(IOSAccessibilityTextFocus.pollNanoseconds)
         }
-        guard IOSAccessibilityFill.isTextEntry(target) else {
-            Self.logger.debug("physical device: no text field reported focus after the tap; the target is not one, typing anyway")
-            return
-        }
-        throw TrailError(
-            code: .targetNotActionable,
-            message: """
-            The field was tapped but did not take keyboard focus within \
-            \(IOSAccessibilityTextFocus.deadlineNanoseconds / 1_000_000_000) s, so nothing was typed. \
-            Check that it is enabled and not covered, then ask again.
-            """,
-            details: [
-                .init(key: "actionId", value: actionID),
-                .init(key: "reason", value: "focus_not_acquired"),
-            ]
-        )
-    }
-
-    // MARK: Fill
-
-    /// `fill`: caret to the real end, delete what the field holds, read it back and delete again (at most twice
-    /// more), then type. The Runtime verifies the final value; this only has to leave the field empty before typing,
-    /// or not type at all.
-    private func fill(
-        _ text: String,
-        into grounding: GroundedElement,
-        target: ElementTarget,
-        at point: NormalizedPoint,
-        in space: IOSDeviceElementSpace,
-        applicationID: String,
-        actionID: String,
-        log: inout PerformedTouchLog
-    ) async throws {
-        let candidate = IOSDeviceElementReading.candidate(of: grounding)
-        guard IOSAccessibilityFill.isTextEntry(candidate) else {
-            throw TrailError(
-                code: .targetNotActionable,
-                message: "The matched element is not a text field, so there is no value to fill.",
-                details: [.init(key: "actionId", value: actionID)]
-            )
-        }
-        let geometry = try space.geometry()
-        var caret = point
-        for candidatePoint in IOSAccessibilityFill.caretPoints(for: candidate, activationPoint: point, geometry: geometry) {
-            // The first point that lands on the field itself (a clear button may sit in the corner).
-            do {
-                if let occupant = try await hitTestOccupant(atUIPoint: space.points(of: candidatePoint)),
-                    let signature = IOSDeviceElementReading.signature(of: occupant),
-                    GroundedElement.sameIdentity(grounding.signature, signature)
-                {
-                    caret = candidatePoint
-                    break
-                }
-            } catch {
-                if error is CancellationError { throw error }
-                Self.logger.debug(
-                    "physical device fill caret hit test failed; trying the next point",
-                    ["device": .id(udid), "error.type": .type(of: error), "error": .error(error)]
-                )
-            }
-        }
-        // The caret tap is the fill's only touch: the deletes and the text are keys. It always taps (the caret goes
-        // to the end), then waits for the focus keys reach.
-        try await touch({ .tap(point: $0) }, at: caret, in: space, actionID: actionID, log: &log)
-        try await awaitTextFocus(requiredFor: candidate, applicationID: applicationID, actionID: actionID)
-        // From here the field may already have changed: whatever fails is an unknown outcome, never a refusal the
-        // caller could safely retry.
-        do {
-            var field = candidate
-            var pass = 0
-            while true {
-                let deletes = IOSAccessibilityFill.deleteCount(for: field, firstPass: pass == 0)
-                if deletes == 0 { break }
-                for _ in 0 ..< deletes { try await press(.deleteBackward, actionID: actionID) }
-                // A secure field cannot be read back; its single pass is all there is.
-                if field.secure { break }
-                let leftover = try await locateField(target, near: candidate, applicationID: applicationID, geometry: geometry)
-                guard pass < IOSAccessibilityFill.maximumExtraPasses else {
-                    if let leftover, IOSAccessibilityFill.deleteCount(for: leftover, firstPass: false) > 0 {
-                        // Typing now would append to what is left. Leave the field as it is; the Runtime's
-                        // read-back reports the leftover.
-                        Self.logger.debug(
-                            "physical device fill could not empty the field; not typing",
-                            ["device": .id(udid), "passes": .public(pass + 1)]
-                        )
-                        return
-                    }
-                    break
-                }
-                pass += 1
-                guard let leftover else {
-                    Self.logger.debug("physical device fill read-back lost the field between passes; typing into the focused field")
-                    break
-                }
-                field = leftover
-            }
-            if !text.isEmpty { try await typeFocused(text, actionID: actionID) }
-        } catch {
-            throw Self.unknownOutcome(error)
-        }
-    }
-
-    private func locateField(
-        _ target: ElementTarget,
-        near candidate: IOSAccessibilityCandidate,
-        applicationID: String,
-        geometry: ScreenGeometry
-    ) async throws -> IOSAccessibilityCandidate? {
-        let walk = try await readApplicationTree(applicationID: applicationID)
-        return IOSAccessibilityFill.locate(
-            target,
-            near: candidate.frameInScreenPoints,
-            in: IOSDeviceElementReading.surface(of: walk, geometry: geometry)
-        )
-    }
-
-    private static func unknownOutcome(_ error: any Error) -> TrailError {
-        if let trailError = error as? TrailError, trailError.code == .actionOutcomeUnknown { return trailError }
-        return TrailError(
-            code: .actionOutcomeUnknown,
-            message: "The fill began, but its end could not be proven.",
-            details: [.init(key: "cause", value: (error as? TrailError)?.code.rawValue ?? "internal")]
-        )
     }
 
     /// Whether VoiceOver is on now, from the connection's observation (one read on first use, then only when the
@@ -406,5 +234,42 @@ extension IOSDeviceSessionConnection {
             return false
         }
         return enabled
+    }
+}
+
+extension IOSDeviceAccessibilityReader {
+    /// A read may reconnect. Once the setter starts, contain every transport failure so
+    /// the session can never replay the write on a new connection.
+    func replaceValue(_ text: String, of node: IOSDeviceAXNode, editor: IOSFieldEditor) async throws {
+        let object = node.object
+        let writable = try await requester.request(.init(
+            type: .canSetAttribute, attribute: AXPAttribute.value.rawValue, object: object))
+        guard writable.requestType == AXPRequestType.canSetAttribute.rawValue,
+              writable.error == 0, writable.result.boolValue == true,
+              writable.object == nil || writable.object == object else { throw IOSFieldEditor.unsupported }
+        guard let current = try await self.node(object, parentIndex: nil, depth: 0)?.node,
+              current.isVisible, current.isFocused || IOSAccessibilityTextFocus.isEditing(current.traits),
+              editor.matches(IOSDeviceElementReading.candidate(of: current), traits: current.traits)
+        else { throw IOSFieldEditor.unidentified }
+
+        try Task.checkCancellation()
+        do {
+            let reply = try await requester.request(.init(
+                type: .setAttribute, attribute: AXPAttribute.value.rawValue, object: object,
+                parameters: .dictionary([.init(key: .string("value"), value: .string(text))])))
+            guard reply.requestType == AXPRequestType.setAttribute.rawValue,
+                  reply.error == 0, reply.object == nil || reply.object == object,
+                  reply.result.boolValue != false,
+                  let after = try await self.node(object, parentIndex: nil, depth: 0)?.node,
+                  after.isVisible, after.isFocused || IOSAccessibilityTextFocus.isEditing(after.traits),
+                  editor.matches(IOSDeviceElementReading.candidate(of: after), traits: after.traits)
+            else { throw IOSFieldEditor.uncertain }
+            if editor.role != .secureTextField, after.value == current.value, after.value != text {
+                throw IOSFieldEditor.uncertain
+            }
+            try Task.checkCancellation()
+        } catch {
+            throw IOSFieldEditor.uncertain
+        }
     }
 }

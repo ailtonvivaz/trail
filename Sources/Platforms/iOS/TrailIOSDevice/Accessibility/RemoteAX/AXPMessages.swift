@@ -5,10 +5,12 @@ import Foundation
 enum AXPRequestType: Int64, Sendable {
     case applicationObject = 1
     case attribute = 2
+    case canSetAttribute = 3
     case frontmostApplication = 4
     case attributes = 5
     case hitTest = 6
     case action = 7
+    case setAttribute = 8
     case supportedActions = 9
 }
 
