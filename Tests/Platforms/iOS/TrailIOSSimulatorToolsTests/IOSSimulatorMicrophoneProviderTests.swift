@@ -114,6 +114,7 @@ private final class MicrophoneRig: Sendable {
         var log: [String] = []
         var failure: String?
         var owns = true
+        var recording = false
         var change: (@Sendable () -> Void)?
         var activity: (@Sendable (Bool) -> Void)?
     }
@@ -132,7 +133,10 @@ private final class MicrophoneRig: Sendable {
     }
 
     func activity(_ running: Bool) {
-        state.withLock { $0.activity }?(running)
+        state.withLock {
+            $0.recording = running
+            return $0.activity
+        }?(running)
     }
 
     func externalChange() {
@@ -160,7 +164,7 @@ private final class MicrophoneRig: Sendable {
         )
     }
 
-    func play(_ device: AudioDeviceID, _ pcm: Data, _ loop: Bool) -> any IOSSimulatorMicrophoneProvider.Playback {
+    func play(_ pcm: Data, _ loop: Bool) -> any IOSSimulatorMicrophoneProvider.Playback {
         state.withLock { $0.log.append("prepare \(pcm.count) loop=\(loop)") }
         return FakePlayback(log: { [self] entry in state.withLock { $0.log.append(entry) } })
     }
@@ -170,10 +174,13 @@ private final class MicrophoneRig: Sendable {
         _ callback: @escaping @Sendable (Bool) -> Void
     ) throws -> IOSSimulatorMicrophoneProvider.Close {
         try check("observe")
-        state.withLock {
+        let recording = state.withLock {
             $0.log.append("observe \(udid) \(app)")
             $0.activity = callback
+            return $0.recording
         }
+        // Core Audio reports the current state when observation starts.
+        callback(recording)
         return { [self] in state.withLock { $0.log.append("close \(app)") } }
     }
 }
@@ -227,6 +234,23 @@ struct IOSSimulatorSimulatedMicrophoneTests {
         #expect(rig.log == [
             "prepare 96000 loop=false", "observe SIMULATOR com.example.app", "select SIMULATOR virtual",
             "play", "stop", "close com.example.app", "stop", "restore",
+        ])
+    }
+
+    @Test("A new source during a recording plays only after the previous one stops")
+    func replaceWhileRecording() async throws {
+        let provider = provider(device: 42)
+        try await provider.apply(
+            MicrophoneSelection(source: "speech", applicationID: app, text: "hello"), deviceID: deviceID, applicationID: app
+        ) { _ in }
+        rig.activity(true)
+        try await provider.apply(
+            MicrophoneSelection(source: "file", applicationID: app, path: "/tmp/a.wav"), deviceID: deviceID, applicationID: app
+        ) { _ in }
+        #expect(rig.log == [
+            "prepare 96000 loop=false", "observe SIMULATOR com.example.app", "select SIMULATOR virtual", "play",
+            "prepare 96000 loop=false", "observe SIMULATOR com.example.app", "select SIMULATOR virtual",
+            "close com.example.app", "stop", "play",
         ])
     }
 

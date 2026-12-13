@@ -7,7 +7,7 @@ import TrailRuntime
 
 /// Trail Microphone, the virtual audio device a simulator reads to receive a file or speech.
 ///
-/// The driver is built on this Mac from `ios/TrailMicrophone`, like the iOS hooks, and Core Audio
+/// The driver is built on this Mac from `ios/TrailMicrophone` for each install, and Core Audio
 /// loads it from `/Library/Audio/Plug-Ins/HAL`. Installing and removing it need an administrator,
 /// so both run only on an explicit request and show the macOS authorization prompt. Reading the
 /// status never prompts.
@@ -118,19 +118,71 @@ public actor TrailMicrophoneDriver {
         guard canProvide() else {
             throw TrailError(code: .capabilityUnavailable, message: "The Trail Microphone sources are missing.")
         }
-        let bundle = try await build()
+        // Build fresh into a private directory on every install. The administrator step copies
+        // the bundle to a directory only root can write and installs it only if every file still
+        // has the hash recorded right after the build, so nothing can swap it in between.
+        let staging = try makeStagingDirectory()
+        defer { removeStaging(staging) }
+        let bundle = try await build(in: staging)
+        let manifest = try Self.manifest(of: bundle)
         let destination = installDirectory.appendingPathComponent(Self.bundleName, isDirectory: true)
+        let incoming = installDirectory.appendingPathComponent(".\(Self.bundleName).incoming", isDirectory: true)
         try await runAsAdministrator(
             [
+                "T=$(/usr/bin/mktemp -d /private/var/tmp/trail-microphone.XXXXXX)",
+                "/usr/bin/ditto \(Self.quoted(bundle.path)) \"$T/b\"",
+                "[ -z \"$(/usr/bin/find \"$T/b\" ! -type f ! -type d)\" ]",
+                "[ \"$(cd \"$T/b\" && /usr/bin/find . -type f -exec /usr/bin/shasum -a 256 {} + | LC_ALL=C /usr/bin/sort -k2)\" = \(Self.quoted(manifest)) ]",
+                "/usr/sbin/chown -R root:wheel \"$T/b\"",
                 "/bin/mkdir -p \(Self.quoted(installDirectory.path))",
+                // Copy beside the installed driver first, so a failed copy keeps the old one.
+                "/bin/rm -rf \(Self.quoted(incoming.path))",
+                "/usr/bin/ditto \"$T/b\" \(Self.quoted(incoming.path))",
                 "/bin/rm -rf \(Self.quoted(destination.path))",
-                "/usr/bin/ditto \(Self.quoted(bundle.path)) \(Self.quoted(destination.path))",
-                "/usr/sbin/chown -R root:wheel \(Self.quoted(destination.path))",
+                "/bin/mv \(Self.quoted(incoming.path)) \(Self.quoted(destination.path))",
+                "/bin/rm -rf \"$T\"",
                 Self.restartCoreAudio,
             ],
             prompt: "Trail wants to install Trail Microphone, a virtual audio input for simulators."
         )
         return try await settle(expectingDevice: true)
+    }
+
+    /// `shasum -a 256` lines for every file of the bundle, sorted by path as `sort -k2` does in the C locale.
+    static func manifest(of bundle: URL) throws -> String {
+        let root = bundle.standardizedFileURL.resolvingSymlinksInPath()
+        guard let walker = FileManager.default.enumerator(
+            at: root, includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey]
+        ) else { throw CocoaError(.fileReadUnknown) }
+        var lines: [(path: String, line: String)] = []
+        for case let url as URL in walker {
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
+            if values.isDirectory == true { continue }
+            guard values.isRegularFile == true else { throw CocoaError(.fileReadInvalidFileName) }
+            let relative = "." + url.resolvingSymlinksInPath().path.dropFirst(root.path.count)
+            let digest = SHA256.hash(data: try Data(contentsOf: url)).map { String(format: "%02x", $0) }.joined()
+            lines.append((relative, "\(digest)  \(relative)"))
+        }
+        return lines.sorted { $0.path.utf8.lexicographicallyPrecedes($1.path.utf8) }.map(\.line).joined(separator: "\n")
+    }
+
+    private func makeStagingDirectory() throws -> URL {
+        try FileManager.default.createDirectory(
+            at: cacheDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
+        )
+        var template = Array(cacheDirectory.appendingPathComponent("build.XXXXXX").path.utf8CString)
+        guard let created = mkdtemp(&template) else {
+            throw TrailError(code: .capabilityUnavailable, message: "Trail Microphone could not prepare its build folder.")
+        }
+        return URL(fileURLWithPath: String(cString: created), isDirectory: true)
+    }
+
+    private func removeStaging(_ staging: URL) {
+        do {
+            try FileManager.default.removeItem(at: staging)
+        } catch {
+            Self.logger.debug("Could not remove the Trail Microphone build folder: \(error: error)")
+        }
     }
 
     /// Removes the driver and restarts Core Audio.
@@ -181,27 +233,11 @@ public actor TrailMicrophoneDriver {
         }
     }
 
-    /// The cached bundle for the current sources, built once when missing.
-    private func build() async throws -> URL {
+    /// Builds the bundle for the current sources inside `staging`.
+    private func build(in staging: URL) async throws -> URL {
         let key = try cacheKey()
-        let entry = cacheDirectory.appendingPathComponent(key, isDirectory: true)
-        let bundle = entry.appendingPathComponent(Self.bundleName, isDirectory: true)
-        if FileManager.default.fileExists(atPath: bundle.path) { return bundle }
-        try FileManager.default.createDirectory(
-            at: cacheDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755]
-        )
-        let staging = cacheDirectory.appendingPathComponent(".build-\(UUID().uuidString)", isDirectory: true)
-        defer {
-            do {
-                if FileManager.default.fileExists(atPath: staging.path) {
-                    try FileManager.default.removeItem(at: staging)
-                }
-            } catch {
-                Self.logger.debug("Could not remove the Trail Microphone staging directory: \(error: error)")
-            }
-        }
-        let contents = staging.appendingPathComponent(Self.bundleName, isDirectory: true)
-            .appendingPathComponent("Contents", isDirectory: true)
+        let bundle = staging.appendingPathComponent(Self.bundleName, isDirectory: true)
+        let contents = bundle.appendingPathComponent("Contents", isDirectory: true)
         let executable = contents.appendingPathComponent("MacOS", isDirectory: true)
         try FileManager.default.createDirectory(at: executable, withIntermediateDirectories: true)
         try FileManager.default.copyItem(
@@ -215,19 +251,10 @@ public actor TrailMicrophoneDriver {
         try await run(
             SimulatorCommand(
                 executable: codesignPath,
-                arguments: [
-                    "--force", "--sign", "-", "--timestamp=none",
-                    staging.appendingPathComponent(Self.bundleName).path,
-                ]
+                arguments: ["--force", "--sign", "-", "--timestamp=none", bundle.path]
             ),
             what: "sign"
         )
-        do {
-            try FileManager.default.moveItem(at: staging, to: entry)
-        } catch {
-            guard FileManager.default.fileExists(atPath: bundle.path) else { throw error }
-            Self.logger.debug("Trail Microphone build already published by another builder")
-        }
         return bundle
     }
 

@@ -1,5 +1,6 @@
 import CoreAudio
 import Foundation
+import Synchronization
 import TrailIOSSimulator
 import TrailLogging
 import TrailRuntime
@@ -37,7 +38,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         String, String, SimulatorMicrophoneActivity.Input, @escaping @Sendable (Bool) -> Void
     ) throws -> Close
     typealias Prepare = @Sendable (MicrophoneSelection) async throws -> Data
-    typealias Play = @Sendable (AudioDeviceID, Data, Bool) -> any Playback
+    typealias Play = @Sendable (Data, Bool) -> any Playback
 
     private struct Input {
         let token: UUID
@@ -67,7 +68,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         }
         virtualDevice = { TrailMicrophoneDriver.device() }
         prepare = Self.prepareAudio
-        play = { TrailMicrophonePlayback(device: $0, pcm: $1, loop: $2) }
+        play = { TrailMicrophonePlayback(device: { TrailMicrophoneDriver.device() }, pcm: $0, loop: $1) }
     }
 
     init(
@@ -135,7 +136,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         }
         let playback = selection.source == "silence"
             ? nil
-            : play(device, try await prepare(selection), selection.loop == true)
+            : play(try await prepare(selection), selection.loop == true)
         try await select(
             deviceID: id, applicationID: app, route: .device(uid: TrailMicrophoneDriver.deviceUID),
             activity: .device(device), playback: playback, onEvent: onEvent
@@ -165,7 +166,10 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         let previous = inputs[id]
         let token = previous?.token ?? UUID()
         let route = previous?.route ?? makeRoute(id.nativeIdentifier)
-        let close = try observe(id.nativeIdentifier, applicationID, activity) { running in
+        // Recording events wait until this choice is committed and the previous one has stopped,
+        // so two sources never play at once.
+        let gate = PlaybackGate()
+        let deliver: @Sendable (Bool) -> Void = { running in
             guard let playback else {
                 onEvent(running ? .started : .finished(duration: nil))
                 return
@@ -182,6 +186,9 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
                 Self.logger.debug("Could not start Trail Microphone playback: \(error: error)")
                 onEvent(.failed)
             }
+        }
+        let close = try observe(id.nativeIdentifier, applicationID, activity) { running in
+            if gate.observe(running) { deliver(running) }
         }
         do {
             // A later choice keeps the input from before the first one for off.
@@ -214,6 +221,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         inputs[id] = Input(token: token, route: route, close: close, playback: playback, onEvent: onEvent)
         previous?.close()
         previous?.playback?.stop()
+        if gate.arm() { deliver(true) }
     }
 
     private func inputChanged(_ id: DeviceID, token: UUID) async {
@@ -279,3 +287,29 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
 }
 
 extension TrailMicrophonePlayback: IOSSimulatorMicrophoneProvider.Playback {}
+
+/// Holds recording changes until a selection commits, then lets each one through once.
+private final class PlaybackGate: Sendable {
+    private struct State {
+        var armed = false
+        var running = false
+    }
+
+    private let state = Mutex(State())
+
+    /// Whether to act on the change now.
+    func observe(_ running: Bool) -> Bool {
+        state.withLock {
+            $0.running = running
+            return $0.armed
+        }
+    }
+
+    /// Whether a recording started before the selection committed.
+    func arm() -> Bool {
+        state.withLock {
+            $0.armed = true
+            return $0.running
+        }
+    }
+}
