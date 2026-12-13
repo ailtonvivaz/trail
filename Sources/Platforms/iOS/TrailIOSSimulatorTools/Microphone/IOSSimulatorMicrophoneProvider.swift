@@ -1,3 +1,4 @@
+import CoreAudio
 import Foundation
 import TrailIOSSimulator
 import TrailLogging
@@ -5,57 +6,89 @@ import TrailRuntime
 import TrailTools
 
 /// The simulator owns its audio route. The application ID scopes activity reporting only.
+///
+/// `host` routes the simulator to the Mac's default input. `file`, `speech` and `silence` route it
+/// to Trail Microphone, a virtual device whose input returns what Trail plays into its output, and
+/// play the prepared audio each time the app starts recording. They need Trail Microphone installed.
 public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
     struct Route: Sendable {
-        let select: @Sendable (@escaping @Sendable () -> Void) async throws -> Void
-        let ownsHost: @Sendable () async throws -> Bool
+        let select: @Sendable (IOSSimulatorAudioRoute.Input, @escaping @Sendable () -> Void) async throws -> Void
+        let owns: @Sendable () async throws -> Bool
         let restore: @Sendable () async throws -> Void
 
         static func simulator(_ udid: String) -> Self {
             let route = IOSSimulatorAudioRoute(udid: udid)
             return Self(
-                select: { _ = try await route.selectHost(onChange: $0) },
-                ownsHost: { try await route.ownsHost() },
+                select: { _ = try await route.select($0, onChange: $1) },
+                owns: { try await route.ownsSelection() },
                 restore: { _ = try await route.restore() }
             )
         }
     }
 
+    protocol Playback: Sendable {
+        func start() throws
+        func stop()
+        var duration: Double { get }
+    }
+
     typealias Close = @Sendable () -> Void
-    typealias Observe = @Sendable (String, String, @escaping @Sendable (Bool) -> Void) throws -> Close
+    typealias Observe = @Sendable (
+        String, String, SimulatorMicrophoneActivity.Input, @escaping @Sendable (Bool) -> Void
+    ) throws -> Close
+    typealias Prepare = @Sendable (MicrophoneSelection) async throws -> Data
+    typealias Play = @Sendable (AudioDeviceID, Data, Bool) -> any Playback
 
     private struct Input {
         let token: UUID
         let route: Route
         let close: Close
+        let playback: (any Playback)?
         let onEvent: @Sendable (MicrophoneProviderEvent) -> Void
     }
 
+    static let simulatedSources = ["file", "speech", "silence"]
     private static let logger = TrailLogger(.ios, "microphone")
     private let makeRoute: @Sendable (String) -> Route
     private let observe: Observe
+    private let virtualDevice: @Sendable () -> AudioDeviceID?
+    private let prepare: Prepare
+    private let play: Play
     private var inputs: [DeviceID: Input] = [:]
     private var pendingRestores: [DeviceID: Route] = [:]
 
     public init() {
         makeRoute = Route.simulator
-        observe = { udid, app, changed in
+        observe = { udid, app, input, changed in
             let activity = try SimulatorMicrophoneActivity(
-                nativeIdentifier: udid, applicationID: app, onChange: changed
+                nativeIdentifier: udid, applicationID: app, input: input, onChange: changed
             )
             return { activity.close() }
         }
+        virtualDevice = { TrailMicrophoneDriver.device() }
+        prepare = Self.prepareAudio
+        play = { TrailMicrophonePlayback(device: $0, pcm: $1, loop: $2) }
     }
 
-    init(makeRoute: @escaping @Sendable (String) -> Route, observe: @escaping Observe) {
+    init(
+        makeRoute: @escaping @Sendable (String) -> Route,
+        observe: @escaping Observe,
+        virtualDevice: @escaping @Sendable () -> AudioDeviceID? = { nil },
+        prepare: @escaping Prepare = { _ in Data() },
+        play: @escaping Play
+    ) {
         self.makeRoute = makeRoute
         self.observe = observe
+        self.virtualDevice = virtualDevice
+        self.prepare = prepare
+        self.play = play
     }
 
     public nonisolated var permission: String { "managedBySimulator" }
 
     public nonisolated func supportedSources(for deviceID: DeviceID) -> [String] {
-        deviceID.namespace == .iOSSimulator ? ["host"] : []
+        guard deviceID.namespace == .iOSSimulator else { return [] }
+        return virtualDevice() == nil ? ["host"] : ["host"] + Self.simulatedSources
     }
 
     public func set(
@@ -63,20 +96,68 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         using access: DeviceSessionAccess,
         onEvent: @escaping @Sendable (MicrophoneProviderEvent) -> Void
     ) async throws {
-        let id = access.deviceID
-        guard supportedSources(for: id).contains(selection.source) else {
-            throw TrailError(code: .capabilityUnavailable, message: "Choose a supported microphone source.")
-        }
+        try requireSupport(selection.source, deviceID: access.deviceID)
         guard let app = selection.applicationID,
               try await access.listApplications().applications.contains(where: { $0.applicationID == app && !$0.isSystem })
         else {
             throw TrailError(code: .invalidArgument, message: "Choose an installed simulator app.")
         }
-        try await selectHost(deviceID: id, applicationID: app, onEvent: onEvent)
+        try await apply(selection, deviceID: access.deviceID, applicationID: app, onEvent: onEvent)
+    }
+
+    private nonisolated func requireSupport(_ source: String, deviceID: DeviceID) throws {
+        guard supportedSources(for: deviceID).contains(source) else {
+            if Self.simulatedSources.contains(source) {
+                throw TrailError(
+                    code: .capabilityUnavailable,
+                    message: "Install Trail Microphone to play files, speech or silence into a simulator.",
+                    details: [.init(key: "remediation", value: "trail microphone driver install")]
+                )
+            }
+            throw TrailError(code: .capabilityUnavailable, message: "Choose a supported microphone source.")
+        }
+    }
+
+    /// Applies a selection for an app already known to be installed.
+    func apply(
+        _ selection: MicrophoneSelection,
+        deviceID id: DeviceID,
+        applicationID app: String,
+        onEvent: @escaping @Sendable (MicrophoneProviderEvent) -> Void
+    ) async throws {
+        try requireSupport(selection.source, deviceID: id)
+        if selection.source == "host" {
+            try await select(deviceID: id, applicationID: app, route: .host, activity: .systemDefault, playback: nil, onEvent: onEvent)
+            return
+        }
+        guard let device = virtualDevice() else {
+            throw TrailError(code: .capabilityUnavailable, message: "Trail Microphone is not loaded. Check it with trail microphone driver.")
+        }
+        let playback = selection.source == "silence"
+            ? nil
+            : play(device, try await prepare(selection), selection.loop == true)
+        try await select(
+            deviceID: id, applicationID: app, route: .device(uid: TrailMicrophoneDriver.deviceUID),
+            activity: .device(device), playback: playback, onEvent: onEvent
+        )
     }
 
     func selectHost(
         deviceID id: DeviceID, applicationID: String,
+        onEvent: @escaping @Sendable (MicrophoneProviderEvent) -> Void
+    ) async throws {
+        try await select(
+            deviceID: id, applicationID: applicationID, route: .host, activity: .systemDefault,
+            playback: nil, onEvent: onEvent
+        )
+    }
+
+    private func select(
+        deviceID id: DeviceID,
+        applicationID: String,
+        route target: IOSSimulatorAudioRoute.Input,
+        activity: SimulatorMicrophoneActivity.Input,
+        playback: (any Playback)?,
         onEvent: @escaping @Sendable (MicrophoneProviderEvent) -> Void
     ) async throws {
         try Task.checkCancellation()
@@ -84,23 +165,37 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         let previous = inputs[id]
         let token = previous?.token ?? UUID()
         let route = previous?.route ?? makeRoute(id.nativeIdentifier)
-        let close = try observe(id.nativeIdentifier, applicationID) { running in
-            onEvent(running ? .started : .finished(duration: nil))
+        let close = try observe(id.nativeIdentifier, applicationID, activity) { running in
+            guard let playback else {
+                onEvent(running ? .started : .finished(duration: nil))
+                return
+            }
+            guard running else {
+                playback.stop()
+                onEvent(.finished(duration: playback.duration))
+                return
+            }
+            do {
+                try playback.start()
+                onEvent(.started)
+            } catch {
+                Self.logger.debug("Could not start Trail Microphone playback: \(error: error)")
+                onEvent(.failed)
+            }
         }
         do {
-            // Switching the observed app must preserve the original route for off.
-            if previous == nil {
-                try await route.select { [weak self] in
-                    Task { await self?.inputChanged(id, token: token) }
-                }
+            // A later choice keeps the input from before the first one for off.
+            try await route.select(target) { [weak self] in
+                Task { await self?.inputChanged(id, token: token) }
             }
             try Task.checkCancellation()
-            guard try await route.ownsHost(), inputs[id]?.token == previous?.token else {
+            guard try await route.owns(), inputs[id]?.token == previous?.token else {
                 throw TrailError(code: .capabilityUnavailable, message: "The simulator's audio input changed. Try again.")
             }
             try Task.checkCancellation()
         } catch {
             close()
+            playback?.stop()
             if previous == nil {
                 pendingRestores[id] = route
                 do {
@@ -116,14 +211,15 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
             }
             throw error
         }
-        inputs[id] = Input(token: token, route: route, close: close, onEvent: onEvent)
+        inputs[id] = Input(token: token, route: route, close: close, playback: playback, onEvent: onEvent)
         previous?.close()
+        previous?.playback?.stop()
     }
 
     private func inputChanged(_ id: DeviceID, token: UUID) async {
         guard let input = inputs[id], input.token == token else { return }
         do {
-            guard try await !input.route.ownsHost() else { return }
+            guard try await !input.route.owns() else { return }
         } catch {
             Self.logger.debug("Could not check simulator input: \(error: error)")
             return
@@ -131,6 +227,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         guard let current = inputs[id], current.token == token else { return }
         inputs[id] = nil
         current.close()
+        current.playback?.stop()
         current.onEvent(.failed)
         // The route checks ownership before restoring. A newer choice belongs to its caller.
         do {
@@ -143,13 +240,17 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
     public func stop(deviceID id: DeviceID) async throws {
         if let input = inputs.removeValue(forKey: id) {
             input.close()
+            input.playback?.stop()
             pendingRestores[id] = input.route
         }
         try await retryRestore(id)
     }
 
     public func discard(deviceID: DeviceID) async {
-        inputs.removeValue(forKey: deviceID)?.close()
+        if let input = inputs.removeValue(forKey: deviceID) {
+            input.close()
+            input.playback?.stop()
+        }
         pendingRestores[deviceID] = nil
     }
 
@@ -158,4 +259,23 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         try await Task { try await route.restore() }.value
         pendingRestores[id] = nil
     }
+
+    private static func prepareAudio(_ selection: MicrophoneSelection) async throws -> Data {
+        switch selection.source {
+        case "file":
+            guard let path = selection.path else {
+                throw TrailError(code: .invalidArgument, message: "Provide an absolute path to an audio file on the host.")
+            }
+            return try await MicrophoneAudio.file(path: path)
+        case "speech":
+            guard let text = selection.text else {
+                throw TrailError(code: .invalidArgument, message: "Enter the text to speak.")
+            }
+            return try await MicrophoneAudio.speech(text: text, voice: selection.voice, language: selection.language)
+        default:
+            return Data()
+        }
+    }
 }
+
+extension TrailMicrophonePlayback: IOSSimulatorMicrophoneProvider.Playback {}

@@ -28,8 +28,17 @@ final class SimulatorMicrophoneActivity: @unchecked Sendable {
         ) throws -> () -> Void
     }
 
+    /// The Mac input the app must read for its recording to count.
+    enum Input: Sendable, Equatable {
+        /// The Mac's default input, the simulator's host route.
+        case systemDefault
+        /// One device, such as Trail Microphone.
+        case device(AudioDeviceID)
+    }
+
     private static let logger = TrailLogger(.ios, "microphone")
     private let nativeIdentifier: String
+    private let input: Input
     private let applicationID: String
     private let source: any Source
     private let onChange: @Sendable (Bool) -> Void
@@ -43,17 +52,22 @@ final class SimulatorMicrophoneActivity: @unchecked Sendable {
     private var verification: DispatchWorkItem?
 
     convenience init(
-        nativeIdentifier: String, applicationID: String, onChange: @escaping @Sendable (Bool) -> Void
+        nativeIdentifier: String, applicationID: String, input: Input = .systemDefault,
+        onChange: @escaping @Sendable (Bool) -> Void
     ) throws {
-        try self.init(nativeIdentifier: nativeIdentifier, applicationID: applicationID, source: Hardware(), onChange: onChange)
+        try self.init(
+            nativeIdentifier: nativeIdentifier, applicationID: applicationID, input: input,
+            source: Hardware(), onChange: onChange
+        )
     }
 
     init(
-        nativeIdentifier: String, applicationID: String, source: any Source,
+        nativeIdentifier: String, applicationID: String, input: Input = .systemDefault, source: any Source,
         onChange: @escaping @Sendable (Bool) -> Void
     ) throws {
         self.nativeIdentifier = nativeIdentifier
         self.applicationID = applicationID
+        self.input = input
         self.source = source
         self.onChange = onChange
         queue.setSpecific(key: queueKey, value: ())
@@ -129,7 +143,7 @@ final class SimulatorMicrophoneActivity: @unchecked Sendable {
     private func refresh(_ signal: Signal?) throws {
         let verify = signal == .processes ? try followProcesses() : signal != nil
         var running: Set<AudioObjectID> = []
-        if !processes.isEmpty, let input = try source.defaultInput(), input != kAudioObjectUnknown {
+        if !processes.isEmpty, let input = try expectedInput(), input != kAudioObjectUnknown {
             // The running bit covers the entire process, so multiple inputs are ambiguous.
             running = try processes.filter { process in
                 try source.isRunningInput(process) && source.inputDevices(process) == [input]
@@ -150,6 +164,13 @@ final class SimulatorMicrophoneActivity: @unchecked Sendable {
             source.scheduleVerification(work, on: queue)
         }
         publish(running)
+    }
+
+    private func expectedInput() throws -> AudioDeviceID? {
+        switch input {
+        case .systemDefault: try source.defaultInput()
+        case let .device(device): device
+        }
     }
 
     private func cancelVerification() {

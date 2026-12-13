@@ -36,6 +36,18 @@ struct SimulatorMicrophoneActivityTests {
         #expect(Set(audio.listeners.keys) == [.processes, .defaultInput, .running(23), .runningInput(23), .inputDevices(23)])
     }
 
+    @Test("A fixed device counts only when the app reads that device, whatever the Mac's default")
+    func fixedDevice() throws {
+        audio.running = [21]
+        audio.devices = [11]
+        let activity = try audio.observe(input: .device(42))
+        defer { activity.close() }
+        audio.devices = [42]
+        audio.notify(.inputDevices(21))
+
+        #expect(audio.changes == [false, true])
+    }
+
     @Test("One notification for an exit and relaunch still separates the recordings")
     func coalescedRelaunch() throws {
         audio.running = [21]
@@ -196,8 +208,10 @@ private final class FakeMicrophoneSignals: SimulatorMicrophoneActivity.Source, @
     private var pending: [(queue: DispatchQueue, work: DispatchWorkItem)] = []
     var pendingCount: Int { pending.count { !$0.work.isCancelled } }
 
-    func observe() throws -> SimulatorMicrophoneActivity {
-        try SimulatorMicrophoneActivity(nativeIdentifier: "simulator", applicationID: "com.example.app", source: self) {
+    func observe(input: SimulatorMicrophoneActivity.Input = .systemDefault) throws -> SimulatorMicrophoneActivity {
+        try SimulatorMicrophoneActivity(
+            nativeIdentifier: "simulator", applicationID: "com.example.app", input: input, source: self
+        ) {
             self.changes.append($0)
         }
     }

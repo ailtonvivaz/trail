@@ -23,7 +23,7 @@ struct IOSSimulatorAudioRouteTests {
 
             #expect(result == .init(inputUID: input, defaultInputUID: "input-b"))
             #expect(result.followsSystemDefault == follows)
-            #expect(try await !route.ownsHost())
+            #expect(try await !route.ownsSelection())
             #expect(port.writes == [])
             #expect(!port.observing)
         }
@@ -50,6 +50,32 @@ struct IOSSimulatorAudioRouteTests {
             #expect(port.writes == [systemInput])
             #expect(try await route.restore())
             #expect(port.writes == [systemInput, "input-b"])
+        }
+
+        @Test("A later choice of a device keeps the original input for restore")
+        func retarget() async throws {
+            let port = FakeAudioPort(input: "input-a")
+            let route = IOSSimulatorAudioRoute { port }
+            _ = try await route.selectHost()
+            let virtual = try await route.select(.device(uid: "trail"))
+
+            #expect(virtual.inputUID == "trail")
+            #expect(try await route.ownsSelection())
+            #expect(try await route.restore())
+            #expect(port.writes == [systemInput, "trail", "input-a"])
+        }
+
+        @Test("A device needs no default input on the Mac")
+        func deviceWithoutDefault() async throws {
+            let port = FakeAudioPort(input: "input-a", defaultInput: nil)
+            let route = IOSSimulatorAudioRoute { port }
+            let selection = try await route.select(.device(uid: "trail"))
+
+            #expect(selection == .init(inputUID: "trail", defaultInputUID: nil))
+            port.replace(input: "input-c", defaultInput: nil)
+            #expect(try await !route.ownsSelection())
+            #expect(try await !route.restore())
+            #expect(port.writes == ["trail"])
         }
 
         @Test("System needs no writes and observes the Mac input until release")
@@ -135,7 +161,7 @@ struct IOSSimulatorAudioRouteTests {
             port.replace(input: "input-c")
             if switchBack { port.replace(input: systemInput) }
 
-            #expect(try await !route.ownsHost())
+            #expect(try await !route.ownsSelection())
             #expect(try await !route.restore())
             #expect(port.writes == [systemInput])
             #expect(!port.observing)
@@ -148,7 +174,7 @@ struct IOSSimulatorAudioRouteTests {
             _ = try await route.selectHost()
             port.replace(input: systemInput, defaultInput: nil)
 
-            #expect(try await route.ownsHost())
+            #expect(try await route.ownsSelection())
             #expect(try await route.restore())
             #expect(port.writes == [systemInput, "input-a"])
             #expect(!port.observing)
@@ -180,7 +206,7 @@ struct IOSSimulatorAudioRouteTests {
             port.replace(input: "input-c")
             port.replace(input: systemInput, defaultInput: nil)
 
-            #expect(try await !route.ownsHost())
+            #expect(try await !route.ownsSelection())
             #expect(try await !route.restore())
             #expect(port.writes == [systemInput, "input-a"])
             #expect(!port.observing)

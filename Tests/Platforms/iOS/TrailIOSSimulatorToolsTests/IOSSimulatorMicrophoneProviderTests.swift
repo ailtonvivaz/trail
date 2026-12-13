@@ -1,3 +1,5 @@
+import CoreAudio
+import Foundation
 import Synchronization
 import Testing
 @testable import TrailIOSSimulatorTools
@@ -13,7 +15,7 @@ struct IOSSimulatorMicrophoneProviderTests {
 
     init() throws {
         deviceID = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "SIMULATOR")
-        provider = IOSSimulatorMicrophoneProvider(makeRoute: rig.route, observe: rig.observe)
+        provider = IOSSimulatorMicrophoneProvider(makeRoute: rig.route, observe: rig.observe, play: rig.play)
     }
 
     @Test("Only an explicit iOS Simulator host selection can change the route")
@@ -42,8 +44,8 @@ struct IOSSimulatorMicrophoneProviderTests {
         try await provider.stop(deviceID: deviceID)
         try await provider.stop(deviceID: deviceID)
         #expect(rig.log == [
-            "observe SIMULATOR com.example.app", "select SIMULATOR",
-            "observe SIMULATOR com.example.other", "close com.example.app",
+            "observe SIMULATOR com.example.app", "select SIMULATOR host",
+            "observe SIMULATOR com.example.other", "select SIMULATOR host", "close com.example.app",
             "close com.example.other", "restore",
         ])
     }
@@ -56,7 +58,9 @@ struct IOSSimulatorMicrophoneProviderTests {
             try await provider.selectHost(deviceID: deviceID, applicationID: "com.example.other") { _ in }
         }
         try await provider.stop(deviceID: deviceID)
-        #expect(rig.log == ["observe SIMULATOR com.example.app", "select SIMULATOR", "close com.example.app", "restore"])
+        #expect(rig.log == [
+            "observe SIMULATOR com.example.app", "select SIMULATOR host", "close com.example.app", "restore",
+        ])
     }
 
     @Test("A failed route change releases the observer and rolls back")
@@ -65,7 +69,9 @@ struct IOSSimulatorMicrophoneProviderTests {
         await #expect(throws: MicrophoneRig.Failure.unavailable) {
             try await provider.selectHost(deviceID: deviceID, applicationID: app) { _ in }
         }
-        #expect(rig.log == ["observe SIMULATOR com.example.app", "select SIMULATOR", "close com.example.app", "restore"])
+        #expect(rig.log == [
+            "observe SIMULATOR com.example.app", "select SIMULATOR host", "close com.example.app", "restore",
+        ])
     }
 
     @Test("A failed restore remains retryable without reopening the app monitor")
@@ -107,7 +113,7 @@ private final class MicrophoneRig: Sendable {
     private struct State {
         var log: [String] = []
         var failure: String?
-        var ownsHost = true
+        var owns = true
         var change: (@Sendable () -> Void)?
         var activity: (@Sendable (Bool) -> Void)?
     }
@@ -131,7 +137,7 @@ private final class MicrophoneRig: Sendable {
 
     func externalChange() {
         let change = state.withLock {
-            $0.ownsHost = false
+            $0.owns = false
             return $0.change
         }
         change?()
@@ -139,14 +145,14 @@ private final class MicrophoneRig: Sendable {
 
     func route(_ udid: String) -> IOSSimulatorMicrophoneProvider.Route {
         .init(
-            select: { [self] callback in
+            select: { [self] input, callback in
                 state.withLock {
                     $0.change = callback
-                    $0.log.append("select \(udid)")
+                    $0.log.append("select \(udid) \(input == .host ? "host" : "virtual")")
                 }
                 try check("select")
             },
-            ownsHost: { [self] in state.withLock { $0.ownsHost } },
+            owns: { [self] in state.withLock { $0.owns } },
             restore: { [self] in
                 state.withLock { $0.log.append("restore") }
                 try check("restore")
@@ -154,8 +160,14 @@ private final class MicrophoneRig: Sendable {
         )
     }
 
+    func play(_ device: AudioDeviceID, _ pcm: Data, _ loop: Bool) -> any IOSSimulatorMicrophoneProvider.Playback {
+        state.withLock { $0.log.append("prepare \(pcm.count) loop=\(loop)") }
+        return FakePlayback(log: { [self] entry in state.withLock { $0.log.append(entry) } })
+    }
+
     func observe(
-        _ udid: String, _ app: String, _ callback: @escaping @Sendable (Bool) -> Void
+        _ udid: String, _ app: String, _ input: SimulatorMicrophoneActivity.Input,
+        _ callback: @escaping @Sendable (Bool) -> Void
     ) throws -> IOSSimulatorMicrophoneProvider.Close {
         try check("observe")
         state.withLock {
@@ -163,5 +175,71 @@ private final class MicrophoneRig: Sendable {
             $0.activity = callback
         }
         return { [self] in state.withLock { $0.log.append("close \(app)") } }
+    }
+}
+
+private final class FakePlayback: IOSSimulatorMicrophoneProvider.Playback {
+    private let log: @Sendable (String) -> Void
+    init(log: @escaping @Sendable (String) -> Void) { self.log = log }
+    func start() throws { log("play") }
+    func stop() { log("stop") }
+    var duration: Double { 1.5 }
+}
+
+@Suite("Simulated simulator microphone sources", .timeLimit(.minutes(1)))
+struct IOSSimulatorSimulatedMicrophoneTests {
+    private let deviceID: DeviceID
+    private let rig = MicrophoneRig()
+    private let app = "com.example.app"
+
+    init() throws {
+        deviceID = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "SIMULATOR")
+    }
+
+    private func provider(device: AudioDeviceID?) -> IOSSimulatorMicrophoneProvider {
+        IOSSimulatorMicrophoneProvider(
+            makeRoute: rig.route, observe: rig.observe, virtualDevice: { device },
+            prepare: { _ in Data(count: 96_000) }, play: rig.play
+        )
+    }
+
+    @Test("File, speech and silence are offered only with Trail Microphone loaded")
+    func sources() {
+        #expect(provider(device: nil).supportedSources(for: deviceID) == ["host"])
+        #expect(provider(device: 42).supportedSources(for: deviceID) == ["host", "file", "speech", "silence"])
+    }
+
+    @Test("Each recording plays the prepared audio from the start and reports its duration")
+    func playsPerRecording() async throws {
+        let provider = provider(device: 42)
+        let (stream, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
+        var events = stream.makeAsyncIterator()
+        try await provider.apply(
+            MicrophoneSelection(source: "speech", applicationID: app, text: "hello"), deviceID: deviceID, applicationID: app
+        ) { sink.yield($0) }
+        rig.activity(true)
+        rig.activity(false)
+        guard case .started = await events.next(), case .finished(1.5) = await events.next() else {
+            Issue.record("Expected one recording with the played duration.")
+            return
+        }
+        try await provider.stop(deviceID: deviceID)
+        #expect(rig.log == [
+            "prepare 96000 loop=false", "observe SIMULATOR com.example.app", "select SIMULATOR virtual",
+            "play", "stop", "close com.example.app", "stop", "restore",
+        ])
+    }
+
+    @Test("Without Trail Microphone a simulated source says how to install it")
+    func missingDriver() async throws {
+        let provider = provider(device: nil)
+        let error = await #expect(throws: TrailError.self) {
+            try await provider.apply(
+                MicrophoneSelection(source: "file", applicationID: app, path: "/tmp/a.wav"), deviceID: deviceID, applicationID: app
+            ) { _ in }
+        }
+        #expect(error?.code == .capabilityUnavailable)
+        #expect(error?.details.contains { $0.value == "trail microphone driver install" } == true)
+        #expect(rig.log.isEmpty)
     }
 }

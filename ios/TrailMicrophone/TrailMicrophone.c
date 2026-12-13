@@ -1,0 +1,277 @@
+// Trail Microphone: a virtual audio device for simulators. Audio written to its output comes
+// back on its input after a fixed delay, so Trail can play a file or speech into the input an
+// app in a simulator records from. It cannot become the Mac's default device. Core Audio loads
+// it from /Library/Audio/Plug-Ins/HAL.
+
+#include <CoreAudio/AudioServerPlugIn.h>
+#include <mach/mach_time.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <math.h>
+#include <string.h>
+
+typedef AudioServerPlugInDriverRef Driver;
+typedef AudioObjectPropertyAddress Address;
+typedef AudioServerPlugInClientInfo Client;
+typedef AudioServerPlugInIOCycleInfo Cycle;
+enum { Plugin = kAudioObjectPlugInObject, Device, Input, Output };
+enum { Rate = 48000, Delay = 2880, Capacity = 32768, Period = 512 };
+#define UID CFSTR("app.vivaz.trail.microphone")
+static const AudioStreamBasicDescription format = {
+    .mSampleRate = Rate, .mFormatID = kAudioFormatLinearPCM,
+    .mFormatFlags = kAudioFormatFlagsNativeFloatPacked,
+    .mBytesPerPacket = 8, .mFramesPerPacket = 1, .mBytesPerFrame = 8,
+    .mChannelsPerFrame = 2, .mBitsPerChannel = 32
+};
+
+typedef struct { _Atomic uint64_t tag, stereo; } Slot;
+static Slot ring[Capacity];
+_Static_assert(ATOMIC_LLONG_LOCK_FREE == 2, "Requires lock-free 64-bit atomics");
+static _Atomic uint32_t clients;
+static _Atomic uint64_t epoch, seed;
+static pthread_mutex_t lifecycle = PTHREAD_MUTEX_INITIALIZER;
+static double ticksPerFrame;
+
+static OSStatus initialize(Driver driver, AudioServerPlugInHostRef host) {
+    mach_timebase_info_data_t info;
+    mach_timebase_info(&info);
+    ticksPerFrame = (1e9 / Rate) * info.denom / info.numer;
+    return noErr;
+}
+
+static OSStatus start(Driver driver, AudioObjectID device, UInt32 client) {
+    if (device != Device) return kAudioHardwareBadDeviceError;
+    pthread_mutex_lock(&lifecycle);
+    if (!clients) {
+        for (size_t i = 0; i < Capacity; ++i) ring[i].tag = 0;
+        epoch = mach_absolute_time();
+        ++seed;
+    }
+    ++clients;
+    pthread_mutex_unlock(&lifecycle);
+    return noErr;
+}
+
+static OSStatus stop(Driver driver, AudioObjectID device, UInt32 client) {
+    if (device != Device) return kAudioHardwareBadDeviceError;
+    pthread_mutex_lock(&lifecycle);
+    OSStatus result = clients ? noErr : kAudioHardwareIllegalOperationError;
+    if (clients) --clients;
+    pthread_mutex_unlock(&lifecycle);
+    return result;
+}
+
+static OSStatus timestamp(Driver driver, AudioObjectID device, UInt32 client,
+                          Float64 *sample, UInt64 *host, UInt64 *generation) {
+    if (device != Device || !clients) return kAudioHardwareIllegalOperationError;
+    uint64_t anchor = epoch;
+    *sample = floor((mach_absolute_time() - anchor) / (ticksPerFrame * Period)) * Period;
+    *host = anchor + (UInt64)(*sample * ticksPerFrame);
+    *generation = seed;
+    return noErr;
+}
+
+static OSStatus supports(Driver driver, AudioObjectID device, UInt32 client,
+                         UInt32 op, Boolean *yes, Boolean *inPlace) {
+    *yes = op == kAudioServerPlugInIOOperationWriteMix || op == kAudioServerPlugInIOOperationReadInput;
+    *inPlace = true;
+    return device == Device ? noErr : kAudioHardwareBadDeviceError;
+}
+
+static OSStatus boundary(Driver driver, AudioObjectID device, UInt32 client, UInt32 op,
+                         UInt32 frames, const Cycle *cycle) {
+    return device == Device ? noErr : kAudioHardwareBadDeviceError;
+}
+
+static OSStatus process(Driver driver, AudioObjectID device, AudioObjectID stream, UInt32 client,
+                        UInt32 op, UInt32 frames, const Cycle *cycle, void *primary, void *secondary) {
+    if (device != Device || !primary || !clients) return kAudioHardwareIllegalOperationError;
+    bool write = op == kAudioServerPlugInIOOperationWriteMix && stream == Output;
+    if (!write && (op != kAudioServerPlugInIOOperationReadInput || stream != Input))
+        return kAudioHardwareUnsupportedOperationError;
+    double time = write ? cycle->mOutputTime.mSampleTime : cycle->mInputTime.mSampleTime - Delay;
+    if (!isfinite(time) || fabs(time) >= 0x1p53) return kAudioHardwareIllegalOperationError;
+    unsigned char *bytes = primary;
+    for (int64_t i = 0; i < frames; ++i) {
+        int64_t sample = (int64_t)time + i;
+        Slot *slot = &ring[(uint64_t)sample % Capacity];
+        uint64_t tag = (uint64_t)sample + 1;
+        uint64_t pair = 0;
+        if (write) {
+            if (sample < 0) continue;
+            memcpy(&pair, bytes + 8*i, sizeof pair);
+            slot->tag = 0;
+            slot->stereo = pair;
+            slot->tag = tag;
+        } else {
+            // A producer can lap the reader. Reject samples overwritten during the load too.
+            if (sample >= 0 && slot->tag == tag) {
+                pair = slot->stereo;
+                if (slot->tag != tag) pair = 0;
+            }
+            memcpy(bytes + 8*i, &pair, sizeof pair);
+        }
+    }
+    return noErr;
+}
+
+static OSStatus copyValue(const void *value, UInt32 bytes, UInt32 capacity, UInt32 *used, void *out) {
+    *used = bytes;
+    if (!out || !bytes) return noErr;
+    if (capacity < bytes) return kAudioHardwareBadPropertySizeError;
+    memcpy(out, value, bytes);
+    return noErr;
+}
+
+// Use the same property table for discovery, size and data.
+static OSStatus property(AudioObjectID id, const Address *a, UInt32 qsize, const void *q,
+                         UInt32 capacity, UInt32 *used, void *out) {
+    if (id < Plugin || id > Output) return kAudioHardwareBadObjectError;
+    if (a->mElement != kAudioObjectPropertyElementMain) return kAudioHardwareUnknownPropertyError;
+    UInt32 streams[] = { Input, Output };
+    UInt32 channels[] = { 1, 2 };
+    Float64 rate = Rate;
+    AudioValueRange rates = { Rate, Rate };
+    AudioStreamRangedDescription formats = { format, rates };
+    CFStringRef name = CFSTR("Trail Microphone");
+    CFStringRef vendor = CFSTR("Trail");
+    CFStringRef uid = UID;
+    CFStringRef bundle = CFSTR("app.vivaz.trail.microphone-driver");
+    #define GIVE(x) return copyValue(&(x),sizeof(x),capacity,used,out)
+    #define NUMBER(x) return copyValue(&(UInt32){(x)},sizeof(UInt32),capacity,used,out)
+    #define EMPTY return copyValue(NULL,0,capacity,used,out)
+    switch (a->mSelector) {
+        case kAudioObjectPropertyBaseClass: NUMBER(kAudioObjectClassID);
+        case kAudioObjectPropertyClass: NUMBER(id==Plugin ? kAudioPlugInClassID : id==Device ? kAudioDeviceClassID : kAudioStreamClassID);
+        case kAudioObjectPropertyOwner: NUMBER(id==Plugin ? kAudioObjectUnknown : id==Device ? Plugin : Device);
+        case kAudioObjectPropertyManufacturer: GIVE(vendor);
+        case kAudioObjectPropertyName: GIVE(name);
+        case kAudioObjectPropertyOwnedObjects:
+            if (id==Plugin) NUMBER(Device);
+            if (id!=Device) EMPTY;
+            break;
+    }
+    if (id==Plugin) {
+        switch (a->mSelector) {
+            case kAudioPlugInPropertyBundleID: GIVE(bundle);
+            case kAudioPlugInPropertyDeviceList: NUMBER(Device);
+            case kAudioPlugInPropertyTranslateUIDToDevice:
+                if (!out) NUMBER(0);
+                if (!q || qsize != sizeof(uid)) return kAudioHardwareBadPropertySizeError;
+                NUMBER(CFEqual(*(CFStringRef *)q, uid) ? Device : kAudioObjectUnknown);
+            case kAudioPlugInPropertyClockDeviceList:
+            case kAudioPlugInPropertyBoxList: EMPTY;
+            case kAudioPlugInPropertyTranslateUIDToClockDevice:
+            case kAudioPlugInPropertyTranslateUIDToBox: NUMBER(kAudioObjectUnknown);
+        }
+    } else if (id == Device) {
+        switch (a->mSelector) {
+            case kAudioObjectPropertyOwnedObjects:
+            case kAudioDevicePropertyStreams:
+                if (a->mScope == kAudioObjectPropertyScopeInput) NUMBER(Input);
+                if (a->mScope == kAudioObjectPropertyScopeOutput) NUMBER(Output);
+                GIVE(streams);
+            case kAudioDevicePropertyDeviceUID:
+            case kAudioDevicePropertyModelUID: GIVE(uid);
+            case kAudioDevicePropertyRelatedDevices: NUMBER(Device);
+            case kAudioDevicePropertyTransportType: NUMBER(kAudioDeviceTransportTypeVirtual);
+            case kAudioDevicePropertyDeviceIsAlive:
+            case kAudioDevicePropertyClockIsStable: NUMBER(1);
+            case kAudioDevicePropertyDeviceIsRunning: NUMBER(clients != 0);
+            case kAudioDevicePropertyClockDomain:
+            case kAudioDevicePropertyIsHidden:
+            case kAudioDevicePropertyDeviceCanBeDefaultDevice:
+            case kAudioDevicePropertyDeviceCanBeDefaultSystemDevice:
+            case kAudioDevicePropertySafetyOffset: NUMBER(0);
+            case kAudioDevicePropertyLatency: NUMBER(a->mScope == kAudioObjectPropertyScopeInput ? Delay : 0);
+            case kAudioDevicePropertyPreferredChannelsForStereo: GIVE(channels);
+            case kAudioObjectPropertyControlList: EMPTY;
+            case kAudioDevicePropertyNominalSampleRate: GIVE(rate);
+            case kAudioDevicePropertyAvailableNominalSampleRates: GIVE(rates);
+            case kAudioDevicePropertyZeroTimeStampPeriod: NUMBER(Period);
+        }
+    } else {
+        switch (a->mSelector) {
+            case kAudioStreamPropertyDirection: NUMBER(id == Input);
+            case kAudioStreamPropertyStartingChannel:
+            case kAudioStreamPropertyIsActive: NUMBER(1);
+            case kAudioStreamPropertyLatency: NUMBER(0);
+            case kAudioStreamPropertyTerminalType: NUMBER(id == Input ? kAudioStreamTerminalTypeMicrophone : kAudioStreamTerminalTypeSpeaker);
+            case kAudioStreamPropertyPhysicalFormat:
+            case kAudioStreamPropertyVirtualFormat: GIVE(format);
+            case kAudioStreamPropertyAvailablePhysicalFormats:
+            case kAudioStreamPropertyAvailableVirtualFormats: GIVE(formats);
+        }
+    }
+    return kAudioHardwareUnknownPropertyError;
+}
+
+static Boolean has(Driver d, AudioObjectID id, pid_t pid, const Address *a) {
+    UInt32 size;
+    return property(id,a,0,NULL,0,&size,NULL) == noErr;
+}
+
+static OSStatus settable(Driver d, AudioObjectID id, pid_t pid, const Address *a, Boolean *result) {
+    *result = false;
+    return has(d,id,pid,a) ? noErr : kAudioHardwareUnknownPropertyError;
+}
+
+static OSStatus sizeOf(Driver d, AudioObjectID id, pid_t pid, const Address *a,
+                       UInt32 size, const void *q, UInt32 *result) {
+    return property(id,a,size,q,0,result,NULL);
+}
+
+static OSStatus get(Driver d, AudioObjectID id, pid_t pid, const Address *a, UInt32 size,
+                    const void *q, UInt32 space, UInt32 *used, void *data) {
+    return property(id,a,size,q,space,used,data);
+}
+
+static OSStatus set(Driver d, AudioObjectID id, pid_t pid, const Address *a, UInt32 size,
+                    const void *q, UInt32 bytes, const void *data) {
+    return kAudioHardwareUnsupportedOperationError;
+}
+
+static OSStatus create(Driver d, CFDictionaryRef props, const Client *info, AudioObjectID *id) {
+    return kAudioHardwareUnsupportedOperationError;
+}
+static OSStatus destroy(Driver d, AudioObjectID id) { return kAudioHardwareUnsupportedOperationError; }
+static OSStatus client(Driver d, AudioObjectID id, const Client *info) {
+    return id == Device ? noErr : kAudioHardwareBadDeviceError;
+}
+static OSStatus change(Driver d, AudioObjectID id, UInt64 action, void *info) {
+    return kAudioHardwareUnsupportedOperationError;
+}
+
+static _Atomic UInt32 references;
+static ULONG addRef(void *d) { return ++references; }
+static ULONG releaseRef(void *d) { return --references; }
+static HRESULT query(void *d, REFIID iid, LPVOID *out) {
+    if (!out) return E_POINTER;
+    *out = NULL;
+    CFUUIDRef uuid = CFUUIDCreateFromUUIDBytes(NULL, iid);
+    bool valid = CFEqual(uuid, IUnknownUUID) || CFEqual(uuid, kAudioServerPlugInDriverInterfaceUUID);
+    CFRelease(uuid);
+    if (!valid) return E_NOINTERFACE;
+    *out = d;
+    addRef(d);
+    return S_OK;
+}
+
+static AudioServerPlugInDriverInterface table = {
+    .QueryInterface = query, .AddRef = addRef, .Release = releaseRef,
+    .Initialize = initialize, .CreateDevice = create, .DestroyDevice = destroy,
+    .AddDeviceClient = client, .RemoveDeviceClient = client,
+    .PerformDeviceConfigurationChange = change, .AbortDeviceConfigurationChange = change,
+    .HasProperty = has, .IsPropertySettable = settable, .GetPropertyDataSize = sizeOf,
+    .GetPropertyData = get, .SetPropertyData = set, .StartIO = start, .StopIO = stop,
+    .GetZeroTimeStamp = timestamp, .WillDoIOOperation = supports,
+    .BeginIOOperation = boundary, .DoIOOperation = process, .EndIOOperation = boundary
+};
+
+__attribute__((visibility("default")))
+void *TrailMicrophoneFactory(CFAllocatorRef allocator, CFUUIDRef type) {
+    static AudioServerPlugInDriverInterface *interface = &table;
+    if (!type || !CFEqual(type, kAudioServerPlugInTypeUUID)) return NULL;
+    addRef(&interface);
+    return &interface;
+}

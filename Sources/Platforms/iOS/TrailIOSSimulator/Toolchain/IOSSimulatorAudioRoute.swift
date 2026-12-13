@@ -3,14 +3,31 @@ import ObjectiveC
 import Synchronization
 import TrailRuntime
 
-/// One explicit choice of the Mac input for a booted simulator. Retain this object through
-/// teardown, including a retry if restoring the previous input fails.
+/// One explicit choice of the simulator's input on the Mac: the Mac's default input, or a fixed
+/// device such as Trail Microphone. Retain this object through teardown, including a retry if
+/// restoring the input that was there before fails.
 public final class IOSSimulatorAudioRoute: Sendable {
     public struct Selection: Sendable, Equatable {
         public let inputUID: String
-        public let defaultInputUID: String
+        /// The Mac's default input, when it has one.
+        public let defaultInputUID: String?
 
         public var followsSystemDefault: Bool { inputUID == systemDefault }
+    }
+
+    /// What the simulator reads as its microphone.
+    public enum Input: Sendable, Equatable {
+        /// The Mac's default input, following it when it changes.
+        case host
+        /// One Mac audio device, by its unique ID.
+        case device(uid: String)
+
+        var uid: String {
+            switch self {
+            case .host: systemDefault
+            case let .device(uid): uid
+            }
+        }
     }
 
     static let systemDefault = "__sim__hostUseSystemDefaultDeviceUID"
@@ -32,16 +49,21 @@ public final class IOSSimulatorAudioRoute: Sendable {
         try await connection.request("read") { try await $0.read() }
     }
 
-    /// An external input selection ends ownership even if System is selected again before
-    /// the next read. The default device can disappear while the guest still follows System.
-    public func ownsHost() async throws -> Bool {
-        try await connection.request("ownership") { try await $0.ownsHost() }
+    /// An external input selection ends ownership even if the same input is selected again
+    /// before the next read. The default device can disappear while the guest still follows System.
+    public func ownsSelection() async throws -> Bool {
+        try await connection.request("ownership") { try await $0.ownsSelection() }
     }
 
-    /// Follows the Mac's default input across device changes. The callback signals that the
-    /// caller should read the route again. It may also fire for the initial selection.
+    /// Selects an input and keeps the one that was there before for `restore`. Selecting
+    /// another input later keeps that original. The callback signals that the caller should
+    /// read the route again. It may also fire for the selection itself.
+    public func select(_ input: Input, onChange: @escaping @Sendable () -> Void = {}) async throws -> Selection {
+        try await connection.request("select") { try await $0.select(input.uid, onChange: onChange) }
+    }
+
     public func selectHost(onChange: @escaping @Sendable () -> Void = {}) async throws -> Selection {
-        try await connection.request("select") { try await $0.selectHost(onChange: onChange) }
+        try await select(.host, onChange: onChange)
     }
 
     /// Returns false if no change was needed or someone else selected a different input.
@@ -54,12 +76,17 @@ public final class IOSSimulatorAudioRoute: Sendable {
     // Record a competing choice on the callback thread, scoped to this observation only.
     private final class Ownership: Sendable {
         private enum State {
-            case active
-            case restoring(String)
+            /// `replaced` is the previous selection while a change to `selected` is in flight.
+            case active(selected: String, replaced: String?)
+            case restoring(to: String, from: String)
             case lost
         }
 
-        private let state = Mutex<State>(.active)
+        private let state: Mutex<State>
+
+        init(selected: String) {
+            state = Mutex(.active(selected: selected, replaced: nil))
+        }
 
         var retained: Bool {
             state.withLock {
@@ -70,25 +97,46 @@ public final class IOSSimulatorAudioRoute: Sendable {
 
         func record(_ input: String?) -> Bool {
             state.withLock { state in
-                if case .lost = state { return false }
-                guard let input, !input.isEmpty, input != systemDefault else { return true }
-                if case let .restoring(target) = state, input == target { return false }
+                guard let input, !input.isEmpty else { return true }
+                switch state {
+                case .lost:
+                    return false
+                case let .active(selected, replaced):
+                    if input == selected || input == replaced { return true }
+                case let .restoring(target, selected):
+                    if input == selected { return true }
+                    if input == target { return false }
+                }
                 state = .lost
                 return true
             }
         }
 
+        func change(to input: String) -> Bool {
+            state.withLock { state in
+                guard case let .active(selected, _) = state else { return false }
+                state = .active(selected: input, replaced: selected)
+                return true
+            }
+        }
+
+        func settle() {
+            state.withLock { state in
+                if case let .active(selected, _) = state { state = .active(selected: selected, replaced: nil) }
+            }
+        }
+
         func beginRestore(to input: String) -> Bool {
             state.withLock { state in
-                guard case .active = state else { return false }
-                state = .restoring(input)
+                guard case let .active(selected, _) = state else { return false }
+                state = .restoring(to: input, from: selected)
                 return true
             }
         }
 
         func endRestore() {
             state.withLock { state in
-                if case .restoring = state { state = .active }
+                if case let .restoring(_, selected) = state { state = .active(selected: selected, replaced: nil) }
             }
         }
 
@@ -107,7 +155,12 @@ public final class IOSSimulatorAudioRoute: Sendable {
         private let deadlineSleep: TrailDeadlineSleep
         private var port: (any IOSSimulatorAudioPort)?
         private var ownership: Ownership?
-        private var previousInput: String?
+        /// The input this route selected.
+        private var target: String?
+        /// The input before the first selection, for restore.
+        private var original: String?
+        /// The input a selection in flight replaces.
+        private var pendingFrom: String?
         private var changing = false
         private var pendingSelection: UUID?
         private var restoreRequested = false
@@ -133,37 +186,56 @@ public final class IOSSimulatorAudioRoute: Sendable {
         }
 
         func read() throws -> Selection {
-            try state().selection()
+            try state().selection(requiringDefault: false)
         }
 
-        func ownsHost() throws -> Bool {
-            guard let ownership, ownership.retained else { return false }
-            return try state().input == systemDefault && ownership.retained
+        func ownsSelection() throws -> Bool {
+            guard let ownership, ownership.retained, let target else { return false }
+            return try state().input == target && ownership.retained
         }
 
         private func state() throws -> IOSSimulatorAudioState {
             try Task.checkCancellation()
             let state = try (port ?? open()).read()
-            if !changing, state.input != systemDefault,
-               pendingSelection == nil || state.input != previousInput {
+            if !changing, let target, state.input != target,
+               pendingSelection == nil || state.input != pendingFrom {
                 _ = ownership?.record(state.input)
-                previousInput = nil
+                original = nil
             }
             return state
         }
 
-        func selectHost(onChange: @escaping @Sendable () -> Void) async throws -> Selection {
+        func select(_ uid: String, onChange: @escaping @Sendable () -> Void) async throws -> Selection {
             try Task.checkCancellation()
             guard !changing else { throw Self.busy }
-            if port != nil {
-                let current = try read()
-                guard current.followsSystemDefault, ownership?.retained == true else { throw Self.changed }
-                return current
+            let host = uid == systemDefault
+            if let port, let ownership, let target {
+                let current = try state()
+                guard current.input == target, ownership.retained else { throw Self.changed }
+                let selection = try current.selection(requiringDefault: host)
+                guard uid != target else { return selection }
+                guard ownership.change(to: uid) else { throw Self.changed }
+                self.target = uid
+                let after: IOSSimulatorAudioState
+                do {
+                    after = try await change(port, from: current, to: uid)
+                } catch {
+                    // A write that did not take leaves the previous selection in place and ours.
+                    if let reread = try? port.read(), reread.input == current.input, ownership.retained {
+                        self.target = current.input
+                        _ = ownership.change(to: current.input)
+                        ownership.settle()
+                    }
+                    throw error
+                }
+                guard ownership.retained else { throw Self.changed }
+                ownership.settle()
+                return try after.selection(requiringDefault: host)
             }
 
             let port = try open()
             try Task.checkCancellation()
-            let ownership = Ownership()
+            let ownership = Ownership(selected: uid)
             try port.observe { uid in
                 if ownership.record(uid) { onChange() }
             }
@@ -171,7 +243,7 @@ public final class IOSSimulatorAudioRoute: Sendable {
             let selection: Selection
             do {
                 before = try port.read()
-                selection = try before.selection()
+                selection = try before.selection(requiringDefault: host)
                 try Task.checkCancellation()
                 guard ownership.retained else { throw Self.changed }
             } catch {
@@ -181,13 +253,15 @@ public final class IOSSimulatorAudioRoute: Sendable {
             }
             self.port = port
             self.ownership = ownership
-            guard !selection.followsSystemDefault else { return selection }
+            target = uid
+            guard selection.inputUID != uid else { return selection }
 
-            // A fixed device can have the same UID as today's default. Save the policy as
-            // reported by the guest so teardown pins that device again.
-            let after = try await change(port, from: before, to: systemDefault)
+            // A fixed device can have the same UID as today's default. Save the guest's own
+            // choice so teardown pins that device again.
+            let after = try await change(port, from: before, to: uid)
             guard ownership.retained else { throw Self.changed }
-            return try after.selection()
+            ownership.settle()
+            return try after.selection(requiringDefault: host)
         }
 
         func restore(ifOwner expected: Ownership? = nil) async throws -> Bool {
@@ -197,17 +271,17 @@ public final class IOSSimulatorAudioRoute: Sendable {
                 if pendingSelection != nil { restoreRequested = true }
                 throw Self.busy
             }
-            if let previousInput, ownership.retained {
+            if let original, let target, ownership.retained {
                 let current = try port.read()
                 // A cancelled call can still be in flight in the service. Keep the original
                 // input until a reply or a visible change resolves that ambiguity.
-                if pendingSelection != nil, current.input == previousInput {
+                if pendingSelection != nil, current.input == pendingFrom {
                     restoreRequested = true
                     throw Self.busy
                 }
-                if current.input == systemDefault, ownership.beginRestore(to: previousInput) {
+                if current.input == target, ownership.beginRestore(to: original) {
                     defer { ownership.endRestore() }
-                    _ = try await change(port, from: current, to: previousInput)
+                    _ = try await change(port, from: current, to: original, restoring: true)
                     clear()
                     return true
                 }
@@ -221,7 +295,9 @@ public final class IOSSimulatorAudioRoute: Sendable {
             port?.stopObserving()
             port = nil
             ownership = nil
-            previousInput = nil
+            target = nil
+            original = nil
+            pendingFrom = nil
             pendingSelection = nil
             restoreRequested = false
         }
@@ -229,7 +305,8 @@ public final class IOSSimulatorAudioRoute: Sendable {
         private func change(
             _ port: any IOSSimulatorAudioPort,
             from before: IOSSimulatorAudioState,
-            to target: String
+            to target: String,
+            restoring: Bool = false
         ) async throws -> IOSSimulatorAudioState {
             try Task.checkCancellation()
             changing = true
@@ -239,8 +316,13 @@ public final class IOSSimulatorAudioRoute: Sendable {
                 bufferingPolicy: .bufferingOldest(1)
             )
             let token = UUID()
-            if target == systemDefault {
-                previousInput = before.input
+            var setOriginal = false
+            if !restoring {
+                if original == nil {
+                    original = before.input
+                    setOriginal = true
+                }
+                pendingFrom = before.input
                 pendingSelection = token
             }
             do {
@@ -251,7 +333,7 @@ public final class IOSSimulatorAudioRoute: Sendable {
                     continuation.finish()
                 }
             } catch {
-                if pendingSelection == token { previousInput = nil }
+                if pendingSelection == token, setOriginal { original = nil }
                 acknowledge(token)
                 throw error
             }
@@ -261,7 +343,11 @@ public final class IOSSimulatorAudioRoute: Sendable {
             try reply.get()
             let after = try port.read()
             guard after.input == target, after.output == before.output else {
-                if after.input != systemDefault { previousInput = nil }
+                // Another input in place now belongs to someone else, unless this route
+                // selected it before this change.
+                if !restoring, after.input != target, after.input != before.input || setOriginal {
+                    original = nil
+                }
                 throw Self.changed
             }
             return after
@@ -270,6 +356,7 @@ public final class IOSSimulatorAudioRoute: Sendable {
         private func acknowledge(_ token: UUID) {
             guard pendingSelection == token else { return }
             pendingSelection = nil
+            pendingFrom = nil
             guard restoreRequested, let ownership else { return }
             restoreRequested = false
             // Off may have arrived while the service still showed the old input. Retry
@@ -301,8 +388,11 @@ struct IOSSimulatorAudioState: Equatable, Sendable {
     let output: String
     let defaultInput: String?
 
-    func selection() throws -> IOSSimulatorAudioRoute.Selection {
-        guard let defaultInput, !defaultInput.isEmpty, defaultInput != IOSSimulatorAudioRoute.systemDefault else {
+    func selection(requiringDefault: Bool) throws -> IOSSimulatorAudioRoute.Selection {
+        let defaultInput = defaultInput.flatMap {
+            $0.isEmpty || $0 == IOSSimulatorAudioRoute.systemDefault ? nil : $0
+        }
+        if requiringDefault, defaultInput == nil {
             throw TrailError(
                 code: .capabilityUnavailable,
                 message: "Choose a default sound input on the Mac and try again.",
