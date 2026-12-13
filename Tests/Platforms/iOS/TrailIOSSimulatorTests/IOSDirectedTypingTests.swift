@@ -1,0 +1,93 @@
+import Testing
+import TrailRuntime
+import TrailIOSAccessibility
+@testable import TrailIOSSimulator
+
+/// `type` into a named field: keys go out only once the field itself holds focus.
+@Suite("Directed typing")
+struct IOSDirectedTypingTests {
+    private static let field = IOSSimulatorFieldIdentity(processID: 42, objectID: 1)
+    private static let other = IOSSimulatorFieldIdentity(processID: 42, objectID: 2)
+
+    /// What the device saw, in order, with focus answered from a script.
+    private final class Device {
+        var focusAnswers: [IOSSimulatorFieldIdentity?]
+        var taps = 0
+        var sent: [PhysicalInputAction] = []
+        var failSending = false
+        /// Reads after the tap that fail before focus is answered.
+        var failReads = 0
+        var clock: UInt64 = 0
+
+        init(focus: [IOSSimulatorFieldIdentity?]) { focusAnswers = focus }
+
+        func focused() -> IOSSimulatorFieldIdentity? {
+            focusAnswers.count > 1 ? focusAnswers.removeFirst() : focusAnswers.first ?? nil
+        }
+
+        func run(_ text: String) async throws {
+            _ = try await IOSDirectedTyping.perform(
+                text,
+                into: IOSDirectedTypingTests.field,
+                focused: {
+                    if self.taps > 0, self.failReads > 0 {
+                        self.failReads -= 1
+                        throw TrailError(code: .capabilityUnavailable, message: "stale tree")
+                    }
+                    return self.focused()
+                },
+                focus: { self.taps += 1; return [] },
+                send: { action in
+                    if self.failSending { throw TrailError(code: .internal, message: "HID down") }
+                    self.sent.append(action)
+                },
+                now: { self.clock },
+                sleep: { self.clock += $0 },
+                deadlineNanoseconds: 1_000,
+                pollNanoseconds: 100
+            )
+        }
+    }
+
+    @Test("A field that already holds focus is typed into at its caret, without a tap")
+    func alreadyFocused() async throws {
+        let device = Device(focus: [Self.field])
+        try await device.run("ab")
+        #expect(device.taps == 0)
+        #expect(device.sent == [.typeFocused(text: "ab")])
+    }
+
+    @Test("A field without focus is tapped, then typed into at the end once it holds focus")
+    func tappedThenAppended() async throws {
+        let device = Device(focus: [Self.other, nil, Self.other, Self.field])
+        try await device.run("ab")
+        #expect(device.taps == 1)
+        #expect(device.sent == [IOSDirectedTyping.caretToEnd, .typeFocused(text: "ab")])
+    }
+
+    @Test("A read that fails while focus arrives is read again")
+    func staleReadWhileFocusing() async throws {
+        let device = Device(focus: [nil, Self.field])
+        device.failReads = 2
+        try await device.run("ab")
+        #expect(device.taps == 1)
+        #expect(device.sent == [IOSDirectedTyping.caretToEnd, .typeFocused(text: "ab")])
+    }
+
+    @Test("No key is sent when focus stays on another field")
+    func focusNeverArrives() async throws {
+        // Keys sent now would reach the other field.
+        let device = Device(focus: [Self.other])
+        await #expect(throws: IOSFieldEditor.unidentified) { try await device.run("ab") }
+        #expect(device.taps == 1)
+        #expect(device.sent.isEmpty)
+    }
+
+    @Test("A key that fails after focus was proven is an unknown outcome")
+    func failedKeys() async throws {
+        let device = Device(focus: [Self.field])
+        device.failSending = true
+        let error = await #expect(throws: TrailError.self) { try await device.run("ab") }
+        #expect(error?.code == .actionOutcomeUnknown)
+    }
+}

@@ -43,6 +43,11 @@ package protocol IOSAccessibilityFieldWriting: Sendable {
         deviceID: String, geometry: ScreenGeometry, point: NormalizedPoint, editor: IOSFieldEditor
     ) async throws -> IOSSimulatorFieldIdentity
 
+    /// The identity of the object holding keyboard focus when it is the field `editor` names;
+    /// nil when focus is elsewhere or has yet to arrive.
+    func focusedFieldIdentity(
+        deviceID: String, geometry: ScreenGeometry, applicationID: String, editor: IOSFieldEditor
+    ) async throws -> IOSSimulatorFieldIdentity?
 
     /// Returns false only while focus has yet to arrive, before any edit was attempted.
     func replaceFocusedValue(

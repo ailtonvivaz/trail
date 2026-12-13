@@ -875,11 +875,35 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
         case .doubleTap: dispatched = [.doubleTap(point: resolved.point)]
         case let .longPress(_, _, duration):
             dispatched = [.longPress(point: resolved.point, duration: duration)]
-        case .type:
-            // AXValue replaces the entire field. It cannot insert at the current selection.
-            throw IOSFieldEditor.unsupportedInsertion
+        case let .type(applicationID, target, text):
+            // Refuse text the keyboard cannot type before touching the field.
+            _ = try IOSSimulatorInputPlan.keyboardPlan(for: text)
+            let editor = try IOSFieldEditor(target: target, grounding: grounding)
+            guard let writer = reader as? any IOSAccessibilityFieldWriting else { throw IOSFieldEditor.unsupported }
+            let started = DispatchTime.now().uptimeNanoseconds
+            let identity = try await writer.fieldIdentity(
+                deviceID: udid, geometry: geometry, point: resolved.point, editor: editor)
+            try Task.checkCancellation()
+            let touches = try await IOSDirectedTyping.perform(
+                text,
+                into: identity,
+                focused: {
+                    try await writer.focusedFieldIdentity(
+                        deviceID: udid, geometry: geometry, applicationID: applicationID, editor: editor)
+                },
+                focus: { try await self.focusTextField(at: resolved.point, actionID: actionID).touches },
+                send: { _ = try await self.performPhysicalAction($0, actionID: actionID) }
+            )
+            return PlatformActionResult(
+                resolution: resolution,
+                resolutionNanoseconds: resolutionNanoseconds,
+                dispatchNanoseconds: DispatchTime.now().uptimeNanoseconds - started,
+                touches: touches
+            )
         case let .fill(applicationID, target, text):
             let editor = try IOSFieldEditor(target: target, grounding: grounding)
+            // A secure field cannot be read back, so a replacement has no proof.
+            guard editor.role != .secureTextField else { throw IOSFieldEditor.unsupported }
             guard let writer = reader as? any IOSAccessibilityFieldWriting else { throw IOSFieldEditor.unsupported }
             let started = DispatchTime.now().uptimeNanoseconds
             let identity = try await writer.fieldIdentity(
@@ -889,10 +913,17 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
             let waiting = DispatchTime.now().uptimeNanoseconds
             while true {
                 try Task.checkCancellation()
-                if try await writer.replaceFocusedValue(
-                    deviceID: udid, geometry: geometry, applicationID: applicationID,
-                    editor: editor, identity: identity, text: text
-                ) { break }
+                do {
+                    if try await writer.replaceFocusedValue(
+                        deviceID: udid, geometry: geometry, applicationID: applicationID,
+                        editor: editor, identity: identity, text: text
+                    ) { break }
+                } catch let error as TrailError where error.code == .capabilityUnavailable {
+                    // The tree goes stale while the keyboard comes up. A failed read happens
+                    // before the setter (any error after it is an uncertain outcome), so focus
+                    // is only not proven yet.
+                    IOSSimulatorLog.runtime.debug("Focus read before the fill failed; reading again. error=\(error: error)")
+                }
                 guard DispatchTime.now().uptimeNanoseconds - waiting < IOSAccessibilityFocus.deadlineNanoseconds
                 else { throw IOSFieldEditor.unidentified }
                 try await Task.sleep(nanoseconds: IOSAccessibilityFocus.pollNanoseconds)

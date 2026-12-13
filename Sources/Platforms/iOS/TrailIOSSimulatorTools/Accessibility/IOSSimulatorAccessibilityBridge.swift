@@ -1830,7 +1830,6 @@ extension IOSSimulatorAccessibilityBridge: IOSAccessibilityFieldWriting {
     package func fieldIdentity(
         deviceID: String, geometry: ScreenGeometry, point: NormalizedPoint, editor: IOSFieldEditor
     ) async throws -> IOSSimulatorFieldIdentity {
-        guard editor.role != .secureTextField else { throw IOSFieldEditor.unsupported }
         let viewport = geometry.viewportInScreenPoints
         let location = CGPoint(x: viewport.x + point.x * viewport.width, y: viewport.y + point.y * viewport.height)
         var identity: IOSSimulatorFieldIdentity?
@@ -1842,6 +1841,20 @@ extension IOSSimulatorAccessibilityBridge: IOSAccessibilityFieldWriting {
         }
         guard let identity else { throw IOSFieldEditor.unidentified }
         return identity
+    }
+
+    package func focusedFieldIdentity(
+        deviceID: String, geometry: ScreenGeometry, applicationID: String, editor: IOSFieldEditor
+    ) async throws -> IOSSimulatorFieldIdentity? {
+        try await withTree(deviceUDID: deviceID, geometry: geometry, view: Self.perceptionView) { report, objects, _ in
+            let tree = IOSAccessibilitySurfaceAdapter.tree(report, geometry: geometry).attributed()
+            guard let receiver = IOSAccessibilityFocus.receiver(in: tree, editor: editor, applicationID: applicationID)
+            else { return nil }
+            let matches = objects.filter { $0.identifier == editor.identifier }
+            guard matches.count == 1, let field = matches.first, field.processID == receiver.processID
+            else { return nil }
+            return field.identity
+        }
     }
 
     package func replaceFocusedValue(
