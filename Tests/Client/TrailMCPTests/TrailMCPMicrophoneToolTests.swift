@@ -21,13 +21,13 @@ struct TrailMCPMicrophoneToolTests {
     func dispatch() async throws {
         let state = MicrophoneState(
             deviceID: "ios:one",
-            supportedSources: ["host"],
-            source: "host",
+            supportedSources: ["host", "speech"],
+            source: "speech",
             applicationID: "com.example.app",
             injecting: true,
             pending: false,
             permission: "managedBySimulator",
-            history: [.init(source: "host", kind: "started", timestamp: 42)]
+            history: [.init(source: "speech", kind: "started", timestamp: 42)]
         )
         var handlers = FakeTrailMCPClient.Handlers()
         handlers.microphone = { _ in state }
@@ -38,7 +38,7 @@ struct TrailMCPMicrophoneToolTests {
         let set = try #require(tools.first { $0.tool.name == "set_microphone" })
 
         let change = try await set.handler([
-            "deviceId": "ios:one", "source": "host", "applicationId": "com.example.app",
+            "deviceId": "ios:one", "source": "speech", "applicationId": "com.example.app", "text": "hello",
         ])
         let read = try await get.handler([:])
         let output = try #require(change.structuredContent)
@@ -46,13 +46,26 @@ struct TrailMCPMicrophoneToolTests {
         #expect(read.structuredContent == output)
         #expect(get.tool.outputSchema == schema)
         #expect(TrailMCPSchemaConformance.violations(of: output, against: schema) == [])
+        #expect(output.objectValue?["supportedSources"] == ["speech"])
         #expect(await client.invocations == [
             .setMicrophone(
                 deviceID: "ios:one",
-                selection: .init(source: "host", applicationID: "com.example.app")
+                selection: .init(source: "speech", applicationID: "com.example.app", text: "hello")
             ),
             .microphone(deviceID: "ios:default"),
         ])
+    }
+
+    @Test("An agent cannot select the Mac's microphone")
+    func hostRefused() async throws {
+        let client = FakeTrailMCPClient()
+        let tools = MicrophoneTool.definitions(client: client, environmentDeviceID: "ios:default")
+        let set = try #require(tools.first { $0.tool.name == "set_microphone" })
+        #expect(set.tool.description?.contains("host") == false)
+        await #expect(throws: TrailMCPArgumentError.self) {
+            _ = try await set.handler(["source": "host", "applicationId": "com.example.app"])
+        }
+        #expect(await client.invocations.isEmpty)
     }
 
     @Test("saving and listing a file preset returns its selection without activating it")

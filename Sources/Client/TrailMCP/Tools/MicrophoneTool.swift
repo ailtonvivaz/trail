@@ -11,7 +11,7 @@ enum MicrophoneTool {
                 tool: Tool(
                     name: "get_microphone",
                     title: "Read microphone",
-                    description: "Reads supported sources and recent activity. When permission is managedBySimulator, injecting means the app has an active input stream. Audio may be silent.",
+                    description: "Reads the simulated microphone sources (file, speech, silence) and recent recordings. They need Trail Microphone on the Mac: if none is listed, ask the user to run trail microphone driver install. Agents never use the Mac's own microphone.",
                     inputSchema: TrailMCPSchema.rootObject(properties: TrailMCPToolSupport.inputProperties()),
                     annotations: TrailMCPToolSupport.readOnlyAnnotations(title: "Read microphone"),
                     outputSchema: outputSchema
@@ -28,10 +28,10 @@ enum MicrophoneTool {
                     name: "set_microphone",
                     title: "Set microphone",
                     description: """
-                        Check get_microphone for supported sources. Choose host only at the user's request. \
-                        On iOS Simulator, host selects the Mac's default input for the entire simulator. \
-                        Host requires applicationId for the installed app to observe. Recording may prompt for access in iOS and macOS. \
-                        Use off to restore the previous input if unchanged. Retry off if the source is releasing. Off does not mute the microphone.
+                        Simulates the microphone with a file, speech or silence. On iOS Simulator the choice applies to \
+                        the entire simulator and applicationId names the app whose recordings play it from the start. \
+                        The app still needs its own microphone permission. Use off to restore the previous input; retry \
+                        off if the source is releasing.
                         """,
                     inputSchema: TrailMCPSchema.rootObject(properties: selectionProperties, required: ["source"]),
                     annotations: TrailMCPToolSupport.mutatingAnnotations(
@@ -44,6 +44,10 @@ enum MicrophoneTool {
                     let selection = try TrailMCPArgumentDecoder.decode(
                         MicrophoneSelection.self, from: arguments, allowedKeys: Set(selectionProperties.keys)
                     )
+                    // The Mac's microphone carries real sound from around the Mac: agents simulate audio only.
+                    guard sources.contains(selection.source) else {
+                        throw TrailMCPArgumentError(message: "source must be one of \(sources.joined(separator: ", ")).")
+                    }
                     let state = try await client.setMicrophone(selection, deviceID: deviceID)
                     return try result(state)
                 }
@@ -65,8 +69,23 @@ enum MicrophoneTool {
         )
     }
 
+    private static let sources = ["file", "speech", "silence", "off"]
+
+    /// The Mac's own input is never offered to an agent.
     private static func result(_ state: MicrophoneState) throws -> CallTool.Result {
-        try TrailMCPResult.success(text: "Microphone on \(state.deviceID): \(state.source).", output: state)
+        let simulated = MicrophoneState(
+            deviceID: state.deviceID,
+            supportedSources: state.supportedSources.filter { $0 != "host" },
+            unsupportedReason: state.unsupportedReason,
+            source: state.source,
+            applicationID: state.applicationID,
+            injecting: state.injecting,
+            pending: state.pending,
+            permission: state.permission,
+            history: state.history,
+            level: state.level
+        )
+        return try TrailMCPResult.success(text: "Microphone on \(state.deviceID): \(state.source).", output: simulated)
     }
 
     fileprivate static let presetProperties = [
@@ -79,10 +98,9 @@ enum MicrophoneTool {
         "language": TrailMCPSchema.string(description: "Speech language code, such as en-US."),
     ]
 
-    private static let selectionProperties = TrailMCPToolSupport.inputProperties([
-        "source": TrailMCPSchema.string(enum: ["host", "off"]),
-        "applicationId": TrailMCPSchema.string(),
-    ])
+    private static let selectionProperties = TrailMCPToolSupport.inputProperties(
+        presetProperties.merging(["source": TrailMCPSchema.string(enum: sources)]) { _, new in new }
+    )
 
     private static let outputSchema = TrailMCPSchema.rootObject(
         properties: [

@@ -228,6 +228,11 @@ private func assertToolsListResponse(_ response: [String: Any]) throws {
         "set_camera_source",
         "reset_camera_runtime",
         "confirm_camera_active",
+        "get_microphone",
+        "set_microphone",
+        "list_microphone_presets",
+        "save_microphone_preset",
+        "delete_microphone_preset",
         "wait_for_state_change",
     ]
     let names = try tools.map { tool in

@@ -10,10 +10,10 @@ Replace the path with an approved absolute path. Open the app’s camera with pe
 
 ## Microphone
 
-Use `trail microphone get` for supported sources, activity and recent changes. Select the Mac input only when the user asks. On iOS Simulator `host` routes the Mac's default input to the entire simulator. `--app` only scopes which app's recordings Trail tracks.
+Simulate audio only: a file, speech or silence. Never select the Mac's microphone. Use `trail microphone get` for supported sources. If file, speech and silence are missing, ask the user to run `trail microphone driver install`; it needs an administrator.
 
 ```sh
-trail microphone set host --app com.example.app
+trail microphone set speech --app com.example.app --text "Hello"
 ```
 
-Let the user answer access requests in iOS and macOS. Input activity alone does not prove audible sound. Use `trail microphone set off` to release your own selection; releasing it does not guarantee silence. Save file or speech selections with `trail microphone presets` and ask before deleting one.
+On iOS Simulator the choice covers the entire simulator and each recording by the app plays the audio from the start. The app still needs its own microphone permission. Check the history for a started and finished recording, then verify what the app did with the audio. Use `trail microphone set off` to restore the previous input.
