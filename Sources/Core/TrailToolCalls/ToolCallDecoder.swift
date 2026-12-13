@@ -54,6 +54,7 @@ package enum ToolCallDecoder {
             throw reader.error(field: first, "Unknown argument \(first).\(hint)")
         }
         let summary = spec.summary(arguments)
+        reader.stepTimeout = timeout
         let resolved = try reader.substitute(arguments)
         let call = try spec.build(&reader, resolved)
         return ToolCallStep(
@@ -79,6 +80,8 @@ struct StepReader {
     let tool: String
     let values: [String: String]
     private(set) var used: Set<String> = []
+    /// The step's `timeout`: a wait or assertion without its own `timeoutMilliseconds` takes it.
+    var stepTimeout: Int?
 
     init(step: Int, tool: String, values: [String: String]) {
         self.step = step

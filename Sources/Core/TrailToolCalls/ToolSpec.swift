@@ -177,6 +177,7 @@ struct ToolSpec: Sendable {
         build: { reader, arguments throws(ToolCallError) in
             var knobs: [String: ToolCallValue] = [:]
             for key in waitPolicyKeys { knobs[key] = arguments[key] }
+            knobs["timeoutMilliseconds"] = knobs["timeoutMilliseconds"] ?? reader.stepTimeout.map(ToolCallValue.integer)
             let applicationID = try reader.text(arguments["applicationId"], field: "applicationId")
             if let applicationID { knobs["applicationId"] = .string(applicationID) }
             return .wait(ToolCallWait(
@@ -212,7 +213,7 @@ struct ToolSpec: Sendable {
         build: { reader, arguments throws(ToolCallError) in
             let element = try condition(&reader, arguments)
             var knobs: [String: ToolCallValue] = [:]
-            knobs["timeoutMilliseconds"] = arguments["timeoutMilliseconds"]
+            knobs["timeoutMilliseconds"] = arguments["timeoutMilliseconds"] ?? reader.stepTimeout.map(ToolCallValue.integer)
             knobs["pollIntervalMilliseconds"] = arguments["pollIntervalMilliseconds"]
             let applicationID = try reader.text(arguments["applicationId"], field: "applicationId")
             if let applicationID { knobs["applicationId"] = .string(applicationID) }
@@ -238,7 +239,7 @@ struct ToolSpec: Sendable {
             .assertElement(ToolCallAssertion(
                 applicationID: try reader.text(arguments["applicationId"], field: "applicationId"),
                 element: try condition(&reader, arguments),
-                timeoutMilliseconds: try reader.integer(arguments["timeoutMilliseconds"], field: "timeoutMilliseconds"),
+                timeoutMilliseconds: try reader.integer(arguments["timeoutMilliseconds"], field: "timeoutMilliseconds") ?? reader.stepTimeout,
                 pollIntervalMilliseconds: try reader.integer(arguments["pollIntervalMilliseconds"], field: "pollIntervalMilliseconds")
             ))
         }

@@ -1,0 +1,332 @@
+import Foundation
+import Testing
+@testable import TrailRuntime
+import TrailRuntimeTestSupport
+
+/// The executor on a real Session over the fake adapter: one app with a "Continue" button.
+@Suite("ActionPlanExecutor")
+struct ActionPlanExecutorTests {
+    static let applicationID = "app.trail.plan"
+
+    // MARK: Order and stop
+
+    @Test("Steps run in order; the first failure stops the plan and skips the rest")
+    func firstFailureStops() async throws {
+        let fixture = try Self.makeFixture()
+        let plan = try ActionPlan(steps: [
+            Self.tap("Continue", index: 0, timeout: 300),
+            Self.assertion("Missing", index: 1),
+            Self.tap("Continue", index: 2),
+        ])
+        let (result, published) = try await Self.run(plan, fixture: fixture)
+
+        let inputs = await fixture.adapter.recordedEvents().filter { $0.stage == .input }
+        #expect(result.verdict == .failed)
+        #expect(result.stoppedAt == 1)
+        #expect(result.steps.map(\.verdict) == [.passed, .failed, .skipped])
+        #expect(result.steps[1].code == ActionPlanStepResult.Code.assertionFailed)
+        #expect(result.steps[1].message?.contains("notFound") == true)
+        #expect(inputs.map(\.detail) == ["element:tap"])
+        #expect(result.synchronization?.terminalSnapshot != nil)
+        #expect(published.first?.steps.map(\.verdict) == [.pending, .pending, .pending])
+        #expect(published.last == result)
+        _ = await fixture.runtime.shutdown()
+    }
+
+    @Test("An element step waits for its target and fails with the wait's reason before any input")
+    func implicitWait() async throws {
+        let fixture = try Self.makeFixture()
+        let plan = try ActionPlan(steps: [Self.tap("Missing", index: 0, timeout: 200)])
+        let (result, _) = try await Self.run(plan, fixture: fixture)
+
+        let inputs = await fixture.adapter.recordedEvents().filter { $0.stage == .input }
+        #expect(result.steps[0].code == TrailErrorCode.targetNotFound.rawValue)
+        #expect(result.steps[0].message?.contains("was not actionable after 200 ms") == true)
+        #expect(inputs.isEmpty)
+        _ = await fixture.runtime.shutdown()
+    }
+
+    @Test("An unmet wait is sync_timeout (an unmet assertion is assertion_failed, above)")
+    func unmetWait() async throws {
+        let fixture = try Self.makeFixture()
+        let wait = try ActionPlan(steps: [Self.waitFor("Never", index: 0)])
+        let (waited, _) = try await Self.run(wait, fixture: fixture)
+        #expect(waited.steps[0].code == ActionPlanStepResult.Code.syncTimeout)
+        _ = await fixture.runtime.shutdown()
+    }
+
+    // MARK: Settle
+
+    @Test("An input step without completion waits for the screen to settle")
+    func settledByDefault() async throws {
+        let fixture = try Self.makeFixture()
+        // The fake screen never changes after the tap, so the settle ends at the step's timeout.
+        let plan = try ActionPlan(steps: [Self.tap("Continue", index: 0, timeout: 300)])
+        let (result, _) = try await Self.run(plan, fixture: fixture)
+
+        guard case let .input(receipt)? = result.steps[0].detail else {
+            Issue.record("No receipt")
+            return
+        }
+        #expect(receipt.synchronization?.mode == .settled)
+        #expect(result.steps[0].verdict == .passed)
+        _ = await fixture.runtime.shutdown()
+    }
+
+    @Test("A step's own completion is kept")
+    func explicitCompletion() async throws {
+        let fixture = try Self.makeFixture()
+        let plan = try ActionPlan(steps: [Self.tap("Continue", index: 0, completion: .dispatch)])
+        let (result, _) = try await Self.run(plan, fixture: fixture)
+
+        guard case let .input(receipt)? = result.steps[0].detail else {
+            Issue.record("No receipt")
+            return
+        }
+        #expect(receipt.synchronization == nil)
+        _ = await fixture.runtime.shutdown()
+    }
+
+    // MARK: Uncertain effects and cancellation
+
+    @Test("An input whose outcome is unknown stops the plan as uncertain and is not sent again")
+    func uncertainInput() async throws {
+        let fixture = try Self.makeFixture()
+        let plan = try ActionPlan(steps: [Self.tap("Continue", index: 0), Self.tap("Continue", index: 1)])
+        let result = try await Self.withAccess(fixture) { access in
+            let performer = InterferingPerformer(base: access, onInput: .fail(TrailError(code: .actionOutcomeUnknown, message: "Lost after dispatch.")))
+            return await ActionPlanExecutor(performer: performer).run(plan)
+        }
+
+        #expect(result.steps.map(\.verdict) == [.failed, .skipped])
+        #expect(result.steps[0].effectUncertain)
+        #expect(result.steps[0].code == TrailErrorCode.actionOutcomeUnknown.rawValue)
+        _ = await fixture.runtime.shutdown()
+    }
+
+    @Test("Cancelling between steps fails the next one as cancelled and skips the rest")
+    func cancellation() async throws {
+        let fixture = try Self.makeFixture()
+        let plan = try ActionPlan(steps: [
+            Self.tap("Continue", index: 0, timeout: 300), Self.tap("Continue", index: 1), Self.tap("Continue", index: 2),
+        ])
+        let result = try await Self.withAccess(fixture) { access in
+            let performer = InterferingPerformer(base: access, onInput: .cancelTask)
+            // Its own task: the performer cancels the task that runs the plan, not the test.
+            return await Task { await ActionPlanExecutor(performer: performer).run(plan) }.value
+        }
+
+        #expect(result.verdict == .cancelled)
+        #expect(result.steps.map(\.verdict) == [.passed, .failed, .skipped])
+        #expect(result.steps[1].code == ActionPlanStepResult.Code.cancelled)
+        #expect(!result.steps[1].effectUncertain)
+        _ = await fixture.runtime.shutdown()
+    }
+
+    // MARK: Secrets and effects
+
+    @Test("A secret never reaches a step's message or summary")
+    func secretsMasked() async throws {
+        let fixture = try Self.makeFixture()
+        let plan = try ActionPlan(steps: [Self.waitFor("hunter2", index: 0)])
+        let result = try await Self.withAccess(fixture) { access in
+            await ActionPlanExecutor(performer: access, mask: SecretMask(secrets: ["hunter2"])).run(plan)
+        }
+
+        #expect(result.steps[0].message?.contains("hunter2") == false)
+        #expect(result.steps[0].message?.contains(SecretMask.placeholder) == true)
+        _ = await fixture.runtime.shutdown()
+    }
+
+    @Test("Erasing app data needs this call's confirmation; input alone does not")
+    func confirmation() throws {
+        let device = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "plan")
+        let erase = ActionPlan(steps: [
+            ActionPlanStep(index: 0, tool: "erase_app", summary: "erase_app", call: .application(.clearData(nil))),
+        ])
+        let input = try ActionPlan(steps: [Self.tap("Continue", index: 0)])
+
+        #expect(throws: TrailError.self) {
+            try ActionPlanEffects(erase).requireConfirmation(on: device, subject: "batch")
+        }
+        try SessionCallConfirmation.$isConfirmed.withValue(true) {
+            try ActionPlanEffects(erase).requireConfirmation(on: device, subject: "batch")
+        }
+        try ActionPlanEffects(input).requireConfirmation(on: device, subject: "batch")
+        #expect(ActionPlanEffects(erase).erasesDataFor == [ActionPlanEffects.selectedApplication])
+    }
+
+    // MARK: Steps
+
+    static func tap(
+        _ label: String,
+        index: Int,
+        timeout: UInt64? = nil,
+        completion: InputCompletionPolicy? = nil
+    ) throws -> ActionPlanStep {
+        ActionPlanStep(
+            index: index,
+            tool: "tap",
+            summary: "tap \"\(label)\"",
+            timeoutMilliseconds: timeout,
+            call: .input(
+                action: .element(.tap(application: .identifier(applicationID), query: try ElementQuery(label: label))),
+                completion: completion,
+                scrollIntoView: false,
+                expectScreenReader: nil
+            )
+        )
+    }
+
+    static func elementWait(_ value: String) throws -> SynchronizationWaitRequest {
+        try SynchronizationWaitRequest(
+            applicationID: applicationID,
+            policy: InputCompletionPolicy(
+                mode: .element, applicationID: applicationID, timeoutMilliseconds: 200,
+                pollIntervalMilliseconds: 50, quietWindowMilliseconds: 100
+            ),
+            element: ElementWaitCondition(query: ElementQuery(value: value), until: .appears)
+        )
+    }
+
+    static func waitFor(_ value: String, index: Int) throws -> ActionPlanStep {
+        ActionPlanStep(index: index, tool: "wait_for_element", summary: "wait_for_element", call: .wait(try elementWait(value)))
+    }
+
+    static func assertion(_ value: String, index: Int) throws -> ActionPlanStep {
+        ActionPlanStep(index: index, tool: "assert_element", summary: "assert_element", call: .assertElement(try elementWait(value)))
+    }
+
+    // MARK: Fixture
+
+    struct Fixture: Sendable {
+        let device: DeviceDescriptor
+        let adapter: FakeSessionAdapter
+        let runtime: RuntimeCoordinator
+    }
+
+    final class Published: @unchecked Sendable {
+        private let lock = NSLock()
+        private var results: [ActionPlanResult] = []
+        func append(_ result: ActionPlanResult) { lock.withLock { results.append(result) } }
+        var all: [ActionPlanResult] { lock.withLock { results } }
+    }
+
+    static func withAccess<Result: Sendable>(
+        _ fixture: Fixture,
+        _ body: @Sendable (DeviceSessionAccess) async throws -> Result
+    ) async throws -> Result {
+        try await fixture.runtime.withSession(
+            deviceID: fixture.device.deviceID,
+            owner: SessionOwnerRequest(
+                clientKind: .test,
+                clientInstanceID: "action-plan",
+                operation: "plan.run",
+                correlationID: "action-plan"
+            ),
+            operation: body
+        )
+    }
+
+    static func run(_ plan: ActionPlan, fixture: Fixture) async throws -> (ActionPlanResult, [ActionPlanResult]) {
+        let published = Published()
+        let result = try await withAccess(fixture) { access in
+            await ActionPlanExecutor(performer: access).run(plan) { published.append($0) }
+        }
+        return (result, published.all)
+    }
+
+    static func makeFixture() throws -> Fixture {
+        let device = try DeviceDescriptor(
+            deviceID: DeviceID(namespace: .iOSSimulator, nativeIdentifier: "plan-device"),
+            platform: .iOS,
+            environment: .simulator,
+            name: "Plan Device",
+            runtime: "Fake",
+            observedState: .started,
+            bootIdentity: "boot-plan",
+            observedMonotonicNanoseconds: 1
+        )
+        let geometry = try ScreenGeometry(
+            viewportInScreenPoints: ScreenRect(x: 0, y: 0, width: 100, height: 200),
+            pixelSize: ScreenPixelSize(width: 200, height: 400),
+            scale: 2
+        )
+        let observation = PlatformPerceptionObservation(
+            applicationID: applicationID,
+            geometry: geometry,
+            nodes: [
+                PlatformPerceptionNode(
+                    index: 0, parentIndex: nil, role: .application, platformRole: "Application",
+                    frameInScreenPoints: geometry.viewportInScreenPoints, enabled: true
+                ),
+                PlatformPerceptionNode(
+                    index: 1, parentIndex: 0, role: .button, platformRole: "Button",
+                    accessibilityIdentifier: "primary", label: "Continue",
+                    frameInScreenPoints: try ScreenRect(x: 10, y: 20, width: 80, height: 44), enabled: true
+                ),
+            ]
+        )
+        let output = FakeOutputFixture(
+            screen: geometry,
+            screenshot: try PlatformScreenshot(
+                png: Data([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13] + Array("IHDR".utf8) + [0, 0, 0, 200, 0, 0, 1, 144]),
+                geometry: geometry,
+                sha256: String(repeating: "a", count: 64)
+            ),
+            perceptionByApplicationID: [applicationID: observation]
+        )
+        let input = FakeInputFixture { action in
+            var resolution = InputResolution(method: .explicitPoint)
+            if case let .element(elementAction) = action {
+                resolution = InputResolution(method: .nativeElement, target: elementAction.target)
+            }
+            return PlatformActionResult(resolution: resolution, resolutionNanoseconds: 10, dispatchNanoseconds: 20)
+        }
+        let adapter = FakeSessionAdapter(
+            namespace: device.deviceID.namespace,
+            devices: [device],
+            outputFixture: output,
+            inputFixture: input
+        )
+        return Fixture(
+            device: device,
+            adapter: adapter,
+            runtime: try RuntimeCoordinator(daemonBootID: "daemon-plan", adapters: [adapter])
+        )
+    }
+}
+
+/// The Session's own calls, with input replaced by a failure or followed by a cancellation.
+private struct InterferingPerformer: ActionStepPerformer {
+    enum Interference: Sendable {
+        case fail(TrailError)
+        case cancelTask
+    }
+
+    let base: DeviceSessionAccess
+    let onInput: Interference
+
+    func performInput(_ request: InputActionRequest) async throws -> ActionReceipt {
+        switch onInput {
+        case let .fail(error):
+            throw error
+        case .cancelTask:
+            let receipt = try await base.performInput(request)
+            withUnsafeCurrentTask { $0?.cancel() }
+            return receipt
+        }
+    }
+
+    func waitForSynchronization(_ request: SynchronizationWaitRequest) async throws -> SynchronizationResult {
+        try await base.waitForSynchronization(request)
+    }
+
+    func scroll(_ request: ScrollRequest) async throws -> ScrollResult {
+        try await base.scroll(request)
+    }
+
+    func performApplicationOperation(_ operation: ActionPlanApplicationOperation) async throws -> ApplicationOperationReceipt {
+        try await base.performApplicationOperation(operation)
+    }
+}
