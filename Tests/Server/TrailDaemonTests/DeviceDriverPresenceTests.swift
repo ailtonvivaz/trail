@@ -3,6 +3,7 @@ import HTTPTypes
 import Testing
 @testable import TrailDaemon
 @testable import TrailRuntime
+import TrailRuntimeTestSupport
 
 @Suite struct DeviceDriverPresenceTests {
     private let device = try! DeviceID(namespace: .iOSSimulator, nativeIdentifier: "AAAA")
@@ -301,5 +302,80 @@ import Testing
             clientName: " Claude\u{0007} Code "
         )
         #expect(owner.clientName == "Claude Code")
+    }
+}
+
+@Suite("Device drivers follow every control change")
+struct DeviceDriverDirectoryControlFeedTests {
+    private func agent(_ instanceID: String) throws -> SessionOwnerRequest {
+        try SessionOwnerRequest(
+            clientKind: .mcp,
+            clientInstanceID: instanceID,
+            operation: "input.tap",
+            correlationID: "corr-\(instanceID)"
+        )
+    }
+
+    @Test("A device changed once while the directory is busy still reaches its feed, whatever else changes",
+          arguments: [15, 16, 17, 64])
+    func aBusyDirectoryLosesNoControlChange(changesOfB: Int) async throws {
+        let a = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "DIR-A")
+        let b = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "DIR-B")
+        let busy = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "DIR-BUSY")
+        let last = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "DIR-LAST")
+        let clock = FakeRuntimeClock()
+        let control = DeviceControlCoordinator(clock: clock, idGenerator: FakeIDGenerator())
+        // Reading who controls `busy` waits here, so the directory stops reading control changes.
+        let gate = FakeStageBarrier()
+        let (leases, leaseFeed) = AsyncStream<SessionLeaseChange>.makeStream()
+        defer { leaseFeed.finish() }
+        let directory = DeviceDriverDirectory(
+            clock: clock,
+            leaseChanges: { leases },
+            sessions: { [] },
+            controlHolder: { deviceID in
+                if deviceID == busy { await gate.arriveAndWait() }
+                return await control.holder(for: deviceID)
+            },
+            controlChanges: { await control.changes() }
+        )
+        var anyChange = directory.allChanges().makeAsyncIterator()
+        var feedA = await directory.changes(for: a).makeAsyncIterator()
+        var feedBusy = await directory.changes(for: busy).makeAsyncIterator()
+        var feedLast = await directory.changes(for: last).makeAsyncIterator()
+        #expect(await feedA.next()?.controller == nil)
+        #expect(await feedBusy.next()?.controller == nil)
+        #expect(await feedLast.next()?.controller == nil)
+
+        await gate.close()
+        _ = try await control.beginOpening(deviceID: busy, owner: agent("mcp-busy"))
+        await gate.waitForArrivals(2)
+        #expect(await anyChange.next() != nil)
+
+        // While the directory waits: A changes once, B many times, then the last device.
+        _ = try await control.beginOpening(deviceID: a, owner: agent("mcp-agent"))
+        for index in 0..<changesOfB {
+            if index.isMultiple(of: 2) {
+                _ = try await control.beginOpening(deviceID: b, owner: agent("mcp-other"))
+            } else {
+                _ = await control.releaseControl(for: b)
+            }
+        }
+        _ = try await control.beginOpening(deviceID: last, owner: agent("mcp-last"))
+        await gate.open()
+
+        // The last device's snapshot arrives after every earlier change was handled.
+        while true {
+            let snapshot = try #require(await feedLast.next())
+            if snapshot.controller != nil { break }
+        }
+        #expect(await anyChange.next() != nil)
+        await directory.stop()
+        var latestA: DeviceDriverDirectory.Snapshot?
+        while let snapshot = await feedA.next() { latestA = snapshot }
+        // No new event on A: its one change was not dropped behind B's.
+        #expect(latestA?.controller?.clientInstanceID == "mcp-agent")
+        #expect(latestA?.controller?.active == true)
+        await control.stop()
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The single agent (CLI or MCP client) currently holding exclusive control of a device.
 ///
@@ -58,14 +59,31 @@ public struct DeviceControlState: Sendable, Hashable {
         /// Active Session lease ids currently held by this agent.
         var activeLeaseIDs: Set<String>
         /// Leases that ended before their bind arrived (a retire can release a lease between the
-        /// slot's grant and `bindLease`); the bind then adds nothing to hold. Only kept while an open
-        /// is pending, so it never outlives the opens it could belong to.
-        var earlyReleasedLeaseIDs: Set<String> = []
-        /// Monotonic time the last active lease or pending open ended; nil while active.
-        var releasedAt: UInt64?
+        /// slot's grant and `bindLease`), with the time each ended; the bind then adds nothing to
+        /// hold and counts that end as the lease's release. Only kept while an open is pending, so
+        /// it never outlives the opens it could belong to.
+        var earlyReleasedLeases: [String: UInt64] = [:]
+        /// Monotonic time the agent's latest granted lease ended; nil until one has. Only a granted
+        /// lease's end sets it: an open that fails or is cancelled never moves it.
+        var lastReleasedAt: UInt64?
 
         var isActive: Bool {
             !pendingTokens.isEmpty || !activeLeaseIDs.isEmpty
+        }
+
+        /// Start of the inactivity grace: the latest lease release, once nothing is active.
+        var graceStartedAt: UInt64? {
+            isActive ? nil : lastReleasedAt
+        }
+
+        /// An agent that holds nothing and never had a lease end keeps no reservation: its opens
+        /// all failed, so the device is free.
+        var holdsReservation: Bool {
+            isActive || lastReleasedAt != nil
+        }
+
+        mutating func recordRelease(at time: UInt64) {
+            lastReleasedAt = max(lastReleasedAt ?? time, time)
         }
 
         func holder() -> DeviceControlHolder {
@@ -103,7 +121,7 @@ public struct DeviceControlState: Sendable, Hashable {
     /// Current controlling agent for `deviceID` at `now`, or `nil` when free.
     public func holder(for deviceID: DeviceID, now: UInt64) -> DeviceControlHolder? {
         guard let entry = devices[deviceID]?.holder else { return nil }
-        if let releasedAt = entry.releasedAt, now >= releasedAt &+ graceNanoseconds {
+        if let graceStartedAt = entry.graceStartedAt, now >= graceStartedAt &+ graceNanoseconds {
             return nil
         }
         return entry.holder()
@@ -122,7 +140,7 @@ public struct DeviceControlState: Sendable, Hashable {
 
     /// Next monotonic timestamp when a grace period expires, if any device is in grace.
     public func nextDeadline() -> UInt64? {
-        devices.values.compactMap { $0.holder?.releasedAt.map { $0 &+ graceNanoseconds } }.min()
+        devices.values.compactMap { $0.holder?.graceStartedAt.map { $0 &+ graceNanoseconds } }.min()
     }
 
     /// Reserves control for `owner` before a Session opens, or throws `deviceControlConflict` when
@@ -149,7 +167,6 @@ public struct DeviceControlState: Sendable, Hashable {
             if let name = owner.clientName {
                 existing.clientName = name
             }
-            existing.releasedAt = nil
             record.holder = existing
             devices[deviceID] = record
             return (previous != existing.holder(), false)
@@ -161,8 +178,7 @@ public struct DeviceControlState: Sendable, Hashable {
             clientName: owner.clientName,
             since: now,
             pendingTokens: [token],
-            activeLeaseIDs: [],
-            releasedAt: nil
+            activeLeaseIDs: []
         )
         record.holder = created
         devices[deviceID] = record
@@ -170,12 +186,11 @@ public struct DeviceControlState: Sendable, Hashable {
     }
 
     /// Transfers a pending open token to its granted Session `leaseID`. A lease that already ended
-    /// (`leaseReleased` came first) holds nothing: its owner's grace starts at `now` instead.
+    /// (`leaseReleased` came first) holds nothing: its end counts as the owner's latest release.
     public mutating func bindLease(
         deviceID: DeviceID,
         token: String,
-        leaseID: String,
-        now: UInt64
+        leaseID: String
     ) -> Bool {
         guard var record = devices[deviceID] else { return false }
         if record.revokedPendingTokens.remove(token) != nil {
@@ -188,26 +203,25 @@ public struct DeviceControlState: Sendable, Hashable {
         }
         let previous = entry.holder()
         entry.pendingTokens.remove(token)
-        if entry.earlyReleasedLeaseIDs.remove(leaseID) != nil {
-            if !entry.isActive { entry.releasedAt = now }
+        if let releasedAt = entry.earlyReleasedLeases.removeValue(forKey: leaseID) {
+            entry.recordRelease(at: releasedAt)
         } else {
             entry.activeLeaseIDs.insert(leaseID)
-            entry.releasedAt = nil
         }
-        if entry.pendingTokens.isEmpty { entry.earlyReleasedLeaseIDs.removeAll() }
+        if entry.pendingTokens.isEmpty { entry.earlyReleasedLeases.removeAll() }
         record.holder = entry
         devices[deviceID] = record
         return previous != entry.holder()
     }
 
     /// Cleans up a pending open that failed or was cancelled before a Session lease was granted.
-    /// If this open created a brand-new reservation and nothing else is active, reverts to free
-    /// immediately so a failed open on an off device leaves no lingering control lock.
+    /// A failed open never starts, renews, or shortens the grace: once nothing is active, the
+    /// grace runs from the agent's latest lease release, or the device is free at once when no
+    /// lease of the agent ever ended, whichever open created the reservation and in whatever order
+    /// the opens fail.
     public mutating func cancelOpening(
         deviceID: DeviceID,
-        token: String,
-        createdNewReservation: Bool,
-        now: UInt64
+        token: String
     ) -> Bool {
         guard var record = devices[deviceID] else { return false }
         if record.revokedPendingTokens.remove(token) != nil {
@@ -219,17 +233,8 @@ public struct DeviceControlState: Sendable, Hashable {
         }
         let previous = entry.holder()
         entry.pendingTokens.remove(token)
-        if entry.pendingTokens.isEmpty { entry.earlyReleasedLeaseIDs.removeAll() }
-        if !entry.isActive {
-            if createdNewReservation {
-                record.holder = nil
-            } else {
-                entry.releasedAt = now
-                record.holder = entry
-            }
-        } else {
-            record.holder = entry
-        }
+        if entry.pendingTokens.isEmpty { entry.earlyReleasedLeases.removeAll() }
+        record.holder = entry.holdsReservation ? entry : nil
         devices[deviceID] = record.isEmpty ? nil : record
         return previous != record.holder?.holder()
     }
@@ -251,7 +256,7 @@ public struct DeviceControlState: Sendable, Hashable {
             // A release that beat the bind of its own lease: remember it, or the bind would leave a
             // lease nobody releases and the device locked. Without a pending open it is a stale call.
             if !entry.pendingTokens.isEmpty {
-                entry.earlyReleasedLeaseIDs.insert(leaseID)
+                entry.earlyReleasedLeases[leaseID] = now
                 record.holder = entry
                 devices[deviceID] = record
             }
@@ -259,12 +264,31 @@ public struct DeviceControlState: Sendable, Hashable {
         }
         let previous = entry.holder()
         entry.activeLeaseIDs.remove(leaseID)
-        if !entry.isActive {
-            entry.releasedAt = now
-        }
+        entry.recordRelease(at: now)
         record.holder = entry
         devices[deviceID] = record
         return previous != entry.holder()
+    }
+
+    /// Drops a lease that was granted and bound but never handed to its caller (the open was
+    /// cancelled right after the grant). Like a failed open, it neither starts nor renews the grace.
+    public mutating func abandonLease(
+        deviceID: DeviceID,
+        leaseID: String
+    ) -> Bool {
+        guard var record = devices[deviceID] else { return false }
+        if record.revokedLeaseIDs.remove(leaseID) != nil {
+            devices[deviceID] = record.isEmpty ? nil : record
+            return false
+        }
+        guard var entry = record.holder, entry.activeLeaseIDs.contains(leaseID) else {
+            return false
+        }
+        let previous = entry.holder()
+        entry.activeLeaseIDs.remove(leaseID)
+        record.holder = entry.holdsReservation ? entry : nil
+        devices[deviceID] = record.isEmpty ? nil : record
+        return previous != record.holder?.holder()
     }
 
     /// Immediately clears any active agent control reservation on `deviceID` (human Take Over or
@@ -305,8 +329,8 @@ public struct DeviceControlState: Sendable, Hashable {
     private mutating func expireDevice(_ deviceID: DeviceID, now: UInt64) -> Bool {
         guard var record = devices[deviceID],
               let entry = record.holder,
-              let releasedAt = entry.releasedAt,
-              now >= releasedAt &+ graceNanoseconds
+              let graceStartedAt = entry.graceStartedAt,
+              now >= graceStartedAt &+ graceNanoseconds
         else { return false }
         record.holder = nil
         devices[deviceID] = record.isEmpty ? nil : record
@@ -342,13 +366,18 @@ public struct DeviceControlState: Sendable, Hashable {
 actor DeviceControlCoordinator {
     struct PendingReservation: Sendable {
         let token: String
-        let createdNewReservation: Bool
     }
 
     private let clock: any RuntimeClock
     private let idGenerator: any RuntimeIDGenerator
     private var state: DeviceControlState
-    private var listeners: [UUID: AsyncStream<Set<DeviceID>>.Continuation] = [:]
+    /// A subscriber's stream owns its mailbox; the coordinator only points at it, so a stream
+    /// dropped without being cancelled leaves nothing behind (pruned on the next change).
+    private struct Listener {
+        weak var mailbox: DeviceControlChangeMailbox?
+    }
+
+    private var listeners: [UUID: Listener] = [:]
     private var deadline: (at: UInt64, task: Task<Void, Never>)?
     private var stopped = false
 
@@ -389,16 +418,11 @@ actor DeviceControlCoordinator {
         } else {
             scheduleDeadline()
         }
-        return PendingReservation(token: token, createdNewReservation: outcome.createdNewReservation)
+        return PendingReservation(token: token)
     }
 
     func bindLease(deviceID: DeviceID, reservation: PendingReservation, leaseID: String) {
-        let changed = state.bindLease(
-            deviceID: deviceID,
-            token: reservation.token,
-            leaseID: leaseID,
-            now: clock.now()
-        )
+        let changed = state.bindLease(deviceID: deviceID, token: reservation.token, leaseID: leaseID)
         if changed {
             notify([deviceID])
         } else {
@@ -407,13 +431,16 @@ actor DeviceControlCoordinator {
     }
 
     func cancelOpening(deviceID: DeviceID, reservation: PendingReservation) {
-        let changed = state.cancelOpening(
-            deviceID: deviceID,
-            token: reservation.token,
-            createdNewReservation: reservation.createdNewReservation,
-            now: clock.now()
-        )
+        let changed = state.cancelOpening(deviceID: deviceID, token: reservation.token)
         if changed {
+            notify([deviceID])
+        } else {
+            scheduleDeadline()
+        }
+    }
+
+    func abandonLease(deviceID: DeviceID, leaseID: String) {
+        if state.abandonLease(deviceID: deviceID, leaseID: leaseID) {
             notify([deviceID])
         } else {
             scheduleDeadline()
@@ -447,28 +474,38 @@ actor DeviceControlCoordinator {
         }
     }
 
+    /// The devices whose control changed, then every later change, until `stop`. Each element is
+    /// every device that changed since the subscriber's previous read, so a subscriber that reads
+    /// slowly gets fewer, larger sets and never loses a device.
     func changes() -> AsyncStream<Set<DeviceID>> {
-        let (stream, continuation) = AsyncStream<Set<DeviceID>>.makeStream(bufferingPolicy: .bufferingNewest(16))
+        let mailbox = DeviceControlChangeMailbox()
         guard !stopped else {
-            continuation.finish()
-            return stream
+            mailbox.finish()
+            return AsyncStream(unfolding: { await mailbox.next() })
         }
         let id = UUID()
-        listeners[id] = continuation
-        continuation.onTermination = { [weak self] _ in
-            Task { await self?.removeListener(id) }
-        }
-        return stream
+        listeners[id] = Listener(mailbox: mailbox)
+        return AsyncStream(
+            unfolding: { await mailbox.next() },
+            onCancel: { [weak self] in
+                Task { await self?.removeListener(id) }
+            }
+        )
     }
 
     func stop() {
         stopped = true
         deadline?.task.cancel()
         deadline = nil
-        for continuation in listeners.values {
-            continuation.finish()
+        for listener in listeners.values {
+            listener.mailbox?.finish()
         }
         listeners = [:]
+    }
+
+    /// Subscribers still known to the coordinator (tests check that a dropped feed leaves none).
+    var listenerCount: Int {
+        listeners.count
     }
 
     private func removeListener(_ id: UUID) {
@@ -483,8 +520,12 @@ actor DeviceControlCoordinator {
 
     private func notify(_ changed: Set<DeviceID>) {
         if !changed.isEmpty {
-            for continuation in listeners.values {
-                continuation.yield(changed)
+            for (id, listener) in listeners {
+                if let mailbox = listener.mailbox {
+                    mailbox.post(changed)
+                } else {
+                    listeners[id] = nil
+                }
             }
         }
         scheduleDeadline()
@@ -509,6 +550,69 @@ actor DeviceControlCoordinator {
             }
             await self?.expire()
         })
+    }
+}
+
+/// One subscriber's undelivered control changes: the union of every device changed since its
+/// last read, handed over whole on the next read. Posting never blocks and never drops a device,
+/// and the pending set is bounded by the number of devices.
+final class DeviceControlChangeMailbox: Sendable {
+    private struct State {
+        var pending: Set<DeviceID> = []
+        var reader: CheckedContinuation<Set<DeviceID>?, Never>?
+        var finished = false
+    }
+
+    private let state = Mutex(State())
+
+    /// Adds `changed` to the pending devices, waking the reader if it waits.
+    func post(_ changed: Set<DeviceID>) {
+        guard !changed.isEmpty else { return }
+        let wake = state.withLock { state -> (CheckedContinuation<Set<DeviceID>?, Never>, Set<DeviceID>)? in
+            guard !state.finished else { return nil }
+            state.pending.formUnion(changed)
+            guard let reader = state.reader else { return nil }
+            state.reader = nil
+            let delivered = state.pending
+            state.pending = []
+            return (reader, delivered)
+        }
+        if let (reader, delivered) = wake {
+            reader.resume(returning: delivered)
+        }
+    }
+
+    /// Ends the feed: devices already pending are still read, then `next` returns nil.
+    func finish() {
+        let reader = state.withLock { state in
+            state.finished = true
+            defer { state.reader = nil }
+            return state.reader
+        }
+        reader?.resume(returning: nil)
+    }
+
+    /// Every device changed since the previous read, waiting for one when none is pending; nil once
+    /// the feed ended or the reading task was cancelled.
+    func next() async -> Set<DeviceID>? {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Set<DeviceID>?, Never>) in
+                let ready = state.withLock { state -> Set<DeviceID>?? in
+                    if !state.pending.isEmpty {
+                        defer { state.pending = [] }
+                        return .some(state.pending)
+                    }
+                    if state.finished { return .some(nil) }
+                    state.reader = continuation
+                    return .none
+                }
+                if let ready {
+                    continuation.resume(returning: ready)
+                }
+            }
+        } onCancel: {
+            finish()
+        }
     }
 }
 
