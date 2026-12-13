@@ -483,6 +483,18 @@ var targets: [Target] = [
             .plugin(name: "OpenAPIGenerator", package: "swift-openapi-generator"),
         ],
     ),
+    // Agent tool calls (`{"fill": {...}}`) read once for the batch and the scenario file, into the wire
+    // requests of each tool's own call.
+    .target(
+        name: "TrailToolCalls",
+        dependencies: ["TrailAPITypes"],
+        path: "Sources/Core/TrailToolCalls",
+    ),
+    .testTarget(
+        name: "TrailToolCallsTests",
+        dependencies: ["TrailToolCalls", "TrailAPITypes"],
+        path: "Tests/Core/TrailToolCallsTests",
+    ),
     // The slice of the contract the Remote client uses (23 operations + the WebSocket payload schemas):
     // types and client, compiled for iOS and macOS. Nothing depends on it yet.
     .target(
