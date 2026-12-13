@@ -3,6 +3,8 @@ import Foundation
 public enum ScreenStreamBinaryLimits {
     public static let headerBytes = 44
     public static let maximumPayloadBytes = 8 * 1_024 * 1_024
+    /// The largest valid TRS1 message: the fixed header plus the largest payload.
+    public static let maximumMessageBytes = headerBytes + maximumPayloadBytes
 }
 
 public enum ScreenStreamCodec: String, Hashable, Sendable {
