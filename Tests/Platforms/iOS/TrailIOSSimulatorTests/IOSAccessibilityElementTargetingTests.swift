@@ -72,6 +72,30 @@ struct IOSAccessibilityElementTargetingTests {
         #expect(position.y > 1)
     }
 
+    @Test("A field on screen that reports (0, 0) while editing is acted on inside its own frame")
+    func editingFieldWithoutActivationPoint() throws {
+        // Measured on a UIKit and a React Native text field: while it is being edited the host
+        // reports its activation point as (0, 0), and a second fill hit-tested the screen corner.
+        let field = Self.grounding(
+            frame: try ScreenRect(x: 16, y: 94, width: 370, height: 34),
+            activation: try ScreenPoint(x: 0, y: 0)
+        )
+        let point = try #require(
+            IOSAccessibilityElementTargeting.normalizedActivationPoint(of: field, in: try Self.geometry())
+        )
+        #expect(abs(point.x - 201.0 / 402) < 0.0001)
+        #expect(abs(point.y - 111.0 / 874) < 0.0001)
+        // An element whose frame holds the corner keeps the (0, 0) it reports.
+        let corner = Self.grounding(
+            frame: try ScreenRect(x: 0, y: 0, width: 44, height: 44),
+            activation: try ScreenPoint(x: 0, y: 0)
+        )
+        let cornerPoint = try #require(
+            IOSAccessibilityElementTargeting.normalizedActivationPoint(of: corner, in: try Self.geometry())
+        )
+        #expect(cornerPoint.x == 0 && cornerPoint.y == 0)
+    }
+
     @Test("A hit on the tab bar is not the button under it; a hit on its own text is")
     func hitMatching() throws {
         let button = Self.grounding(
