@@ -646,8 +646,8 @@ final class CaptureLibrary {
         defer { exports.removeValue(forKey: capture.id) }
         do {
             let export = try await service.exportCapture(capture.reference, options: options)
-            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
-            try FileManager.default.moveItem(at: URL(fileURLWithPath: export.path), to: url)
+            // `url` came from a save panel that already asked to replace; the previous file stays until the new one is whole.
+            try CaptureFilePublisher.save(.file(URL(fileURLWithPath: export.path), consume: true), replacing: url)
             if reveal { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         } catch {
             lastError = error.localizedDescription
