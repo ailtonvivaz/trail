@@ -92,7 +92,12 @@ actor FoundationScreenStreamSocket: ScreenStreamSocket {
         guard !closed else { throw Self.cancelled() }
         do {
             switch try await task.receive() {
-            case let .string(text): return .text(text)
+            case let .string(text):
+                // The transport ceiling is sized for media; text events keep their own, smaller one.
+                guard text.utf8.count <= ScreenStreamProtocol.maximumTextFrameBytes else {
+                    throw Self.messageTooBig()
+                }
+                return .text(text)
             case let .data(data):
                 guard data.count <= ScreenStreamBinaryLimits.maximumMessageBytes else {
                     throw Self.messageTooBig()
@@ -118,9 +123,8 @@ actor FoundationScreenStreamSocket: ScreenStreamSocket {
     private func normalize(_ error: any Error) -> TrailClientError {
         if let error = error as? TrailClientError { return error }
         if error is CancellationError { return Self.cancelled() }
-        // URLSession reports a message above `maximumMessageSize` as EMSGSIZE (and closes with
-        // 1009 when the peer is the one that refuses).
-        if task.closeCode == .messageTooBig || (error as NSError).isMessageTooLong {
+        // URLSession reports a message above `maximumMessageSize` as EMSGSIZE.
+        if (error as NSError).isMessageTooLong {
             return Self.messageTooBig()
         }
         if let response = task.response as? HTTPURLResponse {

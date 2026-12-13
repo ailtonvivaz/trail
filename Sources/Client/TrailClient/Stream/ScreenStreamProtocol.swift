@@ -51,7 +51,7 @@ enum ScreenStreamProtocol {
         800_000_000,
     ]
 
-    private static let maximumTextFrameBytes = 1_048_576
+    static let maximumTextFrameBytes = 1_048_576
     private static let maximumDiscriminatorBytes = 64
 
     static func open(
