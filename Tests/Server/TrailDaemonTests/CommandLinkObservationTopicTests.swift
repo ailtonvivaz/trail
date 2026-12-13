@@ -67,7 +67,7 @@ struct CommandLinkObservationTopicTests {
         let scratch = try Scratch()
         defer { scratch.remove() }
         try FileManager.default.createDirectory(at: scratch.linkFolder, withIntermediateDirectories: true)
-        let gone = scratch.root.appendingPathComponent("Old.app/Contents/MacOS/\(TrailProduct.commandName)")
+        let gone = scratch.root.appendingPathComponent("Old/Trail.app/Contents/MacOS/\(TrailProduct.commandName)")
         try FileManager.default.createSymbolicLink(atPath: scratch.linkPath.path, withDestinationPath: gone.path)
         let application = try scratch.application()
         var iterator = try await Self.bodies(of: application)
