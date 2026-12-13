@@ -1,6 +1,6 @@
 import Foundation
 import Network
-import OSLog
+import TrailLogging
 
 /// The Macs announcing Trail's remote access on this network (`_trail._tcp`, the daemon's
 /// `RemoteBonjourAdvertiser`). Paired or not: a paired Mac seen here is on the network even when
@@ -12,7 +12,7 @@ final class MacBrowser {
     private var generation: UUID?
     private let onChange: @MainActor ([RemoteMac]) -> Void
     private let onDenied: @MainActor (Bool) -> Void
-    private nonisolated static let log = Logger(subsystem: "app.vivaz.trail.remote", category: "bonjour")
+    private nonisolated static let log = TrailLogger(.app, "bonjour")
 
     /// `onDenied(true)` when iOS refuses the browse because Local Network is off for the app (the
     /// only way to learn it: there is no API to read that permission); `false` once browsing works.
@@ -36,7 +36,7 @@ final class MacBrowser {
         browser.stateUpdateHandler = { [weak self] state in
             switch state {
             case let .failed(error), let .waiting(error):
-                Self.log.debug("Bonjour browsing paused: \(String(describing: error), privacy: .public)")
+                Self.log.debug("Bonjour browsing paused: \(error: error)")
                 let denied = Self.isPolicyDenied(error)
                 Task { @MainActor in
                     guard let self, self.generation == generation else { return }

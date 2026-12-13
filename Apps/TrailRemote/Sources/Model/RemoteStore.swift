@@ -1,9 +1,9 @@
 import Foundation
 import Network
 import Observation
-import OSLog
 import TrailAppUI
 import TrailClient
+import TrailLogging
 import TrailMedia
 import TrailMirror
 import UIKit
@@ -66,7 +66,7 @@ final class RemoteStore {
     @ObservationIgnored private var networkMonitorID: UUID?
     @ObservationIgnored private var lastNetworkPath: NWPath?
     @ObservationIgnored private var rediscoveries: [String: (mac: RemoteMac, task: Task<Void, Never>)] = [:]
-    private nonisolated static let log = Logger(subsystem: "app.vivaz.trail.remote", category: "store")
+    private nonisolated static let log = TrailLogger(.app, "store")
 
     init() {
         // The single-Mac layout of the app before hosts moves over once, before the directory is
@@ -75,10 +75,10 @@ final class RemoteStore {
         self.keychain = keychain
         do {
             if let migrated = try keychain.migrateLegacyRecord() {
-                Self.log.notice("Paired Mac migrated to the host list host=\(migrated.daemonID, privacy: .public)")
+                Self.log.notice("Paired Mac migrated to the host list host=\(migrated.daemonID, privacy: .hash)")
             }
         } catch {
-            Self.log.error("The paired Mac could not be migrated: \(String(describing: error), privacy: .public)")
+            Self.log.error("The paired Mac could not be migrated: \(error: error)")
         }
         directory = HostDirectory(store: keychain)
         catalog = HostedCatalog(directory: directory, clientKind: .remote)
@@ -281,7 +281,7 @@ final class RemoteStore {
     func retry(_ device: RemoteDevice) {
         #if DEBUG
         if isSample {
-            Self.log.debug("Retry ignored with sample data device=\(device.id.stringValue, privacy: .public)")
+            Self.log.debug("Retry ignored with sample data device=\(device.id.stringValue, privacy: .hash)")
             return
         }
         #endif
@@ -291,7 +291,7 @@ final class RemoteStore {
             return
         }
         // The Mac is up: only this device's mirror opens again, not the whole connection.
-        Self.log.debug("Retry of the device's mirror, the Mac is up device=\(device.id.stringValue, privacy: .public)")
+        Self.log.debug("Retry of the device's mirror, the Mac is up device=\(device.id.stringValue, privacy: .hash)")
         workspace(for: device).showScreen()
     }
 
@@ -586,7 +586,7 @@ final class RemoteStore {
             do {
                 try await directory.forget(id: host.id)
             } catch {
-                Self.log.error("Forgetting a Mac failed host=\(host.id, privacy: .public): \(String(describing: error), privacy: .public)")
+                Self.log.error("Forgetting a Mac failed host=\(host.id, privacy: .hash): \(error: error)")
                 self?.lastError = String(localized: TrailErrorWording.message(for: error))
             }
             guard let self else { return }
@@ -739,7 +739,7 @@ final class RemoteStore {
             } catch is CancellationError {
                 return
             } catch {
-                Self.log.error("Pairing failed: \(String(describing: error), privacy: .public)")
+                Self.log.error("Pairing failed: \(error: error)")
                 guard let self, !Task.isCancelled else { return }
                 pairing = .failed(Self.failure(of: error))
             }
@@ -932,12 +932,12 @@ final class RemoteStore {
                 try await directory.storeCertificate(
                     renewed.certificateDER, id: hostID, renewedAt: Date(), expiresAt: renewed.expiresAt
                 )
-                Self.log.info("Client certificate renewed host=\(hostID, privacy: .public)")
+                Self.log.info("Client certificate renewed host=\(hostID, privacy: .hash)")
             } catch is CancellationError {
                 return
             } catch {
                 Self.log.debug(
-                    "Client certificate renewal failed host=\(hostID, privacy: .public): \(String(describing: error), privacy: .public)"
+                    "Client certificate renewal failed host=\(hostID, privacy: .hash): \(error: error)"
                 )
             }
         }
@@ -1007,7 +1007,7 @@ final class RemoteStore {
         case .showScreen: workspace(for: device).showScreen()
         case .reopenThroughTrail, .requestCameraAccess, .openCameraSettings:
             // Host-only macOS actions (Emulator boot or iOS 26 CMIO Camera permission on the Mac).
-            Self.log.debug("Host-only surface action ignored on mobile client device=\(device.id.stringValue, privacy: .public)")
+            Self.log.debug("Host-only surface action ignored on mobile client device=\(device.id.stringValue, privacy: .hash)")
         }
     }
 
@@ -1120,7 +1120,7 @@ final class RemoteStore {
         sample: (inout RemoteDevice) -> Void
     ) {
         if let busy = pendingDeviceActions[device.id] {
-            Self.log.debug("Device action ignored: \(String(describing: busy), privacy: .public) is pending device=\(device.id.stringValue, privacy: .public)")
+            Self.log.debug("Device action ignored: \(busy, privacy: .public) is pending device=\(device.id.stringValue, privacy: .hash)")
             return
         }
         #if DEBUG
@@ -1130,7 +1130,7 @@ final class RemoteStore {
         }
         #endif
         guard let client = hostClient(for: device) else {
-            Self.log.error("Device action dropped: no connection to the Mac device=\(device.id.stringValue, privacy: .public)")
+            Self.log.error("Device action dropped: no connection to the Mac device=\(device.id.stringValue, privacy: .hash)")
             lastError = String(localized: "error.mac_not_connected")
             return
         }
@@ -1151,7 +1151,7 @@ final class RemoteStore {
                 try await live(client)
                 // The Mac's device list follows on the observation; nothing is read again here.
             } catch {
-                Self.log.error("Device action failed: \(String(describing: error), privacy: .public)")
+                Self.log.error("Device action failed: \(error: error)")
                 lastError = String(localized: TrailErrorWording.message(for: error))
                 awaitingReady[device.id] = nil
                 // The Mac did not do it: back to what it last said.
