@@ -1462,7 +1462,7 @@ extension TrailClient {
         }
     }
 
-    private func validateApplicationIdentity(_ applicationID: String) throws {
+    func validateApplicationIdentity(_ applicationID: String) throws {
         let normalized = applicationID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard normalized == applicationID,
               !normalized.isEmpty,

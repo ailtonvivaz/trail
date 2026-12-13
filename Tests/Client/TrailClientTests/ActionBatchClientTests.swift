@@ -1,0 +1,97 @@
+import Foundation
+import Testing
+import TrailAPITypes
+import TrailToolCalls
+@testable import TrailClient
+
+@Suite("Action batch client")
+struct ActionBatchClientTests {
+    private static let started = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private static func wireResult() -> Components.Schemas.ActionBatchResult {
+        .init(
+            batchId: "4f6c1a8e-2b1d-4c55-9a77-1f0e2d3c4b5a",
+            deviceId: "ios-simulator:DEVICE",
+            verdict: .failed,
+            startedAt: started,
+            finishedAt: started.addingTimeInterval(2),
+            stoppedAt: 1,
+            steps: [
+                .init(index: 0, tool: "fill", summary: "fill @e3", verdict: .passed, durationMilliseconds: 420),
+                .init(
+                    index: 1, id: "submit", tool: "tap", summary: "tap \"Save\"", verdict: .failed,
+                    code: "target_not_found", message: "No element matched.", durationMilliseconds: 10_000,
+                    effectUncertain: false
+                ),
+                .init(index: 2, tool: "wait_for_settled", summary: "wait_for_settled", verdict: .skipped),
+            ]
+        )
+    }
+
+    @Test("A wire result maps to the client's result, step by step")
+    func mapsResult() throws {
+        let result = try ActionBatchWireMapper.result(Self.wireResult())
+
+        #expect(result == TrailActionBatchResult(
+            batchID: "4f6c1a8e-2b1d-4c55-9a77-1f0e2d3c4b5a",
+            deviceID: "ios-simulator:DEVICE",
+            verdict: .failed,
+            startedAt: Self.started,
+            finishedAt: Self.started.addingTimeInterval(2),
+            stoppedAt: 1,
+            steps: [
+                .init(index: 0, tool: "fill", summary: "fill @e3", verdict: .passed, durationMilliseconds: 420),
+                .init(
+                    index: 1, id: "submit", tool: "tap", summary: "tap \"Save\"", verdict: .failed,
+                    code: "target_not_found", message: "No element matched.", durationMilliseconds: 10_000,
+                    effectUncertain: false
+                ),
+                .init(index: 2, tool: "wait_for_settled", summary: "wait_for_settled", verdict: .skipped),
+            ]
+        ))
+    }
+
+    @Test("The brief lists the steps that ran, counts the skipped ones and counts the stop from 1")
+    func brief() throws {
+        let brief = ActionBatchBrief(try ActionBatchWireMapper.result(Self.wireResult()))
+        let json = try #require(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(brief)) as? [String: Any]
+        )
+
+        #expect(json["batchId"] as? String == "4f6c1a8e-2b1d-4c55-9a77-1f0e2d3c4b5a")
+        #expect(json["verdict"] as? String == "failed")
+        #expect(json["stoppedAt"] as? Int == 2)
+        #expect(json["skipped"] as? Int == 1)
+        #expect(json["screen"] == nil)
+        let steps = try #require(json["steps"] as? [[String: Any]])
+        #expect(steps.count == 2)
+        #expect(Set(steps[0].keys) == ["summary", "verdict"])
+        #expect(Set(steps[1].keys) == ["summary", "verdict", "id", "code", "message"])
+    }
+
+    @Test("A step's detail keeps the keys of its own call")
+    func detail() throws {
+        let detail = try ActionBatchWireMapper.detail(.init(
+            result: Self.wireResult(),
+            steps: [.init(index: 0, applicationOperation: .launch, applicationId: "com.example.app")]
+        ))
+
+        #expect(detail.steps == [.object([
+            "index": .integer(0),
+            "applicationOperation": .string("launch"),
+            "applicationId": .string("com.example.app"),
+        ])])
+    }
+
+    @Test("A step goes on the wire as the same JSON object")
+    func wireStep() throws {
+        let step: TrailActionBatchStep = [
+            "fill": .object(["query": .string("@e3"), "text": .string("${EMAIL}")]),
+            "id": .string("email"),
+        ]
+        let wire = try ActionBatchWireMapper.wireStep(step)
+        let back = try JSONDecoder().decode(TrailActionBatchStep.self, from: JSONEncoder().encode(wire))
+
+        #expect(back == step)
+    }
+}

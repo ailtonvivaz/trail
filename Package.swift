@@ -512,6 +512,7 @@ var targets: [Target] = [
         name: "TrailClient",
         dependencies: [
             "TrailAPITypes",
+            "TrailToolCalls",
             "TrailCoreAPI",
             "TrailLogging",
             "TrailInstallation",
@@ -538,6 +539,7 @@ var targets: [Target] = [
         name: "TrailClientTests",
         dependencies: [
             "TrailClient",
+            "TrailToolCalls",
             "TrailAPITypes",
             "TrailCoreAPI",
             .product(name: "Crypto", package: "swift-crypto"),

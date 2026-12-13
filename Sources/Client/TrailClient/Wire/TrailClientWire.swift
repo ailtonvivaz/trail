@@ -242,6 +242,28 @@ protocol TrailClientWire: TrailClientCoreWire {
     ) async throws -> TrailScenarioRunStart
     func readScenarioRun(runID: String) async throws -> TrailScenarioRunResult
     func cancelScenarioRun(runID: String) async throws -> TrailScenarioRunResult
+    // Action batches and assertions.
+    func runActionBatch(
+        deviceID: String,
+        batchID: String,
+        steps: [TrailActionBatchStep],
+        secrets: [String: String],
+        clientKind: TrailClientKind,
+        clientInstanceID: String,
+        agentEvidence: Bool
+    ) async throws -> TrailActionBatchResult
+    func readActionBatch(batchID: String) async throws -> TrailActionBatchDetail
+    func cancelActionBatch(batchID: String) async throws -> TrailActionBatchResult
+    func assertElement(
+        deviceID: String,
+        applicationID: String?,
+        condition: ElementWaitCondition,
+        timeoutMilliseconds: UInt64,
+        pollIntervalMilliseconds: UInt64?,
+        clientKind: TrailClientKind,
+        clientInstanceID: String,
+        agentEvidence: Bool
+    ) async throws -> TrailElementAssertion
     func scenarioSchema() async throws -> Data
     func quitSettings() async throws -> TrailQuitSettings
     func changeQuitSettings(
