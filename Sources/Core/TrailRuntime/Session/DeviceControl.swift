@@ -58,14 +58,31 @@ public struct DeviceControlState: Sendable, Hashable {
         /// Active Session lease ids currently held by this agent.
         var activeLeaseIDs: Set<String>
         /// Leases that ended before their bind arrived (a retire can release a lease between the
-        /// slot's grant and `bindLease`); the bind then adds nothing to hold. Only kept while an open
-        /// is pending, so it never outlives the opens it could belong to.
-        var earlyReleasedLeaseIDs: Set<String> = []
-        /// Monotonic time the last active lease or pending open ended; nil while active.
-        var releasedAt: UInt64?
+        /// slot's grant and `bindLease`), with the time each ended; the bind then adds nothing to
+        /// hold and counts that end as the lease's release. Only kept while an open is pending, so
+        /// it never outlives the opens it could belong to.
+        var earlyReleasedLeases: [String: UInt64] = [:]
+        /// Monotonic time the agent's latest granted lease ended; nil until one has. Only a granted
+        /// lease's end sets it: an open that fails or is cancelled never moves it.
+        var lastReleasedAt: UInt64?
 
         var isActive: Bool {
             !pendingTokens.isEmpty || !activeLeaseIDs.isEmpty
+        }
+
+        /// Start of the inactivity grace: the latest lease release, once nothing is active.
+        var graceStartedAt: UInt64? {
+            isActive ? nil : lastReleasedAt
+        }
+
+        /// An agent that holds nothing and never had a lease end keeps no reservation: its opens
+        /// all failed, so the device is free.
+        var holdsReservation: Bool {
+            isActive || lastReleasedAt != nil
+        }
+
+        mutating func recordRelease(at time: UInt64) {
+            lastReleasedAt = max(lastReleasedAt ?? time, time)
         }
 
         func holder() -> DeviceControlHolder {
@@ -103,7 +120,7 @@ public struct DeviceControlState: Sendable, Hashable {
     /// Current controlling agent for `deviceID` at `now`, or `nil` when free.
     public func holder(for deviceID: DeviceID, now: UInt64) -> DeviceControlHolder? {
         guard let entry = devices[deviceID]?.holder else { return nil }
-        if let releasedAt = entry.releasedAt, now >= releasedAt &+ graceNanoseconds {
+        if let graceStartedAt = entry.graceStartedAt, now >= graceStartedAt &+ graceNanoseconds {
             return nil
         }
         return entry.holder()
@@ -122,7 +139,7 @@ public struct DeviceControlState: Sendable, Hashable {
 
     /// Next monotonic timestamp when a grace period expires, if any device is in grace.
     public func nextDeadline() -> UInt64? {
-        devices.values.compactMap { $0.holder?.releasedAt.map { $0 &+ graceNanoseconds } }.min()
+        devices.values.compactMap { $0.holder?.graceStartedAt.map { $0 &+ graceNanoseconds } }.min()
     }
 
     /// Reserves control for `owner` before a Session opens, or throws `deviceControlConflict` when
@@ -149,7 +166,6 @@ public struct DeviceControlState: Sendable, Hashable {
             if let name = owner.clientName {
                 existing.clientName = name
             }
-            existing.releasedAt = nil
             record.holder = existing
             devices[deviceID] = record
             return (previous != existing.holder(), false)
@@ -161,8 +177,7 @@ public struct DeviceControlState: Sendable, Hashable {
             clientName: owner.clientName,
             since: now,
             pendingTokens: [token],
-            activeLeaseIDs: [],
-            releasedAt: nil
+            activeLeaseIDs: []
         )
         record.holder = created
         devices[deviceID] = record
@@ -170,12 +185,11 @@ public struct DeviceControlState: Sendable, Hashable {
     }
 
     /// Transfers a pending open token to its granted Session `leaseID`. A lease that already ended
-    /// (`leaseReleased` came first) holds nothing: its owner's grace starts at `now` instead.
+    /// (`leaseReleased` came first) holds nothing: its end counts as the owner's latest release.
     public mutating func bindLease(
         deviceID: DeviceID,
         token: String,
-        leaseID: String,
-        now: UInt64
+        leaseID: String
     ) -> Bool {
         guard var record = devices[deviceID] else { return false }
         if record.revokedPendingTokens.remove(token) != nil {
@@ -188,26 +202,25 @@ public struct DeviceControlState: Sendable, Hashable {
         }
         let previous = entry.holder()
         entry.pendingTokens.remove(token)
-        if entry.earlyReleasedLeaseIDs.remove(leaseID) != nil {
-            if !entry.isActive { entry.releasedAt = now }
+        if let releasedAt = entry.earlyReleasedLeases.removeValue(forKey: leaseID) {
+            entry.recordRelease(at: releasedAt)
         } else {
             entry.activeLeaseIDs.insert(leaseID)
-            entry.releasedAt = nil
         }
-        if entry.pendingTokens.isEmpty { entry.earlyReleasedLeaseIDs.removeAll() }
+        if entry.pendingTokens.isEmpty { entry.earlyReleasedLeases.removeAll() }
         record.holder = entry
         devices[deviceID] = record
         return previous != entry.holder()
     }
 
     /// Cleans up a pending open that failed or was cancelled before a Session lease was granted.
-    /// If this open created a brand-new reservation and nothing else is active, reverts to free
-    /// immediately so a failed open on an off device leaves no lingering control lock.
+    /// A failed open never starts, renews, or shortens the grace: once nothing is active, the
+    /// grace runs from the agent's latest lease release, or the device is free at once when no
+    /// lease of the agent ever ended, whichever open created the reservation and in whatever order
+    /// the opens fail.
     public mutating func cancelOpening(
         deviceID: DeviceID,
-        token: String,
-        createdNewReservation: Bool,
-        now: UInt64
+        token: String
     ) -> Bool {
         guard var record = devices[deviceID] else { return false }
         if record.revokedPendingTokens.remove(token) != nil {
@@ -219,17 +232,8 @@ public struct DeviceControlState: Sendable, Hashable {
         }
         let previous = entry.holder()
         entry.pendingTokens.remove(token)
-        if entry.pendingTokens.isEmpty { entry.earlyReleasedLeaseIDs.removeAll() }
-        if !entry.isActive {
-            if createdNewReservation {
-                record.holder = nil
-            } else {
-                entry.releasedAt = now
-                record.holder = entry
-            }
-        } else {
-            record.holder = entry
-        }
+        if entry.pendingTokens.isEmpty { entry.earlyReleasedLeases.removeAll() }
+        record.holder = entry.holdsReservation ? entry : nil
         devices[deviceID] = record.isEmpty ? nil : record
         return previous != record.holder?.holder()
     }
@@ -251,7 +255,7 @@ public struct DeviceControlState: Sendable, Hashable {
             // A release that beat the bind of its own lease: remember it, or the bind would leave a
             // lease nobody releases and the device locked. Without a pending open it is a stale call.
             if !entry.pendingTokens.isEmpty {
-                entry.earlyReleasedLeaseIDs.insert(leaseID)
+                entry.earlyReleasedLeases[leaseID] = now
                 record.holder = entry
                 devices[deviceID] = record
             }
@@ -259,12 +263,31 @@ public struct DeviceControlState: Sendable, Hashable {
         }
         let previous = entry.holder()
         entry.activeLeaseIDs.remove(leaseID)
-        if !entry.isActive {
-            entry.releasedAt = now
-        }
+        entry.recordRelease(at: now)
         record.holder = entry
         devices[deviceID] = record
         return previous != entry.holder()
+    }
+
+    /// Drops a lease that was granted and bound but never handed to its caller (the open was
+    /// cancelled right after the grant). Like a failed open, it neither starts nor renews the grace.
+    public mutating func abandonLease(
+        deviceID: DeviceID,
+        leaseID: String
+    ) -> Bool {
+        guard var record = devices[deviceID] else { return false }
+        if record.revokedLeaseIDs.remove(leaseID) != nil {
+            devices[deviceID] = record.isEmpty ? nil : record
+            return false
+        }
+        guard var entry = record.holder, entry.activeLeaseIDs.contains(leaseID) else {
+            return false
+        }
+        let previous = entry.holder()
+        entry.activeLeaseIDs.remove(leaseID)
+        record.holder = entry.holdsReservation ? entry : nil
+        devices[deviceID] = record.isEmpty ? nil : record
+        return previous != record.holder?.holder()
     }
 
     /// Immediately clears any active agent control reservation on `deviceID` (human Take Over or
@@ -305,8 +328,8 @@ public struct DeviceControlState: Sendable, Hashable {
     private mutating func expireDevice(_ deviceID: DeviceID, now: UInt64) -> Bool {
         guard var record = devices[deviceID],
               let entry = record.holder,
-              let releasedAt = entry.releasedAt,
-              now >= releasedAt &+ graceNanoseconds
+              let graceStartedAt = entry.graceStartedAt,
+              now >= graceStartedAt &+ graceNanoseconds
         else { return false }
         record.holder = nil
         devices[deviceID] = record.isEmpty ? nil : record
@@ -342,7 +365,6 @@ public struct DeviceControlState: Sendable, Hashable {
 actor DeviceControlCoordinator {
     struct PendingReservation: Sendable {
         let token: String
-        let createdNewReservation: Bool
     }
 
     private let clock: any RuntimeClock
@@ -389,16 +411,11 @@ actor DeviceControlCoordinator {
         } else {
             scheduleDeadline()
         }
-        return PendingReservation(token: token, createdNewReservation: outcome.createdNewReservation)
+        return PendingReservation(token: token)
     }
 
     func bindLease(deviceID: DeviceID, reservation: PendingReservation, leaseID: String) {
-        let changed = state.bindLease(
-            deviceID: deviceID,
-            token: reservation.token,
-            leaseID: leaseID,
-            now: clock.now()
-        )
+        let changed = state.bindLease(deviceID: deviceID, token: reservation.token, leaseID: leaseID)
         if changed {
             notify([deviceID])
         } else {
@@ -407,13 +424,16 @@ actor DeviceControlCoordinator {
     }
 
     func cancelOpening(deviceID: DeviceID, reservation: PendingReservation) {
-        let changed = state.cancelOpening(
-            deviceID: deviceID,
-            token: reservation.token,
-            createdNewReservation: reservation.createdNewReservation,
-            now: clock.now()
-        )
+        let changed = state.cancelOpening(deviceID: deviceID, token: reservation.token)
         if changed {
+            notify([deviceID])
+        } else {
+            scheduleDeadline()
+        }
+    }
+
+    func abandonLease(deviceID: DeviceID, leaseID: String) {
+        if state.abandonLease(deviceID: deviceID, leaseID: leaseID) {
             notify([deviceID])
         } else {
             scheduleDeadline()

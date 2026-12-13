@@ -767,7 +767,17 @@ public final class RuntimeCoordinator: Sendable {
             }
             throw error
         }
+        // A lease the caller never receives is a failed open: it gives control back without
+        // starting or renewing the agent's grace. Control forgets the lease before the slot
+        // releases it, so the release the sink reports later matches no lease and ends nothing.
         if let reservation {
+            do {
+                try Task.checkCancellation()
+            } catch {
+                await deviceControl.cancelOpening(deviceID: deviceID, reservation: reservation)
+                await slot.release(lease: grant.identity)
+                throw error
+            }
             await deviceControl.bindLease(
                 deviceID: deviceID,
                 reservation: reservation,
@@ -777,10 +787,10 @@ public final class RuntimeCoordinator: Sendable {
         do {
             try Task.checkCancellation()
         } catch {
-            await slot.release(lease: grant.identity)
             if reservation != nil {
-                await deviceControl.leaseReleased(deviceID: deviceID, leaseID: grant.identity.leaseID)
+                await deviceControl.abandonLease(deviceID: deviceID, leaseID: grant.identity.leaseID)
             }
+            await slot.release(lease: grant.identity)
             throw error
         }
         let deviceControl = self.deviceControl
