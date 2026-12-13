@@ -24,6 +24,7 @@ actor DaemonApplication {
     private let microphonePresetStore: DaemonMicrophonePresetStore
     private let microphoneSessions: DaemonMicrophoneSessions
     private let microphoneProvider: (any MicrophoneProvider)?
+    private let microphoneDriver: (any DaemonMicrophoneDriverControlling)?
     private let microphoneGrantSignal = ChangeSignal<Int>()
     private let microphoneTimelines = DaemonMicrophoneTimelines()
     private let deviceFrameStore: DaemonDeviceFrameStore
@@ -442,6 +443,7 @@ private let deviceModelStore: DaemonDeviceModelStore
         // The default never creates a tap (a probe that learns nothing); the bootstrap passes the real probe.
         systemAudio: SystemAudioRecordingIntent = SystemAudioRecordingIntent(probe: { .notDetermined }),
         microphoneProvider: (any MicrophoneProvider)? = nil,
+        microphoneDriver: (any DaemonMicrophoneDriverControlling)? = nil,
         commandLink: TrailCommandLink = TrailCommandLink(),
         simulatorProfileStore: (any SimulatorProfileConfiguring)? = nil,
         simulatorProfileOperations: (any SimulatorProfileOperating)? = nil,
@@ -487,6 +489,7 @@ private let deviceModelStore: DaemonDeviceModelStore
         self.quitSettings = DaemonQuitSettingsStore(dataDirectory: self.productDataDirectory)
         self.systemAudio = systemAudio
         self.microphoneProvider = microphoneProvider
+        self.microphoneDriver = microphoneDriver
         self.microphonePresetStore = DaemonMicrophonePresetStore(dataDirectory: self.productDataDirectory)
         let timelines = microphoneTimelines
         self.microphoneController = MicrophoneController(
@@ -3120,6 +3123,33 @@ private let deviceModelStore: DaemonDeviceModelStore
     func deleteMicrophonePreset(applicationID: String, id: String) async throws -> DaemonMicrophonePresetStore.Library {
         try requireAdmission()
         return try await microphonePresetStore.delete(applicationID: applicationID, id: id)
+    }
+
+    func microphoneDriverStatus() async throws -> DaemonMicrophoneDriverStatus {
+        try requireAdmission()
+        let driver = try requireMicrophoneDriver()
+        return await driver.status()
+    }
+
+    func changeMicrophoneDriver(
+        _ action: DaemonMicrophoneDriverAction
+    ) async throws -> DaemonMicrophoneDriverStatus {
+        try requireAdmission()
+        let driver = try requireMicrophoneDriver()
+        switch action {
+        case .install: return try await driver.install()
+        case .remove: return try await driver.remove()
+        }
+    }
+
+    private func requireMicrophoneDriver() throws -> any DaemonMicrophoneDriverControlling {
+        guard let microphoneDriver else {
+            throw TrailError(
+                code: .capabilityUnavailable,
+                message: "Trail Microphone is not available on this host."
+            )
+        }
+        return microphoneDriver
     }
 
     func microphone(deviceID: DeviceID, owner: SessionOwnerRequest) async throws -> MicrophoneState {

@@ -175,6 +175,46 @@ struct DaemonMicrophoneTests {
         _ = await application.beginShutdown().value
     }
 
+    private actor FakeDriver: DaemonMicrophoneDriverControlling {
+        private(set) var current: DaemonMicrophoneDriverStatus = .missing
+        private(set) var calls: [String] = []
+
+        func status() -> DaemonMicrophoneDriverStatus { current }
+
+        func install() throws -> DaemonMicrophoneDriverStatus {
+            calls.append("install")
+            current = .installed
+            return current
+        }
+
+        func remove() throws -> DaemonMicrophoneDriverStatus {
+            calls.append("remove")
+            current = .missing
+            return current
+        }
+    }
+
+    @Test("The driver is read without a device session and changed on request")
+    func driver() async throws {
+        let fake = FakeDriver()
+        let app = DaemonApplication(runtimeService: runtime, microphoneDriver: fake)
+        #expect(try await app.microphoneDriverStatus() == .missing)
+        #expect(try await app.changeMicrophoneDriver(.install) == .installed)
+        #expect(try await app.microphoneDriverStatus() == .installed)
+        #expect(try await app.changeMicrophoneDriver(.remove) == .missing)
+        #expect(await fake.calls == ["install", "remove"])
+        #expect(try await app.sessionSnapshots().isEmpty)
+        #expect(DaemonWireMapper.microphoneDriver(.notLoaded).status == .notLoaded)
+        _ = await app.beginShutdown().value
+    }
+
+    @Test("A host without the driver reports the capability as unavailable")
+    func driverUnavailable() async throws {
+        await #expect(throws: TrailError.self) { try await application.microphoneDriverStatus() }
+        await #expect(throws: TrailError.self) { try await application.changeMicrophoneDriver(.install) }
+        _ = await application.beginShutdown().value
+    }
+
     @Test("Only a recording on the same device receives the event, on its video clock")
     func timeline() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

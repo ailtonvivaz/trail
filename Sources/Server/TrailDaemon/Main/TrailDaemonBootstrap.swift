@@ -195,6 +195,7 @@ public enum TrailDaemonBootstrap {
             physicalDevicePreferences: physicalDevicePreferences,
             systemAudio: systemAudio,
             microphoneProvider: platform.microphoneProvider,
+            microphoneDriver: platform.microphoneDriver,
             simulatorProfileStore: platform.simulatorProfileStore,
             simulatorProfileOperations: platform.simulatorProfileOperations,
             platformSetupProviders: platform.platformSetupProviders,
@@ -322,6 +323,7 @@ public enum TrailDaemonBootstrap {
         let adapters: [any SessionAdapter]
         let toolProviders: [any ToolProvider]
         var microphoneProvider: (any MicrophoneProvider)?
+        var microphoneDriver: (any DaemonMicrophoneDriverControlling)?
         /// Work a previous daemon left unfinished on a device, undone before this one serves.
         var recoverPendingWork: @Sendable () async -> Void = {}
         /// How Trail runs Simulators: the config everyone shares, and the platform that applies it.
@@ -536,6 +538,13 @@ public enum TrailDaemonBootstrap {
                 androidDeviceToolsProvider,
             ],
             microphoneProvider: IOSSimulatorMicrophoneProvider(),
+            microphoneDriver: MicrophoneDriverAdapter(driver: TrailMicrophoneDriver(
+                sourceDirectory: configuration.iosSourceDirectory
+                    .appendingPathComponent("TrailMicrophone", isDirectory: true),
+                cacheDirectory: TrailPaths(dataHome: configuration.dataDirectory).cache
+                    .appendingPathComponent("microphone-driver", isDirectory: true),
+                commandExecutor: commandExecutor
+            )),
             recoverPendingWork: { await iosAdapter.recoverPendingSlimBoots() },
             simulatorProfileStore: profileStore,
             simulatorProfileOperations: iosAdapter,
@@ -641,6 +650,34 @@ extension TrailDaemonBootstrap {
         #endif
     }
 }
+
+#if os(macOS)
+/// Serves the daemon's driver operations from the Core Audio driver.
+private struct MicrophoneDriverAdapter: DaemonMicrophoneDriverControlling {
+    let driver: TrailMicrophoneDriver
+
+    func status() async -> DaemonMicrophoneDriverStatus {
+        Self.map(await driver.status())
+    }
+
+    func install() async throws -> DaemonMicrophoneDriverStatus {
+        Self.map(try await driver.install())
+    }
+
+    func remove() async throws -> DaemonMicrophoneDriverStatus {
+        Self.map(try await driver.remove())
+    }
+
+    private static func map(_ status: TrailMicrophoneDriver.Status) -> DaemonMicrophoneDriverStatus {
+        switch status {
+        case .installed: .installed
+        case .missing: .missing
+        case .outdated: .outdated
+        case .notLoaded: .notLoaded
+        }
+    }
+}
+#endif
 
 #if os(macOS) && canImport(TrailIOSDeviceIDevice)
 /// Bridges `FileDeviceOwnershipRegistry`'s heartbeat lock into `TrailIOSDevice.IOSNetworkDiscovery`.

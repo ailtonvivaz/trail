@@ -2,6 +2,18 @@ import TrailAPITypes
 import TrailTools
 
 extension DaemonWireMapper {
+    static func microphoneDriver(
+        _ status: DaemonMicrophoneDriverStatus
+    ) -> Components.Schemas.MicrophoneDriverState {
+        let wire: Components.Schemas.MicrophoneDriverState.StatusPayload = switch status {
+        case .installed: .installed
+        case .missing: .missing
+        case .outdated: .outdated
+        case .notLoaded: .notLoaded
+        }
+        return .init(status: wire)
+    }
+
     static func microphone(_ state: MicrophoneState) -> Components.Schemas.MicrophoneState {
         .init(
             deviceId: state.deviceID,

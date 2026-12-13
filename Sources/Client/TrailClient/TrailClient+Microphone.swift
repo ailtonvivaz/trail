@@ -18,6 +18,23 @@ public extension TrailClient {
             )
         }
     }
+
+    /// Reads whether Trail Microphone is installed. Never prompts.
+    func microphoneDriver() async throws -> MicrophoneDriverState {
+        try await withEnsuredHostWire { wire in
+            try await wire.microphoneDriver(clientKind: clientKind, clientInstanceID: clientInstanceID)
+        }
+    }
+
+    /// Installs or removes Trail Microphone. Shows the macOS administrator prompt and restarts
+    /// Core Audio, which interrupts sound on the Mac for a moment.
+    func changeMicrophoneDriver(_ action: MicrophoneDriverAction) async throws -> MicrophoneDriverState {
+        try await withEnsuredHostWire { wire in
+            try await wire.changeMicrophoneDriver(
+                action, clientKind: clientKind, clientInstanceID: clientInstanceID
+            )
+        }
+    }
 }
 
 public extension TrailObservationTopic where Value == MicrophoneState {
@@ -135,5 +152,82 @@ private extension MicrophoneState {
             },
             level: wire.level
         )
+    }
+}
+
+extension TrailClientWire {
+    func microphoneDriver(
+        clientKind: TrailClientKind,
+        clientInstanceID: String
+    ) async throws -> MicrophoneDriverState {
+        throw TrailClientError(code: .capabilityUnavailable, message: "Microphone driver is unavailable.")
+    }
+
+    func changeMicrophoneDriver(
+        _ action: MicrophoneDriverAction,
+        clientKind: TrailClientKind,
+        clientInstanceID: String
+    ) async throws -> MicrophoneDriverState {
+        throw TrailClientError(code: .capabilityUnavailable, message: "Microphone driver is unavailable.")
+    }
+}
+
+extension OpenAPIWireClient {
+    func microphoneDriver(
+        clientKind: TrailClientKind,
+        clientInstanceID: String
+    ) async throws -> MicrophoneDriverState {
+        do {
+            switch try await api.getMicrophoneDriver(
+                headers: .init(xTrailProtocolVersion: requestedProtocol.description),
+                body: .json(.init(
+                    clientKind: .init(rawValue: clientKind.rawValue) ?? .unknown,
+                    clientInstanceId: clientInstanceID
+                ))
+            ) {
+            case let .ok(response):
+                try validateProtocolHeader(response.headers.xTrailProtocolVersion)
+                return try MicrophoneDriverState(wire: response.body.json)
+            case let .default(_, response):
+                try validateProtocolHeader(response.headers.xTrailProtocolVersion)
+                throw try GeneratedModelMapper.clientError(response.body.json.error)
+            }
+        } catch { throw normalize(error) }
+    }
+
+    func changeMicrophoneDriver(
+        _ action: MicrophoneDriverAction,
+        clientKind: TrailClientKind,
+        clientInstanceID: String
+    ) async throws -> MicrophoneDriverState {
+        do {
+            switch try await api.changeMicrophoneDriver(
+                headers: .init(xTrailProtocolVersion: requestedProtocol.description),
+                body: .json(.init(
+                    clientKind: .init(rawValue: clientKind.rawValue) ?? .unknown,
+                    clientInstanceId: clientInstanceID,
+                    action: action == .install ? .install : .remove
+                ))
+            ) {
+            case let .ok(response):
+                try validateProtocolHeader(response.headers.xTrailProtocolVersion)
+                return try MicrophoneDriverState(wire: response.body.json)
+            case let .default(_, response):
+                try validateProtocolHeader(response.headers.xTrailProtocolVersion)
+                throw try GeneratedModelMapper.clientError(response.body.json.error)
+            }
+        } catch { throw normalize(error) }
+    }
+}
+
+private extension MicrophoneDriverState {
+    init(wire: Components.Schemas.MicrophoneDriverState) {
+        let status: Status = switch wire.status {
+        case .installed: .installed
+        case .missing: .missing
+        case .outdated: .outdated
+        case .notLoaded: .notLoaded
+        }
+        self.init(status: status)
     }
 }

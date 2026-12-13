@@ -481,6 +481,15 @@ protocol TrailClientWire: TrailClientCoreWire {
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> MicrophoneState
+    func microphoneDriver(
+        clientKind: TrailClientKind,
+        clientInstanceID: String
+    ) async throws -> MicrophoneDriverState
+    func changeMicrophoneDriver(
+        _ action: MicrophoneDriverAction,
+        clientKind: TrailClientKind,
+        clientInstanceID: String
+    ) async throws -> MicrophoneDriverState
     func describeCamera(
         deviceID: String,
         clientKind: TrailClientKind,

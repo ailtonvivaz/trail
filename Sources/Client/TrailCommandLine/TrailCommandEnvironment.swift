@@ -859,6 +859,8 @@ struct TrailCommandEnvironment: Sendable {
     let stopNetworkTraffic: @Sendable (String) async throws -> NetworkTrafficState
     let microphone: @Sendable (String) async throws -> MicrophoneState
     let setMicrophone: @Sendable (String, MicrophoneSelection) async throws -> MicrophoneState
+    let microphoneDriver: @Sendable () async throws -> MicrophoneDriverState
+    let changeMicrophoneDriver: @Sendable (MicrophoneDriverAction) async throws -> MicrophoneDriverState
     let describeCamera: @Sendable (String) async throws -> CameraDescriptionResult
     let setCameraSource: @Sendable (
         String,
@@ -1442,6 +1444,12 @@ struct TrailCommandEnvironment: Sendable {
         setMicrophone: @escaping @Sendable (String, MicrophoneSelection) async throws -> MicrophoneState = { _, _ in
             throw TrailClientError(code: .internal, message: "No microphone change operation was configured.")
         },
+        microphoneDriver: @escaping @Sendable () async throws -> MicrophoneDriverState = {
+            throw TrailClientError(code: .internal, message: "No microphone driver read operation was configured.")
+        },
+        changeMicrophoneDriver: @escaping @Sendable (MicrophoneDriverAction) async throws -> MicrophoneDriverState = { _ in
+            throw TrailClientError(code: .internal, message: "No microphone driver change operation was configured.")
+        },
         describeCamera: @escaping @Sendable (String) async throws -> CameraDescriptionResult = { _ in
             throw TrailClientError(code: .internal, message: "No Camera describe operation was configured.")
         },
@@ -1693,6 +1701,8 @@ struct TrailCommandEnvironment: Sendable {
         self.stopNetworkTraffic = stopNetworkTraffic
         self.microphone = microphone
         self.setMicrophone = setMicrophone
+        self.microphoneDriver = microphoneDriver
+        self.changeMicrophoneDriver = changeMicrophoneDriver
         self.describeCamera = describeCamera
         self.setCameraSource = setCameraSource
         self.confirmCameraActive = confirmCameraActive
@@ -1993,6 +2003,8 @@ struct TrailCommandEnvironment: Sendable {
             stopNetworkTraffic: { try await client.stopNetworkTraffic(deviceID: $0) },
             microphone: { try await client.microphone(deviceID: $0) },
             setMicrophone: { try await client.setMicrophone($1, deviceID: $0) },
+            microphoneDriver: { try await client.microphoneDriver() },
+            changeMicrophoneDriver: { try await client.changeMicrophoneDriver($0) },
             describeCamera: { try await client.describeCamera(deviceID: $0) },
             setCameraSource: { deviceID, selection in
                 try await client.setCameraSource(deviceID: deviceID, selection: selection)

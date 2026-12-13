@@ -610,6 +610,18 @@ extension APIProtocol {
         throw TrailClientError(code: .internal, message: "Unexpected microphone change.")
     }
 
+    func getMicrophoneDriver(
+        _ input: Operations.GetMicrophoneDriver.Input
+    ) async throws -> Operations.GetMicrophoneDriver.Output {
+        throw TrailClientError(code: .internal, message: "Unexpected microphone driver read.")
+    }
+
+    func changeMicrophoneDriver(
+        _ input: Operations.ChangeMicrophoneDriver.Input
+    ) async throws -> Operations.ChangeMicrophoneDriver.Output {
+        throw TrailClientError(code: .internal, message: "Unexpected microphone driver change.")
+    }
+
     func describeCamera(
         _ input: Operations.DescribeCamera.Input
     ) async throws -> Operations.DescribeCamera.Output {

@@ -59,6 +59,27 @@ public struct MicrophonePresetCollection: Codable, Hashable, Sendable {
     }
 }
 
+/// Whether Trail Microphone, the virtual input simulators use for file and speech sources, is installed.
+public struct MicrophoneDriverState: Codable, Equatable, Sendable {
+    public enum Status: String, Codable, CaseIterable, Equatable, Sendable {
+        case installed
+        case missing
+        case outdated
+        case notLoaded = "not_loaded"
+    }
+
+    public let status: Status
+
+    public init(status: Status) {
+        self.status = status
+    }
+}
+
+public enum MicrophoneDriverAction: String, Codable, Equatable, Sendable {
+    case install
+    case remove
+}
+
 public struct MicrophoneState: Codable, Equatable, Sendable {
     public let deviceID: String
     public let supportedSources: [String]

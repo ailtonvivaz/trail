@@ -1990,6 +1990,54 @@ paths:
                 $ref: "#/components/schemas/MicrophoneState"
         default:
           $ref: "#/components/responses/ErrorResponse"
+  /v0/microphone-driver-descriptions:
+    post:
+      operationId: getMicrophoneDriver
+      description: Whether Trail Microphone, the virtual input simulators use for file and speech sources, is installed on this Mac. Reading never prompts.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MicrophoneDriverRequest"
+      responses:
+        "200":
+          description: Trail Microphone status.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MicrophoneDriverState"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/microphone-driver-changes:
+    post:
+      operationId: changeMicrophoneDriver
+      description: Installs or removes Trail Microphone. Shows the macOS administrator prompt and restarts Core Audio, which interrupts sound on the Mac for a moment.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MicrophoneDriverChangeRequest"
+      responses:
+        "200":
+          description: Trail Microphone status after the change.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MicrophoneDriverState"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
   /v0/camera-descriptions:
     post:
       operationId: describeCamera
@@ -13874,6 +13922,33 @@ components:
         text: { type: string, description: Text to speak. }
         voice: { type: string, description: Speech voice identifier. }
         language: { type: string, description: Speech language tag. }
+    MicrophoneDriverRequest:
+      type: object
+      additionalProperties: false
+      required: [clientKind, clientInstanceId]
+      properties:
+        clientKind: { $ref: "#/components/schemas/ClientKind" }
+        clientInstanceId: { type: string, minLength: 1, maxLength: 256 }
+    MicrophoneDriverChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [clientKind, clientInstanceId, action]
+      properties:
+        clientKind: { $ref: "#/components/schemas/ClientKind" }
+        clientInstanceId: { type: string, minLength: 1, maxLength: 256 }
+        action:
+          type: string
+          enum: [install, remove]
+          description: install builds and installs the driver, or updates an older one. remove uninstalls it.
+    MicrophoneDriverState:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [installed, missing, outdated, not_loaded]
+          description: The virtual input simulators use for file and speech sources. installed is ready. missing is not installed. outdated is an older driver, install again to update it. not_loaded is current but Core Audio does not list it yet.
     MicrophoneState:
       type: object
       additionalProperties: false

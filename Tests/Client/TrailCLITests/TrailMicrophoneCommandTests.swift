@@ -38,6 +38,66 @@ struct TrailMicrophoneCommandTests {
         #expect(!text.contains("Sending audio"))
     }
 
+    @Test("driver status is the default and describes what to do for each state", arguments: [
+        (MicrophoneDriverState.Status.installed, "Trail Microphone: installed."),
+        (.missing, "Run trail microphone driver install."),
+        (.outdated, "Run trail microphone driver install."),
+        (.notLoaded, "Restart the Mac if it stays not loaded."),
+    ])
+    func driverStatus(status: MicrophoneDriverState.Status, line: String) async throws {
+        let backend = MicrophoneBackend()
+        backend.driver.withLock { $0 = status }
+        try await TrailCommand.execute(arguments: ["microphone", "driver"], environment: backend.environment)
+        #expect(backend.output.withLock { $0 }.contains(line))
+        #expect(backend.driverActions.withLock { $0 }.isEmpty)
+    }
+
+    @Test("driver status emits the stable envelope")
+    func driverStatusJSON() async throws {
+        let backend = MicrophoneBackend()
+        try await TrailCommand.execute(
+            arguments: ["microphone", "driver", "status", "--json"], environment: backend.environment
+        )
+        let envelope = try JSONDecoder().decode(
+            DriverEnvelope.self, from: Data(backend.output.withLock { $0 }.utf8)
+        )
+        #expect(envelope.command == "microphone.driver.status")
+        #expect(envelope.data == MicrophoneDriverState(status: .missing))
+    }
+
+    @Test("driver install runs the install action")
+    func driverInstall() async throws {
+        let backend = MicrophoneBackend()
+        try await TrailCommand.execute(
+            arguments: ["microphone", "driver", "install", "--json"], environment: backend.environment
+        )
+        #expect(backend.driverActions.withLock { $0 } == [.install])
+        let envelope = try JSONDecoder().decode(
+            DriverEnvelope.self, from: Data(backend.output.withLock { $0 }.utf8)
+        )
+        #expect(envelope.command == "microphone.driver.install")
+        #expect(envelope.data == MicrophoneDriverState(status: .installed))
+    }
+
+    @Test("driver remove stops without --confirm and removes with it")
+    func driverRemove() async throws {
+        let backend = MicrophoneBackend()
+        await #expect(throws: (any Error).self) {
+            try await TrailCommand.execute(
+                arguments: ["microphone", "driver", "remove"], environment: backend.environment
+            )
+        }
+        #expect(backend.driverActions.withLock { $0 }.isEmpty)
+        try await TrailCommand.execute(
+            arguments: ["microphone", "driver", "remove", "--confirm", "--json"], environment: backend.environment
+        )
+        #expect(backend.driverActions.withLock { $0 } == [.remove])
+        let envelope = try JSONDecoder().decode(
+            DriverEnvelope.self, from: Data(backend.output.withLock { $0 }.utf8)
+        )
+        #expect(envelope.command == "microphone.driver.remove")
+    }
+
     @Test("get reads the default device and includes recent activity")
     func get() async throws {
         let backend = MicrophoneBackend()
@@ -124,6 +184,11 @@ struct TrailMicrophoneCommandTests {
         let command: String
         let data: MicrophoneState
     }
+
+    private struct DriverEnvelope: Decodable {
+        let command: String
+        let data: MicrophoneDriverState
+    }
 }
 
 private final class MicrophoneBackend: Sendable {
@@ -131,6 +196,8 @@ private final class MicrophoneBackend: Sendable {
     let output = Mutex("")
     let errors = Mutex("")
     let deletions = Mutex<[String]>([])
+    let driver = Mutex(MicrophoneDriverState.Status.missing)
+    let driverActions = Mutex<[MicrophoneDriverAction]>([])
 
     static func state(_ deviceID: String, _ source: String) -> MicrophoneState {
         MicrophoneState(
@@ -174,6 +241,11 @@ private final class MicrophoneBackend: Sendable {
             setMicrophone: { deviceID, selection in
                 self.selections.withLock { $0.append(selection) }
                 return Self.state(deviceID, selection.source)
+            },
+            microphoneDriver: { MicrophoneDriverState(status: self.driver.withLock { $0 }) },
+            changeMicrophoneDriver: { action in
+                self.driverActions.withLock { $0.append(action) }
+                return MicrophoneDriverState(status: action == .install ? .installed : .missing)
             },
             openSessionHold: { _ in throw unexpected },
             waitForInterrupt: {

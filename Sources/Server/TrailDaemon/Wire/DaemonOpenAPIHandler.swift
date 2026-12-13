@@ -3830,6 +3830,47 @@ struct DaemonOpenAPIHandler: APIProtocol {
         }
     }
 
+    func getMicrophoneDriver(
+        _ input: Operations.GetMicrophoneDriver.Input
+    ) async throws -> Operations.GetMicrophoneDriver.Output {
+        let context = requestContext(for: input.headers.xTrailProtocolVersion)
+        do {
+            let context = try context.get()
+            let status = try await application.microphoneDriverStatus()
+            return .ok(.init(
+                headers: .init(xTrailProtocolVersion: context.protocolText),
+                body: .json(DaemonWireMapper.microphoneDriver(status))
+            ))
+        } catch {
+            let failure = errorResponse(error, context: context)
+            return .default(statusCode: failure.statusCode, failure.response)
+        }
+    }
+
+    func changeMicrophoneDriver(
+        _ input: Operations.ChangeMicrophoneDriver.Input
+    ) async throws -> Operations.ChangeMicrophoneDriver.Output {
+        let context = requestContext(for: input.headers.xTrailProtocolVersion)
+        do {
+            let context = try context.get()
+            let wire: Components.Schemas.MicrophoneDriverChangeRequest = switch input.body {
+            case let .json(request): request
+            }
+            let action: DaemonMicrophoneDriverAction = switch wire.action {
+            case .install: .install
+            case .remove: .remove
+            }
+            let status = try await application.changeMicrophoneDriver(action)
+            return .ok(.init(
+                headers: .init(xTrailProtocolVersion: context.protocolText),
+                body: .json(DaemonWireMapper.microphoneDriver(status))
+            ))
+        } catch {
+            let failure = errorResponse(error, context: context)
+            return .default(statusCode: failure.statusCode, failure.response)
+        }
+    }
+
     func describeCamera(
         _ input: Operations.DescribeCamera.Input,
     ) async throws -> Operations.DescribeCamera.Output {

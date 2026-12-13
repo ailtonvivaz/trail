@@ -6,7 +6,10 @@ struct MicrophoneCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "microphone",
         abstract: "Read or change the device's microphone input.",
-        subcommands: [MicrophoneGetCommand.self, MicrophoneSetCommand.self, MicrophonePresetsCommand.self],
+        subcommands: [
+            MicrophoneGetCommand.self, MicrophoneSetCommand.self, MicrophonePresetsCommand.self,
+            MicrophoneDriverCommand.self,
+        ],
         defaultSubcommand: MicrophoneGetCommand.self
     )
 }
@@ -54,28 +57,28 @@ private struct MicrophoneSetCommand: AsyncParsableCommand {
         commandName: "set",
         abstract: "Choose the device's microphone input.",
         discussion: """
-        Check supported sources with 'trail microphone get'. On iOS Simulator, host uses the Mac's default \
-        input for the entire simulator. The host source requires --app to track one app. Start recording in the app \
-        and review any access requests in iOS and macOS. Use off to restore the previous input if it hasn't \
-        changed. This leaves the microphone available to apps.
+        Check supported sources with 'trail microphone get'. On iOS Simulator the choice covers the entire \
+        simulator and --app names the app to follow. File, speech and silence need Trail Microphone ('trail \
+        microphone driver install'); each recording by the app plays the audio from the start. Host uses the Mac's \
+        default input. It carries real sound from around the Mac: select it only when a person asks, never as an \
+        automation step. The app still needs its own microphone permission. Use off to restore the previous \
+        input if it hasn't changed.
         """
     )
 
     @OptionGroup var options: MicrophoneOptions
+    @OptionGroup var input: MicrophoneSourceOptions
 
-    @Argument(help: "Use host to select the Mac input or off to release it.")
-    var source: String
-
-    @Option(name: .long, help: "Bundle identifier of the installed app to observe. Required for host.")
+    @Option(name: .long, help: "Bundle identifier of the installed app to follow. Required on iOS Simulator except for off.")
     var app: String?
 
     mutating func run() async throws {
-        try await options.run(command: "microphone.set", selection: .init(source: source, applicationID: app))
+        try await options.run(command: "microphone.set", selection: input.selection(app: app))
     }
 }
 
 private struct MicrophoneSourceOptions: ParsableArguments {
-    @Argument(help: "Input source.")
+    @Argument(help: "Input source. Check supported sources with 'trail microphone get'.")
     var source: String
 
     @Option(name: .long, help: "Absolute path to the audio file on the host.")
@@ -238,6 +241,101 @@ private struct MicrophonePresetsCommand: ParsableCommand {
                     )
                 }
                 return try await applications.deleteMicrophonePreset(app, id)
+            }
+        }
+    }
+}
+
+private struct MicrophoneDriverCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "driver",
+        abstract: "Check, install or remove Trail Microphone, the virtual input for file and speech sources.",
+        subcommands: [Status.self, Install.self, Remove.self],
+        defaultSubcommand: Status.self
+    )
+
+    struct Options: ParsableArguments {
+        @Flag(name: .long, help: "Emit one stable JSON result envelope.")
+        var json = false
+
+        func run(
+            _ command: String,
+            action: @escaping @Sendable (TrailCommandEnvironment) async throws -> MicrophoneDriverState
+        ) async throws {
+            try await runCommand(command: command, json: json) { environment, output in
+                let state = try await action(environment)
+                try output.success(command: command, payload: state, json: json, human: Self.description(state))
+            }
+        }
+
+        static func description(_ state: MicrophoneDriverState) -> String {
+            switch state.status {
+            case .installed:
+                "Trail Microphone: installed."
+            case .missing:
+                "Trail Microphone: not installed. Run trail microphone driver install."
+            case .outdated:
+                "Trail Microphone: outdated. Run trail microphone driver install."
+            case .notLoaded:
+                "Trail Microphone: installed but not loaded. Restart the Mac if it stays not loaded."
+            }
+        }
+    }
+
+    struct Status: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "status",
+            abstract: "Show whether Trail Microphone is installed. Never prompts."
+        )
+        @OptionGroup var options: Options
+
+        mutating func run() async throws {
+            try await options.run("microphone.driver.status") { try await $0.microphoneDriver() }
+        }
+    }
+
+    struct Install: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "install",
+            abstract: "Install or update Trail Microphone.",
+            discussion: """
+            Shows the macOS administrator prompt and restarts Core Audio, which interrupts sound on the Mac \
+            for a moment. Needed only for the file and speech sources.
+            """
+        )
+        @OptionGroup var options: Options
+
+        mutating func run() async throws {
+            try await options.run("microphone.driver.install") { try await $0.changeMicrophoneDriver(.install) }
+        }
+    }
+
+    struct Remove: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "remove",
+            abstract: "Remove Trail Microphone.",
+            discussion: """
+            Shows the macOS administrator prompt and restarts Core Audio, which interrupts sound on the Mac \
+            for a moment. Requires --confirm.
+            """
+        )
+        @OptionGroup var options: Options
+        @OptionGroup var confirmation: TrailConfirmationOptions
+
+        mutating func run() async throws {
+            let confirmed = confirmation.confirm
+            try await options.run("microphone.driver.remove") { environment in
+                guard confirmed else {
+                    throw TrailClientError(
+                        code: .confirmationRequired,
+                        message: "Removing Trail Microphone requires --confirm.",
+                        details: [
+                            .init(key: "effect", value: "remove_microphone_driver"),
+                            .init(key: "summary", value: "Remove Trail Microphone from this Mac."),
+                        ]
+                    )
+                }
+                return try await environment.changeMicrophoneDriver(.remove)
             }
         }
     }

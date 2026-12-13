@@ -80,6 +80,34 @@ struct TrailClientMicrophoneWireTests {
         }
     }
 
+    @Test("The driver status maps every wire value and sends the caller's identity")
+    func driverStatus() async throws {
+        let api = MicrophoneAPIStub(driverStatus: .notLoaded)
+        let wire = OpenAPIWireClient(api: api)
+        let state = try await wire.microphoneDriver(clientKind: .cli, clientInstanceID: "test-driver")
+        #expect(state == MicrophoneDriverState(status: .notLoaded))
+        let input = try #require(await api.driverRead)
+        let request: Components.Schemas.MicrophoneDriverRequest = switch input.body {
+        case let .json(body): body
+        }
+        #expect(request == .init(clientKind: .cli, clientInstanceId: "test-driver"))
+        let wireValues = Components.Schemas.MicrophoneDriverState.StatusPayload.allCases.map(\.rawValue)
+        #expect(wireValues == MicrophoneDriverState.Status.allCases.map(\.rawValue))
+    }
+
+    @Test("Install and remove send their action and return the status after the change")
+    func driverChange() async throws {
+        let api = MicrophoneAPIStub(driverStatus: .installed)
+        let wire = OpenAPIWireClient(api: api)
+        let installed = try await wire.changeMicrophoneDriver(
+            .install, clientKind: .cli, clientInstanceID: "test-install"
+        )
+        #expect(installed == MicrophoneDriverState(status: .installed))
+        _ = try await wire.changeMicrophoneDriver(.remove, clientKind: .cli, clientInstanceID: "test-remove")
+        let actions = await api.driverActions
+        #expect(actions == [.install, .remove])
+    }
+
     @Test("Saving a loop returns its assigned identifier and the same collection the app observes")
     func savePreset() async throws {
         let api = MicrophoneAPIStub()
@@ -144,6 +172,36 @@ struct TrailClientMicrophoneWireTests {
 
 private actor MicrophoneAPIStub: APIProtocol {
     private struct UnexpectedCall: Error {}
+
+    private let driverStatus: Components.Schemas.MicrophoneDriverState.StatusPayload
+    private(set) var driverRead: Operations.GetMicrophoneDriver.Input?
+    private(set) var driverActions: [Components.Schemas.MicrophoneDriverChangeRequest.ActionPayload] = []
+
+    init(driverStatus: Components.Schemas.MicrophoneDriverState.StatusPayload = .missing) {
+        self.driverStatus = driverStatus
+    }
+
+    func getMicrophoneDriver(
+        _ input: Operations.GetMicrophoneDriver.Input
+    ) async throws -> Operations.GetMicrophoneDriver.Output {
+        driverRead = input
+        return .ok(.init(
+            headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),
+            body: .json(.init(status: driverStatus))
+        ))
+    }
+
+    func changeMicrophoneDriver(
+        _ input: Operations.ChangeMicrophoneDriver.Input
+    ) async throws -> Operations.ChangeMicrophoneDriver.Output {
+        switch input.body {
+        case let .json(body): driverActions.append(body.action)
+        }
+        return .ok(.init(
+            headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),
+            body: .json(.init(status: driverStatus))
+        ))
+    }
 
     func getHealth(_ input: Operations.GetHealth.Input) async throws -> Operations.GetHealth.Output {
         throw UnexpectedCall()
