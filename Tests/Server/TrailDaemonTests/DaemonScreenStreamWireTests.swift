@@ -1312,6 +1312,51 @@ struct DaemonScreenStreamWireTests {
         #expect(await mailbox.next() == nil)
     }
 
+    @Test("a client that stops reading never makes the mailbox hold more than its byte bound", .timeLimit(.minutes(1)))
+    func stalledReaderKeepsMailboxWithinByteBound() async {
+        let bound = 100
+        let mailbox = DaemonScreenStreamOutboundMailbox<Int>(
+            capacity: 4,
+            maximumBufferedBytes: bound,
+            maximumElementBytes: 4 * bound,
+            byteCount: { $0 },
+            maximumWaitingSenders: 2
+        )
+        // The writer is stuck on a write the slow client never accepts.
+        #expect(await mailbox.send(60))
+        #expect(await mailbox.next() == 60)
+
+        // Deltas fill the buffer up to its byte bound; the next ones wait for room.
+        #expect(await mailbox.send(40))
+        #expect(await mailbox.send(50))
+        let waitingDelta = Task { await mailbox.send(60) }
+        let waitingKeyframe = Task { await mailbox.send(300) }
+        while await mailbox.statisticsSnapshot().pendingSendCount < 2 { await Task.yield() }
+        // Producers beyond the waiting bound are refused instead of queued.
+        #expect(!(await mailbox.send(70)))
+
+        let stalled = await mailbox.statisticsSnapshot()
+        #expect(stalled.bufferedByteCount <= UInt64(bound))
+        #expect(stalled.bufferedElementCount == 2)
+
+        // The client reads again: everything is delivered in order, the newest keyframe last,
+        // and the buffer never exceeds its bound on the way.
+        await mailbox.didWrite()
+        var delivered: [Int] = []
+        while delivered.count < 4 {
+            guard let element = await mailbox.next() else { break }
+            delivered.append(element)
+            let snapshot = await mailbox.statisticsSnapshot()
+            #expect(snapshot.bufferedByteCount <= UInt64(bound))
+            await mailbox.didWrite()
+        }
+        #expect(delivered == [40, 50, 60, 300])
+        #expect(await waitingDelta.value)
+        #expect(await waitingKeyframe.value)
+        await mailbox.finish()
+        #expect(await mailbox.next() == nil)
+    }
+
     @Test("an oversized element behind a queued delta is delivered once the writer parks", .timeLimit(.minutes(1)))
     func oversizedElementBehindQueuedElement() async {
         let mailbox = DaemonScreenStreamOutboundMailbox<Int>(

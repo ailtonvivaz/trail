@@ -66,12 +66,16 @@ TrailClientNameHeader.apply(endpoint, to: &request)
 }
 
 #if !os(Windows)
-private actor FoundationScreenStreamSocket: ScreenStreamSocket {
+actor FoundationScreenStreamSocket: ScreenStreamSocket {
     private let task: URLSessionWebSocketTask
     private var closed = false
 
     init(request: URLRequest, session: URLSession = .shared) {
         self.task = session.webSocketTask(with: request)
+        // The default (1 MiB) refuses valid media messages; the receive ceiling of this channel
+        // is the largest message the binary codec admits. Text events keep their own, smaller
+        // limit in `ScreenStreamProtocol`.
+        task.maximumMessageSize = ScreenStreamBinaryLimits.maximumMessageBytes
         task.resume()
     }
 
@@ -88,8 +92,17 @@ private actor FoundationScreenStreamSocket: ScreenStreamSocket {
         guard !closed else { throw Self.cancelled() }
         do {
             switch try await task.receive() {
-            case let .string(text): return .text(text)
-            case let .data(data): return .binary(data)
+            case let .string(text):
+                // The transport ceiling is sized for media; text events keep their own, smaller one.
+                guard text.utf8.count <= ScreenStreamProtocol.maximumTextFrameBytes else {
+                    throw Self.messageTooBig()
+                }
+                return .text(text)
+            case let .data(data):
+                guard data.count <= ScreenStreamBinaryLimits.maximumMessageBytes else {
+                    throw Self.messageTooBig()
+                }
+                return .binary(data)
             @unknown default:
                 throw TrailClientError(
                     code: .protocolMismatch,
@@ -110,6 +123,10 @@ private actor FoundationScreenStreamSocket: ScreenStreamSocket {
     private func normalize(_ error: any Error) -> TrailClientError {
         if let error = error as? TrailClientError { return error }
         if error is CancellationError { return Self.cancelled() }
+        // URLSession reports a message above `maximumMessageSize` as EMSGSIZE.
+        if (error as NSError).isMessageTooLong {
+            return Self.messageTooBig()
+        }
         if let response = task.response as? HTTPURLResponse {
             switch response.statusCode {
             case 401:
@@ -165,8 +182,20 @@ private actor FoundationScreenStreamSocket: ScreenStreamSocket {
         )
     }
 
+    private static func messageTooBig() -> TrailClientError {
+        TrailClientError(
+            code: .protocolMismatch,
+            message: "The daemon sent a screen stream message larger than the protocol allows."
+        )
+    }
+
     private static func cancelled() -> TrailClientError {
         TrailClientError(code: .cancelled, message: "The screen stream was cancelled.")
+    }
+}
+private extension NSError {
+    var isMessageTooLong: Bool {
+        domain == NSPOSIXErrorDomain && code == Int(EMSGSIZE)
     }
 }
 #endif
