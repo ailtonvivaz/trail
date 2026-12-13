@@ -7,12 +7,18 @@ import TrailToolCalls
 public enum TrailActionBatchVariables {
     public static let environmentPrefix = "TRAIL_VAR_"
 
-    /// The values of every name the steps use. A name with no value refuses the batch before it runs.
+    /// The arguments a `${NAME}` may fill: text typed into the app and the query that finds a field.
+    /// Anywhere else (a URL, launch arguments) the value could leave the device, so it is refused.
+    public static let argumentsTakingVariables: Set<String> = ["text", "query"]
+
+    /// The values of every name the steps use. A name with no value, or one outside `text` and
+    /// `query`, refuses the batch before it runs.
     public static func resolve(
         steps: [TrailActionBatchStep],
         explicit: [String: String] = [:],
         environment: [String: String]
     ) throws -> [String: String] {
+        try requireVariablesInTextAndQuery(steps)
         var values: [String: String] = [:]
         var missing: [String] = []
         for name in names(in: steps) {
@@ -32,6 +38,26 @@ public enum TrailActionBatchVariables {
             )
         }
         return values
+    }
+
+    private static func requireVariablesInTextAndQuery(_ steps: [TrailActionBatchStep]) throws {
+        for (offset, step) in steps.enumerated() {
+            for (tool, arguments) in step {
+                guard case let .object(arguments) = arguments else { continue }
+                for (key, value) in arguments where !argumentsTakingVariables.contains(key) {
+                    if let name = names(in: [[key: value]]).first {
+                        throw TrailClientError(
+                            code: .invalidArgument,
+                            message: "Step \(offset + 1) (\(tool)): ${\(name)} goes only in text or query, never in \(key).",
+                            details: [
+                                .init(key: "step", value: String(offset + 1)),
+                                .init(key: "field", value: key),
+                            ]
+                        )
+                    }
+                }
+            }
+        }
     }
 
     /// The `${NAME}` names the steps use, in order, once each.

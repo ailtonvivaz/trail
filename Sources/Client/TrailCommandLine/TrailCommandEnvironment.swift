@@ -876,6 +876,8 @@ struct TrailCommandEnvironment: Sendable {
     ) async throws -> SynchronizationWaitResult
     /// Scenario validate/run/schema.
     let scenario: TrailCLIScenarioOperations
+    /// Action batches and element assertions.
+    let batch: TrailCLIBatchOperations
     let currentDirectory: URL
     let readStandardInput: @Sendable () throws -> Data
     let writeFile: @Sendable (Data, URL, Bool) throws -> Void
@@ -1512,6 +1514,7 @@ struct TrailCommandEnvironment: Sendable {
             )
         },
         scenario: TrailCLIScenarioOperations = .unconfigured,
+        batch: TrailCLIBatchOperations = .unconfigured,
         currentDirectory: URL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
         readStandardInput: @escaping @Sendable () throws -> Data = {
             FileHandle.standardInput.readDataToEndOfFile()
@@ -1655,6 +1658,7 @@ struct TrailCommandEnvironment: Sendable {
         self.waitForSynchronization = waitForSynchronization
         self.waitForElement = waitForElement
         self.scenario = scenario
+        self.batch = batch
         self.currentDirectory = currentDirectory
         self.readStandardInput = readStandardInput
         self.writeFile = writeFile
@@ -2011,6 +2015,7 @@ struct TrailCommandEnvironment: Sendable {
                 )
             },
             scenario: .live(client),
+            batch: .live(client),
             currentDirectory: URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
             writeFile: { data, destination, overwrite in
                 try TrailScreenshotFile.write(

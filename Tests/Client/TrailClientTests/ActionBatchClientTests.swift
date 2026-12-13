@@ -133,3 +133,19 @@ struct ActionBatchVariablesTests {
         }
     }
 }
+
+extension ActionBatchVariablesTests {
+    @Test("A variable outside text and query is refused, so its value cannot leave in a URL")
+    func onlyTextAndQuery() {
+        #expect(throws: TrailClientError(
+            code: .invalidArgument,
+            message: "Step 1 (open_url): ${PASSWORD} goes only in text or query, never in url.",
+            details: [.init(key: "step", value: "1"), .init(key: "field", value: "url")]
+        )) {
+            try TrailActionBatchVariables.resolve(
+                steps: [["open_url": .object(["url": .string("https://example.com/?p=${PASSWORD}")])]],
+                environment: ["TRAIL_VAR_PASSWORD": "hunter2"]
+            )
+        }
+    }
+}

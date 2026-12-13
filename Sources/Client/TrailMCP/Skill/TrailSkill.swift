@@ -93,7 +93,7 @@ public enum TrailSkill {
         "wait_for_element": "trail wait element",
         "run_batch": "trail batch run <file|-> [--env NAME=value] [--env-file <path>] [--confirm]",
         "get_batch": "trail batch show <batchId>",
-        "assert_element": "trail assert element <query> --until <state>",
+        "assert_element": "trail assert element <until> <query>",
         "wait_for_state_change": "trail observe",
         "probe_stream": "trail stream",
         "get_fold": "trail fold",
