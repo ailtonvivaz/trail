@@ -15,6 +15,7 @@ struct TrailMCPToolContractTests {
     static let destructiveTools: Set<String> = [
         "erase_app",
         "run_scenario",
+        "run_batch",
         "delete_capture",
         "forget_device",
         "delete_device",

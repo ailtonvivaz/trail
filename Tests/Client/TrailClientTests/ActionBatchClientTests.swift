@@ -95,3 +95,41 @@ struct ActionBatchClientTests {
         #expect(back == step)
     }
 }
+
+@Suite("Action batch variables")
+struct ActionBatchVariablesTests {
+    private let steps: [TrailActionBatchStep] = [
+        ["fill": .object(["query": .string("login.email"), "text": .string("${EMAIL}")])],
+        ["fill": .object(["query": .string("login.password"), "text": .string("${PASSWORD}")])],
+    ]
+
+    @Test("Explicit values win over TRAIL_VAR_ ones, and nothing else is read")
+    func resolves() throws {
+        let values = try TrailActionBatchVariables.resolve(
+            steps: steps,
+            explicit: ["EMAIL": "ada@example.com"],
+            environment: [
+                "TRAIL_VAR_EMAIL": "grace@example.com",
+                "TRAIL_VAR_PASSWORD": "hunter2",
+                "GITHUB_TOKEN": "never-read",
+            ]
+        )
+
+        #expect(values == ["EMAIL": "ada@example.com", "PASSWORD": "hunter2"])
+    }
+
+    @Test("A name set only without the prefix has no value")
+    func unprefixedIsIgnored() {
+        #expect(throws: TrailClientError(
+            code: .invalidArgument,
+            message: "No value for ${PASSWORD}. Set TRAIL_VAR_PASSWORD in the environment.",
+            details: [.init(key: "variable", value: "PASSWORD")]
+        )) {
+            try TrailActionBatchVariables.resolve(
+                steps: steps,
+                explicit: ["EMAIL": "ada@example.com"],
+                environment: ["PASSWORD": "hunter2"]
+            )
+        }
+    }
+}

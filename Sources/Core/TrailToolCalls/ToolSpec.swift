@@ -14,6 +14,11 @@ package enum ToolCallDefaults {
 
 /// One tool a plan can call: its argument keys, how it reads in a line, and how its arguments become
 /// the wire request of its own call.
+/// The tools a batch or scenario step can call, in the order they are documented.
+public enum ToolCallTools {
+    public static var names: [String] { ToolSpec.all.map(\.name) }
+}
+
 struct ToolSpec: Sendable {
     let name: String
     let keys: Set<String>

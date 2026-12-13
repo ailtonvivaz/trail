@@ -58,7 +58,7 @@ extension TrailToolset {
     var summary: String {
         switch self {
         case .basic:
-            "the loop (snapshot, gestures, waits, screenshot), devices and apps; always on"
+            "the loop (snapshot, gestures, waits, batches, assertions, screenshot), devices and apps; always on"
         case .device:
             "device sessions and ownership, wireless, fold, rotation, permissions, biometrics, region, accessibility settings, erase/export app"
         case .inspector:
@@ -94,6 +94,7 @@ extension TrailToolset {
                 "press_key", "press_button", "go_home", "go_back", "open_app_switcher", "shake",
                 "scroll",
                 "wait_for_screen_change", "wait_for_settled", "wait_for_element",
+                "run_batch", "get_batch", "assert_element",
                 "take_screenshot",
                 "list_devices", "start_device", "stop_device", "use_device", "get_screen",
                 "list_apps", "get_app", "launch_app", "terminate_app", "install_app", "open_url", "select_app",

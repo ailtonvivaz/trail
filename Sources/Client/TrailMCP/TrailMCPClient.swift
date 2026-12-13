@@ -292,6 +292,23 @@ protocol TrailMCPClient: Sendable {
         pollIntervalMilliseconds: UInt64
     ) async throws -> SynchronizationWaitResult
     func openScreenStreamProbe(deviceID: String) async throws -> any TrailMCPScreenStreamHandle
+    // Action batches and assertions.
+    func runActionBatch(
+        deviceID: String,
+        steps: [TrailActionBatchStep],
+        secrets: [String: String],
+        batchID: String,
+        agentEvidence: Bool
+    ) async throws -> TrailActionBatchResult
+    func readActionBatch(batchID: String) async throws -> TrailActionBatchDetail
+    func assertElement(
+        deviceID: String,
+        applicationID: String?,
+        condition: ElementWaitCondition,
+        timeoutMilliseconds: UInt64,
+        pollIntervalMilliseconds: UInt64?,
+        agentEvidence: Bool
+    ) async throws -> TrailElementAssertion
 
     func toolCapabilities(deviceID: String) async throws -> ToolCapabilityReport
     func readLogBackfill(
@@ -1048,6 +1065,30 @@ extension TrailMCPClient {
 
     func reconnectReactNative(deviceID _: String, applicationID _: String) async throws -> ReactNativeStatus {
         throw TrailClientError(code: .capabilityUnavailable, message: "React Native inspection is unavailable.")
+    }
+}
+
+/// Clients without action batches (benchmark harness) refuse them by name.
+extension TrailMCPClient {
+    func runActionBatch(
+        deviceID _: String,
+        steps _: [TrailActionBatchStep],
+        secrets _: [String: String],
+        batchID _: String,
+        agentEvidence _: Bool
+    ) async throws -> TrailActionBatchResult { throw Self.batchUnavailable() }
+    func readActionBatch(batchID _: String) async throws -> TrailActionBatchDetail { throw Self.batchUnavailable() }
+    func assertElement(
+        deviceID _: String,
+        applicationID _: String?,
+        condition _: ElementWaitCondition,
+        timeoutMilliseconds _: UInt64,
+        pollIntervalMilliseconds _: UInt64?,
+        agentEvidence _: Bool
+    ) async throws -> TrailElementAssertion { throw Self.batchUnavailable() }
+
+    private static func batchUnavailable() -> TrailClientError {
+        TrailClientError(code: .capabilityUnavailable, message: "This client does not run action batches.")
     }
 }
 
