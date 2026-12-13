@@ -281,24 +281,12 @@ public struct SynchronizationWaitRequest: Sendable, Hashable {
             )
         }
         if policy.mode == .element {
-            guard applicationID != nil else {
-                throw TrailError(
-                    code: .invalidArgument,
-                    message: "An element wait requires an application identifier."
-                )
-            }
             guard policy.signal == .semantic, baseline == nil, visualBaseline == nil else {
                 throw TrailError(
                     code: .invalidArgument,
                     message: "An element wait reads the element itself; it takes no signal or baseline."
                 )
             }
-        }
-        guard !policy.signal.includesSemantic || applicationID != nil else {
-            throw TrailError(
-                code: .invalidArgument,
-                message: "Semantic synchronization requires an application identifier."
-            )
         }
         if let policyApplicationID = policy.applicationID,
            policyApplicationID != applicationID

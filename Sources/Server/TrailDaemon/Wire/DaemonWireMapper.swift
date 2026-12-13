@@ -3016,15 +3016,12 @@ enum DaemonWireMapper {
     private static func elementQuery(
         _ source: Components.Schemas.ElementQuery,
     ) throws -> TrailRuntime.ElementQuery {
-        var stableID: String?
+        var resolved: AgentScreenReferences.Reference?
         if let reference = source.elementId {
             // `e23` names an element of the last screen shown for the device. It becomes that
             // element's identity here, and the Runtime finds it again in a fresh read.
-            guard let deviceID = AgentScreenReferences.device,
-                  let identity = AgentScreenReferences.shared.stableID(
-                      forReference: reference,
-                      deviceID: deviceID
-                  )
+            guard let reader = AgentScreenReferences.reader,
+                  let identity = AgentScreenReferences.shared.resolve(reference, for: reader)
             else {
                 throw TrailRuntime.TrailError(
                     code: .targetNotFound,
@@ -3033,7 +3030,7 @@ enum DaemonWireMapper {
                     details: [.init(key: "reason", value: "stale_ref")]
                 )
             }
-            stableID = identity
+            resolved = identity
         }
         return try .init(
             value: source.value,
@@ -3041,8 +3038,9 @@ enum DaemonWireMapper {
             accessibilityIdentifier: source.accessibilityIdentifier,
             role: source.role.map(runtimePerceptionRole),
             index: source.index,
-            stableID: stableID,
+            stableID: resolved?.stableID,
             elementReference: source.elementId,
+            referenceScreen: resolved?.screen,
         )
     }
 

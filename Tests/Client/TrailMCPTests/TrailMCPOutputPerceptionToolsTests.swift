@@ -38,7 +38,7 @@ struct TrailMCPOutputPerceptionToolsTests {
       definitions.first { $0.tool.name == "snapshot" }
     )
     let perceptionInput = try schemaObject(perception.tool.inputSchema)
-    #expect(perceptionInput["required"] == ["applicationId"])
+    #expect(perceptionInput["required"] == nil)
 
     // The brief's `elements` (format: full) carry the bounded agent projection.
     let perceptionSchema = try #require(perception.tool.outputSchema)
@@ -271,7 +271,16 @@ struct TrailMCPOutputPerceptionToolsTests {
     #expect(structuredJSON.contains(capture.sha256))
   }
 
-  @Test("perception requires an application and rejects unknown arguments before device lookup")
+  @Test("One request reads the focused surface without an application")
+  func focusedSnapshot() async throws {
+    let snapshot = samplePerceptionSnapshot(deviceID: "device-a", applicationID: "com.example.app")
+    let fake = FakeTrailMCPClient(handlers: .init(capturePerceptionSnapshot: { _, _ in snapshot }))
+    let tool = try definition(named: "snapshot", in: OutputPerceptionTools.definitions(client: fake, environmentDeviceID: nil))
+    _ = try await tool.handler(["deviceId": "device-a"])
+    #expect(await fake.invocations == [.capturePerceptionSnapshot(deviceID: "device-a", applicationID: nil)])
+  }
+
+  @Test("perception rejects unknown arguments before device lookup")
   func strictPerceptionArguments() async throws {
     let fake = FakeTrailMCPClient()
     let definition = try definition(
@@ -279,9 +288,6 @@ struct TrailMCPOutputPerceptionToolsTests {
       in: OutputPerceptionTools.definitions(client: fake, environmentDeviceID: nil)
     )
 
-    await #expect(throws: TrailMCPArgumentError.self) {
-      try await definition.handler(["deviceId": "device-a"])
-    }
     await #expect(
       throws: TrailMCPArgumentError(message: "Unknown argument: cache."),
       performing: {

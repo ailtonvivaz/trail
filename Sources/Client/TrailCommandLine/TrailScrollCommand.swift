@@ -51,7 +51,7 @@ struct ScrollCommand: AsyncParsableCommand {
     @Option(name: .long, help: "Total deadline in milliseconds.")
     var timeoutMs = Int(ScrollLimits.defaultTimeoutMilliseconds)
 
-    @Option(name: .long, help: "Application to scroll. Default: the selected application.")
+    @Option(name: .long, help: "Scroll the selected app in focus or the focused app.")
     var app: String?
 
     @Option(name: .long, help: TrailCLIHelp.device)

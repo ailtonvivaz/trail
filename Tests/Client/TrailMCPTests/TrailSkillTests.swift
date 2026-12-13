@@ -241,9 +241,9 @@ struct TrailSkillTests {
         }
         let query = try ElementQuery(elementID: "e12")
         #expect(device == "ios-simulator:example")
-        #expect(action == .element(.tap(application: .identifier("com.example.app"), query: query)))
+        #expect(action == .element(.tap(application: .foreground, query: query)))
         #expect(completion.mode == .change)
-        #expect(completion.applicationID == "com.example.app")
+        #expect(completion.applicationID == nil)
     }
 
     private func example(_ topic: String) throws -> Value {

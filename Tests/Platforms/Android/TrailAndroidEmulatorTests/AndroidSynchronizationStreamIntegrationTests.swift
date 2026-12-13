@@ -228,7 +228,7 @@ struct AndroidSynchronizationStreamIntegrationTests {
 
 @Suite("R6-F Android Session connection wiring")
 struct AndroidSynchronizationConnectionWiringTests {
-    private static let applicationID = "app.vivaz.sync-wiring"
+    fileprivate static let applicationID = "com.example.app"
 
     @Test("Real Android connection wires Sync, stale generation, and observation shutdown")
     func synchronizationLifecycle() async throws {
@@ -297,24 +297,19 @@ struct AndroidSynchronizationConnectionWiringTests {
         let baseline = try await handle.access.capturePerceptionSnapshot(
             PerceptionRequest(applicationID: Self.applicationID)
         )
-        let capturesBeforeWait = await raw.perceptionCount
-        let explicitWait = Task {
-            try await handle.access.waitForSynchronization(SynchronizationWaitRequest(
+        await raw.advanceAfterNextPerception()
+        let explicitResult = try await handle.access.waitForSynchronization(SynchronizationWaitRequest(
+            applicationID: Self.applicationID,
+            policy: try InputCompletionPolicy(
+                mode: .change,
+                signal: .semantic,
                 applicationID: Self.applicationID,
-                policy: try InputCompletionPolicy(
-                    mode: .change,
-                    signal: .semantic,
-                    applicationID: Self.applicationID,
-                    timeoutMilliseconds: 1_000,
-                    pollIntervalMilliseconds: 10,
-                    quietWindowMilliseconds: 20
-                ),
-                baseline: baseline.reference
-            ))
-        }
-        await raw.waitForPerception(after: capturesBeforeWait)
-        await raw.advanceExternalState()
-        let explicitResult = try await explicitWait.value
+                timeoutMilliseconds: 1_000,
+                pollIntervalMilliseconds: 10,
+                quietWindowMilliseconds: 20
+            ),
+            baseline: baseline.reference
+        ))
         #expect(explicitResult.changed)
         #expect(explicitResult.terminal == .changed)
         #expect(explicitResult.terminalSnapshot?.containsText("STATE=2") == true)
@@ -771,11 +766,7 @@ private final class WiringSessionAdapter: SessionAdapter, Sendable {
 private actor WiringRunnerConnection: AndroidRunnerSessionCapabilityConnection {
     private let geometry: ScreenGeometry
     private var semanticState = 0
-    private var perceptionCaptures = 0
-    private var perceptionWaiters: [(
-        threshold: Int,
-        continuation: CheckedContinuation<Void, Never>
-    )] = []
+    private var shouldAdvanceAfterPerception = false
     private var shouldBlockNextPerception = false
     private var perceptionIsBlocked = false
     private var blockedWaiters: [CheckedContinuation<Void, Never>] = []
@@ -786,8 +777,6 @@ private actor WiringRunnerConnection: AndroidRunnerSessionCapabilityConnection {
         self.geometry = geometry
     }
 
-    var perceptionCount: Int { perceptionCaptures }
-
     func ping() async throws {}
 
     func screenGeometry() async throws -> ScreenGeometry { geometry }
@@ -795,11 +784,6 @@ private actor WiringRunnerConnection: AndroidRunnerSessionCapabilityConnection {
     func capturePerception(
         _ request: PerceptionRequest
     ) async throws -> PlatformPerceptionObservation {
-        perceptionCaptures += 1
-        let ready = perceptionWaiters.filter { perceptionCaptures > $0.threshold }
-        perceptionWaiters.removeAll { perceptionCaptures > $0.threshold }
-        for waiter in ready { waiter.continuation.resume() }
-
         if shouldBlockNextPerception {
             shouldBlockNextPerception = false
             perceptionIsBlocked = true
@@ -813,6 +797,10 @@ private actor WiringRunnerConnection: AndroidRunnerSessionCapabilityConnection {
         }
 
         let state = semanticState
+        if shouldAdvanceAfterPerception {
+            shouldAdvanceAfterPerception = false
+            semanticState += 1
+        }
         return PlatformPerceptionObservation(
             applicationID: request.applicationID,
             geometry: geometry,
@@ -840,15 +828,8 @@ private actor WiringRunnerConnection: AndroidRunnerSessionCapabilityConnection {
         )
     }
 
-    func advanceExternalState() {
-        semanticState += 1
-    }
-
-    func waitForPerception(after count: Int) async {
-        guard perceptionCaptures <= count else { return }
-        await withCheckedContinuation { continuation in
-            perceptionWaiters.append((count, continuation))
-        }
+    func advanceAfterNextPerception() {
+        shouldAdvanceAfterPerception = true
     }
 
     func blockNextPerception() {
@@ -949,9 +930,24 @@ private struct WiringADBExecutor: AndroidCommandExecuting {
         _ command: AndroidCommand,
         timeoutNanoseconds _: UInt64
     ) async throws -> AndroidCommandResult {
-        AndroidCommandResult(
+        let output: String
+        if command.arguments.contains(AndroidApplicationContextProvider.reconcileScript) {
+            let app = AndroidSynchronizationConnectionWiringTests.applicationID
+            output = """
+                topResumedActivity=ActivityRecord{11aa u0 \(app)/.MainActivity} t2}
+                --trail-process-list--
+                \(app)
+                """
+        } else if command.arguments.contains("resolve-activity") {
+            output = "com.example.launcher/.Launcher"
+        } else if command.arguments.contains("get-current-user") {
+            output = "0"
+        } else {
+            output = ""
+        }
+        return AndroidCommandResult(
             termination: command.arguments.contains("pidof") ? .exited(1) : .exited(0),
-            standardOutput: "",
+            standardOutput: output,
             standardError: ""
         )
     }

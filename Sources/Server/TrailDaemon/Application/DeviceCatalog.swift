@@ -7,6 +7,9 @@ actor DeviceCatalog {
 
     private let discover: @Sendable () async -> DeviceDiscoverySnapshot
     private let references: DeviceReferenceCatalog
+    /// A command override never writes the client's default. Discovery invalidation
+    /// drops only the inventory, so a missing device cannot transfer a binding.
+    private var bindings: [String: DeviceID] = [:]
     private var entry: DeviceDiscoverySnapshot?
     /// The discovery in flight and the catalog generation it reads for.
     private var refresh: (generation: UInt64, task: Task<DeviceDiscoverySnapshot, Never>)?
@@ -66,11 +69,35 @@ actor DeviceCatalog {
         return try resolve(selector, scope: scope, in: await snapshot())
     }
 
+    static func sessionDefault(in selector: String) throws -> String? {
+        guard selector.hasPrefix("@session:") else { return nil }
+        let parts = selector.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
+        guard parts.count == 3, !parts[1].isEmpty, !parts[2].isEmpty, !parts[2].hasPrefix("@session:") else {
+            throw TrailError(code: .invalidArgument, message: "Invalid session device selector.")
+        }
+        return String(parts[2])
+    }
+
     private func resolve(
         _ selector: String,
         scope: DeviceSelectionScope,
         in snapshot: DeviceDiscoverySnapshot
     ) throws -> DeviceDescriptor {
+        if let sessionDefault = try Self.sessionDefault(in: selector) {
+            if let bound = bindings[selector] {
+                guard let device = snapshot.devices.first(where: { $0.deviceID == bound }) else {
+                    throw TrailError(
+                        code: .deviceNotFound,
+                        message: "The device for this session is unavailable. Reconnect it or specify another device.",
+                        details: [.init(key: "deviceId", value: bound.rawValue)]
+                    )
+                }
+                return try references.resolve(bound.rawValue, from: [device], scope: scope)
+            }
+            let device = try resolve(sessionDefault, scope: scope, in: snapshot)
+            bindings[selector] = device.deviceID
+            return device
+        }
         if selector == Self.automaticSelector {
             let started = snapshot.devices.filter { $0.observedState == .started }
             guard let only = started.first else {

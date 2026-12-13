@@ -484,11 +484,11 @@ struct BriefModelsTests {
             )
         }
         try expectJSON(
-            ApplicationFrontBrief(context(visible: ["com.x"])), #"{"app":"com.x","surface":"application"}"#
+            ApplicationFrontBrief(context(visible: ["com.x"])), #"{"deviceId":"ios-simulator:1","selectedApplicationId":"com.x","app":"com.x","surface":"application"}"#
         )
         try expectJSON(
             ApplicationFrontBrief(context(visible: ["com.x", "com.y"])),
-            #"{"app":"com.x","surface":"application","visible":["com.x","com.y"]}"#
+            #"{"deviceId":"ios-simulator:1","selectedApplicationId":"com.x","app":"com.x","surface":"application","visible":["com.x","com.y"]}"#
         )
     }
 

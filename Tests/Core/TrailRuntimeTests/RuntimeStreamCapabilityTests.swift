@@ -159,6 +159,7 @@ struct RuntimeStreamCapabilityTests {
             clock.advance(to: 50_000_000)
             let result = try await waiting.value
 
+            #expect(result.signal == .visual)
             #expect(result.terminal == .timedOut)
             #expect(result.observationCount == 0)
             #expect(visual.latestCancellationCount == 1)

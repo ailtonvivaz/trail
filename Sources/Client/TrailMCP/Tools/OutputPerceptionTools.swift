@@ -14,7 +14,7 @@ enum OutputPerceptionTools {
 
   private struct PerceptionArguments: Decodable, Sendable {
     let deviceID: String?
-    let applicationID: String
+    let applicationID: String?
     let format: PerceptionFormat?
     let include: [PerceptionLayer]?
 
@@ -348,7 +348,7 @@ enum OutputPerceptionTools {
         name: "snapshot",
         title: "Snapshot",
         description:
-          "Captures Trail's bounded agent projection for an application. By default one line per element (format compact; full gives the JSON with frames). An application in the background or not running is refused (application_not_foreground / application_not_running, with its presence): bring it to the front first.",
+          "Reads the focused surface or the app you name. Returns one line per element by default. Use format full for JSON with frames. A background or stopped app must be brought to the front first.",
         inputSchema: perceptionInputSchema,
         annotations: readOnlyAnnotations,
         outputSchema: perceptionOutputSchema
@@ -426,7 +426,7 @@ enum OutputPerceptionTools {
         description: "Device selector: canonical ID, short reference, exact name, or unique platform. Uses TRAIL_DEVICE or automatic selection when omitted."
       ),
       "applicationId": TrailMCPSchema.string(
-        description: "Application identifier whose canonical perception tree should be captured."
+        description: "Omit to read the focused surface."
       ),
       "format": TrailMCPPerceptionFormat.inputSchema,
       "include": TrailMCPSchema.array(
@@ -434,7 +434,7 @@ enum OutputPerceptionTools {
         description: "Rarely needed. keyboard: the keyboard's keys as elements. offscreen: elements past the screen as elements with their side, instead of the [off-screen] summary."
       ),
     ],
-    required: ["applicationId"]
+    required: []
   )
 
   private static let screenInfoInputSchema = TrailMCPSchema.rootObject(

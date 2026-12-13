@@ -1024,6 +1024,12 @@ public final class RuntimeCoordinator: Sendable {
         return report
     }
 
+    /// The same target used by the operation, for crash attribution before it takes its lease.
+    package func selectedApplicationID(deviceID: DeviceID, owner: SessionOwnerRequest) async -> String? {
+        let slot = admission.withLock { $0.slots[deviceID] }
+        return await slot?.selectedApplicationID(for: owner)
+    }
+
     func slot(for deviceID: DeviceID) throws -> SessionSlot {
         try admission.withLock { state in
             guard state.phase == .accepting else {

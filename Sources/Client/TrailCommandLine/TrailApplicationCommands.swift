@@ -127,6 +127,7 @@ func applicationContextText(_ context: ApplicationContextSnapshot) -> String {
         let presence = context.applicationPresence?.presence.rawValue ?? "unknown"
         lines.append("Selected:\t\(selected) (\(presence))")
     }
+    lines.append("Device:\t\(context.deviceID)")
     return lines.joined(separator: "\n")
 }
 

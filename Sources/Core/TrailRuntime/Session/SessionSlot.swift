@@ -281,7 +281,7 @@ actor SessionSlot {
     private var shutdownTerminalReason: RuntimeLifecycleTerminalReason = .daemonShutdown
     private var lastFailure: TrailError?
     private var cleanupFailures: [CleanupFailure] = []
-    private var selectedApplicationID: String?
+    private var selections: [ApplicationSelectionKey: String] = [:]
     /// Fans out "the selected application changed" to the connections (`SessionConnectionContext.selectionChanges`).
     private nonisolated let selectionChanges = UsageChangeHub()
     private var staleReleaseCount: UInt64 = 0
@@ -378,9 +378,13 @@ actor SessionSlot {
         )
     }
 
+    func selectedApplicationID(for owner: SessionOwnerRequest) -> String? {
+        selections[.init(kind: owner.clientKind, instanceID: owner.clientInstanceID)]
+    }
+
     private func selectedApplicationID(for token: GenerationToken) -> String? {
         guard ready?.token == token else { return nil }
-        return selectedApplicationID
+        return selections[.shared]
     }
 
     /// Confirmation for a connection (no lease): same memory as the lease variant, bound to the generation.
@@ -988,7 +992,7 @@ actor SessionSlot {
                     if $0.isSystem != $1.isSystem { return !$0.isSystem }
                     return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
                 },
-                selectedApplicationID: selectedApplicationID,
+                selectedApplicationID: selections[lease.selection],
             )
         } catch {
             throw handleOutputFailure(error, token: context.token, owner: owner)
@@ -1110,7 +1114,7 @@ actor SessionSlot {
                 details: [.init(key: "capability", value: "applicationContext")],
             )
         }
-        let snapshot = await applicationContext.snapshot()
+        let snapshot = await applicationContext.snapshot(for: lease.selection)
         try Task.checkCancellation()
         try validateCompletedOutput(lease: lease, token: context.token)
         return snapshot
@@ -1133,7 +1137,7 @@ actor SessionSlot {
                 details: [.init(key: "capability", value: "applicationContext")],
             )
         }
-        let stream = await applicationContext.observeSnapshots()
+        let stream = await applicationContext.observeSnapshots(for: lease.selection)
         try Task.checkCancellation()
         try validateCompletedOutput(lease: lease, token: context.token)
         return stream
@@ -1160,7 +1164,7 @@ actor SessionSlot {
                 )
             }
             if let applicationContext {
-                _ = try await applicationContext.select(.identifier(applicationID))
+                _ = try await applicationContext.select(.identifier(applicationID), for: lease.selection)
             }
             return .applicationSelection(.select(applicationID))
         }
@@ -1218,7 +1222,7 @@ actor SessionSlot {
             retireOnStructuralFailure: false,
         ) { _, _ in
             try await connection.uninstallApplication(applicationID)
-            await applicationContext?.clearSelection(ifMatching: applicationID)
+            await applicationContext?.clearSelection(ifMatching: applicationID, for: lease.selection)
             return .applicationSelection(.clearIfMatching(applicationID))
         }
         return applicationReceipt(
@@ -1234,7 +1238,7 @@ actor SessionSlot {
         options: ApplicationLaunchOptions,
         lease: LeaseIdentity,
     ) async throws -> ApplicationOperationReceipt {
-        let applicationID = try resolvedApplicationID(requestedApplicationID)
+        let applicationID = try resolvedApplicationID(requestedApplicationID, lease: lease)
         let applicationCapability = try applicationConnection(lease: lease)
         let connection = applicationCapability.2
         let applicationContext = applicationCapability.0.applicationContext
@@ -1245,11 +1249,11 @@ actor SessionSlot {
         ) { _, _ in
             try await connection.launchApplication(applicationID, options: options)
             if let applicationContext {
-                _ = try await applicationContext.select(.identifier(applicationID))
                 _ = try await applicationContext.awaitForeground(
                     applicationID,
                     timeoutNanoseconds: Self.foregroundConfirmationTimeoutNanoseconds
                 )
+                _ = try await applicationContext.select(.identifier(applicationID), for: lease.selection)
             }
             return .applicationSelection(.select(applicationID))
         }
@@ -1265,7 +1269,7 @@ actor SessionSlot {
         _ requestedApplicationID: String?,
         lease: LeaseIdentity,
     ) async throws -> ApplicationOperationReceipt {
-        let applicationID = try resolvedApplicationID(requestedApplicationID)
+        let applicationID = try resolvedApplicationID(requestedApplicationID, lease: lease)
         let applicationCapability = try applicationConnection(lease: lease)
         let connection = applicationCapability.2
         let applicationContext = applicationCapability.0.applicationContext
@@ -1276,11 +1280,11 @@ actor SessionSlot {
         ) { _, _ in
             try await connection.activateApplication(applicationID)
             if let applicationContext {
-                _ = try await applicationContext.select(.identifier(applicationID))
                 _ = try await applicationContext.awaitForeground(
                     applicationID,
                     timeoutNanoseconds: Self.foregroundConfirmationTimeoutNanoseconds
                 )
+                _ = try await applicationContext.select(.identifier(applicationID), for: lease.selection)
             }
             return .applicationSelection(.select(applicationID))
         }
@@ -1296,7 +1300,7 @@ actor SessionSlot {
         _ requestedApplicationID: String?,
         lease: LeaseIdentity,
     ) async throws -> ApplicationOperationReceipt {
-        let applicationID = try resolvedApplicationID(requestedApplicationID)
+        let applicationID = try resolvedApplicationID(requestedApplicationID, lease: lease)
         let connection = try applicationConnection(lease: lease).2
         let completion = try await enqueueMutation(
             lease: lease,
@@ -1318,7 +1322,7 @@ actor SessionSlot {
         _ requestedApplicationID: String?,
         lease: LeaseIdentity,
     ) async throws -> ApplicationOperationReceipt {
-        let applicationID = try resolvedApplicationID(requestedApplicationID)
+        let applicationID = try resolvedApplicationID(requestedApplicationID, lease: lease)
         let connection = try applicationConnection(lease: lease).2
         let completion = try await enqueueMutation(
             lease: lease,
@@ -1341,7 +1345,7 @@ actor SessionSlot {
         includeDataSize: Bool,
         lease: LeaseIdentity,
     ) async throws -> ApplicationDetails {
-        let applicationID = try resolvedApplicationID(requestedApplicationID)
+        let applicationID = try resolvedApplicationID(requestedApplicationID, lease: lease)
         let (context, owner, connection) = try applicationConnection(lease: lease)
         do {
             let details = try await connection.applicationDetails(applicationID, includeDataSize: includeDataSize)
@@ -1358,7 +1362,7 @@ actor SessionSlot {
         to directory: URL,
         lease: LeaseIdentity,
     ) async throws -> ApplicationExport {
-        let applicationID = try resolvedApplicationID(requestedApplicationID)
+        let applicationID = try resolvedApplicationID(requestedApplicationID, lease: lease)
         let (context, owner, connection) = try applicationConnection(lease: lease)
         do {
             let files = try await connection.exportApplication(applicationID, to: directory)
@@ -1374,7 +1378,7 @@ actor SessionSlot {
         _ requestedApplicationID: String?,
         lease: LeaseIdentity,
     ) async throws -> ApplicationOperationReceipt {
-        let applicationID = try resolvedApplicationID(requestedApplicationID)
+        let applicationID = try resolvedApplicationID(requestedApplicationID, lease: lease)
         let applicationCapability = try applicationConnection(lease: lease)
         let connection = applicationCapability.2
         let applicationContext = applicationCapability.0.applicationContext
@@ -1385,11 +1389,11 @@ actor SessionSlot {
         ) { _, _ in
             try await connection.resetApplication(applicationID)
             if let applicationContext {
-                _ = try await applicationContext.select(.identifier(applicationID))
                 _ = try await applicationContext.awaitForeground(
                     applicationID,
                     timeoutNanoseconds: Self.foregroundConfirmationTimeoutNanoseconds
                 )
+                _ = try await applicationContext.select(.identifier(applicationID), for: lease.selection)
             }
             return .applicationSelection(.select(applicationID))
         }
@@ -2486,26 +2490,46 @@ actor SessionSlot {
         )
     }
 
+    func operationFocus(_ requested: String?, reading: Bool, lease: LeaseIdentity) async throws -> ApplicationFocus {
+        try validate(lease: lease)
+        guard let ready else { throw staleSessionError() }
+        guard let context = ready.applicationContext else {
+            guard let requested else {
+                throw TrailError(
+                    code: .capabilityUnavailable,
+                    message: "Foreground application context is unavailable for this session.",
+                    details: [.init(key: "capability", value: "applicationContext")]
+                )
+            }
+            return ApplicationFocus(identifier: requested, context: nil, revision: nil)
+        }
+        let snapshot = try await context.operationSnapshot(for: lease.selection, requested: requested)
+        try validate(lease: lease)
+        do {
+            return try snapshot.focus(requested: requested, reading: reading, context: context)
+        } catch {
+            throw await Self.namingDeviceLock(error, connection: ready.connection)
+        }
+    }
+
     func performInput(
         _ request: InputActionRequest,
+        focus: ApplicationFocus?,
         lease: LeaseIdentity,
     ) async throws -> ActionReceipt {
         recordVideoAction(request.action, lease: lease)
         if request.completion.mode == .dispatch,
            case .physical = request.action
         {
-            return try await performDispatchInput(request, lease: lease)
+            return try await performDispatchInput(request, focus: focus, lease: lease)
         }
 
         let (context, input, perception, visual) = try synchronizationConnections(
             for: request,
             lease: lease,
         )
-        let applicationResolution = try await resolveApplication(
-            for: request,
-            context: context,
-        )
-        let applicationID = applicationResolution?.identifier
+        try await focus?.check()
+        let applicationID = focus?.identifier ?? request.completion.applicationID
         let perceptionRequest = try applicationID.map(PerceptionRequest.init(applicationID:))
         let deadline = runtimeDeadline(
             after: request.completion.timeoutNanoseconds,
@@ -2619,15 +2643,7 @@ actor SessionSlot {
                     message: "The synchronized action exhausted its deadline before dispatch.",
                 )
             }
-            if let sequence = applicationResolution?.sequence,
-               let applicationContext = context.applicationContext,
-               let applicationID
-            {
-                try await applicationContext.requireUnchanged(
-                    expectedApplicationID: applicationID,
-                    sinceSequence: sequence,
-                )
-            }
+            try await focus?.check()
             if case let .physical(action) = request.action {
                 Self.publishTouch(
                     action,
@@ -2641,6 +2657,7 @@ actor SessionSlot {
             let platformStartedAt = clock.now()
             let platform = try await Self.performElementMatchingInput(
                 platformRequest,
+                focus: focus,
                 request: request,
                 applicationID: applicationID,
                 groundingBaseline: groundingBaseline,
@@ -2778,9 +2795,11 @@ actor SessionSlot {
                         )
                         // Same request as the first dispatch: the platform resolves the field
                         // again, finds it focused and clears then inserts without a new tap.
+                        try await focus?.check()
                         let refillStartedAt = clock.now()
                         let refill = try await Self.performElementMatchingInput(
                             platformRequest,
+                            focus: focus,
                             request: request,
                             applicationID: applicationID,
                             groundingBaseline: groundingBaseline,
@@ -3069,16 +3088,26 @@ actor SessionSlot {
         _ request: SynchronizationWaitRequest,
         lease: LeaseIdentity,
     ) async throws -> SynchronizationResult {
+        try validate(lease: lease)
+        // An image-only provider can observe the whole display without an app context.
+        // Any app, semantic baseline or selection still requires a resolved target.
+        let focus: ApplicationFocus?
+        if request.policy.signal == .visual, request.applicationID == nil, request.baseline == nil,
+           ready?.applicationContext == nil, selections[lease.selection] == nil {
+            focus = nil
+        } else {
+            focus = try await operationFocus(request.applicationID, reading: false, lease: lease)
+        }
         let deadline = runtimeDeadline(after: request.policy.timeoutNanoseconds, clock: clock)
-        if let reference = request.baseline {
-            try validate(reference: reference, request: request, lease: lease)
+        if let reference = request.baseline, let focus {
+            try validate(reference: reference, applicationID: focus.identifier, lease: lease)
         }
         if let reference = request.visualBaseline {
             try validate(reference: reference, lease: lease)
         }
 
-        let semanticRequest: PerceptionRequest? = if request.policy.signal.includesSemantic, let applicationID = request.applicationID {
-            try PerceptionRequest(applicationID: applicationID)
+        let semanticRequest: PerceptionRequest? = if request.policy.signal.includesSemantic, let focus {
+            try PerceptionRequest(applicationID: focus.identifier)
         } else {
             nil
         }
@@ -3118,8 +3147,10 @@ actor SessionSlot {
             throw observationStaleError(reason: "visual_baseline_fingerprint_changed")
         }
 
+        try await focus?.check()
         let observe: @Sendable () async throws
             -> SynchronizationEngine.ObservationSet = {
+            try await focus?.check()
             let semantic: PerceptionSnapshot? = if let semanticRequest {
                 try await self.capturePerceptionSnapshot(semanticRequest, lease: lease)
             } else {
@@ -3141,6 +3172,7 @@ actor SessionSlot {
             } else {
                 visual = nil
             }
+            try await focus?.check()
             return SynchronizationEngine.ObservationSet(semantic: semantic, visual: visual)
         }
         return try await SynchronizationEngine.observeSignals(
@@ -3166,6 +3198,7 @@ actor SessionSlot {
 
     private func performDispatchInput(
         _ request: InputActionRequest,
+        focus: ApplicationFocus?,
         lease: LeaseIdentity,
     ) async throws -> ActionReceipt {
         let input = try inputConnection(lease: lease)
@@ -3177,6 +3210,7 @@ actor SessionSlot {
             label: "input.\(request.action.summary.kind.rawValue)",
             retireOnStructuralFailure: true,
         ) { _, _ in
+            try await focus?.check()
             if case let .physical(action) = request.action {
                 Self.publishTouch(
                     action,
@@ -3969,6 +4003,7 @@ actor SessionSlot {
                     degradedCeilingNanoseconds: policy.applicationContextDegradedCeilingNanoseconds
                 )
                 do {
+                    await contextActor.restoreSelections(selections)
                     try await contextActor.start()
                     applicationContext = contextActor
                 } catch {
@@ -4043,7 +4078,7 @@ actor SessionSlot {
                     clientName: waiter.owner.clientName,
                     leaseID: leaseID,
                 )
-                let identity = LeaseIdentity(token: token, leaseID: leaseID)
+                let identity = LeaseIdentity(selection: .init(owner), token: token, leaseID: leaseID)
                 let record = LeaseRecord(leaseID: leaseID, owner: owner)
                 leases[leaseID] = record
                 acquisitions.append((record: record, requestedAt: waiter.requestedAt))
@@ -4241,7 +4276,7 @@ actor SessionSlot {
             clientName: owner.clientName,
             leaseID: leaseID,
         )
-        let identity = LeaseIdentity(token: expected, leaseID: leaseID)
+        let identity = LeaseIdentity(selection: .init(ownerSnapshot), token: expected, leaseID: leaseID)
         let record = LeaseRecord(leaseID: leaseID, owner: ownerSnapshot)
         context.leases[leaseID] = record
         context.idleSince = nil
@@ -4298,7 +4333,7 @@ actor SessionSlot {
             operation.cancel()
         }
         for (leaseID, record) in context.leases {
-            retiredLeases[LeaseIdentity(token: context.token, leaseID: leaseID)] = record
+            retiredLeases[LeaseIdentity(selection: .init(record.owner), token: context.token, leaseID: leaseID)] = record
         }
         ready = nil
         let retiredAt = startRetirement(
@@ -4980,12 +5015,12 @@ actor SessionSlot {
         return (context, owner, application)
     }
 
-    private func resolvedApplicationID(_ requested: String?) throws -> String {
+    private func resolvedApplicationID(_ requested: String?, lease: LeaseIdentity) throws -> String {
         if let requested {
             try Self.validateApplicationID(requested)
             return requested
         }
-        guard let selectedApplicationID else {
+        guard let selectedApplicationID = selections[lease.selection] else {
             throw TrailError(
                 code: .invalidArgument,
                 message: "An application identifier or prior application selection is required.",
@@ -5268,7 +5303,7 @@ actor SessionSlot {
         let finishedAt = clock.now()
         switch outcome {
         case let .committed(value):
-            applyApplicationSelectionUpdate(from: value)
+            applyApplicationSelectionUpdate(from: value, key: running.item.lease.selection)
             let postActionFailureCode: TrailErrorCode? = if case let .input(result) = value {
                 result.postActionFailureCode
             } else {
@@ -5287,7 +5322,7 @@ actor SessionSlot {
                             committed: true,
                         ),
                         value: value,
-                        selectedApplicationID: selectedApplicationID,
+                        selectedApplicationID: selections[running.item.lease.selection],
                         enqueuedAt: running.item.enqueuedAt,
                         startedAt: running.startedAt,
                         finishedAt: finishedAt,
@@ -5340,15 +5375,13 @@ actor SessionSlot {
         applyDeferredRouteRetirementIfIdle()
     }
 
-    private func applyApplicationSelectionUpdate(from value: SessionMutationValue) {
+    private func applyApplicationSelectionUpdate(from value: SessionMutationValue, key: ApplicationSelectionKey) {
         guard case let .applicationSelection(update) = value else { return }
         switch update {
         case let .select(applicationID):
-            selectedApplicationID = applicationID
+            selections[key] = applicationID
         case let .clearIfMatching(applicationID):
-            if selectedApplicationID == applicationID {
-                selectedApplicationID = nil
-            }
+            if selections[key] == applicationID { selections[key] = nil }
         }
         selectionChanges.notify()
     }
@@ -5467,7 +5500,7 @@ actor SessionSlot {
                         committed: true,
                     ),
                     value: value,
-                    selectedApplicationID: selectedApplicationID,
+                    selectedApplicationID: selections[running.item.lease.selection],
                     enqueuedAt: running.item.enqueuedAt,
                     startedAt: running.startedAt,
                     finishedAt: clock.now(),
@@ -5513,11 +5546,11 @@ actor SessionSlot {
 
     private func validate(
         reference: ObservationReference,
-        request: SynchronizationWaitRequest,
+        applicationID: String,
         lease: LeaseIdentity,
     ) throws {
         guard reference.deviceID == deviceID,
-              reference.applicationID == request.applicationID,
+              reference.applicationID == applicationID,
               reference.sessionID == lease.token.sessionID,
               reference.generation == lease.token.ordinal,
               reference.mutationSequence == lastStartedMutationSequence
@@ -5536,82 +5569,6 @@ actor SessionSlot {
               reference.mutationSequence == lastStartedMutationSequence
         else {
             throw observationStaleError(reason: "visual_baseline_provenance_changed")
-        }
-    }
-
-    private struct ApplicationResolution: Sendable {
-        let identifier: String
-        let sequence: UInt64?
-    }
-
-    private func resolveApplication(
-        for request: InputActionRequest,
-        context: ReadyContext,
-    ) async throws -> ApplicationResolution? {
-        switch request.action {
-        case .physical:
-            guard !request.completion.signal.includesSemantic
-                || request.completion.applicationID != nil
-            else {
-                throw TrailError(
-                    code: .invalidArgument,
-                    message: "Semantically synchronized physical input requires an application identifier.",
-                )
-            }
-            return request.completion.applicationID.map {
-                ApplicationResolution(identifier: $0, sequence: nil)
-            }
-        case let .element(action):
-            switch action.application {
-            case .foreground:
-                guard let applicationContext = context.applicationContext else {
-                    throw TrailError(
-                        code: .capabilityUnavailable,
-                        message: "Foreground application context is unavailable for this Session.",
-                        details: [.init(key: "capability", value: "applicationContext")],
-                    )
-                }
-                let current = try await applicationContext.inputApplication()
-                return ApplicationResolution(
-                    identifier: current.identifier,
-                    sequence: current.sequence,
-                )
-            case let .identifier(identifier):
-                if let applicationContext = context.applicationContext {
-                    let cached = try? await applicationContext.inputApplication()
-                    if cached?.identifier != identifier {
-                        // The cache may trail a relaunch made outside Trail: a fresh read decides.
-                        _ = await applicationContext.confirmForeground(identifier)
-                    }
-                    let current = try await applicationContext.inputApplication()
-                    if current.isSystemSurface, current.identifier != identifier {
-                        // A system surface (a permission dialog) is drawn over the requested app.
-                        // The platform resolves the target in that surface, or answers
-                        // `system_overlay_present`; the context fence would only see the surface's
-                        // owner, so the platform's own dispatch fence guards this action.
-                        return ApplicationResolution(identifier: identifier, sequence: nil)
-                    }
-                    guard current.identifier == identifier else {
-                        throw await Self.namingDeviceLock(
-                            TrailError(
-                                code: .applicationNotForeground,
-                                message: "The requested application is not in the foreground.",
-                                details: [
-                                    .init(key: "expected", value: identifier),
-                                    .init(key: "observed", value: current.identifier),
-                                    .init(key: "foregroundApplicationId", value: current.identifier),
-                                ],
-                            ),
-                            connection: context.connection,
-                        )
-                    }
-                    if !current.isSystemSurface {
-                        _ = try await applicationContext.select(.identifier(identifier))
-                    }
-                    return ApplicationResolution(identifier: identifier, sequence: current.sequence)
-                }
-                return ApplicationResolution(identifier: identifier, sequence: nil)
-            }
         }
     }
 
@@ -6010,6 +5967,7 @@ extension SessionSlot {
     /// platform refuses an absent target before touching anything.
     static func performElementMatchingInput(
         _ platformRequest: PlatformInputActionRequest,
+        focus: ApplicationFocus? = nil,
         request: InputActionRequest,
         applicationID: String?,
         groundingBaseline: PerceptionSnapshot?,
@@ -6065,6 +6023,7 @@ extension SessionSlot {
                 category: "input",
                 "tolerant_regrounding actionId=\(request.actionID, privacy: .id) snapshotId=\(snapshot.snapshotID, privacy: .id)"
             )
+            try await focus?.check()
             return try await input.performInput(retry).matched(by: .tolerant)
         }
     }

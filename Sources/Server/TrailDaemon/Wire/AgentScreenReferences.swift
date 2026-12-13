@@ -12,29 +12,44 @@ import TrailRuntime
 final class AgentScreenReferences: @unchecked Sendable {
     static let shared = AgentScreenReferences()
 
-    /// The device whose last screen a request's references are read against, set by the handler
-    /// around the mapping of that request.
-    @TaskLocal static var device: DeviceID?
+    struct Reader: Hashable, Sendable {
+        let deviceID: DeviceID
+        let kind: SessionClientKind
+        let instanceID: String
+    }
+
+    struct Reference: Sendable {
+        let stableID: String
+        let screen: ObservationReference
+    }
+
+    @TaskLocal static var reader: Reader?
 
     private let lock = NSLock()
-    private var screens: [DeviceID: [String: String]] = [:]
+    private var screens: [Reader: (ObservationReference, [String: String])] = [:]
+    private var order: [Reader] = []
 
-    /// Keeps the references of a screen the agent is about to read. The reference is the element's
-    /// `node-<n>` identifier; an element without one cannot be referred to.
-    func record(_ snapshot: PerceptionSnapshot, deviceID: DeviceID) {
+    func record(_ snapshot: PerceptionSnapshot, for reader: Reader) {
         var references: [String: String] = [:]
         references.reserveCapacity(snapshot.elements.count)
         for element in snapshot.elements where element.elementID.hasPrefix("node-") {
             references[element.elementID] = element.stableID
         }
-        lock.withLock { screens[deviceID] = references }
+        lock.withLock {
+            // Old clients can go away without notice. Eviction makes references fail closed.
+            order.removeAll { $0 == reader }
+            if order.count >= 128 { screens.removeValue(forKey: order.removeFirst()) }
+            order.append(reader)
+            screens[reader] = (snapshot.reference, references)
+        }
     }
 
-    /// The stable identity behind `e23` (or `@e23`) on the device's last screen; `nil` when no
-    /// screen was shown or it had no such element.
-    func stableID(forReference reference: String, deviceID: DeviceID) -> String? {
+    func resolve(_ reference: String, for reader: Reader) -> Reference? {
         guard let identifier = Self.elementIdentifier(forReference: reference) else { return nil }
-        return lock.withLock { screens[deviceID]?[identifier] }
+        return lock.withLock {
+            guard let (screen, nodes) = screens[reader], let stableID = nodes[identifier] else { return nil }
+            return Reference(stableID: stableID, screen: screen)
+        }
     }
 
     /// `e23` and `@e23` name the element `node-23`.
@@ -42,9 +57,5 @@ final class AgentScreenReferences: @unchecked Sendable {
         let bare = reference.hasPrefix("@") ? String(reference.dropFirst()) : reference
         guard bare.first == "e", bare.count > 1, bare.dropFirst().allSatisfy(\.isNumber) else { return nil }
         return "node-" + bare.dropFirst()
-    }
-
-    func forget(deviceID: DeviceID) {
-        lock.withLock { _ = screens.removeValue(forKey: deviceID) }
     }
 }

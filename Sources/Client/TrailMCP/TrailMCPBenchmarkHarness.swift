@@ -304,7 +304,7 @@ private actor BenchmarkTrailMCPClient: TrailMCPClient {
 
     func capturePerceptionSnapshot(
         deviceID: String,
-        applicationID: String
+        applicationID: String?
     ) async throws -> PerceptionSnapshot {
         throw TrailMCPBenchmarkError.unimplemented
     }

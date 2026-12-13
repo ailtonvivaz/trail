@@ -1132,10 +1132,10 @@ extension TrailClient {
 
     public func capturePerceptionSnapshot(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
     ) async throws -> PerceptionSnapshot {
         try validateOperationIdentity(deviceID: deviceID)
-        try validateApplicationIdentity(applicationID)
+        if let applicationID { try validateApplicationIdentity(applicationID) }
         return try await withEnsuredHostEndpoint { host, endpoint in
             try await host.wireFactory.makeClient(for: endpoint).capturePerceptionSnapshot(
                 deviceID: deviceID,
@@ -1149,7 +1149,7 @@ extension TrailClient {
     /// Captures the Runtime-owned, bounded projection intended for agent protocol surfaces.
     public func captureAgentPerceptionSnapshot(
         deviceID: String,
-        applicationID: String
+        applicationID: String?
     ) async throws -> PerceptionSnapshot {
         try await captureAgentPerceptionSnapshot(deviceID: deviceID, applicationID: applicationID, include: [])
     }
@@ -1158,11 +1158,11 @@ extension TrailClient {
     /// keyboard's keys, and off-screen elements as elements that say their side.
     public func captureAgentPerceptionSnapshot(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         include: Set<PerceptionLayer>
     ) async throws -> PerceptionSnapshot {
         try validateOperationIdentity(deviceID: deviceID)
-        try validateApplicationIdentity(applicationID)
+        if let applicationID { try validateApplicationIdentity(applicationID) }
         if !include.isEmpty {
             return try await withEnsuredHostWire { wire in
                 try await wire.captureAgentPerceptionSnapshot(
@@ -1265,7 +1265,7 @@ extension TrailClient {
     /// `timedOut`/`failed` carry the last state seen in `synchronization.element`.
     public func waitForElement(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         condition: ElementWaitCondition,
         timeoutMilliseconds: UInt64 = SynchronizationLimits.defaultTimeoutMilliseconds,
         pollIntervalMilliseconds: UInt64 = SynchronizationLimits.defaultPollIntervalMilliseconds,
@@ -1283,7 +1283,7 @@ extension TrailClient {
     /// `waitForElement` with the agent's compact snapshot projection (MCP).
     public func waitForAgentElement(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         condition: ElementWaitCondition,
         timeoutMilliseconds: UInt64 = SynchronizationLimits.defaultTimeoutMilliseconds,
         pollIntervalMilliseconds: UInt64 = SynchronizationLimits.defaultPollIntervalMilliseconds,
@@ -1300,14 +1300,14 @@ extension TrailClient {
 
     private func waitForElement(
         deviceID: String,
-        applicationID: String,
+        applicationID: String?,
         condition: ElementWaitCondition,
         timeoutMilliseconds: UInt64,
         pollIntervalMilliseconds: UInt64,
         agentEvidence: Bool
     ) async throws -> SynchronizationWaitResult {
         try validateOperationIdentity(deviceID: deviceID)
-        try validateApplicationIdentity(applicationID)
+        if let applicationID { try validateApplicationIdentity(applicationID) }
         let policy = try InputCompletionPolicy(
             mode: .element,
             applicationID: applicationID,
@@ -1354,12 +1354,6 @@ extension TrailClient {
                 message: "An explicit wait requires change or settled mode; element waits use waitForElement.",
             )
         }
-        guard !policy.signal.includesSemantic || applicationID != nil else {
-            throw TrailClientError(
-                code: .invalidArgument,
-                message: "Semantic synchronization requires an application identifier.",
-            )
-        }
         if let policyApplicationID = policy.applicationID,
            policyApplicationID != applicationID
         {
@@ -1368,9 +1362,8 @@ extension TrailClient {
                 message: "Wait application identifiers must agree.",
             )
         }
-        if let baseline {
-            guard let applicationID,
-                  baseline.applicationID == applicationID
+        if let baseline, let applicationID {
+            guard baseline.applicationID == applicationID
             else {
                 throw TrailClientError(
                     code: .invalidArgument,

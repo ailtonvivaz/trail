@@ -194,7 +194,7 @@ enum ScrollTool {
         TrailMCPSchema.rootObject(
             properties: TrailMCPToolSupport.inputProperties([
                 "applicationId": TrailMCPSchema.string(
-                    description: "Application to scroll. Default: the selected application."
+                    description: "Scroll the selected app in focus or the focused app."
                 ),
                 "until": untilSchema,
                 "direction": TrailMCPSchema.string(

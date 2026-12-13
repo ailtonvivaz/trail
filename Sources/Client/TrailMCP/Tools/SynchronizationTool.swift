@@ -76,7 +76,6 @@ enum SynchronizationTool {
                 mode: .change,
                 description: "Waits for the screen to change from what this server last showed you (a snapshot, an action or a scroll; read the screen first), for a change you did not cause such as a loading finishing. Answers terminal, changed and screen (lines; elements with format full).",
                 inputSchema: SynchronizationSchema.input(
-                    applicationRequired: false,
                     knobs: ["signal", "timeoutMilliseconds", "pollIntervalMilliseconds", "visualDifferenceThresholdPermille"]
                 ),
                 policyKeys: ["signal", "timeoutMilliseconds", "pollIntervalMilliseconds", "visualDifferenceThresholdPermille"],
@@ -88,7 +87,6 @@ enum SynchronizationTool {
                 mode: .settled,
                 description: "Waits until the screen stays still for the quiet window (already still counts). Use it after an action that animates or loads.",
                 inputSchema: SynchronizationSchema.input(
-                    applicationRequired: false,
                     knobs: ["signal", "timeoutMilliseconds", "pollIntervalMilliseconds", "quietWindowMilliseconds", "visualDifferenceThresholdPermille"]
                 ),
                 policyKeys: ["signal", "timeoutMilliseconds", "pollIntervalMilliseconds", "quietWindowMilliseconds", "visualDifferenceThresholdPermille"],
@@ -132,12 +130,9 @@ enum SynchronizationTool {
                         message: "element goes with policy.mode=element, and element mode needs element."
                     )
                 }
-                guard let applicationID = decoded.applicationID else {
-                    throw TrailMCPArgumentError(message: "An element wait requires applicationId.")
-                }
                 let result = try await client.waitForAgentElement(
                     deviceID: deviceID,
-                    applicationID: applicationID,
+                    applicationID: decoded.applicationID,
                     condition: try element.makeCondition(),
                     timeoutMilliseconds: policy.timeoutMilliseconds,
                     pollIntervalMilliseconds: policy.pollIntervalMilliseconds
@@ -286,12 +281,12 @@ enum SynchronizationTool {
 
 private enum SynchronizationSchema {
     /// The properties of a mode-fixed wait: `knobs` are the policy fields that mode reads.
-    static func input(applicationRequired: Bool, knobs: [String]) -> Value {
+    static func input(knobs: [String]) -> Value {
         var properties = common
         for knob in knobs { properties[knob] = policyKnobs[knob] }
         return TrailMCPSchema.rootObject(
             properties: properties,
-            required: applicationRequired ? ["applicationId"] : []
+            required: []
         )
     }
 
@@ -304,12 +299,9 @@ private enum SynchronizationSchema {
         guard case let .object(fields) = condition, case let .object(conditionProperties)? = fields["properties"]
         else { preconditionFailure("ElementWaitSchemas.condition is an object schema") }
         for (key, value) in conditionProperties { properties[key] = value }
-        properties["applicationId"] = TrailMCPSchema.string(
-            description: "Foreground application identifier."
-        )
         return TrailMCPSchema.rootObject(
             properties: properties,
-            required: ["applicationId", "query", "until"]
+            required: ["query", "until"]
         )
     }()
 
@@ -318,7 +310,7 @@ private enum SynchronizationSchema {
             description: "Device selector: ID, short reference, exact name or unique platform. Falls back to TRAIL_DEVICE, then automatic selection."
         ),
         "applicationId": TrailMCPSchema.string(
-            description: "Foreground application identifier. Required by semantic synchronization."
+            description: "Defaults to the selected app in focus or the focused app."
         ),
         "format": TrailMCPPerceptionFormat.inputSchema,
     ]

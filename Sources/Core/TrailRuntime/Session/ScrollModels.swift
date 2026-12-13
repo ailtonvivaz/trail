@@ -31,7 +31,7 @@ public struct ScrollRequest: Sendable, Hashable {
     public static let maximumSwipes = 50
     public static let defaultTimeoutMilliseconds: UInt64 = 30_000
 
-    /// The scrolled application. `nil` = the Session's selected application.
+    /// Omit to scroll the selected app in focus or the focused app when unselected.
     public let applicationID: String?
     /// The element to bring in, with the element wait's own query and condition. `nil`
     /// scrolls one page.

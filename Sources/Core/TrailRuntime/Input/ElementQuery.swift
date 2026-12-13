@@ -43,6 +43,8 @@ public struct ElementQuery: Sendable, Hashable {
     /// The reference as the caller wrote it (`e23`), kept to echo the query back; it selects nothing
     /// by itself, `stableID` does.
     public let elementReference: String?
+    /// Provenance of a resolved screen reference, checked against the acquired lease.
+    public let referenceScreen: ObservationReference?
 
     public init(
         value: String? = nil,
@@ -51,7 +53,8 @@ public struct ElementQuery: Sendable, Hashable {
         role: PerceptionRole? = nil,
         index: Int? = nil,
         stableID: String? = nil,
-        elementReference: String? = nil
+        elementReference: String? = nil,
+        referenceScreen: ObservationReference? = nil
     ) throws {
         guard value != nil || label != nil || accessibilityIdentifier != nil || role != nil
             || stableID != nil
@@ -86,6 +89,7 @@ public struct ElementQuery: Sendable, Hashable {
         self.index = index
         self.stableID = stableID
         self.elementReference = elementReference
+        self.referenceScreen = referenceScreen
     }
 
     /// The query as the caller wrote it, for messages: `value "Sa"`, `id "btn_x" role button`.

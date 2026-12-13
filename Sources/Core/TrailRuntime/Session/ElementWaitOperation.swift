@@ -77,14 +77,10 @@ extension DeviceSessionAccess {
     /// Perception with the tap's resolver, through the synchronization engine's element loop.
     func waitForElement(
         _ request: SynchronizationWaitRequest,
-        condition: ElementWaitCondition
+        condition: ElementWaitCondition,
+        focus: ApplicationFocus
     ) async throws -> SynchronizationResult {
-        guard let applicationID = request.applicationID else {
-            throw TrailError(
-                code: .invalidArgument,
-                message: "An element wait requires an application identifier."
-            )
-        }
+        let applicationID = focus.identifier
         let clock = runtimeClock
         let deadline = runtimeDeadline(after: request.policy.timeoutNanoseconds, clock: clock)
         let perceptionRequest = try PerceptionRequest(applicationID: applicationID)
@@ -96,7 +92,9 @@ extension DeviceSessionAccess {
             deadline: deadline,
             clock: clock,
             read: {
+                try await focus.check()
                 let snapshot = try await access.capturePerceptionSnapshot(perceptionRequest)
+                try await focus.check()
                 return .init(sighting: .perception(condition.query, in: snapshot), snapshot: snapshot)
             },
             probeCoverage: { grounding in

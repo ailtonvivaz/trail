@@ -538,6 +538,8 @@ private enum AppSchemas {
     private static let frontBrief = TrailMCPSchema.object(
         properties: [
             "app": TrailMCPSchema.string(),
+            "deviceId": TrailMCPSchema.string(),
+            "selectedApplicationId": TrailMCPSchema.string(),
             "surface": surface,
             "visible": TrailMCPSchema.array(items: TrailMCPSchema.string()),
         ],

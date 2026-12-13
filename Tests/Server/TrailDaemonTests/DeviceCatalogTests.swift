@@ -95,6 +95,70 @@ struct DeviceCatalogTests {
         #expect(await catalog.discoveryCount() == 1)
     }
 
+    @Test("Two clients keep independent defaults through overrides and disconnection")
+    func clientDefaults() async throws {
+        let a = try Self.device(nativeID: "a", name: "First")
+        let b = try Self.device(nativeID: "b", name: "Second")
+        let probe = ResidentCatalogDiscoveryProbe(snapshot: .init(devices: [a], diagnostics: []))
+        let catalog = DeviceCatalog(discover: { await probe.discover() })
+        let first = "@session:cli-first:@started"
+        let second = "@session:mcp-second:Second"
+        #expect(try await catalog.resolve(first) == a)
+        await probe.replaceDevices([a, b])
+        await catalog.invalidate()
+        #expect(try await catalog.resolve(second) == b)
+        do {
+            _ = try await catalog.resolve("@session:third:@started")
+            Issue.record("A new task needs an unambiguous default")
+        } catch let error as TrailError {
+            #expect(error.code == .deviceAmbiguous)
+        }
+        #expect(try await catalog.resolve(first) == a)
+        #expect(try await catalog.resolve(b.deviceID.rawValue) == b)
+        #expect(try await catalog.resolve(first) == a)
+        await probe.replaceDevices([b])
+        await catalog.invalidate()
+        do {
+            _ = try await catalog.resolve(first)
+            Issue.record("The client followed the remaining device.")
+        } catch let error as TrailError {
+            #expect(error.code == .deviceNotFound)
+            #expect(error.details.contains(.init(key: "deviceId", value: a.deviceID.rawValue)))
+        }
+        #expect(try await catalog.resolve(second) == b)
+        await probe.replaceDevices([a, b])
+        await catalog.invalidate()
+        #expect(try await catalog.resolve(first) == a)
+    }
+
+    @Test("A replacement with the same name and platform cannot inherit a binding")
+    func replacedDevice() async throws {
+        let original = try Self.device(nativeID: "a", name: "Phone")
+        let replacement = try Self.device(nativeID: "b", name: "Phone")
+        let probe = ResidentCatalogDiscoveryProbe(snapshot: .init(devices: [], diagnostics: []))
+        let catalog = DeviceCatalog(discover: { await probe.discover() })
+        await #expect(throws: TrailError.self) {
+            _ = try await catalog.resolve("@session:one:@started")
+        }
+        let defaults = ["@session:one:@started", "@session:two:Phone", "@session:three:ios"]
+        await probe.replaceDevices([original])
+        await catalog.invalidate()
+        for selector in defaults {
+            #expect(try await catalog.resolve(selector) == original)
+        }
+        await probe.replaceDevices([replacement])
+        await catalog.invalidate()
+        for selector in defaults {
+            do {
+                _ = try await catalog.resolve(selector)
+                Issue.record("A replacement inherited the binding")
+            } catch let error as TrailError {
+                #expect(error.code == .deviceNotFound)
+            }
+        }
+        #expect(try await catalog.resolve("Phone") == replacement)
+    }
+
     private static func device(nativeID: String, name: String) throws -> DeviceDescriptor {
         try DeviceDescriptor(
             deviceID: DeviceID(namespace: .iOSSimulator, nativeIdentifier: nativeID),
@@ -129,7 +193,11 @@ private actor CatalogDiscoveryProbe {
 }
 
 private actor ResidentCatalogDiscoveryProbe {
-    private let snapshot: DeviceDiscoverySnapshot
+    private var snapshot: DeviceDiscoverySnapshot
+
+    func replaceDevices(_ devices: [DeviceDescriptor]) {
+        snapshot = .init(devices: devices, diagnostics: [])
+    }
     private(set) var count = 0
 
     init(snapshot: DeviceDiscoverySnapshot) {

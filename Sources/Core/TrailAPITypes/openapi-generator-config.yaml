@@ -128,6 +128,9 @@ typeOverrides:
     ElementLongPressAction: TrailCoreAPI.Components.Schemas.ElementLongPressAction
     PhysicalSwipeAction: TrailCoreAPI.Components.Schemas.PhysicalSwipeAction
     PhysicalDragAction: TrailCoreAPI.Components.Schemas.PhysicalDragAction
+    PhysicalPinchAction: TrailCoreAPI.Components.Schemas.PhysicalPinchAction
+    ElementPinchAction: TrailCoreAPI.Components.Schemas.ElementPinchAction
+    PhysicalMultiTouchAction: TrailCoreAPI.Components.Schemas.PhysicalMultiTouchAction
     PhysicalTypeAction: TrailCoreAPI.Components.Schemas.PhysicalTypeAction
     ElementTypeAction: TrailCoreAPI.Components.Schemas.ElementTypeAction
     ElementFillAction: TrailCoreAPI.Components.Schemas.ElementFillAction
