@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The single agent (CLI or MCP client) currently holding exclusive control of a device.
 ///
@@ -370,7 +371,13 @@ actor DeviceControlCoordinator {
     private let clock: any RuntimeClock
     private let idGenerator: any RuntimeIDGenerator
     private var state: DeviceControlState
-    private var listeners: [UUID: AsyncStream<Set<DeviceID>>.Continuation] = [:]
+    /// A subscriber's stream owns its mailbox; the coordinator only points at it, so a stream
+    /// dropped without being cancelled leaves nothing behind (pruned on the next change).
+    private struct Listener {
+        weak var mailbox: DeviceControlChangeMailbox?
+    }
+
+    private var listeners: [UUID: Listener] = [:]
     private var deadline: (at: UInt64, task: Task<Void, Never>)?
     private var stopped = false
 
@@ -467,28 +474,38 @@ actor DeviceControlCoordinator {
         }
     }
 
+    /// The devices whose control changed, then every later change, until `stop`. Each element is
+    /// every device that changed since the subscriber's previous read, so a subscriber that reads
+    /// slowly gets fewer, larger sets and never loses a device.
     func changes() -> AsyncStream<Set<DeviceID>> {
-        let (stream, continuation) = AsyncStream<Set<DeviceID>>.makeStream(bufferingPolicy: .bufferingNewest(16))
+        let mailbox = DeviceControlChangeMailbox()
         guard !stopped else {
-            continuation.finish()
-            return stream
+            mailbox.finish()
+            return AsyncStream(unfolding: { await mailbox.next() })
         }
         let id = UUID()
-        listeners[id] = continuation
-        continuation.onTermination = { [weak self] _ in
-            Task { await self?.removeListener(id) }
-        }
-        return stream
+        listeners[id] = Listener(mailbox: mailbox)
+        return AsyncStream(
+            unfolding: { await mailbox.next() },
+            onCancel: { [weak self] in
+                Task { await self?.removeListener(id) }
+            }
+        )
     }
 
     func stop() {
         stopped = true
         deadline?.task.cancel()
         deadline = nil
-        for continuation in listeners.values {
-            continuation.finish()
+        for listener in listeners.values {
+            listener.mailbox?.finish()
         }
         listeners = [:]
+    }
+
+    /// Subscribers still known to the coordinator (tests check that a dropped feed leaves none).
+    var listenerCount: Int {
+        listeners.count
     }
 
     private func removeListener(_ id: UUID) {
@@ -503,8 +520,12 @@ actor DeviceControlCoordinator {
 
     private func notify(_ changed: Set<DeviceID>) {
         if !changed.isEmpty {
-            for continuation in listeners.values {
-                continuation.yield(changed)
+            for (id, listener) in listeners {
+                if let mailbox = listener.mailbox {
+                    mailbox.post(changed)
+                } else {
+                    listeners[id] = nil
+                }
             }
         }
         scheduleDeadline()
@@ -529,6 +550,69 @@ actor DeviceControlCoordinator {
             }
             await self?.expire()
         })
+    }
+}
+
+/// One subscriber's undelivered control changes: the union of every device changed since its
+/// last read, handed over whole on the next read. Posting never blocks and never drops a device,
+/// and the pending set is bounded by the number of devices.
+final class DeviceControlChangeMailbox: Sendable {
+    private struct State {
+        var pending: Set<DeviceID> = []
+        var reader: CheckedContinuation<Set<DeviceID>?, Never>?
+        var finished = false
+    }
+
+    private let state = Mutex(State())
+
+    /// Adds `changed` to the pending devices, waking the reader if it waits.
+    func post(_ changed: Set<DeviceID>) {
+        guard !changed.isEmpty else { return }
+        let wake = state.withLock { state -> (CheckedContinuation<Set<DeviceID>?, Never>, Set<DeviceID>)? in
+            guard !state.finished else { return nil }
+            state.pending.formUnion(changed)
+            guard let reader = state.reader else { return nil }
+            state.reader = nil
+            let delivered = state.pending
+            state.pending = []
+            return (reader, delivered)
+        }
+        if let (reader, delivered) = wake {
+            reader.resume(returning: delivered)
+        }
+    }
+
+    /// Ends the feed: devices already pending are still read, then `next` returns nil.
+    func finish() {
+        let reader = state.withLock { state in
+            state.finished = true
+            defer { state.reader = nil }
+            return state.reader
+        }
+        reader?.resume(returning: nil)
+    }
+
+    /// Every device changed since the previous read, waiting for one when none is pending; nil once
+    /// the feed ended or the reading task was cancelled.
+    func next() async -> Set<DeviceID>? {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Set<DeviceID>?, Never>) in
+                let ready = state.withLock { state -> Set<DeviceID>?? in
+                    if !state.pending.isEmpty {
+                        defer { state.pending = [] }
+                        return .some(state.pending)
+                    }
+                    if state.finished { return .some(nil) }
+                    state.reader = continuation
+                    return .none
+                }
+                if let ready {
+                    continuation.resume(returning: ready)
+                }
+            }
+        } onCancel: {
+            finish()
+        }
     }
 }
 

@@ -727,3 +727,94 @@ struct RuntimeCoordinatorDeviceControlGraceTests {
         await coordinator.shutdown()
     }
 }
+
+@Suite("Device control change feed")
+struct DeviceControlChangeFeedTests {
+    private func agent(_ instanceID: String) throws -> SessionOwnerRequest {
+        try SessionOwnerRequest(
+            clientKind: .mcp,
+            clientInstanceID: instanceID,
+            operation: "input.tap",
+            correlationID: "corr-\(instanceID)"
+        )
+    }
+
+    @Test("A subscriber that is not reading still learns every changed device, however many changes pile up",
+          arguments: [15, 16, 17, 64])
+    func aBlockedSubscriberLosesNoDevice(changesOfB: Int) async throws {
+        let a = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "FEED-A")
+        let b = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "FEED-B")
+        let control = DeviceControlCoordinator(clock: FakeRuntimeClock(), idGenerator: FakeIDGenerator())
+        // Subscribed, but nothing reads it until every change has happened.
+        let feed = await control.changes()
+
+        _ = try await control.beginOpening(deviceID: a, owner: agent("mcp-agent"))
+        for index in 0..<changesOfB {
+            if index.isMultiple(of: 2) {
+                _ = try await control.beginOpening(deviceID: b, owner: agent("mcp-other"))
+            } else {
+                _ = await control.releaseControl(for: b)
+            }
+        }
+        #expect(await control.holder(for: a)?.active == true)
+        await control.stop()
+
+        var deliveries: [Set<DeviceID>] = []
+        for await changed in feed { deliveries.append(changed) }
+        // The pending devices are merged into one wake-up, A among them.
+        #expect(deliveries == [[a, b]])
+    }
+
+    @Test("Changes made while the subscriber handles one arrive together on its next read")
+    func changesDuringAReadAreMerged() async throws {
+        let a = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "FEED-A")
+        let b = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "FEED-B")
+        let control = DeviceControlCoordinator(clock: FakeRuntimeClock(), idGenerator: FakeIDGenerator())
+        let feed = await control.changes()
+        var reader = feed.makeAsyncIterator()
+
+        _ = try await control.beginOpening(deviceID: a, owner: agent("mcp-agent"))
+        #expect(await reader.next() == [a])
+        _ = await control.releaseControl(for: a)
+        _ = try await control.beginOpening(deviceID: b, owner: agent("mcp-agent"))
+        _ = await control.releaseControl(for: b)
+        #expect(await reader.next() == [a, b])
+        await control.stop()
+        #expect(await reader.next() == nil)
+    }
+
+    @Test("A subscriber that stops reading and drops its feed is forgotten without being cancelled")
+    func aDroppedFeedIsForgotten() async throws {
+        let a = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "FEED-A")
+        let control = DeviceControlCoordinator(clock: FakeRuntimeClock(), idGenerator: FakeIDGenerator())
+        try await readOneChangeAndStop(control, device: a)
+        #expect(await control.listenerCount == 1)
+        // The next change finds the feed gone and forgets it.
+        _ = await control.releaseControl(for: a)
+        #expect(await control.listenerCount == 0)
+        await control.stop()
+    }
+
+    private func readOneChangeAndStop(_ control: DeviceControlCoordinator, device: DeviceID) async throws {
+        let feed = await control.changes()
+        _ = try await control.beginOpening(deviceID: device, owner: agent("mcp-agent"))
+        for await changed in feed {
+            #expect(changed == [device])
+            break
+        }
+    }
+
+    @Test("A subscriber whose task is cancelled ends its feed and is forgotten")
+    func aCancelledSubscriberEndsItsFeed() async throws {
+        let control = DeviceControlCoordinator(clock: FakeRuntimeClock(), idGenerator: FakeIDGenerator())
+        let feed = await control.changes()
+        let reader = Task {
+            var count = 0
+            for await _ in feed { count += 1 }
+            return count
+        }
+        reader.cancel()
+        #expect(await reader.value == 0)
+        await control.stop()
+    }
+}
