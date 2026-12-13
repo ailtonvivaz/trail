@@ -1,9 +1,11 @@
 @preconcurrency import AVFoundation
-import OSLog
 import SwiftUI
 import TrailClient
+import TrailLogging
 import UIKit
 import VisionKit
+
+private let pairingLog = TrailLogger(.app, "pairing")
 
 /// The camera, reading the pairing QR the Mac shows (Trail › Settings › Remote Access, or
 /// `trail remote pair`). The system Camera app opens the same link too.
@@ -180,8 +182,8 @@ private final class Torch {
             device.torchMode = on ? .on : .off
             isOn = on
         } catch {
-            Logger(subsystem: "app.vivaz.trail.remote", category: "pairing")
-                .error("Torch did not change: \(String(describing: error), privacy: .public)")
+            pairingLog
+                .error("Torch did not change: \(error: error)")
         }
     }
 }
@@ -211,8 +213,8 @@ private struct QRScanner: UIViewControllerRepresentable {
             try scanner.startScanning()
         } catch {
             // The empty scanner stays up; Cancel leaves.
-            Logger(subsystem: "app.vivaz.trail.remote", category: "pairing")
-                .error("QR scanner did not start: \(String(describing: error), privacy: .public)")
+            pairingLog
+                .error("QR scanner did not start: \(error: error)")
         }
         return scanner
     }
@@ -276,7 +278,7 @@ private struct CaptureQRScanner: UIViewRepresentable {
               let input = try? AVCaptureDeviceInput(device: camera),
               session.canAddInput(input)
         else {
-            Logger(subsystem: "app.vivaz.trail.remote", category: "pairing").error("QR capture has no usable camera")
+            pairingLog.error("QR capture has no usable camera")
             return view
         }
         session.addInput(input)

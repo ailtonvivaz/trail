@@ -292,7 +292,7 @@ enum PairingFailure: Hashable, Sendable {
 }
 
 /// A request to a device's Mac that stays pending until the Mac answers.
-enum RemoteDeviceAction: Equatable, Sendable {
+enum RemoteDeviceAction: String, CaseIterable, Equatable, Sendable {
     case use
     case takeOver
     case stopUsing

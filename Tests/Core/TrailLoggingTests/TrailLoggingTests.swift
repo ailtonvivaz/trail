@@ -62,6 +62,36 @@ struct TrailLoggingTests {
         #expect(!TrailLogValue.error(failure).text.contains("Secret"))
     }
 
+    @Test("a phone's lines about a Mac or a device keep the id, the name and the error's words out of a release log")
+    func remoteLinesHideIdentity() {
+        struct Rejected: Error, CustomStringConvertible {
+            let description: String
+        }
+        let hostID = "HOSTMARKER-8f3a-Ada's-Mac.local"
+        let deviceID = "DEVICEMARKER:00008150-001A2B3C4D5E6F70"
+        let failure = Rejected(description: "ERRORMARKER 192.0.2.7 refused Grace's iPhone")
+        let busy = Action.restart
+        let lines: [TrailLogMessage] = [
+            "Paired Mac migrated to the host list host=\(hostID, privacy: .hash)",
+            "Forgetting a Mac failed host=\(hostID, privacy: .hash): \(error: failure)",
+            "Retry ignored with sample data device=\(deviceID, privacy: .hash)",
+            "Device action ignored: \(busy, privacy: .public) is pending device=\(deviceID, privacy: .hash)",
+            "Device action dropped: no connection to the Mac device=\(deviceID, privacy: .hash)",
+            "Pairing failed: \(error: failure)",
+            "Device action failed: \(error: failure)",
+        ]
+        for line in lines {
+            let text = line.description
+            for marker in ["HOSTMARKER", "DEVICEMARKER", "ERRORMARKER", "192.0.2", "Ada", "Grace", "00008150"] {
+                #expect(!text.contains(marker), "\(marker) reached the log: \(text)")
+            }
+        }
+        // What stays: the event, the failure's type, the closed action, and one id to follow across lines.
+        #expect(lines[3].description.hasPrefix("Device action ignored: restart is pending device=<hash:"))
+        #expect(lines[1].description.contains("Rejected"))
+        #expect(lines[0].description.contains(TrailLogValue.hash(hostID).text))
+    }
+
     @Test("a development build reveals what a release build hides")
     func reveals() {
         #expect(TrailLog.render("hunter2", .private, reveals: false) == "<private>")
@@ -218,6 +248,10 @@ struct TrailLoggingTests {
     private func size(_ url: URL) throws -> Int {
         try #require(FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int)
     }
+}
+
+private enum Action: String, CaseIterable {
+    case restart
 }
 
 private func entry(_ message: String) -> TrailLogEntry {

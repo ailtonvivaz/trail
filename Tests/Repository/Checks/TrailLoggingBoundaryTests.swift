@@ -41,6 +41,7 @@ struct TrailLoggingBoundaryTests {
         ("Sources/Client/TrailCommandLine", ["cli"]),
         ("Sources/Client/TrailMCP", ["mcp"]),
         ("Apps/TrailDesktop/Sources", ["desktop"]),
+        ("Apps/TrailRemote/Sources", ["app"]),
     ]
 
     /// The front end itself, and the bridge that hands third-party swift-log lines to it.
@@ -97,6 +98,36 @@ struct TrailLoggingBoundaryTests {
         #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
     }
 
+    /// The Remote app's loggers write what a phone knows about its Macs and devices: a host or device
+    /// id, a name, an address. None of that is Trail's own, so it is hashed or private, never `.public`;
+    /// a failure is written as `error:` (its type and code), never as the error's description.
+    @Test("the Remote app writes no host, device, name or address as public, and no raw error text")
+    func remoteLogsKeepIdentityOut() throws {
+        let identity = try Regex(
+            #"\\\(\s*[^,()]*(?:[hH]ost|[dD]evice|[dD]aemon|[aA]ddress|[nN]ame|[mM]ac\b|\.id\b|ID\b|stringValue)[^,()]*,\s*privacy:\s*\.public\s*\)"#
+        )
+        let rawError = try Regex(#"String(?:ing)?\((?:describing|reflecting):\s*(?:error|failure|cause)\w*\)\s*,\s*privacy:"#)
+        let osLog = try Regex(#"import\s+OSLog|\bos_log\b|\bOSLogMessage\b"#)
+        var violations: [String] = []
+        var scanned = 0
+        for (file, text) in try Self.sources() where file.hasPrefix("Apps/TrailRemote/Sources/") {
+            scanned += 1
+            for (index, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+                if line.contains(identity) {
+                    violations.append("\(file):\(index + 1) writes an id, name or address as public")
+                }
+                if line.contains(rawError) {
+                    violations.append("\(file):\(index + 1) writes an error's text; use \\(error: error)")
+                }
+                if line.contains(osLog) {
+                    violations.append("\(file):\(index + 1) logs outside TrailLogger")
+                }
+            }
+        }
+        #expect(scanned > 20, "The scan found too few Remote sources to be reading them.")
+        #expect(violations.isEmpty, "\(violations.joined(separator: "\n"))")
+    }
+
     /// Every type that may be written in a release log as Trail's own. A new conformance must be
     /// a deliberate edit here: it is the one place a reviewer sees the privacy boundary move.
     private static let safeTypes = [
@@ -147,7 +178,7 @@ struct TrailLoggingBoundaryTests {
             .deletingLastPathComponent()
             .standardizedFileURL
         var found: [(String, String)] = []
-        for directory in ["Sources", "Apps/TrailDesktop/Sources"] {
+        for directory in ["Sources", "Apps/TrailDesktop/Sources", "Apps/TrailRemote/Sources"] {
             let base = root.appendingPathComponent(directory)
             guard let enumerator = FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil)
             else { continue }
