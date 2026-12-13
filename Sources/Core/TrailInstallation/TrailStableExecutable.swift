@@ -17,8 +17,9 @@ public struct TrailStableExecutable: Equatable, Sendable {
 
     /// The stable path of this Trail, in this order: the managed command link when it points here;
     /// the path as invoked when it is a link that resolves here (Homebrew's `bin/trail`, the same in
-    /// every version); the physical path. Inside a Homebrew Cellar the physical path changes with
-    /// each version, so the answer carries a warning that suggests the command link.
+    /// every version); Homebrew's own `bin/trail` when it links here; the physical path. Inside a Homebrew
+    /// Cellar the physical path changes with each version, so when Homebrew's link is not there the answer
+    /// carries a warning that names it.
     public static func resolve(
         link: TrailCommandLink,
         invoked: URL?,
@@ -32,13 +33,15 @@ public struct TrailStableExecutable: Equatable, Sendable {
         if let invoked, isSymbolicLink(invoked), invoked.resolvingSymlinksInPath().path == physical.path {
             return TrailStableExecutable(path: invoked.standardizedFileURL.path)
         }
-        let warning: String? =
-            TrailInstallationChannel.detect(executable: physical) == .homebrew
-            ? "\(physical.path) changes with every Homebrew version, so the agent would lose Trail "
-                + "after an upgrade. Run '\(TrailProduct.commandName) cli install' and connect again "
-                + "to register a path that stays."
-            : nil
-        return TrailStableExecutable(path: physical.path, warning: warning)
+        if let stable = TrailInstallationChannel.homebrewStablePath(executable: physical) {
+            // Homebrew relinks this path on every upgrade; the Cellar path under it is removed.
+            let resolvesHere = URL(fileURLWithPath: stable).resolvingSymlinksInPath().path == physical.path
+            if resolvesHere { return TrailStableExecutable(path: stable) }
+            let warning = "\(physical.path) changes with every Homebrew version, so the agent would lose Trail "
+                + "after an upgrade. Use \(stable), which Homebrew keeps, and connect again."
+            return TrailStableExecutable(path: physical.path, warning: warning)
+        }
+        return TrailStableExecutable(path: physical.path, warning: nil)
     }
 
     /// The stable path of the running Trail, read again on every call (the link can appear or

@@ -1,3 +1,4 @@
+import Foundation
 import MCP
 import TrailClient
 
@@ -31,50 +32,63 @@ enum DoctorTool {
                     // The same platform setup detection `get_platform_setup` (status) reads; a failed read is
                     // stated in the text, never dropped.
                     var setup: TrailPlatformSetupSnapshot?
-                    var setupFailure: String?
+                    var setupFailure: TrailPlatformSetupUnavailable?
                     do {
                         setup = try await client.platformSetup()
                     } catch {
-                        setupFailure = (error as? TrailClientError)?.message ?? String(describing: error)
+                        setupFailure = TrailPlatformSetupUnavailable(error: error)
                     }
                     return try TrailMCPResult.success(
                         text: summary(report) + setupSummary(setup, failure: setupFailure),
-                        output: DoctorPayload(report: report, setup: setup)
+                        output: DoctorPayload(report: report, setup: setup, setupUnavailable: setupFailure)
                     )
                 }
             )
         ]
     }
 
-    /// The readiness report with the platform setup state beside it.
+    /// The readiness report with the platform setup state beside it, or why that state is unavailable.
     struct DoctorPayload: Codable, Sendable {
         let report: HostReadinessReport
         let setup: TrailPlatformSetupSnapshot?
+        let setupUnavailable: TrailPlatformSetupUnavailable?
 
-        init(report: HostReadinessReport, setup: TrailPlatformSetupSnapshot?) {
+        init(
+            report: HostReadinessReport,
+            setup: TrailPlatformSetupSnapshot?,
+            setupUnavailable: TrailPlatformSetupUnavailable? = nil
+        ) {
             self.report = report
             self.setup = setup
+            self.setupUnavailable = setupUnavailable
         }
 
         init(from decoder: any Decoder) throws {
             report = try HostReadinessReport(from: decoder)
-            setup = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(
-                TrailPlatformSetupSnapshot.self, forKey: .setup)
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            setup = try container.decodeIfPresent(TrailPlatformSetupSnapshot.self, forKey: .setup)
+            setupUnavailable = try container.decodeIfPresent(
+                TrailPlatformSetupUnavailable.self, forKey: .setupUnavailable)
         }
 
         private enum CodingKeys: String, CodingKey {
             case setup
+            case setupUnavailable
         }
 
         func encode(to encoder: any Encoder) throws {
             try report.encode(to: encoder)
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encodeIfPresent(setup, forKey: .setup)
+            try container.encodeIfPresent(setupUnavailable, forKey: .setupUnavailable)
         }
     }
 
-    static func setupSummary(_ setup: TrailPlatformSetupSnapshot?, failure: String?) -> String {
-        guard let setup else { return " Setup state unavailable: \(failure ?? "unknown error")." }
+    static func setupSummary(_ setup: TrailPlatformSetupSnapshot?, failure: TrailPlatformSetupUnavailable?) -> String {
+        guard let setup else {
+            let cause = (failure?.message ?? "unknown error").trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            return " Setup state unavailable: \(cause)."
+        }
         let platforms = setup.platforms.map { entry in
             "\(entry.platform.rawValue) \(entry.reason?.rawValue ?? entry.status.rawValue)"
         }
@@ -117,7 +131,13 @@ enum DoctorTool {
     }
 
     private static let outputSchema = TrailMCPSchema.rootObject(
-        properties: DaemonTool.hostReadinessProperties.merging(["setup": SetupTool.snapshotSchema]) { first, _ in first },
+        properties: DaemonTool.hostReadinessProperties.merging([
+            "setup": SetupTool.snapshotSchema,
+            "setupUnavailable": TrailMCPSchema.object(
+                properties: ["code": TrailMCPSchema.string(), "message": TrailMCPSchema.string()],
+                required: ["code", "message"]
+            ),
+        ]) { first, _ in first },
         required: DaemonTool.hostReadinessRequired
     )
 }

@@ -70,6 +70,39 @@ struct TrailCommandLinkTests {
         #expect(box.link().state() == .pointsToAnotherTrail(target: tool.path, exists: true))
     }
 
+    @Test func brokenLinkIntoAnotherAppIsRefusedAndLeftIntact() throws {
+        let box = try Sandbox(); defer { box.cleanUp() }
+        let foreign = box.root.appendingPathComponent("Example.app/Contents/MacOS/\(TrailProduct.commandName)")
+        try FileManager.default.createSymbolicLink(at: box.location, withDestinationURL: foreign)
+
+        guard case .notTrails = box.link().state() else {
+            Issue.record("A broken link into another app is not Trail's"); return
+        }
+        #expect(!box.link().repairIfBroken())
+        #expect(throws: TrailCommandLink.Error.self) { try box.link().install() }
+        #expect(throws: TrailCommandLink.Error.self) { try box.link().install(replacingAnotherTrail: true) }
+        #expect(throws: TrailCommandLink.Error.self) { try box.link().remove() }
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: box.location.path) == foreign.path)
+    }
+
+    @Test func brokenLinkIntoARenamedTrailAppIsRepaired() throws {
+        let box = try Sandbox(); defer { box.cleanUp() }
+        let moved = box.root.appendingPathComponent("Trail 2.app/Contents/MacOS/\(TrailProduct.commandName)")
+        try FileManager.default.createSymbolicLink(at: box.location, withDestinationURL: moved)
+        #expect(box.link().repairIfBroken())
+        #expect(box.link().state() == .pointsHere)
+    }
+
+    @Test func brokenLinkIntoAHomebrewInstallIsRepaired() throws {
+        let box = try Sandbox(); defer { box.cleanUp() }
+        let cellar = box.root.appendingPathComponent(
+            "Cellar/\(TrailProduct.formulaName)/1.0.0/libexec/\(TrailProduct.commandName)")
+        try FileManager.default.createSymbolicLink(at: box.location, withDestinationURL: cellar)
+        #expect(box.link().state() == .pointsToAnotherTrail(target: cellar.path, exists: false))
+        #expect(box.link().repairIfBroken())
+        #expect(box.link().state() == .pointsHere)
+    }
+
     @Test func mountedDiskImageIsRefused() throws {
         let box = try Sandbox(); defer { box.cleanUp() }
         let mounted = URL(fileURLWithPath: "/Volumes/Trail/Trail.app/Contents/MacOS/\(TrailProduct.commandName)")
@@ -92,7 +125,7 @@ struct TrailCommandLinkTests {
 
     @Test func anotherTrailAliveNeedsReplace() throws {
         let box = try Sandbox(); defer { box.cleanUp() }
-        let other = box.root.appendingPathComponent("Other.app/Contents/MacOS/\(TrailProduct.commandName)")
+        let other = box.root.appendingPathComponent("Other/Trail.app/Contents/MacOS/\(TrailProduct.commandName)")
         try Sandbox.makeExecutable(other)
         try FileManager.default.createSymbolicLink(at: box.location, withDestinationURL: other)
 
@@ -104,7 +137,7 @@ struct TrailCommandLinkTests {
 
     @Test func anotherTrailRemovedIsRepairedAndRemovable() throws {
         let box = try Sandbox(); defer { box.cleanUp() }
-        let gone = box.root.appendingPathComponent("Gone.app/Contents/MacOS/\(TrailProduct.commandName)")
+        let gone = box.root.appendingPathComponent("Gone/Trail.app/Contents/MacOS/\(TrailProduct.commandName)")
         try FileManager.default.createSymbolicLink(at: box.location, withDestinationURL: gone)
         #expect(box.link().state() == .pointsToAnotherTrail(target: gone.path, exists: false))
 
@@ -121,7 +154,7 @@ struct TrailCommandLinkTests {
         #expect(!box.link().repairIfBroken())
         #expect(box.link().state() == .absent)
 
-        let other = box.root.appendingPathComponent("Other.app/Contents/MacOS/\(TrailProduct.commandName)")
+        let other = box.root.appendingPathComponent("Other/Trail.app/Contents/MacOS/\(TrailProduct.commandName)")
         try Sandbox.makeExecutable(other)
         try FileManager.default.createSymbolicLink(at: box.location, withDestinationURL: other)
         #expect(!box.link().repairIfBroken())
@@ -130,7 +163,7 @@ struct TrailCommandLinkTests {
 
     @Test func repairOncePerProcessRunsOnlyOnce() throws {
         let box = try Sandbox(); defer { box.cleanUp() }
-        let gone = box.root.appendingPathComponent("Gone.app/Contents/MacOS/\(TrailProduct.commandName)")
+        let gone = box.root.appendingPathComponent("Gone/Trail.app/Contents/MacOS/\(TrailProduct.commandName)")
         try FileManager.default.createSymbolicLink(at: box.location, withDestinationURL: gone)
         TrailCommandLink.repairOncePerProcess(link: box.link())
         // Whatever ran first in this process, a second attempt on a re-broken link changes nothing.
@@ -209,7 +242,7 @@ struct TrailCommandLinkTests {
 
     @Test func replaceIsAtomicAndLeavesNoTemporaryLink() throws {
         let box = try Sandbox(); defer { box.cleanUp() }
-        let other = box.root.appendingPathComponent("Other.app/Contents/MacOS/\(TrailProduct.commandName)")
+        let other = box.root.appendingPathComponent("Other/Trail.app/Contents/MacOS/\(TrailProduct.commandName)")
         try Sandbox.makeExecutable(other)
         try FileManager.default.createSymbolicLink(at: box.location, withDestinationURL: other)
         try box.link().install(replacingAnotherTrail: true)

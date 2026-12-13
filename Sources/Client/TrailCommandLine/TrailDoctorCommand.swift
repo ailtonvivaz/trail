@@ -45,15 +45,15 @@ struct DoctorCommand: AsyncParsableCommand {
             // The setup state is the platform setup detection `trail setup` prints, not a second
             // set of checks; a failed read is stated, never dropped.
             var setup: TrailPlatformSetupSnapshot?
-            var setupFailure: String?
+            var setupFailure: TrailPlatformSetupUnavailable?
             do {
                 setup = try await environment.platformSetup()
             } catch {
-                setupFailure = (error as? TrailClientError)?.message ?? String(describing: error)
+                setupFailure = TrailPlatformSetupUnavailable(error: error)
             }
             try output.success(
                 command: "doctor",
-                payload: DoctorPayload(report: report, setup: setup),
+                payload: DoctorPayload(report: report, setup: setup, setupUnavailable: setupFailure),
                 json: json,
                 human: (
                     doctorLines(report) + doctorSetupLines(setup, failure: setupFailure)
@@ -71,15 +71,19 @@ struct DoctorCommand: AsyncParsableCommand {
 struct DoctorPayload: Encodable {
     let report: HostReadinessReport
     let setup: TrailPlatformSetupSnapshot?
+    /// Why `setup` is missing, when the setup state could not be read.
+    let setupUnavailable: TrailPlatformSetupUnavailable?
 
     private enum CodingKeys: String, CodingKey {
         case setup
+        case setupUnavailable
     }
 
     func encode(to encoder: any Encoder) throws {
         try report.encode(to: encoder)
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(setup, forKey: .setup)
+        try container.encodeIfPresent(setupUnavailable, forKey: .setupUnavailable)
     }
 }
 
@@ -132,9 +136,9 @@ func doctorLines(_ report: HostReadinessReport) -> [String] {
 
 /// What each platform still needs to have a device (the Simulator runtime for the Xcode in use and
 /// its size, a simulator; the Android tools, system image and AVD), as `trail setup` words it.
-func doctorSetupLines(_ setup: TrailPlatformSetupSnapshot?, failure: String?) -> [String] {
+func doctorSetupLines(_ setup: TrailPlatformSetupSnapshot?, failure: TrailPlatformSetupUnavailable?) -> [String] {
     guard let setup else {
-        return ["", "Setup: could not read the setup state (\(failure ?? "unknown error"))."]
+        return ["", "Setup: could not read the setup state (\((failure?.message ?? "unknown error").trimmingCharacters(in: CharacterSet(charactersIn: "."))))."]
     }
     return ["", "Setup:"] + SetupText.lines(for: setup).map { "  " + $0 }
 }

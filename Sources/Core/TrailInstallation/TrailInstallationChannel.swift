@@ -35,6 +35,20 @@ public enum TrailInstallationChannel: String, Codable, CaseIterable, Sendable {
         return resolved.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     }
 
+    /// The `trail` Homebrew keeps linked across upgrades (`<prefix>/bin/trail`) for an executable inside its
+    /// Cellar or Caskroom; `nil` for any other installation.
+    public static func homebrewStablePath(executable: URL?) -> String? {
+        let components = executable?.resolvingSymlinksInPath().pathComponents ?? []
+        for directory in ["Cellar", "Caskroom"] {
+            guard let index = zip(components, components.dropFirst()).enumerated()
+                .first(where: { $0.element.0 == directory && $0.element.1 == TrailProduct.formulaName })?.offset
+            else { continue }
+            let prefix = components[..<index]
+            return NSString.path(withComponents: Array(prefix) + ["bin", TrailProduct.commandName])
+        }
+        return nil
+    }
+
     public func updateInstruction(executable: URL?) -> String {
         switch self {
         case .homebrew:

@@ -332,6 +332,27 @@ public struct TrailPlatformSetupSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+/// Why the setup state could not be read: the daemon's code and message when it answered, else a fixed
+/// sentence. Never the raw error of the transport, which can carry paths or addresses.
+public struct TrailPlatformSetupUnavailable: Codable, Hashable, Sendable {
+    public var code: String
+    public var message: String
+
+    public init(code: String, message: String) {
+        self.code = code
+        self.message = message
+    }
+
+    public init(error: any Error) {
+        if let error = error as? TrailClientError {
+            let line = error.message.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+            self.init(code: error.code.rawValue, message: String(line.prefix(200)))
+        } else {
+            self.init(code: TrailClientErrorCode.internal.rawValue, message: "The setup state could not be read.")
+        }
+    }
+}
+
 extension TrailClient {
     /// Every platform's needs, plan and job, with the free disk space.
     public func platformSetup() async throws -> TrailPlatformSetupSnapshot {

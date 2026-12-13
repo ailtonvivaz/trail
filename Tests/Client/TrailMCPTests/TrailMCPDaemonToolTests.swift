@@ -113,6 +113,16 @@ struct TrailMCPDoctorToolTests {
             ) == []
         )
         #expect(output.objectValue?["canUseTrail"]?.boolValue == false)
+        // Setup could not be read: the cause is in the data as well as in the text.
+        let unavailable = output.objectValue?["setupUnavailable"]?.objectValue
+        #expect(unavailable?["code"]?.stringValue == "capability_unavailable")
+        #expect(unavailable?["message"]?.stringValue == "Platform setup is unavailable here.")
+        #expect(output.objectValue?["setup"] == nil)
+        #expect(
+            DoctorTool.setupSummary(nil, failure: TrailPlatformSetupUnavailable(
+                code: "capability_unavailable", message: "Platform setup is unavailable here."
+            )) == " Setup state unavailable: Platform setup is unavailable here."
+        )
         #expect(output.objectValue?["probes"]?.arrayValue?.count == 2)
         #expect(
             DoctorTool.summary(report)
