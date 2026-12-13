@@ -171,14 +171,19 @@ public struct TrailCommandLink: Sendable {
     }
 
     /// Whether `target` is another Trail's command, on positive evidence: named like the command
-    /// and inside an app bundle or a Homebrew install of Trail, or a live file with Trail's
-    /// `traild` beside it. Another program that happens to be called `trail` (the old Node CLI, an
-    /// unrelated tool) is not Trail's: never repaired, replaced or removed.
+    /// and inside a Homebrew install of Trail or in an app bundle whose name starts with Trail, or a live file
+    /// with Trail's `traild` beside it. Another program that happens to be called `trail` (the old
+    /// Node CLI, a `trail` inside some other app, an unrelated tool) is not Trail's: never repaired,
+    /// replaced or removed.
     static func isTrailCommand(_ target: URL, exists: Bool) -> Bool {
         let resolved = target.resolvingSymlinksInPath()
         let names = [target.lastPathComponent, resolved.lastPathComponent]
         guard names.contains(TrailProduct.commandName) else { return false }
-        if TrailInstallationChannel.detect(executable: target) != .standalone { return true }
+        if TrailInstallationChannel.detect(executable: target) == .homebrew { return true }
+        if let bundle = TrailInstallationChannel.appBundle(executable: target),
+           bundle.lastPathComponent.lowercased().hasPrefix("trail") {
+            return true
+        }
         guard exists else { return false }
         let daemon = resolved.deletingLastPathComponent().appendingPathComponent(TrailProduct.daemonName)
         return FileManager.default.isExecutableFile(atPath: daemon.path)

@@ -92,7 +92,7 @@ struct TrailCLICommandTests {
 
     @Test func installRefusesAnotherLiveTrailUntilReplace() async throws {
         let box = try Box(); defer { try? FileManager.default.removeItem(at: box.root) }
-        let other = box.root.appendingPathComponent("Other.app/Contents/MacOS/\(TrailProduct.commandName)")
+        let other = box.root.appendingPathComponent("Other/Trail.app/Contents/MacOS/\(TrailProduct.commandName)")
         try FileManager.default.createDirectory(at: other.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data().write(to: other)
         try FileManager.default.createSymbolicLink(at: box.location, withDestinationURL: other)
@@ -148,7 +148,7 @@ struct TrailCLICommandTests {
 
     @Test func statusShowsBrokenLinkAndVersion() async throws {
         let box = try Box(); defer { try? FileManager.default.removeItem(at: box.root) }
-        let gone = box.root.appendingPathComponent("Gone.app/Contents/MacOS/\(TrailProduct.commandName)")
+        let gone = box.root.appendingPathComponent("Gone/Trail.app/Contents/MacOS/\(TrailProduct.commandName)")
         try FileManager.default.createSymbolicLink(at: box.location, withDestinationURL: gone)
         let result = await box.run(["cli", "status", "--json"])
         let data = try #require(try box.envelope(result.out)["data"] as? [String: Any])

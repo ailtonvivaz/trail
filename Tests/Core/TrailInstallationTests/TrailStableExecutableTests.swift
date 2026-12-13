@@ -104,7 +104,17 @@ struct TrailStableExecutableTests {
             link: cellar.commandLink, invoked: cellar.physical, current: cellar.physical
         )
         #expect(stable.path == cellar.physical.path)
-        #expect(stable.warning?.contains("\(TrailProduct.commandName) cli install") == true)
+        // The guidance names the path Homebrew keeps across upgrades, never a Trail-managed link.
+        let kept = cellar.root.appendingPathComponent("bin/\(TrailProduct.commandName)").path
+        #expect(stable.warning?.contains("Use \(kept)") == true)
+        #expect(stable.warning?.contains("cli install") == false)
+
+        // Once Homebrew's link resolves here, that path is the answer and nothing warns.
+        try cellar.link(at: URL(fileURLWithPath: kept), to: cellar.physical)
+        let linked = TrailStableExecutable.resolve(
+            link: cellar.commandLink, invoked: cellar.physical, current: cellar.physical
+        )
+        #expect(linked == .init(path: kept, warning: nil))
     }
 
     @Test("ensureCommandLink installs the missing link and answers its path")

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TrailAppUI
 import TrailClient
 import TrailMirror
 import UniformTypeIdentifiers
@@ -620,13 +621,15 @@ enum CaptureSharing {
     /// One capture asks for a file name; several ask for a folder.
     static func save(_ captures: [DesktopCapture], framed: Bool, library: CaptureLibrary) {
         guard !captures.isEmpty else { return }
-        var targets: [(DesktopCapture, URL)] = []
+        // The file the user named in the panel (they agreed to replace it), or a folder where nothing is replaced.
+        enum Destination { case file(URL), folder(URL) }
+        let destination: Destination
         if captures.count == 1, let capture = captures.first {
             let panel = NSSavePanel()
             panel.nameFieldStringValue = capture.fileName
             panel.allowedContentTypes = [.png]
             guard panel.runModal() == .OK, let url = panel.url else { return }
-            targets = [(capture, url)]
+            destination = .file(url)
         } else {
             let panel = NSOpenPanel()
             panel.canChooseDirectories = true
@@ -634,15 +637,20 @@ enum CaptureSharing {
             panel.canCreateDirectories = true
             panel.prompt = String(localized: "captures.save_here")
             guard panel.runModal() == .OK, let folder = panel.url else { return }
-            targets = captures.map { ($0, folder.appendingPathComponent($0.fileName)) }
+            destination = .folder(folder)
         }
         Task {
-            for (capture, url) in targets {
+            for capture in captures {
                 do {
                     guard let png = await library.exportedImage(capture, framed: framed) else {
                         throw CocoaError(.fileReadUnknown)
                     }
-                    try png.write(to: url, options: .atomic)
+                    switch destination {
+                    case let .file(url):
+                        try CaptureFilePublisher.save(.data(png), replacing: url)
+                    case let .folder(folder):
+                        try CaptureFilePublisher.save(.data(png), into: folder, named: capture.fileName)
+                    }
                 } catch {
                     DesktopLog.runtime.error("Could not save capture copy error=\(error: error)")
                     let alert = NSAlert()
