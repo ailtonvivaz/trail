@@ -179,7 +179,7 @@ struct MicrophoneInspectorView: View {
         } else if controller.activeSource != nil {
             Label { Text("microphone.status.waiting") } icon: { Image(systemName: "clock") }
                 .foregroundStyle(.secondary)
-        } else if controller.isBusy {
+        } else if controller.pendingActions > 0 {
             ProgressView().controlSize(.small)
         }
     }
