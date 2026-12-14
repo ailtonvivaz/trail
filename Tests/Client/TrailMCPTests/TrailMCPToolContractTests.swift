@@ -51,8 +51,7 @@ struct TrailMCPToolContractTests {
         let tool = try #require(catalog().first { $0.tool.name == "run_scenario" }?.tool)
         #expect(tool.annotations.destructiveHint == true)
         #expect(tool.annotations.idempotentHint == false)
-        #expect(tool.description?.contains("clearData") == true)
-        #expect(tool.description?.contains("launch.clearState") == true)
+        #expect(tool.description?.contains("erase_app") == true)
         #expect(TrailMCPHumanInput.daemonConfirmedTools.contains(tool.name))
     }
 

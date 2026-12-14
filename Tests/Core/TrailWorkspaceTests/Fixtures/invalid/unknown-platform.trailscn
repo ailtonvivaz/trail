@@ -1,5 +1,0 @@
-name: x
-app: a.b
-platform: windows
-steps:
-  - back

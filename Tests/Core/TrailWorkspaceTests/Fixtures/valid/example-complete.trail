@@ -1,0 +1,81 @@
+# yaml-language-server: $schema=trail-scenario.schema.json
+#
+# A complete Scenario: every part of the format in one file. The app is illustrative
+# (a shop with sign-in, search, a cart and checkout): validate it, do not run it.
+#
+# Each step is one tool with the same arguments as its MCP tool, as a batch sends it.
+# Beside the tool a step may carry `title` (a caption in the result and the evidence)
+# and `timeout` (its implicit wait and settle).
+
+name: Buy a notebook
+description: Sign in, find a notebook, add it to the cart, check out and see the order.
+
+# The app a step acts on when it names no applicationId.
+app: com.example.shop
+# Optional: the Run refuses a device of another platform.
+platform: ios
+
+# ${NAME} in a step reads these. A value without a default must come at run time
+# (`trail scenario run shop.trail --env PASSWORD=...`). A secret is kept out of
+# Trail's own text (summaries, messages, logs) and goes only in `text` or `query`.
+vars:
+  EMAIL: qa@example.com
+  PASSWORD: { secret: true }
+  SEARCH: notebook
+  QUANTITY: "2"
+
+steps:
+  # Start clean: erasing app data needs --confirm (MCP: confirm: true), even on a simulator.
+  - erase_app: { operation: clear_data }
+    title: Start from a clean app
+  - launch_app: { relaunch: true }
+
+  # Sign in. A query is text (the element's text or label) or an object.
+  - wait_for_element: { query: { accessibilityIdentifier: login.email }, until: actionable }
+    timeout: 15s
+  - fill: { query: { accessibilityIdentifier: login.email }, text: "${EMAIL}" }
+  - fill: { query: { accessibilityIdentifier: login.password }, text: "${PASSWORD}" }
+  - press_key: { key: return }
+  - tap: { query: { label: Sign in, role: button } }
+    title: Sign in
+  - assert_element: { query: Welcome, until: appears }
+    timeout: 10s
+
+  # Search: type into the focused field, then clear and type again.
+  - tap: { query: { accessibilityIdentifier: search.field } }
+  - type_text: { text: note }
+  - clear_text: { query: { accessibilityIdentifier: search.field } }
+  - type_text: { query: { accessibilityIdentifier: search.field }, text: "${SEARCH}" }
+  - press_key: { key: return }
+  - wait_for_settled
+
+  # Scroll a list until the item can be tapped, then open it.
+  - scroll: { until: { query: { accessibilityIdentifier: item.blue-notebook } }, within: { accessibilityIdentifier: results }, direction: down, maxSwipes: 6 }
+    title: Find the blue notebook
+  - tap: { query: { accessibilityIdentifier: item.blue-notebook } }
+  - assert_element: { query: { accessibilityIdentifier: product.title }, until: hasText, text: Blue notebook }
+
+  # Gestures with a point (0.0 to 1.0 of the screen).
+  - double_tap: { query: { accessibilityIdentifier: product.photo } }
+  - swipe: { from: { x: 0.8, y: 0.4 }, to: { x: 0.2, y: 0.4 }, durationMilliseconds: 250 }
+  - long_press: { query: { accessibilityIdentifier: product.photo }, durationMilliseconds: 800 }
+  - go_back
+
+  # Add to the cart.
+  - fill: { query: { accessibilityIdentifier: product.quantity }, text: "${QUANTITY}" }
+  - tap: { query: { label: Add to cart, role: button } }
+    title: Add to cart
+  - wait_for_element: { query: { accessibilityIdentifier: cart.badge }, until: hasText, text: "2" }
+    timeout: 5s
+
+  # Check out and see the order.
+  - tap: { query: { accessibilityIdentifier: cart.button } }
+  - tap: { query: { label: Check out, role: button } }
+  - assert_element: { query: { accessibilityIdentifier: checkout.spinner }, until: disappears }
+    timeout: 30s
+  - assert_element: { query: Thank you for your order, until: appears }
+    title: The order is placed
+
+  # Leave the device as it was.
+  - terminate_app
+  - go_home

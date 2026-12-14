@@ -238,6 +238,7 @@ struct TrailMCPServerTests {
         // ceiling 13 800.
         // Batches (run_batch, get_batch, assert_element in basic without alwaysLoad): basic visible 59 485 bytes
         // (+3 407), ceiling 62 460; outputs 86 268, ceiling 90 582; the always-load set is unchanged.
+        // A query written as text on every tool that takes one: largest scroll 3 664 (two queries).
         #expect(drive.alwaysLoadCount == 6)
         #expect(drive.alwaysLoadVisibleBytes < 13_800, "always-load visible: \(drive.alwaysLoadVisibleBytes) bytes")
         #expect(drive.visibleBytes < 62_460, "basic visible: \(drive.visibleBytes) bytes")

@@ -102,10 +102,11 @@ struct ToolCallDecoderTests {
 
     @Test("Step keys sit beside the tool")
     func stepKeys() throws {
-        let decoded = try step(#"{"tap": {"query": "Go"}, "id": "go", "title": "Go on", "timeout": "1.5s"}"#)
-        #expect(decoded.id == "go")
+        let decoded = try step(#"{"tap": {"query": "Go"}, "title": "Go on", "timeout": "1.5s"}"#)
         #expect(decoded.title == "Go on")
         #expect(decoded.timeoutMilliseconds == 1500)
+        // An element is named inside the query; a step has no id of its own.
+        #expect(throws: ToolCallError.self) { try step(#"{"tap": {"query": "Go"}, "id": "go"}"#) }
     }
 
     @Test("A tool with no arguments may be written with null")

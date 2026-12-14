@@ -2,12 +2,11 @@ import Foundation
 
 /// One step of a batch, in the brief form: what it was and how it ended.
 ///
-/// Only when they exist: `id`, `title`, `code` and `message` (the step failed or was cancelled),
+/// Only when they exist: `title`, `code` and `message` (the step failed or was cancelled),
 /// `effectUncertain` and `note`. Not in it: the tool (the summary starts with it) and the duration.
 public struct ActionBatchStepBrief: Codable, Hashable, Sendable {
     public let summary: String
     public let verdict: TrailActionBatchStepVerdict
-    public let id: String?
     public let title: String?
     public let code: String?
     public let message: String?
@@ -17,7 +16,6 @@ public struct ActionBatchStepBrief: Codable, Hashable, Sendable {
     public init(_ step: TrailActionBatchStepResult) {
         summary = step.summary
         verdict = step.verdict
-        id = step.id
         title = step.title
         code = step.code
         message = step.message

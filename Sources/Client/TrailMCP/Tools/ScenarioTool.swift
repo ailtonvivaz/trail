@@ -2,7 +2,7 @@ import Foundation
 import MCP
 import TrailClient
 
-/// Scenario files (`.trailscn`) over MCP, the same calls the CLI makes:
+/// Scenario files (`.trail`) over MCP, the same calls the CLI makes:
 /// the daemon validates and runs; this tool only reads the file and gathers variables.
 enum ScenarioTool {
     fileprivate enum Operation: String, Decodable, Sendable {
@@ -54,13 +54,13 @@ enum ScenarioTool {
                 .readOnly(
                     name: "get_scenario",
                     title: "Get a Scenario or a Run",
-                    description: "Validates a Scenario file (.trailscn, YAML) with line:column errors, reads a Run by id, or returns the Scenario JSON Schema. Run one with run_scenario.",
+                    description: "Validates a Scenario file (.trail, YAML) with line:column errors, reads a Run by id, or returns the Scenario JSON Schema. Run one with run_scenario.",
                     operations: ["validate", "read", "schema"]
                 ),
                 .mutating(
                     name: "run_scenario",
                     title: "Run a Scenario",
-                    description: "Runs a Scenario and returns step verdicts and evidence. clearData and launch.clearState erase app data on any device. Ask before passing confirm: true.",
+                    description: "Runs a Scenario and returns step verdicts and evidence. erase_app steps erase app data on any device. Ask before passing confirm: true.",
                     operations: ["run"],
                     destructive: true,
                     idempotent: false
@@ -86,7 +86,7 @@ enum ScenarioTool {
                 tool: Tool(
                     name: "trail_scenario",
                     title: "Scenario",
-                    description: "Validates, runs and reads Scenario files (.trailscn).",
+                    description: "Validates, runs and reads Scenario files (.trail).",
                     inputSchema: ScenarioSchemas.input,
                     annotations: nil,
                     outputSchema: ScenarioSchemas.output
@@ -212,20 +212,20 @@ enum ScenarioTool {
             let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).resolvingSymlinksInPath()
             return (try readScenarioFile(url, requested: path), arguments.fileName ?? url.lastPathComponent)
         case let (nil, source?):
-            return (source, arguments.fileName ?? "scenario.trailscn")
+            return (source, arguments.fileName ?? "scenario.trail")
         default:
             throw TrailMCPArgumentError(message: "Pass exactly one of path or source.")
         }
     }
 
-    static let readableExtensions: Set<String> = ["trailscn"]
+    static let readableExtensions: Set<String> = ["trail"]
     static let maximumFileBytes = 1_024 * 1_024
 
     /// A Scenario file only: its extension (after symlinks), a regular file, at most 1 MiB. The tool
     /// never reads other files on the machine, whose text could come back in diagnostics.
     private static func readScenarioFile(_ url: URL, requested: String) throws -> String {
         guard readableExtensions.contains(url.pathExtension.lowercased()) else {
-            throw TrailMCPArgumentError(message: "path must be a .trailscn Scenario file; pass JSON text as source.")
+            throw TrailMCPArgumentError(message: "path must be a .trail Scenario file; pass JSON text as source.")
         }
         let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
         guard attributes?[.type] as? FileAttributeType == .typeRegular,
@@ -269,7 +269,7 @@ private struct ScenarioSchemaOutput: Codable, Sendable {
 
 private enum ScenarioSchemas {
     static let file: [String: Value] = [
-        "path": TrailMCPSchema.string(description: "Path of a .trailscn file on this machine, at most 1 MiB."),
+        "path": TrailMCPSchema.string(description: "Path of a .trail file on this machine, at most 1 MiB."),
         "source": TrailMCPSchema.string(description: "The Scenario text itself (YAML or JSON), instead of path."),
         "fileName": TrailMCPSchema.string(description: "Name shown in diagnostics; defaults to the path's name."),
     ]
@@ -344,9 +344,8 @@ private enum ScenarioSchemas {
     static let step = TrailMCPSchema.object(
         properties: [
             "index": TrailMCPSchema.integer(minimum: 0),
-            "id": TrailMCPSchema.string(),
             "title": TrailMCPSchema.string(),
-            "verb": TrailMCPSchema.string(),
+            "tool": TrailMCPSchema.string(),
             "summary": TrailMCPSchema.string(),
             "line": TrailMCPSchema.integer(minimum: 1),
             "column": TrailMCPSchema.integer(minimum: 1),
@@ -361,7 +360,7 @@ private enum ScenarioSchemas {
                 "error": TrailMCPSchema.string(),
             ]),
         ],
-        required: ["index", "verb", "summary", "verdict"]
+        required: ["index", "tool", "summary", "verdict"]
     )
 
     static let run = TrailMCPSchema.object(

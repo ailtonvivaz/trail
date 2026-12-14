@@ -382,7 +382,7 @@ struct TrailMCPHumanInputTests {
 
     @Test("Scenario confirmation applies to the same file contents and resolved device")
     func scenarioConfirmation() async throws {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".trailscn")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".trail")
         try "original".write(to: file, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: file) }
         let recorder = Recorder()

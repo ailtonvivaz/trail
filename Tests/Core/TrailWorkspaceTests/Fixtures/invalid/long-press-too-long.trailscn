@@ -1,4 +1,0 @@
-name: x
-app: a.b
-steps:
-  - longPress: { label: Ok, duration: 30s }

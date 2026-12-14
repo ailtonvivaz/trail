@@ -100,7 +100,7 @@ var packageDependencies: [Package.Dependency] = [
         url: "https://github.com/apple/swift-protobuf.git",
         exact: "1.39.0",
     ),
-    // Scenario files (`.trailscn`): YAML read as nodes with line:column. Already in the
+    // Scenario files (`.trail`): YAML read as nodes with line:column. Already in the
     // graph through swift-openapi-generator; TrailWorkspace is its only runtime user.
     .package(
         url: "https://github.com/jpsim/Yams",
@@ -433,6 +433,7 @@ var targets: [Target] = [
         dependencies: [
             "TrailLogging",
             "TrailRuntime",
+            "TrailToolCalls",
             .product(name: "Crypto", package: "swift-crypto"),
             .product(name: "Yams", package: "Yams"),
         ],
@@ -440,7 +441,7 @@ var targets: [Target] = [
     ),
     .testTarget(
         name: "TrailWorkspaceTests",
-        dependencies: ["TrailWorkspace", "TrailRuntime", "TrailRuntimeTestSupport"],
+        dependencies: ["TrailWorkspace", "TrailRuntime", "TrailToolCalls", "TrailRuntimeTestSupport"],
         path: "Tests/Core/TrailWorkspaceTests",
         resources: [.copy("Fixtures")],
     ),

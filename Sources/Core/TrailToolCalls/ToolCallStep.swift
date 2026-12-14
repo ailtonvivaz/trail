@@ -7,7 +7,6 @@ package struct ToolCallStep: Sendable, Hashable {
     package let index: Int
     /// The tool name as written (`fill`).
     package let tool: String
-    package let id: String?
     package let title: String?
     /// The step's implicit wait and settle, from the `timeout` key.
     package let timeoutMilliseconds: Int?

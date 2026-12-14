@@ -8,7 +8,7 @@ import TrailClient
 struct TrailScenarioCommandTests {
     @Test("Only scenario run --confirm authorizes the start", arguments: [false, true])
     func confirmation(confirmed: Bool) async throws {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".trailscn")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".trail")
         let source = "name: Example\napp: com.example.app\nsteps:\n  - clearData"
         try source.write(to: file, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: file) }

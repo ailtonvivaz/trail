@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import TrailRuntime
+import TrailToolCalls
 @testable import TrailWorkspace
 
 struct ScenarioParserTests {
@@ -11,11 +12,11 @@ struct ScenarioParserTests {
     }
 
     static var invalidCases: [URL] {
-        files(fixtures.appendingPathComponent("invalid"), extensions: ["trailscn", "json"])
+        files(fixtures.appendingPathComponent("invalid"), extensions: ["trail", "json"])
     }
 
     static var validCases: [URL] {
-        files(fixtures.appendingPathComponent("valid"), extensions: ["trailscn", "json"])
+        files(fixtures.appendingPathComponent("valid"), extensions: ["trail", "json"])
     }
 
     func parse(_ url: URL) throws -> Result<Scenario, ScenarioValidationFailure> {
@@ -24,8 +25,8 @@ struct ScenarioParserTests {
 
     @Test("Every file of the valid corpus parses")
     func validFilesParse() throws {
-        #expect(Self.files(Self.fixtures.appendingPathComponent("valid"), extensions: ["trailscn"])
-            .filter { $0.lastPathComponent.hasPrefix("example-") }.count == 3)
+        #expect(Self.files(Self.fixtures.appendingPathComponent("valid"), extensions: ["trail"])
+            .filter { $0.lastPathComponent.hasPrefix("example-") }.count == 4)
         for url in Self.validCases {
             if case let .failure(failure) = try parse(url) {
                 Issue.record("\(url.lastPathComponent): \(failure.diagnostics.map(\.description))")
@@ -37,7 +38,7 @@ struct ScenarioParserTests {
     /// report (`?` when only the fragment is checked).
     @Test("Every invalid file reports its error at the expected line:column")
     func invalidCorpus() throws {
-        #expect(Self.invalidCases.count >= 25)
+        #expect(Self.invalidCases.count >= 23)
         for url in Self.invalidCases {
             let expectURL = url.deletingPathExtension().appendingPathExtension("expect")
             let expectations = try String(contentsOf: expectURL, encoding: .utf8)
@@ -63,40 +64,69 @@ struct ScenarioParserTests {
         }
     }
 
-    @Test("Scalars are read as raw text, never YAML 1.1 types")
+    @Test("Plain scalars are true, false, null, numbers or text; never YAML 1.1 types")
     func rawScalars() throws {
-        let scenario = try parse(Self.fixtures.appendingPathComponent("valid/raw-scalars.trailscn")).get()
-        #expect(scenario.steps[0].action == .tap(ScenarioQuery(value: ScenarioText("no"))))
-        #expect(scenario.steps[1].action == .tap(ScenarioQuery(value: ScenarioText("1.0"))))
-        #expect(scenario.steps[3].action == .type(nil, text: ScenarioText("0x10")))
+        let scenario = try parse(Self.fixtures.appendingPathComponent("valid/raw-scalars.trail")).get()
+        #expect(scenario.steps[0].call["tap"] == .object(["query": .string("no")]))
+        #expect(scenario.steps[1].call["tap"] == .object(["query": .string("1.0")]))
+        #expect(scenario.steps[3].call["type_text"] == .object(["text": .string("0x10")]))
     }
 
-    @Test("Short and long forms build the same action")
-    func shortForms() throws {
-        let scenario = try parse(Self.fixtures.appendingPathComponent("valid/every-verb.trailscn")).get()
-        #expect(scenario.steps.count == 31)
-        #expect(scenario.steps[0].action == .launch(app: nil, clearState: false, relaunch: false))
-        #expect(scenario.steps[8].id == "save")
-        #expect(scenario.steps[8].timeout?.milliseconds == 1500)
-        #expect(scenario.steps[8].position == ScenarioSourcePosition(line: 18, column: 5))
-        #expect(scenario.steps[22].action == .scroll(until: nil, direction: .auto, within: nil, maxSwipes: nil))
-        #expect(scenario.steps[23].action == .scroll(until: nil, direction: .down, within: nil, maxSwipes: nil))
-        #expect(scenario.env.map(\.name) == ["QUERY", "TOKEN", "EMPTY"])
-        #expect(scenario.env[1].secret && scenario.env[1].required)
+    @Test("A step keeps its tool, modifiers, summary and position")
+    func steps() throws {
+        let scenario = try parse(Self.fixtures.appendingPathComponent("valid/every-tool.trail")).get()
+        #expect(scenario.steps.count == 25)
+        #expect(Set(scenario.steps.map(\.tool)) == Set(ToolCallTools.names))
+        let save = scenario.steps[5]
+        #expect(save.tool == "tap")
+        #expect(save.title == "Save the form")
+        #expect(save.summary == #"tap "Salvar""#)
+        #expect(save.position == ScenarioSourcePosition(line: 16, column: 5))
+        #expect(scenario.vars == [
+            ScenarioVariable(name: "QUERY", defaultValue: "pão"),
+            ScenarioVariable(name: "TOKEN"),
+            ScenarioVariable(name: "EMPTY", defaultValue: ""),
+            ScenarioVariable(name: "NONE"),
+        ])
+        #expect(scenario.usedVariables == ["QUERY", "TOKEN"])
+        #expect(scenario.erasesDataFor == ["com.example.app"])
+    }
+
+    @Test("A step without applicationId acts on the scenario's app")
+    func applicationDefault() throws {
+        let scenario = try ScenarioParser.parse("""
+        name: S
+        app: com.example.app
+        steps:
+          - launch_app: {}
+          - launch_app: { applicationId: com.example.other }
+          - tap: { query: Save }
+        """).get()
+        #expect(scenario.steps[0].callWithDefaults(app: scenario.app)["launch_app"] == .object(["applicationId": .string("com.example.app")]))
+        #expect(scenario.steps[1].callWithDefaults(app: scenario.app)["launch_app"] == .object(["applicationId": .string("com.example.other")]))
+        #expect(scenario.steps[2].callWithDefaults(app: scenario.app) == scenario.steps[2].call)
     }
 
     @Test("JSON reads through the same path")
     func jsonInput() throws {
-        let json = #"{"name": "J", "app": "a.b", "steps": [{"tap": {"label": "Entrar", "role": "button"}}, "back"]}"#
+        let json = #"{"name": "J", "app": "a.b", "steps": [{"tap": {"query": {"label": "Entrar", "role": "button"}}}, {"go_back": {}}]}"#
         let scenario = try ScenarioParser.parse(json).get()
-        #expect(scenario.steps.map(\.action.verb) == [.tap, .back])
+        #expect(scenario.steps.map(\.tool) == ["tap", "go_back"])
     }
 
-    @Test("Variables split into parts and resolve")
-    func scenarioText() throws {
-        let text = ScenarioText(parsing: "a${USER}b${lower}$c")
-        #expect(text.variables == ["USER"])
-        #expect(text.description == "a${USER}b${lower}$c")
-        #expect(try text.resolved(["USER": "x"]) == "axb${lower}$c")
+    @Test("Each step decodes with the Run's values in place")
+    func decodedSteps() throws {
+        let scenario = try ScenarioParser.parse("""
+        name: S
+        app: a.b
+        vars:
+          NAME: { secret: true }
+        steps:
+          - fill: { query: Name, text: "${NAME}" }
+        """).get()
+        let decoded = try scenario.decodedSteps(values: ["NAME": "Ada"])
+        #expect(decoded.map(\.tool) == ["fill"])
+        #expect(decoded[0].variables == ["NAME"])
+        #expect(decoded[0].summary == #"fill "Name""#)
     }
 }

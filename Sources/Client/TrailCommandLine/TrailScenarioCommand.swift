@@ -41,7 +41,7 @@ struct TrailCLIScenarioOperations: Sendable {
 struct ScenarioCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "scenario",
-        abstract: "Validate, run and describe Scenario files (.trailscn, YAML).",
+        abstract: "Validate, run and describe Scenario files (.trail, YAML).",
         subcommands: [Validate.self, Run.self, Schema.self]
     )
 

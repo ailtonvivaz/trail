@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=trail-scenario.schema.json
+# Runs against a small input sample app on an iOS Simulator.
+name: Input sample — fill, count, detail
+app: com.example.input
+platform: ios
+steps:
+  - launch_app: { relaunch: true }
+  - fill: { query: { accessibilityIdentifier: input-field }, text: hello trail }
+    title: Type into the field
+  - press_key: { key: return }
+  - assert_element: { query: { accessibilityIdentifier: input-value }, until: hasText, text: hello trail }
+  - tap: { query: { accessibilityIdentifier: increment-button, role: button } }
+  - assert_element: { query: { accessibilityIdentifier: count-value }, until: hasText, text: Count 1 }
+  - tap: { query: { accessibilityIdentifier: open-detail-button } }
+  - assert_element: { query: Detail screen, until: appears }
+  - go_back
+  - assert_element: { query: { accessibilityIdentifier: detail-title }, until: disappears }

@@ -2,6 +2,7 @@ import Testing
 import TrailRuntime
 import TrailRuntimeTestSupport
 import TrailTools
+import TrailWorkspace
 @testable import TrailDaemon
 
 struct DaemonApplicationTests {
@@ -16,12 +17,13 @@ struct DaemonApplicationTests {
                 name: Example
                 app: com.example.app
                 steps:
-                  - launch: {}
-                  - clearData: { app: com.example.other }
-                  - launch: { clearState: true }
+                  - launch_app: {}
+                  - erase_app: { operation: clear_data, applicationId: com.example.other }
+                  - erase_app: { operation: reset }
                 """,
-                fileName: "example.trailscn",
-                environment: [:]
+                fileName: "example.trail",
+                environment: [:],
+                client: .init(deviceID: fixture.device.deviceID.rawValue, kind: .test, instanceID: "scenario-test")
             )
         }
         #expect(error?.code == .confirmationRequired)
@@ -30,6 +32,41 @@ struct DaemonApplicationTests {
         #expect(error?.message.contains("com.example.app") == true)
         #expect(error?.message.contains("com.example.other") == true)
         #expect(await fixture.adapter.recordedEvents().allSatisfy { $0.stage != .create })
+        _ = await (await fixture.application.beginShutdown()).value
+    }
+
+    @Test("A .trail file runs through the batch's mapping and the plan executor down to the Session")
+    func scenarioRuns() async throws {
+        let fixture = try Fixture.make()
+        let changes = fixture.application.scenarioRunStates.changes(for: fixture.device.deviceID)
+        let result = try await fixture.application.startScenarioRun(
+            deviceID: fixture.device.deviceID,
+            owner: Self.owner(index: 0, operation: "scenario.run"),
+            source: """
+            name: Example
+            app: com.example.app
+            steps:
+              - tap: { point: { x: 0.5, y: 0.5 } }
+                title: Middle
+            """,
+            fileName: "example.trail",
+            environment: [:],
+            client: .init(deviceID: fixture.device.deviceID.rawValue, kind: .test, instanceID: "scenario-test")
+        )
+        let started = try result.get()
+        #expect(started.steps.map(\.tool) == ["tap"])
+        #expect(started.steps.map(\.title) == ["Middle"])
+        var finished: ScenarioRun?
+        for await run in changes where run.id == started.id && run.isFinished {
+            finished = run
+            break
+        }
+        let run = try #require(finished)
+        // This fake Session has no input: the step reached it and carries the Session's own code.
+        #expect(run.verdict == .failed)
+        #expect(run.steps[0].verdict == .failed)
+        #expect(run.steps[0].code == TrailErrorCode.capabilityUnavailable.rawValue)
+        #expect(run.steps[0].summary == "tap 0.5,0.5")
         _ = await (await fixture.application.beginShutdown()).value
     }
 

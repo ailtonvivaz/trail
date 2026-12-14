@@ -3907,7 +3907,8 @@ private let deviceModelStore: DaemonDeviceModelStore
         owner: SessionOwnerRequest,
         source: String,
         fileName: String,
-        environment: [String: String]
+        environment: [String: String],
+        client: DaemonActionBatchWire.Client
     ) async throws -> Result<ScenarioRun, ScenarioValidationFailure> {
         try requireAdmission()
         switch ScenarioParser.parse(source) {
@@ -3920,7 +3921,8 @@ private let deviceModelStore: DaemonDeviceModelStore
                 fileName: fileName,
                 provided: environment,
                 deviceID: deviceID,
-                owner: owner
+                owner: owner,
+                client: client
             ))
         }
     }

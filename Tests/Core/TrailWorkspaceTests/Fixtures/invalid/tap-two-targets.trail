@@ -1,0 +1,4 @@
+name: x
+app: a.b
+steps:
+  - tap: { query: Save, point: { x: 0.5, y: 0.5 } }

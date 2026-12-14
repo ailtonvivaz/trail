@@ -1,9 +1,10 @@
 import Foundation
 import TrailRuntime
+import TrailToolCalls
 
-/// The JSON Schema (2020-12) of a Scenario file, built from `ScenarioVerb` and the runtime's
-/// enums. Editors read it through `# yaml-language-server: $schema=…`; it describes shape only —
-/// the parser stays the authority (variables, runtime limits, positions).
+/// The JSON Schema (2020-12) of a Scenario file, built from the tools a batch can call. Editors
+/// read it through `# yaml-language-server: $schema=…`; it describes shape only — the parser and
+/// the batch decoder stay the authority (variables, each argument's value, positions).
 public enum ScenarioSchema {
     public static let identifier = "urn:trail:schema:scenario"
 
@@ -12,46 +13,60 @@ public enum ScenarioSchema {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "$id": .string(identifier),
             "title": "Trail Scenario",
-            "description": "A .trailscn file: a script run step by step against one device.",
+            "description": "A .trail file: steps run in order on one device, each a tool call as a batch sends it.",
             "type": "object",
             "additionalProperties": false,
             "required": ["name", "app", "steps"],
             "properties": .object([
                 "name": .object(["type": "string", "minLength": 1]),
                 "description": .object(["type": "string"]),
-                "app": .object(["type": "string", "minLength": 1, "description": "Bundle id or package every element step acts on."]),
+                "app": .object(["type": "string", "minLength": 1, "description": "Bundle id or package a step acts on when it names none."]),
                 "platform": enumeration(DevicePlatform.allCases.map(\.rawValue)),
-                "env": .object([
+                "vars": .object([
                     "type": "object",
-                    "propertyNames": .object(["pattern": "^[A-Z_][A-Z0-9_]*$"]),
+                    "propertyNames": .object(["pattern": "^[A-Z][A-Z0-9_]*$"]),
                     "additionalProperties": .object([
-                        "type": .array(["object", "null"]),
-                        "additionalProperties": false,
-                        "properties": .object([
-                            "default": .object(["type": "string"]),
-                            "required": .object(["type": "boolean"]),
-                            "secret": .object(["type": "boolean"]),
+                        "oneOf": .array([
+                            .object(["type": "string"]),
+                            .object([
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": .object([
+                                    "default": .object(["type": "string"]),
+                                    "secret": .object(["type": "boolean"]),
+                                ]),
+                            ]),
                         ]),
                     ]),
                 ]),
                 "steps": .object([
                     "type": "array",
                     "minItems": 1,
-                    "items": .object(["oneOf": .array(ScenarioVerb.allCases.map(step))]),
+                    "items": .object(["oneOf": .array(ToolCallTools.names.map(step) + [bareStep])]),
                 ]),
             ]),
             "$defs": .object([
-                "selector": selector(extra: [:]),
-                "duration": .object(["type": "string", "pattern": "^[0-9]+(ms|s)$"]),
-                "point": .object([
+                "query": .object([
                     "oneOf": .array([
-                        .object(["type": "array", "items": unit, "minItems": 2, "maxItems": 2]),
+                        .object(["type": "string", "minLength": 1, "description": "The element's text or label."]),
                         .object([
                             "type": "object",
                             "additionalProperties": false,
-                            "required": ["x", "y"],
-                            "properties": .object(["x": unit, "y": unit]),
+                            "minProperties": 1,
+                            "properties": .object([
+                                "value": text,
+                                "label": text,
+                                "accessibilityIdentifier": text,
+                                "role": enumeration(PerceptionRole.allCases.map(\.rawValue)),
+                                "index": .object(["type": "integer", "minimum": 0]),
+                            ]),
                         ]),
+                    ]),
+                ]),
+                "duration": .object([
+                    "oneOf": .array([
+                        .object(["type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?(ms|s)$"]),
+                        .object(["type": "integer", "minimum": 1, "maximum": 60000]),
                     ]),
                 ]),
             ]),
@@ -64,84 +79,57 @@ public enum ScenarioSchema {
         return try encoder.encode(document())
     }
 
-    static let unit: SchemaValue = .object(["type": "number", "minimum": 0, "maximum": 1])
-    static let selectorText: SchemaValue = .object(["type": "string", "minLength": 1])
+    static let text: SchemaValue = .object(["type": "string", "minLength": 1])
 
     static func enumeration(_ values: [String]) -> SchemaValue {
         .object(["type": "string", "enum": .array(values.map(SchemaValue.string))])
     }
 
-    static func selectorProperties() -> [String: SchemaValue] {
-        [
-            "value": selectorText,
-            "label": selectorText,
-            "id": selectorText,
-            "accessibilityIdentifier": selectorText,
-            "role": enumeration(PerceptionRole.allCases.map(\.rawValue)),
-            "index": .object(["type": "integer", "minimum": 0]),
-        ]
-    }
-
-    static func selector(extra: [String: SchemaValue]) -> SchemaValue {
-        .object([
-            "type": "object",
-            "additionalProperties": false,
-            "properties": .object(selectorProperties().merging(extra) { first, _ in first }),
-        ])
-    }
-
-    static func fieldSchema(_ verb: ScenarioVerb, _ key: String) -> SchemaValue {
+    /// An argument's shape where the schema can say it; the rest is the tool's own and the decoder
+    /// checks it.
+    static func argument(_ key: String) -> SchemaValue {
         switch key {
-        case "app", "url": .object(["type": "string", "minLength": 1])
-        case "text": .object(["type": "string"])
-        case "clearState", "relaunch": .object(["type": "boolean"])
-        case "duration": .object(["$ref": "#/$defs/duration"])
-        case "from", "to": .object(["$ref": "#/$defs/point"])
-        case "key": enumeration(InputKey.allCases.map(\.rawValue))
-        case "until": enumeration(ElementWaitUntil.allCases.map(\.rawValue).filter { verb != .scroll || $0 != "disappears" })
-        case "direction": enumeration(ScrollDirection.allCases.map(\.rawValue))
-        case "within": .object(["oneOf": .array([selectorText, .object(["$ref": "#/$defs/selector"])])])
-        case "maxSwipes": .object(["type": "integer", "minimum": 1, "maximum": .number(Double(ScrollRequest.maximumSwipes))])
+        case "query", "within": .object(["$ref": "#/$defs/query"])
+        case "applicationId", "url", "text", "key", "button": .object(["type": "string"])
+        case "relaunch", "bestEffort": .object(["type": "boolean"])
+        case "maxSwipes", "fingers", "durationMilliseconds", "holdMilliseconds", "timeoutMilliseconds", "pollIntervalMilliseconds":
+            .object(["type": "integer", "minimum": 0])
         default: .object([:])
         }
     }
 
-    static func arguments(_ verb: ScenarioVerb) -> SchemaValue {
-        var properties: [String: SchemaValue] = verb.usesSelector ? selectorProperties() : [:]
-        for key in verb.fieldKeys { properties[key] = fieldSchema(verb, key) }
-        var mapping: [String: SchemaValue] = [
-            "type": "object",
-            "additionalProperties": false,
-            "properties": .object(properties),
-        ]
-        if !verb.requiredFieldKeys.isEmpty {
-            mapping["required"] = .array(verb.requiredFieldKeys.map(SchemaValue.string))
+    /// `- go_home`: a tool whose arguments are all optional may be written as its name alone.
+    static var bareStep: SchemaValue {
+        let tools = ToolCallTools.names.filter { tool in
+            let step = ScenarioStep(tool: tool, title: nil, summary: tool, position: nil, call: [tool: .object([:])])
+            do {
+                _ = try ToolCallDecoder.decode(step.callWithDefaults(app: "com.example.app"), index: 0, values: [:])
+                return true
+            } catch {
+                // The tool needs an argument, so its name alone is not a step.
+                return false
+            }
         }
-        var forms: [SchemaValue] = [.object(mapping)]
-        switch verb.shortForm {
-        case .key: forms.append(enumeration(InputKey.allCases.map(\.rawValue)))
-        case .direction: forms.append(enumeration(ScrollDirection.allCases.map(\.rawValue)))
-        case .some: forms.append(.object(["type": "string", "minLength": 1]))
-        case nil: break
-        }
-        if verb.takesNoArguments { forms.append(.object(["type": "null"])) }
-        return forms.count == 1 ? forms[0] : .object(["oneOf": .array(forms)])
+        return .object(["type": "string", "enum": .array(tools.map(SchemaValue.string))])
     }
 
-    static func step(_ verb: ScenarioVerb) -> SchemaValue {
-        let mapping: SchemaValue = .object([
+    static func step(_ tool: String) -> SchemaValue {
+        let keys = ToolCallDecoder.argumentKeys(of: tool) ?? []
+        let arguments: SchemaValue = .object([
+            "type": .array(["object", "null"]),
+            "additionalProperties": false,
+            "properties": .object(Dictionary(uniqueKeysWithValues: keys.sorted().map { ($0, argument($0)) })),
+        ])
+        return .object([
             "type": "object",
             "additionalProperties": false,
-            "required": .array([.string(verb.rawValue)]),
+            "required": .array([.string(tool)]),
             "properties": .object([
-                verb.rawValue: arguments(verb),
-                "id": .object(["type": "string", "minLength": 1]),
-                "title": .object(["type": "string", "minLength": 1]),
+                tool: arguments,
+                "title": text,
                 "timeout": .object(["$ref": "#/$defs/duration"]),
             ]),
         ])
-        guard verb.takesNoArguments else { return mapping }
-        return .object(["oneOf": .array([mapping, .object(["const": .string(verb.rawValue)])])])
     }
 }
 

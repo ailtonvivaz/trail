@@ -18,7 +18,7 @@ enum ScrollTool {
                 tool: Tool(
                     name: toolName,
                     title: "Scroll",
-                    description: "Scrolls the app until an element qualifies (until: an element query plus appears, actionable (default) or hasText), or one page without until. direction auto follows the target, or goes down and turns back once at the end; up, down, left, right say where the content advances. within names the container (default: the target's scrollable ancestor, else the largest on screen). Answers swipes, direction, reachedEnd, element.state when there is a target, and screen (lines; elements with format full). Failures say swipes and direction: target_not_found (reason end_of_list, max_swipes, text_mismatch), target_not_actionable (reason target_covered, target_not_hittable), target_ambiguous, scroll_container_not_found, timeout. Use this instead of swipe plus snapshot loops; to act on the element afterwards use tap (or another input tool) with scrollIntoView.",
+                    description: "Scrolls the app until an element qualifies (until: an element query plus appears, actionable (default) or hasText), or one page without until. direction auto follows the target, or goes down and turns back once at the end; up, down, left, right say where the content advances. within names the container (default: the target's scrollable ancestor, else the largest on screen). Answers swipes, direction, reachedEnd, element.state when there is a target, and screen (lines; elements with format full). Failures say swipes and direction: target_not_found (reason end_of_list, max_swipes, text_mismatch), target_not_actionable (reason target_covered, target_not_hittable), target_ambiguous, scroll_container_not_found, timeout. Use this instead of swipe plus snapshot loops; to act on the element after, use tap (or another input tool) with scrollIntoView.",
                     inputSchema: inputSchema,
                     annotations: TrailMCPToolSupport.mutatingAnnotations(
                         title: "Scroll",
@@ -28,7 +28,7 @@ enum ScrollTool {
                     outputSchema: outputSchema
                 ),
                 handler: { arguments in
-                    let decoded = try decode(arguments)
+                    let decoded = try decode(TrailMCPToolSupport.textQueries(arguments))
                     let deviceID = try TrailMCPToolSupport.selectedDevice(
                         explicitDeviceID: decoded.deviceID,
                         environmentDeviceID: environmentDeviceID,

@@ -54,33 +54,20 @@ enum DaemonActionBatchWire {
             throw TrailError(code: .invalidArgument, message: "Each step is an object with one tool key.")
         }
         try requireNoNavigationWithVariables(objects)
-        var steps: [ActionPlanStep] = []
+        var decoded: [ToolCallStep] = []
         for (index, object) in objects.enumerated() {
-            let decoded: ToolCallStep
             do {
-                decoded = try ToolCallDecoder.decode(
+                decoded.append(try ToolCallDecoder.decode(
                     object,
                     index: index,
                     values: secrets,
                     variableArguments: ToolCallDecoder.batchVariableArguments
-                )
+                ))
             } catch {
                 throw refusal(error)
             }
-            do {
-                steps.append(try planStep(decoded, request: request))
-            } catch let error as TrailError {
-                var details = error.details.filter { $0.key != "step" && $0.key != "tool" }
-                details.insert(.init(key: "step", value: String(index + 1)), at: 0)
-                details.insert(.init(key: "tool", value: decoded.tool), at: 1)
-                throw TrailError(
-                    code: error.code,
-                    message: "Step \(index + 1) (\(decoded.tool)): \(error.message)",
-                    retryable: error.retryable,
-                    details: details
-                )
-            }
         }
+        let steps = try planSteps(decoded, client: Client(request))
         return Validated(plan: ActionPlan(steps: steps), mask: SecretMask(secrets: secrets.values))
     }
 
@@ -96,6 +83,42 @@ enum DaemonActionBatchWire {
         )
     }
 
+    /// The client a plan's requests are built for, as a single call carries it.
+    struct Client: Sendable {
+        let deviceID: String
+        let kind: Components.Schemas.ClientKind
+        let instanceID: String
+
+        init(deviceID: String, kind: Components.Schemas.ClientKind, instanceID: String) {
+            self.deviceID = deviceID
+            self.kind = kind
+            self.instanceID = instanceID
+        }
+
+        init(_ request: Components.Schemas.ActionBatchRequest) {
+            self.init(deviceID: request.deviceId, kind: request.clientKind, instanceID: request.clientInstanceId)
+        }
+    }
+
+    /// Each decoded step as the runtime runs it; a step its own call would refuse names itself.
+    static func planSteps(_ decoded: [ToolCallStep], client: Client) throws -> [ActionPlanStep] {
+        try decoded.map { step in
+            do {
+                return try planStep(step, client: client)
+            } catch let error as TrailError {
+                var details = error.details.filter { $0.key != "step" && $0.key != "tool" }
+                details.insert(.init(key: "step", value: String(step.index + 1)), at: 0)
+                details.insert(.init(key: "tool", value: step.tool), at: 1)
+                throw TrailError(
+                    code: error.code,
+                    message: "Step \(step.index + 1) (\(step.tool)): \(error.message)",
+                    retryable: error.retryable,
+                    details: details
+                )
+            }
+        }
+    }
+
     static func refusal(_ error: ToolCallError) -> TrailError {
         var details: [TrailErrorDetail] = [.init(key: "step", value: String(error.step + 1))]
         if let tool = error.tool { details.append(.init(key: "tool", value: tool)) }
@@ -104,14 +127,14 @@ enum DaemonActionBatchWire {
     }
 
     /// The step as the runtime runs it, mapped by the single call's own wire mapper.
-    static func planStep(_ step: ToolCallStep, request: Components.Schemas.ActionBatchRequest) throws -> ActionPlanStep {
+    static func planStep(_ step: ToolCallStep, client: Client) throws -> ActionPlanStep {
         let call: ActionPlanStep.Call
         switch step.call {
         case let .input(input):
             let mapped = try DaemonWireMapper.inputActionRequest(.init(
-                deviceId: request.deviceId,
-                clientKind: request.clientKind,
-                clientInstanceId: request.clientInstanceId,
+                deviceId: client.deviceID,
+                clientKind: client.kind,
+                clientInstanceId: client.instanceID,
                 actionId: UUID().uuidString.lowercased(),
                 action: input.action,
                 completion: input.completion ?? dispatch,
@@ -126,9 +149,9 @@ enum DaemonActionBatchWire {
             )
         case let .wait(wait):
             call = .wait(try DaemonWireMapper.synchronizationWaitRequest(.init(
-                deviceId: request.deviceId,
-                clientKind: request.clientKind,
-                clientInstanceId: request.clientInstanceId,
+                deviceId: client.deviceID,
+                clientKind: client.kind,
+                clientInstanceId: client.instanceID,
                 applicationId: wait.applicationID,
                 policy: wait.policy,
                 element: wait.element
@@ -139,13 +162,13 @@ enum DaemonActionBatchWire {
                 applicationID: assertion.applicationID,
                 timeoutMilliseconds: assertion.timeoutMilliseconds,
                 pollIntervalMilliseconds: assertion.pollIntervalMilliseconds,
-                request: (request.deviceId, request.clientKind, request.clientInstanceId)
+                request: (client.deviceID, client.kind, client.instanceID)
             ))
         case let .scroll(scroll):
             call = .scroll(try DaemonWireMapper.scrollRequest(.init(
-                deviceId: request.deviceId,
-                clientKind: request.clientKind,
-                clientInstanceId: request.clientInstanceId,
+                deviceId: client.deviceID,
+                clientKind: client.kind,
+                clientInstanceId: client.instanceID,
                 applicationId: scroll.applicationID,
                 until: scroll.until,
                 direction: scroll.direction,
@@ -160,7 +183,6 @@ enum DaemonActionBatchWire {
         return ActionPlanStep(
             index: step.index,
             tool: step.tool,
-            id: step.id,
             title: step.title,
             summary: step.summary,
             timeoutMilliseconds: step.timeoutMilliseconds.map { UInt64($0) },
@@ -248,7 +270,6 @@ enum DaemonActionBatchWire {
             steps: source.steps.map { step in
                 .init(
                     index: step.index,
-                    id: step.id,
                     title: step.title,
                     tool: step.tool,
                     summary: step.summary,

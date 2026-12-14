@@ -1,0 +1,7 @@
+name: Raw scalars stay text
+app: a.b
+steps:
+  - tap: { query: no }
+  - tap: { query: "1.0" }
+  - wait_for_element: { query: { label: on }, until: hasText, text: "true" }
+  - type_text: { text: 0x10 }

@@ -1,0 +1,5 @@
+name: x
+name: y
+app: a.b
+steps:
+  - go_home: {}

@@ -46,7 +46,6 @@ public struct ActionPlanExecutor: Sendable {
                 ActionPlanStepResult(
                     index: step.index,
                     tool: step.tool,
-                    id: step.id,
                     title: step.title,
                     summary: mask.apply(step.summary),
                     verdict: .pending,

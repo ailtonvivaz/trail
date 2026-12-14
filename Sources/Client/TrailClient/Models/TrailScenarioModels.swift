@@ -86,9 +86,9 @@ public struct TrailScenarioRun: Codable, Sendable, Hashable {
         }
 
         public let index: Int
-        public let id: String?
         public let title: String?
-        public let verb: String
+        /// The tool the step calls (`fill`).
+        public let tool: String
         public let summary: String
         public let line: Int?
         public let column: Int?

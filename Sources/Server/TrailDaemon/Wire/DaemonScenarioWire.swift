@@ -3,6 +3,7 @@ import OpenAPIRuntime
 import TrailRuntime
 import TrailWorkspace
 import TrailAPITypes
+import TrailToolCalls
 
 /// Wire shapes of the Scenario routes and the `scenarioRun` topic.
 enum DaemonScenarioWire {
@@ -24,11 +25,11 @@ enum DaemonScenarioWire {
             app: scenario.app,
             platform: scenario.platform.map(platform),
             steps: scenario.steps.count,
-            erasesDataFor: ScenarioEffects(scenario).erasesDataFor.sorted(),
-            variables: scenario.env.map { variable in
+            erasesDataFor: scenario.erasesDataFor,
+            variables: scenario.vars.map { variable in
                 .init(
                     name: variable.name,
-                    required: variable.required,
+                    required: variable.defaultValue == nil,
                     secret: variable.secret,
                     hasDefault: variable.defaultValue != nil
                 )
@@ -89,9 +90,8 @@ enum DaemonScenarioWire {
     static func step(_ step: ScenarioRunStep) -> Components.Schemas.ScenarioRunStep {
         .init(
             index: step.index,
-            id: step.id,
             title: step.title,
-            verb: step.verb.rawValue,
+            tool: step.tool,
             summary: step.summary,
             line: step.line,
             column: step.column,
@@ -109,6 +109,21 @@ enum DaemonScenarioWire {
             },
             evidence: step.evidence.map { .init(screenshot: $0.screenshot, snapshot: $0.snapshot, error: $0.error) }
         )
+    }
+
+    /// The Scenario's steps with the Run's values, each mapped like its own call.
+    static func plan(
+        _ scenario: Scenario,
+        values: [String: String],
+        client: DaemonActionBatchWire.Client
+    ) throws -> ActionPlan {
+        let decoded: [ToolCallStep]
+        do {
+            decoded = try scenario.decodedSteps(values: values)
+        } catch {
+            throw DaemonActionBatchWire.refusal(error)
+        }
+        return ActionPlan(steps: try DaemonActionBatchWire.planSteps(decoded, client: client))
     }
 
     static func platform(_ platform: DevicePlatform) -> Components.Schemas.DevicePlatform {
