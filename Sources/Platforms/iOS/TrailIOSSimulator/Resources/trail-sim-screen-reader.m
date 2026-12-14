@@ -14,7 +14,7 @@
 // talked to its server, every server request answers `stale`: the daemon starts a fresh helper.
 //
 // Requests (`op`):
-//   status                      {enabled, server}
+//   status                      {enabled, server, stale}
 //   enable / disable            {enabled, previous}; enable first marks the "VoiceOver gestures"
 //                               alert as read, or it holds the cursor until a reboot
 //   commands {names:[…]}        {supported:[…]}: which VOSCommand names this runtime has
@@ -107,7 +107,9 @@ static NSDictionary *status(void) {
   int (*getter)(void) = voiceOverGetter();
   if (!getter) return failure(@"_AXSVoiceOverTouchEnabled is not available");
   BOOL enabled = getter() != 0;
-  return @{@"ok" : @YES, @"enabled" : @(enabled), @"server" : @(enabled && !stale && serverReachable())};
+  return @{
+    @"ok" : @YES, @"enabled" : @(enabled), @"server" : @(enabled && !stale && serverReachable()), @"stale" : @(stale)
+  };
 }
 
 // VoiceOver's speaking rate lives in -[AXSettings voiceOverSpeakingRate] (AccessibilityUtilities,

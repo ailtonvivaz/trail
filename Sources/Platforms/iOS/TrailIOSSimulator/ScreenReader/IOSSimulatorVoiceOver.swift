@@ -13,7 +13,8 @@ import TrailRuntime
 ///   display and drops every touch. The caller prepares input first.
 /// - The helper's server connection dies when VoiceOver restarts: after turning it on, the helper
 ///   process is started again.
-/// - Turning it on fails about once in ten: confirm the server answers, and try again.
+/// - VoiceOver takes 1–20 s to answer after turning on and sometimes turns itself back off: the wait
+///   is `IOSSimulatorVoiceOverStart`.
 public actor IOSSimulatorVoiceOver {
     /// What `cursor` read: the frame is in screen points; fields the server did not report are nil.
     public struct Cursor: Sendable, Equatable {
@@ -28,8 +29,8 @@ public actor IOSSimulatorVoiceOver {
         name: "trail-sim-screen-reader",
         source: Bundle.module.url(forResource: "trail-sim-screen-reader", withExtension: "m"),
         // v7: `speechRate`/`setSpeechRate` (v8: by AXSettings; v9: fresh reads). v10: no speech journal, `speech` and
-        // `follow` gone (speech comes from VoiceOver's log).
-        version: "v10",
+        // `follow` gone (speech comes from VoiceOver's log). v11: `status` says whether the helper is stale.
+        version: "v11",
         frameworks: ["Foundation"],
         entitlements: ["com.apple.accessibility.api"],
         deploymentTarget: "17.0"
@@ -40,13 +41,9 @@ public actor IOSSimulatorVoiceOver {
 
     /// VoiceOver going down keeps running this long after the setting flips off.
     static let shutdownSettle: Duration = .seconds(3)
-    /// How long a start that will not hold takes to fall back off.
+    /// How long VoiceOver's server must keep answering to count as started: a start that will not
+    /// hold goes off (or loses its server) within that.
     static let holdCheck: Duration = .milliseconds(1_500)
-
-    /// Attempts to turn VoiceOver on before giving up (it fails about once in ten).
-    static let enableAttempts = 3
-    /// VoiceOver's server answers a moment after the setting flips.
-    static let serverReadyTimeout: Duration = .seconds(5)
 
     private let deviceUDID: String
     private let helper: IOSSimulatorResidentGuestHelper
@@ -119,9 +116,17 @@ public actor IOSSimulatorVoiceOver {
 
     /// A read through the helper: the setting itself.
     public func status() async throws -> (enabled: Bool, server: Bool) {
+        let current = try await startStatus()
+        return (current.enabled, current.server)
+    }
+
+    private func startStatus() async throws -> IOSSimulatorVoiceOverStart.Status {
         let answer = try await request(["op": "status"])
-        let enabled = answer["enabled"] as? Bool ?? false
-        return (enabled, answer["server"] as? Bool ?? false)
+        return .init(
+            enabled: answer["enabled"] as? Bool ?? false,
+            server: answer["server"] as? Bool ?? false,
+            stale: answer["stale"] as? Bool ?? false
+        )
     }
 
     /// VoiceOver's speaking rate as its Settings slider holds it, 0...1 (0.5 is the default). Read
@@ -155,33 +160,19 @@ public actor IOSSimulatorVoiceOver {
             // Before the change: a daemon that dies with VoiceOver on puts it back on the next
             // acquisition. VoiceOver on before Trail stays Trail's to leave alone.
             if !before.enabled { try restoreFiles?.save(.init(), for: deviceID) }
-            var attempt = 0
-            while true {
-                attempt += 1
-                // VoiceOver turned on while the previous one is still going down turns itself
-                // off ~3 s later (measured 27.2): wait for that shutdown first.
-                if let lastDisabled {
-                    let settled = lastDisabled + Self.shutdownSettle
-                    if ContinuousClock.now < settled { try await Task.sleep(until: settled) }
-                }
-                _ = try await request(["op": "enable"])
-                // The helper's server connection is from before this VoiceOver started and stays
-                // dead even when it still answers reads (commands come back unhandled): always a
-                // fresh process (spawn costs ~2.5 s).
-                await helper.restart()
-                if try await awaitServer(within: Self.serverReadyTimeout), try await staysOn() { break }
-                IOSSimulatorLog.runtime.debug(
-                    "VoiceOver did not answer after turning on device=\(self.deviceUDID, privacy: .id) attempt=\(attempt, privacy: .public)"
-                )
-                guard attempt < Self.enableAttempts else {
-                    // Never leave a half-started VoiceOver behind a reported "off".
-                    _ = try await request(["op": "disable"])
-                    if !before.enabled { try restoreFiles?.remove(deviceID) }
-                    confirmed = (false, Date())
-                    return false
-                }
+            // VoiceOver turned on while the previous one is still going down turns itself off ~3 s
+            // later (measured 27.2): wait for that shutdown first.
+            if let lastDisabled {
+                let settled = lastDisabled + Self.shutdownSettle
+                if ContinuousClock.now < settled { try await Task.sleep(until: settled) }
+            }
+            guard try await start() else {
+                // Never leave a half-started VoiceOver behind a reported "off".
                 _ = try await request(["op": "disable"])
                 lastDisabled = .now
+                if !before.enabled { try restoreFiles?.remove(deviceID) }
+                confirmed = (false, Date())
+                return false
             }
         } else {
             _ = try await request(["op": "disable"])
@@ -199,9 +190,7 @@ public actor IOSSimulatorVoiceOver {
     public func restartForNewTouchConnection() async throws {
         _ = try await request(["op": "disable"])
         try await Task.sleep(for: Self.shutdownSettle)
-        _ = try await request(["op": "enable"])
-        await helper.restart()
-        let answered = try await awaitServer(within: Self.serverReadyTimeout)
+        let answered = try await start()
         confirmed = (try await status().enabled, Date())
         supportedCommandNames = nil
         if !answered {
@@ -211,24 +200,20 @@ public actor IOSSimulatorVoiceOver {
         }
     }
 
-    /// A start that does not hold goes off (or loses its server) within ~3 s; still answering after
-    /// `holdCheck` is on.
-    private func staysOn() async throws -> Bool {
-        try await Task.sleep(for: Self.holdCheck)
-        // The setting can stay on with VoiceOver gone (`vot` died): the server must answer too.
-        let current = try await status()
-        return current.enabled && current.server
-    }
-
-    private func awaitServer(within timeout: Duration) async throws -> Bool {
-        let clock = ContinuousClock()
-        let deadline = clock.now + timeout
-        while clock.now < deadline {
-            let current = try await status()
-            if current.enabled, current.server { return true }
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        return false
+    /// Turns VoiceOver on and waits for a server that holds (`IOSSimulatorVoiceOverStart`).
+    private func start() async throws -> Bool {
+        let started = ContinuousClock.now
+        let outcome = try await IOSSimulatorVoiceOverStart(hold: Self.holdCheck, settle: Self.shutdownSettle).run(.init(
+            enable: { _ = try await self.request(["op": "enable"]) },
+            restartHelper: { await self.helper.restart() },
+            status: { try await self.startStatus() },
+            sleep: { try await Task.sleep(for: $0) },
+            now: { ContinuousClock.now }
+        ))
+        IOSSimulatorLog.runtime.debug(
+            "VoiceOver start device=\(self.deviceUDID, privacy: .id) started=\(outcome.started, privacy: .public) ms=\(Int((ContinuousClock.now - started) / .milliseconds(1)), privacy: .public) reads=\(outcome.reads, privacy: .public) reenabled=\(outcome.reenabled, privacy: .public) helperRestarts=\(outcome.helperRestarts, privacy: .public) enabled=\(outcome.last?.enabled ?? false, privacy: .public) server=\(outcome.last?.server ?? false, privacy: .public)"
+        )
+        return outcome.started
     }
 
     // MARK: - Commands and cursor
