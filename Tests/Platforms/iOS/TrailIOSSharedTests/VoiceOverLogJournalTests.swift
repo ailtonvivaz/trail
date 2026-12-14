@@ -241,6 +241,17 @@ struct VoiceOverLogJournalTests {
         #expect(phrases.map(\.endedAt) == [nil, Self.time + 0.3])
     }
 
+    @Test("a voice that begins while another is speaking cuts it there")
+    func voiceBeginsOverAnother() async {
+        let phrases = await timed([
+            (Self.oneSpeech, 0), (Self.started, 0.1),
+            ("SEND req:[0x2] OutputRequest:\nAction: 'Next'", 0.2), (Self.started, 0.21), (Self.stopped(cut: false), 0.5),
+        ])
+        #expect(phrases.map(\.startedAt) == [Self.time + 0.1, Self.time + 0.21])
+        #expect(phrases.map(\.endedAt) == [Self.time + 0.21, Self.time + 0.5])
+        #expect(phrases.map(\.interrupted) == [true, false])
+    }
+
     @Test("a stop with no voice running, and a start with no request waiting, change nothing")
     func strayQueueLines() async {
         let phrases = await timed([

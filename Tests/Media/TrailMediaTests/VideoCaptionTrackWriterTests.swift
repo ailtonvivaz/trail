@@ -23,6 +23,24 @@ struct VideoCaptionTrackWriterTests {
         #expect(tracks.map(\.mediaType).sorted { $0.rawValue < $1.rawValue } == [.subtitle, .video])
     }
 
+    @Test("draining after the writer was cancelled ends with an error instead of waiting", .timeLimit(.minutes(1)))
+    func drainAfterCancelledWriter() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("captions-\(UUID().uuidString).mp4")
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64,
+        ])
+        writer.add(input)
+        let subtitles = try #require(VideoCaptionTrackWriter.attach(
+            [VideoCaption(text: "OK", start: 0, end: 1)], duration: 2, to: writer
+        ))
+        #expect(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        writer.cancelWriting()
+        await #expect(throws: (any Error).self) { try await subtitles.drain() }
+        #expect(subtitles.isFinished)
+    }
+
     /// Writes `seconds` of a small gray picture at 10 frames per second with the exporters' pattern.
     private static func export(seconds: Int, captions: [VideoCaption]) async throws -> URL {
         let url = FileManager.default.temporaryDirectory

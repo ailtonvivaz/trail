@@ -763,8 +763,10 @@ actor DaemonVideoCaptureController {
         let recorder = DaemonVideoSpeechRecorder(zero: zero, read: read) { event in
             timeline.append(event)
         }
-        await recorder.start(batches)
+        // Kept before the await: a stop that comes meanwhile finishes it, and a finished recorder
+        // never starts following.
         speech = recorder
+        await recorder.start(batches)
     }
 
     /// Puts a client's 3D views on the timeline, each at its time on the video's clock (now less

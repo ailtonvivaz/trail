@@ -129,6 +129,16 @@ struct DaemonVideoSpeechRecorderTests {
         #expect(device.written.withLock { $0 }.compactMap(\.speech?.text) == ["Long text", "Last"])
     }
 
+    @Test("a recorder stopped before it started following never follows")
+    func finishedBeforeStart() async {
+        let device = Device()
+        let recorder = device.recorder()
+        await recorder.finish()
+        let (batches, continuation) = AsyncStream<[ScreenReaderUtterance]>.makeStream()
+        #expect(await recorder.start(batches) == false)
+        continuation.finish()
+    }
+
     @Test("speech before the video began starts at its first instant")
     func beforeZero() async {
         let device = Device()

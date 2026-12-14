@@ -319,6 +319,10 @@ public actor VoiceOverLogJournal: VoiceOverSpeechReading {
     /// The voice began the newest waiting request; the older waiting ones were dropped unsaid.
     private func voiceStarted(at time: Date) -> Bool {
         guard let request = waitingRequests.popLast() else { return false }
+        // A voice still speaking with no stop logged: the new one cut it.
+        if let speaking = speakingRequest {
+            updatePhrases(of: speaking) { $0.with(endedAt: time, interrupted: true) }
+        }
         for dropped in waitingRequests {
             updatePhrases(of: dropped) { $0.with(interrupted: true) }
         }

@@ -23,12 +23,14 @@ public struct VideoCaption: Sendable, Hashable {
 /// between captions, so one never stays on screen past its end. A failure drops the captions,
 /// keeps the video and logs the cause.
 public final class VideoCaptionTrackWriter {
+    private let writer: AVAssetWriter
     private let input: AVAssetWriterInput
     private let samples: [CMSampleBuffer]
     private var next = 0
     public private(set) var isFinished = false
 
-    private init(input: AVAssetWriterInput, samples: [CMSampleBuffer]) {
+    private init(writer: AVAssetWriter, input: AVAssetWriterInput, samples: [CMSampleBuffer]) {
+        self.writer = writer
         self.input = input
         self.samples = samples
     }
@@ -56,7 +58,7 @@ public final class VideoCaptionTrackWriter {
                 samples.append(try sample("", from: cursor, to: duration, format: format))
             }
             writer.add(input)
-            return VideoCaptionTrackWriter(input: input, samples: samples)
+            return VideoCaptionTrackWriter(writer: writer, input: input, samples: samples)
         } catch {
             MediaLog.render.debug("Video export without captions error=\(error: error)")
             return nil
@@ -87,6 +89,11 @@ public final class VideoCaptionTrackWriter {
     /// Writes the rest of the captions, on the caller's actor (the exporter that owns the writer).
     public nonisolated(nonsending) func drain() async throws {
         while !isFinished {
+            // A writer that failed or was cancelled never takes another sample.
+            guard writer.status == .writing else {
+                isFinished = true
+                throw CaptionTrackError.writer(writer.error)
+            }
             pump()
             if !isFinished { try await Task.sleep(for: .milliseconds(5)) }
         }
@@ -143,7 +150,10 @@ public final class VideoCaptionTrackWriter {
         to end: Double,
         format: CMFormatDescription
     ) throws -> CMSampleBuffer {
-        let utf8 = Array(text.utf8.prefix(Int(UInt16.max)))
+        // At most what the 16-bit length holds, cut between characters.
+        var fitting = Substring(text)
+        while fitting.utf8.count > Int(UInt16.max) { fitting = fitting.dropLast() }
+        let utf8 = Array(fitting.utf8)
         var bytes = [UInt8(utf8.count >> 8), UInt8(utf8.count & 0xFF)] + utf8
         var block: CMBlockBuffer?
         var status = CMBlockBufferCreateWithMemoryBlock(
@@ -174,6 +184,7 @@ public final class VideoCaptionTrackWriter {
 
 enum CaptionTrackError: Error {
     case input
+    case writer((any Error)?)
     case format(OSStatus)
     case sample(OSStatus)
 }

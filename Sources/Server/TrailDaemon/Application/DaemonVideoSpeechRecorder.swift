@@ -32,6 +32,7 @@ actor DaemonVideoSpeechRecorder {
     /// True once any phrase came with timing: the device tells, so phrases wait for it.
     private var deviceTellsTiming = false
     private var relay: Task<Void, Never>?
+    private var finished = false
     /// How many phrases went on the timeline.
     private var recorded = 0
 
@@ -43,13 +44,17 @@ actor DaemonVideoSpeechRecorder {
     }
 
     /// Follows `batches` (the speech follower's: only what is said from now on) until `finish`.
-    func start(_ batches: AsyncStream<[ScreenReaderUtterance]>) {
+    /// False when it already finished (the video stopped first) or already follows.
+    @discardableResult
+    func start(_ batches: AsyncStream<[ScreenReaderUtterance]>) -> Bool {
+        guard !finished, relay == nil else { return false }
         relay = Task { [weak self] in
             for await batch in batches {
                 guard let self else { return }
                 await self.take(batch)
             }
         }
+        return true
     }
 
     /// Takes new phrases and writes those the device has settled.
@@ -66,6 +71,7 @@ actor DaemonVideoSpeechRecorder {
     /// many phrases went on the timeline.
     @discardableResult
     func finish() async -> Int {
+        finished = true
         relay?.cancel()
         relay = nil
         // What the reader said just before the stop, not delivered yet.
