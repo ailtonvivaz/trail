@@ -73,6 +73,32 @@ struct ActionPlanExecutorTests {
         #expect(performer.calls.withLock { $0 } == ["input", "wait"])
     }
 
+    @Test("A screen wait that settles passes")
+    func settledWaitPasses() async throws {
+        let fixture = try Self.makeFixture()
+        let step = ActionPlanStep(
+            index: 0,
+            tool: "wait_for_settled",
+            summary: "wait_for_settled",
+            timeoutMilliseconds: nil,
+            call: .wait(try SynchronizationWaitRequest(
+                applicationID: Self.applicationID,
+                policy: InputCompletionPolicy(
+                    mode: .settled,
+                    signal: .semantic,
+                    applicationID: Self.applicationID,
+                    timeoutMilliseconds: 2_000,
+                    pollIntervalMilliseconds: 10,
+                    quietWindowMilliseconds: 30
+                )
+            ))
+        )
+        let (result, _) = try await Self.run(try ActionPlan(steps: [step]), fixture: fixture)
+
+        #expect(result.steps[0].verdict == .passed, "\(result.steps[0].message ?? "")")
+        _ = await fixture.runtime.shutdown()
+    }
+
     @Test("An unmet wait is sync_timeout (an unmet assertion is assertion_failed, above)")
     func unmetWait() async throws {
         let fixture = try Self.makeFixture()

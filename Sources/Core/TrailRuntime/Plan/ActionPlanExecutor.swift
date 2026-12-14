@@ -274,7 +274,9 @@ public struct ActionPlanExecutor: Sendable {
         unmetCode: String
     ) -> Outcome {
         var outcome = Outcome(detail: .synchronization(result), synchronization: result)
-        guard result.terminal != .satisfied else { return outcome }
+        // An element wait is met when its condition held; a screen wait when the screen settled or changed.
+        let met: Set<SynchronizationTerminal> = request.element == nil ? [.settled, .changed] : [.satisfied]
+        guard !met.contains(result.terminal) else { return outcome }
         if let failure = runtimeFailure(result) {
             outcome.failure = failure
             return outcome
