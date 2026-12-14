@@ -62,6 +62,33 @@ struct TrailMCPBatchToolTests {
         #expect(call.structuredContent?.objectValue?["steps"]?.arrayValue?.count == 2)
     }
 
+    @Test("get_batch without batchId reads the batch this server started last, even one whose call was cancelled")
+    func readsLastBatch() async throws {
+        let read = Locked<String?>(nil)
+        var handlers = FakeTrailMCPClient.Handlers()
+        handlers.runActionBatch = { _, _, _ in throw CancellationError() }
+        handlers.readActionBatch = { id in
+            read.set(id)
+            return TrailActionBatchDetail(result: Self.result, steps: [])
+        }
+        let client = FakeTrailMCPClient(handlers: handlers)
+        let definitions = BatchTool.definitions(
+            client: client,
+            environmentDeviceID: Self.deviceID,
+            observations: TrailMCPObservationMemory(),
+            environment: [:]
+        )
+        let run = try #require(definitions.first { $0.tool.name == "run_batch" })
+        let get = try #require(definitions.first { $0.tool.name == "get_batch" })
+
+        await #expect(throws: CancellationError.self) {
+            _ = try await run.handler(["steps": [["go_home": [:]]]])
+        }
+        _ = try await get.handler([:])
+
+        #expect(read.value?.wholeMatch(of: /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/) != nil)
+    }
+
     @Test("A name without a TRAIL_VAR_ value is refused before the daemon hears of the batch")
     func missingVariable() async throws {
         var handlers = FakeTrailMCPClient.Handlers()

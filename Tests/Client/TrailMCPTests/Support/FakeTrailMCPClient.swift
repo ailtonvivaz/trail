@@ -56,6 +56,10 @@ actor FakeTrailMCPClient: TrailMCPClient {
         try await handlers.runActionBatch(deviceID, steps, secrets)
     }
 
+    func readActionBatch(batchID: String) async throws -> TrailActionBatchDetail {
+        try await handlers.readActionBatch(batchID)
+    }
+
     func assertElement(
         deviceID: String,
         applicationID _: String?,
@@ -70,6 +74,9 @@ actor FakeTrailMCPClient: TrailMCPClient {
     struct Handlers: Sendable {
         var runActionBatch: @Sendable (String, [TrailActionBatchStep], [String: String]) async throws
             -> TrailActionBatchResult = { _, _, _ in throw FakeTrailMCPClientError.unimplemented }
+        var readActionBatch: @Sendable (String) async throws -> TrailActionBatchDetail = { _ in
+            throw FakeTrailMCPClientError.unimplemented
+        }
         var assertElement: @Sendable (String, ElementWaitCondition) async throws -> TrailElementAssertion = { _, _ in
             throw FakeTrailMCPClientError.unimplemented
         }

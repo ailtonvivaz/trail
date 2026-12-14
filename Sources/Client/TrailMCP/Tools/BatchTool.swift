@@ -1,5 +1,6 @@
 import Foundation
 import MCP
+import Synchronization
 import TrailClient
 import TrailToolCalls
 
@@ -12,7 +13,8 @@ enum BatchTool {
         observations: TrailMCPObservationMemory,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> [TrailMCPToolDefinition] {
-        [
+        let lastBatch = LastBatch()
+        return [
             TrailMCPToolDefinition(
                 tool: Tool(
                     name: "run_batch",
@@ -41,11 +43,14 @@ enum BatchTool {
                         environmentDeviceID: environmentDeviceID,
                         client: client
                     )
+                    let batchID = UUID().uuidString.lowercased()
+                    // Kept before the call: a cancelled call gets no answer, and get_batch reads it then.
+                    lastBatch.set(batchID)
                     let result = try await client.runActionBatch(
                         deviceID: deviceID,
                         steps: steps,
                         secrets: secrets,
-                        batchID: UUID().uuidString.lowercased(),
+                        batchID: batchID,
                         agentEvidence: true
                     )
                     if let synchronization = result.synchronization {
@@ -61,10 +66,10 @@ enum BatchTool {
                 tool: Tool(
                     name: "get_batch",
                     title: "Get a batch",
-                    description: "Reads a run_batch from the last hour by batchId: the full answer of each step that ran.",
+                    description: "Reads a run_batch from the last hour: the full answer of each step that ran. Without batchId, this server's last batch (also one you cancelled).",
                     inputSchema: TrailMCPSchema.rootObject(
                         properties: ["batchId": TrailMCPSchema.string(description: "From run_batch.")],
-                        required: ["batchId"]
+                        required: []
                     ),
                     annotations: .init(
                         title: "Get a batch",
@@ -81,7 +86,10 @@ enum BatchTool {
                         from: arguments,
                         allowedKeys: ["batchId"]
                     )
-                    let detail = try await client.readActionBatch(batchID: decoded.batchId)
+                    guard let batchID = decoded.batchId ?? lastBatch.value else {
+                        throw TrailMCPArgumentError(message: "No batch ran on this server yet; pass batchId.")
+                    }
+                    let detail = try await client.readActionBatch(batchID: batchID)
                     return try TrailMCPResult.success(
                         text: summary(detail.result),
                         output: TrailMCPResult.isoDated(detail)
@@ -198,7 +206,14 @@ enum BatchTool {
     }
 
     private struct ReadArguments: Decodable {
-        let batchId: String
+        let batchId: String?
+    }
+
+    /// The id of the last batch this server started.
+    private final class LastBatch: Sendable {
+        private let stored = Mutex<String?>(nil)
+        var value: String? { stored.withLock { $0 } }
+        func set(_ id: String) { stored.withLock { $0 = id } }
     }
 
     private struct AssertArguments: Decodable {
