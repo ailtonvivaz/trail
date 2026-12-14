@@ -31,8 +31,10 @@ trail tap @e12 --completion change
 Without an app, a snapshot follows focus. Element actions, scrolling and waits require the selected app in focus, or use the focused app when none is selected. After a switch, check context and take another snapshot. To target a different app for one tap, use `--app` or set `application` in MCP. If you supply `completion.applicationId` for an element, name the same app. For physical input with semantic completion, include `applicationId` in `completion`.
 
 ```json
-{"query":{"elementId":"e12"},"completion":{"mode":"change"}}
+{"query":"@e12","completion":{"mode":"change"}}
 ```
+
+A text `query` is `@e12` from the latest snapshot or the element's exact text, as in the CLI; the object form names `value`, `label`, `accessibilityIdentifier`, `role` and `index`.
 
 For a repeatable query use `accessibilityIdentifier` or exact `value`, narrowed by `label` or `role`. Verify row identity before using a zero-based `index`. Use a normalized `point` in 0…1 only for a visible, verified target that the tree cannot name. Never use it to bypass a disabled control or protection.
 

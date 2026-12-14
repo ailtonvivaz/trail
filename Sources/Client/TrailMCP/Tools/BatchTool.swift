@@ -166,22 +166,16 @@ enum BatchTool {
         return lines.joined(separator: "\n")
     }
 
-    /// `query` as text reads like the CLI's positional query: `@e3` is a reference, anything else a value.
+    /// `query` as text reads like the CLI's positional query (`TrailMCPToolSupport.textQueries`); an
+    /// object takes wait_for_element's keys.
     static func queryAsObject(_ arguments: [String: Value]) throws -> [String: Value] {
-        var arguments = arguments
-        switch arguments["query"] {
-        case let .string(text)?:
-            arguments["query"] = ToolCallVariables.isElementReference(text)
-                ? .object(["elementId": .string(String(text.dropFirst()))])
-                : .object(["value": .string(text)])
-        case let .object(object)?:
+        let arguments = TrailMCPToolSupport.textQueries(arguments)
+        if case let .object(object)? = arguments["query"] {
             _ = try TrailMCPArgumentDecoder.object(
                 .object(object),
                 field: "query",
                 allowedKeys: ["value", "accessibilityIdentifier", "role", "index", "elementId"]
             )
-        default:
-            break
         }
         return arguments
     }
@@ -263,11 +257,6 @@ private enum BatchSchemas {
               case let .object(condition)? = fields["properties"]
         else { preconditionFailure("ElementWaitSchemas.condition is an object schema") }
         var properties = condition
-        // Text or the wait_for_element object; the handler checks the object's keys.
-        properties["query"] = .object([
-            "type": .array([.string("string"), .string("object")]),
-            "description": "@e3 from your last screen, a label, or wait_for_element's query object.",
-        ])
         properties["deviceId"] = deviceID
         properties["applicationId"] = TrailMCPSchema.string(
             description: "Defaults to the selected app in focus or the focused app."

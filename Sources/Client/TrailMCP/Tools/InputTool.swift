@@ -28,7 +28,7 @@ enum InputTool {
                     outputSchema: outputSchema
                 ),
                 handler: { arguments in
-                    try await perform(try verb.lift(arguments))
+                    try await perform(try verb.lift(TrailMCPToolSupport.textQueries(arguments)))
                 }
             )
         }
@@ -794,7 +794,8 @@ private extension InputTool {
                 .object(["required": .array([.string($0)])])
             }
         )
-        return .object(schema)
+        // Text reads like the CLI's argument: @e3 from the last screen, or the element's text.
+        return .object(["anyOf": .array([.object(["type": "string", "minLength": 1]), .object(schema)])])
     }
 
     static var completionSchema: Value {

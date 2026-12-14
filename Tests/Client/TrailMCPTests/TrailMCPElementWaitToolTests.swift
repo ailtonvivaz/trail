@@ -125,7 +125,10 @@ struct TrailMCPElementWaitToolTests {
         let properties = try #require(wait.tool.inputSchema.objectValue?["properties"]?.objectValue)
         let until = try #require(properties["until"]?.objectValue?["enum"]?.arrayValue)
         #expect(until == ["appears", "disappears", "actionable", "hasText"])
-        #expect(properties["query"]?.objectValue?["additionalProperties"] == false)
+        // Text like the CLI's argument, or the closed query object.
+        let query = try #require(properties["query"]?.objectValue?["anyOf"]?.arrayValue)
+        #expect(query.first?.objectValue?["type"] == "string")
+        #expect(query.last?.objectValue?["additionalProperties"] == false)
         #expect(wait.tool.inputSchema.objectValue?["required"] == ["query", "until"])
 
         let input = try #require(InputTool.definitions(

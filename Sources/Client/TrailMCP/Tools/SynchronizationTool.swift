@@ -31,7 +31,7 @@ enum SynchronizationTool {
                     outputSchema: SynchronizationSchema.output
                 ),
                 handler: { arguments in
-                    try await handle(try wait.lift(arguments))
+                    try await handle(try wait.lift(TrailMCPToolSupport.textQueries(arguments)))
                 }
             )
         }

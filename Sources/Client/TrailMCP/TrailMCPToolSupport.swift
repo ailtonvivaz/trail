@@ -1,7 +1,30 @@
 import MCP
 import TrailClient
+import TrailToolCalls
 
 enum TrailMCPToolSupport {
+    /// A query written as text, like the CLI's argument: `@e3` names an element of the last screen
+    /// read, any other text is the element's value. Rewritten as the query object every tool reads,
+    /// at `query`, `within` and `until.query`.
+    static func textQueries(_ arguments: [String: Value]) -> [String: Value] {
+        var arguments = arguments
+        for key in ["query", "within"] {
+            if let value = arguments[key] { arguments[key] = queryObject(value) }
+        }
+        if case var .object(until)? = arguments["until"], let query = until["query"] {
+            until["query"] = queryObject(query)
+            arguments["until"] = .object(until)
+        }
+        return arguments
+    }
+
+    static func queryObject(_ value: Value) -> Value {
+        guard case let .string(text) = value, !text.isEmpty else { return value }
+        return ToolCallVariables.isElementReference(text)
+            ? .object(["elementId": .string(String(text.dropFirst()))])
+            : .object(["value": .string(text)])
+    }
+
     static let deviceIDSchema = TrailMCPSchema.string(
         description:
             "ID, short reference, exact name or unique platform. Overrides the session default for this call."
