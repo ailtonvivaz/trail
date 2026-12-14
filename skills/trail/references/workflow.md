@@ -45,7 +45,7 @@ For a repeatable query use `accessibilityIdentifier` or exact `value`, narrowed 
 
 ## Batches
 
-When you already know the next steps, send them in one call: `run_batch` with up to 20 steps, or `trail batch run steps.json`. A step is one tool with its own arguments, plus optional `id`, `title` and `timeout`:
+When you already know the next steps, send them in one call: `run_batch` with up to 20 steps, or `trail batch run steps.json`. A step is one tool with its own arguments, plus optional `title` and `timeout`:
 
 ```json
 {"steps":[{"fill":{"query":"@e3","text":"Ada"}},{"fill":{"query":"@e4","text":"${PASSWORD}"}},{"tap":{"query":"Save"},"timeout":"5s"}]}

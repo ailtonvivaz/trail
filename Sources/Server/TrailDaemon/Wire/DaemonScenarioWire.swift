@@ -90,7 +90,6 @@ enum DaemonScenarioWire {
     static func step(_ step: ScenarioRunStep) -> Components.Schemas.ScenarioRunStep {
         .init(
             index: step.index,
-            id: step.id,
             title: step.title,
             tool: step.tool,
             summary: step.summary,

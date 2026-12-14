@@ -79,7 +79,6 @@ struct ScenarioParserTests {
         #expect(Set(scenario.steps.map(\.tool)) == Set(ToolCallTools.names))
         let save = scenario.steps[5]
         #expect(save.tool == "tap")
-        #expect(save.id == "save")
         #expect(save.title == "Save the form")
         #expect(save.summary == #"tap "Salvar""#)
         #expect(save.position == ScenarioSourcePosition(line: 16, column: 5))

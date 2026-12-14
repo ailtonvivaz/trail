@@ -47,7 +47,7 @@ struct DaemonApplicationTests {
             app: com.example.app
             steps:
               - tap: { point: { x: 0.5, y: 0.5 } }
-                id: middle
+                title: Middle
             """,
             fileName: "example.trail",
             environment: [:],
@@ -55,7 +55,7 @@ struct DaemonApplicationTests {
         )
         let started = try result.get()
         #expect(started.steps.map(\.tool) == ["tap"])
-        #expect(started.steps.map(\.id) == ["middle"])
+        #expect(started.steps.map(\.title) == ["Middle"])
         var finished: ScenarioRun?
         for await run in changes where run.id == started.id && run.isFinished {
             finished = run

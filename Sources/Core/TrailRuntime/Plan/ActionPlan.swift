@@ -31,7 +31,6 @@ public struct ActionPlanStep: Sendable, Hashable {
     public let index: Int
     /// The tool name as written (`fill`).
     public let tool: String
-    public let id: String?
     public let title: String?
     /// The step in a few words, secrets never in it: `fill @e3`.
     public let summary: String
@@ -42,7 +41,6 @@ public struct ActionPlanStep: Sendable, Hashable {
     public init(
         index: Int,
         tool: String,
-        id: String? = nil,
         title: String? = nil,
         summary: String,
         timeoutMilliseconds: UInt64? = nil,
@@ -50,7 +48,6 @@ public struct ActionPlanStep: Sendable, Hashable {
     ) {
         self.index = index
         self.tool = tool
-        self.id = id
         self.title = title
         self.summary = summary
         self.timeoutMilliseconds = timeoutMilliseconds
@@ -130,7 +127,6 @@ public struct ActionPlanStepResult: Sendable, Hashable {
 
     public let index: Int
     public let tool: String
-    public let id: String?
     public let title: String?
     public let summary: String
     public var verdict: Verdict

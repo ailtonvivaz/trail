@@ -344,7 +344,6 @@ private enum ScenarioSchemas {
     static let step = TrailMCPSchema.object(
         properties: [
             "index": TrailMCPSchema.integer(minimum: 0),
-            "id": TrailMCPSchema.string(),
             "title": TrailMCPSchema.string(),
             "tool": TrailMCPSchema.string(),
             "summary": TrailMCPSchema.string(),

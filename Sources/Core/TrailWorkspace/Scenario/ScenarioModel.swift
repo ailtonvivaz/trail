@@ -114,29 +114,26 @@ public struct ScenarioSourcePosition: Sendable, Hashable, Codable, Comparable, C
     public var description: String { "\(line):\(column)" }
 }
 
-/// One step: the tool call as written, with its `id`, `title` and `timeout` beside the tool key.
+/// One step: the tool call as written, with its `title` and `timeout` beside the tool key.
 public struct ScenarioStep: Sendable, Hashable {
     /// The tool's name (`fill`).
     public let tool: String
-    public let id: String?
     public let title: String?
     /// The step in a few words, `${NAME}` left as written: `fill "Email"`.
     public let summary: String
     /// Where the step starts in the file. Not part of the step's identity.
     public let position: ScenarioSourcePosition?
-    /// The step object as written: `{"fill": {...}, "id": "..."}`.
+    /// The step object as written: `{"fill": {...}, "title": "..."}`.
     package let call: [String: ToolCallValue]
 
     package init(
         tool: String,
-        id: String?,
         title: String?,
         summary: String,
         position: ScenarioSourcePosition?,
         call: [String: ToolCallValue]
     ) {
         self.tool = tool
-        self.id = id
         self.title = title
         self.summary = summary
         self.position = position

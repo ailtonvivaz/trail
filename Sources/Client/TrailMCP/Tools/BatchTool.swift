@@ -239,7 +239,6 @@ private enum BatchSchemas {
                 "items": .object([
                     "type": "object",
                     "properties": .object([
-                        "id": TrailMCPSchema.string(),
                         "title": TrailMCPSchema.string(),
                         "timeout": TrailMCPSchema.string(),
                     ]),
@@ -282,7 +281,6 @@ private enum BatchSchemas {
                 properties: [
                     "summary": TrailMCPSchema.string(),
                     "verdict": TrailMCPSchema.string(enum: stepVerdicts),
-                    "id": TrailMCPSchema.string(),
                     "title": TrailMCPSchema.string(),
                     "code": TrailMCPSchema.string(),
                     "message": TrailMCPSchema.string(),

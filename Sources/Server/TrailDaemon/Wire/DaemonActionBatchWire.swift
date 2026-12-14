@@ -183,7 +183,6 @@ enum DaemonActionBatchWire {
         return ActionPlanStep(
             index: step.index,
             tool: step.tool,
-            id: step.id,
             title: step.title,
             summary: step.summary,
             timeoutMilliseconds: step.timeoutMilliseconds.map { UInt64($0) },
@@ -271,7 +270,6 @@ enum DaemonActionBatchWire {
             steps: source.steps.map { step in
                 .init(
                     index: step.index,
-                    id: step.id,
                     title: step.title,
                     tool: step.tool,
                     summary: step.summary,

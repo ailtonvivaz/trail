@@ -14,7 +14,6 @@ steps:
   - erase_app: { operation: clear_data }
   - open_url: { url: "myapp://search?q=${QUERY}" }
   - tap: { query: Salvar }
-    id: save
     title: Save the form
     timeout: 1500ms
   - tap: { query: { label: Entrar, role: button } }

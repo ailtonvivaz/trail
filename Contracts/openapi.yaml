@@ -13950,7 +13950,7 @@ components:
     ActionBatchRequest:
       description: >-
         At most 20 steps and 16 KiB of steps. Each step is an object with one tool key and, beside it, the optional
-        step keys `id`, `title` and `timeout` (`500ms`, `5s`; the step's implicit wait and settle).
+        step keys `title` and `timeout` (`500ms`, `5s`; the step's implicit wait and settle).
       type: object
       additionalProperties: false
       required: [deviceId, clientKind, clientInstanceId, batchId, steps]
@@ -13989,7 +13989,6 @@ components:
       required: [index, tool, summary, verdict]
       properties:
         index: { type: integer, minimum: 0 }
-        id: { type: string }
         title: { type: string }
         tool: { type: string }
         summary: { type: string, description: "The step in a few words, secrets masked: `fill @e3`." }
@@ -14091,7 +14090,6 @@ components:
       required: [index, tool, summary, verdict]
       properties:
         index: { type: integer, minimum: 0 }
-        id: { type: string }
         title: { type: string }
         tool: { type: string, description: "The tool the step calls, as a batch step names it." }
         summary: { type: string, description: "The step as written, secrets masked." }

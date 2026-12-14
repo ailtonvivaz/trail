@@ -2,7 +2,7 @@ import Foundation
 import TrailToolCalls
 
 /// One step of an action batch: a tool name with that tool's arguments, as the MCP tool takes them,
-/// plus the optional `id`, `title` and `timeout` keys.
+/// plus the optional `title` and `timeout` keys.
 public typealias TrailActionBatchStep = [String: ToolCallValue]
 
 public enum TrailActionBatchVerdict: String, Codable, Sendable, Hashable {
@@ -16,7 +16,6 @@ public enum TrailActionBatchStepVerdict: String, Codable, Sendable, Hashable {
 /// How one step ended, in one line.
 public struct TrailActionBatchStepResult: Codable, Sendable, Hashable {
     public let index: Int
-    public let id: String?
     public let title: String?
     public let tool: String
     public let summary: String
@@ -31,7 +30,6 @@ public struct TrailActionBatchStepResult: Codable, Sendable, Hashable {
 
     public init(
         index: Int,
-        id: String? = nil,
         title: String? = nil,
         tool: String,
         summary: String,
@@ -43,7 +41,6 @@ public struct TrailActionBatchStepResult: Codable, Sendable, Hashable {
         note: String? = nil
     ) {
         self.index = index
-        self.id = id
         self.title = title
         self.tool = tool
         self.summary = summary

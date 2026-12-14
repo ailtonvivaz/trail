@@ -64,7 +64,6 @@ public struct ScenarioRunner: Sendable {
             steps: request.scenario.steps.enumerated().map { index, step in
                 ScenarioRunStep(
                     index: index,
-                    id: step.id,
                     title: step.title,
                     tool: step.tool,
                     summary: mask.apply(step.summary),

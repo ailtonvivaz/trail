@@ -184,7 +184,6 @@ enum ActionBatchWireMapper {
         }
         return TrailActionBatchStepResult(
             index: source.index,
-            id: source.id,
             title: source.title,
             tool: source.tool,
             summary: source.summary,

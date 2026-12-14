@@ -2,11 +2,11 @@ import Foundation
 import TrailAPITypes
 
 /// Reads `{"fill": {"query": "@e3", "text": "Ada"}}`: one tool key with the arguments of that MCP tool,
-/// plus the optional step keys `id`, `title` and `timeout`. Every check that does not need the device
+/// plus the optional step keys `title` and `timeout`. Every check that does not need the device
 /// happens here, so a bad step refuses the whole plan before anything runs.
 package enum ToolCallDecoder {
     /// The keys a step may carry beside its tool.
-    package static let stepKeys: Set<String> = ["id", "title", "timeout"]
+    package static let stepKeys: Set<String> = ["title", "timeout"]
 
     /// The tools a plan can call, in the catalog's order.
     package static var toolNames: [String] { ToolSpec.all.map(\.name) }
@@ -28,6 +28,9 @@ package enum ToolCallDecoder {
         values: [String: String],
         variableArguments: Set<String>? = nil
     ) throws(ToolCallError) -> ToolCallStep {
+        if step["id"] != nil {
+            throw ToolCallError(step: index, tool: nil, field: "id", message: "A step has no id: name the element inside query and the step with title.")
+        }
         let toolKeys = step.keys.filter { !stepKeys.contains($0) }.sorted()
         guard toolKeys.count == 1, let name = toolKeys.first else {
             let message = toolKeys.isEmpty
@@ -43,7 +46,6 @@ package enum ToolCallDecoder {
             )
         }
         var reader = StepReader(step: index, tool: name, values: values)
-        let id = try reader.text(step["id"], field: "id")
         let title = try reader.text(step["title"], field: "title")
         let timeout = try step["timeout"].map { value throws(ToolCallError) in
             try reader.duration(value, field: "timeout")
@@ -78,7 +80,6 @@ package enum ToolCallDecoder {
         return ToolCallStep(
             index: index,
             tool: name,
-            id: id,
             title: title,
             timeoutMilliseconds: timeout,
             summary: summary,

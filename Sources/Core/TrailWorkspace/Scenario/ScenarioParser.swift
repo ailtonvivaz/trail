@@ -177,6 +177,10 @@ private struct ScenarioNodeReader {
             return decodedStep(tool: tool, call: [tool: .object([:])], node: node, index: index, app: app)
         }
         guard let pairs = mapping(node, path: path, what: "A step") else { return nil }
+        if let id = pairs.first(where: { $0.key == "id" }) {
+            fail(id.keyNode, "\(path).id", .unknownKey, "A step has no id: name the element inside query and the step with title.")
+            return nil
+        }
         let toolPairs = pairs.filter { !ToolCallDecoder.stepKeys.contains($0.key) }
         guard toolPairs.count == 1, let toolPair = toolPairs.first else {
             if toolPairs.isEmpty {
@@ -218,7 +222,7 @@ private struct ScenarioNodeReader {
     ) -> ScenarioStep? {
         let path = "steps[\(index)]"
         let toolPath = "\(path).\(tool)"
-        let draft = ScenarioStep(tool: tool, id: nil, title: nil, summary: tool, position: position(node), call: call)
+        let draft = ScenarioStep(tool: tool, title: nil, summary: tool, position: position(node), call: call)
         let probe = Dictionary(uniqueKeysWithValues: declared.map { ($0.name, $0.defaultValue ?? Self.probeValue) })
         let decoded: ToolCallStep
         do {
@@ -229,7 +233,6 @@ private struct ScenarioNodeReader {
         }
         return ScenarioStep(
             tool: tool,
-            id: decoded.id,
             title: decoded.title,
             summary: decoded.summary,
             position: position(node),

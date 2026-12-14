@@ -101,7 +101,7 @@ public enum ScenarioSchema {
     /// `- go_home`: a tool whose arguments are all optional may be written as its name alone.
     static var bareStep: SchemaValue {
         let tools = ToolCallTools.names.filter { tool in
-            let step = ScenarioStep(tool: tool, id: nil, title: nil, summary: tool, position: nil, call: [tool: .object([:])])
+            let step = ScenarioStep(tool: tool, title: nil, summary: tool, position: nil, call: [tool: .object([:])])
             do {
                 _ = try ToolCallDecoder.decode(step.callWithDefaults(app: "com.example.app"), index: 0, values: [:])
                 return true
@@ -126,7 +126,6 @@ public enum ScenarioSchema {
             "required": .array([.string(tool)]),
             "properties": .object([
                 tool: arguments,
-                "id": text,
                 "title": text,
                 "timeout": .object(["$ref": "#/$defs/duration"]),
             ]),

@@ -73,7 +73,6 @@ public struct ScenarioRunStep: Codable, Sendable, Hashable {
     }
 
     public var index: Int
-    public var id: String?
     public var title: String?
     /// The tool the step calls (`fill`).
     public var tool: String

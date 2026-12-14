@@ -4,8 +4,8 @@
 # (a shop with sign-in, search, a cart and checkout): validate it, do not run it.
 #
 # Each step is one tool with the same arguments as its MCP tool, as a batch sends it.
-# Beside the tool a step may carry `id` (a stable name for reports), `title` (a caption
-# in the result and the evidence) and `timeout` (its implicit wait and settle).
+# Beside the tool a step may carry `title` (a caption in the result and the evidence)
+# and `timeout` (its implicit wait and settle).
 
 name: Buy a notebook
 description: Sign in, find a notebook, add it to the cart, check out and see the order.
@@ -37,7 +37,6 @@ steps:
   - fill: { query: { accessibilityIdentifier: login.password }, text: "${PASSWORD}" }
   - press_key: { key: return }
   - tap: { query: { label: Sign in, role: button } }
-    id: sign-in
     title: Sign in
   - assert_element: { query: Welcome, until: appears }
     timeout: 10s
@@ -65,7 +64,7 @@ steps:
   # Add to the cart.
   - fill: { query: { accessibilityIdentifier: product.quantity }, text: "${QUANTITY}" }
   - tap: { query: { label: Add to cart, role: button } }
-    id: add-to-cart
+    title: Add to cart
   - wait_for_element: { query: { accessibilityIdentifier: cart.badge }, until: hasText, text: "2" }
     timeout: 5s
 
@@ -75,7 +74,6 @@ steps:
   - assert_element: { query: { accessibilityIdentifier: checkout.spinner }, until: disappears }
     timeout: 30s
   - assert_element: { query: Thank you for your order, until: appears }
-    id: order-placed
     title: The order is placed
 
   # Leave the device as it was.

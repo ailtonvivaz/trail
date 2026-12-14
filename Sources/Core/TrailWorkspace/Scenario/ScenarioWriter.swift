@@ -39,7 +39,7 @@ public enum ScenarioWriter {
             return plain(step.tool)
         }
         var pairs: [(Node, Node)] = [(key(step.tool), value(step.call[step.tool] ?? .object([:])))]
-        for modifier in ["id", "title", "timeout"] {
+        for modifier in ["title", "timeout"] {
             if let value = step.call[modifier] { pairs.append((key(modifier), self.value(value))) }
         }
         return block(pairs)

@@ -19,7 +19,7 @@ struct ActionBatchClientTests {
             steps: [
                 .init(index: 0, tool: "fill", summary: "fill @e3", verdict: .passed, durationMilliseconds: 420),
                 .init(
-                    index: 1, id: "submit", tool: "tap", summary: "tap \"Save\"", verdict: .failed,
+                    index: 1, tool: "tap", summary: "tap \"Save\"", verdict: .failed,
                     code: "target_not_found", message: "No element matched.", durationMilliseconds: 10_000,
                     effectUncertain: false
                 ),
@@ -42,7 +42,7 @@ struct ActionBatchClientTests {
             steps: [
                 .init(index: 0, tool: "fill", summary: "fill @e3", verdict: .passed, durationMilliseconds: 420),
                 .init(
-                    index: 1, id: "submit", tool: "tap", summary: "tap \"Save\"", verdict: .failed,
+                    index: 1, tool: "tap", summary: "tap \"Save\"", verdict: .failed,
                     code: "target_not_found", message: "No element matched.", durationMilliseconds: 10_000,
                     effectUncertain: false
                 ),
@@ -66,7 +66,7 @@ struct ActionBatchClientTests {
         let steps = try #require(json["steps"] as? [[String: Any]])
         #expect(steps.count == 2)
         #expect(Set(steps[0].keys) == ["summary", "verdict"])
-        #expect(Set(steps[1].keys) == ["summary", "verdict", "id", "code", "message"])
+        #expect(Set(steps[1].keys) == ["summary", "verdict", "code", "message"])
     }
 
     @Test("A step's detail keeps the keys of its own call")
@@ -87,7 +87,7 @@ struct ActionBatchClientTests {
     func wireStep() throws {
         let step: TrailActionBatchStep = [
             "fill": .object(["query": .string("@e3"), "text": .string("${EMAIL}")]),
-            "id": .string("email"),
+            "title": .string("Email"),
         ]
         let wire = try ActionBatchWireMapper.wireStep(step)
         let back = try JSONDecoder().decode(TrailActionBatchStep.self, from: JSONEncoder().encode(wire))
