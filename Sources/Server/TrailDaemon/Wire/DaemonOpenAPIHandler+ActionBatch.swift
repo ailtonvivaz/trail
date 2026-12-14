@@ -53,7 +53,7 @@ extension DaemonOpenAPIHandler {
             )
             return .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),
-                body: .json(try DaemonActionBatchWire.masked(body, validated.mask))
+                body: .json(body)
             ))
         } catch {
             let failure = errorResponse(error, context: context)
@@ -83,7 +83,7 @@ extension DaemonOpenAPIHandler {
             )
             return .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),
-                body: .json(try DaemonActionBatchWire.masked(body, entry.mask))
+                body: .json(body)
             ))
         } catch {
             let failure = errorResponse(error, context: context)
@@ -114,7 +114,7 @@ extension DaemonOpenAPIHandler {
             )
             return .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),
-                body: .json(try DaemonActionBatchWire.masked(body, entry.mask))
+                body: .json(body)
             ))
         } catch {
             let failure = errorResponse(error, context: context)

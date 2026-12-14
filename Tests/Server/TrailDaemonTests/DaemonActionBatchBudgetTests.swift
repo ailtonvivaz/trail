@@ -4,46 +4,6 @@ import Testing
 import TrailAPITypes
 import TrailRuntime
 
-@Suite("Batch answer masking")
-struct DaemonActionBatchMaskingTests {
-    struct Answer: Codable, Equatable {
-        enum Verdict: String, Codable { case passed, failed }
-        var verdict: Verdict
-        var durationMilliseconds: Int
-        var field: String
-        var finishedAt: Date
-    }
-
-    let finishedAt = Date(timeIntervalSince1970: 1_800_000_000)
-
-    @Test("A secret with a slash is hidden in a text value")
-    func slash() throws {
-        let answer = Answer(verdict: .passed, durationMilliseconds: 5, field: "user ab/cd", finishedAt: finishedAt)
-
-        let masked = try DaemonActionBatchWire.masked(answer, SecretMask(secrets: ["ab/cd"]))
-
-        #expect(masked == Answer(verdict: .passed, durationMilliseconds: 5, field: "user ••••", finishedAt: finishedAt))
-    }
-
-    @Test("A short secret hides text but leaves numbers and keys whole")
-    func shortSecret() throws {
-        let answer = Answer(verdict: .passed, durationMilliseconds: 1234, field: "PIN 1234", finishedAt: finishedAt)
-
-        let masked = try DaemonActionBatchWire.masked(answer, SecretMask(secrets: ["1234"]))
-
-        #expect(masked == Answer(verdict: .passed, durationMilliseconds: 1234, field: "PIN ••••", finishedAt: finishedAt))
-    }
-
-    @Test("A secret equal to a fixed value keeps that value and still hides the text")
-    func fixedVocabulary() throws {
-        let answer = Answer(verdict: .passed, durationMilliseconds: 5, field: "passed", finishedAt: finishedAt)
-
-        let masked = try DaemonActionBatchWire.masked(answer, SecretMask(secrets: ["passed"]))
-
-        #expect(masked == Answer(verdict: .passed, durationMilliseconds: 5, field: "••••", finishedAt: finishedAt))
-    }
-}
-
 @Suite("Batch time budget")
 struct DaemonActionBatchBudgetTests {
     /// A device that never answers a wait, until the wait is cancelled.

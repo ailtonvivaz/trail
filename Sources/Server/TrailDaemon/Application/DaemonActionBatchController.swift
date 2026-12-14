@@ -17,7 +17,6 @@ actor DaemonActionBatchController {
     struct Entry: Sendable {
         let deviceID: DeviceID
         var result: ActionPlanResult
-        let mask: SecretMask
         var finishedAt: Date?
     }
 
@@ -64,8 +63,7 @@ actor DaemonActionBatchController {
         runningByDevice[deviceID] = batchID
         entries[batchID] = Entry(
             deviceID: deviceID,
-            result: executor.initialResult(validated.plan),
-            mask: validated.mask
+            result: executor.initialResult(validated.plan)
         )
         let plan = validated.plan
         let task = Task<ActionPlanResult, Never> {

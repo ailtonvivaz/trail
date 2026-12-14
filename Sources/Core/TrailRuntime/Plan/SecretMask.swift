@@ -1,28 +1,14 @@
 import Foundation
 
-/// Hides secret values in everything a plan shows: step messages, errors echoed from the runtime,
-/// stored results and logs.
+/// Hides secret values in the text Trail itself writes about a plan: step summaries, messages,
+/// notes and logs. The screen read back is the platform's: a secure field shows dots there.
 public struct SecretMask: Sendable, Hashable {
     public static let placeholder = "••••"
     /// Longest first, so a secret that contains another is hidden whole.
     private let secrets: [String]
 
-    /// Each secret is also hidden in its JSON-escaped form (`"` → `\"`, `\` → `\\`, control
-    /// characters), so masking text that is already JSON (a snapshot) misses nothing.
     public init(secrets: some Sequence<String>) {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.withoutEscapingSlashes]
-        var forms = Set<String>()
-        for secret in secrets where !secret.isEmpty {
-            forms.insert(secret)
-            if let data = try? encoder.encode(secret),
-               let quoted = String(data: data, encoding: .utf8),
-               quoted.count >= 2
-            {
-                forms.insert(String(quoted.dropFirst().dropLast()))
-            }
-        }
-        self.secrets = forms.sorted { $0.count > $1.count }
+        self.secrets = Set(secrets.filter { !$0.isEmpty }).sorted { $0.count > $1.count }
     }
 
     public static let none = SecretMask(secrets: [])

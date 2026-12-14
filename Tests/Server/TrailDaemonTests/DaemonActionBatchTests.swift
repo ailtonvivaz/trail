@@ -128,7 +128,7 @@ struct DaemonActionBatchTests {
         _ = await (await fixture.application.beginShutdown()).value
     }
 
-    @Test("A secret never comes back, in the result or in the detail by id")
+    @Test("Trail never repeats a secret in its own text, in the result or the detail by id")
     func secretsMasked() async throws {
         let fixture = try Self.makeFixture()
         let batchID = UUID().uuidString.lowercased()
