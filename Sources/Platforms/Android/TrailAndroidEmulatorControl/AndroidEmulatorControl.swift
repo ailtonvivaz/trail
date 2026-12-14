@@ -284,10 +284,6 @@ public protocol AndroidEmulatorInputting: Sendable {
     func sendKey(_ key: AndroidEmulatorKey) async throws
 }
 
-public extension AndroidEmulatorInputting {
-    var hasHardwareKeyboard: Bool { true }
-}
-
 /// The coordinate space of the Emulator's `sendTouch`: its configured panel (`hw.lcd.width` x
 /// `hw.lcd.height`, natural orientation), which the guest's touchscreen then stretches over the
 /// panel that is lit. The two differ on a folded foldable: the cover is lit, `hw.lcd` is the inner

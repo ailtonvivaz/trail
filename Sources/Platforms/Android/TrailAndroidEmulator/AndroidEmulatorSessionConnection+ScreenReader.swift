@@ -61,7 +61,8 @@ extension AndroidEmulatorSessionConnection: ScreenReaderStateConnection, Android
     }
 
     package func sendTalkBackShortcut(_ shortcut: AndroidTalkBackShortcut) async throws {
-        // TalkBack ignores keys that do not come from a hardware keyboard: the command would be lost in silence.
+        // TalkBack takes its commands only from a hardware keyboard: without one the chord is lost in silence.
+        // Other key input (text, system keys) reaches the app either way and is not checked here.
         if let emulatorInput, try emulatorInput().hasHardwareKeyboard == false {
             throw Self.hardwareKeyboardOff()
         }

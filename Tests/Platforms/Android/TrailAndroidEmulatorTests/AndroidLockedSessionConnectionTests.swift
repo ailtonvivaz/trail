@@ -299,8 +299,8 @@ struct AndroidLockedSessionConnectionTests {
 
     @Test("A TalkBack command on an Emulator without a hardware keyboard fails with the reason, sending no key")
     func talkBackShortcutNeedsHardwareKeyboard() async throws {
-        // Regression: TalkBack ignores keys from an Emulator without `hw.keyboard`; the command used to go out and
-        // come back as "the screen reader did not react", with nothing said.
+        // TalkBack ignores keys from an Emulator without `hw.keyboard`: a chord sent there moves nothing and says
+        // nothing, so the command fails with the reason before any key is sent.
         let fixture = try LockedConnectionFixture(hardwareKeyboard: false)
         await #expect(throws: AndroidEmulatorSessionConnection.hardwareKeyboardOff()) {
             try await fixture.connection.sendTalkBackShortcut(.next)
