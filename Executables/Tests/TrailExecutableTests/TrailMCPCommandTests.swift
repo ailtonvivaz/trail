@@ -15,8 +15,8 @@ struct TrailMCPCommandTests {
         #expect(envelope["status"] as? String == "success")
         let report = try #require(envelope["data"] as? [String: Any])
         let tools = try #require(report["tools"] as? [[String: Any]])
-        #expect(tools.count == 36)
-        #expect(report["toolCount"] as? Int == 36)
+        #expect(tools.count == 39)
+        #expect(report["toolCount"] as? Int == 39)
     }
 
     @Test("mcp catalog human output has one row per tool and the totals")
@@ -24,7 +24,7 @@ struct TrailMCPCommandTests {
         let output = try runTrailMCPCatalog(["--toolset", "basic"])
         let lines = output.split(separator: "\n", omittingEmptySubsequences: false)
         #expect(lines.first?.hasPrefix("tool\tvisible") == true)
-        #expect(output.contains("tools: 36"))
+        #expect(output.contains("tools: 39"))
         #expect(output.contains("instructions: "))
     }
 
@@ -118,6 +118,9 @@ private func assertToolsListResponse(_ response: [String: Any]) throws {
         "wait_for_screen_change",
         "wait_for_settled",
         "wait_for_element",
+        "run_batch",
+        "get_batch",
+        "assert_element",
         "probe_stream",
         "get_fold",
         "set_fold",
@@ -240,7 +243,8 @@ private func assertToolsListResponse(_ response: [String: Any]) throws {
                 schema["$schema"] as? String
                     == "https://json-schema.org/draft/2020-12/schema"
             )
-            #expect(assertClosedObjectSchemas(in: schema) > 0)
+            let name = try #require(tool["name"] as? String)
+            #expect(assertClosedObjectSchemas(in: schema, location: "\(name).\(schemaKey)$") > 0)
         }
     }
 }
@@ -264,25 +268,33 @@ private func assertNormalMCPToolError(
     #expect(!text.contains(secret))
 }
 
-private func assertClosedObjectSchemas(in value: Any) -> Int {
+/// A batch step's key is the tool's name and its answer is that tool's, so these stay open;
+/// the server rejects unknown keys in each step.
+private let allowedOpenObjects: Set<String> = [
+    "run_batch.inputSchema$.properties.steps.items",
+    "get_batch.outputSchema$.properties.result",
+    "get_batch.outputSchema$.properties.steps.items",
+]
+
+private func assertClosedObjectSchemas(in value: Any, location: String) -> Int {
     if let object = value as? [String: Any] {
         var objectSchemaCount = 0
         if object["type"] as? String == "object" {
             let isCompositionRoot = object["properties"] == nil
                 && (object["oneOf"] != nil || object["anyOf"] != nil || object["allOf"] != nil)
-            if !isCompositionRoot {
-                #expect(object["additionalProperties"] as? Bool == false)
+            if !isCompositionRoot, !allowedOpenObjects.contains(location) {
+                #expect(object["additionalProperties"] as? Bool == false, "\(location) is open")
             }
             objectSchemaCount += 1
         }
-        for nestedValue in object.values {
-            objectSchemaCount += assertClosedObjectSchemas(in: nestedValue)
+        for (key, nestedValue) in object {
+            objectSchemaCount += assertClosedObjectSchemas(in: nestedValue, location: "\(location).\(key)")
         }
         return objectSchemaCount
     }
     if let array = value as? [Any] {
-        return array.reduce(into: 0) { count, nestedValue in
-            count += assertClosedObjectSchemas(in: nestedValue)
+        return array.enumerated().reduce(into: 0) { count, element in
+            count += assertClosedObjectSchemas(in: element.element, location: "\(location)[\(element.offset)]")
         }
     }
     return 0

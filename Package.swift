@@ -556,6 +556,7 @@ var targets: [Target] = [
             .product(name: "Crypto", package: "swift-crypto"),
             "TrailLogging",
             "TrailClient",
+            "TrailToolCalls",
             "TrailInstallation",
             .product(name: "MCP", package: "swift-sdk"),
             .product(name: "Logging", package: "swift-log"),

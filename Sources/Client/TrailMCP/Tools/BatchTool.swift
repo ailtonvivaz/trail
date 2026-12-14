@@ -1,6 +1,5 @@
 import Foundation
 import MCP
-import Synchronization
 import TrailClient
 import TrailToolCalls
 
@@ -45,7 +44,7 @@ enum BatchTool {
                     )
                     let batchID = UUID().uuidString.lowercased()
                     // Kept before the call: a cancelled call gets no answer, and get_batch reads it then.
-                    lastBatch.set(batchID)
+                    await lastBatch.set(batchID)
                     let result = try await client.runActionBatch(
                         deviceID: deviceID,
                         steps: steps,
@@ -86,7 +85,8 @@ enum BatchTool {
                         from: arguments,
                         allowedKeys: ["batchId"]
                     )
-                    guard let batchID = decoded.batchId ?? lastBatch.value else {
+                    let lastBatchID = await lastBatch.value
+                    guard let batchID = decoded.batchId ?? lastBatchID else {
                         throw TrailMCPArgumentError(message: "No batch ran on this server yet; pass batchId.")
                     }
                     let detail = try await client.readActionBatch(batchID: batchID)
@@ -210,10 +210,9 @@ enum BatchTool {
     }
 
     /// The id of the last batch this server started.
-    private final class LastBatch: Sendable {
-        private let stored = Mutex<String?>(nil)
-        var value: String? { stored.withLock { $0 } }
-        func set(_ id: String) { stored.withLock { $0 = id } }
+    private actor LastBatch {
+        private(set) var value: String?
+        func set(_ id: String) { value = id }
     }
 
     private struct AssertArguments: Decodable {
@@ -242,8 +241,14 @@ private enum BatchSchemas {
                 "type": "array",
                 "minItems": 1,
                 "maxItems": 20,
+                // Open on purpose: a step's key is the tool's name; ToolCallDecoder rejects unknown keys.
                 "items": .object([
                     "type": "object",
+                    "properties": .object([
+                        "id": TrailMCPSchema.string(),
+                        "title": TrailMCPSchema.string(),
+                        "timeout": TrailMCPSchema.string(),
+                    ]),
                     "minProperties": 1,
                     "maxProperties": 4,
                 ]),
