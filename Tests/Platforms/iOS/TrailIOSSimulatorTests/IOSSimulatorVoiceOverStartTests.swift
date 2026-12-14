@@ -23,6 +23,8 @@ struct IOSSimulatorVoiceOverStartTests {
         var slowRead: Duration = .milliseconds(1_600)
         var fastRead: Duration = .milliseconds(20)
         var helperSpawn: Duration = .milliseconds(2_500)
+        /// Status reads that report the helper stale (`stale: true`), from the first.
+        var staleReads = 0
         /// The VoiceOver that answered first goes away at this instant; a helper started before it
         /// stays tied to it and never reaches the next one.
         var firstServerGoneAt: Duration?
@@ -42,7 +44,9 @@ struct IOSSimulatorVoiceOverStartTests {
                         answers = false
                     }
                     self.elapsed += answers ? self.fastRead : self.slowRead
-                    return .init(enabled: isEnabled, server: answers, stale: false)
+                    let stale = self.staleReads > 0
+                    if stale { self.staleReads -= 1 }
+                    return .init(enabled: isEnabled, server: answers && !stale, stale: stale)
                 },
                 sleep: { self.elapsed += $0 },
                 now: { self.base + self.elapsed }
@@ -52,8 +56,7 @@ struct IOSSimulatorVoiceOverStartTests {
 
     @Test("A VoiceOver that answers only after 8 s is started with a single toggle")
     func slowServerStartsWithOneToggle() async throws {
-        // Regression: a 5 s window per attempt, then off and on again, restarted VoiceOver before it
-        // could answer, so a loaded simulator reported the reader as failing to turn on.
+        // A slow VoiceOver is waited for, not turned off and on again: each toggle restarts its start.
         let device = FakeVoiceOver()
         device.server = { $0 >= .seconds(8) }
 
@@ -91,6 +94,32 @@ struct IOSSimulatorVoiceOverStartTests {
         #expect(outcome.started)
         #expect(device.enables == 1)
         #expect(device.helperRestarts >= 2)
+    }
+
+    @Test("A helper that says it is stale is replaced")
+    func staleHelperIsReplaced() async throws {
+        let device = FakeVoiceOver()
+        device.staleReads = 1
+
+        let outcome = try await IOSSimulatorVoiceOverStart().run(device.actions)
+
+        #expect(outcome.started)
+        // One restart right after the toggle, one for the stale read.
+        #expect(device.helperRestarts == 2)
+        #expect(device.enables == 1)
+    }
+
+    @Test("One read of the setting still off right after the toggle is not a VoiceOver that turned itself off")
+    func laggingSettingIsNotReenabled() async throws {
+        let device = FakeVoiceOver()
+        // The first read after the toggle lags it.
+        device.enabled = { $0 >= .milliseconds(2_600) }
+
+        let outcome = try await IOSSimulatorVoiceOverStart().run(device.actions)
+
+        #expect(outcome.started)
+        #expect(device.enables == 1)
+        #expect(outcome.reenabled == 0)
     }
 
     @Test("A server that answers once and drops within the hold is not a start")

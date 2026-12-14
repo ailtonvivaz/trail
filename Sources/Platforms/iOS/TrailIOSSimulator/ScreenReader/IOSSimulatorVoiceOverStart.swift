@@ -7,8 +7,9 @@ import Foundation
 /// turns itself back off when it starts while the previous one is still going down, and a server
 /// that answers right after the toggle can be that previous one, about to vanish. So VoiceOver is
 /// turned on once and given one deadline: it is up when its server keeps answering for `hold`; a
-/// setting that falls back off is turned on again (never off first); a server that answered and
-/// went away leaves the helper connected to a dead VoiceOver, so the helper is replaced.
+/// setting read off twice in a row fell back off and is turned on again (never off first; one read
+/// can lag the toggle); a server that answered and went away, or a helper that says it is stale,
+/// leaves the helper tied to a dead VoiceOver, so the helper is replaced.
 struct IOSSimulatorVoiceOverStart {
     struct Status: Equatable {
         var enabled: Bool
@@ -51,14 +52,21 @@ struct IOSSimulatorVoiceOverStart {
         // The helper's server connection is from before this VoiceOver started: always a fresh one.
         await actions.restartHelper()
         var answeringSince: ContinuousClock.Instant?
+        var offReads = 0
         while actions.now() < end {
             try Task.checkCancellation()
             let status = try await actions.status()
             outcome.reads += 1
             outcome.last = status
             if !status.enabled {
-                // It turned itself back off: once it is down, turning it on again is enough.
                 answeringSince = nil
+                offReads += 1
+                guard offReads >= 2 else {
+                    try await actions.sleep(pollInterval)
+                    continue
+                }
+                // It turned itself back off: once it is down, turning it on again is enough.
+                offReads = 0
                 try await actions.sleep(settle)
                 try await actions.enable()
                 await actions.restartHelper()
@@ -66,6 +74,7 @@ struct IOSSimulatorVoiceOverStart {
                 outcome.helperRestarts += 1
                 continue
             }
+            offReads = 0
             if status.server {
                 let since = answeringSince ?? actions.now()
                 answeringSince = since

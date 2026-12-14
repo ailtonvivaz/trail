@@ -167,10 +167,13 @@ public actor IOSSimulatorVoiceOver {
                 if ContinuousClock.now < settled { try await Task.sleep(until: settled) }
             }
             guard try await start() else {
-                // Never leave a half-started VoiceOver behind a reported "off".
-                _ = try await request(["op": "disable"])
-                lastDisabled = .now
-                if !before.enabled { try restoreFiles?.remove(deviceID) }
+                // Never leave a half-started VoiceOver behind a reported "off"; one that was on before
+                // Trail stays the user's.
+                if !before.enabled {
+                    _ = try await request(["op": "disable"])
+                    lastDisabled = .now
+                    try restoreFiles?.remove(deviceID)
+                }
                 confirmed = (false, Date())
                 return false
             }
