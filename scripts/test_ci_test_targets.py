@@ -42,15 +42,14 @@ class TargetTests(unittest.TestCase):
         self.assertEqual(finished[-1], ci.DAEMON)
         self.assertIn("::error::Failed test targets: Two", output.getvalue())
 
-    def test_homes_are_isolated_and_daemon_has_one_worker(self):
+    def test_homes_are_isolated_and_tests_run_in_parallel(self):
         homes = []
 
         def inspect(bundle, env, deadline, log):
             home = Path(env["TRAIL_HOME"])
             self.assertTrue(home.is_dir())
             homes.append(home)
-            self.assertEqual(env.get("SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH"),
-                             "1" if bundle.stem == ci.DAEMON else None)
+            self.assertIsNone(env.get("SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH"))
             return 0
 
         with tempfile.TemporaryDirectory() as directory, patch.object(ci, "run_bundle", inspect), \

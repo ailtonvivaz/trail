@@ -5,6 +5,8 @@ import TrailRuntime
 public struct IOSSimulatorConfiguration: Sendable, Hashable {
     public let dataDirectory: URL
     public let xcrunPath: String
+    /// Bounds one `simctl` listing. Right after a Simulator boots, CoreSimulator answers a
+    /// `simctl list` in 10 s or more for a while, so the bound leaves room for that.
     public let discoveryTimeoutNanoseconds: UInt64
     public let bootTimeoutNanoseconds: UInt64
     public let stopTimeoutNanoseconds: UInt64
@@ -17,7 +19,7 @@ public struct IOSSimulatorConfiguration: Sendable, Hashable {
     public init(
         dataDirectory: URL,
         xcrunPath: String = "/usr/bin/xcrun",
-        discoveryTimeoutNanoseconds: UInt64 = 10_000_000_000,
+        discoveryTimeoutNanoseconds: UInt64 = 30_000_000_000,
         bootTimeoutNanoseconds: UInt64 = 120_000_000_000,
         stopTimeoutNanoseconds: UInt64 = 30_000_000_000,
         stopPollIntervalNanoseconds: UInt64 = 1_000_000_000,

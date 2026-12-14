@@ -374,7 +374,7 @@ struct RemoteAccessFlowTests {
 struct RemoteListenerTLSTests {
     @Test("A port another process holds moves remote access to the next free one, and the move is kept")
     func busyPortMovesToTheNextFreeOne() async throws {
-        let port = Int.random(in: 42_000 ..< 52_000)
+        let port = RemoteAccessTestSupport.listenPort()
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
         let holder = try await ServerBootstrap(group: group).bind(host: "127.0.0.1", port: port).get()
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port)
@@ -394,7 +394,7 @@ struct RemoteListenerTLSTests {
 
     @Test("Off by default; on, it needs a paired certificate, refuses Origin and revoked clients")
     func endToEnd() async throws {
-        let port = Int.random(in: 42_000 ..< 52_000)
+        let port = RemoteAccessTestSupport.listenPort()
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port)
         defer { await fixture.shutDown() }
         let listener = try #require(fixture.listener)
@@ -439,6 +439,12 @@ struct RemoteListenerTLSTests {
 }
 
 enum RemoteAccessTestSupport {
+    /// A port for a test listener, below the system's ephemeral range (49152 and up on macOS):
+    /// there, any outgoing connection of a test running alongside can take it, or the one after it.
+    static func listenPort() -> Int {
+        Int.random(in: 42_000 ..< 49_000)
+    }
+
     static func record() -> RemoteClientRecord {
         RemoteClientRecord(
             clientID: "client-\(UUID().uuidString.prefix(8).lowercased())",

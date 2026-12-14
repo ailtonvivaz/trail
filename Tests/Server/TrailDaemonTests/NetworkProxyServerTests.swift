@@ -1182,11 +1182,15 @@ private enum AbruptTLSClient {
             if duringHandshake {
                 // Only the ClientHello leaves: the proxy is mid-handshake when the socket resets.
                 socketGuard.abortAfterFirstWrite()
-            }
-            try await channel.pipeline.addHandler(handler, position: .after(socketGuard)).get()
-            if !duringHandshake {
+                try await channel.pipeline.addHandler(handler, position: .after(socketGuard)).get()
+            } else {
+                // The watcher joins in the same pipeline change as the TLS handler, which starts the
+                // handshake as it is added: added later, it could miss a handshake already over.
                 let handshake = channel.eventLoop.makePromise(of: Void.self)
-                try await channel.pipeline.addHandler(HandshakeWatcher(handshake)).get()
+                try await channel.pipeline.addHandlers(
+                    [handler, HandshakeWatcher(handshake)],
+                    position: .after(socketGuard)
+                ).get()
                 // The tunnel is up (the handshake ended): only now does the app drop it.
                 try await handshake.futureResult.get()
                 socketGuard.abort()

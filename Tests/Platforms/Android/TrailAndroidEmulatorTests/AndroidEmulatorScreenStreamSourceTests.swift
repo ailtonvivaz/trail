@@ -113,8 +113,8 @@
             try harness.start()
             harness.frames.send(width: 720, height: 1600)
             try await harness.events.wait(count: 2)
-            #expect(harness.events.statistics.count == 1)
-            let first = try #require(harness.events.statistics.first)
+            // The statistics leave right after the keyframe packet, as their own event.
+            let first = try #require(try await harness.events.waitForStatistics(count: 1).first)
             #expect(first.capturedFrameCount == 1)
             #expect(first.encodedFrameCount == 1)
             #expect(first.keyframeCount == 1)
@@ -465,6 +465,18 @@
             state.withLock { $0.events.append(event) }
         }
         func recordTerminal(_ error: TrailError) { state.withLock { $0.terminal = error } }
+
+        @discardableResult
+        func waitForStatistics(count: Int, timeout: Duration = .seconds(5)) async throws -> [ScreenStreamProducerStatistics] {
+            let deadline = ContinuousClock.now + timeout
+            while ContinuousClock.now < deadline {
+                let statistics = statistics
+                if statistics.count >= count { return statistics }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            Issue.record("timed out waiting for \(count) statistics; got \(statistics.count)")
+            return statistics
+        }
 
         @discardableResult
         func wait(count: Int, timeout: Duration = .seconds(5)) async throws -> Snapshot {

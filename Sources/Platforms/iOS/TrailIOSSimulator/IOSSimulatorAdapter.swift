@@ -862,6 +862,9 @@ public final class IOSSimulatorAdapter: SessionAdapter, Sendable {
 }
 
 extension IOSSimulatorAdapter: DevicePresentationProvider {
+    /// Bounds `open -a Simulator`, which answers at once unless it is stuck.
+    static let presentationTimeoutNanoseconds: UInt64 = 10_000_000_000
+
     /// Shows this device in Xcode 26's `Simulator.app`, launched on it. Explicit only: Trail
     /// never opens it on its own.
     ///
@@ -889,7 +892,7 @@ extension IOSSimulatorAdapter: DevicePresentationProvider {
         )
         let result = try await commandExecutor.run(
             command,
-            timeoutNanoseconds: configuration.discoveryTimeoutNanoseconds
+            timeoutNanoseconds: Self.presentationTimeoutNanoseconds
         )
         guard result.termination.succeeded else {
             throw TrailError(

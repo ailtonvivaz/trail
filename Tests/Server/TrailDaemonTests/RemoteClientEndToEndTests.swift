@@ -9,7 +9,7 @@ import TrailClient
 struct RemoteClientEndToEndTests {
     @Test("TrailClient(remote:) pairs by the copied link through the pinned listener and reads its certificate once allowed")
     func pairsThroughTrailClient() async throws {
-        let port = Int.random(in: 42_000 ..< 52_000)
+        let port = RemoteAccessTestSupport.listenPort()
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port)
         defer { await fixture.shutDown() }
         _ = try await fixture.service.setEnabled(true)
@@ -56,7 +56,7 @@ struct RemoteClientEndToEndTests {
 
     @Test("A device that scans the QR is paired at once, with no code and no approval")
     func qrPairsDirectly() async throws {
-        let port = Int.random(in: 42_000 ..< 52_000)
+        let port = RemoteAccessTestSupport.listenPort()
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port)
         defer { await fixture.shutDown() }
         _ = try await fixture.service.setEnabled(true)
@@ -89,7 +89,7 @@ struct RemoteClientEndToEndTests {
 
     @Test("Nearby pairing through TrailClient over TLS: commit, reveal, the same code on both sides, then allowed")
     func nearbyThroughTrailClient() async throws {
-        let port = Int.random(in: 42_000 ..< 52_000)
+        let port = RemoteAccessTestSupport.listenPort()
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port)
         defer { await fixture.shutDown() }
         _ = try await fixture.service.setEnabled(true)
@@ -153,7 +153,7 @@ struct RemoteClientEndToEndTests {
 
     @Test("A daemon whose authority does not match the pinned fingerprint is never talked to")
     func refusesOtherAuthority() async throws {
-        let port = Int.random(in: 42_000 ..< 52_000)
+        let port = RemoteAccessTestSupport.listenPort()
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port)
         defer { await fixture.shutDown() }
         _ = try await fixture.service.setEnabled(true)
