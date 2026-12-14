@@ -541,6 +541,7 @@ public enum TrailDaemonBootstrap {
             microphoneDriver: MicrophoneDriverAdapter(driver: TrailMicrophoneDriver(
                 sourceDirectory: configuration.iosSourceDirectory
                     .appendingPathComponent("TrailMicrophone", isDirectory: true),
+                prebuiltBundle: configuration.microphoneDriverBundle,
                 cacheDirectory: TrailPaths(dataHome: configuration.dataDirectory).cache
                     .appendingPathComponent("microphone-driver", isDirectory: true),
                 commandExecutor: commandExecutor

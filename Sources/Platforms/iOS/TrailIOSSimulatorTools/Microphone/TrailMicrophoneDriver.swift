@@ -1,19 +1,21 @@
 import CoreAudio
 import Crypto
 import Foundation
+import Security
 import TrailIOSSimulator
 import TrailLogging
 import TrailRuntime
 
 /// Trail Microphone, the virtual audio device a simulator reads to receive a file or speech.
 ///
-/// The driver is built on this Mac from `ios/TrailMicrophone` for each install, and Core Audio
-/// loads it from `/Library/Audio/Plug-Ins/HAL`. Installing and removing it need an administrator,
+/// The app ships the driver built and signed. Without that copy (a daemon run from a build folder)
+/// it is built on this Mac from `ios/TrailMicrophone` for each install. Core Audio loads it from
+/// `/Library/Audio/Plug-Ins/HAL`. Installing and removing it need an administrator,
 /// so both run only on an explicit request and show the macOS authorization prompt. Reading the
 /// status never prompts.
 public actor TrailMicrophoneDriver {
     public enum Status: String, Sendable, Equatable {
-        /// Core Audio lists the device, built from the current sources.
+        /// Core Audio lists the device, and it is the version this Trail carries.
         case installed
         /// The driver is not installed.
         case missing
@@ -31,6 +33,7 @@ public actor TrailMicrophoneDriver {
     private static let logger = TrailLogger(.ios, "microphone.driver")
 
     private let sourceDirectory: URL
+    private let prebuiltBundle: URL?
     private let cacheDirectory: URL
     private let installDirectory: URL
     private let xcrunPath: String
@@ -38,25 +41,30 @@ public actor TrailMicrophoneDriver {
     private let osascriptPath: String
     private let commandExecutor: any SimulatorCommandExecuting
     private let findDevice: @Sendable () -> AudioDeviceID?
+    private let verifySignature: @Sendable (URL) throws -> Void
     private let sleep: @Sendable (UInt64) async throws -> Void
 
     public init(
         sourceDirectory: URL,
+        prebuiltBundle: URL? = nil,
         cacheDirectory: URL,
         commandExecutor: any SimulatorCommandExecuting
     ) {
         self.init(
             sourceDirectory: sourceDirectory,
+            prebuiltBundle: prebuiltBundle,
             cacheDirectory: cacheDirectory,
             installDirectory: Self.pluginDirectory,
             commandExecutor: commandExecutor,
             findDevice: { Self.device() },
+            verifySignature: { try Self.verifySignature(of: $0) },
             sleep: { try await Task.sleep(nanoseconds: $0) }
         )
     }
 
     init(
         sourceDirectory: URL,
+        prebuiltBundle: URL? = nil,
         cacheDirectory: URL,
         installDirectory: URL,
         xcrunPath: String = "/usr/bin/xcrun",
@@ -64,9 +72,11 @@ public actor TrailMicrophoneDriver {
         osascriptPath: String = "/usr/bin/osascript",
         commandExecutor: any SimulatorCommandExecuting,
         findDevice: @escaping @Sendable () -> AudioDeviceID?,
+        verifySignature: @escaping @Sendable (URL) throws -> Void,
         sleep: @escaping @Sendable (UInt64) async throws -> Void
     ) {
         self.sourceDirectory = sourceDirectory.standardizedFileURL
+        self.prebuiltBundle = prebuiltBundle?.standardizedFileURL
         self.cacheDirectory = cacheDirectory.standardizedFileURL
         self.installDirectory = installDirectory.standardizedFileURL
         self.xcrunPath = xcrunPath
@@ -74,6 +84,7 @@ public actor TrailMicrophoneDriver {
         self.osascriptPath = osascriptPath
         self.commandExecutor = commandExecutor
         self.findDevice = findDevice
+        self.verifySignature = verifySignature
         self.sleep = sleep
     }
 
@@ -98,39 +109,60 @@ public actor TrailMicrophoneDriver {
     }
 
     public nonisolated func canProvide() -> Bool {
+        shippedBundle() != nil || canBuild()
+    }
+
+    private nonisolated func canBuild() -> Bool {
         Self.sourceFiles.allSatisfy {
             FileManager.default.fileExists(atPath: sourceDirectory.appendingPathComponent($0).path)
         }
     }
 
+    /// The driver the app ships, when this Trail carries one.
+    private nonisolated func shippedBundle() -> URL? {
+        guard let prebuiltBundle,
+              FileManager.default.fileExists(
+                  atPath: prebuiltBundle.appendingPathComponent("Contents/MacOS/\(Self.executableName)").path
+              )
+        else { return nil }
+        return prebuiltBundle
+    }
+
     public func status() -> Status {
         let installed = installDirectory.appendingPathComponent(Self.bundleName, isDirectory: true)
         guard FileManager.default.fileExists(atPath: installed.path) else { return .missing }
-        guard let current = try? sourceVersion(), Self.version(ofBundle: installed) == current else {
+        guard let current = expectedVersion(), Self.version(ofBundle: installed) == current else {
             return .outdated
         }
         return findDevice() == nil ? .notLoaded : .installed
     }
 
-    /// Builds the driver, asks for an administrator to install it and restarts Core Audio,
-    /// which interrupts sound on the Mac for a moment.
+    /// The version this Trail installs: the shipped driver's, or the sources' when it builds one.
+    private func expectedVersion() -> String? {
+        if let shipped = shippedBundle() { return Self.version(ofBundle: shipped) }
+        return try? cacheKey()
+    }
+
+    /// Installs the driver after an administrator approves, then restarts Core Audio, which
+    /// interrupts sound on the Mac for a moment.
     public func install() async throws -> Status {
         guard canProvide() else {
-            throw TrailError(code: .capabilityUnavailable, message: "The Trail Microphone sources are missing.")
+            throw TrailError(code: .capabilityUnavailable, message: "The Trail Microphone driver is missing from this Trail.")
         }
-        // Build fresh into a private directory on every install. The administrator step copies
-        // the bundle to a directory only root can write and installs it only if every file still
-        // has the hash recorded right after the build, so nothing can swap it in between.
+        // Stage a private copy on every install: the shipped driver, checked to be signed like
+        // this Trail, or one built from the sources. The administrator step copies it to a
+        // directory only root can write and installs it only if every file still has the hash
+        // recorded here, so nothing can swap it in between.
         let staging = try makeStagingDirectory()
         defer { removeStaging(staging) }
-        let bundle = try await build(in: staging)
+        let bundle = try await stage(in: staging)
         let manifest = try Self.manifest(of: bundle)
         let destination = installDirectory.appendingPathComponent(Self.bundleName, isDirectory: true)
         let incoming = installDirectory.appendingPathComponent(".\(Self.bundleName).incoming", isDirectory: true)
         try await runAsAdministrator(
             [
                 "T=$(/usr/bin/mktemp -d /private/var/tmp/trail-microphone.XXXXXX)",
-                "/usr/bin/ditto \(Self.quoted(bundle.path)) \"$T/b\"",
+                "/usr/bin/ditto --noqtn \(Self.quoted(bundle.path)) \"$T/b\"",
                 "[ -z \"$(/usr/bin/find \"$T/b\" ! -type f ! -type d)\" ]",
                 "[ \"$(cd \"$T/b\" && /usr/bin/find . -type f -exec /usr/bin/shasum -a 256 {} + | LC_ALL=C /usr/bin/sort -k2)\" = \(Self.quoted(manifest)) ]",
                 "/usr/sbin/chown -R root:wheel \"$T/b\"",
@@ -233,6 +265,60 @@ public actor TrailMicrophoneDriver {
         }
     }
 
+    private func stage(in staging: URL) async throws -> URL {
+        guard let shipped = shippedBundle() else { return try await build(in: staging) }
+        let bundle = staging.appendingPathComponent(Self.bundleName, isDirectory: true)
+        try FileManager.default.copyItem(at: shipped, to: bundle)
+        do {
+            try verifySignature(bundle)
+        } catch {
+            Self.logger.debug("Trail Microphone signature check failed: \(error: error)")
+            throw TrailError(
+                code: .capabilityUnavailable,
+                message: "The Trail Microphone driver in this Trail is not signed by Trail. Reinstall Trail."
+            )
+        }
+        return bundle
+    }
+
+    /// Checks the code signature of `bundle`. When this process is signed by a team, the driver must
+    /// be signed by the same team with a certificate Apple issued; an unsigned or ad-hoc process
+    /// (a development build) only requires a valid signature.
+    static func verifySignature(of bundle: URL) throws {
+        var code: SecStaticCode?
+        var status = SecStaticCodeCreateWithPath(bundle as CFURL, [], &code)
+        guard status == errSecSuccess, let code else { throw signatureError(status) }
+        var requirement: SecRequirement?
+        if let team = currentTeamIdentifier() {
+            status = SecRequirementCreateWithString(
+                "anchor apple generic and certificate leaf[subject.OU] = \"\(team)\"" as CFString, [], &requirement
+            )
+            guard status == errSecSuccess else { throw signatureError(status) }
+        }
+        let flags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures | kSecCSCheckNestedCode)
+        status = SecStaticCodeCheckValidity(code, flags, requirement)
+        guard status == errSecSuccess else { throw signatureError(status) }
+    }
+
+    private static func signatureError(_ status: OSStatus) -> NSError {
+        NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+    }
+
+    /// The team that signed this process, `nil` for an ad-hoc or unsigned build.
+    static func currentTeamIdentifier() -> String? {
+        var code: SecCode?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return nil }
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else { return nil }
+        var information: CFDictionary?
+        guard SecCodeCopySigningInformation(
+            staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &information
+        ) == errSecSuccess,
+            let information = information as? [String: Any]
+        else { return nil }
+        return information[kSecCodeInfoTeamIdentifier as String] as? String
+    }
+
     /// Builds the bundle for the current sources inside `staging`.
     private func build(in staging: URL) async throws -> URL {
         let key = try cacheKey()
@@ -284,10 +370,8 @@ public actor TrailMicrophoneDriver {
         }
     }
 
-    /// The installed driver's version must match the sources: a changed driver needs a reinstall.
-    private func sourceVersion() throws -> String {
-        try cacheKey()
-    }
+    /// The sources' version: SHA-256 over each file's name, a NUL and its bytes. The app's build
+    /// script (`bundle-microphone-driver.sh`) records the same value in the driver it ships.
     private func cacheKey() throws -> String {
         var hasher = SHA256()
         for name in Self.sourceFiles {
