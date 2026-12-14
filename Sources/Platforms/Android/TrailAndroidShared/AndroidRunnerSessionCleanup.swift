@@ -187,6 +187,8 @@ package actor AndroidRunnerSessionCleanup {
             )
             if report.resourceAbsenceProven {
                 await state.release(token)
+            } else {
+                await state.markTeardownUnproven(token)
             }
             return report
         }
@@ -222,6 +224,8 @@ package actor AndroidRunnerSessionCleanup {
         )
         if report.resourceAbsenceProven {
             await state.release(token)
+        } else {
+            await state.markTeardownUnproven(token)
         }
         return report
     }

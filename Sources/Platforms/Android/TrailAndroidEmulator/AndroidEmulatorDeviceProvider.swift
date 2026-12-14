@@ -853,7 +853,7 @@ public final class AndroidEmulatorAdapter: SessionAdapter, Sendable {
                 device.deviceID,
                 expectedBootIdentity: token.bootIdentity
             )
-            try await state.reserve(token)
+            try await state.reserve(token, recoveringOverSerial: initialInstance.serial)
             reserved = true
 
             let sessionCleanup = AndroidRunnerSessionCleanup(

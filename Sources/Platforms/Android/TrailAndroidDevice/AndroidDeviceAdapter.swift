@@ -771,7 +771,7 @@ public final class AndroidDeviceAdapter: SessionAdapter, Sendable {
         var bound = false
         do {
             try Task.checkCancellation()
-            try await state.reserve(token)
+            try await state.reserve(token, recoveringOverSerial: route.adbSerial)
             reserved = true
             let adbPath = runnerSetup.adbPath
             let serial = route.adbSerial

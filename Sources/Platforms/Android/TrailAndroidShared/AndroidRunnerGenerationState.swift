@@ -19,6 +19,8 @@ package actor AndroidRunnerGenerationState {
         var connection: (any DeviceSessionConnection)?
         var teardown: AndroidRunnerTeardown?
         var recovery: AndroidRunnerRecovery?
+        /// The generation was torn down and could not prove its Runner gone: it no longer serves a Session.
+        var teardownUnproven = false
     }
 
     private var reservations: [DeviceID: Reservation] = [:]
@@ -42,8 +44,41 @@ package actor AndroidRunnerGenerationState {
             token: token,
             connection: nil,
             teardown: nil,
-            recovery: nil
+            recovery: nil,
+            teardownUnproven: false
         )
+    }
+
+    /// Reserves the device's Runner generation for `token`, first recovering what an earlier generation left
+    /// reserved. A generation whose teardown could not prove its Runner gone keeps its reservation; once the
+    /// Runtime has closed its Session (the device changed owner or state while it was quarantined), nothing
+    /// would ever recover it, and every later Session would be refused until the daemon restarts. The
+    /// leftover's own recovery runs here, over `guestSerial` (the device's current adb route), and the
+    /// reservation is replaced only when that proves the old Runner absent. A generation that was never torn
+    /// down still serves its Session and keeps refusing. The Runtime opens a new Session on a device only
+    /// once the slot that held the old generation is gone (a quarantined Session admits no new one), so no
+    /// later recovery for the replaced generation can reach the new reservation.
+    package func reserve(_ token: GenerationToken, recoveringOverSerial guestSerial: String?) async throws {
+        if let existing = reservations[token.deviceID], existing.token != token, existing.teardownUnproven,
+           let recovery = recoveryAction(for: token.deviceID)
+        {
+            let leftover = existing.token
+            let report = await recovery(guestSerial)
+            AndroidLog.runner.debug(
+                "android_runner_leftover_reservation_recovered absenceProven=\(report.resourceAbsenceProven, privacy: .public) failures=\(report.failures.count, privacy: .public)"
+            )
+            if report.resourceAbsenceProven, reservations[token.deviceID]?.token == leftover {
+                reservations.removeValue(forKey: token.deviceID)
+            }
+        }
+        try reserve(token)
+    }
+
+    /// Records that `token`'s teardown ran and could not prove its Runner gone.
+    package func markTeardownUnproven(_ token: GenerationToken) {
+        guard var reservation = reservations[token.deviceID], reservation.token == token else { return }
+        reservation.teardownUnproven = true
+        reservations[token.deviceID] = reservation
     }
 
     package func attachTeardown(
