@@ -82,6 +82,9 @@ struct CaptureExportFlags: ParsableArguments {
     @Option(name: .long, help: "A video's codec: hevc (smaller) or h264 (plays everywhere).")
     var codec: CaptureCodec?
 
+    @Flag(inversion: .prefixedNo, help: "A video's screen reader speech as a subtitle track the player can show.")
+    var captions = true
+
     var options: CaptureExportOptions {
         CaptureExportOptions(
             framed: framed,
@@ -89,7 +92,8 @@ struct CaptureExportFlags: ParsableArguments {
             aspect: aspect,
             touches: touches,
             touchColor: touchColor,
-            codec: codec
+            codec: codec,
+            captions: captions
         )
     }
 }
@@ -389,23 +393,6 @@ struct CaptureExportCommand: AsyncParsableCommand {
             )
         }
         try environment.writeFile(data, destination, force)
-        // The captions go with the video, under the same name.
-        var captionsPath: String?
-        if let captions = export.captionsPath {
-            let captionsDestination = destination.deletingPathExtension().appendingPathExtension("srt")
-            let captionsData: Data
-            do {
-                captionsData = try Data(contentsOf: URL(fileURLWithPath: captions))
-            } catch {
-                throw TrailClientError(
-                    code: .internal,
-                    message: "The export's captions could not be read to copy them.",
-                    details: [.init(key: "path", value: captions)]
-                )
-            }
-            try environment.writeFile(captionsData, captionsDestination, force)
-            captionsPath = captionsDestination.path
-        }
         return CaptureExport(
             captureID: export.captureID,
             kind: export.kind,
@@ -416,7 +403,7 @@ struct CaptureExportCommand: AsyncParsableCommand {
             codec: export.codec,
             durationMilliseconds: export.durationMilliseconds,
             frames: export.frames,
-            captionsPath: captionsPath
+            captions: export.captions
         )
     }
 
@@ -426,7 +413,7 @@ struct CaptureExportCommand: AsyncParsableCommand {
         if let duration = export.durationMilliseconds { line += String(format: "  %.1f s", Double(duration) / 1000) }
         line += "  \(ByteCountFormatter.string(fromByteCount: Int64(export.byteCount), countStyle: .file))"
         var text = "\(export.path)\n\(line)"
-        if let captions = export.captionsPath { text += "\nScreen reader captions: \(captions)" }
+        if export.captions == true { text += "\nScreen reader captions: subtitle track" }
         return text
     }
 }

@@ -105,6 +105,8 @@ public struct CaptureVideo: Codable, Hashable, Sendable {
     public let segments: [CaptureSegment]
     /// The device's sound: recorded, not asked for, or asked for and unavailable.
     public let sound: CaptureVideoSound
+    /// True when the screen reader spoke during the recording: an export can carry it as captions.
+    public let speech: Bool
     /// Stretches without pictures, in order, because the device was lost while recording; nil when none.
     public let interruptions: [CaptureInterruption]?
 
@@ -114,6 +116,7 @@ public struct CaptureVideo: Codable, Hashable, Sendable {
         timeline: String,
         segments: [CaptureSegment],
         sound: CaptureVideoSound = .off,
+        speech: Bool = false,
         interruptions: [CaptureInterruption]? = nil
     ) {
         self.endedAt = endedAt
@@ -121,6 +124,7 @@ public struct CaptureVideo: Codable, Hashable, Sendable {
         self.timeline = timeline
         self.segments = segments
         self.sound = sound
+        self.speech = speech
         self.interruptions = interruptions
     }
 }
@@ -492,6 +496,8 @@ public struct CaptureExportOptions: Codable, Hashable, Sendable {
     /// `#RRGGBB`.
     public var touchColor: String?
     public var codec: CaptureCodec?
+    /// A video's screen reader speech as a subtitle track (the daemon's default is true).
+    public var captions: Bool?
 
     public init(
         framed: Bool? = nil,
@@ -499,7 +505,8 @@ public struct CaptureExportOptions: Codable, Hashable, Sendable {
         aspect: CaptureAspect? = nil,
         touches: Bool? = nil,
         touchColor: String? = nil,
-        codec: CaptureCodec? = nil
+        codec: CaptureCodec? = nil,
+        captions: Bool? = nil
     ) {
         self.framed = framed
         self.background = background
@@ -507,6 +514,7 @@ public struct CaptureExportOptions: Codable, Hashable, Sendable {
         self.touches = touches
         self.touchColor = touchColor
         self.codec = codec
+        self.captions = captions
     }
 }
 
@@ -521,8 +529,8 @@ public struct CaptureExport: Codable, Hashable, Sendable {
     public let codec: CaptureCodec?
     public let durationMilliseconds: Int?
     public let frames: Int?
-    /// What the screen reader said during a video, as SubRip beside `path`; nil when it said nothing.
-    public let captionsPath: String?
+    /// True when the video carries the screen reader's speech as a subtitle track.
+    public let captions: Bool?
 
     public init(
         captureID: String,
@@ -534,7 +542,7 @@ public struct CaptureExport: Codable, Hashable, Sendable {
         codec: CaptureCodec?,
         durationMilliseconds: Int?,
         frames: Int?,
-        captionsPath: String? = nil
+        captions: Bool? = nil
     ) {
         self.captureID = captureID
         self.kind = kind
@@ -545,12 +553,12 @@ public struct CaptureExport: Codable, Hashable, Sendable {
         self.codec = codec
         self.durationMilliseconds = durationMilliseconds
         self.frames = frames
-        self.captionsPath = captionsPath
+        self.captions = captions
     }
 
     private enum CodingKeys: String, CodingKey {
         case captureID = "captureId"
-        case kind, path, width, height, byteCount, codec, durationMilliseconds, frames, captionsPath
+        case kind, path, width, height, byteCount, codec, durationMilliseconds, frames, captions
     }
 }
 

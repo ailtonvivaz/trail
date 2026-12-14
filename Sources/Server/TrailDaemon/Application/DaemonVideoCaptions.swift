@@ -37,24 +37,5 @@ extension DaemonVideoCaptions {
             VideoCaption(text: $0.text, start: Double($0.start) / 1e9, end: Double($0.end) / 1e9)
         }
     }
-
-    /// Writes the captions as SubRip beside `video` (same name, `.srt`), replacing an older one of
-    /// the same export; nil when there is nothing to write. A file that cannot be written leaves
-    /// the export without it (logged).
-    static func writeSubRip(_ captions: [ScreenVideoCaption], beside video: URL) -> URL? {
-        let file = video.deletingPathExtension().appendingPathExtension("srt")
-        do {
-            if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
-            guard !captions.isEmpty else { return nil }
-            try Data(SubRipFormat.text(media(captions)).utf8).write(to: file, options: .atomic)
-            return file
-        } catch {
-            logger.debug(
-                "Video captions not written",
-                ["file": .private(file.lastPathComponent), "error.type": .type(of: error)]
-            )
-            return nil
-        }
-    }
 }
 #endif

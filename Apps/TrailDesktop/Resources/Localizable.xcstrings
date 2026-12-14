@@ -7861,6 +7861,52 @@
         }
       }
     },
+    "captures.captions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Screen Reader Subtitles"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Legendas do Leitor de Tela"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "屏幕阅读器字幕"
+          }
+        }
+      }
+    },
+    "captures.captions_help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adds what the screen reader said as subtitles the player can turn on."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adiciona o que o leitor de tela falou como legendas que o player pode ativar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将屏幕阅读器所说的内容添加为播放器可以打开的字幕。"
+          }
+        }
+      }
+    },
     "captures.fold_needs_skin %@" : {
       "localizations" : {
         "en" : {

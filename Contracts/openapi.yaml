@@ -10124,6 +10124,11 @@ components:
             $ref: "#/components/schemas/CaptureSegment"
         sound:
           $ref: "#/components/schemas/CaptureVideoSound"
+        speech:
+          type: boolean
+          description: >-
+            True when the screen reader spoke during the recording: its speech is on the timeline and an
+            export can carry it as captions. Absent otherwise.
         interruptions:
           type: array
           minItems: 1
@@ -10330,6 +10335,11 @@ components:
           pattern: "^#[0-9A-Fa-f]{6}$"
         codec:
           $ref: "#/components/schemas/CaptureCodec"
+        captions:
+          type: boolean
+          description: >-
+            What the screen reader said during a video, as a subtitle track the player can show (default
+            true; nothing to add when the reader said nothing).
     CaptureExport:
       type: object
       additionalProperties: false
@@ -10349,13 +10359,9 @@ components:
           $ref: "#/components/schemas/CaptureCodec"
         durationMilliseconds: { type: integer, minimum: 0 }
         frames: { type: integer, minimum: 0 }
-        captionsPath:
-          type: string
-          minLength: 1
-          description: >-
-            What the device's screen reader said during a video, as a SubRip (`.srt`) file beside `path`,
-            on the daemon's host. The video also carries it as a subtitle track. Absent when the reader said
-            nothing.
+        captions:
+          type: boolean
+          description: True when the video carries the screen reader's speech as a subtitle track.
     CaptureExportResponse:
       type: object
       additionalProperties: false

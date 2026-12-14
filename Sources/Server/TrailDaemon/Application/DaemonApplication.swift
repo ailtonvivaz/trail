@@ -2060,12 +2060,12 @@ private let deviceModelStore: DaemonDeviceModelStore
         let store = captureStore
         let file = try store.makeExportFolder(captureID)
             .appendingPathComponent("\(manifest.displayName).\(manifest.kind == .image ? "png" : "mp4")")
-        // What the screen reader said: a subtitle track in the video and SubRip beside it.
-        let captions = manifest.video.map { DaemonVideoCaptions.read($0, directory: status.directory) } ?? []
         if manifest.kind == .video, !options.framed {
             guard let video = manifest.video else {
                 throw TrailError(code: .invalidArgument, message: "The video has no recorded frames to export.")
             }
+            // What the screen reader said, as a subtitle track, when the export asks for it.
+            let captions = options.captions ? DaemonVideoCaptions.read(video, directory: status.directory) : []
             let export = try await DaemonVideoPlainExporter.export(
                 captureID: captureID,
                 video: video,
@@ -2085,15 +2085,11 @@ private let deviceModelStore: DaemonDeviceModelStore
                 codec: export.codec,
                 durationNanoseconds: export.durationNanoseconds,
                 frames: export.frames,
-                captions: DaemonVideoCaptions.writeSubRip(captions, beside: export.file)
+                captions: !captions.isEmpty
             )
         }
         #if canImport(TrailMedia)
-        var export = try await DaemonCaptureMedia.export(manifest, folder: status.directory, options: options, to: file)
-        if manifest.kind == .video {
-            export.captions = DaemonVideoCaptions.writeSubRip(captions, beside: export.file)
-        }
-        return export
+        return try await DaemonCaptureMedia.export(manifest, folder: status.directory, options: options, to: file)
         #else
         throw TrailError(code: .capabilityUnavailable, message: "Framed exports need macOS.")
         #endif

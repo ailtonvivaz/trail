@@ -239,7 +239,7 @@ enum DaemonCaptureMedia {
                 frames: nil
             )
         case .video:
-            guard let video = videoSource(manifest, folder: folder) else {
+            guard let video = videoSource(manifest, folder: folder, captions: options.captions) else {
                 throw TrailError(code: .invalidArgument, message: "The video has no recorded frames to export.")
             }
             let codec: VideoCodec = options.codec == .h264 ? .h264 : .hevc
@@ -254,7 +254,8 @@ enum DaemonCaptureMedia {
                 byteCount: byteCount(file),
                 codec: options.codec,
                 durationNanoseconds: manifest.video?.durationNanoseconds,
-                frames: nil
+                frames: nil,
+                captions: !video.captions.isEmpty
             )
         }
     }
@@ -354,7 +355,8 @@ enum DaemonCaptureMedia {
         )
     }
 
-    static func videoSource(_ manifest: DaemonCaptureManifest, folder: URL) -> VideoSource? {
+    /// `captions`: carry the screen reader's speech as a subtitle track (an export asked for it).
+    static func videoSource(_ manifest: DaemonCaptureManifest, folder: URL, captions: Bool = false) -> VideoSource? {
         guard let video = manifest.video, !video.segments.isEmpty else { return nil }
         return VideoSource(
             folder: folder,
@@ -371,7 +373,7 @@ enum DaemonCaptureMedia {
             durationMilliseconds: video.durationNanoseconds.map { Int($0 / 1_000_000) },
             foldModel: foldModel(manifest),
             audio: audio(video.sound),
-            captions: DaemonVideoCaptions.media(DaemonVideoCaptions.read(video, directory: folder))
+            captions: captions ? DaemonVideoCaptions.media(DaemonVideoCaptions.read(video, directory: folder)) : []
         )
     }
 

@@ -32,6 +32,8 @@ actor DaemonVideoSpeechRecorder {
     /// True once any phrase came with timing: the device tells, so phrases wait for it.
     private var deviceTellsTiming = false
     private var relay: Task<Void, Never>?
+    /// How many phrases went on the timeline.
+    private var recorded = 0
 
     /// `zero` is the wall-clock time of the video's first instant; `write` appends to its timeline.
     init(zero: Date, read: @escaping Read, write: @escaping Write) {
@@ -60,8 +62,10 @@ actor DaemonVideoSpeechRecorder {
         writeSettled(final: false)
     }
 
-    /// Stops following, reads the timing once more and writes every phrase still waiting.
-    func finish() async {
+    /// Stops following, reads the timing once more and writes every phrase still waiting. Returns how
+    /// many phrases went on the timeline.
+    @discardableResult
+    func finish() async -> Int {
         relay?.cancel()
         relay = nil
         // What the reader said just before the stop, not delivered yet.
@@ -78,6 +82,7 @@ actor DaemonVideoSpeechRecorder {
         }
         await refresh()
         writeSettled(final: true)
+        return recorded
     }
 
     /// Reads the waiting phrases again, for the timing that came after them.
@@ -134,6 +139,7 @@ actor DaemonVideoSpeechRecorder {
         // Dropped before the voice began it: never said.
         if deviceTellsTiming, utterance.startedAt == nil, utterance.interrupted == true { return }
         let start = offset(utterance.startedAt ?? utterance.timestamp)
+        recorded += 1
         write(ScreenVideoEvent(
             t: start,
             kind: .speech,

@@ -15,30 +15,6 @@ public struct VideoCaption: Sendable, Hashable {
     }
 }
 
-/// Captions as a SubRip (`.srt`) file: the format every player and editor reads.
-public enum SubRipFormat {
-    public static func text(_ captions: [VideoCaption]) -> String {
-        var lines: [String] = []
-        for (index, caption) in captions.enumerated() {
-            lines.append("\(index + 1)")
-            lines.append("\(timestamp(caption.start)) --> \(timestamp(caption.end))")
-            // A blank line ends a cue: a phrase's own line breaks become spaces.
-            lines.append(caption.text.split(whereSeparator: \.isNewline).joined(separator: " "))
-            lines.append("")
-        }
-        return lines.joined(separator: "\n")
-    }
-
-    /// `HH:MM:SS,mmm`.
-    static func timestamp(_ seconds: Double) -> String {
-        let milliseconds = Int((max(0, seconds) * 1000).rounded())
-        let hours = milliseconds / 3_600_000
-        let minutes = milliseconds / 60000 % 60
-        let wholeSeconds = milliseconds / 1000 % 60
-        return String(format: "%02d:%02d:%02d,%03d", hours, minutes, wholeSeconds, milliseconds % 1000)
-    }
-}
-
 /// A subtitle track (3GPP timed text, `tx3g`) written next to a video by the same `AVAssetWriter`,
 /// interleaved with the picture by the caller like the sound (`pump` after each picture, `drain` at
 /// the end). It is not enabled by default: a player offers it, never forces it on the picture.

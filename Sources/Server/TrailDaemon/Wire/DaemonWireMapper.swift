@@ -3417,6 +3417,7 @@ enum DaemonWireMapper {
         if let touches = request.touches { options.touches = touches }
         if let touchColor = request.touchColor { options.touchColor = try color(touchColor, field: "touchColor") }
         if let codec = request.codec { options.codec = codec == .h264 ? .h264 : .hevc }
+        if let captions = request.captions { options.captions = captions }
         return options
     }
 
@@ -3447,7 +3448,7 @@ enum DaemonWireMapper {
             codec: source.codec.map { $0 == .hevc ? .hevc : .h264 },
             durationMilliseconds: source.durationNanoseconds.map { try exactInt($0 / 1_000_000, field: "durationMilliseconds") },
             frames: source.frames.map { try exactInt($0, field: "frames") },
-            captionsPath: source.captions?.path
+            captions: source.kind == .video ? source.captions : nil
         )
     }
 
@@ -3557,6 +3558,7 @@ enum DaemonWireMapper {
                         )
                     },
                     sound: captureVideoSound(video.sound),
+                    speech: video.speech,
                     interruptions: captureInterruptions(video.interruptions)
                 )
             }

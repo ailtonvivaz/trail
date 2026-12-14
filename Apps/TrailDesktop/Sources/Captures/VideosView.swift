@@ -35,6 +35,7 @@ struct VideoDetail: View {
     @State private var framed = true
     @AppStorage("clips.touches") private var touches = true
     @AppStorage("clips.h264") private var h264 = false
+    @AppStorage("clips.captions") private var captions = true
     @AppStorage("clips.aspect") private var aspect = CaptureStyle.Aspect.square
     @State private var color = Color(red: 0.96, green: 0.96, blue: 0.97)
     /// Whether the selected foldable can be drawn on its 3D model: the daemon serves the Duo's
@@ -172,6 +173,11 @@ struct VideoDetail: View {
                     Text(verbatim: "HEVC").tag(false)
                     Text(verbatim: "H.264").tag(true)
                 }
+                // Only a video the screen reader spoke in has captions to carry.
+                if capture.capture.video?.speech == true {
+                    Toggle("captures.captions", isOn: $captions)
+                        .help(Text("captures.captions_help"))
+                }
                 if library.exports[capture.id] != nil {
                     ProgressView { Text("captures.exporting") }
                 }
@@ -228,7 +234,8 @@ struct VideoDetail: View {
             aspect: CaptureAspect(rawValue: aspect.rawValue),
             touches: touches,
             touchColor: style.touchColor.hex,
-            codec: h264 ? .h264 : .hevc
+            codec: h264 ? .h264 : .hevc,
+            captions: captions
         )
     }
 
