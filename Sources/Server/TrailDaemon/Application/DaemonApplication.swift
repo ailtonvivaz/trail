@@ -803,7 +803,6 @@ private let deviceModelStore: DaemonDeviceModelStore
         runtimeTransition: @escaping @Sendable () async throws -> Result
     ) async throws -> Result {
         let runtimeStop = Task { try await runtimeTransition() }
-        await microphoneSessions.stop(deviceID: deviceID)
 
         let targetPendingScreen = keepingSessionOwners ? [] : pendingScreenStreamOpens.values.filter {
             $0.deviceID == deviceID
@@ -841,7 +840,9 @@ private let deviceModelStore: DaemonDeviceModelStore
             }
         }
 
-        await withTaskGroup(of: Void.self) { group in
+        await withTaskGroup(of: Void.self) { [microphoneSessions] group in
+            // The microphone gives the device its own input back alongside the other owners.
+            group.addTask { await microphoneSessions.stop(deviceID: deviceID) }
             for pending in targetPendingScreen {
                 group.addTask {
                     await pending.requestTermination(.invalidated)

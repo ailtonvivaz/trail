@@ -269,6 +269,16 @@ struct MicrophoneControllerTests {
         }
     }
 
+    @Test("Silence chosen during a recording does not report a capture it cannot finish")
+    func silenceDuringRecording() async throws {
+        await provider.setActive()
+        try await withSession { access in
+            let result = try await controller.set(.init(source: "silence", applicationID: "com.example.app"), using: access)
+            #expect(!result.injecting)
+            #expect(result.history.map(\.kind) == ["selected"])
+        }
+    }
+
     @Test("Turning simulation off releases the app and the provider exactly once")
     func turnOff() async throws {
         try await withSession { access in
@@ -339,6 +349,20 @@ struct MicrophoneControllerTests {
             #expect(await changes.next() == snapshot(source: "silence", history: [
                 .init(source: "speech", kind: "selected", timestamp: 42, text: "Hello"),
                 .init(source: "speech", kind: "failed", timestamp: 42, text: "Hello"),
+            ]))
+        }
+    }
+
+    @Test("An input chosen elsewhere turns the source off, not to silence")
+    func released() async throws {
+        try await withSession { access in
+            _ = try await controller.set(file, using: access)
+            var changes = await controller.changes(deviceID: deviceID).makeAsyncIterator()
+            _ = await changes.next()
+            await provider.emit(.released)
+            #expect(await changes.next() == snapshot(source: "off", app: nil, history: [
+                .init(source: "file", kind: "selected", timestamp: 42, fileName: "test.wav"),
+                .init(source: "file", kind: "failed", timestamp: 42, fileName: "test.wav"),
             ]))
         }
     }

@@ -191,7 +191,11 @@ public actor MicrophoneController {
             defer { buffer = nil }
             return buffer ?? []
         }
-        for event in snapshot { receive(event, deviceID: deviceID, notify: false) }
+        // Silence plays nothing and keeps no listener, so it never tracks a capture: a start it
+        // saw here would have no finish.
+        if validated.source != "silence" {
+            for event in snapshot { receive(event, deviceID: deviceID, notify: false) }
+        }
         publish(deviceID)
         if inputs[deviceID]?.selection != validated || validated.source == "silence" {
             sink.finish()
@@ -234,6 +238,11 @@ public actor MicrophoneController {
             record("finished", selection: input.selection, deviceID: deviceID, duration: duration)
         case .failed:
             endCurrentInput(deviceID, failed: true)
+        case .released:
+            // The input is the device's own again: off, not silence.
+            endCurrentInput(deviceID, failed: true)
+            if notify { publish(deviceID) }
+            return
         }
         if inputs[deviceID] == nil, provider?.supportedSources(for: deviceID).contains("silence") == true {
             inputs[deviceID] = Input(selection: .init(source: "silence", applicationID: input.selection.applicationID))

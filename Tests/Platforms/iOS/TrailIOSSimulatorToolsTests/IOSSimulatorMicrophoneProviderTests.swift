@@ -90,7 +90,7 @@ struct IOSSimulatorMicrophoneProviderTests {
         var events = stream.makeAsyncIterator()
         try await provider.selectHost(deviceID: deviceID, applicationID: app) { sink.yield($0) }
         rig.externalChange()
-        guard case .failed = await events.next() else {
+        guard case .released = await events.next() else {
             Issue.record("Expected the selection to end.")
             return
         }

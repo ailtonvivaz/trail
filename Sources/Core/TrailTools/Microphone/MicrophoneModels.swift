@@ -152,7 +152,10 @@ public enum MicrophoneProviderEvent: Sendable {
     case level(Double)
     /// Native stream activity does not establish the duration of a recording.
     case finished(duration: Double?)
+    /// The source stopped playing, and the provider still routes the device to it (silence).
     case failed
+    /// Someone else chose the device's input: the provider gave the route back and holds nothing.
+    case released
 }
 
 public protocol MicrophoneProvider: Sendable {

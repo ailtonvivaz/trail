@@ -179,10 +179,10 @@ static OSStatus property(AudioObjectID id, const Address *a, UInt32 qsize, const
             case kAudioDevicePropertyDeviceIsAlive:
             case kAudioDevicePropertyClockIsStable: NUMBER(1);
             case kAudioDevicePropertyDeviceIsRunning: NUMBER(clients != 0);
-            case kAudioDevicePropertyClockDomain:
             // The iOS Simulator offers only devices that can be a default input, so the input scope
             // says yes. The output never becomes the Mac's speaker or system sound device.
             case kAudioDevicePropertyDeviceCanBeDefaultDevice: NUMBER(a->mScope == kAudioObjectPropertyScopeInput);
+            case kAudioDevicePropertyClockDomain:
             case kAudioDevicePropertyIsHidden:
             case kAudioDevicePropertyDeviceCanBeDefaultSystemDevice:
             case kAudioDevicePropertySafetyOffset: NUMBER(0);

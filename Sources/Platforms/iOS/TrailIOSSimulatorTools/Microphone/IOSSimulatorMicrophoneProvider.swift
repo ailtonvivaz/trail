@@ -245,7 +245,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         inputs[id] = nil
         current.close()
         current.playback?.stop()
-        current.onEvent(.failed)
+        current.onEvent(.released)
         // The route checks ownership before restoring. A newer choice belongs to its caller.
         do {
             try await current.route.restore()
