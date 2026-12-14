@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 import Testing
-@testable import TrailIOSSimulatorTools
+@testable import TrailMicrophoneAudio
 import TrailRuntime
 
 @Suite("Microphone audio")

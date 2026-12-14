@@ -80,6 +80,22 @@ internal object RunnerProtocol {
   const val LOCATION_FUSED_MOCK_SET_RESULT = "runner.location.fused-mock.set-result"
   const val LOCATION_FUSED_MOCK_CLEAR = "runner.location.fused-mock.clear"
   const val LOCATION_FUSED_MOCK_CLEAR_RESULT = "runner.location.fused-mock.clear-result"
+  /** The Runner becomes the microphone of one app (loop-back audio policy). */
+  const val MICROPHONE_SET = "runner.microphone.set"
+  const val MICROPHONE_SET_RESULT = "runner.microphone.set-result"
+  /** The next chunk of the audio of the last [MICROPHONE_SET]. */
+  const val MICROPHONE_AUDIO = "runner.microphone.audio"
+  const val MICROPHONE_AUDIO_RESULT = "runner.microphone.audio-result"
+  const val MICROPHONE_CLEAR = "runner.microphone.clear"
+  const val MICROPHONE_CLEAR_RESULT = "runner.microphone.clear-result"
+  /** What the app's microphone is doing: active, recording and the number of recordings so far. */
+  const val MICROPHONE_STATE = "runner.microphone.state"
+  const val MICROPHONE_STATE_RESULT = "runner.microphone.state-result"
+  /** Asks the Runner to push [MICROPHONE_CHANGED] from now on. */
+  const val MICROPHONE_SUBSCRIBE = "runner.microphone.subscribe"
+  const val MICROPHONE_SUBSCRIBED = "runner.microphone.subscribed"
+  /** Unsolicited (no requestID): the app started or stopped recording. Carries no value. */
+  const val MICROPHONE_CHANGED = "runner.microphone.changed"
   /** Asks the Runner to push [UI_CHANGED] from now on. */
   const val UI_SUBSCRIBE = "runner.ui.subscribe"
   const val UI_SUBSCRIBED = "runner.ui.subscribed"
@@ -126,6 +142,13 @@ internal object RunnerProtocol {
     .put("major", MAJOR)
     .put("minor", MINOR)
 }
+
+internal data class RunnerMicrophoneSetRequest(
+  val packageName: String,
+  /** Length of the audio the chunks bring; 0 for silence. */
+  val audioBytes: Int,
+  val loop: Boolean,
+)
 
 internal data class RunnerElementTargetPayload(
   val accessibilityIdentifier: String?,
@@ -606,6 +629,51 @@ internal object RunnerMessages {
       .apply { result.reason?.let { put("reason", it) } },
   )
 
+  fun microphoneResult(
+    type: String,
+    requestID: String,
+    runnerInstanceID: String,
+    result: RunnerMicrophoneResult,
+  ): JSONObject = envelope(
+    type = type,
+    requestID = requestID,
+    payload = JSONObject()
+      .put("runnerInstanceID", runnerInstanceID)
+      .put("active", result.active)
+      .apply { result.reason?.let { put("reason", it) } },
+  )
+
+  fun microphoneState(requestID: String, runnerInstanceID: String, state: RunnerMicrophoneState): JSONObject =
+    envelope(
+      type = RunnerProtocol.MICROPHONE_STATE_RESULT,
+      requestID = requestID,
+      payload = JSONObject()
+        .put("runnerInstanceID", runnerInstanceID)
+        .put("active", state.active)
+        .put("recording", state.recording)
+        .put("recordings", state.recordings),
+    )
+
+  fun microphoneAudioResult(requestID: String, runnerInstanceID: String, accepted: Boolean): JSONObject =
+    envelope(
+      type = RunnerProtocol.MICROPHONE_AUDIO_RESULT,
+      requestID = requestID,
+      payload = JSONObject().put("runnerInstanceID", runnerInstanceID).put("accepted", accepted),
+    )
+
+  fun microphoneSubscribed(requestID: String, runnerInstanceID: String): JSONObject =
+    envelope(
+      type = RunnerProtocol.MICROPHONE_SUBSCRIBED,
+      requestID = requestID,
+      payload = JSONObject().put("runnerInstanceID", runnerInstanceID),
+    )
+
+  fun microphoneChanged(runnerInstanceID: String): JSONObject =
+    envelope(
+      type = RunnerProtocol.MICROPHONE_CHANGED,
+      payload = JSONObject().put("runnerInstanceID", runnerInstanceID),
+    )
+
   fun error(
     requestID: String,
     runnerInstanceID: String,
@@ -797,6 +865,43 @@ internal data class IncomingRunnerMessage(
     return latitude to longitude
   }
 
+  /** Package, audio length and loop flag of a microphone set. */
+  fun microphoneSetRequest(): RunnerMicrophoneSetRequest {
+    if (type != RunnerProtocol.MICROPHONE_SET) {
+      throw RunnerProtocolException("message is not a microphone set request")
+    }
+    requireOnlyKeys(payload, setOf("packageName", "audioBytes", "loop"), "microphone set payload")
+    val packageName = requiredString(payload, "packageName")
+    if (packageName.length > 255 || !PACKAGE_NAME.matches(packageName)) {
+      throw RunnerProtocolException("packageName is not a package name")
+    }
+    val audioBytes = payload.opt("audioBytes") as? Int
+      ?: throw RunnerProtocolException("audioBytes is missing or not an integer")
+    if (audioBytes < 0 || audioBytes > RunnerMicrophone.MAXIMUM_AUDIO_BYTES || audioBytes % 2 != 0) {
+      throw RunnerProtocolException("audioBytes is out of range")
+    }
+    val loop = payload.opt("loop") as? Boolean ?: throw RunnerProtocolException("loop is missing or not a boolean")
+    return RunnerMicrophoneSetRequest(packageName, audioBytes, loop)
+  }
+
+  /** Offset and bytes of a microphone audio chunk. */
+  fun microphoneAudioRequest(): Pair<Int, ByteArray> {
+    if (type != RunnerProtocol.MICROPHONE_AUDIO) {
+      throw RunnerProtocolException("message is not a microphone audio request")
+    }
+    requireOnlyKeys(payload, setOf("offset", "audioBase64"), "microphone audio payload")
+    val offset = payload.opt("offset") as? Int ?: throw RunnerProtocolException("offset is missing or not an integer")
+    val chunk = try {
+      java.util.Base64.getDecoder().decode(requiredString(payload, "audioBase64"))
+    } catch (error: IllegalArgumentException) {
+      throw RunnerProtocolException("audioBase64 is not base64")
+    }
+    if (offset < 0 || chunk.isEmpty() || chunk.size > MAXIMUM_MICROPHONE_CHUNK_BYTES || chunk.size % 2 != 0) {
+      throw RunnerProtocolException("microphone audio chunk is out of range")
+    }
+    return offset to chunk
+  }
+
   fun regionalLocalesWriteRequest(): List<String> {
     if (type != RunnerProtocol.REGIONAL_LOCALES_WRITE) {
       throw RunnerProtocolException("message is not a regional locales write request")
@@ -812,6 +917,9 @@ internal data class IncomingRunnerMessage(
   }
 
   companion object {
+    private val PACKAGE_NAME = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+    /** Raw bytes of one microphone chunk; base64 keeps the frame under the control limit. */
+    const val MAXIMUM_MICROPHONE_CHUNK_BYTES = 524_288
     private val actionKinds = setOf(
       "tap", "doubleTap", "longPress", "swipe", "drag", "type", "fill", "pressKey", "home",
       "back", "appSwitcher",

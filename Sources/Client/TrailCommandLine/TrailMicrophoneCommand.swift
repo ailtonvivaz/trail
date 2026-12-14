@@ -57,9 +57,10 @@ private struct MicrophoneSetCommand: AsyncParsableCommand {
         commandName: "set",
         abstract: "Choose the device's microphone input.",
         discussion: """
-        Check supported sources with 'trail microphone get'. On iOS Simulator the choice covers the entire \
-        simulator and --app names the app to follow. File, speech and silence need Trail Microphone ('trail \
-        microphone driver install'); each recording by the app plays the audio from the start. Host uses the Mac's \
+        Check supported sources with 'trail microphone get'. --app names the app to follow: on iOS Simulator the \
+        choice covers the entire simulator, on Android Emulator only that app. On iOS Simulator, file, speech and \
+        silence need Trail Microphone ('trail microphone driver install'). Each recording by the app plays the \
+        audio from the start. Host (iOS Simulator only) uses the Mac's \
         default input. It carries real sound from around the Mac: select it only when a person asks, never as an \
         automation step. The app still needs its own microphone permission. Use off to restore the previous \
         input if it hasn't changed.
@@ -69,7 +70,7 @@ private struct MicrophoneSetCommand: AsyncParsableCommand {
     @OptionGroup var options: MicrophoneOptions
     @OptionGroup var input: MicrophoneSourceOptions
 
-    @Option(name: .long, help: "Bundle identifier of the installed app to follow. Required on iOS Simulator except for off.")
+    @Option(name: .long, help: "Bundle identifier or package name of the installed app to follow. Required except for off.")
     var app: String?
 
     mutating func run() async throws {
@@ -125,7 +126,9 @@ private func microphoneDescription(_ state: MicrophoneState) -> String {
         "Source: \(state.source)",
         "Supported sources: \(state.supportedSources.joined(separator: ", "))",
     ]
-    if state.permission == "managedBySimulator" {
+    if state.permission == "managedByDevice" {
+        lines.append("The device and the app manage microphone access; Trail never opens the Mac's microphone.")
+    } else if state.permission == "managedBySimulator" {
         lines.append("The simulator and the app manage microphone access.")
         if state.source == "host" {
             lines.append("All apps in this simulator use the Mac's default input.")
@@ -136,7 +139,7 @@ private func microphoneDescription(_ state: MicrophoneState) -> String {
     if let applicationID = state.applicationID { lines.append("App: \(applicationID)") }
     if let level = state.level { lines.append("Input level: \(level)") }
     if state.injecting {
-        lines.append(state.permission == "managedBySimulator" ? "The app has an active audio input." : "Sending audio")
+        lines.append(state.permission == "managedBySimulator" ? "The app has an active audio input." : "The app is recording.")
     } else if ["file", "speech", "host"].contains(state.source) {
         lines.append("Waiting for the app to record")
     }

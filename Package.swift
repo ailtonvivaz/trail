@@ -176,7 +176,7 @@ var daemonTestPlatformDependencies: [Target.Dependency] = []
     daemonTestPlatformDependencies.append(contentsOf: ["TrailIOSDevice", "TrailIOSSimulator"])
     daemonDependencies.append(contentsOf: [
         "TrailIOSSimulator", "TrailIOSSimulatorTools", "TrailMedia", "TrailIOSDevice", "TrailIOSDeviceTools",
-        "TrailLocationMapKit",
+        "TrailLocationMapKit", "TrailMicrophoneAudio",
     ])
     if trailIDeviceIsBuilt {
         daemonDependencies.append("TrailIOSDeviceIDevice")
@@ -697,6 +697,23 @@ var targets: [Target] = [
             ],
         ),
     )
+    // File and speech rendered to the PCM a simulated microphone plays (AVFoundation): the iOS Simulator's
+    // Trail Microphone and the Android Runner's. The daemon hands it to both providers.
+    targets.append(
+        .target(
+            name: "TrailMicrophoneAudio",
+            dependencies: ["TrailLogging", "TrailRuntime", "TrailTools"],
+            path: "Sources/Media/TrailMicrophoneAudio",
+            linkerSettings: [.linkedFramework("AVFoundation")],
+        ),
+    )
+    targets.append(
+        .testTarget(
+            name: "TrailMicrophoneAudioTests",
+            dependencies: ["TrailMicrophoneAudio", "TrailRuntime"],
+            path: "Tests/Media/TrailMicrophoneAudioTests",
+        ),
+    )
     products.append(.library(name: "TrailMirror", targets: ["TrailMirror"]))
     // The device mirror both clients show: stream decoding, screen geometry and the held device.
     // Trail Desktop on the Mac and Trail Remote on iPhone and iPad (`Apps/TrailRemote`) share it.
@@ -876,6 +893,7 @@ var targets: [Target] = [
             name: "TrailIOSSimulatorTools",
             dependencies: [
                 "TrailIOSAccessibility",
+                "TrailMicrophoneAudio",
                 "TrailIOSShared",
                 "TrailTools",
                 "TrailRuntime",
@@ -1016,7 +1034,7 @@ var trailKitTargets: [String] = [
     trailKitTargets.append(contentsOf: [
         "TrailH264Encoding", "TrailMedia", "TrailScreenRecording", "TrailMirror", "TrailAppUI",
         "TrailIOSAccessibility", "TrailIOSDeviceFrame", "TrailIOSShared", "TrailIOSSimulator",
-        "TrailIOSSimulatorTools", "TrailIOSDevice", "TrailIOSDeviceTools",
+        "TrailIOSSimulatorTools", "TrailIOSDevice", "TrailIOSDeviceTools", "TrailMicrophoneAudio",
     ])
     if trailIDeviceIsBuilt {
         trailKitTargets.append(contentsOf: ["CTrailIDevice", "TrailIOSDeviceIDevice"])

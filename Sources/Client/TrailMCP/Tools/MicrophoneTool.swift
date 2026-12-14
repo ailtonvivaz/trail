@@ -28,8 +28,8 @@ enum MicrophoneTool {
                     name: "set_microphone",
                     title: "Set microphone",
                     description: """
-                        Simulates the microphone with a file, speech or silence. On iOS Simulator the choice applies to \
-                        the entire simulator and applicationId names the app whose recordings play it from the start. \
+                        Simulates the microphone with a file, speech or silence. applicationId names the app whose \
+                        recordings play it from the start; on iOS Simulator the choice covers the entire simulator. \
                         The app still needs its own microphone permission. Use off to restore the previous input; retry \
                         off if the source is releasing.
                         """,

@@ -2,6 +2,7 @@ import CoreAudio
 import Foundation
 import Synchronization
 import TrailLogging
+import TrailMicrophoneAudio
 import TrailRuntime
 
 /// Plays prepared audio into Trail Microphone's output. The driver returns its output on its

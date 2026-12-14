@@ -3,6 +3,7 @@ import Foundation
 import Synchronization
 import TrailIOSSimulator
 import TrailLogging
+import TrailMicrophoneAudio
 import TrailRuntime
 import TrailTools
 
@@ -67,7 +68,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
             return { activity.close() }
         }
         virtualDevice = { TrailMicrophoneDriver.device() }
-        prepare = Self.prepareAudio
+        prepare = MicrophoneAudio.prepare
         play = { TrailMicrophonePlayback(device: { TrailMicrophoneDriver.device() }, pcm: $0, loop: $1) }
     }
 
@@ -275,23 +276,6 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         guard let route = pendingRestores[id] else { return }
         try await Task { try await route.restore() }.value
         pendingRestores[id] = nil
-    }
-
-    private static func prepareAudio(_ selection: MicrophoneSelection) async throws -> Data {
-        switch selection.source {
-        case "file":
-            guard let path = selection.path else {
-                throw TrailError(code: .invalidArgument, message: "Provide an absolute path to an audio file on the host.")
-            }
-            return try await MicrophoneAudio.file(path: path)
-        case "speech":
-            guard let text = selection.text else {
-                throw TrailError(code: .invalidArgument, message: "Enter the text to speak.")
-            }
-            return try await MicrophoneAudio.speech(text: text, voice: selection.voice, language: selection.language)
-        default:
-            return Data()
-        }
     }
 }
 

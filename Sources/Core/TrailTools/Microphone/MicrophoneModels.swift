@@ -41,7 +41,10 @@ public struct MicrophoneSelection: Codable, Equatable, Sendable {
 
     public func validated(for deviceID: DeviceID, previousApplicationID: String? = nil) throws -> Self {
         try validateFields()
-        if deviceID.namespace == .iOSSimulator, applicationID == nil, source != "off" {
+        // A simulated input follows one app: the iOS Simulator reports its activity, the Android
+        // Emulator routes only its recordings.
+        if deviceID.namespace == .iOSSimulator || deviceID.namespace == .androidEmulator,
+           applicationID == nil, source != "off" {
             guard source == "silence", let previousApplicationID else {
                 throw invalid("applicationId", "Choose an app to track its microphone activity.")
             }
@@ -159,8 +162,11 @@ public enum MicrophoneProviderEvent: Sendable {
 }
 
 public protocol MicrophoneProvider: Sendable {
-    /// These reads must never request microphone access.
+    /// The Mac's microphone authorization. These reads must never request microphone access.
     var permission: String { get }
+    /// The authorization that applies to `deviceID`: `permission`, or a value naming who manages
+    /// access when the device and its app do (`managedBySimulator`, `managedByDevice`).
+    func permission(for deviceID: DeviceID) -> String
     func supportedSources(for deviceID: DeviceID) -> [String]
 
     /// Replace the source only on success. Report events in capture order. A host
@@ -181,5 +187,6 @@ public protocol MicrophoneProvider: Sendable {
 }
 
 extension MicrophoneProvider {
+    public func permission(for deviceID: DeviceID) -> String { permission }
     public func discard(deviceID: DeviceID) async {}
 }

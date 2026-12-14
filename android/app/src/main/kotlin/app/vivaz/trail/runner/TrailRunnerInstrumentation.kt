@@ -57,6 +57,7 @@ class TrailRunnerInstrumentation : Instrumentation() {
         settingsChanges = RunnerSettingsChangeSource(context),
         hingeChanges = RunnerHingeChangeSource(context),
         locationChanges = RunnerLocationChangeSource(context, warmedAutomation),
+        microphone = RunnerMicrophone(context, warmedAutomation),
         screenReaderChanges = RunnerScreenReaderChangeSource(),
         gravity = gravity,
       ).run { port ->

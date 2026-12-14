@@ -1,0 +1,272 @@
+import Foundation
+import Synchronization
+import Testing
+import TrailAndroidShared
+@testable import TrailAndroidEmulatorTools
+import TrailRuntime
+import TrailRuntimeTestSupport
+import TrailTools
+
+@Suite("Android Emulator microphone provider", .timeLimit(.minutes(1)))
+struct AndroidEmulatorMicrophoneProviderTests {
+    private let deviceID: DeviceID
+    private let clock = FakeRuntimeClock()
+    private let channel = FakeMicrophoneChannel()
+    private let provider: AndroidEmulatorMicrophoneProvider
+    private let app = "com.example.app"
+    private let file = MicrophoneSelection(source: "file", applicationID: "com.example.app", path: "/tmp/a.wav", loop: true)
+
+    init() throws {
+        deviceID = try DeviceID(namespace: .androidEmulator, nativeIdentifier: "emulator-5554")
+        provider = AndroidEmulatorMicrophoneProvider(
+            prepare: { selection in selection.source == "file" ? Data(count: 8) : Data(count: 4) },
+            connect: { _ in throw TrailError(code: .capabilityUnavailable, message: "No session in this test.") },
+            clock: clock
+        )
+    }
+
+    @Test("Only an Android Emulator offers file, speech and silence, never the Mac's input")
+    func capabilities() throws {
+        #expect(provider.permission == "managedByDevice")
+        #expect(provider.permission(for: deviceID) == "managedByDevice")
+        #expect(provider.supportedSources(for: deviceID) == ["file", "speech", "silence"])
+        for namespace in [DeviceNamespace.iOSSimulator, .iOSDevice, .androidDevice] {
+            #expect(provider.supportedSources(for: try DeviceID(namespace: namespace, nativeIdentifier: "TESTSERIAL01")).isEmpty)
+        }
+    }
+
+    @Test("The Mac's input is refused with a remediation before the Runner hears of it")
+    func hostRefused() async {
+        let error = await #expect(throws: TrailError.self) {
+            try await apply(MicrophoneSelection(source: "host", applicationID: app)) { _ in }
+        }
+        #expect(error?.code == .capabilityUnavailable)
+        #expect(error?.details.contains { $0.key == "remediation" } == true)
+        #expect(channel.calls.isEmpty)
+    }
+
+    @Test("A file plays from the app's recordings; each start and stop becomes an event in order")
+    func startAndStop() async throws {
+        let (events, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
+        var iterator = events.makeAsyncIterator()
+        try await apply(file) { sink.yield($0) }
+        #expect(channel.calls.prefix(2) == ["changes", "set com.example.app 8 loop"])
+
+        channel.update(recording: true, recordings: 1)
+        #expect(await iterator.next().map(describe) == "started")
+        clock.advance(by: 1_500_000_000)
+        channel.update(recording: false, recordings: 1)
+        #expect(await iterator.next().map(describe) == "finished 1.5")
+    }
+
+    @Test("A stop missed between two reads closes the open recording before the next start")
+    func missedStop() async throws {
+        let (events, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
+        var iterator = events.makeAsyncIterator()
+        try await apply(file) { sink.yield($0) }
+        channel.update(recording: true, recordings: 1)
+        #expect(await iterator.next().map(describe) == "started")
+        // Recording 1 stopped, 2 started and stopped, 3 is running: all between two reads.
+        channel.update(recording: true, recordings: 3)
+        var seen: [String] = []
+        for _ in 0 ..< 4 { seen.append(await iterator.next().map(describe) ?? "end") }
+        #expect(seen == ["finished nil", "started", "finished nil", "started"])
+    }
+
+    @Test("A recording counted at the set's answer is reported without a push")
+    func recordingAtSet() async throws {
+        channel.update(recording: true, recordings: 1, push: false)
+        let (events, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
+        var iterator = events.makeAsyncIterator()
+        try await apply(file) { sink.yield($0) }
+        #expect(await iterator.next().map(describe) == "started")
+    }
+
+    @Test("Stop clears the Runner and ignores the pushes after it")
+    func stopIgnoresLaterPushes() async throws {
+        let events = Mutex<[String]>([])
+        try await apply(file) { event in events.withLock { $0.append(describe(event)) } }
+        try await provider.stop(deviceID: deviceID)
+        await channel.changesEnded()
+        channel.update(recording: true, recordings: 1)
+        #expect(channel.calls.contains("clear"))
+        #expect(events.withLock { $0 }.isEmpty)
+        // Nothing left to clear.
+        try await provider.stop(deviceID: deviceID)
+        #expect(channel.calls.filter { $0 == "clear" }.count == 1)
+    }
+
+    @Test("A failed clear ends the observation and stays retryable")
+    func failedClear() async throws {
+        try await apply(file) { _ in }
+        channel.failClear(true)
+        await #expect(throws: TrailError.self) { try await provider.stop(deviceID: deviceID) }
+        await channel.changesEnded()
+        channel.failClear(false)
+        try await provider.stop(deviceID: deviceID)
+        #expect(channel.calls.filter { $0 == "clear" }.count == 2)
+    }
+
+    @Test("A Runner that closed already let the app go, so stop succeeds")
+    func clearAfterRunnerClosed() async throws {
+        try await apply(file) { _ in }
+        channel.failClear(true, code: .runnerUnavailable)
+        try await provider.stop(deviceID: deviceID)
+        channel.failClear(false)
+        try await provider.stop(deviceID: deviceID)
+        #expect(channel.calls.filter { $0 == "clear" }.count == 1)
+    }
+
+    @Test("When the Runner generation ends the provider releases the input once")
+    func runnerEnded() async throws {
+        let (events, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
+        var iterator = events.makeAsyncIterator()
+        try await apply(file) { sink.yield($0) }
+        channel.endChanges()
+        #expect(await iterator.next().map(describe) == "released")
+        try await provider.stop(deviceID: deviceID)
+        #expect(!channel.calls.contains("clear"))
+    }
+
+    @Test("A refused set maps the Runner's reason and keeps nothing")
+    func refusedSet() async throws {
+        channel.refuse("app_not_found")
+        let notFound = await #expect(throws: TrailError.self) { try await apply(file) { _ in } }
+        #expect(notFound?.code == .invalidArgument)
+        #expect(notFound?.message == "Choose an installed app.")
+        channel.refuse("routing_refused")
+        let refused = await #expect(throws: TrailError.self) { try await apply(file) { _ in } }
+        #expect(refused?.code == .capabilityUnavailable)
+        try await provider.stop(deviceID: deviceID)
+        #expect(!channel.calls.contains("clear"))
+    }
+
+    @Test("Silence sets the Runner with no audio and does not observe")
+    func silence() async throws {
+        try await apply(MicrophoneSelection(source: "silence", applicationID: app)) { _ in }
+        #expect(channel.calls == ["set com.example.app 0 once"])
+        try await provider.stop(deviceID: deviceID)
+        #expect(channel.calls == ["set com.example.app 0 once", "clear"])
+    }
+
+    @Test("A new set replaces the observation of the previous one")
+    func replace() async throws {
+        let first = Mutex<[String]>([])
+        try await apply(file) { event in first.withLock { $0.append(describe(event)) } }
+        let (events, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
+        var iterator = events.makeAsyncIterator()
+        try await apply(MicrophoneSelection(source: "speech", applicationID: app, text: "Hi")) { sink.yield($0) }
+        channel.update(recording: true, recordings: 1)
+        #expect(await iterator.next().map(describe) == "started")
+        #expect(first.withLock { $0 }.isEmpty)
+        #expect(!channel.calls.contains("clear"))
+    }
+
+    private func apply(
+        _ selection: MicrophoneSelection,
+        onEvent: @escaping @Sendable (MicrophoneProviderEvent) -> Void
+    ) async throws {
+        try await provider.apply(
+            selection, deviceID: deviceID, packageName: app, channel: { [channel] in channel }, onEvent: onEvent
+        )
+    }
+}
+
+private func describe(_ event: MicrophoneProviderEvent) -> String {
+    switch event {
+    case .started: "started"
+    case let .finished(duration): "finished \(duration.map { "\($0)" } ?? "nil")"
+    case .released: "released"
+    case .failed: "failed"
+    case .paused: "paused"
+    case .resumed: "resumed"
+    case let .level(value): "level \(value)"
+    }
+}
+
+/// A Runner microphone whose state the test drives; each update pushes a change.
+private final class FakeMicrophoneChannel: AndroidMicrophoneChannel, Sendable {
+    private struct State {
+        var calls: [String] = []
+        var recording = false
+        var recordings = 0
+        var refusal: String?
+        var clearFailure: TrailErrorCode?
+        var sinks: [AsyncStream<Void>.Continuation] = []
+        var ended = false
+        var endWaiters: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private let state = Mutex(State())
+
+    var calls: [String] { state.withLock { $0.calls } }
+
+    func update(recording: Bool, recordings: Int, push: Bool = true) {
+        let sinks = state.withLock {
+            $0.recording = recording
+            $0.recordings = recordings
+            return push ? $0.sinks : []
+        }
+        for sink in sinks { sink.yield() }
+    }
+
+    func refuse(_ reason: String?) { state.withLock { $0.refusal = reason } }
+
+    func failClear(_ fail: Bool, code: TrailErrorCode = .timeout) {
+        state.withLock { $0.clearFailure = fail ? code : nil }
+    }
+
+    func endChanges() {
+        for sink in state.withLock({ $0.sinks }) { sink.finish() }
+    }
+
+    /// Returns once the provider stopped listening to the changes.
+    func changesEnded() async {
+        await withCheckedContinuation { continuation in
+            let ended = state.withLock {
+                if !$0.ended { $0.endWaiters.append(continuation) }
+                return $0.ended
+            }
+            if ended { continuation.resume() }
+        }
+    }
+
+    func set(packageName: String, pcm: Data, loop: Bool) async throws -> AndroidRunnerMicrophoneResult {
+        state.withLock {
+            $0.calls.append("set \(packageName) \(pcm.count) \(loop ? "loop" : "once")")
+            if let refusal = $0.refusal { return AndroidRunnerMicrophoneResult(active: false, reason: refusal) }
+            return AndroidRunnerMicrophoneResult(active: true)
+        }
+    }
+
+    func clear() async throws -> AndroidRunnerMicrophoneResult {
+        let failure = state.withLock {
+            $0.calls.append("clear")
+            return $0.clearFailure
+        }
+        if let failure { throw TrailError(code: failure, message: "Clear failed in this test.") }
+        return AndroidRunnerMicrophoneResult(active: false)
+    }
+
+    func state() async throws -> AndroidRunnerMicrophoneState {
+        state.withLock { AndroidRunnerMicrophoneState(active: true, recording: $0.recording, recordings: $0.recordings) }
+    }
+
+    func changes() async throws -> AsyncStream<Void> {
+        let (stream, sink) = AsyncStream<Void>.makeStream()
+        sink.onTermination = { [weak self] _ in
+            let waiters: [CheckedContinuation<Void, Never>] = self?.state.withLock { state in
+                state.ended = true
+                defer { state.endWaiters.removeAll() }
+                return state.endWaiters
+            } ?? []
+            for waiter in waiters { waiter.resume() }
+        }
+        state.withLock {
+            $0.calls.append("changes")
+            $0.ended = false
+            $0.sinks.append(sink)
+        }
+        return stream
+    }
+}

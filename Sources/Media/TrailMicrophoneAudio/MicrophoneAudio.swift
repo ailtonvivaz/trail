@@ -3,11 +3,31 @@ import Foundation
 import Synchronization
 import TrailLogging
 import TrailRuntime
+import TrailTools
 
-/// File and speech sources deliver headerless, mono, signed 16-bit PCM at 48 kHz.
+/// File and speech sources deliver headerless, mono, signed 16-bit PCM at 48 kHz, the format both the
+/// iOS Simulator's Trail Microphone and the Android Runner's virtual microphone play.
 public enum MicrophoneAudio {
-    static let sampleRate = 48_000
+    public static let sampleRate = 48_000
     static let maximumBytes = 5 * 60 * sampleRate * MemoryLayout<Int16>.size
+
+    /// The audio of a file or speech selection; empty for any other source (silence).
+    public static func prepare(_ selection: MicrophoneSelection) async throws -> Data {
+        switch selection.source {
+        case "file":
+            guard let path = selection.path else {
+                throw TrailError(code: .invalidArgument, message: "Provide an absolute path to an audio file on the host.")
+            }
+            return try await file(path: path)
+        case "speech":
+            guard let text = selection.text else {
+                throw TrailError(code: .invalidArgument, message: "Enter the text to speak.")
+            }
+            return try await speech(text: text, voice: selection.voice, language: selection.language)
+        default:
+            return Data()
+        }
+    }
 
     public static func file(path: String) async throws -> Data {
         try Task.checkCancellation()
@@ -35,7 +55,7 @@ public enum MicrophoneAudio {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            TrailLogger(.ios, "microphone").debug("Could not read audio file", ["error.type": .type(of: error)])
+            TrailLogger(.media, "microphone").debug("Could not read audio file", ["error.type": .type(of: error)])
             throw invalidFile
         }
     }

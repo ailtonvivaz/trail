@@ -13970,7 +13970,7 @@ components:
         pending: { type: boolean, description: A source choice or release is pending. Retry off if the source is releasing. }
         permission:
           type: string
-          description: Host microphone authorization status. managedBySimulator means the simulator and the app handle access independently of Trail. unavailable means the device has no supported sources.
+          description: Host microphone authorization status. managedBySimulator means the simulator and the app handle access independently of Trail; managedByDevice means the same on an Android Emulator, where Trail never opens the Mac's microphone. unavailable means the device has no supported sources.
         history:
           type: array
           description: The most recent events in chronological order.

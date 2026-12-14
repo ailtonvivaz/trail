@@ -25266,19 +25266,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The simulator uses its own input until you choose a source."
+            "value" : "The device uses its own input until you choose a source."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O simulador usa a própria entrada até você escolher uma fonte."
+            "value" : "O dispositivo usa a própria entrada até você escolher uma fonte."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在你选择来源之前，模拟器使用自己的输入。"
+            "value" : "在你选择来源之前，设备使用自己的输入。"
           }
         }
       }

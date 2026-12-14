@@ -16,6 +16,7 @@ import TrailIOSSimulatorTools
 import TrailInstallation
 import TrailLocationMapKit
 import TrailMedia
+import TrailMicrophoneAudio
 #if canImport(TrailIOSDeviceIDevice)
 import TrailIOSDeviceIDevice
 #endif
@@ -319,6 +320,21 @@ public enum TrailDaemonBootstrap {
 
     private static let listenerTeardownGrace: Duration = .seconds(10)
 
+    #if os(macOS)
+    /// The iOS Simulator's and the Android Emulator's microphones. Only the iOS provider can open
+    /// the Mac's input, so it answers the Mac's authorization.
+    private static func microphoneProviders() -> MicrophoneProviders {
+        let ios = IOSSimulatorMicrophoneProvider()
+        return MicrophoneProviders(
+            [
+                .iOSSimulator: ios,
+                .androidEmulator: AndroidEmulatorMicrophoneProvider(prepare: MicrophoneAudio.prepare),
+            ],
+            host: ios
+        )
+    }
+    #endif
+
     private struct PlatformComposition {
         let adapters: [any SessionAdapter]
         let toolProviders: [any ToolProvider]
@@ -537,7 +553,7 @@ public enum TrailDaemonBootstrap {
                 androidToolsProvider,
                 androidDeviceToolsProvider,
             ],
-            microphoneProvider: IOSSimulatorMicrophoneProvider(),
+            microphoneProvider: Self.microphoneProviders(),
             microphoneDriver: MicrophoneDriverAdapter(driver: TrailMicrophoneDriver(
                 sourceDirectory: configuration.iosSourceDirectory
                     .appendingPathComponent("TrailMicrophone", isDirectory: true),

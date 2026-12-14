@@ -3179,7 +3179,7 @@ private let deviceModelStore: DaemonDeviceModelStore
         let state = await microphoneController.state(deviceID: deviceID)
         try state.requireSupport()
         defer {
-            if state.permission != microphoneProvider?.permission { microphoneGrantSignal.notifyAll() }
+            if state.permission != microphoneProvider?.permission(for: deviceID) { microphoneGrantSignal.notifyAll() }
         }
         return try await runtimeService.withMicrophoneSession(deviceID: deviceID, owner: owner) { [microphoneSessions] access in
             try await microphoneSessions.set(selection, using: access)

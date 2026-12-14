@@ -72,7 +72,7 @@ public actor MicrophoneController {
             applicationID: input?.selection.applicationID,
             injecting: input?.capture?.injecting == true,
             pending: input?.selection.source == "releasing",
-            permission: sources.isEmpty ? "unavailable" : provider?.permission ?? "unavailable",
+            permission: sources.isEmpty ? "unavailable" : provider?.permission(for: deviceID) ?? "unavailable",
             history: history[deviceID] ?? [],
             level: input?.level
         )
@@ -152,7 +152,7 @@ public actor MicrophoneController {
         defer {
             if preparing[deviceID] == preparation { preparing[deviceID] = nil }
             // Host authorization applies to every simulator, including idle ones.
-            if current.permission != provider.permission {
+            if current.permission != provider.permission(for: deviceID) {
                 for observed in observers.keys { publish(observed) }
             }
         }
@@ -254,7 +254,8 @@ public actor MicrophoneController {
         guard let input = inputs.removeValue(forKey: deviceID) else { return }
         input.listener?.cancel()
         guard failed || input.capture != nil || duration != nil else { return }
-        let elapsed = provider?.permission == "managedBySimulator" ? nil : input.capture?.duration(at: clock.now())
+        // The simulator reports an input stream, not when audio reached the app.
+        let elapsed = provider?.permission(for: deviceID) == "managedBySimulator" ? nil : input.capture?.duration(at: clock.now())
         record(
             failed ? "failed" : "finished",
             selection: input.selection,

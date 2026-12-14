@@ -23,6 +23,7 @@ internal class RunnerService(
   private val settingsChanges: RunnerSettingsChangeSource? = null,
   private val hingeChanges: RunnerHingeChangeSource? = null,
   private val locationChanges: RunnerLocationChangeSource? = null,
+  private val microphone: RunnerMicrophone? = null,
   private val screenReaderChanges: RunnerScreenReaderChangeSource? = null,
   /** A turn of the device re-reads the screen through the `ui` push, though the interface may not move. */
   private val gravity: RunnerGravityObserver? = null,
@@ -363,6 +364,59 @@ internal class RunnerService(
             ),
           )
         }
+        RunnerProtocol.MICROPHONE_SET -> performSemanticRequest(socket, message) { requestID ->
+          val request = message.microphoneSetRequest()
+          val target = microphone ?: throw RunnerCommandError.capabilityUnavailable(
+            "This Runner cannot be the microphone.",
+          )
+          OutboundRunnerMessage.control(
+            RunnerMessages.microphoneResult(
+              type = RunnerProtocol.MICROPHONE_SET_RESULT,
+              requestID = requestID,
+              runnerInstanceID = runnerInstanceID,
+              result = target.set(request.packageName, request.audioBytes, request.loop),
+            ),
+          )
+        }
+        RunnerProtocol.MICROPHONE_AUDIO -> performSemanticRequest(socket, message) { requestID ->
+          val (offset, chunk) = message.microphoneAudioRequest()
+          OutboundRunnerMessage.control(
+            RunnerMessages.microphoneAudioResult(
+              requestID,
+              runnerInstanceID,
+              microphone?.append(offset, chunk) ?: false,
+            ),
+          )
+        }
+        RunnerProtocol.MICROPHONE_STATE -> performSemanticRequest(socket, message) { requestID ->
+          message.requireEmptyPayload(RunnerProtocol.MICROPHONE_STATE)
+          OutboundRunnerMessage.control(
+            RunnerMessages.microphoneState(
+              requestID,
+              runnerInstanceID,
+              microphone?.state() ?: RunnerMicrophoneState(active = false, recording = false, recordings = 0),
+            ),
+          )
+        }
+        RunnerProtocol.MICROPHONE_SUBSCRIBE -> performSemanticRequest(socket, message) { requestID ->
+          message.requireEmptyPayload(RunnerProtocol.MICROPHONE_SUBSCRIBE)
+          val target = microphone ?: throw RunnerCommandError.capabilityUnavailable(
+            "This Runner cannot be the microphone.",
+          )
+          target.onRecordingChange = { pushFrame(socket, RunnerMessages.microphoneChanged(runnerInstanceID)) }
+          OutboundRunnerMessage.control(RunnerMessages.microphoneSubscribed(requestID, runnerInstanceID))
+        }
+        RunnerProtocol.MICROPHONE_CLEAR -> performSemanticRequest(socket, message) { requestID ->
+          message.requireEmptyPayload(RunnerProtocol.MICROPHONE_CLEAR)
+          OutboundRunnerMessage.control(
+            RunnerMessages.microphoneResult(
+              type = RunnerProtocol.MICROPHONE_CLEAR_RESULT,
+              requestID = requestID,
+              runnerInstanceID = runnerInstanceID,
+              result = microphone?.clear() ?: RunnerMicrophoneResult(active = false),
+            ),
+          )
+        }
         else -> throw RunnerProtocolException("unsupported adapter message: ${message.type}")
         }
       }
@@ -370,6 +424,9 @@ internal class RunnerService(
       stopPushSources()
       // A host that went away must not leave the fused provider on a simulated place.
       toolService.clearFusedMockLocation()
+      // Nor an app recording what the Runner played.
+      microphone?.onRecordingChange = null
+      microphone?.clear()
       if (!inputClosed) inputService.close()
     }
   }
@@ -401,6 +458,7 @@ internal class RunnerService(
     gravity?.onHeldChange = null
     locationChanges?.stop()
     screenReaderChanges?.stop()
+    microphone?.onRecordingChange = null
   }
 
   private fun performSemanticRequest(
