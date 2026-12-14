@@ -235,10 +235,11 @@ struct SignaledObservationSource<Value: Sendable & Equatable>: Sendable {
         }
         // Subscribed before the first read: a change between that read and the subscription would
         // otherwise wait for the safety interval.
-        let opened = await openSignals()
         let recovery = SignaledObservationRecovery()
+        let openedMark = recovery.retryMark()
+        let opened = await openSignals()
         recovery.setSignalOpen(opened != nil)
-        let forwarder = startForwarding(opened, to: wake, pending: pending, recovery: recovery)
+        let forwarder = startForwarding(opened, since: openedMark, to: wake, pending: pending, recovery: recovery)
         let recoveryRelay = startRecoveryRelay(to: wake, pending: pending, recovery: recovery)
         var timer: Task<Void, Never>?
         defer {
@@ -305,11 +306,14 @@ struct SignaledObservationSource<Value: Sendable & Equatable>: Sendable {
         }
     }
 
-    /// Relays the platform's signals as wake-ups, starting with `opened` (nil: it could not open).
-    /// A source that ends, or cannot open, is opened again after the retry delay; a reopened source
-    /// queues one wake-up for what changed while none was open.
+    /// Relays the platform's signals as wake-ups, starting with `opened` (nil: it could not open;
+    /// `openedMark` is the recovery mark taken before that attempt). A source that ends, or cannot
+    /// open, is opened again after the retry delay, or as soon as the device has come back since
+    /// the source was found closed; a reopened source queues one wake-up for what changed while
+    /// none was open.
     private func startForwarding(
         _ opened: AsyncStream<Void>?,
+        since openedMark: UInt64,
         to wake: AsyncStream<Wake>.Continuation,
         pending: SignaledObservationLatch,
         recovery: SignaledObservationRecovery
@@ -317,6 +321,7 @@ struct SignaledObservationSource<Value: Sendable & Equatable>: Sendable {
         let source = self
         return Task {
             var changes = opened
+            var mark = openedMark
             var delay = source.signalRetry.initial
             while !Task.isCancelled {
                 if let current = changes {
@@ -325,6 +330,7 @@ struct SignaledObservationSource<Value: Sendable & Equatable>: Sendable {
                         if pending.raise() { wake.yield(.signal) }
                     }
                     guard !Task.isCancelled else { return }
+                    mark = recovery.retryMark()
                     recovery.setSignalOpen(false)
                     // Re-arms the timer at the unsignaled cadence now, not after the safety interval.
                     if source.unsignaledInterval != nil, pending.raise() { wake.yield(.signal) }
@@ -335,7 +341,7 @@ struct SignaledObservationSource<Value: Sendable & Equatable>: Sendable {
                 }
                 do {
                     // A device that came back (`recovery`) opens the source now, not after the backoff.
-                    try await recovery.waitForRetry(after: delay, sleep: source.sleep)
+                    try await recovery.waitForRetry(after: delay, since: mark, sleep: source.sleep)
                 } catch {
                     // Cancelled with the loop (its expected end), or a sleep that failed: either way
                     // nothing is left to retry with.
@@ -348,6 +354,7 @@ struct SignaledObservationSource<Value: Sendable & Equatable>: Sendable {
                     return
                 }
                 delay = source.signalRetry.next(after: delay)
+                mark = recovery.retryMark()
                 changes = await source.openSignals()
                 guard !Task.isCancelled else { return }
                 recovery.setSignalOpen(changes != nil)
@@ -453,12 +460,19 @@ final class SignaledObservationRecovery: Sendable {
         if cameBack { returned.signal() }
     }
 
-    /// Waits out the retry delay, or less when the device comes back meanwhile.
+    /// Marks the moment a signal source was found closed (or is about to be opened): a device that
+    /// comes back after it ends the retry wait at once, even when the wait starts later.
+    func retryMark() -> UInt64 {
+        returned.generation()
+    }
+
+    /// Waits out the retry delay, or less when the device has come back since `mark`.
     func waitForRetry(
         after delay: Duration,
+        since mark: UInt64,
         sleep: @escaping @Sendable (Duration) async throws -> Void
     ) async throws {
-        let seen = returned.generation()
+        let seen = mark
         let returned = returned
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { try await sleep(delay) }

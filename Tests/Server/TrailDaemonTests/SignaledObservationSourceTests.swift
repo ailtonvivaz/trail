@@ -326,6 +326,17 @@ struct SignaledObservationSourceTests {
         await opens.waitFor(2)
     }
 
+    @Test("a device that came back before the retry wait began still ends that wait at once")
+    func recoveryBeforeRetryWaitBegins() async throws {
+        // The relay that reopens the signal source may start its wait late (a busy machine): the
+        // device going away and coming back meanwhile must still cut the backoff.
+        let recovery = SignaledObservationRecovery()
+        let mark = recovery.retryMark()
+        recovery.record(needsRecovery: true)
+        recovery.record(needsRecovery: false)
+        try await recovery.waitForRetry(after: Self.never, since: mark) { try await Task.sleep(for: $0) }
+    }
+
     @Test("with no signal source open, the unsignaled interval reads; once open, only signals do")
     func unsignaledIntervalWhileSignalDown() async throws {
         let clock = FakeRuntimeClock()
