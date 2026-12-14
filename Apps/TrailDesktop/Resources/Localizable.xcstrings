@@ -2685,19 +2685,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Shows what the reader says at the bottom of the screen, in screenshots and videos too. Turning the reader off keeps it."
+            "value" : "Shows what the reader says at the bottom of the screen, in screenshots and videos too. It stays on when the reader turns off."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostra o que o leitor fala na parte de baixo da tela, também em capturas de tela e vídeos. Desativar o leitor não o desliga."
+            "value" : "Mostra o que o leitor fala na parte de baixo da tela, também em capturas de tela e vídeos. Continua ativado quando o leitor é desativado."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在屏幕底部显示屏幕阅读器所说的内容，截屏和视频中也会显示。关闭屏幕阅读器不会关闭它。"
+            "value" : "在屏幕底部显示屏幕阅读器所说的内容，截屏和视频中也会显示。关闭屏幕阅读器后它仍保持开启。"
           }
         }
       }
@@ -7873,7 +7873,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Legendas do Leitor de Tela"
+            "value" : "Legendas do leitor de tela"
           }
         },
         "zh-Hans" : {
