@@ -78,6 +78,19 @@ struct AndroidEmulatorAudioSourceTests {
         #expect(AndroidEmulatorAudioOutput.isOn(avdDirectory: avd) == true)
     }
 
+    @Test("The running Emulator's hardware keyboard is read from its ini, hardware-qemu.ini first")
+    func hardwareKeyboardParsing() throws {
+        let avd = makeSetupTempDirectory()
+        defer { try? FileManager.default.removeItem(at: avd) }
+        #expect(AndroidEmulatorHardwareKeyboard.isOn(avdDirectory: avd) == nil)
+        try "hw.keyboard=yes\nhw.keyboard.lid=yes\n".write(
+            to: avd.appendingPathComponent("config.ini"), atomically: true, encoding: .utf8)
+        #expect(AndroidEmulatorHardwareKeyboard.isOn(avdDirectory: avd) == true)
+        try "hw.keyboard.lid = true\nhw.keyboard = false\n".write(
+            to: avd.appendingPathComponent("hardware-qemu.ini"), atomically: true, encoding: .utf8)
+        #expect(AndroidEmulatorHardwareKeyboard.isOn(avdDirectory: avd) == false)
+    }
+
     private func makeWriter(directory: URL) throws -> ScreenAudioWriter {
         let zero: UInt64 = 5_000_000_000
         let timeline = try ScreenVideoTimeline(

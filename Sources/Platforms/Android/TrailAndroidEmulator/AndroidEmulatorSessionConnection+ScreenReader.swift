@@ -61,7 +61,26 @@ extension AndroidEmulatorSessionConnection: ScreenReaderStateConnection, Android
     }
 
     package func sendTalkBackShortcut(_ shortcut: AndroidTalkBackShortcut) async throws {
+        // TalkBack ignores keys that do not come from a hardware keyboard: the command would be lost in silence.
+        if let emulatorInput, try emulatorInput().hasHardwareKeyboard == false {
+            throw Self.hardwareKeyboardOff()
+        }
         try await screenReaderInputDriver().chord(modifiers: shortcut.modifiers, key: shortcut.key)
+    }
+
+    static func hardwareKeyboardOff() -> TrailError {
+        TrailError(
+            code: .capabilityUnavailable,
+            message: "The Android Emulator runs without a hardware keyboard (hw.keyboard=no in the AVD's "
+                + "configuration), so TalkBack ignores the keyboard commands Trail sends.",
+            details: [
+                .init(key: "reason", value: "emulator_hardware_keyboard_off"),
+                .init(
+                    key: "remediation",
+                    value: "Set hw.keyboard=yes in the AVD's config.ini, then stop and start the device."
+                ),
+            ]
+        )
     }
 
     package func talkBackMoveCursor(to point: NormalizedPoint) async throws -> AndroidTalkBackCursorMove {

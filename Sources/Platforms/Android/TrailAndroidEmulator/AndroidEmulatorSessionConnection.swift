@@ -96,7 +96,7 @@ actor AndroidEmulatorSessionConnection:
     private let fold: AndroidHostFoldController?
     /// The generation's gRPC connection to the Emulator (owned and closed by cleanup), as the
     /// input it injects before the Runner is ready. Nil only in tests that never touch that input.
-    private let emulatorInput: (@Sendable () throws -> any AndroidEmulatorInputting)?
+    let emulatorInput: (@Sendable () throws -> any AndroidEmulatorInputting)?
     /// The same connection as the sensors, GPS and status it reads and overrides (shake, held orientation).
     private let emulatorControl: (@Sendable () throws -> any AndroidEmulatorControlling)?
     /// The Emulator's host frame over that same connection, the first screenshot source.
