@@ -55,9 +55,18 @@ jobs:
               raise SystemExit("No available shutdown iPhone Simulator on an iOS 27 runtime")
           print(candidates[0])
           ')"
+          s=$(date +%s); xcrun simctl list devices --json >/dev/null; echo "list before boot $(( $(date +%s)-s ))s"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Time simctl listings
+        shell: bash
+        run: |
+          t() { local s=$(python3 -c 'import time;print(time.time())'); "$@" > /tmp/out.txt 2>&1; python3 -c "import time;print('$*'[:60], round(time.time()-$s,2),'s')"; }
+          xcrun simctl list devices --json | python3 -c 'import json,sys;d=json.load(sys.stdin)["devices"];print("runtimes",len(d),"devices",sum(len(v) for v in d.values()))'
+          for i in 1 2 3; do t xcrun simctl list devices --json; t xcrun simctl list -j devicetypes; done
+          for i in 1 2 3 4 5 6; do sleep 20; t xcrun simctl list devices --json; done
 
       - name: Run the iOS Simulator integration tests
         env:
