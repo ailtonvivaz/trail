@@ -323,7 +323,7 @@ private class AndroidAccessibilityNodeSource(
 
   override fun childAt(index: Int): RunnerAccessibilityNodeSource? = read {
     val startedAt = SystemClock.elapsedRealtimeNanos()
-    val child = node.traversalChild(index)
+    val child = runnerPlatformChild { node.traversalChild(index) }
     stats.recordChildFetch(SystemClock.elapsedRealtimeNanos() - startedAt)
     child?.let { AndroidAccessibilityNodeSource(it, scale, stats) }
   }
@@ -354,13 +354,32 @@ private class AndroidAccessibilityNodeSource(
     }
   }
 
-  private fun <T> read(operation: () -> T): T = try {
-    operation()
-  } catch (error: SecurityException) {
-    throw RunnerAccessibilityCaptureException(error)
-  } catch (error: IllegalStateException) {
-    throw RunnerAccessibilityCaptureException(error)
-  }
+  private fun <T> read(operation: () -> T): T = runnerAccessibilityRead(operation)
+}
+
+/**
+ * One read of a live accessibility node. A node whose window changed or went away fails inside the
+ * platform with a `SecurityException` or `IllegalStateException`: a failed capture the caller can
+ * retry, never a broken Runner.
+ */
+internal fun <T> runnerAccessibilityRead(operation: () -> T): T = try {
+  operation()
+} catch (error: SecurityException) {
+  throw RunnerAccessibilityCaptureException(error)
+} catch (error: IllegalStateException) {
+  throw RunnerAccessibilityCaptureException(error)
+}
+
+/**
+ * Asks the platform for a child node. While accessibility state changes (a screen reader turning
+ * off), `getChild` throws a `NullPointerException` from the interaction client's result integrity
+ * check (measured on API 36): the window changed under the read, a failed capture like the others.
+ * Only this platform call is covered, so a null in the Runner's own code still surfaces as a bug.
+ */
+internal fun <T> runnerPlatformChild(fetch: () -> T): T = try {
+  fetch()
+} catch (error: NullPointerException) {
+  throw RunnerAccessibilityCaptureException(error)
 }
 
 private fun Rect.payload(scale: Double): RunnerScreenRectPayload = screenRectFromPixels(
