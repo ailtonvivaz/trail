@@ -322,7 +322,7 @@ public struct ActionPlanExecutor: Sendable {
     /// An error after the input left: the device may have it.
     static func isUncertain(_ code: TrailErrorCode) -> Bool {
         switch code {
-        case .actionOutcomeUnknown, .sessionStale, .timeout, .applicationCrashed, .applicationNotResponding:
+        case .actionOutcomeUnknown, .sessionStale, .timeout, .applicationCrashed, .applicationNotResponding, .runnerUnavailable:
             true
         default:
             false

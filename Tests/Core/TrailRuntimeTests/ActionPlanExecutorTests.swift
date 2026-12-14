@@ -170,6 +170,12 @@ struct ActionPlanExecutorTests {
         _ = await fixture.runtime.shutdown()
     }
 
+    @Test("Losing the device's helper after an input left counts as an uncertain effect")
+    func runnerLossIsUncertain() {
+        #expect(ActionPlanExecutor.isUncertain(.runnerUnavailable))
+        #expect(!ActionPlanExecutor.isUncertain(.targetNotFound))
+    }
+
     @Test("Cancelling between steps fails the next one as cancelled and skips the rest")
     func cancellation() async throws {
         let fixture = try Self.makeFixture()
