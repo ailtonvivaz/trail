@@ -13,7 +13,6 @@ struct MicrophoneInspectorView: View {
     @State private var confirmingInstall = false
     @State private var saving = false
     @State private var presetName = ""
-    @State private var historyExpanded = false
 
     var body: some View {
         content
@@ -74,18 +73,6 @@ struct MicrophoneInspectorView: View {
             sourceSection
             if controller.draft.canSave || !controller.presets.isEmpty {
                 savedSection
-            }
-            Section {
-                DisclosureGroup(isExpanded: $historyExpanded) {
-                    if controller.history.isEmpty {
-                        Text("microphone.history.empty").foregroundStyle(.secondary)
-                    }
-                    ForEach(Array(controller.history.enumerated()), id: \.offset) { _, event in
-                        MicrophoneHistoryRow(event: event)
-                    }
-                } label: {
-                    Text("microphone.history")
-                }
             }
         }
         .formStyle(.grouped)
@@ -322,34 +309,6 @@ private struct MicrophonePresetRow: View {
             Divider()
             Button(role: .destructive, action: delete) {
                 Label { Text("microphone.saved.delete") } icon: { Image(systemName: "trash") }
-            }
-        }
-    }
-}
-
-private struct MicrophoneHistoryRow: View {
-    let event: MicrophoneEvent
-
-    private var source: DesktopMicrophoneSource? { DesktopMicrophoneSource(rawValue: event.source) }
-
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                if let source {
-                    Text(source.title)
-                } else {
-                    Text("microphone.source.off")
-                }
-                if let detail = event.text ?? event.fileName {
-                    Text(verbatim: detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-            Spacer()
-            Text(Date(timeIntervalSince1970: event.timestamp), format: .dateTime.hour().minute().second())
-                .foregroundStyle(.secondary)
-            if let duration = event.duration {
-                Text(Duration.seconds(duration), format: .units(allowed: [.seconds], fractionalPart: .show(length: 1)))
-                    .monospacedDigit()
             }
         }
     }

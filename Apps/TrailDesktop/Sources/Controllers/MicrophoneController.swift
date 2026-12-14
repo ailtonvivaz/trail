@@ -112,11 +112,6 @@ final class MicrophoneController {
 
     var isRecording: Bool { activeSource != nil && state?.injecting == true }
 
-    /// The recordings the device's apps made with a simulated source, newest first.
-    var history: [MicrophoneEvent] {
-        (state?.history ?? []).filter { $0.kind == "finished" }.sorted { $0.timestamp > $1.timestamp }
-    }
-
     var canUse: Bool {
         guard !isBusy, let applicationID, offeredSources.contains(draft.source) else { return false }
         return draft.selection(applicationID: applicationID) != nil
