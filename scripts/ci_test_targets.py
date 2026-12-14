@@ -105,8 +105,6 @@ def run_target(target, bin_path):
     with tempfile.TemporaryDirectory(prefix="trail-ci-") as home, \
             tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as log:
         environment = dict(os.environ, TRAIL_HOME=home)
-        if target == DAEMON:
-            environment["SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH"] = "1"
         try:
             status = run_bundle(bundle, environment, started + LIMIT, log)
         except (OSError, subprocess.SubprocessError) as error:
