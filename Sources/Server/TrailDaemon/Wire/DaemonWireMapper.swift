@@ -1620,6 +1620,7 @@ enum DaemonWireMapper {
             generation: exactInt(source.generation, field: "generation"),
             state: screenReaderState(source.state),
             speechRate: source.speechRate.map(screenReaderSpeechRate),
+            captionPanel: source.captionPanel,
             metadata: metadata(correlationID: correlationID, protocolVersion: selectedVersion),
         )
     }
@@ -1739,6 +1740,8 @@ enum DaemonWireMapper {
             group: source.group,
             interrupted: source.interrupted,
             origin: source.origin.flatMap { Components.Schemas.ScreenReaderUtteranceOrigin(rawValue: $0.rawValue) },
+            startedAt: source.startedAt,
+            endedAt: source.endedAt,
         )
     }
 
@@ -3443,7 +3446,8 @@ enum DaemonWireMapper {
             byteCount: exactInt(source.byteCount, field: "byteCount"),
             codec: source.codec.map { $0 == .hevc ? .hevc : .h264 },
             durationMilliseconds: source.durationNanoseconds.map { try exactInt($0 / 1_000_000, field: "durationMilliseconds") },
-            frames: source.frames.map { try exactInt($0, field: "frames") }
+            frames: source.frames.map { try exactInt($0, field: "frames") },
+            captionsPath: source.captions?.path
         )
     }
 

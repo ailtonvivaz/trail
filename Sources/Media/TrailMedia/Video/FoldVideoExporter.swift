@@ -88,6 +88,8 @@ public enum FoldVideoExporter {
         } else {
             audio = nil
         }
+        // What the screen reader said, as a subtitle track the player offers.
+        let subtitles = VideoCaptionTrackWriter.attach(video.captions, duration: Double(duration) / 1e9, to: writer)
         guard writer.startWriting() else {
             audio?.cancel()
             throw FramedVideoExporter.Failure.writer(String(describing: writer.error))
@@ -152,20 +154,25 @@ public enum FoldVideoExporter {
                 }
                 try await renderer.render(camera: camera, into: texture)
                 let frameTime = CMTime(value: CMTimeValue(tick), timescale: framesPerSecond)
+                let ahead = frameTime + CMTime(seconds: 1, preferredTimescale: 600)
                 while !input.isReadyForMoreMediaData {
-                    audio?.pump(upTo: frameTime + CMTime(seconds: 1, preferredTimescale: 600))
+                    audio?.pump(upTo: ahead)
+                    subtitles?.pump(upTo: ahead)
                     try await Task.sleep(for: .milliseconds(5))
                 }
                 guard adaptor.append(buffer, withPresentationTime: frameTime) else {
                     throw FramedVideoExporter.Failure.writer(String(describing: writer.error))
                 }
-                audio?.pump(upTo: frameTime + CMTime(seconds: 1, preferredTimescale: 600))
+                audio?.pump(upTo: ahead)
+                subtitles?.pump(upTo: ahead)
                 if tick % 15 == 0 { progress(Double(tick) / Double(ticks)) }
             }
             input.markAsFinished()
             try await audio?.drain()
+            try await subtitles?.drain()
         } catch {
             audio?.cancel()
+            subtitles?.cancel()
             writer.cancelWriting()
             throw error
         }

@@ -5,34 +5,37 @@ import TrailAPITypes
 
 extension ObservationTopicRegistry {
     /// The device's real screen reader on the channel: its state, the element under its
-    /// cursor and what it says. One speech follower per registry: the `screenReaderSpeech` topic
-    /// and the `screenReaderCursor` signal of a device share one journal reader.
+    /// cursor and what it says. The `screenReaderSpeech` topic, the `screenReaderCursor` signal
+    /// and a video recording of a device share the application's one journal reader.
     static func screenReaderTopics(application: DaemonApplication) -> [ObservationTopicDescriptor] {
-        let follower = DaemonScreenReaderSpeechFollower(
-            signals: { deviceID in
-                try await application.screenReaderSpeechSignals(
+        [
+            screenReader(application: application),
+            screenReaderCursor(application: application),
+            screenReaderSpeech { await application.screenReaderSpeechFollower },
+        ]
+    }
+
+    /// The application's speech follower: one reader of each device's speech journal.
+    static func makeScreenReaderSpeechFollower(application: DaemonApplication) -> DaemonScreenReaderSpeechFollower {
+        DaemonScreenReaderSpeechFollower(
+            signals: { [weak application] deviceID in
+                guard let application else { throw CancellationError() }
+                return try await application.screenReaderSpeechSignals(
                     deviceID: deviceID,
                     owner: try Self.screenReaderObserverOwner(operation: "tools.screenReader.speech.observe-changes")
                 )
             },
-            recoveries: { _ in application.deviceAvailabilityChanges() }
-        ) { deviceID, mark in
-            let result = try await application.screenReaderRead(
+            recoveries: { [weak application] _ in
+                application?.deviceAvailabilityChanges() ?? AsyncStream { $0.finish() }
+            }
+        ) { [weak application] deviceID, mark in
+            guard let application else { throw CancellationError() }
+            return try await application.screenReaderSpeech(
                 deviceID: deviceID,
-                read: "speech",
                 since: mark,
                 owner: try Self.screenReaderObserverOwner(operation: "tools.screenReader.speech.read")
             )
-            guard case let .speech(speech) = result else {
-                throw TrailError(code: .internal, message: "A speech read answered another read.")
-            }
-            return speech
         }
-        return [
-            screenReader(application: application),
-            screenReaderCursor(application: application, follower: follower),
-            screenReaderSpeech(follower: follower),
-        ]
     }
 
     /// `screenReader` (device, state): on or off and which reader, as `POST /v0/screen-reader-states`
@@ -84,15 +87,12 @@ extension ObservationTopicRegistry {
     /// is off). Re-read after every command or cursor move made through the daemon and whenever the
     /// reader speaks (a touch on the device or the mirror moves the cursor without a command), plus
     /// a 30 s safety read.
-    static func screenReaderCursor(
-        application: DaemonApplication,
-        follower: DaemonScreenReaderSpeechFollower
-    ) -> ObservationTopicDescriptor {
+    static func screenReaderCursor(application: DaemonApplication) -> ObservationTopicDescriptor {
         let descriptor = signaledDeviceTopic(
             name: "screenReaderCursor",
             safetyInterval: .seconds(30),
             signals: { deviceID, _ in
-                let speech = await follower.utterances(deviceID: deviceID)
+                let speech = await application.screenReaderSpeechFollower.utterances(deviceID: deviceID)
                 return ChangeSignals.merged([
                     application.screenReaderChanges(deviceID: deviceID),
                     Self.voidSignal(speech),
@@ -128,6 +128,12 @@ extension ObservationTopicRegistry {
     /// same as `read: speech` gives). A command's receipt carries its phrases too; they also come
     /// here, so a client keeps the highest mark it has and skips the ones it already showed.
     static func screenReaderSpeech(follower: DaemonScreenReaderSpeechFollower) -> ObservationTopicDescriptor {
+        screenReaderSpeech { follower }
+    }
+
+    static func screenReaderSpeech(
+        follower: @escaping @Sendable () async -> DaemonScreenReaderSpeechFollower
+    ) -> ObservationTopicDescriptor {
         ObservationTopicDescriptor(
             name: "screenReaderSpeech",
             topicClass: .flow,
@@ -142,7 +148,7 @@ extension ObservationTopicRegistry {
                 )
             }
             return FlowObservationFeed<Components.Schemas.ScreenReaderUtterance>.stream {
-                let batches = await follower.utterances(deviceID: deviceID)
+                let batches = await follower().utterances(deviceID: deviceID)
                 let (events, continuation) = AsyncStream<Components.Schemas.ScreenReaderUtterance>.makeStream()
                 let relay = Task {
                     for await batch in batches {
@@ -166,7 +172,7 @@ extension ObservationTopicRegistry {
         return signal
     }
 
-    private static func screenReaderObserverOwner(operation: String) throws -> SessionOwnerRequest {
+    static func screenReaderObserverOwner(operation: String) throws -> SessionOwnerRequest {
         try SessionOwnerRequest(
             clientKind: .unknown,
             clientInstanceID: observerClientInstanceID,

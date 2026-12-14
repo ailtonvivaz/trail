@@ -295,6 +295,8 @@ public struct ScreenVideoEvent: Codable, Sendable, Hashable {
         /// A foldable as a client drew it in 3D: `hingeAngleDegrees`, `rotation` (a unit
         /// quaternion x, y, z, w) and `foldTurnShare`, exactly as drawn.
         case view
+        /// A phrase the device's screen reader said (`speech`), at `t` when the voice began it.
+        case speech
     }
 
     public let t: UInt64
@@ -310,6 +312,7 @@ public struct ScreenVideoEvent: Codable, Sendable, Hashable {
     public let hingeAngleDegrees: Double?
     public let rotation: [Double]?
     public let foldTurnShare: Double?
+    public let speech: ScreenVideoSpeech?
 
     public init(
         t: UInt64,
@@ -322,7 +325,8 @@ public struct ScreenVideoEvent: Codable, Sendable, Hashable {
         action: ScreenVideoAction? = nil,
         hingeAngleDegrees: Double? = nil,
         rotation: [Double]? = nil,
-        foldTurnShare: Double? = nil
+        foldTurnShare: Double? = nil,
+        speech: ScreenVideoSpeech? = nil
     ) {
         self.t = t
         self.kind = kind
@@ -335,6 +339,44 @@ public struct ScreenVideoEvent: Codable, Sendable, Hashable {
         self.hingeAngleDegrees = hingeAngleDegrees
         self.rotation = rotation
         self.foldTurnShare = foldTurnShare
+        self.speech = speech
+    }
+}
+
+/// A phrase the screen reader said during a video, as the device told it: nothing here is
+/// estimated. `t` of its event is when the voice began it (or, on a device that does not tell,
+/// when the reader asked to say it).
+public struct ScreenVideoSpeech: Codable, Sendable, Hashable {
+    /// Where a phrase came from, as the reader tells it.
+    public enum Origin: String, Codable, Sendable, Hashable {
+        case element
+        case announcement
+        case system
+    }
+
+    public let text: String
+    /// Nanoseconds from the video's start to when the voice stopped it; nil when the device does
+    /// not tell.
+    public let endT: UInt64?
+    /// True when the reader cut it short; nil when the device does not tell.
+    public let interrupted: Bool?
+    /// The reader's id for one piece of feedback, shared by its phrases (an element's name and its
+    /// role); nil when the reader does not give one.
+    public let group: String?
+    public let origin: Origin?
+
+    public init(
+        text: String,
+        endT: UInt64? = nil,
+        interrupted: Bool? = nil,
+        group: String? = nil,
+        origin: Origin? = nil
+    ) {
+        self.text = text
+        self.endT = endT
+        self.interrupted = interrupted
+        self.group = group
+        self.origin = origin
     }
 }
 

@@ -182,16 +182,23 @@ public enum ScreenReaderUtteranceOrigin: String, Codable, Hashable, Sendable, Ca
 /// own log gives the order, Trail never guesses from the text.
 public struct ScreenReaderUtterance: Codable, Hashable, Sendable {
     public let text: String
+    /// When the reader asked to say it.
     public let timestamp: Date
     public let mark: ScreenReaderSpeechMark
     /// The reader's own id for one piece of feedback, shared by its phrases (an element's name and
     /// role; its hint is another piece). Nil when the reader does not give one.
     public let group: String?
-    /// True when the reader cut this phrase short for the next one; nil when the device does not
-    /// tell.
+    /// True when the reader cut this phrase short for the next one (or dropped it before it began);
+    /// nil when the device does not tell or the phrase is still being said.
     public let interrupted: Bool?
     /// What the utterance came from; nil when the device does not tell.
     public let origin: ScreenReaderUtteranceOrigin?
+    /// When the voice began saying it; nil when the device does not tell, it has not begun yet, or
+    /// it was dropped before it began.
+    public let startedAt: Date?
+    /// When the voice stopped saying it, at its end or cut short; nil when the device does not
+    /// tell or it is still being said.
+    public let endedAt: Date?
 
     public init(
         text: String,
@@ -199,7 +206,9 @@ public struct ScreenReaderUtterance: Codable, Hashable, Sendable {
         mark: ScreenReaderSpeechMark,
         group: String? = nil,
         interrupted: Bool? = nil,
-        origin: ScreenReaderUtteranceOrigin? = nil
+        origin: ScreenReaderUtteranceOrigin? = nil,
+        startedAt: Date? = nil,
+        endedAt: Date? = nil
     ) {
         self.text = text
         self.timestamp = timestamp
@@ -207,6 +216,14 @@ public struct ScreenReaderUtterance: Codable, Hashable, Sendable {
         self.group = group
         self.interrupted = interrupted
         self.origin = origin
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+    }
+
+    /// True once the device has said everything it will about this phrase: it ended, or was
+    /// dropped before it began. A device that tells nothing about timing never settles a phrase.
+    public var isSettled: Bool {
+        endedAt != nil || (interrupted == true && startedAt == nil)
     }
 }
 
@@ -334,6 +351,8 @@ public enum ScreenReaderOperation {
     public static let announcementsRead = "announcements.read"
     /// Writes the reader's speech rate; announced only where the device can read and write it.
     public static let speechRateSet = "speechRate.set"
+    /// Shows or hides the reader's own caption panel; announced only where the device can.
+    public static let captionPanelSet = "captionPanel.set"
 
     public static func command(_ command: ScreenReaderCommand) -> String {
         "command.\(command.rawValue)"
@@ -400,19 +419,24 @@ public struct ScreenReaderStateResult: Codable, Hashable, Sendable {
     /// The reader's speech rate; nil where the device cannot read and write it. Read here, not
     /// in `state`: the state rides every input receipt and must stay a cheap read.
     public let speechRate: ScreenReaderSpeechRate?
+    /// Whether the reader shows what it says in its own caption panel on the screen; nil where
+    /// the device cannot read and set it. Read here for the same reason as `speechRate`.
+    public let captionPanel: Bool?
 
     public init(
         deviceID: DeviceID,
         sessionID: String,
         generation: UInt64,
         state: ScreenReaderState,
-        speechRate: ScreenReaderSpeechRate? = nil
+        speechRate: ScreenReaderSpeechRate? = nil,
+        captionPanel: Bool? = nil
     ) {
         self.deviceID = deviceID
         self.sessionID = sessionID
         self.generation = generation
         self.state = state
         self.speechRate = speechRate
+        self.captionPanel = captionPanel
     }
 }
 

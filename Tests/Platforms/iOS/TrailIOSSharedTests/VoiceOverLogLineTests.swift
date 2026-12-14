@@ -26,6 +26,29 @@ struct VoiceOverLogLineTests {
         #expect(Line.parse(message) == .speech(parts: [text]))
     }
 
+    @Test("The speech queue running an utterance is the voice starting")
+    func speechStarted() {
+        let message = "Run Item => Utterance [ id: DOLEpZ, voice: <nil>, priority: 0, behavior: stop, isoBehavior: replace]"
+        #expect(Line.parse(message) == .speechStarted)
+    }
+
+    @Test("The audio queue stopping says whether the voice was cut, by its pending buffers")
+    func speechStopped() {
+        #expect(Line.parse("Stopping audio queue, canceling 0 pending buffers") == .speechStopped(cut: false))
+        #expect(Line.parse("Stopping audio queue, canceling 3 pending buffers") == .speechStopped(cut: true))
+    }
+
+    @Test("An audio queue stop without a buffer count is unrecognized")
+    func speechStoppedWithoutCount() {
+        #expect(Line.parse("Stopping audio queue, canceling pending buffers") == .unrecognized(marker: "Stopping audio queue"))
+    }
+
+    @Test("The speech queue's other states are not lines the reader uses")
+    func speechQueueNoise() {
+        #expect(Line.parse("State => running") == nil)
+        #expect(Line.parse("WorkItems => []") == nil)
+    }
+
     @Test("A request whose actions are all empty is speech with no parts")
     func emptyActions() {
         #expect(Line.parse("SEND req:[0x1] OutputRequest:\nAction: ''") == .speech(parts: []))

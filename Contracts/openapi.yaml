@@ -10349,6 +10349,13 @@ components:
           $ref: "#/components/schemas/CaptureCodec"
         durationMilliseconds: { type: integer, minimum: 0 }
         frames: { type: integer, minimum: 0 }
+        captionsPath:
+          type: string
+          minLength: 1
+          description: >-
+            What the device's screen reader said during a video, as a SubRip (`.srt`) file beside `path`,
+            on the daemon's host. The video also carries it as a subtitle track. Absent when the reader said
+            nothing.
     CaptureExportResponse:
       type: object
       additionalProperties: false
@@ -11027,6 +11034,12 @@ components:
             person's preference: Trail never restores it when the reader goes off.
           type: number
           format: double
+        captionPanel:
+          description: >-
+            Present shows (true) or hides (false) the reader's own caption panel, the strip at the bottom of
+            the screen that shows what it says. Only where the state read reports `captionPanel`. Like the
+            speech rate, it is the person's preference: Trail never restores it. One change per request.
+          type: boolean
     ScreenReaderStateResponse:
       type: object
       additionalProperties: false
@@ -11039,6 +11052,11 @@ components:
         speechRate:
           description: Absent where the device cannot read and set the reader's speech rate.
           $ref: "#/components/schemas/ScreenReaderSpeechRate"
+        captionPanel:
+          description: >-
+            Whether the reader shows what it says in its own caption panel on the screen (VoiceOver's Caption
+            Panel). Absent where the device cannot read and set it.
+          type: boolean
         metadata: { $ref: "#/components/schemas/ResponseMetadata" }
     ScreenReaderSpeechRateScale:
       type: string
@@ -11122,10 +11140,24 @@ components:
           type: string
           minLength: 1
         interrupted:
-          description: The reader cut it short for the next phrase; absent when the device does not tell.
+          description: >-
+            The reader cut it short for the next phrase, or dropped it before it began; absent when the device
+            does not tell or the phrase is still being said.
           type: boolean
         origin:
           $ref: "#/components/schemas/ScreenReaderUtteranceOrigin"
+        startedAt:
+          description: >-
+            When the voice began saying it (`timestamp` is when the reader asked to). Absent when the device does
+            not tell, the voice has not begun it yet, or it was dropped before it began.
+          type: string
+          format: date-time
+        endedAt:
+          description: >-
+            When the voice stopped saying it, at its end or cut short. Absent when the device does not tell or it
+            is still being said.
+          type: string
+          format: date-time
     ApplicationAnnouncementKind:
       type: string
       enum: [announcement, screenChanged, layoutChanged, liveRegion, paneTitle]

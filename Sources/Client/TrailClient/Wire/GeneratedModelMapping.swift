@@ -1685,7 +1685,8 @@ extension GeneratedModelMapper {
             byteCount: source.byteCount,
             codec: source.codec.flatMap { CaptureCodec(rawValue: $0.rawValue) },
             durationMilliseconds: source.durationMilliseconds,
-            frames: source.frames
+            frames: source.frames,
+            captionsPath: source.captionsPath
         )
     }
 

@@ -15,4 +15,5 @@ MCP `capture_screen` takes the following arguments for the same start.
 1. Save the `captureId` from the start result with device and start time. Record only the authorized steps. Stop your own recording on success, failure or interruption.
 2. Replace `example-id` with that exact ID in `trail capture video stop example-id` or use `capture_screen` with `action` set to `stop_video` and `captureId`. Check finalization, duration and sound status. A sound setting alone cannot prove audible speech.
 3. After a lost reply, check `trail capture show example-id` or `get_capture`. If the ID is missing, filter `list_captures` by device and compare type, time and app. Never assume the first result is yours. If identity is unclear, stop and report the uncertainty. Never repeat a start blindly.
-4. Review privacy before `transfer_capture` with `action` set to `export`. Keep originals local and share only approved, redacted evidence.
+4. With the screen reader on, the video keeps what it said. The export carries it as a subtitle track and a `.srt` beside the file (`captionsPath`). `trail screen-reader caption-panel on` also shows the reader's own caption strip in the picture where supported.
+5. Review privacy before `transfer_capture` with `action` set to `export`. Keep originals local and share only approved, redacted evidence.

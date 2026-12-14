@@ -10,6 +10,7 @@ enum ScreenReaderTool {
         case command = "do"
         case move
         case rate
+        case captionPanel
     }
 
     private struct Arguments: Decodable, Sendable {
@@ -41,15 +42,15 @@ enum ScreenReaderTool {
                 .readOnly(
                     name: "get_screen_reader",
                     title: "Get screen reader",
-                    description: "The device's screen reader (VoiceOver/TalkBack): status (on, which, speech rate in the reader's own scale), or read cursor (element under its focus), speech (what it said; phrases of one piece of feedback share a group) or announcements (what the app asked it to say) since a mark; read again from next.",
+                    description: "The device's screen reader (VoiceOver/TalkBack): status (on, which, speech rate in the reader's own scale, caption panel), or read cursor (element under its focus), speech (what it said; phrases of one piece of feedback share a group) or announcements (what the app asked it to say) since a mark; read again from next.",
                     operations: ["status", "read"],
                     outputSchema: TrailMCPToolSplitter.outputBranches(output, [0, 2])
                 ),
                 .mutating(
                     name: "set_screen_reader",
                     title: "Set screen reader",
-                    description: "set turns the device's screen reader on or off with `enabled` (Trail never does it by itself; off restores what Trail changed). rate sets its speech rate (`value` in the reader's scale: VoiceOver percent of its slider 0-100, 50 default; TalkBack multiplier, 1 normal; never restored on off). With the reader on, tap and the other gestures are the reader's: a tap focuses, a double tap activates; scroll still scrolls.",
-                    operations: ["set", "rate"],
+                    description: "set turns the device's screen reader on or off with `enabled` (Trail never does it by itself; off restores what Trail changed). rate sets its speech rate (`value` in the reader's scale: VoiceOver percent of its slider 0-100, 50 default; TalkBack multiplier, 1 normal; never restored on off). captionPanel shows or hides the reader's on-screen caption panel with `enabled` (VoiceOver on the iOS Simulator; never restored on off). With the reader on, tap and the other gestures are the reader's: a tap focuses, a double tap activates; scroll still scrolls.",
+                    operations: ["set", "rate", "captionPanel"],
                     destructive: false,
                     idempotent: true,
                     outputSchema: TrailMCPToolSplitter.outputBranches(output, [0])
@@ -101,6 +102,15 @@ enum ScreenReaderTool {
                             throw TrailMCPArgumentError(message: "rate needs value, in the reader's scale (status shows it).")
                         }
                         let result = try await client.setScreenReaderSpeechRate(deviceID: deviceID, value: value)
+                        return try TrailMCPResult.success(
+                            text: screenReaderStateSummary(result),
+                            output: try TrailMCPResult.isoDated(result)
+                        )
+                    case .captionPanel:
+                        guard let shown = decoded.enabled else {
+                            throw TrailMCPArgumentError(message: "captionPanel needs enabled: true shows the panel, false hides it.")
+                        }
+                        let result = try await client.setScreenReaderCaptionPanel(deviceID: deviceID, shown: shown)
                         return try TrailMCPResult.success(
                             text: screenReaderStateSummary(result),
                             output: try TrailMCPResult.isoDated(result)
@@ -157,6 +167,7 @@ enum ScreenReaderTool {
                 "mark": TrailMCPSchema.integer(minimum: 0), "group": TrailMCPSchema.string(),
                 "interrupted": TrailMCPSchema.boolean(),
                 "origin": TrailMCPSchema.string(enum: ScreenReaderUtteranceOrigin.allCases.map(\.rawValue)),
+                "startedAt": TrailMCPSchema.string(), "endedAt": TrailMCPSchema.string(),
             ],
             required: ["text", "timestamp", "mark"]
         )
@@ -180,7 +191,9 @@ enum ScreenReaderTool {
         )
         return TrailMCPSchema.rootAnyOf([
             TrailMCPSchema.object(
-                properties: base.merging(["state": state, "speechRate": speechRate]) { _, new in new },
+                properties: base.merging([
+                    "state": state, "speechRate": speechRate, "captionPanel": TrailMCPSchema.boolean(),
+                ]) { _, new in new },
                 required: required + ["state"]
             ),
             TrailMCPSchema.object(
@@ -239,6 +252,11 @@ enum ScreenReaderTool {
             properties: ["value": TrailMCPSchema.number()],
             required: ["value"]
         ),
+        operation(
+            .captionPanel,
+            properties: ["enabled": TrailMCPSchema.boolean(description: "true shows the caption panel, false hides it.")],
+            required: ["enabled"]
+        ),
     ])
 
     private static func operation(
@@ -257,7 +275,7 @@ enum ScreenReaderTool {
 
     private static func decode(_ arguments: [String: Value]) throws -> Arguments {
         guard case .string(let raw)? = arguments["operation"], let operation = Operation(rawValue: raw) else {
-            throw TrailMCPArgumentError(message: "operation must be status, read, set, rate, do or move.")
+            throw TrailMCPArgumentError(message: "operation must be status, read, set, rate, captionPanel, do or move.")
         }
         let allowed: Set<String> = switch operation {
         case .status: ["operation", "deviceId"]
@@ -266,16 +284,21 @@ enum ScreenReaderTool {
         case .command: ["operation", "deviceId", "command"]
         case .move: ["operation", "deviceId", "elementId", "x", "y"]
         case .rate: ["operation", "deviceId", "value"]
+        case .captionPanel: ["operation", "deviceId", "enabled"]
         }
         return try TrailMCPArgumentDecoder.decode(Arguments.self, from: arguments, allowedKeys: allowed)
     }
 }
 
-/// "VoiceOver on, speech rate 50% (0%-100%, default 50%)."
+/// "VoiceOver on, speech rate 50% (0%-100%, default 50%), caption panel off."
 private func screenReaderStateSummary(_ result: ScreenReaderStateResult) -> String {
-    guard let rate = result.speechRate else { return result.state.summary + "." }
-    return result.state.summary + ", speech rate \(rate.summary) (\(rate.with(rate.minimum).summary)-"
-        + "\(rate.with(rate.maximum).summary), default \(rate.with(rate.defaultValue).summary))."
+    var text = result.state.summary
+    if let rate = result.speechRate {
+        text += ", speech rate \(rate.summary) (\(rate.with(rate.minimum).summary)-"
+            + "\(rate.with(rate.maximum).summary), default \(rate.with(rate.defaultValue).summary))"
+    }
+    if let panel = result.captionPanel { text += ", caption panel \(panel ? "on" : "off")" }
+    return text + "."
 }
 
 private func screenReaderReceiptSummary(_ receipt: ScreenReaderCommandResult) -> String {

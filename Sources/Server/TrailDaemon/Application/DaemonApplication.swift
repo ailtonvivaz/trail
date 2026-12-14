@@ -377,6 +377,11 @@ private let deviceModelStore: DaemonDeviceModelStore
     private let actionBatches = DaemonActionBatchController()
     /// The video being recorded on each device; at most one per device.
     private var videos: [DeviceID: DaemonVideoCaptureController] = [:]
+    /// One reader of each device's speech journal, shared by the screen reader topics and the
+    /// video recordings (which keep what the reader says on their timeline).
+    private(set) lazy var screenReaderSpeechFollower = ObservationTopicRegistry.makeScreenReaderSpeechFollower(
+        application: self
+    )
     private var videoWatchers: [String: Task<Void, Never>] = [:]
     /// The last 3D view a client drew of each foldable device, for its next image.
     private var drawnViews: [DeviceID: DaemonCaptureView] = [:]
@@ -1903,6 +1908,7 @@ private let deviceModelStore: DaemonDeviceModelStore
             )
             videos[deviceID] = controller
             watchUnexpectedTermination(controller, deviceID: deviceID)
+            await recordScreenReaderSpeech(controller, deviceID: deviceID)
             let status = await controller.status()
             fillApplication(status.manifest, deviceID: deviceID, owner: owner, video: controller)
             return status
@@ -1913,6 +1919,21 @@ private let deviceModelStore: DaemonDeviceModelStore
             )
             removeFolder(folder)
             throw error
+        }
+    }
+
+    /// Every video keeps what the device's screen reader says on its timeline, whenever the reader
+    /// is on: the follower reads the reader's journal only on its signals, and a reader that is off
+    /// says nothing.
+    private func recordScreenReaderSpeech(_ controller: DaemonVideoCaptureController, deviceID: DeviceID) async {
+        let batches = await screenReaderSpeechFollower.utterances(deviceID: deviceID)
+        await controller.recordSpeech(batches) { [weak self] mark in
+            guard let self else { throw CancellationError() }
+            return try await self.screenReaderSpeech(
+                deviceID: deviceID,
+                since: mark,
+                owner: try ObservationTopicRegistry.screenReaderObserverOwner(operation: "tools.screenReader.speech.read")
+            )
         }
     }
 
@@ -2039,6 +2060,8 @@ private let deviceModelStore: DaemonDeviceModelStore
         let store = captureStore
         let file = try store.makeExportFolder(captureID)
             .appendingPathComponent("\(manifest.displayName).\(manifest.kind == .image ? "png" : "mp4")")
+        // What the screen reader said: a subtitle track in the video and SubRip beside it.
+        let captions = manifest.video.map { DaemonVideoCaptions.read($0, directory: status.directory) } ?? []
         if manifest.kind == .video, !options.framed {
             guard let video = manifest.video else {
                 throw TrailError(code: .invalidArgument, message: "The video has no recorded frames to export.")
@@ -2049,6 +2072,7 @@ private let deviceModelStore: DaemonDeviceModelStore
                 directory: status.directory,
                 codec: options.codec,
                 rotateByHeldOrientation: manifest.device.platform == "ios" && manifest.device.kind == "physical",
+                captions: DaemonVideoCaptions.media(captions),
                 to: file
             )
             return DaemonCaptureExport(
@@ -2060,11 +2084,16 @@ private let deviceModelStore: DaemonDeviceModelStore
                 byteCount: export.byteCount,
                 codec: export.codec,
                 durationNanoseconds: export.durationNanoseconds,
-                frames: export.frames
+                frames: export.frames,
+                captions: DaemonVideoCaptions.writeSubRip(captions, beside: export.file)
             )
         }
         #if canImport(TrailMedia)
-        return try await DaemonCaptureMedia.export(manifest, folder: status.directory, options: options, to: file)
+        var export = try await DaemonCaptureMedia.export(manifest, folder: status.directory, options: options, to: file)
+        if manifest.kind == .video {
+            export.captions = DaemonVideoCaptions.writeSubRip(captions, beside: export.file)
+        }
+        return export
         #else
         throw TrailError(code: .capabilityUnavailable, message: "Framed exports need macOS.")
         #endif
@@ -2632,22 +2661,25 @@ private let deviceModelStore: DaemonDeviceModelStore
         deviceID: DeviceID,
         enabled: Bool?,
         speechRate: Double? = nil,
+        captionPanel: Bool? = nil,
         owner: SessionOwnerRequest
     ) async throws -> ScreenReaderStateResult {
         try requireAdmission()
-        if enabled != nil, speechRate != nil {
+        let changes = [enabled != nil, speechRate != nil, captionPanel != nil].filter { $0 }.count
+        if changes > 1 {
             throw TrailError(
                 code: .invalidArgument,
-                message: "Turn the screen reader on or off, or set its speech rate: one change per request.",
-                details: [.init(key: "field", value: "speechRate")]
+                message: "Turn the screen reader on or off, set its speech rate or its caption panel: one change per request.",
+                details: [.init(key: "field", value: captionPanel != nil ? "captionPanel" : "speechRate")]
             )
         }
         // A refused or unconfirmed change may still have moved the reader: tell the observers.
-        defer { if enabled != nil || speechRate != nil { screenReaderSignal.notify(deviceID) } }
+        defer { if changes > 0 { screenReaderSignal.notify(deviceID) } }
         return try await runtimeService.screenReaderState(
             deviceID: deviceID,
             enabled: enabled,
             speechRate: speechRate,
+            captionPanel: captionPanel,
             owner: owner
         )
     }
@@ -2677,6 +2709,19 @@ private let deviceModelStore: DaemonDeviceModelStore
     ) async throws -> DaemonRuntimeService.ScreenReaderReadResult {
         try requireAdmission()
         return try await runtimeService.screenReaderRead(deviceID: deviceID, read: read, since: since, owner: owner)
+    }
+
+    /// The reader's speech after `since`, as `screenReaderRead(read: "speech")` gives it.
+    func screenReaderSpeech(
+        deviceID: DeviceID,
+        since: ScreenReaderSpeechMark?,
+        owner: SessionOwnerRequest
+    ) async throws -> ScreenReaderSpeechResult {
+        let result = try await screenReaderRead(deviceID: deviceID, read: "speech", since: since, owner: owner)
+        guard case let .speech(speech) = result else {
+            throw TrailError(code: .internal, message: "A speech read answered another read.")
+        }
+        return speech
     }
 
     func samplePerformance(

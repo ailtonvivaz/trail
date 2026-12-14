@@ -48,6 +48,17 @@ public protocol ScreenReaderToolProvider: ToolProvider {
         _ value: Double,
         for context: ToolSessionContext
     ) async throws -> ScreenReaderSpeechRate
+
+    /// Whether the reader shows what it says in its own caption panel; nil where the device
+    /// cannot read and set it.
+    func screenReaderCaptionPanel(for context: ToolSessionContext) async throws -> Bool?
+
+    /// Shows or hides the reader's caption panel and returns it read back. Like the speech rate,
+    /// it is the person's preference: Trail writes it only when asked and never restores it.
+    func setScreenReaderCaptionPanel(
+        _ shown: Bool,
+        for context: ToolSessionContext
+    ) async throws -> Bool
 }
 
 public extension ScreenReaderToolProvider {
@@ -60,6 +71,30 @@ public extension ScreenReaderToolProvider {
         for _: ToolSessionContext
     ) async throws -> ScreenReaderSpeechRate {
         throw ScreenReaderSpeechRateSupport.unsupported(providerID: providerID)
+    }
+
+    func screenReaderCaptionPanel(for _: ToolSessionContext) async throws -> Bool? {
+        nil
+    }
+
+    func setScreenReaderCaptionPanel(_: Bool, for _: ToolSessionContext) async throws -> Bool {
+        throw ScreenReaderCaptionPanelSupport.unsupported(providerID: providerID)
+    }
+}
+
+/// Shared answers about the reader's caption panel.
+public enum ScreenReaderCaptionPanelSupport {
+    static let logger = TrailLogger(.tools, "screen-reader-caption-panel")
+
+    public static func unsupported(providerID: String) -> TrailError {
+        TrailError(
+            code: .capabilityUnavailable,
+            message: "This device's screen reader has no caption panel Trail can show or hide.",
+            details: [
+                .init(key: "providerId", value: providerID),
+                .init(key: "operation", value: ScreenReaderOperation.captionPanelSet),
+            ]
+        )
     }
 }
 
@@ -90,7 +125,8 @@ public extension TrailToolbox {
             sessionID: context.sessionID,
             generation: context.generation,
             state: state,
-            speechRate: await Self.speechRate(of: provider, for: context)
+            speechRate: await Self.speechRate(of: provider, for: context),
+            captionPanel: await Self.captionPanel(of: provider, for: context)
         )
     }
 
@@ -124,8 +160,60 @@ public extension TrailToolbox {
             sessionID: context.sessionID,
             generation: context.generation,
             state: try await provider.screenReaderState(for: context),
-            speechRate: rate
+            speechRate: rate,
+            captionPanel: await Self.captionPanel(of: provider, for: context)
         )
+    }
+
+    /// Shows or hides the reader's caption panel and returns the state with the panel read back.
+    func setScreenReaderCaptionPanel(
+        _ shown: Bool,
+        using access: DeviceSessionAccess
+    ) async throws -> ScreenReaderStateResult {
+        try Task.checkCancellation()
+        let context = ToolSessionContext(access: access)
+        let provider = try screenReaderProvider(for: context)
+        guard try await provider.screenReaderCaptionPanel(for: context) != nil else {
+            throw ScreenReaderCaptionPanelSupport.unsupported(providerID: provider.providerID)
+        }
+        let confirmed = Mutex<Bool?>(nil)
+        _ = try await access.performOrderedMutation(
+            label: shown ? "tools.screenReader.captionPanel.show" : "tools.screenReader.captionPanel.hide"
+        ) {
+            let panel = try await provider.setScreenReaderCaptionPanel(shown, for: context)
+            confirmed.withLock { $0 = panel }
+        }
+        guard let panel = confirmed.withLock({ $0 }), panel == shown else {
+            throw TrailError(
+                code: .actionOutcomeUnknown,
+                message: "The requested caption panel state could not be confirmed.",
+                details: [.init(key: "requested", value: shown ? "on" : "off")]
+            )
+        }
+        return ScreenReaderStateResult(
+            deviceID: context.deviceID,
+            sessionID: context.sessionID,
+            generation: context.generation,
+            state: try await provider.screenReaderState(for: context),
+            speechRate: await Self.speechRate(of: provider, for: context),
+            captionPanel: panel
+        )
+    }
+
+    /// The caption panel is a detail of the state read, like the speech rate.
+    private static func captionPanel(
+        of provider: any ScreenReaderToolProvider,
+        for context: ToolSessionContext
+    ) async -> Bool? {
+        do {
+            return try await provider.screenReaderCaptionPanel(for: context)
+        } catch {
+            ScreenReaderCaptionPanelSupport.logger.debug(
+                "Caption panel read failed; the state answers without it",
+                ["provider": .id(provider.providerID), "error": .error(error)]
+            )
+            return nil
+        }
     }
 
     /// The rate is a detail of the state read: a device whose rate read fails still answers on/off.
@@ -170,7 +258,8 @@ public extension TrailToolbox {
             sessionID: context.sessionID,
             generation: context.generation,
             state: state,
-            speechRate: await Self.speechRate(of: provider, for: context)
+            speechRate: await Self.speechRate(of: provider, for: context),
+            captionPanel: await Self.captionPanel(of: provider, for: context)
         )
     }
 

@@ -370,7 +370,8 @@ enum DaemonCaptureMedia {
             timelineFile: video.timeline,
             durationMilliseconds: video.durationNanoseconds.map { Int($0 / 1_000_000) },
             foldModel: foldModel(manifest),
-            audio: audio(video.sound)
+            audio: audio(video.sound),
+            captions: DaemonVideoCaptions.media(DaemonVideoCaptions.read(video, directory: folder))
         )
     }
 

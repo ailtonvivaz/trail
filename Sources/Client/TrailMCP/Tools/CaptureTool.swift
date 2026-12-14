@@ -170,6 +170,7 @@ enum CaptureTool {
                         )
                         let output = Output(captures: [], export: result.export, metadata: result.metadata)
                         let text = "Exported \(result.export.captureID) to \(result.export.path)."
+                            + (result.export.captionsPath.map { " Screen reader captions at \($0)." } ?? "")
                         if result.export.kind == .image, let png = readFile(URL(fileURLWithPath: result.export.path)) {
                             return try TrailMCPResult.image(text: text, png: png, output: try encoded(output))
                         }
@@ -480,6 +481,7 @@ enum CaptureTool {
                 "codec": TrailMCPSchema.string(enum: ["hevc", "h264"]),
                 "durationMilliseconds": TrailMCPSchema.integer(minimum: 0),
                 "frames": TrailMCPSchema.integer(minimum: 0),
+                "captionsPath": TrailMCPSchema.string(),
             ],
             required: ["captureId", "kind", "path", "width", "height", "byteCount"]
         )

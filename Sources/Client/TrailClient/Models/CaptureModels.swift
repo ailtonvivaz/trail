@@ -521,6 +521,8 @@ public struct CaptureExport: Codable, Hashable, Sendable {
     public let codec: CaptureCodec?
     public let durationMilliseconds: Int?
     public let frames: Int?
+    /// What the screen reader said during a video, as SubRip beside `path`; nil when it said nothing.
+    public let captionsPath: String?
 
     public init(
         captureID: String,
@@ -531,7 +533,8 @@ public struct CaptureExport: Codable, Hashable, Sendable {
         byteCount: Int,
         codec: CaptureCodec?,
         durationMilliseconds: Int?,
-        frames: Int?
+        frames: Int?,
+        captionsPath: String? = nil
     ) {
         self.captureID = captureID
         self.kind = kind
@@ -542,11 +545,12 @@ public struct CaptureExport: Codable, Hashable, Sendable {
         self.codec = codec
         self.durationMilliseconds = durationMilliseconds
         self.frames = frames
+        self.captionsPath = captionsPath
     }
 
     private enum CodingKeys: String, CodingKey {
         case captureID = "captureId"
-        case kind, path, width, height, byteCount, codec, durationMilliseconds, frames
+        case kind, path, width, height, byteCount, codec, durationMilliseconds, frames, captionsPath
     }
 }
 

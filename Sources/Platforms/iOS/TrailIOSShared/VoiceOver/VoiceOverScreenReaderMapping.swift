@@ -9,7 +9,10 @@ extension VoiceOverPhrase {
             timestamp: time,
             mark: ScreenReaderSpeechMark(mark),
             group: "r\(request)",
-            origin: origin.screenReaderOrigin
+            interrupted: interrupted,
+            origin: origin.screenReaderOrigin,
+            startedAt: startedAt,
+            endedAt: endedAt
         )
     }
 }

@@ -255,6 +255,7 @@ protocol TrailMCPClient: Sendable {
     /// compact snapshot projection.
     func screenReaderState(deviceID: String, enabled: Bool?) async throws -> ScreenReaderStateResult
     func setScreenReaderSpeechRate(deviceID: String, value: Double) async throws -> ScreenReaderStateResult
+    func setScreenReaderCaptionPanel(deviceID: String, shown: Bool) async throws -> ScreenReaderStateResult
     func regionalSettings(deviceID: String) async throws -> RegionalSettingsResult
     func applyRegionalChanges(
         deviceID: String,
@@ -692,6 +693,10 @@ extension TrailMCPClient {
     }
 
     func setScreenReaderSpeechRate(deviceID _: String, value _: Double) async throws -> ScreenReaderStateResult {
+        throw TrailClientError(code: .capabilityUnavailable, message: "The screen reader is unavailable.")
+    }
+
+    func setScreenReaderCaptionPanel(deviceID _: String, shown _: Bool) async throws -> ScreenReaderStateResult {
         throw TrailClientError(code: .capabilityUnavailable, message: "The screen reader is unavailable.")
     }
 

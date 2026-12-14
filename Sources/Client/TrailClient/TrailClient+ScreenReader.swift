@@ -12,6 +12,7 @@ public extension TrailClient {
                 deviceID: deviceID,
                 enabled: enabled,
                 speechRate: nil,
+                captionPanel: nil,
                 clientKind: clientKind,
                 clientInstanceID: clientInstanceID
             )
@@ -27,6 +28,22 @@ public extension TrailClient {
                 deviceID: deviceID,
                 enabled: nil,
                 speechRate: value,
+                captionPanel: nil,
+                clientKind: clientKind,
+                clientInstanceID: clientInstanceID
+            )
+        }
+    }
+
+    /// Shows or hides the reader's own caption panel and returns the state with the panel read back.
+    func setScreenReaderCaptionPanel(deviceID: String, shown: Bool) async throws -> ScreenReaderStateResult {
+        try validateOperationIdentity(deviceID: deviceID)
+        return try await withEnsuredHostWire { wire in
+            try await wire.screenReaderState(
+                deviceID: deviceID,
+                enabled: nil,
+                speechRate: nil,
+                captionPanel: shown,
                 clientKind: clientKind,
                 clientInstanceID: clientInstanceID
             )
@@ -89,6 +106,7 @@ protocol TrailClientScreenReaderWire: Sendable {
         deviceID: String,
         enabled: Bool?,
         speechRate: Double?,
+        captionPanel: Bool?,
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> ScreenReaderStateResult
@@ -122,6 +140,7 @@ extension TrailClientWire {
         deviceID: String,
         enabled: Bool?,
         speechRate: Double?,
+        captionPanel: Bool?,
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> ScreenReaderStateResult {
@@ -129,6 +148,7 @@ extension TrailClientWire {
             deviceID: deviceID,
             enabled: enabled,
             speechRate: speechRate,
+            captionPanel: captionPanel,
             clientKind: clientKind,
             clientInstanceID: clientInstanceID
         )
@@ -170,6 +190,7 @@ extension OpenAPIWireClient: TrailClientScreenReaderWire {
         deviceID: String,
         enabled: Bool?,
         speechRate: Double?,
+        captionPanel: Bool?,
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> ScreenReaderStateResult {
@@ -181,7 +202,8 @@ extension OpenAPIWireClient: TrailClientScreenReaderWire {
                     clientKind: kind(clientKind),
                     clientInstanceId: clientInstanceID,
                     enabled: enabled,
-                    speechRate: speechRate
+                    speechRate: speechRate,
+                    captionPanel: captionPanel
                 ))
             ) {
             case let .ok(response):
@@ -284,6 +306,7 @@ extension OpenAPIWireClient: TrailClientScreenReaderWire {
             generation: UInt64(body.generation),
             state: GeneratedModelMapper.screenReaderState(body.state),
             speechRate: body.speechRate.map(GeneratedModelMapper.screenReaderSpeechRate),
+            captionPanel: body.captionPanel,
             metadata: GeneratedModelMapper.metadata(body.metadata)
         )
     }
@@ -324,7 +347,9 @@ extension OpenAPIWireClient: TrailClientScreenReaderWire {
             mark: UInt64(max(0, source.mark)),
             group: source.group,
             interrupted: source.interrupted,
-            origin: source.origin.flatMap { ScreenReaderUtteranceOrigin(rawValue: $0.rawValue) }
+            origin: source.origin.flatMap { ScreenReaderUtteranceOrigin(rawValue: $0.rawValue) },
+            startedAt: source.startedAt,
+            endedAt: source.endedAt
         )
     }
 

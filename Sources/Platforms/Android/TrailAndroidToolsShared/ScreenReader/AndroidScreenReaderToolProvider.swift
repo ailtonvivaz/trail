@@ -398,14 +398,19 @@ package extension AndroidToolsBacking {
         entries.filter { $0.kind == "utterance" && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
+    /// Trail's speech engine is TalkBack's voice: it gets a phrase when the voice begins it, so the
+    /// phrase's time is also when it was begun.
     static func utterances(_ entries: [AndroidRunnerScreenReaderEvents.Entry]) -> [ScreenReaderUtterance] {
         spokenUtterances(entries).map { entry in
-            ScreenReaderUtterance(
+            let time = Date(timeIntervalSince1970: Double(entry.timeMs) / 1_000)
+            return ScreenReaderUtterance(
                 text: entry.text,
-                timestamp: Date(timeIntervalSince1970: Double(entry.timeMs) / 1_000),
+                timestamp: time,
                 mark: ScreenReaderSpeechMark(entry.mark),
                 group: entry.group,
-                interrupted: entry.interrupted
+                interrupted: entry.interrupted,
+                startedAt: time,
+                endedAt: entry.endTimeMs.map { Date(timeIntervalSince1970: Double($0) / 1_000) }
             )
         }
     }
