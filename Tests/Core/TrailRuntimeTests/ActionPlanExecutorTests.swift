@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import TrailRuntime
 import TrailRuntimeTestSupport
@@ -46,6 +47,32 @@ struct ActionPlanExecutorTests {
         _ = await fixture.runtime.shutdown()
     }
 
+    @Test("A reference goes straight to its action, which answers stale_ref, with no implicit wait")
+    func staleReference() async throws {
+        let performer = StaleReferencePerformer()
+        let step = ActionPlanStep(
+            index: 0,
+            tool: "tap",
+            summary: "tap @e9",
+            timeoutMilliseconds: 10_000,
+            call: .input(
+                action: .element(.tap(
+                    application: .identifier(Self.applicationID),
+                    query: try ElementQuery(label: "Gone", stableID: "gone-element")
+                )),
+                completion: nil,
+                scrollIntoView: false,
+                expectScreenReader: nil
+            )
+        )
+        let result = await ActionPlanExecutor(performer: performer).run(try ActionPlan(steps: [step]))
+
+        #expect(result.steps[0].code == TrailErrorCode.targetNotFound.rawValue)
+        #expect(result.steps[0].message == StaleReferencePerformer.message)
+        // Then only the final screen read.
+        #expect(performer.calls.withLock { $0 } == ["input", "wait"])
+    }
+
     @Test("An unmet wait is sync_timeout (an unmet assertion is assertion_failed, above)")
     func unmetWait() async throws {
         let fixture = try Self.makeFixture()
@@ -71,6 +98,19 @@ struct ActionPlanExecutorTests {
         #expect(receipt.synchronization?.mode == .settled)
         #expect(result.steps[0].verdict == .passed)
         _ = await fixture.runtime.shutdown()
+    }
+
+    @Test("A step that names no app settles on the app last seen in focus, and on the image when none was")
+    func settlesOnFocusedApp() throws {
+        let typing = InputAction.physical(.typeFocused(text: "Ada"))
+
+        let focused = try ActionPlanExecutor.settledPolicy(for: typing, focused: Self.applicationID, timeout: 5_000)
+        let unknown = try ActionPlanExecutor.settledPolicy(for: typing, focused: nil, timeout: 5_000)
+
+        #expect(focused.signal == .semantic)
+        #expect(focused.applicationID == Self.applicationID)
+        #expect(unknown.signal == .visual)
+        #expect(unknown.applicationID == nil)
     }
 
     @Test("A step's own completion is kept")
@@ -328,5 +368,29 @@ private struct InterferingPerformer: ActionStepPerformer {
 
     func performApplicationOperation(_ operation: ActionPlanApplicationOperation) async throws -> ApplicationOperationReceipt {
         try await base.performApplicationOperation(operation)
+    }
+}
+
+/// Answers every input with the runtime's `stale_ref` refusal and records what was called before it.
+private final class StaleReferencePerformer: ActionStepPerformer, Sendable {
+    static let message = "The referenced element is not on the screen any more."
+    let calls = Mutex<[String]>([])
+
+    func performInput(_: InputActionRequest) async throws -> ActionReceipt {
+        calls.withLock { $0.append("input") }
+        throw TrailError(code: .targetNotFound, message: Self.message, details: [.init(key: "reason", value: "stale_ref")])
+    }
+
+    func waitForSynchronization(_: SynchronizationWaitRequest) async throws -> SynchronizationResult {
+        calls.withLock { $0.append("wait") }
+        throw TrailError(code: .internal, message: "No screen in this test.")
+    }
+
+    func scroll(_: ScrollRequest) async throws -> ScrollResult {
+        throw TrailError(code: .internal, message: "No scroll in this test.")
+    }
+
+    func performApplicationOperation(_: ActionPlanApplicationOperation) async throws -> ApplicationOperationReceipt {
+        throw TrailError(code: .internal, message: "No app in this test.")
     }
 }

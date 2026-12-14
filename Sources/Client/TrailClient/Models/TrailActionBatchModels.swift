@@ -68,6 +68,12 @@ public struct TrailActionBatchResult: Codable, Sendable, Hashable {
     public let steps: [TrailActionBatchStepResult]
     public let synchronization: SynchronizationResult?
 
+    private enum CodingKeys: String, CodingKey {
+        case batchID = "batchId"
+        case deviceID = "deviceId"
+        case verdict, startedAt, finishedAt, stoppedAt, steps, synchronization
+    }
+
     public init(
         batchID: String,
         deviceID: String,

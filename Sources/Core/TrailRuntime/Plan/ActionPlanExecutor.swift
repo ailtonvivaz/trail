@@ -6,7 +6,8 @@ import TrailLogging
 ///
 /// Rules, the same for an agent's batch and a Scenario:
 /// - an element step first waits for its target to be `actionable` (a single call acts on the screen
-///   it reads and does not wait; in a plan no agent looks between the steps);
+///   it reads and does not wait; in a plan no agent looks between the steps), except a reference
+///   (`@e3`), which names an element of the screen already shown and answers `stale_ref` at once;
 /// - an input step without `completion` waits for the screen to settle;
 /// - the first failure stops the plan and the steps after it are `skipped`; an input whose effect is
 ///   uncertain is never sent again;
@@ -64,6 +65,8 @@ public struct ActionPlanExecutor: Sendable {
     ) async -> ActionPlanResult {
         var result = initialResult(plan)
         await observe(result)
+        // The app the last read screen showed: a step that names none settles on it.
+        var application: String?
         for (position, step) in plan.steps.enumerated() {
             if Task.isCancelled {
                 fail(&result, at: position, code: ActionPlanStepResult.Code.cancelled, message: "The plan was cancelled.")
@@ -72,7 +75,8 @@ public struct ActionPlanExecutor: Sendable {
             result.steps[position].verdict = .running
             await observe(result)
             let started = uptimeMilliseconds()
-            let outcome = await execute(step)
+            let outcome = await execute(step, application: application)
+            application = outcome.synchronization?.terminalSnapshot?.applicationID ?? outcome.application ?? application
             result.steps[position].durationMilliseconds = uptimeMilliseconds() &- started
             result.steps[position].detail = outcome.detail
             if let synchronization = outcome.synchronization {
@@ -116,23 +120,31 @@ public struct ActionPlanExecutor: Sendable {
         var detail: ActionPlanStepDetail?
         /// The screen this step left, when it read one.
         var synchronization: SynchronizationResult?
+        /// The app in focus when the step read the screen before acting.
+        var application: String?
     }
 
-    func execute(_ step: ActionPlanStep) async -> Outcome {
+    /// `application`: the app the last read screen showed, for a step that names none.
+    func execute(_ step: ActionPlanStep, application: String?) async -> Outcome {
         let timeout = step.timeoutMilliseconds ?? Self.defaultTimeoutMilliseconds
         var sent = false
         do {
             switch step.call {
             case let .input(action, completion, scrollIntoView, expectScreenReader):
-                if case let .element(element) = action, !scrollIntoView {
-                    if let failure = try await awaitActionable(element, timeout: timeout) {
+                var focused = application
+                // A reference (`@e3`) names one element of the screen the caller was shown: it does
+                // not come back by waiting, and the action itself answers `stale_ref` at once.
+                if case let .element(element) = action, !scrollIntoView, element.query.stableID == nil {
+                    let actionable = try await awaitActionable(element, timeout: timeout)
+                    if let failure = actionable.failure {
                         return Outcome(failure: failure)
                     }
+                    focused = actionable.application ?? focused
                 }
                 let request = try InputActionRequest(
                     actionID: UUID().uuidString.lowercased(),
                     action: action,
-                    completion: completion ?? Self.settledPolicy(for: action, timeout: timeout),
+                    completion: completion ?? Self.settledPolicy(for: action, focused: focused, timeout: timeout),
                     scrollIntoView: scrollIntoView,
                     expectScreenReader: expectScreenReader
                 )
@@ -198,21 +210,24 @@ public struct ActionPlanExecutor: Sendable {
         }
     }
 
-    /// The implicit wait before an element step. `nil` = actionable.
-    func awaitActionable(_ element: ElementInputAction, timeout: UInt64) async throws -> Failure? {
+    /// The implicit wait before an element step: a failure, or the app the screen showed.
+    func awaitActionable(
+        _ element: ElementInputAction,
+        timeout: UInt64
+    ) async throws -> (failure: Failure?, application: String?) {
         let request = try Self.elementWait(
             ElementWaitCondition(query: element.query, until: .actionable),
             application: element.application,
             timeout: timeout
         )
         let result = try await performer.waitForSynchronization(request)
-        guard result.terminal != .satisfied else { return nil }
-        if let failure = Self.runtimeFailure(result) { return failure }
+        guard result.terminal != .satisfied else { return (nil, result.terminalSnapshot?.applicationID) }
+        if let failure = Self.runtimeFailure(result) { return (failure, nil) }
         let explanation = result.element.map(Self.explain) ?? "no read completed"
-        return Failure(
+        return (Failure(
             code: result.element.map { Self.code(for: $0.state) } ?? (result.failureCode ?? .targetNotFound).rawValue,
             message: "\(element.query.summary) was not actionable after \(timeout) ms: \(explanation)."
-        )
+        ), nil)
     }
 
     /// The settled wait after an application operation: semantic on the launched app, else visual.
@@ -314,10 +329,15 @@ public struct ActionPlanExecutor: Sendable {
 
     // MARK: Policies
 
-    /// The default completion of an input step: settled on the element's app (its accessibility
-    /// tree) when the step names one, else on the screen image.
-    static func settledPolicy(for action: InputAction, timeout: UInt64) throws -> InputCompletionPolicy {
-        var application: String?
+    /// The default completion of an input step: settled on an app's accessibility tree (the one the
+    /// step names, else the one in focus when the screen was last read), else on the screen image.
+    /// The image never settles while a text cursor blinks, so the tree is preferred whenever an app is known.
+    static func settledPolicy(
+        for action: InputAction,
+        focused: String?,
+        timeout: UInt64
+    ) throws -> InputCompletionPolicy {
+        var application = focused
         if case let .element(element) = action, case let .identifier(identifier) = element.application {
             application = identifier
         }
