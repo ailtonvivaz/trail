@@ -32,6 +32,10 @@ public final class IOSSimulatorAudioRoute: Sendable {
 
     static let systemDefault = "__sim__hostUseSystemDefaultDeviceUID"
 
+    /// The `reason` detail of the error when the simulator does not offer the requested input.
+
+    public static let inputNotOffered = "input_not_offered"
+
     private let connection: Connection
 
     public convenience init(udid: String) {
@@ -342,6 +346,18 @@ public final class IOSSimulatorAudioRoute: Sendable {
             acknowledge(token)
             try reply.get()
             let after = try port.read()
+            if !restoring, after.input != target, after.input != before.input, after.output == before.output {
+                // The simulator offers only devices that can be a default input, and routes any other
+                // UID to an input of its own choosing, often the Mac's microphone. Put the guest's
+                // input back rather than leave it listening to something nobody asked for.
+                if setOriginal { original = nil }
+                do {
+                    _ = try await change(port, from: after, to: before.input, restoring: true)
+                } catch {
+                    IOSSimulatorLog.runtime.debug("Could not put back the simulator audio input: \(error: error)")
+                }
+                throw Self.rejected
+            }
             guard after.input == target, after.output == before.output else {
                 // Another input in place now belongs to someone else, unless this route
                 // selected it before this change.
@@ -374,6 +390,11 @@ public final class IOSSimulatorAudioRoute: Sendable {
             code: .actionOutcomeUnknown,
             message: "The simulator is still changing its audio input. Try again.",
             retryable: true
+        )
+        private static let rejected = TrailError(
+            code: .capabilityUnavailable,
+            message: "The simulator does not offer the selected input device.",
+            details: [.init(key: "reason", value: IOSSimulatorAudioRoute.inputNotOffered)]
         )
         private static let changed = TrailError(
             code: .deviceChanged,

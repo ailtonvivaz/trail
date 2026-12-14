@@ -65,6 +65,22 @@ struct IOSSimulatorAudioRouteTests {
             #expect(port.writes == [systemInput, "trail", "input-a"])
         }
 
+        @Test("A device the simulator does not offer puts the guest's input back")
+        func substituted() async throws {
+            let port = FakeAudioPort(input: "input-a")
+            let route = IOSSimulatorAudioRoute { port }
+            port.next = .substituted
+
+            let error = await #expect(throws: TrailError.self) { try await route.select(.device(uid: "trail")) }
+            #expect(error?.code == .capabilityUnavailable)
+            #expect(error?.details.contains { $0.value == IOSSimulatorAudioRoute.inputNotOffered } == true)
+            #expect(port.read().input == "input-a")
+            #expect(port.writes == ["trail", "input-a"])
+            #expect(try await !route.restore())
+            #expect(port.writes == ["trail", "input-a"])
+            #expect(!port.observing)
+        }
+
         @Test("A device needs no default input on the Mac")
         func deviceWithoutDefault() async throws {
             let port = FakeAudioPort(input: "input-a", defaultInput: nil)
@@ -273,7 +289,7 @@ struct IOSSimulatorAudioRouteTests {
 
 final class FakeAudioPort: IOSSimulatorAudioPort, Sendable {
     typealias Completion = @Sendable (Result<Void, TrailError>) -> Void
-    enum Reply: Sendable { case success, failure, ignored, changedOutput, deferred, delayedWrite, notify }
+    enum Reply: Sendable { case success, failure, ignored, changedOutput, deferred, delayedWrite, notify, substituted }
 
     static let failure = TrailError(code: .deviceNotReady, message: "Audio input unavailable.")
     let pending = AsyncStream<Completion>.makeStream()
@@ -321,7 +337,7 @@ final class FakeAudioPort: IOSSimulatorAudioPort, Sendable {
             current.next = .success
             if reply != .ignored, reply != .failure, reply != .delayedWrite {
                 current.audio = .init(
-                    input: uid, output: reply == .changedOutput ? "other" : current.audio.output,
+                    input: reply == .substituted ? "mac-microphone" : uid, output: reply == .changedOutput ? "other" : current.audio.output,
                     defaultInput: current.audio.defaultInput
                 )
             }

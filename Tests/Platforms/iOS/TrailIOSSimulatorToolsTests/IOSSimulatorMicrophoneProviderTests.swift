@@ -2,6 +2,7 @@ import CoreAudio
 import Foundation
 import Synchronization
 import Testing
+import TrailIOSSimulator
 @testable import TrailIOSSimulatorTools
 import TrailRuntime
 import TrailTools
@@ -113,6 +114,7 @@ private final class MicrophoneRig: Sendable {
     private struct State {
         var log: [String] = []
         var failure: String?
+        var selectError: TrailError?
         var owns = true
         var recording = false
         var change: (@Sendable () -> Void)?
@@ -123,6 +125,7 @@ private final class MicrophoneRig: Sendable {
     var log: [String] { state.withLock { $0.log } }
 
     func fail(_ operation: String) { state.withLock { $0.failure = operation } }
+    func failSelect(_ error: TrailError) { state.withLock { $0.selectError = error } }
 
     private func check(_ operation: String) throws {
         try state.withLock {
@@ -155,6 +158,7 @@ private final class MicrophoneRig: Sendable {
                     $0.log.append("select \(udid) \(input == .host ? "host" : "virtual")")
                 }
                 try check("select")
+                if let error = state.withLock({ $0.selectError }) { throw error }
             },
             owns: { [self] in state.withLock { $0.owns } },
             restore: { [self] in
@@ -235,6 +239,23 @@ struct IOSSimulatorSimulatedMicrophoneTests {
             "prepare 96000 loop=false", "observe SIMULATOR com.example.app", "select SIMULATOR virtual",
             "play", "stop", "close com.example.app", "stop", "restore",
         ])
+    }
+
+    @Test("A Trail Microphone the simulator does not offer asks for a reinstall and plays nothing")
+    func notOffered() async throws {
+        let provider = provider(device: 42)
+        rig.failSelect(TrailError(
+            code: .capabilityUnavailable, message: "not offered",
+            details: [.init(key: "reason", value: IOSSimulatorAudioRoute.inputNotOffered)]
+        ))
+        let error = await #expect(throws: TrailError.self) {
+            try await provider.apply(
+                MicrophoneSelection(source: "speech", applicationID: app, text: "hello"), deviceID: deviceID, applicationID: app
+            ) { _ in }
+        }
+        #expect(error?.code == .capabilityUnavailable)
+        #expect(error?.details.contains { $0.value == "trail microphone driver install" } == true)
+        #expect(!rig.log.contains("play"))
     }
 
     @Test("A new source during a recording plays only after the previous one stops")

@@ -216,6 +216,15 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
                     )
                 }
             }
+            if case .device = target, let routeError = error as? TrailError,
+               routeError.details.contains(where: { $0.key == "reason" && $0.value == IOSSimulatorAudioRoute.inputNotOffered }) {
+                // An older Trail Microphone that the simulator does not list as an input.
+                throw TrailError(
+                    code: .capabilityUnavailable,
+                    message: "The simulator does not offer Trail Microphone as an input. Install it again to update it.",
+                    details: [.init(key: "remediation", value: "trail microphone driver install")]
+                )
+            }
             throw error
         }
         inputs[id] = Input(token: token, route: route, close: close, playback: playback, onEvent: onEvent)

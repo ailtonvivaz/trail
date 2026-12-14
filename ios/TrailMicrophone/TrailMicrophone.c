@@ -1,7 +1,8 @@
 // Trail Microphone: a virtual audio device for simulators. Audio written to its output comes
 // back on its input after a fixed delay, so Trail can play a file or speech into the input an
-// app in a simulator records from. It cannot become the Mac's default device. Core Audio loads
-// it from /Library/Audio/Plug-Ins/HAL.
+// app in a simulator records from. It is offered as an input, which the iOS Simulator requires,
+// and never as the Mac's output or system sound device. Core Audio loads it from
+// /Library/Audio/Plug-Ins/HAL.
 
 #include <CoreAudio/AudioServerPlugIn.h>
 #include <mach/mach_time.h>
@@ -179,8 +180,10 @@ static OSStatus property(AudioObjectID id, const Address *a, UInt32 qsize, const
             case kAudioDevicePropertyClockIsStable: NUMBER(1);
             case kAudioDevicePropertyDeviceIsRunning: NUMBER(clients != 0);
             case kAudioDevicePropertyClockDomain:
+            // The iOS Simulator offers only devices that can be a default input, so the input scope
+            // says yes. The output never becomes the Mac's speaker or system sound device.
+            case kAudioDevicePropertyDeviceCanBeDefaultDevice: NUMBER(a->mScope == kAudioObjectPropertyScopeInput);
             case kAudioDevicePropertyIsHidden:
-            case kAudioDevicePropertyDeviceCanBeDefaultDevice:
             case kAudioDevicePropertyDeviceCanBeDefaultSystemDevice:
             case kAudioDevicePropertySafetyOffset: NUMBER(0);
             case kAudioDevicePropertyLatency: NUMBER(a->mScope == kAudioObjectPropertyScopeInput ? Delay : 0);
