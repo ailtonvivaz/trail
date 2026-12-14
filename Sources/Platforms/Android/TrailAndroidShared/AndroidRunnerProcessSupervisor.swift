@@ -62,8 +62,25 @@ package actor AndroidRunnerProcessSupervisor {
         Task {
             await process.waitUntilTerminal()
             self.removeTerminalProcess(serial: serial, identity: identity)
+            await Self.logOutcome(of: process, serial: serial)
         }
         return process
+    }
+
+    /// Says how the Runner's instrumentation ended. The Runner reports why it closed only in the result
+    /// `am instrument -w` prints, so a generation that ends on its own would otherwise leave no trace.
+    private static func logOutcome(of process: any AndroidRunnerRunningProcess, serial: String) async {
+        do {
+            let result = try await process.wait()
+            let outcome = AndroidRunnerInstrumentationOutcome(output: result.standardOutput)
+            AndroidLog.runner.debug(
+                "android_runner_instrumentation_ended serial=\(serial, privacy: .private) termination=\(String(describing: result.termination), privacy: .private) code=\(outcome.code ?? "none", privacy: .private) closed=\(outcome.closed ?? "none", privacy: .private) errorType=\(outcome.errorType ?? "none", privacy: .private) message=\(outcome.message ?? "none", privacy: .private)"
+            )
+        } catch {
+            AndroidLog.runner.debug(
+                "android_runner_instrumentation_outcome_unreadable serial=\(serial, privacy: .private) error=\(error: error)"
+            )
+        }
     }
 
     @discardableResult
@@ -206,5 +223,46 @@ package actor AndroidRunnerProcessSupervisor {
     private static func addingClamped(_ value: UInt64, to base: UInt64) -> UInt64 {
         let (result, overflow) = base.addingReportingOverflow(value)
         return overflow ? .max : result
+    }
+}
+
+/// The result `am instrument -w` prints when the Runner's instrumentation finishes: its result code and
+/// the keys the Runner puts in its result bundle (`closed`, and on failure `errorType` and `message`).
+package struct AndroidRunnerInstrumentationOutcome: Sendable, Equatable {
+    package let code: String?
+    package let closed: String?
+    package let errorType: String?
+    package let message: String?
+
+    package init(code: String?, closed: String?, errorType: String?, message: String?) {
+        self.code = code
+        self.closed = closed
+        self.errorType = errorType
+        self.message = message
+    }
+
+    package init(output: String) {
+        var results: [String: String] = [:]
+        var code: String?
+        for line in output.split(whereSeparator: \.isNewline) {
+            if let value = Self.value(of: line, after: "INSTRUMENTATION_CODE:") {
+                code = value
+            } else if let entry = Self.value(of: line, after: "INSTRUMENTATION_RESULT:"),
+                      let separator = entry.firstIndex(of: "=")
+            {
+                results[String(entry[..<separator])] = String(entry[entry.index(after: separator)...])
+            }
+        }
+        self.init(
+            code: code,
+            closed: results["closed"],
+            errorType: results["errorType"],
+            message: results["message"]
+        )
+    }
+
+    private static func value(of line: Substring, after prefix: String) -> String? {
+        guard line.hasPrefix(prefix) else { return nil }
+        return line.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
     }
 }

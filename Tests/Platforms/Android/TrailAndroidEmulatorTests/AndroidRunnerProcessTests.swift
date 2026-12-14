@@ -188,6 +188,36 @@ private actor ProcessCancellationProbe {
     }
 }
 
+@Suite("Android Runner instrumentation outcome")
+struct AndroidRunnerInstrumentationOutcomeTests {
+    @Test("Reads why a Runner generation ended from the instrumentation result")
+    func readsFailedOutcome() {
+        // What `am instrument -w` printed when a platform exception escaped the Runner's request loop.
+        let output = """
+        INSTRUMENTATION_STATUS: runnerReady=true
+        INSTRUMENTATION_STATUS: port=41234
+        INSTRUMENTATION_STATUS_CODE: 2
+        INSTRUMENTATION_RESULT: closed=false
+        INSTRUMENTATION_RESULT: errorType=java.lang.NullPointerException
+        INSTRUMENTATION_RESULT: message=NullPointerException
+        INSTRUMENTATION_CODE: 1
+        """
+
+        #expect(AndroidRunnerInstrumentationOutcome(output: output) == AndroidRunnerInstrumentationOutcome(
+            code: "1",
+            closed: "false",
+            errorType: "java.lang.NullPointerException",
+            message: "NullPointerException"
+        ))
+    }
+
+    @Test("A Runner killed before reporting leaves no outcome")
+    func killedRunnerHasNoOutcome() {
+        #expect(AndroidRunnerInstrumentationOutcome(output: "INSTRUMENTATION_STATUS_CODE: 2\n")
+            == AndroidRunnerInstrumentationOutcome(code: nil, closed: nil, errorType: nil, message: nil))
+    }
+}
+
 @Suite("Android Runner process supervisor")
 struct AndroidRunnerProcessSupervisorTests {
     @Test("Reuses one live process for an identical launch")
