@@ -2656,6 +2656,52 @@
         }
       }
     },
+    "screen_reader.caption_panel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caption Panel"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Painel de Legenda"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕面板"
+          }
+        }
+      }
+    },
+    "screen_reader.caption_panel_help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows what the reader says at the bottom of the screen, in screenshots and videos too. Turning the reader off keeps it."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra o que o leitor fala na parte de baixo da tela, também em capturas de tela e vídeos. Desativar o leitor não o desliga."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在屏幕底部显示屏幕阅读器所说的内容，截屏和视频中也会显示。关闭屏幕阅读器不会关闭它。"
+          }
+        }
+      }
+    },
     "screen_reader.physical_limited" : {
       "extractionState" : "manual",
       "localizations" : {

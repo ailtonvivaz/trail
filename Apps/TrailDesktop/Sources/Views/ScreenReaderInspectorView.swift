@@ -80,13 +80,25 @@ struct ScreenReaderInspectorView: View {
                     }
                     ScreenReaderCommandRows(controller: controller, platform: platform)
                 }
-                if let rate = controller.speechRate {
+                if controller.speechRate != nil || controller.captionPanel != nil {
                     Section {
-                        ScreenReaderSpeechRateRow(
-                            rate: rate,
-                            pending: controller.pendingSpeechRate,
-                            set: { controller.setSpeechRate($0) }
-                        )
+                        if let rate = controller.speechRate {
+                            ScreenReaderSpeechRateRow(
+                                rate: rate,
+                                pending: controller.pendingSpeechRate,
+                                set: { controller.setSpeechRate($0) }
+                            )
+                        }
+                        if let panel = controller.captionPanel {
+                            PendingToggle(
+                                isOn: panel,
+                                pending: controller.pendingCaptionPanel,
+                                set: { controller.setCaptionPanel($0) }
+                            ) {
+                                Text("screen_reader.caption_panel")
+                            }
+                            .help(Text("screen_reader.caption_panel_help"))
+                        }
                     }
                 }
                 if !isPhysical {

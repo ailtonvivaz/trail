@@ -53,6 +53,10 @@ final class ScreenReaderController {
     private(set) var speechRate: ScreenReaderSpeechRate?
     /// The rate the slider was released on while the device applies it.
     private(set) var pendingSpeechRate: Double?
+    /// Whether the reader's own caption panel shows; nil where the device cannot read and set it.
+    private(set) var captionPanel: Bool?
+    /// The value the caption panel switch was moved to while the device applies it.
+    private(set) var pendingCaptionPanel: Bool?
     private(set) var lastError: PresentationError?
     /// The last command's receipt says the reader did not react (`effect` `none`): neither the
     /// cursor nor the speech changed, so it may not have received the command.
@@ -125,6 +129,7 @@ final class ScreenReaderController {
         availability = .idle
         pendingEnabled = nil
         pendingSpeechRate = nil
+        pendingCaptionPanel = nil
         nextSpeechRate = nil
         observedSpeechRateDuringWrite = nil
         speechRateTask?.cancel()
@@ -164,6 +169,24 @@ final class ScreenReaderController {
             self.observedSpeechRateDuringWrite = nil
             self.pendingSpeechRate = nil
             self.speechRateTask = nil
+        }
+    }
+
+    func setCaptionPanel(_ shown: Bool) {
+        guard pendingCaptionPanel == nil, captionPanel != nil, captionPanel != shown else { return }
+        pendingCaptionPanel = shown
+        lastError = nil
+        let revision = lifecycleRevision
+        Task {
+            defer { if revision == self.lifecycleRevision { self.pendingCaptionPanel = nil } }
+            do {
+                let reading = try await service.setScreenReaderCaptionPanel(deviceID: deviceID, shown: shown)
+                guard revision == lifecycleRevision else { return }
+                captionPanel = reading.captionPanel
+            } catch {
+                guard revision == lifecycleRevision else { return }
+                lastError = PresentationError.map(error)
+            }
         }
     }
 
@@ -254,6 +277,7 @@ final class ScreenReaderController {
         } else {
             observedSpeechRateDuringWrite = .some(reading.speechRate)
         }
+        if pendingCaptionPanel == nil { captionPanel = reading.captionPanel }
         if state.enabled {
             await startFollowing(revision: revision)
         } else {

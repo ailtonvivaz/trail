@@ -5,19 +5,21 @@ import TrailClient
 /// `trail screen-reader` and the MCP `trail_screen_reader`. Speech is read by mark: each read
 /// returns `next`, and the next read from it never repeats a phrase. Its state, cursor and speech
 /// come by observation topic: the inspector never reads them on a timer.
-/// One reading of the reader: on/off and which, plus its speech rate where the device can read and
-/// set it (R5).
+/// One reading of the reader: on/off and which, plus its speech rate and caption panel where the
+/// device can read and set them.
 struct DesktopScreenReaderReading: Sendable, Hashable {
     let state: ScreenReaderState
     let speechRate: ScreenReaderSpeechRate?
+    let captionPanel: Bool?
 
-    init(state: ScreenReaderState, speechRate: ScreenReaderSpeechRate? = nil) {
+    init(state: ScreenReaderState, speechRate: ScreenReaderSpeechRate? = nil, captionPanel: Bool? = nil) {
         self.state = state
         self.speechRate = speechRate
+        self.captionPanel = captionPanel
     }
 
     init(_ result: ScreenReaderStateResult) {
-        self.init(state: result.state, speechRate: result.speechRate)
+        self.init(state: result.state, speechRate: result.speechRate, captionPanel: result.captionPanel)
     }
 }
 
@@ -26,6 +28,8 @@ protocol DesktopScreenReaderServicing: Sendable {
     func screenReaderState(deviceID: String, enabled: Bool?) async throws -> DesktopScreenReaderReading
     /// Writes the reader's speech rate in its own scale and returns the reading after it.
     func setScreenReaderSpeechRate(deviceID: String, value: Double) async throws -> DesktopScreenReaderReading
+    /// Shows or hides the reader's own caption panel and returns the reading after it.
+    func setScreenReaderCaptionPanel(deviceID: String, shown: Bool) async throws -> DesktopScreenReaderReading
     func performScreenReaderCommand(
         deviceID: String,
         command: ScreenReaderCommand
@@ -60,6 +64,10 @@ extension DesktopScreenReaderServicing {
     }
 
     func setScreenReaderSpeechRate(deviceID: String, value: Double) async throws -> DesktopScreenReaderReading {
+        throw Self.screenReaderUnavailable
+    }
+
+    func setScreenReaderCaptionPanel(deviceID: String, shown: Bool) async throws -> DesktopScreenReaderReading {
         throw Self.screenReaderUnavailable
     }
 
@@ -128,6 +136,10 @@ extension TrailDesktopService: DesktopScreenReaderServicing {
 
     func setScreenReaderSpeechRate(deviceID: String, value: Double) async throws -> DesktopScreenReaderReading {
         DesktopScreenReaderReading(try await client.setScreenReaderSpeechRate(deviceID: deviceID, value: value))
+    }
+
+    func setScreenReaderCaptionPanel(deviceID: String, shown: Bool) async throws -> DesktopScreenReaderReading {
+        DesktopScreenReaderReading(try await client.setScreenReaderCaptionPanel(deviceID: deviceID, shown: shown))
     }
 
     func performScreenReaderCommand(

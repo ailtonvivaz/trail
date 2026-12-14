@@ -157,6 +157,42 @@ struct ScreenReaderControllerTests {
 
         await controller.stop()
     }
+
+    @MainActor
+    @Test("The caption panel comes with the reading and is shown and hidden on the device")
+    func captionPanelReadAndWritten() async {
+        let service = ScreenReaderServiceSpy(
+            state: ScreenReaderState(enabled: true, reader: .voiceOver),
+            captionPanel: false
+        )
+        let controller = ScreenReaderController(deviceID: "ios:sim-1", service: service, isPhysical: false)
+
+        await controller.activate()
+        #expect(await eventually { controller.captionPanel == false })
+        controller.setCaptionPanel(true)
+        #expect(controller.pendingCaptionPanel == true)
+        #expect(await eventually { controller.pendingCaptionPanel == nil && controller.captionPanel == true })
+        #expect(await service.snapshot().captionPanelWrites == [true])
+        #expect(controller.lastError == nil)
+
+        await controller.stop()
+    }
+
+    @MainActor
+    @Test("A device without a caption panel offers none to write")
+    func noCaptionPanel() async {
+        let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: .talkBack))
+        let controller = ScreenReaderController(deviceID: "android-emulator:a", service: service, isPhysical: false)
+
+        await controller.activate()
+        #expect(await eventually { controller.availability == .ready })
+        #expect(controller.captionPanel == nil)
+        controller.setCaptionPanel(true)
+        #expect(controller.pendingCaptionPanel == nil)
+        #expect(await service.snapshot().captionPanelWrites.isEmpty)
+
+        await controller.stop()
+    }
 }
 
 private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAccessibilityServicing {
@@ -166,11 +202,14 @@ private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAcces
         let commands: [ScreenReaderCommand]
         let accessibilityCaptures: Int
         let speechRateWrites: [Double]
+        let captionPanelWrites: [Bool]
     }
 
     private let state: ScreenReaderState
     private var speechRate: ScreenReaderSpeechRate?
     private var speechRateWrites: [Double] = []
+    private var captionPanel: Bool?
+    private var captionPanelWrites: [Bool] = []
     private let speechRateError: (any Error)?
     private let commandResult: ScreenReaderCommandResult?
     private let commandError: (any Error)?
@@ -183,25 +222,33 @@ private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAcces
         state: ScreenReaderState,
         speechRate: ScreenReaderSpeechRate? = nil,
         speechRateError: (any Error)? = nil,
+        captionPanel: Bool? = nil,
         commandResult: ScreenReaderCommandResult? = nil,
         commandError: (any Error)? = nil
     ) {
         self.state = state
         self.speechRate = speechRate
         self.speechRateError = speechRateError
+        self.captionPanel = captionPanel
         self.commandResult = commandResult
         self.commandError = commandError
     }
 
     func screenReaderState(deviceID: String, enabled: Bool?) async throws -> DesktopScreenReaderReading {
-        DesktopScreenReaderReading(state: state, speechRate: speechRate)
+        DesktopScreenReaderReading(state: state, speechRate: speechRate, captionPanel: captionPanel)
     }
 
     func setScreenReaderSpeechRate(deviceID: String, value: Double) async throws -> DesktopScreenReaderReading {
         speechRateWrites.append(value)
         if let speechRateError { throw speechRateError }
         speechRate = speechRate?.with(value)
-        return DesktopScreenReaderReading(state: state, speechRate: speechRate)
+        return DesktopScreenReaderReading(state: state, speechRate: speechRate, captionPanel: captionPanel)
+    }
+
+    func setScreenReaderCaptionPanel(deviceID: String, shown: Bool) async throws -> DesktopScreenReaderReading {
+        captionPanelWrites.append(shown)
+        captionPanel = shown
+        return DesktopScreenReaderReading(state: state, speechRate: speechRate, captionPanel: captionPanel)
     }
 
     func performScreenReaderCommand(
@@ -221,7 +268,7 @@ private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAcces
     func observeScreenReader(
         deviceID: String
     ) async -> AsyncThrowingStream<DesktopObserved<Result<DesktopScreenReaderReading, any Error>>, any Error> {
-        let reading = DesktopScreenReaderReading(state: state, speechRate: speechRate)
+        let reading = DesktopScreenReaderReading(state: state, speechRate: speechRate, captionPanel: captionPanel)
         return AsyncThrowingStream { continuation in
             continuation.yield(.value(.success(reading)))
         }
@@ -297,7 +344,8 @@ private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAcces
             cursorSubscriptions: cursorSubscriptions,
             commands: commands,
             accessibilityCaptures: accessibilityCaptures,
-            speechRateWrites: speechRateWrites
+            speechRateWrites: speechRateWrites,
+            captionPanelWrites: captionPanelWrites
         )
     }
 }

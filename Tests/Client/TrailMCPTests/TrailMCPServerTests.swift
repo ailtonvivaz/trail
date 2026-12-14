@@ -319,7 +319,7 @@ struct TrailMCPServerTests {
             ("set_biometric_enrollment", nil),
             ("respond_biometric_prompt", nil),
             ("get_screen_reader", ["status", "read"]),
-            ("set_screen_reader", ["set", "rate"]),
+            ("set_screen_reader", ["set", "rate", "captionPanel"]),
             ("perform_screen_reader_action", ["do", "move"]),
             ("get_clipboard", nil),
             ("set_clipboard", nil),
@@ -374,8 +374,8 @@ struct TrailMCPServerTests {
         // 112 with remote access (status, disable, refuse, revoke); 113 with the screen
         // reader's speech rate; 115 with list_toolsets and set_toolsets; 116 with the platform setup read; 118 with its start and cancel; 120 with the location
         // trip, search and place operations (get/set/save/delete/control split); 122 with get/set_capture_settings;
-        // 124 with network sharing (status, disable).
-        #expect(variantCount == 124)
+        // 124 with network sharing (status, disable); 125 with the reader's caption panel.
+        #expect(variantCount == 125)
     }
 
     @Test("the daemon notice rides _meta once, on success and on failure, never in the structure")
