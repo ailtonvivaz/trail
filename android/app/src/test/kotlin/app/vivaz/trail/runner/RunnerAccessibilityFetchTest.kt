@@ -3,6 +3,8 @@ package app.vivaz.trail.runner
 import android.view.accessibility.AccessibilityNodeInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class RunnerAccessibilityFetchTest {
@@ -23,6 +25,25 @@ class RunnerAccessibilityFetchTest {
     assertEquals(AccessibilityNodeInfo.FLAG_PREFETCH_SIBLINGS, strategy and AccessibilityNodeInfo.FLAG_PREFETCH_SIBLINGS)
     assertEquals(0, strategy and AccessibilityNodeInfo.FLAG_PREFETCH_ANCESTORS)
     assertEquals("depthFirst+siblings+uninterruptible", runnerTraversalPrefetchLabel(strategy))
+  }
+
+  @Test
+  fun `A node read that the platform's integrity check breaks is a failed capture, not a dead Runner`() {
+    // Turning TalkBack off mid-read, getChild threw this NullPointerException from
+    // AccessibilityInteractionClient.checkFindAccessibilityNodeInfoResultIntegrity; escaping the
+    // request, it ended the instrumentation and with it the whole Session.
+    val platformFailure = NullPointerException()
+
+    val error = assertThrows(RunnerAccessibilityCaptureException::class.java) {
+      runnerPlatformChild<Unit> { throw platformFailure }
+    }
+
+    assertSame(platformFailure, error.cause)
+  }
+
+  @Test
+  fun `A child fetch passes its node through`() {
+    assertEquals(3, runnerPlatformChild { 3 })
   }
 
   private companion object {

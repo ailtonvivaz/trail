@@ -74,6 +74,10 @@ class TrailRunnerInstrumentation : Instrumentation() {
       if (error is RunnerInputOutcomeUnknownException) {
         // Never include the exception, request payload, selector or typed text here.
         Log.d(LOG_TAG, "Runner input outcome is unknown; closing the authenticated generation.")
+      } else {
+        // The class and the frames say where the generation broke; the message may carry request
+        // data, so it stays out.
+        Log.w(LOG_TAG, "Runner generation ended by " + describeWithoutMessages(error))
       }
       result.putString("closed", "false")
       result.putString("errorType", error.javaClass.name)
@@ -95,6 +99,14 @@ class TrailRunnerInstrumentation : Instrumentation() {
     }
   }
 
+  /** The class and frames of [error] and of each cause under it, never their messages. */
+  private fun describeWithoutMessages(error: Throwable): String =
+    generateSequence(error) { it.cause.takeIf { cause -> cause !== it } }
+      .take(MAXIMUM_LOGGED_CAUSES)
+      .joinToString("\nCaused by ") { throwable ->
+        throwable.javaClass.name + throwable.stackTrace.joinToString("") { "\n  at $it" }
+      }
+
   private fun safeMessage(error: Throwable): String =
     when (error) {
       is IllegalArgumentException,
@@ -107,5 +119,6 @@ class TrailRunnerInstrumentation : Instrumentation() {
     private const val STATUS_READY = 2
     private const val RESULT_OK = 0
     private const val RESULT_FAILED = 1
+    private const val MAXIMUM_LOGGED_CAUSES = 5
   }
 }

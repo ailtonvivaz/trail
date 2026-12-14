@@ -629,9 +629,10 @@ struct AndroidRunnerConnectionTests {
         clock.advance(by: 5_000_000_000)
         await #expect(throws: TrailError.self) { _ = try await first.value }
 
-        // Still draining (1 pending sleep); the queued read adds its exchange bound and timer.
+        // Still draining (1 pending sleep); the queued read adds its timer. Its exchange bound
+        // starts only at dispatch.
         let queued = Task { try await connection.capturePerception(request) }
-        await clock.waitForPendingSleeps(3)
+        await clock.waitForPendingSleeps(2)
         clock.advance(by: 5_000_000_000)
         do {
             _ = try await queued.value
@@ -647,6 +648,83 @@ struct AndroidRunnerConnectionTests {
 
         #expect(await fixture.responder.perceptionCount == 0)
         #expect(await fixture.socket.closeCount == 0)
+    }
+
+    @Test(
+        "An action queued behind a slow read gets its whole deadline from dispatch",
+        .timeLimit(.minutes(1)),
+    )
+    func actionQueuedBehindDrainKeepsItsDeadline() async throws {
+        // A tap sent while a settle read drained a late answer was dispatched near the end of its
+        // deadline and cut a moment later: the action became uncertain and the channel closed.
+        let clock = FakeRuntimeClock()
+        let fixture = try Self.makeFixture(blockScreenResponse: true, actionResponse: .blocked)
+        let connection = try await AndroidRunnerConnection.open(
+            transport: fixture.transport,
+            expectation: fixture.expectation,
+            secret: fixture.secret,
+            clock: clock,
+        )
+        let start = clock.now()
+        let second: UInt64 = 1_000_000_000
+
+        let read = Task { try await connection.screenGeometry() }
+        await fixture.responder.waitForScreenCount(1)
+        await clock.waitForSleep(untilMonotonicNanoseconds: start + 5 * second)
+        clock.advance(by: 5 * second)
+        await #expect(throws: TrailError.self) { _ = try await read.value }
+
+        // Home's deadline is 7 s; the action waits in the queue for 6.9 s of it.
+        let action = Task { try await connection.performInput(Self.homeRequest()) }
+        await clock.waitForSleep(untilMonotonicNanoseconds: start + 12 * second)
+        clock.advance(by: 6_900_000_000)
+        await fixture.responder.releaseScreenResponse()
+        await fixture.responder.waitForActionCount(1)
+
+        // The Runner answers 0.6 s after dispatch: past the deadline counted from the call, well
+        // inside the one counted from dispatch.
+        clock.advance(by: 600_000_000)
+        await fixture.responder.releaseActionResponse()
+        _ = try await action.value
+
+        #expect(await fixture.socket.closeCount == 0)
+        #expect(await fixture.forward.closeCount == 0)
+    }
+
+    @Test("A ping dispatched late and never answered still closes the channel", .timeLimit(.minutes(1)))
+    func lateDispatchedPingStillTimesOut() async throws {
+        let clock = FakeRuntimeClock()
+        let fixture = try Self.makeFixture(maximumPingResponses: 1, blockScreenResponse: true)
+        let connection = try await AndroidRunnerConnection.open(
+            transport: fixture.transport,
+            expectation: fixture.expectation,
+            secret: fixture.secret,
+            clock: clock,
+        )
+        let start = clock.now()
+        let second: UInt64 = 1_000_000_000
+
+        let read = Task { try await connection.screenGeometry() }
+        await fixture.responder.waitForScreenCount(1)
+        await clock.waitForSleep(untilMonotonicNanoseconds: start + 5 * second)
+        clock.advance(by: 5 * second)
+        await #expect(throws: TrailError.self) { _ = try await read.value }
+
+        let ping = Task { try await connection.ping() }
+        await clock.waitForSleep(untilMonotonicNanoseconds: start + 10 * second)
+        clock.advance(by: 4_900_000_000)
+        await fixture.responder.releaseScreenResponse()
+        await fixture.responder.waitForPingCount(2)
+
+        clock.advance(by: 5 * second)
+        do {
+            try await ping.value
+            Issue.record("Expected the unanswered ping to time out.")
+        } catch let error as TrailError {
+            #expect(error.code == .timeout)
+            #expect(!error.sparesSession)
+        }
+        #expect(await fixture.socket.closeCount == 1)
     }
 
     @Test("Cancelling a dispatched read abandons it without closing the Runner channel")

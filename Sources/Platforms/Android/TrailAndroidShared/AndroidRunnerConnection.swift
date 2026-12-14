@@ -41,16 +41,32 @@ private enum AndroidRunnerRequestGateError: Error, Sendable {
 }
 
 private actor AndroidRunnerExchangeDispatchState {
-    private(set) var started = false
+    /// The monotonic time the exchange reached the Runner, once it has.
+    private(set) var startedAt: UInt64?
     private var abandonedBeforeDispatch = false
+    /// The caller's deadline passed while the exchange was still queued.
+    private(set) var withdrawnAtDeadline = false
 
-    /// Marks the exchange dispatched. Returns false, and dispatches nothing, when the caller
-    /// already gave up on it while it was still queued.
+    var started: Bool { startedAt != nil }
+
+    /// Marks the exchange dispatched at `now`. Returns false, and dispatches nothing, when the
+    /// caller already gave up on it while it was still queued.
     @discardableResult
-    func markStarted() -> Bool {
+    func markStarted(at now: UInt64) -> Bool {
         guard !abandonedBeforeDispatch else { return false }
-        started = true
+        startedAt = now
         return true
+    }
+
+    /// At the caller's deadline: withdraws an exchange still queued (nil), or returns when the
+    /// dispatched one reached the Runner, so its answer gets its own full window from there.
+    func expireOrDispatchTime() -> UInt64? {
+        guard let startedAt else {
+            abandonedBeforeDispatch = true
+            withdrawnAtDeadline = true
+            return nil
+        }
+        return startedAt
     }
 
     /// Atomically gives up on a queued exchange: true when no byte was sent and none ever will
@@ -781,39 +797,38 @@ actor AndroidRunnerConnection: AndroidRunnerSessionCapabilityConnection,
         let runnerInstanceID = runnerInstanceID
         let dispatchState = AndroidRunnerExchangeDispatchState()
         do {
-            return try await withAndroidRunnerTimeout(
+            return try await Self.withDispatchDeadline(
                 nanoseconds: Self.actionDeadline(
                     request.action,
                     base: responseTimeoutNanoseconds,
                 ),
                 operation: "android-runner-action",
+                gate: gate,
+                dispatchState: dispatchState,
                 clock: clock,
             ) {
-                try await gate.withPermit {
-                    // From this exact point forward the transport may have accepted mutation
-                    // bytes. No failure beyond this fence is retryable by this generation.
-                    await dispatchState.markStarted()
-                    do {
-                        try await transport.sendBody(body)
-                        let response = try await transport.receiveBody()
-                        return try AndroidRunnerPrivateProtocol.actionResult(
-                            from: response,
-                            requestID: requestID,
-                            runnerInstanceID: runnerInstanceID,
-                            expectedRequest: request,
-                        )
-                    } catch {
-                        if let rejection = error as? TrailError,
-                           Self.isKnownActionRejection(rejection)
-                        {
-                            throw rejection
-                        }
-                        // Fence before `withPermit` executes its defer/release. Otherwise a
-                        // queued mutation could start in the gap before the outer catch closes
-                        // the uncertain generation.
-                        await gate.invalidate()
-                        throw error
+                // From this exact point forward the transport may have accepted mutation
+                // bytes. No failure beyond this fence is retryable by this generation.
+                do {
+                    try await transport.sendBody(body)
+                    let response = try await transport.receiveBody()
+                    return try AndroidRunnerPrivateProtocol.actionResult(
+                        from: response,
+                        requestID: requestID,
+                        runnerInstanceID: runnerInstanceID,
+                        expectedRequest: request,
+                    )
+                } catch {
+                    if let rejection = error as? TrailError,
+                       Self.isKnownActionRejection(rejection)
+                    {
+                        throw rejection
                     }
+                    // Fence before `withPermit` executes its defer/release. Otherwise a
+                    // queued mutation could start in the gap before the outer catch closes
+                    // the uncertain generation.
+                    await gate.invalidate()
+                    throw error
                 }
             }
         } catch {
@@ -867,34 +882,33 @@ actor AndroidRunnerConnection: AndroidRunnerSessionCapabilityConnection,
         let runnerInstanceID = runnerInstanceID
         let dispatchState = AndroidRunnerExchangeDispatchState()
         do {
-            try await withAndroidRunnerTimeout(
+            try await Self.withDispatchDeadline(
                 nanoseconds: responseTimeoutNanoseconds,
                 operation: "android-runner-pointer",
+                gate: gate,
+                dispatchState: dispatchState,
                 clock: clock,
             ) {
-                try await gate.withPermit {
-                    // Pointer phases are mutations as soon as the Runner can accept the frame.
-                    // A missing or malformed ACK fences the whole generation so a stale DOWN can
-                    // never overlap a later gesture on the same authenticated connection.
-                    await dispatchState.markStarted()
-                    do {
-                        try await transport.sendBody(body)
-                        let response = try await transport.receiveBody()
-                        try AndroidRunnerPrivateProtocol.validateInteractivePointerResult(
-                            from: response,
-                            requestID: requestID,
-                            runnerInstanceID: runnerInstanceID,
-                            expectedEvent: event,
-                        )
-                    } catch {
-                        if let rejection = error as? TrailError,
-                           Self.isKnownPointerRejection(rejection)
-                        {
-                            throw rejection
-                        }
-                        await gate.invalidate()
-                        throw error
+                // Pointer phases are mutations as soon as the Runner can accept the frame.
+                // A missing or malformed ACK fences the whole generation so a stale DOWN can
+                // never overlap a later gesture on the same authenticated connection.
+                do {
+                    try await transport.sendBody(body)
+                    let response = try await transport.receiveBody()
+                    try AndroidRunnerPrivateProtocol.validateInteractivePointerResult(
+                        from: response,
+                        requestID: requestID,
+                        runnerInstanceID: runnerInstanceID,
+                        expectedEvent: event,
+                    )
+                } catch {
+                    if let rejection = error as? TrailError,
+                       Self.isKnownPointerRejection(rejection)
+                    {
+                        throw rejection
                     }
+                    await gate.invalidate()
+                    throw error
                 }
             }
         } catch {
@@ -977,8 +991,10 @@ actor AndroidRunnerConnection: AndroidRunnerSessionCapabilityConnection,
 
     /// Runs one complete request/response exchange under the gate.
     ///
-    /// The caller waits at most `responseTimeoutNanoseconds`. What happens to an exchange the
-    /// caller stops waiting for depends on how far it got:
+    /// The caller waits at most `responseTimeoutNanoseconds` for an exchange still queued, and an
+    /// exchange dispatched near the end of that wait gets `responseTimeoutNanoseconds` from its
+    /// dispatch, so the longest wait is the time spent queued plus one response window. What happens
+    /// to an exchange the caller stops waiting for depends on how far it got:
     /// - still queued behind another exchange: it is withdrawn before any byte is sent, and the
     ///   caller gets a timeout marked `abandonedRunnerRead` (nothing was torn down);
     /// - dispatched and `drainsLateResponse` (reads): the Runner is answering, just slowly (an
@@ -1001,18 +1017,21 @@ actor AndroidRunnerConnection: AndroidRunnerSessionCapabilityConnection,
         let exchangeBound = drainsLateResponse
             ? max(lateResponseDrainNanoseconds, responseTimeoutNanoseconds)
             : responseTimeoutNanoseconds
+        // The Runner serves one request at a time, so an exchange can wait behind another before it is
+        // dispatched. Its response deadline runs from the dispatch: time spent queued is not the Runner
+        // failing to answer, and cutting an answer that is still on time would close a healthy channel.
         let exchange = Task<Value, any Error> {
             do {
-                return try await withAndroidRunnerTimeout(
-                    nanoseconds: exchangeBound,
-                    operation: operation,
-                    clock: clock,
-                ) {
-                    try await gate.withPermit {
-                        guard await dispatchState.markStarted() else {
-                            throw AndroidRunnerRequestGateError.cancelledBeforeAdmission
-                        }
-                        return try await body(transport, UUID().uuidString.lowercased())
+                return try await gate.withPermit {
+                    guard await dispatchState.markStarted(at: clock.now()) else {
+                        throw AndroidRunnerRequestGateError.cancelledBeforeAdmission
+                    }
+                    return try await withAndroidRunnerTimeout(
+                        nanoseconds: exchangeBound,
+                        operation: operation,
+                        clock: clock,
+                    ) {
+                        try await body(transport, UUID().uuidString.lowercased())
                     }
                 }
             } catch {
@@ -1028,10 +1047,20 @@ actor AndroidRunnerConnection: AndroidRunnerSessionCapabilityConnection,
         Task {
             race.resolve(await exchange.result)
         }
+        let responseTimeoutNanoseconds = responseTimeoutNanoseconds
         let timerDeadline = androidRunnerDeadline(after: responseTimeoutNanoseconds, on: clock)
         let timer = Task {
             do {
                 try await clock.sleep(untilMonotonicNanoseconds: timerDeadline)
+                if let startedAt = await dispatchState.expireOrDispatchTime() {
+                    let responseDeadline = monotonicDeadline(
+                        after: .nanoseconds(Int64(clamping: responseTimeoutNanoseconds)),
+                        from: startedAt,
+                    )
+                    if responseDeadline > timerDeadline {
+                        try await clock.sleep(untilMonotonicNanoseconds: responseDeadline)
+                    }
+                }
             } catch is CancellationError {
                 // The exchange finished first and cancelled this timer: nothing to report.
                 return
@@ -1085,6 +1114,63 @@ actor AndroidRunnerConnection: AndroidRunnerSessionCapabilityConnection,
             case .deadline:
                 throw Self.deadlineError(operation: operation)
             }
+        }
+    }
+
+    /// Runs a mutation once the gate admits it. Waiting in the queue is bounded by `nanoseconds` from
+    /// the call: a mutation still queued then is withdrawn and never dispatched. Once dispatched, its
+    /// answer gets the whole `nanoseconds` from the dispatch, so time spent behind another request
+    /// never cuts an answer that is still on time.
+    private static func withDispatchDeadline<Value: Sendable>(
+        nanoseconds: UInt64,
+        operation: String,
+        gate: AndroidRunnerRequestGate,
+        dispatchState: AndroidRunnerExchangeDispatchState,
+        clock: any RuntimeClock,
+        dispatch: @escaping @Sendable () async throws -> Value,
+    ) async throws -> Value {
+        let queueDeadline = androidRunnerDeadline(after: nanoseconds, on: clock)
+        let exchange = Task<Value, any Error> {
+            try await gate.withPermit {
+                guard await dispatchState.markStarted(at: clock.now()) else {
+                    throw AndroidRunnerRequestGateError.cancelledBeforeAdmission
+                }
+                return try await withAndroidRunnerTimeout(
+                    nanoseconds: nanoseconds,
+                    operation: operation,
+                    clock: clock,
+                    body: dispatch,
+                )
+            }
+        }
+        let withdrawal = Task {
+            do {
+                try await clock.sleep(untilMonotonicNanoseconds: queueDeadline)
+            } catch is CancellationError {
+                // The mutation finished first and cancelled this timer: nothing to withdraw.
+                return
+            } catch {
+                debugLog("android_runner_dispatch_timer_sleep_failed operation=\(operation) error=\(error)")
+            }
+            if await dispatchState.expireOrDispatchTime() == nil {
+                exchange.cancel()
+            }
+        }
+        defer { withdrawal.cancel() }
+        do {
+            return try await withTaskCancellationHandler {
+                try await exchange.value
+            } onCancel: {
+                exchange.cancel()
+            }
+        } catch {
+            guard await dispatchState.withdrawnAtDeadline else { throw error }
+            throw TrailError(
+                code: .timeout,
+                message: "The Android Runner operation exceeded its deadline.",
+                retryable: true,
+                details: [.init(key: "operation", value: operation)],
+            )
         }
     }
 
