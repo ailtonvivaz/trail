@@ -44,7 +44,9 @@ extension OpenAPIWireClient {
         let projection: Components.Schemas.PerceptionProjection? = agentEvidence ? .agent : nil
         do {
             let wireSteps = try steps.map(ActionBatchWireMapper.wireStep)
-            switch try await api.runActionBatch(
+            // A batch answers when its last step ends, up to the daemon's 240 s budget: past the
+            // ordinary 60 s (15 s over Remote) request timeout, so it goes on the long session.
+            switch try await deviceLifecycleAPI.runActionBatch(
                 headers: .init(xTrailProtocolVersion: requestedProtocol.description),
                 body: .json(.init(
                     deviceId: deviceID,

@@ -127,6 +127,24 @@ struct TrailMCPBatchToolTests {
         #expect(condition.value == (try ElementWaitCondition(query: ElementQuery(elementID: "e7"), until: .appears)))
         #expect(call.structuredContent?.objectValue?["passed"] == false)
     }
+
+    @Test("assert_element reads text that only starts like a reference as a value")
+    func assertLabelLikeReference() async throws {
+        let condition = Locked<ElementWaitCondition?>(nil)
+        var handlers = FakeTrailMCPClient.Handlers()
+        handlers.assertElement = { _, received in
+            condition.set(received)
+            return TrailElementAssertion(
+                passed: true,
+                synchronization: TrailMCPConformanceFixtures.fullSynchronizationResult(deviceID: Self.deviceID)
+            )
+        }
+        let tool = try Self.tool("assert_element", client: FakeTrailMCPClient(handlers: handlers))
+
+        _ = try await tool.handler(["query": "@elena", "until": "appears"])
+
+        #expect(condition.value == (try ElementWaitCondition(query: ElementQuery(value: "@elena"), until: .appears)))
+    }
 }
 
 /// A value a `@Sendable` fake handler writes and the test reads after the call.

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Trail Local API
-  version: 0.4.0
+  version: 0.3.0
   description: >-
     CLI and MCP use @session:<clientInstanceId>:<selector> for a default device.
     The daemon binds that default to a canonical device for its lifetime.
@@ -3387,7 +3387,9 @@ paths:
         element step first waits for its target to be actionable, and an input step without `completion` waits for
         the screen to settle. The first failing step stops the batch; the steps after it are skipped, and an input
         whose effect is uncertain is never sent again. `${NAME}` in a text argument takes its value from `secrets`,
-        which never appears in a result, a detail or a log. A step that erases app data requires Trail-Confirm.
+        which never appears in a result, a detail or a log. A step that erases app data requires Trail-Confirm. A batch
+        runs at most 240 s; past that the step it is on fails with `timeout` and the rest are skipped. One batch runs
+        per device at a time: another gets `claim_conflict`.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
         - $ref: "#/components/parameters/TrailConfirm"

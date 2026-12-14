@@ -280,7 +280,7 @@ struct ScreenStreamProtocolTests {
             type: "stream.statistics",
             correlationID: "stats",
             statistics: try sampleStatistics(),
-            protocolVersion: TrailProtocolVersion(major: 0, minor: 4)
+            protocolVersion: TrailProtocolVersion(major: 0, minor: 3)
         )
         let socket = FakeScreenStreamSocket(
             identity: .first,

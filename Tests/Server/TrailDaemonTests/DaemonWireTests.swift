@@ -619,7 +619,7 @@ struct DaemonWireTests {
                 return
             }
             #expect(statusCode == 426)
-            #expect(response.headers.xTrailProtocolVersion == "0.4")
+            #expect(response.headers.xTrailProtocolVersion == "0.3")
             #expect(try response.body.json.error.code == .protocolMismatch)
             #expect(await fixture.adapter.recordedEvents().isEmpty)
         }

@@ -195,6 +195,20 @@ struct ActionPlanExecutorTests {
         _ = await fixture.runtime.shutdown()
     }
 
+    @Test("Cancelled while the last step ends, the plan says cancelled, not passed")
+    func cancellationOnLastStep() async throws {
+        let fixture = try Self.makeFixture()
+        let plan = try ActionPlan(steps: [Self.tap("Continue", index: 0, timeout: 300)])
+        let result = try await Self.withAccess(fixture) { access in
+            let performer = InterferingPerformer(base: access, onInput: .cancelTask)
+            return await Task { await ActionPlanExecutor(performer: performer).run(plan) }.value
+        }
+
+        #expect(result.verdict == .cancelled)
+        #expect(result.steps.map(\.verdict) == [.passed])
+        _ = await fixture.runtime.shutdown()
+    }
+
     // MARK: Secrets and effects
 
     @Test("A secret never reaches a step's message or summary")

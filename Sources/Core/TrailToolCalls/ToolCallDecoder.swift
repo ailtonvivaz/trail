@@ -199,7 +199,7 @@ struct StepReader {
             guard !text.isEmpty else { throw error(field: field, "\(field) is not empty.") }
             return .object(ToolCallVariables.isElementReference(text) ? ["elementId": .string(text)] : ["value": .string(text)])
         case let .object(object)?:
-            let allowed: Set<String> = ["value", "label", "accessibilityIdentifier", "role", "index", "elementId"]
+            let allowed = ToolCallVariables.queryKeys
             if let unknown = Set(object.keys).subtracting(allowed).sorted().first {
                 throw error(field: "\(field).\(unknown)", "Unknown query key \(unknown). Keys: \(allowed.sorted().joined(separator: ", ")).")
             }
@@ -264,9 +264,12 @@ package enum ToolCallVariables {
         Set(ToolCallValue.object(step).strings.flatMap { names(in: $0) })
     }
 
+    /// The keys an element query takes, in a batch step and in `assert_element` alike.
+    package static let queryKeys: Set<String> = ["value", "label", "accessibilityIdentifier", "role", "index", "elementId"]
+
     /// `@e23`: the reference a snapshot printed for an element.
     package static func isElementReference(_ text: String) -> Bool {
-        text.count > 2 && text.hasPrefix("@e") && text.dropFirst(2).allSatisfy(\.isNumber)
+        text.count > 2 && text.hasPrefix("@e") && text.dropFirst(2).allSatisfy { $0.isASCII && $0.isWholeNumber }
     }
 }
 

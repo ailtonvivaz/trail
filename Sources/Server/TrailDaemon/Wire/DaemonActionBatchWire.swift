@@ -1,6 +1,7 @@
 import Foundation
 import OpenAPIRuntime
 import TrailAPITypes
+import TrailLogging
 import TrailRuntime
 import TrailToolCalls
 
@@ -350,13 +351,87 @@ enum DaemonActionBatchWire {
     }
 
     /// The value with every secret hidden, wherever a step put it (a field read back, a message).
+    ///
+    /// Only string values are masked, never keys, numbers or the JSON around them, so a short
+    /// secret cannot break the structure. A field of fixed vocabulary (an enum, a date) that only
+    /// happens to contain a secret is put back as it was when it no longer decodes: its value is
+    /// the schema's, not the secret's.
     static func masked<Value: Codable>(_ value: Value, _ mask: SecretMask) throws -> Value {
         guard !mask.isEmpty else { return value }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let text = String(decoding: try encoder.encode(value), as: UTF8.self)
-        return try decoder.decode(Value.self, from: Data(mask.apply(text).utf8))
+        let original = try JSONSerialization.jsonObject(with: try encoder.encode(value), options: [.fragmentsAllowed])
+        var tree = MaskedJSON.mask(original, mask)
+        for _ in 0..<64 {
+            let data = try JSONSerialization.data(withJSONObject: tree, options: [.fragmentsAllowed])
+            do {
+                return try decoder.decode(Value.self, from: data)
+            } catch let error as DecodingError {
+                guard let path = MaskedJSON.path(of: error),
+                      let restored = MaskedJSON.restore(tree, from: original, at: path)
+                else { throw error }
+                maskingLogger.debug("Batch masking kept a fixed-vocabulary field as it was", [
+                    "path": .private(path.map(\.stringValue).joined(separator: ".")),
+                ])
+                tree = restored
+            }
+        }
+        throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Masking the batch answer did not converge."))
+    }
+}
+
+private let maskingLogger = TrailLogger(.daemon, "action-batch")
+
+/// String leaves of a JSON tree, masked one by one.
+enum MaskedJSON {
+    static func mask(_ node: Any, _ mask: SecretMask) -> Any {
+        switch node {
+        case let text as String:
+            mask.apply(text)
+        case let object as [String: Any]:
+            object.mapValues { Self.mask($0, mask) }
+        case let array as [Any]:
+            array.map { Self.mask($0, mask) }
+        default:
+            node
+        }
+    }
+
+    static func path(of error: DecodingError) -> [any CodingKey]? {
+        switch error {
+        case let .dataCorrupted(context), let .typeMismatch(_, context), let .valueNotFound(_, context):
+            context.codingPath
+        case .keyNotFound:
+            nil
+        @unknown default:
+            nil
+        }
+    }
+
+    /// `tree` with the leaf at `path` taken from `original`; nil when that leaf was not changed by
+    /// masking, so putting it back would not help.
+    static func restore(_ tree: Any, from original: Any, at path: [any CodingKey]) -> Any? {
+        guard let key = path.first else {
+            guard let masked = tree as? String, let source = original as? String, masked != source else { return nil }
+            return source
+        }
+        let rest = Array(path.dropFirst())
+        if var object = tree as? [String: Any], let source = original as? [String: Any],
+           let child = object[key.stringValue], let sourceChild = source[key.stringValue]
+        {
+            guard let replaced = restore(child, from: sourceChild, at: rest) else { return nil }
+            object[key.stringValue] = replaced
+            return object
+        }
+        if var array = tree as? [Any], let source = original as? [Any], let index = key.intValue,
+           array.indices.contains(index), source.indices.contains(index)
+        {
+            guard let replaced = restore(array[index], from: source[index], at: rest) else { return nil }
+            array[index] = replaced
+            return array
+        }
+        return nil
     }
 }

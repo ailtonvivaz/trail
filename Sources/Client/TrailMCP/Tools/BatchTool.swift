@@ -171,7 +171,7 @@ enum BatchTool {
         var arguments = arguments
         switch arguments["query"] {
         case let .string(text)?:
-            arguments["query"] = text.hasPrefix("@e")
+            arguments["query"] = ToolCallVariables.isElementReference(text)
                 ? .object(["elementId": .string(String(text.dropFirst()))])
                 : .object(["value": .string(text)])
         case let .object(object)?:

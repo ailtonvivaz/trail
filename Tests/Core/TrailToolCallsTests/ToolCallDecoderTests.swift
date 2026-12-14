@@ -264,3 +264,13 @@ struct ToolCallDecoderBatchVariableTests {
         #expect(step.variables == ["PASSWORD"])
     }
 }
+
+@Suite("Element references")
+struct ToolCallElementReferenceTests {
+    @Test("Only @e and ASCII digits name an element", arguments: [
+        ("@e3", true), ("@e23", true), ("@e", false), ("@elena", false), ("@e²", false), ("@e٣", false), ("e3", false),
+    ])
+    func reference(text: String, isReference: Bool) {
+        #expect(ToolCallVariables.isElementReference(text) == isReference)
+    }
+}

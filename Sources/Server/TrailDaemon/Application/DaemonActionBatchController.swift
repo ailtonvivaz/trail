@@ -10,6 +10,9 @@ actor DaemonActionBatchController {
 
     static let retainedPerDevice = 20
     static let retention: TimeInterval = 60 * 60
+    /// The longest a batch runs. It stays under the clients' 300 s request budget, so a caller always
+    /// gets the answer instead of a transport timeout while the device goes on.
+    static let defaultBudget: Duration = .seconds(240)
 
     struct Entry: Sendable {
         let deviceID: DeviceID
@@ -22,9 +25,12 @@ actor DaemonActionBatchController {
     private var tasks: [String: Task<ActionPlanResult, Never>] = [:]
     private var runningByDevice: [DeviceID: String] = [:]
     private var closed = false
+    private var overBudget: Set<String> = []
     private let now: @Sendable () -> Date
+    private let budget: Duration
 
-    init(now: @escaping @Sendable () -> Date = { Date() }) {
+    init(budget: Duration = defaultBudget, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.budget = budget
         self.now = now
     }
 
@@ -50,7 +56,7 @@ actor DaemonActionBatchController {
             throw TrailError(
                 code: .claimConflict,
                 message: "A batch is already running on this device.",
-                details: [.init(key: "batchId", value: running)]
+                details: [.init(key: "deviceId", value: deviceID.rawValue)]
             )
         }
         let executor = ActionPlanExecutor(performer: performer, mask: validated.mask, now: now)
@@ -68,6 +74,15 @@ actor DaemonActionBatchController {
             }
         }
         tasks[batchID] = task
+        let budget = budget
+        let watchdog = Task {
+            do {
+                try await Task.sleep(for: budget)
+            } catch {
+                return
+            }
+            await self.stopOverBudget(batchID: batchID)
+        }
         Self.logger.info("Action batch started", [
             "batch": .id(batchID),
             "device": .id(deviceID.rawValue),
@@ -78,8 +93,35 @@ actor DaemonActionBatchController {
         } onCancel: {
             task.cancel()
         }
-        finish(batchID: batchID, deviceID: deviceID, result: result)
-        return result
+        watchdog.cancel()
+        let answered = overBudget.remove(batchID) == nil ? result : Self.overBudget(result, budget: budget)
+        finish(batchID: batchID, deviceID: deviceID, result: answered)
+        return answered
+    }
+
+    private func stopOverBudget(batchID: String) {
+        guard let task = tasks[batchID] else { return }
+        overBudget.insert(batchID)
+        Self.logger.info("Action batch ran past its budget", ["batch": .id(batchID)])
+        task.cancel()
+    }
+
+    static func seconds(_ duration: Duration) -> String {
+        let value = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
+        return value.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "en_US_POSIX")))
+    }
+
+    /// A batch stopped for running too long fails at the step it was on, with a timeout.
+    static func overBudget(_ result: ActionPlanResult, budget: Duration) -> ActionPlanResult {
+        guard result.verdict == .cancelled else { return result }
+        var answered = result
+        answered.verdict = .failed
+        if let index = answered.steps.firstIndex(where: { $0.code == ActionPlanStepResult.Code.cancelled }) {
+            answered.steps[index].verdict = .failed
+            answered.steps[index].code = TrailErrorCode.timeout.rawValue
+            answered.steps[index].message = "The batch ran longer than \(Self.seconds(budget)) s, so it stopped here; split it into shorter batches."
+        }
+        return answered
     }
 
     /// A batch by id: the live one while it runs, else the kept result.

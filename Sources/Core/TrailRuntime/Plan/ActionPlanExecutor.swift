@@ -97,7 +97,8 @@ public struct ActionPlanExecutor: Sendable {
             await observe(result)
             if result.verdict != .running { break }
         }
-        if result.verdict == .running { result.verdict = .passed }
+        // Cancelled while the last step read its screen: every step ran, but the caller stopped the plan.
+        if result.verdict == .running { result.verdict = Task.isCancelled ? .cancelled : .passed }
         if result.synchronization?.terminalSnapshot == nil, result.verdict != .cancelled {
             result.synchronization = await finalScreen() ?? result.synchronization
         }
