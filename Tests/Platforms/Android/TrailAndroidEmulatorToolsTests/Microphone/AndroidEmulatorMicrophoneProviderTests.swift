@@ -25,24 +25,81 @@ struct AndroidEmulatorMicrophoneProviderTests {
         )
     }
 
-    @Test("Only an Android Emulator offers file, speech and silence, never the Mac's input")
+    @Test("Only an Android Emulator offers sources; the Mac's input only with a host microphone")
     func capabilities() throws {
-        #expect(provider.permission == "managedByDevice")
-        #expect(provider.permission(for: deviceID) == "managedByDevice")
+        #expect(provider.permission == "unavailable")
         #expect(provider.supportedSources(for: deviceID) == ["file", "speech", "silence"])
+        let host = FakeHost()
+        let withHost = AndroidEmulatorMicrophoneProvider(
+            prepare: { _ in Data() }, host: host.host, connect: { _ in throw CancellationError() }, clock: clock
+        )
+        #expect(withHost.permission(for: deviceID) == "notDetermined")
+        #expect(withHost.supportedSources(for: deviceID) == ["host", "file", "speech", "silence"])
         for namespace in [DeviceNamespace.iOSSimulator, .iOSDevice, .androidDevice] {
-            #expect(provider.supportedSources(for: try DeviceID(namespace: namespace, nativeIdentifier: "TESTSERIAL01")).isEmpty)
+            #expect(withHost.supportedSources(for: try DeviceID(namespace: namespace, nativeIdentifier: "TESTSERIAL01")).isEmpty)
         }
+        #expect(host.calls.isEmpty)
     }
 
-    @Test("The Mac's input is refused with a remediation before the Runner hears of it")
+    @Test("Without a host microphone the Mac's input is refused before the Runner hears of it")
     func hostRefused() async {
         let error = await #expect(throws: TrailError.self) {
             try await apply(MicrophoneSelection(source: "host", applicationID: app)) { _ in }
         }
         #expect(error?.code == .capabilityUnavailable)
-        #expect(error?.details.contains { $0.key == "remediation" } == true)
         #expect(channel.calls.isEmpty)
+    }
+
+    @Test("The Mac's input asks for access on the choice, then opens only while the device records")
+    func hostLive() async throws {
+        let host = FakeHost()
+        let live = AndroidEmulatorMicrophoneProvider(
+            prepare: { _ in Issue.record("The Mac's input prepares no audio."); return Data() },
+            host: host.host, connect: { _ in throw CancellationError() }, clock: clock
+        )
+        let (events, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
+        var iterator = events.makeAsyncIterator()
+        try await live.apply(
+            MicrophoneSelection(source: "host", applicationID: app), deviceID: deviceID, packageName: app,
+            channel: { [channel] in channel }, onEvent: { sink.yield($0) }
+        )
+        #expect(host.calls == ["requestAccess"])
+        #expect(channel.calls.prefix(2) == ["changes", "setLive com.example.app"])
+
+        channel.update(recording: true, recordings: 1)
+        #expect(await iterator.next().map(describe) == "started")
+        #expect(host.calls == ["requestAccess", "capture"])
+        host.send(Data(count: 6))
+        await channel.streamed(bytes: 6)
+
+        channel.update(recording: false, recordings: 1)
+        #expect(await iterator.next().map(describe) == "finished 0.0")
+        #expect(host.calls == ["requestAccess", "capture", "stop"])
+    }
+
+    @Test("A capture that can't open reports a failed recording")
+    func hostCaptureFails() async throws {
+        let host = FakeHost(captureFails: true)
+        let live = AndroidEmulatorMicrophoneProvider(
+            prepare: { _ in Data() }, host: host.host, connect: { _ in throw CancellationError() }, clock: clock
+        )
+        let (events, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
+        var iterator = events.makeAsyncIterator()
+        try await live.apply(
+            MicrophoneSelection(source: "host", applicationID: app), deviceID: deviceID, packageName: app,
+            channel: { [channel] in channel }, onEvent: { sink.yield($0) }
+        )
+        channel.update(recording: true, recordings: 1)
+        #expect(await iterator.next().map(describe) == "started")
+        #expect(await iterator.next().map(describe) == "failed")
+    }
+
+    @Test("Live audio is cut into whole samples within the Runner's chunk limit")
+    func liveParts() {
+        let limit = AndroidRunnerPrivateProtocol.maximumMicrophoneChunkBytes
+        #expect(LiveMicrophone.parts(of: Data(count: 5)).map(\.count) == [4])
+        #expect(LiveMicrophone.parts(of: Data(count: limit + 2)).map(\.count) == [limit, 2])
+        #expect(LiveMicrophone.parts(of: Data(count: 1)).isEmpty)
     }
 
     @Test("A file plays from the app's recordings; each start and stop becomes an event in order")
@@ -184,6 +241,42 @@ private func describe(_ event: MicrophoneProviderEvent) -> String {
     }
 }
 
+/// The Mac's microphone as the test drives it.
+private final class FakeHost: AndroidEmulatorMicrophoneProvider.HostCapture, Sendable {
+    private struct State {
+        var calls: [String] = []
+        var onPCM: (@Sendable (Data) -> Void)?
+    }
+
+    private let state = Mutex(State())
+    private let captureFails: Bool
+
+    init(captureFails: Bool = false) {
+        self.captureFails = captureFails
+    }
+
+    var calls: [String] { state.withLock { $0.calls } }
+
+    var host: AndroidEmulatorMicrophoneProvider.Host {
+        .init(
+            permission: { "notDetermined" },
+            requestAccess: { [self] in state.withLock { $0.calls.append("requestAccess") } },
+            capture: { [self] _, onPCM in
+                if captureFails { throw TrailError(code: .forbidden, message: "No access in this test.") }
+                state.withLock {
+                    $0.calls.append("capture")
+                    $0.onPCM = onPCM
+                }
+                return self
+            }
+        )
+    }
+
+    func send(_ pcm: Data) { state.withLock { $0.onPCM }?(pcm) }
+
+    func stop() { state.withLock { $0.calls.append("stop") } }
+}
+
 /// A Runner microphone whose state the test drives; each update pushes a change.
 private final class FakeMicrophoneChannel: AndroidMicrophoneChannel, Sendable {
     private struct State {
@@ -195,6 +288,8 @@ private final class FakeMicrophoneChannel: AndroidMicrophoneChannel, Sendable {
         var sinks: [AsyncStream<Void>.Continuation] = []
         var ended = false
         var endWaiters: [CheckedContinuation<Void, Never>] = []
+        var streamedBytes = 0
+        var streamWaiters: [(Int, CheckedContinuation<Void, Never>)] = []
     }
 
     private let state = Mutex(State())
@@ -236,6 +331,36 @@ private final class FakeMicrophoneChannel: AndroidMicrophoneChannel, Sendable {
             $0.calls.append("set \(packageName) \(pcm.count) \(loop ? "loop" : "once")")
             if let refusal = $0.refusal { return AndroidRunnerMicrophoneResult(active: false, reason: refusal) }
             return AndroidRunnerMicrophoneResult(active: true)
+        }
+    }
+
+    func setLive(packageName: String) async throws -> AndroidRunnerMicrophoneResult {
+        state.withLock {
+            $0.calls.append("setLive \(packageName)")
+            return AndroidRunnerMicrophoneResult(active: true)
+        }
+    }
+
+    func stream(_ chunk: Data) async throws -> Bool {
+        let ready = state.withLock { state in
+            state.streamedBytes += chunk.count
+            let total = state.streamedBytes
+            let ready = state.streamWaiters.filter { $0.0 <= total }.map(\.1)
+            state.streamWaiters.removeAll { $0.0 <= total }
+            return ready
+        }
+        for waiter in ready { waiter.resume() }
+        return true
+    }
+
+    /// Returns once `bytes` of live audio reached the Runner.
+    func streamed(bytes: Int) async {
+        await withCheckedContinuation { continuation in
+            let done = state.withLock {
+                if $0.streamedBytes < bytes { $0.streamWaiters.append((bytes, continuation)) }
+                return $0.streamedBytes >= bytes
+            }
+            if done { continuation.resume() }
         }
     }
 

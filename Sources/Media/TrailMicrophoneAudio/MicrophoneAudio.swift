@@ -10,9 +10,20 @@ import TrailTools
 public enum MicrophoneAudio {
     public static let sampleRate = 48_000
     static let maximumBytes = 5 * 60 * sampleRate * MemoryLayout<Int16>.size
+    /// Half a second of silence before the audio.
+    static let leadInBytes = sampleRate / 2 * MemoryLayout<Int16>.size
 
     /// The audio of a file or speech selection; empty for any other source (silence).
+    ///
+    /// The audio starts after half a second of silence: a recording begins with a pause before a
+    /// person speaks, and a speech recognizer needs a moment before it hears. Audio that starts on
+    /// its first sample, as a voice does, loses its first word.
     public static func prepare(_ selection: MicrophoneSelection) async throws -> Data {
+        let audio = try await source(selection)
+        return audio.isEmpty ? audio : Data(count: leadInBytes) + audio
+    }
+
+    private static func source(_ selection: MicrophoneSelection) async throws -> Data {
         switch selection.source {
         case "file":
             guard let path = selection.path else {

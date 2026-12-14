@@ -374,7 +374,7 @@ internal class RunnerService(
               type = RunnerProtocol.MICROPHONE_SET_RESULT,
               requestID = requestID,
               runnerInstanceID = runnerInstanceID,
-              result = target.set(request.packageName, request.audioBytes, request.loop),
+              result = target.set(request.packageName, request.audioBytes, request.loop, request.live),
             ),
           )
         }
@@ -385,6 +385,17 @@ internal class RunnerService(
               requestID,
               runnerInstanceID,
               microphone?.append(offset, chunk) ?: false,
+            ),
+          )
+        }
+        RunnerProtocol.MICROPHONE_STREAM -> performSemanticRequest(socket, message) { requestID ->
+          val chunk = message.microphoneStreamRequest()
+          OutboundRunnerMessage.control(
+            RunnerMessages.microphoneAudioResult(
+              requestID,
+              runnerInstanceID,
+              microphone?.stream(chunk) ?: false,
+              type = RunnerProtocol.MICROPHONE_STREAM_RESULT,
             ),
           )
         }

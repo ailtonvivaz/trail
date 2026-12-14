@@ -728,6 +728,16 @@ actor AndroidRunnerConnection: AndroidRunnerSessionCapabilityConnection,
     }
 
     func setMicrophone(packageName: String, audioBytes: Int, loop: Bool) async throws -> AndroidRunnerMicrophoneResult {
+        try await setMicrophone(packageName: packageName, audioBytes: audioBytes, loop: loop, live: false)
+    }
+
+    func setLiveMicrophone(packageName: String) async throws -> AndroidRunnerMicrophoneResult {
+        try await setMicrophone(packageName: packageName, audioBytes: 0, loop: false, live: true)
+    }
+
+    private func setMicrophone(
+        packageName: String, audioBytes: Int, loop: Bool, live: Bool
+    ) async throws -> AndroidRunnerMicrophoneResult {
         try requireOpen()
         let runnerInstanceID = runnerInstanceID
         return try await performExchange(operation: "android-runner-microphone-set") { transport, requestID in
@@ -737,6 +747,7 @@ actor AndroidRunnerConnection: AndroidRunnerSessionCapabilityConnection,
                     packageName: packageName,
                     audioBytes: audioBytes,
                     loop: loop,
+                    live: live,
                 ),
             )
             let response = try await transport.receiveBody()
@@ -745,6 +756,23 @@ actor AndroidRunnerConnection: AndroidRunnerSessionCapabilityConnection,
                 requestID: requestID,
                 runnerInstanceID: runnerInstanceID,
                 expectedType: AndroidRunnerMessageType.microphoneSetResult,
+            )
+        }
+    }
+
+    func streamMicrophoneAudio(_ chunk: Data) async throws -> Bool {
+        try requireOpen()
+        let runnerInstanceID = runnerInstanceID
+        return try await performExchange(operation: "android-runner-microphone-stream") { transport, requestID in
+            try await transport.sendBody(
+                AndroidRunnerPrivateProtocol.microphoneStreamBody(requestID: requestID, chunk: chunk),
+            )
+            let response = try await transport.receiveBody()
+            return try AndroidRunnerPrivateProtocol.microphoneAudioAccepted(
+                from: response,
+                requestID: requestID,
+                runnerInstanceID: runnerInstanceID,
+                expectedType: AndroidRunnerMessageType.microphoneStreamResult,
             )
         }
     }

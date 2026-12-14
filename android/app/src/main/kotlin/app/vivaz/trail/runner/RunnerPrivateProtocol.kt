@@ -80,15 +80,18 @@ internal object RunnerProtocol {
   const val LOCATION_FUSED_MOCK_SET_RESULT = "runner.location.fused-mock.set-result"
   const val LOCATION_FUSED_MOCK_CLEAR = "runner.location.fused-mock.clear"
   const val LOCATION_FUSED_MOCK_CLEAR_RESULT = "runner.location.fused-mock.clear-result"
-  /** The Runner becomes the microphone of one app (loop-back audio policy). */
+  /** The Runner becomes the device's microphone (loop-back audio policy). */
   const val MICROPHONE_SET = "runner.microphone.set"
   const val MICROPHONE_SET_RESULT = "runner.microphone.set-result"
   /** The next chunk of the audio of the last [MICROPHONE_SET]. */
   const val MICROPHONE_AUDIO = "runner.microphone.audio"
   const val MICROPHONE_AUDIO_RESULT = "runner.microphone.audio-result"
+  /** Live audio for a live [MICROPHONE_SET], played as it arrives. */
+  const val MICROPHONE_STREAM = "runner.microphone.stream"
+  const val MICROPHONE_STREAM_RESULT = "runner.microphone.stream-result"
   const val MICROPHONE_CLEAR = "runner.microphone.clear"
   const val MICROPHONE_CLEAR_RESULT = "runner.microphone.clear-result"
-  /** What the app's microphone is doing: active, recording and the number of recordings so far. */
+  /** What the device's microphone is doing: active, recording and the number of recordings so far. */
   const val MICROPHONE_STATE = "runner.microphone.state"
   const val MICROPHONE_STATE_RESULT = "runner.microphone.state-result"
   /** Asks the Runner to push [MICROPHONE_CHANGED] from now on. */
@@ -148,6 +151,8 @@ internal data class RunnerMicrophoneSetRequest(
   /** Length of the audio the chunks bring; 0 for silence. */
   val audioBytes: Int,
   val loop: Boolean,
+  /** The audio arrives live through runner.microphone.stream; audioBytes is 0 and loop false. */
+  val live: Boolean,
 )
 
 internal data class RunnerElementTargetPayload(
@@ -654,9 +659,14 @@ internal object RunnerMessages {
         .put("recordings", state.recordings),
     )
 
-  fun microphoneAudioResult(requestID: String, runnerInstanceID: String, accepted: Boolean): JSONObject =
+  fun microphoneAudioResult(
+    requestID: String,
+    runnerInstanceID: String,
+    accepted: Boolean,
+    type: String = RunnerProtocol.MICROPHONE_AUDIO_RESULT,
+  ): JSONObject =
     envelope(
-      type = RunnerProtocol.MICROPHONE_AUDIO_RESULT,
+      type = type,
       requestID = requestID,
       payload = JSONObject().put("runnerInstanceID", runnerInstanceID).put("accepted", accepted),
     )
@@ -870,7 +880,7 @@ internal data class IncomingRunnerMessage(
     if (type != RunnerProtocol.MICROPHONE_SET) {
       throw RunnerProtocolException("message is not a microphone set request")
     }
-    requireOnlyKeys(payload, setOf("packageName", "audioBytes", "loop"), "microphone set payload")
+    requireOnlyKeys(payload, setOf("packageName", "audioBytes", "loop", "live"), "microphone set payload")
     val packageName = requiredString(payload, "packageName")
     if (packageName.length > 255 || !PACKAGE_NAME.matches(packageName)) {
       throw RunnerProtocolException("packageName is not a package name")
@@ -881,7 +891,9 @@ internal data class IncomingRunnerMessage(
       throw RunnerProtocolException("audioBytes is out of range")
     }
     val loop = payload.opt("loop") as? Boolean ?: throw RunnerProtocolException("loop is missing or not a boolean")
-    return RunnerMicrophoneSetRequest(packageName, audioBytes, loop)
+    val live = payload.opt("live") as? Boolean ?: throw RunnerProtocolException("live is missing or not a boolean")
+    if (live && (audioBytes != 0 || loop)) throw RunnerProtocolException("live audio has no length and no loop")
+    return RunnerMicrophoneSetRequest(packageName, audioBytes, loop, live)
   }
 
   /** Offset and bytes of a microphone audio chunk. */
@@ -900,6 +912,23 @@ internal data class IncomingRunnerMessage(
       throw RunnerProtocolException("microphone audio chunk is out of range")
     }
     return offset to chunk
+  }
+
+  /** The bytes of a live microphone chunk. */
+  fun microphoneStreamRequest(): ByteArray {
+    if (type != RunnerProtocol.MICROPHONE_STREAM) {
+      throw RunnerProtocolException("message is not a microphone stream request")
+    }
+    requireOnlyKeys(payload, setOf("audioBase64"), "microphone stream payload")
+    val chunk = try {
+      java.util.Base64.getDecoder().decode(requiredString(payload, "audioBase64"))
+    } catch (error: IllegalArgumentException) {
+      throw RunnerProtocolException("audioBase64 is not base64")
+    }
+    if (chunk.isEmpty() || chunk.size > MAXIMUM_MICROPHONE_CHUNK_BYTES || chunk.size % 2 != 0) {
+      throw RunnerProtocolException("microphone stream chunk is out of range")
+    }
+    return chunk
   }
 
   fun regionalLocalesWriteRequest(): List<String> {

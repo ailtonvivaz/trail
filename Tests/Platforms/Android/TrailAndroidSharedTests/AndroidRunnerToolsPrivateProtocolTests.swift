@@ -447,7 +447,25 @@ struct AndroidRunnerToolsPrivateProtocolTests {
             ),
         )
         #expect(set.type == AndroidRunnerMessageType.microphoneSet)
-        #expect(set.payload == AndroidRunnerMicrophoneSetPayload(packageName: "com.example.app", audioBytes: 96_000, loop: true))
+        #expect(set.payload == AndroidRunnerMicrophoneSetPayload(
+            packageName: "com.example.app", audioBytes: 96_000, loop: true, live: false
+        ))
+        let live = try JSONDecoder().decode(
+            AndroidRunnerEnvelope<AndroidRunnerMicrophoneSetPayload>.self,
+            from: try AndroidRunnerPrivateProtocol.microphoneSetBody(
+                requestID: Self.requestID, packageName: "com.example.app", audioBytes: 0, loop: false, live: true,
+            ),
+        )
+        #expect(live.payload == AndroidRunnerMicrophoneSetPayload(
+            packageName: "com.example.app", audioBytes: 0, loop: false, live: true
+        ))
+        for (audioBytes, loop) in [(2, false), (0, true)] {
+            #expect(throws: AndroidRunnerPrivateProtocolError.self) {
+                _ = try AndroidRunnerPrivateProtocol.microphoneSetBody(
+                    requestID: Self.requestID, packageName: "com.example.app", audioBytes: audioBytes, loop: loop, live: true,
+                )
+            }
+        }
         for (packageName, audioBytes) in [
             ("com.example.app", 3), ("com.example.app", -2),
             ("com.example.app", AndroidRunnerPrivateProtocol.maximumMicrophoneAudioBytes + 2),
@@ -478,6 +496,17 @@ struct AndroidRunnerToolsPrivateProtocolTests {
                 _ = try AndroidRunnerPrivateProtocol.microphoneAudioBody(
                     requestID: Self.requestID, offset: offset, chunk: Data(count: count),
                 )
+            }
+        }
+
+        let streamBody = try AndroidRunnerPrivateProtocol.microphoneStreamBody(requestID: Self.requestID, chunk: chunk)
+        let stream = try JSONDecoder().decode(AndroidRunnerEnvelope<AndroidRunnerMicrophoneStreamPayload>.self, from: streamBody)
+        #expect(stream.type == AndroidRunnerMessageType.microphoneStream)
+        #expect(stream.payload == AndroidRunnerMicrophoneStreamPayload(audioBase64: chunk.base64EncodedString()))
+        #expect(!streamBody.contains(UInt8(ascii: "\n")))
+        for count in [0, 3, AndroidRunnerPrivateProtocol.maximumMicrophoneChunkBytes + 2] {
+            #expect(throws: AndroidRunnerPrivateProtocolError.self) {
+                _ = try AndroidRunnerPrivateProtocol.microphoneStreamBody(requestID: Self.requestID, chunk: Data(count: count))
             }
         }
 

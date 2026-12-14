@@ -14,12 +14,12 @@ import android.util.Log
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** What the app's microphone is doing now. [recordings] counts the recordings since the set. */
+/** What the device's microphone is doing now. [recordings] counts the recordings since the set. */
 internal data class RunnerMicrophoneState(val active: Boolean, val recording: Boolean, val recordings: Int)
 
-/** What the microphone of one app is doing after a set or clear. */
+/** What the device's microphone is doing after a set or clear. */
 internal data class RunnerMicrophoneResult(
-  /** True while the app's recordings read what the Runner plays. */
+  /** True while the device's recordings read what the Runner plays. */
   val active: Boolean,
   /** Why it is not active: [REASON_APP_NOT_FOUND] or [REASON_ROUTING_REFUSED]. */
   val reason: String? = null,
@@ -41,8 +41,9 @@ internal data class RunnerMicrophoneResult(
  * at the playback rate: once (then silence) or in a loop. Each recording starts the audio again,
  * as on a simulator. Recording starts and stops are reported through [onRecordingChange]. The audio
  * is headerless mono signed 16-bit PCM at 48 kHz: [set] gives its length and [append] its bytes in
- * order, so playback starts with the first chunk; no length plays silence. Audio content is never
- * logged.
+ * order, so playback starts with the first chunk; no length plays silence. A live set instead takes
+ * audio as it arrives ([stream]) and plays it while something records, silence when none is
+ * queued; the queue keeps only the latest [LIVE_BACKLOG_BYTES]. Audio content is never logged.
  */
 internal class RunnerMicrophone(
   private val context: Context,
@@ -62,6 +63,10 @@ internal class RunnerMicrophone(
   /** Bytes of [pcm] received so far; the writer never plays past them. */
   @Volatile private var received = 0
   @Volatile private var loop = false
+  @Volatile private var live = false
+  /** Live audio waiting for the writer; guarded by itself. */
+  private val queue = ArrayDeque<ByteArray>()
+  private var queuedBytes = 0
   /** Bumped on each recording start; the writer restarts the audio when it changes. */
   @Volatile private var generation = 0
   @Volatile private var recording = false
@@ -74,7 +79,7 @@ internal class RunnerMicrophone(
 
   /** Replaces the audio of an earlier set. [packageName] is the app being tested; it must exist. */
   @Synchronized
-  fun set(packageName: String, audioBytes: Int, loop: Boolean): RunnerMicrophoneResult {
+  fun set(packageName: String, audioBytes: Int, loop: Boolean, live: Boolean = false): RunnerMicrophoneResult {
     try {
       context.packageManager.getPackageUid(packageName, 0)
     } catch (error: Exception) {
@@ -84,6 +89,8 @@ internal class RunnerMicrophone(
     received = 0
     pcm = ByteArray(audioBytes)
     this.loop = loop
+    this.live = live
+    dropLive()
     generation += 1
     if (session != null) return RunnerMicrophoneResult(active = true)
     recordings = 0
@@ -102,7 +109,36 @@ internal class RunnerMicrophone(
     return true
   }
 
-  /** Idempotent: gives the app its real input back. */
+  /** Live audio for a live set; false without one. Old audio is dropped to keep the delay short. */
+  fun stream(chunk: ByteArray): Boolean {
+    if (!live || session == null) return false
+    synchronized(queue) {
+      queue.addLast(chunk)
+      queuedBytes += chunk.size
+      while (queuedBytes > LIVE_BACKLOG_BYTES && queue.size > 1) queuedBytes -= queue.removeFirst().size
+    }
+    return true
+  }
+
+  /** Up to [count] bytes of queued live audio, or null when none is queued. */
+  private fun takeLive(count: Int): ByteArray? = synchronized(queue) {
+    val first = queue.removeFirstOrNull() ?: return null
+    if (first.size > count) {
+      queue.addFirst(first.copyOfRange(count, first.size))
+      queuedBytes -= count
+      first.copyOfRange(0, count)
+    } else {
+      queuedBytes -= first.size
+      first
+    }
+  }
+
+  private fun dropLive() = synchronized(queue) {
+    queue.clear()
+    queuedBytes = 0
+  }
+
+  /** Idempotent: gives the device its real input back. */
   @Synchronized
   fun clear(): RunnerMicrophoneResult {
     val active = session ?: return RunnerMicrophoneResult(active = false)
@@ -235,6 +271,16 @@ internal class RunnerMicrophone(
           played = generation
           position = 0
         }
+        if (live) {
+          // Audio captured while nothing records is stale by the time a recording starts.
+          val chunk = if (recording) takeLive(CHUNK_BYTES) else null.also { dropLive() }
+          val written = if (chunk != null) track.write(chunk, 0, chunk.size) else track.write(silence, 0, silence.size)
+          if (written < 0) {
+            Log.d(LOG_TAG, "Microphone track write failed: $written")
+            return
+          }
+          continue
+        }
         val audioBytes = pcm
         val available = minOf(received, audioBytes.size)
         val complete = available == audioBytes.size
@@ -273,6 +319,8 @@ internal class RunnerMicrophone(
     private const val REGISTER_TIMEOUT_SECONDS = 10L
     /** 20 ms of 48 kHz mono 16-bit. */
     private const val CHUNK_BYTES = 1_920
+    /** 300 ms of live audio: older audio is dropped rather than delaying what the device hears. */
+    private const val LIVE_BACKLOG_BYTES = 48_000 * 2 * 3 / 10
     /** Ten minutes of audio. */
     const val MAXIMUM_AUDIO_BYTES = 48_000 * 2 * 600
     private val CAPTURE_SOURCES = intArrayOf(

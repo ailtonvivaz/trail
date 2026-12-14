@@ -328,7 +328,14 @@ public enum TrailDaemonBootstrap {
         return MicrophoneProviders(
             [
                 .iOSSimulator: ios,
-                .androidEmulator: AndroidEmulatorMicrophoneProvider(prepare: MicrophoneAudio.prepare),
+                .androidEmulator: AndroidEmulatorMicrophoneProvider(
+                    prepare: MicrophoneAudio.prepare,
+                    host: .init(
+                        permission: { HostMicrophoneCapture.permission },
+                        requestAccess: HostMicrophoneCapture.requestAccess,
+                        capture: { try HostMicrophoneCapture(onFailure: $0, onPCM: $1) }
+                    )
+                ),
             ],
             host: ios
         )
@@ -736,3 +743,5 @@ private final class FileIOSNetworkHeartbeatLease: IOSNetworkHeartbeatLease {
     }
 }
 #endif
+
+extension HostMicrophoneCapture: AndroidEmulatorMicrophoneProvider.HostCapture {}

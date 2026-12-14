@@ -164,7 +164,7 @@ public protocol MicrophoneProvider: Sendable {
     /// The Mac's microphone authorization. These reads must never request microphone access.
     var permission: String { get }
     /// The authorization that applies to `deviceID`: `permission`, or a value naming who manages
-    /// access when the device and its app do (`managedBySimulator`, `managedByDevice`).
+    /// access when the device and its app do (`managedBySimulator`).
     func permission(for deviceID: DeviceID) -> String
     func supportedSources(for deviceID: DeviceID) -> [String]
 

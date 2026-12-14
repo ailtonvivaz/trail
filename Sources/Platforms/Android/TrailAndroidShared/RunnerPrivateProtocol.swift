@@ -44,11 +44,13 @@ enum AndroidRunnerMessageType {
     static let locationFusedMockSetResult = "runner.location.fused-mock.set-result"
     static let locationFusedMockClear = "runner.location.fused-mock.clear"
     static let locationFusedMockClearResult = "runner.location.fused-mock.clear-result"
-    /// The Runner as one app's microphone (a loop-back audio policy), fed with the host's audio.
+    /// The Runner as the device's microphone (a loop-back audio policy), fed with the host's audio.
     static let microphoneSet = "runner.microphone.set"
     static let microphoneSetResult = "runner.microphone.set-result"
     static let microphoneAudio = "runner.microphone.audio"
     static let microphoneAudioResult = "runner.microphone.audio-result"
+    static let microphoneStream = "runner.microphone.stream"
+    static let microphoneStreamResult = "runner.microphone.stream-result"
     static let microphoneClear = "runner.microphone.clear"
     static let microphoneClearResult = "runner.microphone.clear-result"
     static let microphoneState = "runner.microphone.state"
@@ -416,6 +418,10 @@ package protocol AndroidRunnerMicrophoneConnection: Sendable {
     func setMicrophone(packageName: String, audioBytes: Int, loop: Bool) async throws -> AndroidRunnerMicrophoneResult
     /// The next chunk of the audio of the last set; false when it does not continue it.
     func appendMicrophoneAudio(offset: Int, chunk: Data) async throws -> Bool
+    /// Makes the Runner play audio as `streamMicrophoneAudio` brings it.
+    func setLiveMicrophone(packageName: String) async throws -> AndroidRunnerMicrophoneResult
+    /// Live audio for a live set; false without one.
+    func streamMicrophoneAudio(_ chunk: Data) async throws -> Bool
     /// Idempotent; the device records its own input again.
     func clearMicrophone() async throws -> AndroidRunnerMicrophoneResult
     func microphoneState() async throws -> AndroidRunnerMicrophoneState
@@ -425,6 +431,12 @@ struct AndroidRunnerMicrophoneSetPayload: Codable, Sendable, Hashable {
     let packageName: String
     let audioBytes: Int
     let loop: Bool
+    /// The audio arrives with `runner.microphone.stream`, played as it comes.
+    let live: Bool
+}
+
+struct AndroidRunnerMicrophoneStreamPayload: Codable, Sendable, Hashable {
+    let audioBase64: String
 }
 
 struct AndroidRunnerMicrophoneAudioPayload: Codable, Sendable, Hashable {
@@ -1712,6 +1724,7 @@ package enum AndroidRunnerPrivateProtocol {
         packageName: String,
         audioBytes: Int,
         loop: Bool,
+        live: Bool = false,
     ) throws -> Data {
         guard isPackageName(packageName) else {
             throw AndroidRunnerPrivateProtocolError.fieldMismatch(field: "microphone.packageName")
@@ -1719,10 +1732,27 @@ package enum AndroidRunnerPrivateProtocol {
         guard (0...maximumMicrophoneAudioBytes).contains(audioBytes), audioBytes.isMultiple(of: 2) else {
             throw AndroidRunnerPrivateProtocolError.fieldMismatch(field: "microphone.audioBytes")
         }
+        guard !live || (audioBytes == 0 && !loop) else {
+            throw AndroidRunnerPrivateProtocolError.fieldMismatch(field: "microphone.live")
+        }
         return try requestBody(
             type: AndroidRunnerMessageType.microphoneSet,
             requestID: requestID,
-            payload: AndroidRunnerMicrophoneSetPayload(packageName: packageName, audioBytes: audioBytes, loop: loop),
+            payload: AndroidRunnerMicrophoneSetPayload(
+                packageName: packageName, audioBytes: audioBytes, loop: loop, live: live
+            ),
+        )
+    }
+
+    static func microphoneStreamBody(requestID: String, chunk: Data) throws -> Data {
+        guard (2...maximumMicrophoneChunkBytes).contains(chunk.count), chunk.count.isMultiple(of: 2) else {
+            throw AndroidRunnerPrivateProtocolError.fieldMismatch(field: "microphone.stream")
+        }
+        return try requestBody(
+            type: AndroidRunnerMessageType.microphoneStream,
+            requestID: requestID,
+            // No line breaks: the Runner decodes with NO_WRAP.
+            payload: AndroidRunnerMicrophoneStreamPayload(audioBase64: chunk.base64EncodedString()),
         )
     }
 
@@ -1780,10 +1810,11 @@ package enum AndroidRunnerPrivateProtocol {
         from body: Data,
         requestID: String,
         runnerInstanceID: String,
+        expectedType: String = AndroidRunnerMessageType.microphoneAudioResult,
     ) throws -> Bool {
         let payload: AndroidRunnerMicrophoneAudioResultPayload = try instanceResponse(
             body,
-            expectedType: AndroidRunnerMessageType.microphoneAudioResult,
+            expectedType: expectedType,
             requestID: requestID,
             runnerInstanceID: runnerInstanceID,
             instance: \.runnerInstanceID,

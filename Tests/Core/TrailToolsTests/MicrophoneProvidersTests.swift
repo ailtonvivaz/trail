@@ -8,7 +8,7 @@ struct MicrophoneProvidersTests {
     @Test("Each namespace answers from its own provider; the host provider answers the Mac's authorization")
     func routing() async throws {
         let ios = RecordingProvider(name: "ios", permission: "managedBySimulator", sources: ["host"])
-        let android = RecordingProvider(name: "android", permission: "managedByDevice", sources: ["file"])
+        let android = RecordingProvider(name: "android", permission: "authorized", sources: ["file"])
         let providers = MicrophoneProviders([.iOSSimulator: ios, .androidEmulator: android], host: ios)
         let simulator = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "SIMULATOR")
         let emulator = try DeviceID(namespace: .androidEmulator, nativeIdentifier: "emulator-5554")
@@ -16,7 +16,7 @@ struct MicrophoneProvidersTests {
 
         #expect(providers.permission == "managedBySimulator")
         #expect(providers.permission(for: simulator) == "managedBySimulator")
-        #expect(providers.permission(for: emulator) == "managedByDevice")
+        #expect(providers.permission(for: emulator) == "authorized")
         #expect(providers.permission(for: phone) == "unavailable")
         #expect(providers.supportedSources(for: simulator) == ["host"])
         #expect(providers.supportedSources(for: emulator) == ["file"])

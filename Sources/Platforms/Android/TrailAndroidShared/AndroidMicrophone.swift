@@ -8,9 +8,13 @@ package protocol AndroidMicrophoneChannel: Sendable {
     /// Makes the Runner `packageName`'s microphone and sends `pcm` (headerless mono signed 16-bit
     /// PCM at 48 kHz; empty for silence).
     func set(packageName: String, pcm: Data, loop: Bool) async throws -> AndroidRunnerMicrophoneResult
+    /// Makes the Runner play what `stream` brings, as it arrives.
+    func setLive(packageName: String) async throws -> AndroidRunnerMicrophoneResult
+    /// Live audio (headerless mono signed 16-bit PCM at 48 kHz) for a live set; false without one.
+    func stream(_ chunk: Data) async throws -> Bool
     func clear() async throws -> AndroidRunnerMicrophoneResult
     func state() async throws -> AndroidRunnerMicrophoneState
-    /// A signal each time the app starts or stops recording; it ends with this Runner generation.
+    /// A signal each time a recording starts or stops on the device; it ends with this Runner generation.
     func changes() async throws -> AsyncStream<Void>
 }
 
@@ -48,6 +52,14 @@ package struct AndroidRunnerMicrophoneChannel: AndroidMicrophoneChannel {
             offset = end
         }
         return result
+    }
+
+    package func setLive(packageName: String) async throws -> AndroidRunnerMicrophoneResult {
+        try await runner.setLiveMicrophone(packageName: packageName)
+    }
+
+    package func stream(_ chunk: Data) async throws -> Bool {
+        try await runner.streamMicrophoneAudio(chunk)
     }
 
     package func clear() async throws -> AndroidRunnerMicrophoneResult {

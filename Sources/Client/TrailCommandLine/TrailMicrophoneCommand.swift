@@ -60,8 +60,9 @@ private struct MicrophoneSetCommand: AsyncParsableCommand {
         Check supported sources with 'trail microphone get'. --app names the app to follow; the choice covers \
         the entire device, so a speech recognizer recording for the app hears it too. On iOS Simulator, file, speech and \
         silence need Trail Microphone ('trail microphone driver install'). Each recording by the app plays the \
-        audio from the start. Host (iOS Simulator only) uses the Mac's \
-        default input. It carries real sound from around the Mac: select it only when a person asks, never as an \
+        audio from the start, after half a second of silence. Host uses the Mac's default input; on Android \
+        Emulator Trail asks for microphone access when you choose it and opens the input only while the device \
+        records. It carries real sound from around the Mac: select it only when a person asks, never as an \
         automation step. The app still needs its own microphone permission. Use off to restore the previous \
         input if it hasn't changed.
         """
@@ -126,9 +127,7 @@ private func microphoneDescription(_ state: MicrophoneState) -> String {
         "Source: \(state.source)",
         "Supported sources: \(state.supportedSources.joined(separator: ", "))",
     ]
-    if state.permission == "managedByDevice" {
-        lines.append("The device and the app manage microphone access; Trail never opens the Mac's microphone.")
-    } else if state.permission == "managedBySimulator" {
+    if state.permission == "managedBySimulator" {
         lines.append("The simulator and the app manage microphone access.")
         if state.source == "host" {
             lines.append("All apps in this simulator use the Mac's default input.")

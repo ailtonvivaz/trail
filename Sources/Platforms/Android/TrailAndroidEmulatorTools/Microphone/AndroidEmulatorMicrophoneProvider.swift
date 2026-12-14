@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import TrailAndroidShared
 import TrailLogging
 import TrailRuntime
@@ -9,7 +10,8 @@ import TrailTools
 /// The Runner registers a loop-back audio policy over the device's capture sources, as a simulator's
 /// input covers every app: whatever records (the app, or a speech recognition service recording for
 /// it) gets silence until a recording starts, then the prepared audio from its start (once or in a
-/// loop), again at each recording. The Mac's microphone is never opened, so there is no `host` source. The Runner
+/// loop), again at each recording. `host` plays the Mac's microphone live instead: it opens only
+/// while the device records, and its audio streams to the Runner as it is captured. The Runner
 /// pushes a signal when a recording starts or stops; each push is followed by a state read
 /// whose recording count reveals a start and stop that happened between two reads.
 public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
@@ -17,10 +19,37 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
     public typealias Prepare = @Sendable (MicrophoneSelection) async throws -> Data
     typealias Connect = @Sendable (DeviceSessionAccess) async throws -> any AndroidMicrophoneChannel
 
+    /// The Mac's microphone: its authorization (read without asking), the request an explicit
+    /// choice may make, and a capture that sends PCM in order and reports a failure once.
+    public struct Host: Sendable {
+        public typealias Capture = @Sendable (
+            _ onFailure: @escaping @Sendable () -> Void,
+            _ onPCM: @escaping @Sendable (Data) -> Void
+        ) throws -> any HostCapture
+        let permission: @Sendable () -> String
+        let requestAccess: @Sendable () async throws -> Void
+        let capture: Capture
+
+        public init(
+            permission: @escaping @Sendable () -> String,
+            requestAccess: @escaping @Sendable () async throws -> Void,
+            capture: @escaping Capture
+        ) {
+            self.permission = permission
+            self.requestAccess = requestAccess
+            self.capture = capture
+        }
+    }
+
+    public protocol HostCapture: Sendable {
+        func stop()
+    }
+
     private struct Input {
         let token: UUID
         let channel: any AndroidMicrophoneChannel
         let observation: Task<Void, Never>?
+        let live: LiveMicrophone?
     }
 
     /// What the observation has reported so far.
@@ -32,6 +61,7 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
     static let sources = ["file", "speech", "silence"]
     private static let logger = TrailLogger(.tools, "android-microphone")
     private let prepare: Prepare
+    private let host: Host?
     private let connect: Connect
     private let clock: any RuntimeClock
     private var inputs: [DeviceID: Input] = [:]
@@ -39,9 +69,10 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
     /// A Runner whose clear failed; the next stop retries it.
     private var pendingClears: [DeviceID: any AndroidMicrophoneChannel] = [:]
 
-    public init(prepare: @escaping Prepare, clock: any RuntimeClock = ContinuousRuntimeClock()) {
+    public init(prepare: @escaping Prepare, host: Host? = nil, clock: any RuntimeClock = ContinuousRuntimeClock()) {
         self.init(
             prepare: prepare,
+            host: host,
             connect: { access in
                 try await access.withPlatformConnection(as: (any AndroidMicrophoneConnection).self) {
                     try await $0.microphoneChannel()
@@ -51,17 +82,19 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
         )
     }
 
-    init(prepare: @escaping Prepare, connect: @escaping Connect, clock: any RuntimeClock) {
+    init(prepare: @escaping Prepare, host: Host? = nil, connect: @escaping Connect, clock: any RuntimeClock) {
         self.prepare = prepare
+        self.host = host
         self.connect = connect
         self.clock = clock
     }
 
-    /// The Mac's microphone is never used for an Android device.
-    public nonisolated var permission: String { "managedByDevice" }
+    /// The Mac's microphone authorization, which only `host` needs.
+    public nonisolated var permission: String { host?.permission() ?? "unavailable" }
 
     public nonisolated func supportedSources(for deviceID: DeviceID) -> [String] {
-        deviceID.namespace == .androidEmulator ? Self.sources : []
+        guard deviceID.namespace == .androidEmulator else { return [] }
+        return host == nil ? Self.sources : ["host"] + Self.sources
     }
 
     public func set(
@@ -92,36 +125,66 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
         onEvent: @escaping @Sendable (MicrophoneProviderEvent) -> Void
     ) async throws {
         try requireSupport(selection.source, deviceID: id)
-        let pcm = selection.source == "silence" ? Data() : try await prepare(selection)
+        let isHost = selection.source == "host"
+        if isHost, let host {
+            // The only place that may ask for the Mac's microphone: an explicit choice of it.
+            try await host.requestAccess()
+        }
+        let pcm = selection.source == "silence" || isHost ? Data() : try await prepare(selection)
         try Task.checkCancellation()
         let channel = try await open()
         // Silence plays nothing and reports nothing; the others listen before the set, so a
         // recording that starts right after it is not missed.
         let changes = selection.source == "silence" ? nil : try await channel.changes()
-        let result = try await channel.set(packageName: packageName, pcm: pcm, loop: selection.loop == true)
+        let result = isHost
+            ? try await channel.setLive(packageName: packageName)
+            : try await channel.set(packageName: packageName, pcm: pcm, loop: selection.loop == true)
         guard result.active else { throw Self.refused(result.reason) }
         // Committed even if the caller was cancelled meanwhile: its stop then clears the Runner.
 
         if let previous = inputs.removeValue(forKey: id) {
             previous.observation?.cancel()
+            previous.live?.stop()
             observed[previous.token] = nil
         }
         pendingClears[id] = nil
         let token = UUID()
+        // The Mac's microphone opens while the device records and closes when it stops.
+        let live = isHost ? host.map { LiveMicrophone(host: $0, channel: channel) } : nil
+        let report = live.map { Self.opening($0, reporting: onEvent) } ?? onEvent
         let observation = changes.map { changes in
             observed[token] = Observed()
             return Task { [weak self] in
                 // A recording already counted at the set's answer comes first.
-                await self?.read(id, token: token, onEvent: onEvent)
+                await self?.read(id, token: token, onEvent: report)
                 for await _ in changes {
                     guard !Task.isCancelled else { return }
-                    await self?.read(id, token: token, onEvent: onEvent)
+                    await self?.read(id, token: token, onEvent: report)
                 }
                 guard !Task.isCancelled else { return }
-                await self?.ended(id, token: token, onEvent: onEvent)
+                await self?.ended(id, token: token, onEvent: report)
             }
         }
-        inputs[id] = Input(token: token, channel: channel, observation: observation)
+        inputs[id] = Input(token: token, channel: channel, observation: observation, live: live)
+    }
+
+    /// Opens the Mac's microphone when a recording starts and closes it when it ends.
+    private static func opening(
+        _ live: LiveMicrophone, reporting onEvent: @escaping @Sendable (MicrophoneProviderEvent) -> Void
+    ) -> @Sendable (MicrophoneProviderEvent) -> Void {
+        { event in
+            switch event {
+            case .started:
+                onEvent(.started)
+                if !live.start(onFailure: { onEvent(.failed) }) { onEvent(.failed) }
+                return
+            case .finished, .failed, .released:
+                live.stop()
+            default:
+                break
+            }
+            onEvent(event)
+        }
     }
 
     /// Turns the Runner's state into recording events, in capture order.
@@ -169,15 +232,17 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
     private func ended(
         _ id: DeviceID, token: UUID, onEvent: @Sendable (MicrophoneProviderEvent) -> Void
     ) {
-        guard inputs[id]?.token == token else { return }
+        guard let input = inputs[id], input.token == token else { return }
         inputs[id] = nil
         observed[token] = nil
+        input.live?.stop()
         onEvent(.released)
     }
 
     public func stop(deviceID id: DeviceID) async throws {
         if let input = inputs.removeValue(forKey: id) {
             input.observation?.cancel()
+            input.live?.stop()
             observed[input.token] = nil
             pendingClears[id] = input.channel
         }
@@ -194,7 +259,7 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
         guard !result.active else {
             throw TrailError(
                 code: .actionOutcomeUnknown,
-                message: "The device still routes the app's microphone to Trail. Use off to try again.",
+                message: "The device still routes its microphone to Trail. Use off to try again.",
                 retryable: true
             )
         }
@@ -204,6 +269,7 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
     public func discard(deviceID id: DeviceID) async {
         if let input = inputs.removeValue(forKey: id) {
             input.observation?.cancel()
+            input.live?.stop()
             observed[input.token] = nil
         }
         pendingClears[id] = nil
@@ -211,13 +277,6 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
 
     private nonisolated func requireSupport(_ source: String, deviceID: DeviceID) throws {
         guard supportedSources(for: deviceID).contains(source) else {
-            if deviceID.namespace == .androidEmulator {
-                throw TrailError(
-                    code: .capabilityUnavailable,
-                    message: "An Android Emulator plays files, speech or silence; it can't use the Mac's microphone.",
-                    details: [.init(key: "remediation", value: "Choose file, speech or silence.")]
-                )
-            }
             throw TrailError(
                 code: .capabilityUnavailable,
                 message: "Microphone simulation is unavailable on this device."
@@ -234,8 +293,81 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
         if reason == "app_not_found" { return chooseInstalledApp }
         return TrailError(
             code: .capabilityUnavailable,
-            message: "The device refused to route the app's microphone to Trail.",
+            message: "The device refused to route its microphone to Trail.",
             details: [.init(key: "reason", value: reason ?? "routing_refused")]
         )
+    }
+}
+
+/// The Mac's microphone streamed to one Runner while the device records. Audio is sent in capture
+/// order; when sending falls behind, the oldest audio is dropped rather than delaying what the
+/// device hears.
+final class LiveMicrophone: Sendable {
+    private struct Running {
+        let capture: any AndroidEmulatorMicrophoneProvider.HostCapture
+        let sender: Task<Void, Never>
+        let sink: AsyncStream<Data>.Continuation
+    }
+
+    private static let logger = TrailLogger(.tools, "android-microphone")
+    /// About half a second of capture buffers.
+    private static let backlog = 24
+    private let host: AndroidEmulatorMicrophoneProvider.Host
+    private let channel: any AndroidMicrophoneChannel
+    private let running = Mutex<Running?>(nil)
+
+    init(host: AndroidEmulatorMicrophoneProvider.Host, channel: any AndroidMicrophoneChannel) {
+        self.host = host
+        self.channel = channel
+    }
+
+    /// Opens the Mac's microphone unless it is already open; false when it could not open.
+    func start(onFailure: @escaping @Sendable () -> Void) -> Bool {
+        running.withLock { running in
+            guard running == nil else { return true }
+            let (audio, sink) = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingNewest(Self.backlog))
+            let capture: any AndroidEmulatorMicrophoneProvider.HostCapture
+            do {
+                capture = try host.capture(onFailure) { sink.yield($0) }
+            } catch {
+                Self.logger.debug("Could not open the Mac's microphone: \(error: error)")
+                sink.finish()
+                return false
+            }
+            let channel = channel
+            let sender = Task {
+                for await chunk in audio {
+                    do {
+                        for part in Self.parts(of: chunk) { _ = try await channel.stream(part) }
+                    } catch {
+                        // The Runner is gone; its end stops this capture.
+                        Self.logger.debug("Could not send the Mac's microphone audio: \(error: error)")
+                        return
+                    }
+                }
+            }
+            running = Running(capture: capture, sender: sender, sink: sink)
+            return true
+        }
+    }
+
+    /// Closes the Mac's microphone. Idempotent.
+    func stop() {
+        guard let current = running.withLock({ running in
+            defer { running = nil }
+            return running
+        }) else { return }
+        current.capture.stop()
+        current.sink.finish()
+        current.sender.cancel()
+    }
+
+    /// Whole 16-bit samples, each within the Runner's chunk limit.
+    static func parts(of chunk: Data) -> [Data] {
+        let even = chunk.prefix(chunk.count - chunk.count % 2)
+        let limit = AndroidRunnerPrivateProtocol.maximumMicrophoneChunkBytes
+        return stride(from: 0, to: even.count, by: limit).map {
+            even.subdata(in: even.startIndex + $0 ..< even.startIndex + min($0 + limit, even.count))
+        }
     }
 }

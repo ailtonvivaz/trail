@@ -88,6 +88,10 @@ private final class FakeMicrophoneRunner: AndroidRunnerMicrophoneConnection, And
         return acceptsAudio
     }
 
+    func setLiveMicrophone(packageName: String) async throws -> AndroidRunnerMicrophoneResult { .init(active: true) }
+
+    func streamMicrophoneAudio(_ chunk: Data) async throws -> Bool { true }
+
     func clearMicrophone() async throws -> AndroidRunnerMicrophoneResult { .init(active: false) }
 
     func microphoneState() async throws -> AndroidRunnerMicrophoneState {
