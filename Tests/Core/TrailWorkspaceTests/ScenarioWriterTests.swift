@@ -39,6 +39,7 @@ struct ScenarioWriterTests {
             tap: { query: { role: button, label: Salvar } }
           - tap: { query: "no" }
           - go_back: {}
+          - go_home
         """).get()
         let yaml = try ScenarioWriter.yaml(scenario)
         #expect(yaml == """
@@ -52,7 +53,8 @@ struct ScenarioWriterTests {
         - tap: {query: {label: Salvar, role: button}}
           title: Save
         - tap: {query: "no"}
-        - go_back: {}
+        - go_back
+        - go_home
 
         """)
     }

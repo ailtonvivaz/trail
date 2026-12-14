@@ -166,6 +166,15 @@ private struct ScenarioNodeReader {
 
     mutating func step(_ node: Node, index: Int, app: String?) -> ScenarioStep? {
         let path = "steps[\(index)]"
+        // `- go_home`: a tool without arguments, written as its name.
+        if let scalar = node.scalar {
+            let tool = scalar.string
+            guard ToolCallDecoder.argumentKeys(of: tool) != nil else {
+                fail(node, path, .unknownTool, "Unknown tool \(tool). Tools: \(ToolCallTools.names.joined(separator: ", ")).")
+                return nil
+            }
+            return decodedStep(tool: tool, call: [tool: .object([:])], node: node, index: index, app: app)
+        }
         guard let pairs = mapping(node, path: path, what: "A step") else { return nil }
         let toolPairs = pairs.filter { !ToolCallDecoder.stepKeys.contains($0.key) }
         guard toolPairs.count == 1, let toolPair = toolPairs.first else {
@@ -192,11 +201,22 @@ private struct ScenarioNodeReader {
         checkNoElementReferences(toolPair.value, path: toolPath)
         guard diagnostics.count == before else { return nil }
 
-        let call: [String: ToolCallValue]
-        switch value(node) {
-        case let .object(object): call = object
-        default: return nil
-        }
+        guard case var .object(call) = value(node) else { return nil }
+        // `- go_home:` with nothing after it is the same step as `- go_home`.
+        if call[tool] == .null { call[tool] = .object([:]) }
+        return decodedStep(tool: tool, call: call, node: node, index: index, app: app)
+    }
+
+    /// Checks the step with the batch's decoder and keeps it as written.
+    mutating func decodedStep(
+        tool: String,
+        call: [String: ToolCallValue],
+        node: Node,
+        index: Int,
+        app: String?
+    ) -> ScenarioStep? {
+        let path = "steps[\(index)]"
+        let toolPath = "\(path).\(tool)"
         let draft = ScenarioStep(tool: tool, id: nil, title: nil, summary: tool, position: position(node), call: call)
         let probe = Dictionary(uniqueKeysWithValues: declared.map { ($0.name, $0.defaultValue ?? Self.probeValue) })
         let decoded: ToolCallStep

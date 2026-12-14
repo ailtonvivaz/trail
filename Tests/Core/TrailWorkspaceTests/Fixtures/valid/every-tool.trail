@@ -7,9 +7,9 @@ vars:
   TOKEN: {}
   EMPTY: ""
 steps:
-  - launch_app: {}
+  - launch_app
   - launch_app: { applicationId: com.example.other, relaunch: true }
-  - terminate_app: {}
+  - terminate_app
   - erase_app: { operation: clear_data }
   - open_url: { url: "myapp://search?q=${QUERY}" }
   - tap: { query: Salvar }
@@ -26,12 +26,12 @@ steps:
   - clear_text: { query: { accessibilityIdentifier: search } }
   - press_key: { key: return }
   - press_button: { button: volumeUp }
-  - go_back: {}
-  - go_home: {}
+  - go_back
+  - go_home
   - swipe: { from: { x: 0.5, y: 0.8 }, to: { x: 0.5, y: 0.2 }, durationMilliseconds: 250 }
   - scroll: { direction: down }
   - scroll: { until: { query: Footer }, direction: down, within: { label: List }, maxSwipes: 20 }
-  - wait_for_settled: {}
+  - wait_for_settled
   - wait_for_element: { query: Home, until: appears }
   - wait_for_element: { query: { accessibilityIdentifier: spinner }, until: disappears }
     timeout: 30s

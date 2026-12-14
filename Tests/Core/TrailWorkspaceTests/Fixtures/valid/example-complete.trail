@@ -48,7 +48,7 @@ steps:
   - clear_text: { query: { accessibilityIdentifier: search.field } }
   - type_text: { query: { accessibilityIdentifier: search.field }, text: "${SEARCH}" }
   - press_key: { key: return }
-  - wait_for_settled: {}
+  - wait_for_settled
 
   # Scroll a list until the item can be tapped, then open it.
   - scroll: { until: { query: { accessibilityIdentifier: item.blue-notebook } }, within: { accessibilityIdentifier: results }, direction: down, maxSwipes: 6 }
@@ -60,7 +60,7 @@ steps:
   - double_tap: { query: { accessibilityIdentifier: product.photo } }
   - swipe: { from: { x: 0.8, y: 0.4 }, to: { x: 0.2, y: 0.4 }, durationMilliseconds: 250 }
   - long_press: { query: { accessibilityIdentifier: product.photo }, durationMilliseconds: 800 }
-  - go_back: {}
+  - go_back
 
   # Add to the cart.
   - fill: { query: { accessibilityIdentifier: product.quantity }, text: "${QUANTITY}" }
@@ -79,5 +79,5 @@ steps:
     title: The order is placed
 
   # Leave the device as it was.
-  - terminate_app: {}
-  - go_home: {}
+  - terminate_app
+  - go_home

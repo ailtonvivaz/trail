@@ -18,7 +18,7 @@ app: com.example.app
 vars:
   QUERY: Blue
 steps:
-  - launch_app: {}
+  - launch_app
   - fill: { query: { accessibilityIdentifier: searchField }, text: "${QUERY}" }
   - tap: { query: { accessibilityIdentifier: searchButton, role: button } }
     id: submitSearch

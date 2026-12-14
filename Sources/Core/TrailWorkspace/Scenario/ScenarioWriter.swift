@@ -34,6 +34,10 @@ public enum ScenarioWriter {
     }
 
     static func step(_ step: ScenarioStep) -> Node {
+        // A tool without arguments or modifiers is just its name: `- go_home`.
+        if step.call.count == 1, step.call[step.tool] == .object([:]) {
+            return plain(step.tool)
+        }
         var pairs: [(Node, Node)] = [(key(step.tool), value(step.call[step.tool] ?? .object([:])))]
         for modifier in ["id", "title", "timeout"] {
             if let value = step.call[modifier] { pairs.append((key(modifier), self.value(value))) }

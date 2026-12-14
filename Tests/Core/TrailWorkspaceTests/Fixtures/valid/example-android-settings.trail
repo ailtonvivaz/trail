@@ -9,5 +9,5 @@ steps:
     timeout: 30s
   - tap: { query: About emulated device }
   - wait_for_element: { query: Device name, until: appears }
-  - go_back: {}
-  - go_home: {}
+  - go_back
+  - go_home

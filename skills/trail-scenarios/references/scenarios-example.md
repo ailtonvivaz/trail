@@ -6,7 +6,7 @@ For an app with a Details button and a status field, save this as `details.trail
 name: Open details
 app: com.example.app
 steps:
-  - launch_app: {}
+  - launch_app
   - tap: { query: { accessibilityIdentifier: details, role: button } }
   - wait_for_element: { query: { accessibilityIdentifier: status }, until: hasText, text: Ready }
     timeout: 5s

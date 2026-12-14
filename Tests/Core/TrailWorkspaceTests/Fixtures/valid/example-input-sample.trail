@@ -13,5 +13,5 @@ steps:
   - assert_element: { query: { accessibilityIdentifier: count-value }, until: hasText, text: Count 1 }
   - tap: { query: { accessibilityIdentifier: open-detail-button } }
   - assert_element: { query: Detail screen, until: appears }
-  - go_back: {}
+  - go_back
   - assert_element: { query: { accessibilityIdentifier: detail-title }, until: disappears }
