@@ -264,8 +264,8 @@ func batchBriefDescription(_ result: TrailActionBatchResult) -> String {
     for (offset, step) in brief.steps.enumerated() {
         var line = "\(offset + 1). [\(step.verdict.rawValue)] \(step.title ?? step.summary)"
         if let code = step.code { line += " — \(code)" + (step.message.map { ": \($0)" } ?? "") }
-        if step.effectUncertain == true { line += " (may have reached the device)" }
-        if let note = step.note { line += " (\(note))" }
+        if step.effectUncertain == true { line += " — may have reached the device; read the screen before retrying" }
+        if let note = step.note { line += " — \(note)" }
         lines.append(line)
     }
     if let skipped = brief.skipped { lines.append("\(skipped) step\(skipped == 1 ? "" : "s") not run") }

@@ -250,7 +250,7 @@ public struct ActionPlanExecutor: Sendable {
             return (result, Self.settleNote(result, timeout: timeout))
         } catch {
             Self.logger.debug("Settle after an application step failed", ["error": .error(error)])
-            return (nil, "The step ran, but reading the screen after it failed (\(mask.apply(Self.message(error)))).")
+            return (nil, "The step ran; the screen after it could not be read: \(mask.apply(Self.message(error)))")
         }
     }
 
@@ -382,7 +382,7 @@ public struct ActionPlanExecutor: Sendable {
         case .timedOut?:
             "The screen did not settle within \(timeout) ms."
         case .failed?:
-            "The step ran, but reading the screen after it failed (\(result?.failureCode?.rawValue ?? TrailErrorCode.internal.rawValue))."
+            "The step ran; the screen after it could not be read (\(result?.failureCode?.rawValue ?? TrailErrorCode.internal.rawValue))."
         default:
             nil
         }

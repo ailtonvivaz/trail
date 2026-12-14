@@ -223,7 +223,7 @@ struct ToolCallDecoderTests {
     @Test("A tool outside the plan's vocabulary lists the ones it has")
     func unknownTool() throws {
         let error = try refusal(#"{"snapshot": {}}"#)
-        #expect(error.description.hasPrefix("Step 3 (snapshot): snapshot cannot run in a batch or scenario. Tools: tap, double_tap,"))
+        #expect(error.description.hasPrefix("Step 3 (snapshot): snapshot cannot run in a batch. Tools: tap, double_tap,"))
     }
 }
 

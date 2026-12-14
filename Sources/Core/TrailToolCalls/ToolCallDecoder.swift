@@ -34,7 +34,7 @@ package enum ToolCallDecoder {
             throw ToolCallError(
                 step: index,
                 tool: name,
-                message: "\(name) cannot run in a batch or scenario. Tools: \(toolNames.joined(separator: ", "))."
+                message: "\(name) cannot run in a batch. Tools: \(toolNames.joined(separator: ", "))."
             )
         }
         var reader = StepReader(step: index, tool: name, values: values)
@@ -55,7 +55,7 @@ package enum ToolCallDecoder {
         let unknown = Set(arguments.keys).subtracting(spec.keys).sorted()
         if let first = unknown.first {
             let hint = Self.surfaceKeys.contains(first)
-                ? " The batch or scenario sets it once for every step."
+                ? " The batch sets it once for every step."
                 : " \(name) takes: \(spec.keys.sorted().joined(separator: ", "))."
             throw reader.error(field: first, "Unknown argument \(first).\(hint)")
         }
