@@ -53,11 +53,17 @@ enum DaemonActionBatchWire {
         } catch {
             throw TrailError(code: .invalidArgument, message: "Each step is an object with one tool key.")
         }
+        try requireNoNavigationWithVariables(objects)
         var steps: [ActionPlanStep] = []
         for (index, object) in objects.enumerated() {
             let decoded: ToolCallStep
             do {
-                decoded = try ToolCallDecoder.decode(object, index: index, values: secrets)
+                decoded = try ToolCallDecoder.decode(
+                    object,
+                    index: index,
+                    values: secrets,
+                    variableArguments: ToolCallDecoder.batchVariableArguments
+                )
             } catch {
                 throw refusal(error)
             }
@@ -76,6 +82,18 @@ enum DaemonActionBatchWire {
             }
         }
         return Validated(plan: ActionPlan(steps: steps), mask: SecretMask(secrets: secrets.values))
+    }
+
+    /// A batch that opens a URL never fills `${NAME}`: the page it opens could be anyone's, and the
+    /// value typed into it would leave the device.
+    static func requireNoNavigationWithVariables(_ objects: [[String: ToolCallValue]]) throws {
+        let usesVariables = objects.contains { !TrailToolCallVariableNames.names(in: $0).isEmpty }
+        guard usesVariables, let index = objects.firstIndex(where: { $0["open_url"] != nil }) else { return }
+        throw TrailError(
+            code: .invalidArgument,
+            message: "Step \(index + 1) (open_url): a batch that opens a URL cannot use ${NAME}; open it in its own call first.",
+            details: [.init(key: "step", value: String(index + 1)), .init(key: "tool", value: "open_url")]
+        )
     }
 
     static func refusal(_ error: ToolCallError) -> TrailError {

@@ -80,6 +80,30 @@ struct DaemonActionBatchTests {
         _ = await (await fixture.application.beginShutdown()).value
     }
 
+    @Test("A batch that opens a URL cannot fill ${NAME}, and ${NAME} stays out of other arguments")
+    func variablesStayInTextAndQuery() async throws {
+        let fixture = try Self.makeFixture()
+        let navigation = try Self.failure(try await fixture.handler.runActionBatch(Self.request(
+            fixture: fixture,
+            steps: [
+                #"{"open_url": {"url": "https://example.com/login"}}"#,
+                #"{"type_text": {"text": "${PASSWORD}"}}"#,
+            ],
+            secrets: ["PASSWORD": "hunter2"]
+        )))
+        let launch = try Self.failure(try await fixture.handler.runActionBatch(Self.request(
+            fixture: fixture,
+            steps: [#"{"launch_app": {"applicationId": "app.trail.batch", "arguments": ["${PASSWORD}"]}}"#],
+            secrets: ["PASSWORD": "hunter2"]
+        )))
+
+        #expect(navigation.code == .invalidArgument)
+        #expect(navigation.details.contains(.init(key: "tool", value: "open_url")))
+        #expect(launch.details.contains(.init(key: "field", value: "arguments")))
+        #expect(await fixture.adapter.recordedEvents().filter { $0.stage == .input }.isEmpty)
+        _ = await (await fixture.application.beginShutdown()).value
+    }
+
     @Test("A secret never comes back, in the result or in the detail by id")
     func secretsMasked() async throws {
         let fixture = try Self.makeFixture()

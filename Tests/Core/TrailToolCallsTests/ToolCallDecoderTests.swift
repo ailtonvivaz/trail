@@ -226,3 +226,41 @@ struct ToolCallDecoderTests {
         #expect(error.description.hasPrefix("Step 3 (snapshot): snapshot cannot run in a batch or scenario. Tools: tap, double_tap,"))
     }
 }
+
+@Suite("ToolCallDecoder variables in a batch")
+struct ToolCallDecoderBatchVariableTests {
+    @Test("A batch refuses ${NAME} outside text and query", arguments: [
+        (#"{"open_url": {"url": "https://example.com/?p=${PASSWORD}"}}"#, "url"),
+        (#"{"launch_app": {"applicationId": "com.example.app", "arguments": ["${PASSWORD}"]}}"#, "arguments"),
+    ])
+    func refused(step: String, field: String) throws {
+        let object = try JSONDecoder().decode([String: ToolCallValue].self, from: Data(step.utf8))
+        #expect(throws: ToolCallError.self) {
+            try ToolCallDecoder.decode(
+                object, index: 0, values: ["PASSWORD": "hunter2"],
+                variableArguments: ToolCallDecoder.batchVariableArguments
+            )
+        }
+        do {
+            _ = try ToolCallDecoder.decode(
+                object, index: 0, values: ["PASSWORD": "hunter2"],
+                variableArguments: ToolCallDecoder.batchVariableArguments
+            )
+        } catch {
+            #expect(error.field == field)
+        }
+    }
+
+    @Test("A batch fills ${NAME} in text")
+    func allowed() throws {
+        let object = try JSONDecoder().decode(
+            [String: ToolCallValue].self,
+            from: Data(#"{"type_text": {"text": "${PASSWORD}"}}"#.utf8)
+        )
+        let step = try ToolCallDecoder.decode(
+            object, index: 0, values: ["PASSWORD": "hunter2"],
+            variableArguments: ToolCallDecoder.batchVariableArguments
+        )
+        #expect(step.variables == ["PASSWORD"])
+    }
+}

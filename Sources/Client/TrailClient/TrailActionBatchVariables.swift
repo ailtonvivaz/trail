@@ -41,6 +41,14 @@ public enum TrailActionBatchVariables {
     }
 
     private static func requireVariablesInTextAndQuery(_ steps: [TrailActionBatchStep]) throws {
+        // A page opened by URL could be anyone's: a value typed into it would leave the device.
+        if !names(in: steps).isEmpty, let index = steps.firstIndex(where: { $0["open_url"] != nil }) {
+            throw TrailClientError(
+                code: .invalidArgument,
+                message: "Step \(index + 1) (open_url): a batch that opens a URL cannot use ${NAME}; open it in its own call first.",
+                details: [.init(key: "step", value: String(index + 1)), .init(key: "tool", value: "open_url")]
+            )
+        }
         for (offset, step) in steps.enumerated() {
             for (tool, arguments) in step {
                 guard case let .object(arguments) = arguments else { continue }

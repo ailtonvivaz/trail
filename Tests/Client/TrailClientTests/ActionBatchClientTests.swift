@@ -135,15 +135,37 @@ struct ActionBatchVariablesTests {
 }
 
 extension ActionBatchVariablesTests {
-    @Test("A variable outside text and query is refused, so its value cannot leave in a URL")
+    @Test("A variable outside text and query is refused, so its value cannot leave in launch arguments")
     func onlyTextAndQuery() {
         #expect(throws: TrailClientError(
             code: .invalidArgument,
-            message: "Step 1 (open_url): ${PASSWORD} goes only in text or query, never in url.",
-            details: [.init(key: "step", value: "1"), .init(key: "field", value: "url")]
+            message: "Step 1 (launch_app): ${PASSWORD} goes only in text or query, never in arguments.",
+            details: [.init(key: "step", value: "1"), .init(key: "field", value: "arguments")]
         )) {
             try TrailActionBatchVariables.resolve(
-                steps: [["open_url": .object(["url": .string("https://example.com/?p=${PASSWORD}")])]],
+                steps: [["launch_app": .object([
+                    "applicationId": .string("com.example.app"),
+                    "arguments": .array([.string("${PASSWORD}")]),
+                ])]],
+                environment: ["TRAIL_VAR_PASSWORD": "hunter2"]
+            )
+        }
+    }
+}
+
+extension ActionBatchVariablesTests {
+    @Test("A batch that opens a URL cannot use a variable")
+    func noNavigationWithVariables() {
+        #expect(throws: TrailClientError(
+            code: .invalidArgument,
+            message: "Step 1 (open_url): a batch that opens a URL cannot use ${NAME}; open it in its own call first.",
+            details: [.init(key: "step", value: "1"), .init(key: "tool", value: "open_url")]
+        )) {
+            try TrailActionBatchVariables.resolve(
+                steps: [
+                    ["open_url": .object(["url": .string("https://example.com/login")])],
+                    ["type_text": .object(["text": .string("${PASSWORD}")])],
+                ],
                 environment: ["TRAIL_VAR_PASSWORD": "hunter2"]
             )
         }

@@ -51,4 +51,4 @@ When you already know the next steps, send them in one call: `run_batch` with up
 
 Each step runs through its own tool, waits for its target to be actionable and for the screen to settle, and the batch stops at the first failure. The answer has a line per step and the screen after the last; `get_batch` reads each step's full answer. A step marked `effectUncertain` may have reached the device: read the screen before trying again. Act step by step when the next step depends on what you see.
 
-`${NAME}` is filled from `TRAIL_VAR_NAME` in the environment of `trail mcp` or `trail` (and `--env` on the CLI), only in `text` and `query`; its value never comes back. Check an outcome with `assert_element`, which answers `passed: true` or `false`.
+`${NAME}` is filled from `TRAIL_VAR_NAME` in the environment of `trail mcp` or `trail` (and `--env` on the CLI), only in `text` and `query` and never in a batch that opens a URL; its value never comes back. Check an outcome with `assert_element`, which answers `passed: true` or `false`.

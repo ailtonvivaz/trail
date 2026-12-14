@@ -11,11 +11,17 @@ package enum ToolCallDecoder {
     /// The tools a plan can call, in the catalog's order.
     package static var toolNames: [String] { ToolSpec.all.map(\.name) }
 
-    /// Decodes one step. `values` are the `${NAME}` values; a name without one is refused.
+    /// The arguments a batch lets `${NAME}` fill: text typed into the app and the query that finds a
+    /// field. In a URL or launch arguments the value could leave the device.
+    package static let batchVariableArguments: Set<String> = ["text", "query"]
+
+    /// Decodes one step. `values` are the `${NAME}` values; a name without one is refused, and so is
+    /// a name in an argument outside `variableArguments` when it is set.
     package static func decode(
         _ step: [String: ToolCallValue],
         index: Int,
-        values: [String: String]
+        values: [String: String],
+        variableArguments: Set<String>? = nil
     ) throws(ToolCallError) -> ToolCallStep {
         let toolKeys = step.keys.filter { !stepKeys.contains($0) }.sorted()
         guard toolKeys.count == 1, let name = toolKeys.first else {
@@ -55,6 +61,13 @@ package enum ToolCallDecoder {
         }
         let summary = spec.summary(arguments)
         reader.stepTimeout = timeout
+        if let variableArguments {
+            for (key, value) in arguments where !variableArguments.contains(key) {
+                if let name = value.strings.lazy.flatMap(ToolCallVariables.names(in:)).first {
+                    throw reader.error(field: key, "${\(name)} goes only in \(variableArguments.sorted().joined(separator: " or ")), never in \(key).")
+                }
+            }
+        }
         let resolved = try reader.substitute(arguments)
         let call = try spec.build(&reader, resolved)
         return ToolCallStep(
@@ -253,5 +266,16 @@ package enum ToolCallVariables {
     /// `@e23`: the reference a snapshot printed for an element.
     package static func isElementReference(_ text: String) -> Bool {
         text.count > 2 && text.hasPrefix("@e") && text.dropFirst(2).allSatisfy(\.isNumber)
+    }
+}
+
+/// The `${NAME}` names a step uses, in order, once each.
+package enum TrailToolCallVariableNames {
+    package static func names(in step: [String: ToolCallValue]) -> [String] {
+        var names: [String] = []
+        for text in ToolCallValue.object(step).strings {
+            for name in ToolCallVariables.names(in: text) where !names.contains(name) { names.append(name) }
+        }
+        return names
     }
 }
