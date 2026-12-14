@@ -118,7 +118,15 @@ private struct ScenarioNodeReader {
             }
         }
         guard let name, let app else { return nil }
-        return Scenario(name: name, description: description, app: app, platform: platform, vars: declared, steps: steps)
+        let scenario = Scenario(name: name, description: description, app: app, platform: platform, vars: declared, steps: steps)
+        for (index, step) in steps.enumerated() {
+            if let misuse = scenario.secretMisuse(in: step, index: index),
+               let stepNode = fields["steps"]?.value.sequence?[index]
+            {
+                fail(locate(misuse.field, in: stepNode, tool: step.tool) ?? stepNode, "steps[\(index)].\(step.tool)", .invalidValue, misuse.message)
+            }
+        }
+        return scenario
     }
 
     /// `NAME: default` or `NAME: { secret: true, default: value }`.

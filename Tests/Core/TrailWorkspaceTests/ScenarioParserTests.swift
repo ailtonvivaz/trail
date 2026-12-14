@@ -26,7 +26,7 @@ struct ScenarioParserTests {
     @Test("Every file of the valid corpus parses")
     func validFilesParse() throws {
         #expect(Self.files(Self.fixtures.appendingPathComponent("valid"), extensions: ["trail"])
-            .filter { $0.lastPathComponent.hasPrefix("example-") }.count == 3)
+            .filter { $0.lastPathComponent.hasPrefix("example-") }.count == 4)
         for url in Self.validCases {
             if case let .failure(failure) = try parse(url) {
                 Issue.record("\(url.lastPathComponent): \(failure.diagnostics.map(\.description))")
@@ -85,7 +85,7 @@ struct ScenarioParserTests {
         #expect(save.position == ScenarioSourcePosition(line: 15, column: 5))
         #expect(scenario.vars == [
             ScenarioVariable(name: "QUERY", defaultValue: "pão"),
-            ScenarioVariable(name: "TOKEN", secret: true),
+            ScenarioVariable(name: "TOKEN"),
             ScenarioVariable(name: "EMPTY", defaultValue: ""),
         ])
         #expect(scenario.usedVariables == ["QUERY", "TOKEN"])

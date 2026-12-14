@@ -52,10 +52,30 @@ public struct Scenario: Sendable, Hashable {
         }).sorted()
     }
 
+    /// Where a secret variable may not go, as in a batch: outside `text` and `query` its value could
+    /// leave the device, and a Scenario that opens a URL could type it into anyone's page. Nil when
+    /// the step is fine.
+    package func secretMisuse(in step: ScenarioStep, index: Int) -> ToolCallError? {
+        let secrets = Set(vars.filter(\.secret).map(\.name))
+        guard !secrets.isEmpty, case let .object(arguments)? = step.call[step.tool] else { return nil }
+        for (key, value) in arguments.sorted(by: { $0.key < $1.key }) {
+            let names = Set(TrailToolCallVariableNames.names(in: [key: value])).intersection(secrets)
+            guard let name = names.sorted().first else { continue }
+            if !ToolCallDecoder.batchVariableArguments.contains(key) {
+                return ToolCallError(step: index, tool: step.tool, field: key, message: "The secret ${\(name)} goes only in text or query, never in \(key).")
+            }
+            if steps.contains(where: { $0.tool == "open_url" }) {
+                return ToolCallError(step: index, tool: step.tool, field: key, message: "A scenario that opens a URL cannot use the secret ${\(name)}.")
+            }
+        }
+        return nil
+    }
+
     /// Every step decoded with `values` for its `${NAME}` placeholders: the calls the Run makes.
     package func decodedSteps(values: [String: String]) throws(ToolCallError) -> [ToolCallStep] {
         var decoded: [ToolCallStep] = []
         for (index, step) in steps.enumerated() {
+            if let misuse = secretMisuse(in: step, index: index) { throw misuse }
             decoded.append(try ToolCallDecoder.decode(step.callWithDefaults(app: app), index: index, values: values))
         }
         return decoded
