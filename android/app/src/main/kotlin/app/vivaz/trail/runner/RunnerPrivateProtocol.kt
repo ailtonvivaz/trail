@@ -616,7 +616,8 @@ internal object RunnerMessages {
     payload = JSONObject()
       .put("runnerInstanceID", runnerInstanceID)
       .put("code", error.code)
-      .put("message", error.message ?: error.code),
+      .put("message", error.message ?: error.code)
+      .apply { if (error.retryable) put("retryable", true) },
   )
 
   private fun envelope(

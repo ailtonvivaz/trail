@@ -328,6 +328,8 @@ class RunnerPerceptionProjectionTest {
     }
 
     assertEquals(RunnerCommandError.CAPABILITY_UNAVAILABLE, error.code)
+    // The tree changed under the read: the host reads again instead of failing its wait.
+    assertTrue(error.retryable)
     assertEquals(1, stale.releaseCalls)
     assertEquals(1, untouched.releaseCalls)
   }
