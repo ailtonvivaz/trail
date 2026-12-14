@@ -31,12 +31,13 @@ internal data class RunnerMicrophoneResult(
 }
 
 /**
- * Makes the Runner the microphone of one app. A loop-back audio policy (MODIFY_AUDIO_ROUTING, which
- * the shell holds; the Runner adopts it through its UiAutomation only to register) sends what the
- * app records from the usual capture sources to a track the Runner writes, instead of the device's
- * input. A rule on the app's uid leaves every other app on the real input.
+ * Makes the Runner the device's microphone, as a simulator's input is: a loop-back audio policy
+ * (MODIFY_AUDIO_ROUTING, which the shell holds; the Runner adopts it through its UiAutomation) sends
+ * what any process records from the usual capture sources to a track the Runner writes, instead of
+ * the device's input. Whoever reads the microphone gets it: the app, or a speech recognition service
+ * recording for it.
  *
- * The Runner writes silence until the app starts recording, then the prepared audio from its start
+ * The Runner writes silence until something starts recording, then the prepared audio from its start
  * at the playback rate: once (then silence) or in a loop. Each recording starts the audio again,
  * as on a simulator. Recording starts and stops are reported through [onRecordingChange]. The audio
  * is headerless mono signed 16-bit PCM at 48 kHz: [set] gives its length and [append] its bytes in
@@ -48,7 +49,6 @@ internal class RunnerMicrophone(
   private val automation: UiAutomation,
 ) {
   private class Session(
-    val uid: Int,
     val policy: Any,
     val track: AudioTrack,
     val writer: Thread,
@@ -66,16 +66,16 @@ internal class RunnerMicrophone(
   @Volatile private var generation = 0
   @Volatile private var recording = false
   @Volatile private var recordings = 0
-  /** Called on a recording start or stop of the app, and when a clear ends a recording. */
+  /** Called when recording starts or stops on the device, and when a clear ends a recording. */
   @Volatile var onRecordingChange: (() -> Unit)? = null
 
   @Synchronized
   fun state(): RunnerMicrophoneState = RunnerMicrophoneState(session != null, recording, recordings)
 
-  /** Replaces the app and audio of an earlier set. */
+  /** Replaces the audio of an earlier set. [packageName] is the app being tested; it must exist. */
   @Synchronized
   fun set(packageName: String, audioBytes: Int, loop: Boolean): RunnerMicrophoneResult {
-    val uid = try {
+    try {
       context.packageManager.getPackageUid(packageName, 0)
     } catch (error: Exception) {
       Log.d(LOG_TAG, "Package uid unavailable", error)
@@ -85,10 +85,9 @@ internal class RunnerMicrophone(
     pcm = ByteArray(audioBytes)
     this.loop = loop
     generation += 1
-    if (session?.uid == uid) return RunnerMicrophoneResult(active = true)
-    clear()
+    if (session != null) return RunnerMicrophoneResult(active = true)
     recordings = 0
-    val started = start(uid) ?: return RunnerMicrophoneResult(false, RunnerMicrophoneResult.REASON_ROUTING_REFUSED)
+    val started = start() ?: return RunnerMicrophoneResult(false, RunnerMicrophoneResult.REASON_ROUTING_REFUSED)
     session = started
     return RunnerMicrophoneResult(active = true)
   }
@@ -128,14 +127,14 @@ internal class RunnerMicrophone(
     return RunnerMicrophoneResult(active = false)
   }
 
-  private fun start(uid: Int): Session? {
+  private fun start(): Session? {
     // The policy needs a Looper for its callbacks; registering on the Runner's own thread keeps them
     // off the request socket.
     val result = arrayOfNulls<Any>(1)
     val done = CountDownLatch(1)
     callbacks.post {
       result[0] = try {
-        register(uid)
+        register()
       } catch (error: Exception) {
         Log.d(LOG_TAG, "Microphone policy registration failed", error)
         null
@@ -165,13 +164,13 @@ internal class RunnerMicrophone(
       unregister(policy!!)
       return null
     }
-    val callback = recordingCallback(uid)
+    val callback = recordingCallback()
     adoptRouting { audio.registerAudioRecordingCallback(callback, callbacks) }
     val writer = Thread({ write(track) }, "TrailRunnerMicrophoneWriter").apply { start() }
-    return Session(uid, policy!!, track, writer, callback)
+    return Session(policy!!, track, writer, callback)
   }
 
-  private fun register(uid: Int): Pair<Any, Any>? {
+  private fun register(): Pair<Any, Any>? {
     val ruleClass = Class.forName("android.media.audiopolicy.AudioMixingRule")
     val ruleBuilder = Class.forName("android.media.audiopolicy.AudioMixingRule\$Builder")
     val mixBuilder = Class.forName("android.media.audiopolicy.AudioMix\$Builder")
@@ -185,7 +184,6 @@ internal class RunnerMicrophone(
       setCapturePreset.invoke(attributes, source)
       addRule.invoke(rules, presetRule, attributes.build())
     }
-    addRule.invoke(rules, ruleClass.getField("RULE_MATCH_UID").getInt(null), uid)
     val rule = ruleBuilder.getMethod("build").invoke(rules)
     val mixes = mixBuilder.getConstructor(ruleClass).newInstance(rule)
     mixBuilder.getMethod("setFormat", AudioFormat::class.java).invoke(mixes, FORMAT)
@@ -213,9 +211,9 @@ internal class RunnerMicrophone(
     }
   }
 
-  private fun recordingCallback(uid: Int) = object : AudioManager.AudioRecordingCallback() {
+  private fun recordingCallback() = object : AudioManager.AudioRecordingCallback() {
     override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) {
-      val now = configs.any { clientUid(it) == uid }
+      val now = configs.isNotEmpty()
       if (now == recording) return
       recording = now
       if (now) {
@@ -224,13 +222,6 @@ internal class RunnerMicrophone(
       }
       onRecordingChange?.invoke()
     }
-  }
-
-  private fun clientUid(config: AudioRecordingConfiguration): Int = try {
-    AudioRecordingConfiguration::class.java.getMethod("getClientUid").invoke(config) as Int
-  } catch (error: ReflectiveOperationException) {
-    Log.d(LOG_TAG, "Recording client uid unavailable", error)
-    -1
   }
 
   /** Runs on its own thread; [AudioTrack.write] blocks at the playback rate. */

@@ -41,8 +41,7 @@ public struct MicrophoneSelection: Codable, Equatable, Sendable {
 
     public func validated(for deviceID: DeviceID, previousApplicationID: String? = nil) throws -> Self {
         try validateFields()
-        // A simulated input follows one app: the iOS Simulator reports its activity, the Android
-        // Emulator routes only its recordings.
+        // A simulated input names the app under test: its recordings are the ones Trail reports.
         if deviceID.namespace == .iOSSimulator || deviceID.namespace == .androidEmulator,
            applicationID == nil, source != "off" {
             guard source == "silence", let previousApplicationID else {

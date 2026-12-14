@@ -16,4 +16,4 @@ Simulate audio only: a file, speech or silence. Never select the Mac's microphon
 trail microphone set speech --app com.example.app --text "Hello"
 ```
 
-Each recording by the app plays the audio from the start. On iOS Simulator the choice covers the entire simulator; on Android Emulator it covers only that app. The app still needs its own microphone permission. Check the history for a started and finished recording, then verify what the app did with the audio. Use `trail microphone set off` to restore the previous input.
+Each recording by the app plays the audio from the start. The choice covers the entire device, including a speech recognizer recording for the app. The app still needs its own microphone permission. Check the history for a started and finished recording, then verify what the app did with the audio. Use `trail microphone set off` to restore the previous input.

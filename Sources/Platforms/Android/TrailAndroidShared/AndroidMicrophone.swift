@@ -3,7 +3,7 @@ import TrailRuntime
 
 /// One Runner generation's virtual microphone. It ends with that Runner (a reboot, or a lock that
 /// replaces it): its calls fail, its changes end, and the Runner has already unregistered its audio
-/// policy, so the app records the device's input again.
+/// policy, so the device records its own input again.
 package protocol AndroidMicrophoneChannel: Sendable {
     /// Makes the Runner `packageName`'s microphone and sends `pcm` (headerless mono signed 16-bit
     /// PCM at 48 kHz; empty for silence).

@@ -4,12 +4,13 @@ import TrailLogging
 import TrailRuntime
 import TrailTools
 
-/// The Android Runner as one app's microphone on an Android Emulator.
+/// The Android Runner as the microphone of an Android Emulator.
 ///
-/// The Runner registers a loop-back audio policy limited to the app's uid: the app records silence
-/// until it starts a recording, then the prepared audio from its start (once or in a loop), again at
-/// each recording. The Mac's microphone is never opened, so there is no `host` source. The Runner
-/// pushes a signal when the app starts or stops recording; each push is followed by a state read
+/// The Runner registers a loop-back audio policy over the device's capture sources, as a simulator's
+/// input covers every app: whatever records (the app, or a speech recognition service recording for
+/// it) gets silence until a recording starts, then the prepared audio from its start (once or in a
+/// loop), again at each recording. The Mac's microphone is never opened, so there is no `host` source. The Runner
+/// pushes a signal when a recording starts or stops; each push is followed by a state read
 /// whose recording count reveals a start and stop that happened between two reads.
 public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
     /// Renders a file or speech selection to headerless mono signed 16-bit PCM at 48 kHz; empty for silence.
@@ -164,7 +165,7 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
     }
 
     /// The Runner generation ended (a reboot, or a lock that replaced it) and unregistered its
-    /// policy: the app records the device's input again and Trail holds nothing.
+    /// policy: the device records its own input again and Trail holds nothing.
     private func ended(
         _ id: DeviceID, token: UUID, onEvent: @Sendable (MicrophoneProviderEvent) -> Void
     ) {

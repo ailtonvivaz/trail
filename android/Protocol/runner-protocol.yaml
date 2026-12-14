@@ -387,14 +387,14 @@ messages:
     validation:
       - payload is strict and contains no other fields
       - packageName is an installed package; audioBytes is the even length of the audio (headerless mono signed 16-bit PCM at 48 kHz, at most ten minutes), 0 for silence; runner.microphone.audio brings the bytes
-      - the Runner registers a loop-back audio policy (adopting the shell's MODIFY_AUDIO_ROUTING only to register) with the usual capture presets and the app's uid, so only that app records what the Runner plays; silence until the app records, then the audio from its start, once or in a loop, again at each recording; it never plays past the bytes received
-      - a later set replaces the audio and loop flag, and the app when it differs
+      - the Runner registers a loop-back audio policy (adopting the shell's MODIFY_AUDIO_ROUTING only to register) with the usual capture presets, so whatever records on the device (the app, or a speech recognition service recording for it) reads what the Runner plays; silence until a recording starts, then the audio from its start, once or in a loop, again at each recording; it never plays past the bytes received
+      - a later set replaces the audio and loop flag
   - type: runner.microphone.set-result
     direction: runner-to-adapter
     requiredFields: [requestID, payload.runnerInstanceID, payload.active]
     since: 1.27
     validation:
-      - active is true while the app's recordings read what the Runner plays
+      - active is true while the device's recordings read what the Runner plays
       - reason (optional, when not active) is app_not_found or routing_refused
   - type: runner.microphone.audio
     direction: adapter-to-runner
@@ -416,7 +416,7 @@ messages:
     payload: empty-object
     since: 1.27
     validation:
-      - idempotent; unregisters the policy, so the app records the device's input again; also runs when the connection closes
+      - idempotent; unregisters the policy, so the device records its own input again; also runs when the connection closes
   - type: runner.microphone.clear-result
     direction: runner-to-adapter
     requiredFields: [requestID, payload.runnerInstanceID, payload.active]
@@ -431,8 +431,8 @@ messages:
     requiredFields: [requestID, payload.runnerInstanceID, payload.active, payload.recording, payload.recordings]
     since: 1.27
     validation:
-      - recording is true while the app records (AudioManager recording callbacks matched on its uid)
-      - recordings counts the recordings the app started since the last set, so a start and stop between two reads is not lost
+      - recording is true while anything on the device records (AudioManager recording callbacks)
+      - recordings counts the recordings started on the device since the last set, so a start and stop between two reads is not lost
   - type: runner.microphone.subscribe
     direction: adapter-to-runner
     requiredFields: [requestID]

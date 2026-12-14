@@ -396,9 +396,9 @@ package struct AndroidRunnerMicrophoneResult: Sendable, Equatable {
 /// The app's microphone as the Runner sees it.
 package struct AndroidRunnerMicrophoneState: Sendable, Equatable {
     package let active: Bool
-    /// True while the app records.
+    /// True while anything on the device records.
     package let recording: Bool
-    /// Recordings the app started since the last set, so a start and stop between two reads is not lost.
+    /// Recordings started on the device since the last set, so a start and stop between two reads is not lost.
     package let recordings: Int
 
     package init(active: Bool, recording: Bool, recordings: Int) {
@@ -408,15 +408,15 @@ package struct AndroidRunnerMicrophoneState: Sendable, Equatable {
     }
 }
 
-/// The Runner's virtual microphone: a loop-back audio policy limited to one app's uid, playing
-/// silence until the app records and then the host's audio from its start.
+/// The Runner's virtual microphone: a loop-back audio policy over the device's capture sources,
+/// playing silence until something records and then the host's audio from its start.
 package protocol AndroidRunnerMicrophoneConnection: Sendable {
-    /// Replaces the app, the audio length and the loop flag; `audioBytes` 0 is silence. The audio
+    /// Replaces the audio length and the loop flag (`packageName` must be installed); `audioBytes` 0 is silence. The audio
     /// follows with `appendMicrophoneAudio`.
     func setMicrophone(packageName: String, audioBytes: Int, loop: Bool) async throws -> AndroidRunnerMicrophoneResult
     /// The next chunk of the audio of the last set; false when it does not continue it.
     func appendMicrophoneAudio(offset: Int, chunk: Data) async throws -> Bool
-    /// Idempotent; the app records the device's input again.
+    /// Idempotent; the device records its own input again.
     func clearMicrophone() async throws -> AndroidRunnerMicrophoneResult
     func microphoneState() async throws -> AndroidRunnerMicrophoneState
 }
