@@ -6,6 +6,7 @@ vars:
   QUERY: pão
   TOKEN: {}
   EMPTY: ""
+  NONE:
 steps:
   - launch_app
   - launch_app: { applicationId: com.example.other, relaunch: true }

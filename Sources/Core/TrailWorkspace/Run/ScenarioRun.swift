@@ -58,15 +58,6 @@ public struct ScenarioRunStep: Codable, Sendable, Hashable {
         case skipped
     }
 
-    /// Failure codes of the Scenario itself; runtime failures carry the runtime's code.
-    public enum Code {
-        /// A `wait_for_element` did not hold in time.
-        public static let syncTimeout = "sync_timeout"
-        /// An `assert_element` did not hold in time: the check the Scenario promises failed.
-        public static let assertionFailed = "assertion_failed"
-        public static let cancelled = "cancelled"
-    }
-
     public struct Resolved: Codable, Sendable, Hashable {
         /// Where the action landed, normalized. Evidence, never a locator.
         public var point: NormalizedPoint?

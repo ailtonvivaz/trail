@@ -35,7 +35,7 @@ struct ScenarioRunnerTests {
         #expect(run.steps.map(\.verdict) == [.passed, .passed, .failed, .skipped])
         #expect(run.steps.map(\.tool) == ["tap", "assert_element", "assert_element", "tap"])
         #expect(inputs.map(\.detail) == ["element:tap"])
-        #expect(run.steps[2].code == ScenarioRunStep.Code.assertionFailed)
+        #expect(run.steps[2].code == ActionPlanStepResult.Code.assertionFailed)
         #expect(run.steps[0].evidence?.screenshot == "steps/000-screenshot.png")
         #expect(run.steps[0].evidence?.snapshot == "steps/000-snapshot.json")
         #expect(run.steps[2].evidence?.screenshot == "steps/002-screenshot.png")

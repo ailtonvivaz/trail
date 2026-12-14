@@ -82,11 +82,12 @@ struct ScenarioParserTests {
         #expect(save.id == "save")
         #expect(save.title == "Save the form")
         #expect(save.summary == #"tap "Salvar""#)
-        #expect(save.position == ScenarioSourcePosition(line: 15, column: 5))
+        #expect(save.position == ScenarioSourcePosition(line: 16, column: 5))
         #expect(scenario.vars == [
             ScenarioVariable(name: "QUERY", defaultValue: "pão"),
             ScenarioVariable(name: "TOKEN"),
             ScenarioVariable(name: "EMPTY", defaultValue: ""),
+            ScenarioVariable(name: "NONE"),
         ])
         #expect(scenario.usedVariables == ["QUERY", "TOKEN"])
         #expect(scenario.erasesDataFor == ["com.example.app"])

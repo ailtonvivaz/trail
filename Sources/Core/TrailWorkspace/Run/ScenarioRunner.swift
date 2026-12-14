@@ -89,6 +89,12 @@ public struct ScenarioRunner: Sendable {
             guard request.device.id == access.deviceID.rawValue else {
                 throw TrailError(code: .deviceChanged, message: "The device changed before the Run started.")
             }
+            if let platform = request.scenario.platform, platform != request.device.platform {
+                throw TrailError(
+                    code: .invalidArgument,
+                    message: "The scenario is for \(platform.rawValue); the device is \(request.device.platform.rawValue)."
+                )
+            }
             try ActionPlanEffects(request.plan, selectedApplication: request.scenario.app)
                 .requireConfirmation(on: access.deviceID, subject: "Scenario")
         } catch {
@@ -99,14 +105,6 @@ public struct ScenarioRunner: Sendable {
         } catch {
             Self.logger.error("Run folder could not be created", ["run": .id(run.id), "error": .error(error)])
             return await refuse(run, code: TrailErrorCode.internal.rawValue, message: "Could not create the Run folder: \(error)", observe)
-        }
-        if let platform = request.scenario.platform, platform != request.device.platform {
-            return await refuse(
-                run,
-                code: TrailErrorCode.invalidArgument.rawValue,
-                message: "The scenario is for \(platform.rawValue); the device is \(request.device.platform.rawValue).",
-                observe
-            )
         }
         await publish(run, observe)
 

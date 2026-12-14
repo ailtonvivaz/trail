@@ -42,7 +42,7 @@ public enum ScenarioSchema {
                 "steps": .object([
                     "type": "array",
                     "minItems": 1,
-                    "items": .object(["oneOf": .array(ToolCallTools.names.map(step))]),
+                    "items": .object(["oneOf": .array(ToolCallTools.names.map(step) + [bareStep])]),
                 ]),
             ]),
             "$defs": .object([
@@ -96,6 +96,21 @@ public enum ScenarioSchema {
             .object(["type": "integer", "minimum": 0])
         default: .object([:])
         }
+    }
+
+    /// `- go_home`: a tool whose arguments are all optional may be written as its name alone.
+    static var bareStep: SchemaValue {
+        let tools = ToolCallTools.names.filter { tool in
+            let step = ScenarioStep(tool: tool, id: nil, title: nil, summary: tool, position: nil, call: [tool: .object([:])])
+            do {
+                _ = try ToolCallDecoder.decode(step.callWithDefaults(app: "com.example.app"), index: 0, values: [:])
+                return true
+            } catch {
+                // The tool needs an argument, so its name alone is not a step.
+                return false
+            }
+        }
+        return .object(["type": "string", "enum": .array(tools.map(SchemaValue.string))])
     }
 
     static func step(_ tool: String) -> SchemaValue {

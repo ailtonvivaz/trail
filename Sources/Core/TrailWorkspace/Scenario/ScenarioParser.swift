@@ -141,7 +141,8 @@ private struct ScenarioNodeReader {
             }
             var variable = ScenarioVariable(name: pair.key)
             if let scalar = pair.value.scalar {
-                variable.defaultValue = scalar.string
+                // `NAME:` and `NAME: ~` have no default, like `NAME: {}`; an empty default is `""`.
+                variable.defaultValue = Self.isNull(scalar) ? nil : scalar.string
             } else if let fields = mapping(pair.value, path: path, what: "A variable") {
                 rejectUnknown(fields, allowed: Self.variableKeys, path: path)
                 for field in fields {
@@ -304,6 +305,10 @@ private struct ScenarioNodeReader {
         case let .alias(alias):
             return .string(alias.anchor.rawValue)
         }
+    }
+
+    static func isNull(_ scalar: Node.Scalar) -> Bool {
+        scalar.style == .plain && ["", "~", "null", "Null", "NULL"].contains(scalar.string)
     }
 
     func scalars(_ node: Node) -> [Node.Scalar] {

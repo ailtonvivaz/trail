@@ -18,7 +18,14 @@ struct ScenarioSchemaTests {
         }
         #expect(root["additionalProperties"] == false)
         #expect(root["required"] == ["name", "app", "steps"])
-        #expect(branches.count == ToolCallTools.names.count)
+        #expect(branches.count == ToolCallTools.names.count + 1)
+        guard case let .object(bare)? = branches.last, case let .array(bareTools)? = bare["enum"] else {
+            Issue.record("no branch for a step written as the tool's name")
+            return
+        }
+        #expect(bareTools.contains("go_home"))
+        #expect(bareTools.contains("launch_app"))
+        #expect(!bareTools.contains("tap"))
         for (tool, branch) in zip(ToolCallTools.names, branches) {
             guard case let .object(fields) = branch,
                   case let .object(stepProperties) = fields["properties"],
