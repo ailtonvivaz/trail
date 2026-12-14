@@ -38,7 +38,7 @@ extension DaemonOpenAPIHandler {
             )
             let projection = request.perceptionProjection ?? .canonical
             if projection == .agent, let screen = result.synchronization?.terminalSnapshot {
-                AgentScreenReferences.shared.record(screen, for: reader)
+                AgentScreenReferences.shared.record(AgentPerceptionProjector().project(screen), for: reader)
             }
             let body = Components.Schemas.ActionBatchResponse(
                 result: try DaemonActionBatchWire.result(
@@ -167,7 +167,7 @@ extension DaemonOpenAPIHandler {
             }
             let projection = request.perceptionProjection ?? .canonical
             if projection == .agent, let screen = result.terminalSnapshot {
-                AgentScreenReferences.shared.record(screen, for: reader)
+                AgentScreenReferences.shared.record(AgentPerceptionProjector().project(screen), for: reader)
             }
             return .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),

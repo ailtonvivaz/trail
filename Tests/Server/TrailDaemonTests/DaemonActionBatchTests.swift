@@ -34,6 +34,30 @@ struct DaemonActionBatchTests {
         _ = await (await fixture.application.beginShutdown()).value
     }
 
+    @Test("An eN read on the screen a batch answers names that same element")
+    func referencesMatchTheScreenShown() async throws {
+        let fixture = try Self.makeFixture()
+        var input = try Self.request(fixture: fixture, steps: [
+            #"{"wait_for_settled": {"applicationId": "app.trail.batch", "timeoutMilliseconds": 300}}"#,
+        ])
+        if case var .json(body) = input.body {
+            body.perceptionProjection = .agent
+            input = .init(headers: input.headers, body: .json(body))
+        }
+        let result = try Self.ok(try await fixture.handler.runActionBatch(input)).body.json.result
+        let shown = try #require(result.synchronization?.terminalSnapshot?.elements.first { $0.label == "Continue" })
+        let number = try #require(shown.elementId.split(separator: "-").last)
+        let reader = AgentScreenReferences.Reader(
+            deviceID: fixture.device.deviceID,
+            kind: try DaemonWireMapper.sessionClientKind(.test),
+            instanceID: "daemon-batch-tests"
+        )
+
+        let resolved = try #require(AgentScreenReferences.shared.resolve("e\(number)", for: reader))
+        #expect(resolved.stableID.hasPrefix(shown.stableId))
+        _ = await (await fixture.application.beginShutdown()).value
+    }
+
     @Test("A bad step refuses the whole batch before anything runs")
     func refusesBeforeRunning() async throws {
         let fixture = try Self.makeFixture()

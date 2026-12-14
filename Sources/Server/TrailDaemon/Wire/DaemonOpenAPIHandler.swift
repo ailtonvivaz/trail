@@ -4375,7 +4375,7 @@ struct DaemonOpenAPIHandler: APIProtocol {
                 },
             )
             if wireRequest.perceptionProjection == .agent, let screen = result.terminalSnapshot {
-                AgentScreenReferences.shared.record(screen, for: reader)
+                AgentScreenReferences.shared.record(AgentPerceptionProjector().project(screen), for: reader)
             }
             return try .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),
@@ -4421,7 +4421,7 @@ struct DaemonOpenAPIHandler: APIProtocol {
                 request: request,
             )
             if wireRequest.perceptionProjection == .agent, let screen = receipt.synchronization?.terminalSnapshot {
-                AgentScreenReferences.shared.record(screen, for: reader)
+                AgentScreenReferences.shared.record(AgentPerceptionProjector().project(screen), for: reader)
             }
             return try .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),
@@ -4466,7 +4466,7 @@ struct DaemonOpenAPIHandler: APIProtocol {
                 request: request,
             )
             if wireRequest.perceptionProjection == .agent, let screen = result.terminalSnapshot {
-                AgentScreenReferences.shared.record(screen, for: reader)
+                AgentScreenReferences.shared.record(AgentPerceptionProjector().project(screen), for: reader)
             }
             return try .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),
