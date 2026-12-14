@@ -26,7 +26,7 @@ struct MicrophoneControllerTests {
         let events = Mutex<[MicrophoneEvent]>([])
     }
 
-    @Test("A subscription replays the current state and reports actual capture times")
+    @Test("A subscription replays the current state, reports capture times and keeps the source for the next recording")
     func lifecycle() async throws {
         try await withSession { access in
             let selected = try await controller.set(file, using: access)
@@ -41,8 +41,12 @@ struct MicrophoneControllerTests {
 
             await provider.emit(.finished(duration: 2.25))
             let end = MicrophoneEvent(source: "file", kind: "finished", timestamp: 42, duration: 2.25, fileName: "test.wav")
-            #expect(await changes.next() == snapshot(source: "silence", history: [selection, start, end]))
+            // The file stays selected and plays again for the next recording.
+            #expect(await changes.next() == snapshot(source: "file", history: [selection, start, end]))
             #expect(timeline.events.withLock { $0 } == [selection, start, end])
+
+            await provider.emit(.started)
+            #expect(await changes.next() == snapshot(source: "file", injecting: true, history: [selection, start, end, start]))
         }
     }
 

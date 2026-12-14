@@ -221,14 +221,11 @@ public actor MicrophoneController {
             guard input.level != level else { return }
             inputs[deviceID]?.level = level
         case let .finished(duration):
-            if input.selection.source == "host" {
-                guard input.capture != nil else { return }
-                inputs[deviceID]?.capture = nil
-                inputs[deviceID]?.level = nil
-                record("finished", selection: input.selection, deviceID: deviceID, duration: duration)
-            } else {
-                endCurrentInput(deviceID, duration: duration)
-            }
+            // The source stays selected: the next recording plays it again from the start.
+            guard input.capture != nil else { return }
+            inputs[deviceID]?.capture = nil
+            inputs[deviceID]?.level = nil
+            record("finished", selection: input.selection, deviceID: deviceID, duration: duration)
         case .failed:
             endCurrentInput(deviceID, failed: true)
         }

@@ -260,11 +260,22 @@ private struct MicrophoneDriverCommand: AsyncParsableCommand {
 
         func run(
             _ command: String,
+            changesCoreAudio: Bool = false,
             action: @escaping @Sendable (TrailCommandEnvironment) async throws -> MicrophoneDriverState
         ) async throws {
+            if changesCoreAudio, !json {
+                // macOS words the administrator prompt itself and names traild, so say what it is for.
+                FileHandle.standardError.write(Data(
+                    "macOS will ask for an administrator password to change Trail Microphone in /Library/Audio/Plug-Ins/HAL.\n".utf8
+                ))
+            }
             try await runCommand(command: command, json: json) { environment, output in
                 let state = try await action(environment)
-                try output.success(command: command, payload: state, json: json, human: Self.description(state))
+                var human = Self.description(state)
+                if changesCoreAudio {
+                    human += "\nCore Audio restarted: restart simulators that were already running before they use it."
+                }
+                try output.success(command: command, payload: state, json: json, human: human)
             }
         }
 
@@ -300,13 +311,14 @@ private struct MicrophoneDriverCommand: AsyncParsableCommand {
             abstract: "Install or update Trail Microphone.",
             discussion: """
             Shows the macOS administrator prompt and restarts Core Audio, which interrupts sound on the Mac \
-            for a moment. Needed only for the file and speech sources.
+            for a moment. Simulators that were already running need a restart before they use it. Needed only \
+            for the file and speech sources.
             """
         )
         @OptionGroup var options: Options
 
         mutating func run() async throws {
-            try await options.run("microphone.driver.install") { try await $0.changeMicrophoneDriver(.install) }
+            try await options.run("microphone.driver.install", changesCoreAudio: true) { try await $0.changeMicrophoneDriver(.install) }
         }
     }
 
@@ -324,7 +336,7 @@ private struct MicrophoneDriverCommand: AsyncParsableCommand {
 
         mutating func run() async throws {
             let confirmed = confirmation.confirm
-            try await options.run("microphone.driver.remove") { environment in
+            try await options.run("microphone.driver.remove", changesCoreAudio: confirmed) { environment in
                 guard confirmed else {
                     throw TrailClientError(
                         code: .confirmationRequired,
