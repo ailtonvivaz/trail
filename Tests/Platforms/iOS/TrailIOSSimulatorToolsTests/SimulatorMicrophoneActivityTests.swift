@@ -60,12 +60,13 @@ struct SimulatorMicrophoneActivityTests {
         #expect(audio.changes == [true, false, true])
     }
 
-    @Test("An input that starts after the IO notifications is checked once per burst")
+    @Test("An input that starts after the IO notifications is read again a bounded number of times per burst")
     func delayedInput() throws {
         let activity = try audio.observe()
         defer { activity.close() }
-        audio.verify()
-        #expect(audio.pendingCount == 0)
+        // The reads after the initial snapshot end on their own.
+        #expect(audio.drain() == SimulatorMicrophoneActivity.verificationDelays.count)
+        audio.clearDelays()
 
         audio.notify(.running(21))
         audio.notify(.inputDevices(21))
@@ -75,9 +76,26 @@ struct SimulatorMicrophoneActivityTests {
         audio.verify()
         audio.running = []
         audio.notify(.running(21))
-        audio.verify()
+        let reads = audio.drain()
 
         #expect(audio.changes == [false, true, false])
+        #expect(reads == SimulatorMicrophoneActivity.verificationDelays.count)
+        // The last burst used every read, each later than the one before.
+        #expect(Array(audio.delays.suffix(4)) == SimulatorMicrophoneActivity.verificationDelays)
+    }
+
+    @Test("An input bit that settles after the first verification is still seen")
+    func lateInputBit() throws {
+        let activity = try audio.observe()
+        defer { activity.close() }
+        audio.notify(.running(21))
+        audio.notify(.inputDevices(21))
+        audio.verify()
+        #expect(audio.changes == [false])
+        audio.running = [21]
+        audio.verify()
+
+        #expect(audio.changes == [false, true])
         #expect(audio.pendingCount == 0)
     }
 
@@ -224,7 +242,10 @@ private final class FakeMicrophoneSignals: SimulatorMicrophoneActivity.Source, @
     func isRunningInput(_ process: UInt32) -> Bool { running.contains(process) }
     func inputDevices(_ process: UInt32) -> [UInt32] { devices }
 
-    func scheduleVerification(_ work: DispatchWorkItem, on queue: DispatchQueue) {
+    private(set) var delays: [Double] = []
+
+    func scheduleVerification(_ work: DispatchWorkItem, after delay: Double, on queue: DispatchQueue) {
+        delays.append(delay)
         pending.append((queue, work))
     }
 
@@ -233,6 +254,18 @@ private final class FakeMicrophoneSignals: SimulatorMicrophoneActivity.Source, @
         pending.removeAll()
         for item in work { item.queue.sync { item.work.perform() } }
     }
+
+    /// Runs verifications until none is pending and returns how many ran.
+    func drain() -> Int {
+        var count = 0
+        while pendingCount > 0 {
+            verify()
+            count += 1
+        }
+        return count
+    }
+
+    func clearDelays() { delays.removeAll() }
 
     func verifyNext() throws {
         let item = try #require(pending.first)

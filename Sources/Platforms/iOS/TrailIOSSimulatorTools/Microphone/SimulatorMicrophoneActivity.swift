@@ -22,7 +22,7 @@ final class SimulatorMicrophoneActivity: @unchecked Sendable {
         func defaultInput() throws -> AudioDeviceID?
         func isRunningInput(_ process: AudioObjectID) throws -> Bool
         func inputDevices(_ process: AudioObjectID) throws -> [AudioDeviceID]
-        func scheduleVerification(_ work: DispatchWorkItem, on queue: DispatchQueue)
+        func scheduleVerification(_ work: DispatchWorkItem, after delay: TimeInterval, on queue: DispatchQueue)
         func listen(
             _ signal: Signal, on queue: DispatchQueue, changed: @escaping @Sendable () -> Void
         ) throws -> () -> Void
@@ -44,6 +44,10 @@ final class SimulatorMicrophoneActivity: @unchecked Sendable {
     private let onChange: @Sendable (Bool) -> Void
     private let queue = DispatchQueue(label: "trail.simulator.microphone.activity")
     private let queueKey = DispatchSpecificKey<Void>()
+    /// When to read the input bit again after the last signal of a burst. Core Audio sets it up to
+    /// about half a second after the IO notifications and sends no notification of its own, so one
+    /// read is not enough; the reads stop at the end of the list.
+    static let verificationDelays: [TimeInterval] = [0.3, 0.8, 1.5, 3]
 
     // All listener changes and deliveries run on queue, including the initial snapshot.
     private var listeners: [Signal: () -> Void] = [:]
@@ -108,9 +112,9 @@ final class SimulatorMicrophoneActivity: @unchecked Sendable {
         }
     }
 
-    private func changed(_ signal: Signal?) {
+    private func changed(_ signal: Signal?, verification attempt: Int = 0) {
         do {
-            try refresh(signal)
+            try refresh(signal, verification: attempt)
         } catch {
             // A process can exit between the notification and the property read.
             Self.logger.debug("Could not refresh simulator microphone activity: \(error: error)")
@@ -140,8 +144,13 @@ final class SimulatorMicrophoneActivity: @unchecked Sendable {
         return !added.isEmpty
     }
 
-    private func refresh(_ signal: Signal?) throws {
-        let verify = signal == .processes ? try followProcesses() : signal != nil
+    /// `signal` is nil for a verification; `attempt` counts the verifications since the last signal.
+    private func refresh(_ signal: Signal?, verification attempt: Int = 0) throws {
+        let verify = switch signal {
+        case .processes: try followProcesses()
+        case .some: true
+        case nil: attempt < Self.verificationDelays.count
+        }
         var running: Set<AudioObjectID> = []
         if !processes.isEmpty, let input = try expectedInput(), input != kAudioObjectUnknown {
             // The running bit covers the entire process, so multiple inputs are ambiguous.
@@ -152,16 +161,16 @@ final class SimulatorMicrophoneActivity: @unchecked Sendable {
         if !running.isEmpty || processes.isEmpty {
             cancelVerification()
         } else if verify {
-            // The IO/device notifications can precede the input bit settling. Some streams
-            // never signal the bit itself. Verify once after the last signal in the burst.
+            // The IO/device notifications can precede the input bit settling, and the bit itself
+            // sends no notification. Read it again a few times after the last signal in the burst.
             cancelVerification()
             let work = DispatchWorkItem { [weak self] in
                 guard let self, self.verification != nil else { return }
                 self.verification = nil
-                self.changed(nil)
+                self.changed(nil, verification: attempt + 1)
             }
             verification = work
-            source.scheduleVerification(work, on: queue)
+            source.scheduleVerification(work, after: Self.verificationDelays[attempt], on: queue)
         }
         publish(running)
     }
@@ -228,8 +237,8 @@ private extension SimulatorMicrophoneActivity {
             try AudioHardwareSystem.shared.defaultInputDevice?.id
         }
 
-        func scheduleVerification(_ work: DispatchWorkItem, on queue: DispatchQueue) {
-            queue.asyncAfter(deadline: .now() + .milliseconds(300), execute: work)
+        func scheduleVerification(_ work: DispatchWorkItem, after delay: TimeInterval, on queue: DispatchQueue) {
+            queue.asyncAfter(deadline: .now() + delay, execute: work)
         }
 
         func isRunningInput(_ process: AudioObjectID) throws -> Bool {
