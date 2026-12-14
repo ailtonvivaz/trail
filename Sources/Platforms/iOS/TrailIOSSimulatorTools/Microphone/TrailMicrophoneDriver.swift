@@ -228,7 +228,9 @@ public actor TrailMicrophoneDriver {
         return try await settle(expectingDevice: false)
     }
 
-    private static let restartCoreAudio = "/bin/launchctl kickstart -k system/com.apple.audio.coreaudiod"
+    // `launchctl kickstart` is refused while System Integrity Protection is on; launchd starts
+    // coreaudiod again right after it exits.
+    private static let restartCoreAudio = "/usr/bin/killall coreaudiod"
 
     /// Core Audio restarts in the background. Wait briefly for the device list to follow.
     private func settle(expectingDevice: Bool) async throws -> Status {

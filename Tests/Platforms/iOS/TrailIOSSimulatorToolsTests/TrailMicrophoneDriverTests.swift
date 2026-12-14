@@ -66,6 +66,9 @@ struct TrailMicrophoneDriverTests {
         #expect(!rig.executor.commands.contains { $0.arguments.contains("clang") })
         let script = try #require(rig.executor.commands.first { $0.executable == "/usr/bin/osascript" })
         #expect(script.arguments.joined().contains("ditto --noqtn"))
+        // `launchctl kickstart` is refused under System Integrity Protection.
+        #expect(script.arguments.joined().contains("/usr/bin/killall coreaudiod"))
+        #expect(!script.arguments.joined().contains("kickstart"))
         // The fake administrator step does not copy, so put the shipped driver where it would land.
         try FileManager.default.copyItem(at: rig.shipped, to: rig.installed)
         #expect(status == .missing)
