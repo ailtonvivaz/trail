@@ -4529,7 +4529,8 @@ struct DaemonOpenAPIHandler: APIProtocol {
                 ),
                 source: request.source,
                 fileName: request.fileName,
-                environment: request.env.additionalProperties
+                environment: request.env.additionalProperties,
+                client: .init(deviceID: deviceID.rawValue, kind: request.clientKind, instanceID: request.clientInstanceId)
             )
             let metadata = DaemonWireMapper.metadata(
                 correlationID: context.correlationID,

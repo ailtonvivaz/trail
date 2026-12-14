@@ -609,8 +609,8 @@ struct DaemonWireTests {
                     headers: .init(xTrailProtocolVersion: "0.2", trailConfirm: true),
                     body: .json(.init(
                         deviceId: fixture.device.deviceID.rawValue, clientKind: .mcp, clientInstanceId: "example",
-                        source: "name: Example\napp: com.example.app\nsteps:\n  - clearData: {}",
-                        fileName: "example.trailscn", env: .init(additionalProperties: [:])
+                        source: "name: Example\napp: com.example.app\nsteps:\n  - erase_app: { operation: clear_data }",
+                        fileName: "example.trail", env: .init(additionalProperties: [:])
                     ))
                 ))
             }

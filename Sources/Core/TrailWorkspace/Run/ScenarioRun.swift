@@ -60,9 +60,9 @@ public struct ScenarioRunStep: Codable, Sendable, Hashable {
 
     /// Failure codes of the Scenario itself; runtime failures carry the runtime's code.
     public enum Code {
-        /// A `waitFor` did not hold in time.
+        /// A `wait_for_element` did not hold in time.
         public static let syncTimeout = "sync_timeout"
-        /// An `assert*` did not hold in time: the check the Scenario promises failed.
+        /// An `assert_element` did not hold in time: the check the Scenario promises failed.
         public static let assertionFailed = "assertion_failed"
         public static let cancelled = "cancelled"
     }
@@ -84,8 +84,9 @@ public struct ScenarioRunStep: Codable, Sendable, Hashable {
     public var index: Int
     public var id: String?
     public var title: String?
-    public var verb: ScenarioVerb
-    /// The step as written, secrets masked: `tap id "save"`.
+    /// The tool the step calls (`fill`).
+    public var tool: String
+    /// The step in a few words, secrets masked: `tap "Save"`.
     public var summary: String
     public var line: Int?
     public var column: Int?

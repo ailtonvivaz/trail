@@ -5,9 +5,9 @@ public struct ScenarioDiagnostic: Sendable, Hashable, Codable, CustomStringConve
         case syntax
         case duplicateKey
         case unknownKey
-        case unknownVerb
-        case missingVerb
-        case multipleVerbs
+        case unknownTool
+        case missingTool
+        case multipleTools
         case missingKey
         /// Wrong type, or a value the runtime refuses.
         case invalidValue
@@ -15,7 +15,7 @@ public struct ScenarioDiagnostic: Sendable, Hashable, Codable, CustomStringConve
     }
 
     public var position: ScenarioSourcePosition
-    /// Where in the document: `steps[3].tap.label`.
+    /// Where in the document: `steps[3].tap.query`.
     public var path: String
     public var code: Code
     public var message: String

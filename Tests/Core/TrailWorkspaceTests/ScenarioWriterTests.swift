@@ -1,12 +1,13 @@
 import Foundation
 import Testing
 import TrailRuntime
+import TrailToolCalls
 @testable import TrailWorkspace
 
 struct ScenarioWriterTests {
-    @Test("Model → YAML → model is stable for every verb and every valid file")
+    @Test("Model → YAML → model is stable for every valid file")
     func roundTrip() throws {
-        var verbs = Set<ScenarioVerb>()
+        var tools = Set<String>()
         for url in ScenarioParserTests.validCases {
             let original = try ScenarioParser.parse(String(contentsOf: url, encoding: .utf8)).get()
             let yaml = try ScenarioWriter.yaml(original)
@@ -20,49 +21,40 @@ struct ScenarioWriterTests {
             #expect(reparsed == original, "\(url.lastPathComponent)\n\(yaml)")
             // Canonical is a fixed point.
             #expect(try ScenarioWriter.yaml(reparsed) == yaml)
-            verbs.formUnion(original.steps.map(\.action.verb))
+            tools.formUnion(original.steps.map(\.tool))
         }
-        #expect(verbs == Set(ScenarioVerb.allCases))
+        #expect(tools == Set(ToolCallTools.names))
     }
 
-    @Test("Canonical form uses the short form and quotes typed-looking text")
+    @Test("Canonical form: tool first, sorted flow arguments, typed-looking text quoted")
     func canonicalShape() throws {
-        let scenario = Scenario(
-            name: "S",
-            app: "a.b",
-            steps: [
-                ScenarioStep(.tap(ScenarioQuery(value: ScenarioText("Salvar")))),
-                ScenarioStep(.tap(ScenarioQuery(value: ScenarioText("no")))),
-                ScenarioStep(.back),
-                ScenarioStep(.tap(ScenarioQuery(label: ScenarioText("Entrar"), role: .button)), title: "Entrar"),
-            ]
-        )
-        let yaml = try ScenarioWriter.yaml(scenario)
-        #expect(yaml == """
+        let scenario = try ScenarioParser.parse("""
         name: S
         app: a.b
+        vars:
+          NAME: Ada
+          TOKEN: { secret: true }
         steps:
-        - tap: Salvar
-        - tap: "no"
-        - back
-        - tap: {label: Entrar, role: button}
-          title: Entrar
+          - title: Save
+            tap: { query: { role: button, label: Salvar } }
+          - tap: { query: "no" }
+          - go_back: {}
+        """).get()
+        let yaml = try ScenarioWriter.yaml(scenario)
+        #expect(yaml == """
+        # yaml-language-server: $schema=trail-scenario.schema.json
+        name: S
+        app: a.b
+        vars:
+          NAME: Ada
+          TOKEN: {secret: true}
+        steps:
+        - tap: {query: {label: Salvar, role: button}}
+          title: Save
+        - tap: {query: "no"}
+        - go_back: {}
 
         """)
-    }
-
-    @Test("type needs text in both forms; only fill takes empty text (clear)")
-    func emptyText() {
-        for source in ["type: \"\"", "type: { text: \"\" }"] {
-            let result = ScenarioParser.parse("name: S\napp: a.b\nsteps:\n  - \(source)\n")
-            guard case .failure = result else {
-                Issue.record("\(source) parsed")
-                continue
-            }
-        }
-        #expect(throws: Never.self) {
-            _ = try ScenarioParser.parse("name: S\napp: a.b\nsteps:\n  - fill: { id: f, text: \"\" }\n").get()
-        }
     }
 
     @Test("Run ids are canonical lowercase UUIDs; a path never is")

@@ -2,11 +2,11 @@
 
 Check the installed schema and observe the flow first. Write the smallest repeatable path that proves the requested result. Describe preconditions such as a seeded list and an app that starts on Search.
 
-## Choose a selector
+## Choose a query
 
-- Read the current automation snapshot. Prefer a stable `id` (the accessibility identifier) with a supported `role` when useful. Use `label` or `value` for a unique target. Recheck the entity before relying on a zero-based `index`. Never serialize an ephemeral `eN`.
-- The accessibility tree has additional roles, including `checkbox` and `cell`. Only the role from the automation vocabulary belongs in the selector. `heading` is a trait.
-- A step’s outer `id` and `title` help diagnose a Run. The inner `id` identifies an app control. Use declared variables for synthetic inputs. Keep secrets out of files, command history and reports.
+- Read the current automation snapshot. Prefer a stable `accessibilityIdentifier` with a `role` when useful. Use text (`query: Save`) or `label` for a unique target. Recheck the entity before relying on a zero-based `index`. Never write an `@eN` reference: it names an element of one screen read.
+- The accessibility tree has additional roles, including `checkbox` and `cell`. Only the role from the automation vocabulary belongs in a query. `heading` is a trait.
+- A step's `id` and `title`, beside the tool, help diagnose a Run. Declare synthetic inputs under `vars` and use them as `${NAME}`. A variable without a default needs a value at run time (`--env NAME=value`). Mark passwords `{ secret: true }`; Trail keeps their values out of its own text. Keep secrets out of files, command history and reports.
 
 ## Search inside a list
 
@@ -15,23 +15,23 @@ The example app shows a result list after the search button is pressed. Its row 
 ```yaml
 name: Find a saved item
 app: com.example.app
-env:
-  QUERY: { default: Blue }
+vars:
+  QUERY: Blue
 steps:
-  - launch
-  - fill: { id: searchField, text: "${QUERY}" }
-  - tap: { id: searchButton, role: button }
+  - launch_app: {}
+  - fill: { query: { accessibilityIdentifier: searchField }, text: "${QUERY}" }
+  - tap: { query: { accessibilityIdentifier: searchButton, role: button } }
     id: submitSearch
     title: Show matching items
-  - waitFor: { id: results, until: appears }
+  - wait_for_element: { query: { accessibilityIdentifier: results }, until: appears }
     timeout: 5s
-  - scroll: { id: item42, within: { id: results }, direction: down, until: actionable, maxSwipes: 4 }
-  - tap: { id: item42 }
-  - assertText: { id: detailTitle, text: "Blue notebook" }
+  - scroll: { until: { query: { accessibilityIdentifier: item42 } }, within: { accessibilityIdentifier: results }, direction: down, maxSwipes: 4 }
+  - tap: { query: { accessibilityIdentifier: item42 } }
+  - assert_element: { query: { accessibilityIdentifier: detailTitle }, until: hasText, text: "Blue notebook" }
 ```
 
-Use `fill` to replace a field. `type` inserts text and can depend on focus. Inspect formatting and keyboard behavior before choosing. Keep `scroll` bounded and scoped to the right container. Its `until` does not accept `disappears`.
+Use `fill` to replace a field. `type_text` inserts text and can depend on focus. Inspect formatting and keyboard behavior before choosing. Keep `scroll` bounded and scoped to the right container. Its `until` target does not accept `disappears`.
 
-Verify the final entity, not just a navigation change. For negative tests, require the specific error and a positive landmark. `assertNotVisible` alone cannot prove deletion.
+Verify the final entity, not just a navigation change. For negative tests, require the specific error and a positive landmark. `until: disappears` alone cannot prove deletion.
 
-The schema has no screen reader commands or speech assertions. For a spoken error, author the functional check here and run a separate reader journey. Neither `assertText` nor `assertVisible` proves speech.
+A step that names no `applicationId` acts on the Scenario's `app`. The schema has no screen reader commands or speech assertions. For a spoken error, author the functional check here and run a separate reader journey. `assert_element` does not prove speech.

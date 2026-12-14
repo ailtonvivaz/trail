@@ -3494,7 +3494,7 @@ paths:
     post:
       operationId: validateScenario
       description: >-
-        Reads a Scenario file (`.trailscn`, YAML or JSON) and reports every problem with its line and column, without touching a device.
+        Reads a Scenario file (`.trail`, YAML or JSON) and reports every problem with its line and column, without touching a device.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -3520,7 +3520,7 @@ paths:
       operationId: startScenarioRun
       description: >-
         Validates a Scenario and starts its Run on the device, under one Session owner held until the Run ends. Answers at once; the Run's steps arrive on the `scenarioRun` observation topic. An invalid file starts nothing and comes back with its diagnostics. One Run per device at a time (`claim_conflict`).
-        The whole plan is checked before the first step. clearData and launch.clearState erase
+        Each step is a batch step and the whole plan is checked before the first one. erase_app steps erase
         app data and require Trail-Confirm: true for this call, including on virtual devices.
         Otherwise confirmation_required names the device and all affected applications.
       parameters:
@@ -13794,7 +13794,7 @@ components:
         fileName: { type: string, minLength: 1, description: "Shown in diagnostics; never opened by the daemon." }
     ScenarioDiagnosticCode:
       type: string
-      enum: [syntax, duplicateKey, unknownKey, unknownVerb, missingVerb, multipleVerbs, missingKey, invalidValue, undeclaredVariable]
+      enum: [syntax, duplicateKey, unknownKey, unknownTool, missingTool, multipleTools, missingKey, invalidValue, undeclaredVariable]
     ScenarioDiagnostic:
       type: object
       additionalProperties: false
@@ -14088,12 +14088,12 @@ components:
     ScenarioRunStep:
       type: object
       additionalProperties: false
-      required: [index, verb, summary, verdict]
+      required: [index, tool, summary, verdict]
       properties:
         index: { type: integer, minimum: 0 }
         id: { type: string }
         title: { type: string }
-        verb: { type: string }
+        tool: { type: string, description: "The tool the step calls, as a batch step names it." }
         summary: { type: string, description: "The step as written, secrets masked." }
         line: { type: integer, minimum: 1 }
         column: { type: integer, minimum: 1 }
@@ -14101,7 +14101,7 @@ components:
           $ref: "#/components/schemas/ScenarioRunStepVerdict"
         code:
           type: string
-          description: "`sync_timeout` (waitFor), `assertion_failed` (assert*), `cancelled`, or the runtime's error code."
+          description: "`sync_timeout` (wait_for_element), `assertion_failed` (assert_element), `cancelled`, or the runtime's error code."
         message: { type: string }
         durationMilliseconds: { type: integer, format: int64, minimum: 0 }
         resolved:

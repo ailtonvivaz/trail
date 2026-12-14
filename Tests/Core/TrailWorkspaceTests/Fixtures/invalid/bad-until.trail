@@ -1,0 +1,4 @@
+name: x
+app: a.b
+steps:
+  - wait_for_element: { query: Home, until: visible }

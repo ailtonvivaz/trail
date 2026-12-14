@@ -11,6 +11,11 @@ package enum ToolCallDecoder {
     /// The tools a plan can call, in the catalog's order.
     package static var toolNames: [String] { ToolSpec.all.map(\.name) }
 
+    /// The argument keys `tool` takes; nil for a tool a plan cannot call.
+    package static func argumentKeys(of tool: String) -> Set<String>? {
+        ToolSpec.named(tool)?.keys
+    }
+
     /// The arguments a batch lets `${NAME}` fill: text typed into the app and the query that finds a
     /// field. In a URL or launch arguments the value could leave the device.
     package static let batchVariableArguments: Set<String> = ["text", "query"]

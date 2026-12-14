@@ -4,87 +4,52 @@ import Testing
 import TrailRuntimeTestSupport
 @testable import TrailWorkspace
 
-/// The runner on a real Session over the fake adapter: one app with a "Continue" button.
+/// The runner on a real Session over the fake adapter: one app with a "Continue" button. The plans
+/// are built here as the daemon would map the file; the executor's own rules (implicit wait,
+/// settle, codes) are tested in `ActionPlanExecutorTests`.
 struct ScenarioRunnerTests {
     static let applicationID = "app.trail.fixture"
 
-    @Test("Steps run in order and the first failure skips later input while preserving evidence")
+    @Test("Steps run in order, the first failure skips the rest, and each step that ran leaves evidence")
     func firstFailureStops() async throws {
-        let (taps, input) = AsyncStream<Void>.makeStream()
-        let fixture = try Self.makeFixture(onAction: { _ in input.yield(()) })
-        let next = try Self.observation(button: "Done")
-        // Advance the fake screen on dispatch, independent of how many reads grounding needs.
-        async let update: Void = {
-            for await _ in taps {
-                await fixture.adapter.setPerceptionSequence([next], applicationID: Self.applicationID)
-            }
-        }()
+        let fixture = try Self.makeFixture()
         let scenario = try ScenarioParser.parse("""
         name: Runner
         app: \(Self.applicationID)
-        env:
-          SECRET: { secret: true, required: true }
         steps:
-          - tap: Continue
-          - assertVisible: { id: primary, role: button }
-          - assertText: { id: primary, text: Done }
-          - assertVisible: Missing
-            timeout: 200ms
-          - tap: Done
+          - tap: { query: Continue }
+          - assert_element: { query: Continue, until: appears }
+          - assert_element: { query: Missing, until: appears }
+          - tap: { query: Done }
         """).get()
-        let (run, published) = try await Self.run(scenario, fixture: fixture, env: ["SECRET": "hunter2"])
+        let plan = ActionPlan(steps: [
+            try Self.tap("Continue", index: 0),
+            try Self.assertion("Continue", index: 1),
+            try Self.assertion("Missing", index: 2),
+            try Self.tap("Done", index: 3),
+        ])
+        let (run, published) = try await Self.run(scenario, plan: plan, fixture: fixture)
 
-        input.finish()
-        await update
         let inputs = await fixture.adapter.recordedEvents().filter { $0.stage == .input }
         #expect(run.verdict == .failed)
-        #expect(run.steps.map(\.verdict) == [.passed, .passed, .passed, .failed, .skipped])
+        #expect(run.steps.map(\.verdict) == [.passed, .passed, .failed, .skipped])
+        #expect(run.steps.map(\.tool) == ["tap", "assert_element", "assert_element", "tap"])
         #expect(inputs.map(\.detail) == ["element:tap"])
-        #expect(run.steps[0].message == nil)
-        #expect(run.steps[3].code == ScenarioRunStep.Code.assertionFailed)
-        #expect(run.steps[3].message?.contains("notFound") == true)
+        #expect(run.steps[2].code == ScenarioRunStep.Code.assertionFailed)
         #expect(run.steps[0].evidence?.screenshot == "steps/000-screenshot.png")
         #expect(run.steps[0].evidence?.snapshot == "steps/000-snapshot.json")
-        #expect(run.steps[0].line == 6)
+        #expect(run.steps[2].evidence?.screenshot == "steps/002-screenshot.png")
+        #expect(run.steps[3].evidence == nil)
+        #expect(run.steps[0].line == 4)
+        #expect(run.steps[0].durationMilliseconds != nil)
+        #expect(run.finishedAt != nil)
         // Every change reached the observer, ending on the final Run.
         #expect(published.first?.verdict == .running)
         #expect(published.last == run)
         // run.json is the same Run.
         let stored = try fixture.store.read(runID: run.id)
         #expect(stored.verdict == run.verdict)
-        #expect(stored.steps.map(\.verdict) == run.steps.map(\.verdict))
-        _ = await fixture.runtime.shutdown()
-    }
-
-    @Test("waitFor fails as sync_timeout, not as an assertion")
-    func waitForIsSynchronization() async throws {
-        let fixture = try Self.makeFixture()
-        let scenario = try ScenarioParser.parse("""
-        name: Wait
-        app: \(Self.applicationID)
-        steps:
-          - waitFor: Never
-            timeout: 200ms
-        """).get()
-        let (run, _) = try await Self.run(scenario, fixture: fixture)
-        #expect(run.steps[0].code == ScenarioRunStep.Code.syncTimeout)
-        _ = await fixture.runtime.shutdown()
-    }
-
-    @Test("A missing element action target fails with the wait's reason before any input")
-    func implicitWait() async throws {
-        let fixture = try Self.makeFixture()
-        let scenario = try ScenarioParser.parse("""
-        name: Implicit
-        app: \(Self.applicationID)
-        steps:
-          - tap: Nowhere
-            timeout: 200ms
-        """).get()
-        let (run, _) = try await Self.run(scenario, fixture: fixture)
-        #expect(run.steps[0].verdict == .failed)
-        #expect(run.steps[0].code == TrailErrorCode.targetNotFound.rawValue)
-        #expect(await fixture.adapter.recordedEvents().filter { $0.stage == .input }.isEmpty)
+        #expect(stored.steps == run.steps)
         _ = await fixture.runtime.shutdown()
     }
 
@@ -94,13 +59,13 @@ struct ScenarioRunnerTests {
         let scenario = try ScenarioParser.parse("""
         name: Secret
         app: \(Self.applicationID)
-        env:
-          PASSWORD: { required: true, secret: true }
+        vars:
+          PASSWORD: { secret: true }
         steps:
-          - assertText: { id: primary, text: "${PASSWORD}" }
-            timeout: 200ms
+          - assert_element: { query: "${PASSWORD}", until: appears }
         """).get()
-        let (run, _) = try await Self.run(scenario, fixture: fixture, env: ["PASSWORD": "hunter2"])
+        let plan = ActionPlan(steps: [try Self.assertion("hunter2", index: 0, summary: "assert_element \"hunter2\"")])
+        let (run, _) = try await Self.run(scenario, plan: plan, fixture: fixture, env: ["PASSWORD": "hunter2"])
         #expect(run.steps[0].verdict == .failed)
         let json = try String(contentsOf: fixture.store.directory(for: run.id).appendingPathComponent("run.json"), encoding: .utf8)
         #expect(!json.contains("hunter2"))
@@ -115,147 +80,77 @@ struct ScenarioRunnerTests {
         app: \(Self.applicationID)
         platform: android
         steps:
-          - tap: Continue
+          - tap: { query: Continue }
         """).get()
-        let (run, _) = try await Self.run(scenario, fixture: fixture)
+        let (run, _) = try await Self.run(scenario, plan: ActionPlan(steps: [try Self.tap("Continue", index: 0)]), fixture: fixture)
         #expect(run.verdict == .failed)
         #expect(run.error?.code == TrailErrorCode.invalidArgument.rawValue)
         #expect(run.steps.map(\.verdict) == [.skipped])
+        #expect(await fixture.adapter.recordedEvents().filter { $0.stage == .input }.isEmpty)
         _ = await fixture.runtime.shutdown()
     }
 
-    @Test("Launch, terminate, clear data and open URL end with a settled wait (semantic on the app, else visual)")
-    func lifecycleSettles() async throws {
-        let fixture = try Self.makeFixture()
-        let runner = ScenarioRunner(store: fixture.store)
-        let timeout = try ScenarioTimeout(milliseconds: 2_000)
-        let (semantic, visual) = try await fixture.runtime.withSession(
-            deviceID: fixture.device.deviceID,
-            owner: SessionOwnerRequest(
-                clientKind: .test,
-                clientInstanceID: "scenario-runner",
-                operation: "scenario.run",
-                correlationID: "scenario-runner"
-            )
-        ) { access in
-            (
-                try await runner.settle(app: Self.applicationID, timeout: timeout, access: access),
-                try await runner.settle(app: nil, timeout: timeout, access: access)
-            )
-        }
-        #expect(semantic.note == nil)
-        // The fake has no visual reading: the action stands, the unread screen is a note.
-        #expect(visual.failure == nil)
-        #expect(visual.note?.contains("reading the screen after it failed") == true)
-        _ = await fixture.runtime.shutdown()
-    }
-
-    @Test("back uses bestEffort on iOS and system Back on Android")
-    func backPlatformBehavior() async throws {
-        let scenario = try ScenarioParser.parse("""
-        name: Back
-        app: \(Self.applicationID)
-        steps:
-          - back: {}
-            timeout: 200ms
-        """).get()
-        for (platform, expectedBestEffort) in [(DevicePlatform.iOS, true), (DevicePlatform.android, false)] {
-            let actions = RecordedActions()
-            let fixture = try Self.makeFixture(platform: platform, onAction: { actions.append($0) })
-            _ = try await Self.run(scenario, fixture: fixture)
-            #expect(actions.all == [.physical(.back(bestEffort: expectedBestEffort))])
-            _ = await fixture.runtime.shutdown()
-        }
-    }
-
-    @Test("The effect set covers every verb and combines every explicit erase target")
-    func planEffects() throws {
-        var seen = Set<ScenarioVerb>()
-        for url in ScenarioParserTests.validCases {
-            let plan = try ScenarioParser.parse(String(contentsOf: url, encoding: .utf8)).get()
-            for step in plan.steps {
-                seen.insert(step.action.verb)
-                let effects = ScenarioEffects(Scenario(name: plan.name, app: plan.app, steps: [step]))
-                switch step.action {
-                case let .launch(app, true, _), let .clearData(app):
-                    #expect(effects.erasesDataFor == [app ?? plan.app])
-                default:
-                    #expect(effects.erasesDataFor.isEmpty)
-                }
-            }
-        }
-        #expect(seen == Set(ScenarioVerb.allCases))
-        let plan = try ScenarioParser.parse("""
-        name: Effects
-        app: com.example.app
-        steps:
-          - tap: Continue
-          - openUrl: exampleapp://home
-          - launch: { clearState: true, app: com.example.other }
-          - clearData
-          - clearData
-        """).get()
-        let effects = ScenarioEffects(plan)
-        #expect(effects.erasesDataFor == ["com.example.app", "com.example.other"])
-        #expect(effects.changesLifecycle && effects.sendsInput && effects.opensURL)
-    }
-
-    @Test("An unconfirmed erase blocks the entire plan", arguments: [
-        "launch: { clearState: true }",
-        "launch: {}\n  - clearData: { app: com.example.other }"
-    ])
-    func unconfirmedErase(steps: String) async throws {
+    @Test("An unconfirmed erase blocks the whole Run; a confirmed one erases its target")
+    func erase() async throws {
         let base = try Self.makeFixture(platform: .android)
         let provider = ScenarioApplications()
         let adapter = ScenarioApplicationAdapter(device: base.device, connection: provider)
         let runtime = try RuntimeCoordinator(daemonBootID: "scenario", adapters: [adapter])
         let fixture = Fixture(device: base.device, adapter: base.adapter, runtime: runtime, store: base.store)
         let scenario = try ScenarioParser.parse("""
-        name: Launch
-        app: \(Self.applicationID)
-        steps:
-          - \(steps)
-        """).get()
-        let (run, _) = try await Self.run(scenario, fixture: fixture)
-        #expect(run.error?.code == TrailErrorCode.confirmationRequired.rawValue)
-        let events = await provider.events
-        #expect(events == [])
-        _ = await runtime.shutdown()
-    }
-
-    @Test("A confirmed plan erases only its targets, and launch alone needs no confirmation")
-    func confirmedErase() async throws {
-        let base = try Self.makeFixture(platform: .android)
-        let provider = ScenarioApplications()
-        let adapter = ScenarioApplicationAdapter(device: base.device, connection: provider)
-        let runtime = try RuntimeCoordinator(daemonBootID: "scenario", adapters: [adapter])
-        let fixture = Fixture(device: base.device, adapter: base.adapter, runtime: runtime, store: base.store)
-        let simple = try ScenarioParser.parse("""
-        name: Launch
-        app: \(Self.applicationID)
-        steps:
-          - launch: {}
-        """).get()
-        let destructive = try ScenarioParser.parse("""
         name: Reset
         app: \(Self.applicationID)
         steps:
-          - launch: { clearState: true }
-          - clearData: { app: com.example.other }
+          - launch_app: {}
+          - erase_app: { operation: clear_data, applicationId: com.example.other }
         """).get()
-        _ = try await Self.run(simple, fixture: fixture)
-        let (result, _) = try await SessionCallConfirmation.$isConfirmed.withValue(true) {
-            try await Self.run(destructive, fixture: fixture)
-        }
-        #expect(result.verdict == .passed)
-        let (next, _) = try await Self.run(destructive, fixture: fixture)
-        #expect(next.error?.code == TrailErrorCode.confirmationRequired.rawValue)
-        let events = await provider.events
-        #expect(events == [
-            "launch " + Self.applicationID, "clear " + Self.applicationID,
-            "launch " + Self.applicationID, "clear com.example.other",
+        let plan = ActionPlan(steps: [
+            ActionPlanStep(index: 0, tool: "launch_app", summary: "launch_app", call: .application(.launch(Self.applicationID, .init()))),
+            ActionPlanStep(index: 1, tool: "erase_app", summary: "erase_app clear_data", call: .application(.clearData("com.example.other"))),
         ])
+        let (refused, _) = try await Self.run(scenario, plan: plan, fixture: fixture)
+        #expect(refused.error?.code == TrailErrorCode.confirmationRequired.rawValue)
+        #expect(refused.steps.map(\.verdict) == [.skipped, .skipped])
+        #expect(await provider.events == [])
+
+        let (confirmed, _) = try await SessionCallConfirmation.$isConfirmed.withValue(true) {
+            try await Self.run(scenario, plan: plan, fixture: fixture)
+        }
+        #expect(confirmed.steps[1].verdict == .passed)
+        #expect(await provider.events == ["launch " + Self.applicationID, "clear com.example.other"])
         _ = await runtime.shutdown()
+    }
+
+    // MARK: Steps
+
+    static func tap(_ label: String, index: Int) throws -> ActionPlanStep {
+        ActionPlanStep(
+            index: index,
+            tool: "tap",
+            summary: "tap \"\(label)\"",
+            call: .input(
+                action: .element(.tap(application: .identifier(applicationID), query: try ElementQuery(label: label))),
+                completion: nil,
+                scrollIntoView: false,
+                expectScreenReader: nil
+            )
+        )
+    }
+
+    static func assertion(_ value: String, index: Int, summary: String = "assert_element") throws -> ActionPlanStep {
+        ActionPlanStep(
+            index: index,
+            tool: "assert_element",
+            summary: summary,
+            call: .assertElement(try SynchronizationWaitRequest(
+                applicationID: applicationID,
+                policy: InputCompletionPolicy(
+                    mode: .element, applicationID: applicationID, timeoutMilliseconds: 200,
+                    pollIntervalMilliseconds: 50, quietWindowMilliseconds: 100
+                ),
+                element: ElementWaitCondition(query: ElementQuery(value: value), until: .appears)
+            ))
+        )
     }
 
     // MARK: Fixture
@@ -274,15 +169,9 @@ struct ScenarioRunnerTests {
         var all: [ScenarioRun] { lock.withLock { runs } }
     }
 
-    final class RecordedActions: @unchecked Sendable {
-        private let lock = NSLock()
-        private var actions: [PlatformInputAction] = []
-        func append(_ action: PlatformInputAction) { lock.withLock { actions.append(action) } }
-        var all: [PlatformInputAction] { lock.withLock { actions } }
-    }
-
     static func run(
         _ scenario: Scenario,
+        plan: ActionPlan,
         fixture: Fixture,
         env: [String: String] = [:]
     ) async throws -> (ScenarioRun, [ScenarioRun]) {
@@ -290,10 +179,11 @@ struct ScenarioRunnerTests {
         let request = try ScenarioRunner.Request(
             runID: UUID().uuidString.lowercased(),
             scenario: scenario,
-            fileName: "runner.trailscn",
+            fileName: "runner.trail",
             source: "source",
             environment: ScenarioEnvironment(scenario: scenario, provided: env),
-            device: .init(id: fixture.device.deviceID.rawValue, platform: fixture.device.platform, name: "Fake")
+            device: .init(id: fixture.device.deviceID.rawValue, platform: fixture.device.platform, name: "Fake"),
+            plan: plan
         )
         let published = Published()
         let run = try await fixture.runtime.withSession(

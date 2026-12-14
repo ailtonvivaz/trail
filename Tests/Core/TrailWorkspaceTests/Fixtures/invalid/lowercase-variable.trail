@@ -1,0 +1,6 @@
+name: x
+app: a.b
+vars:
+  email: a@example.com
+steps:
+  - go_home: {}

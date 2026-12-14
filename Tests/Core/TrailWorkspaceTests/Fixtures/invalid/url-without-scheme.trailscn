@@ -1,4 +1,0 @@
-name: x
-app: a.b
-steps:
-  - openUrl: example.com/path

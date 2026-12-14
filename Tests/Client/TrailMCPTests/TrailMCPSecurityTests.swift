@@ -121,7 +121,7 @@ struct TrailMCPSecurityTests {
                 ("get_capture", "path"),
                 // Where the diagnostics archive is written, and where it was: the file the user sends.
                 ("export_diagnostics", "path"),
-                // A .trailscn file the agent validates or runs (that extension only, ≤1 MiB).
+                // A .trail file the agent validates or runs (that extension only, ≤1 MiB).
                 ("get_scenario", "path"), ("run_scenario", "path"),
                 ("set_camera_source", "selection.source.path"),
                 ("set_network_proxy", "configuration.caCertificatePath"):

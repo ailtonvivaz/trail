@@ -36,7 +36,8 @@ actor DaemonScenarioRunController {
         fileName: String,
         provided: [String: String],
         deviceID: DeviceID,
-        owner: SessionOwnerRequest
+        owner: SessionOwnerRequest,
+        client: DaemonActionBatchWire.Client
     ) async throws -> ScenarioRun {
         guard !closed else {
             throw TrailError(code: .daemonUnavailable, message: "The daemon is shutting down.")
@@ -48,8 +49,9 @@ actor DaemonScenarioRunController {
                 details: [.init(key: "runId", value: running)]
             )
         }
-        try ScenarioEffects(scenario).requireConfirmation(on: deviceID)
         let environment = try ScenarioEnvironment(scenario: scenario, provided: provided)
+        let plan = try DaemonScenarioWire.plan(scenario, values: environment.values, client: client)
+        try ActionPlanEffects(plan, selectedApplication: scenario.app).requireConfirmation(on: deviceID, subject: "Scenario")
         // Reserve the device before the first suspension: a second start (reentrant actor) for
         // the same device must see it busy.
         let runID = UUID().uuidString.lowercased()
@@ -78,7 +80,8 @@ actor DaemonScenarioRunController {
             fileName: fileName,
             source: source,
             environment: environment,
-            device: .init(id: deviceID.rawValue, platform: descriptor.platform, name: descriptor.name)
+            device: .init(id: deviceID.rawValue, platform: descriptor.platform, name: descriptor.name),
+            plan: plan
         )
         let initial = runner.initialRun(request)
         states.publish(initial, for: deviceID)

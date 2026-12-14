@@ -1,10 +1,11 @@
 import Foundation
 import Testing
 import TrailRuntime
+import TrailToolCalls
 @testable import TrailWorkspace
 
 struct ScenarioSchemaTests {
-    @Test("One step branch per verb, closed objects, runtime enums")
+    @Test("One closed step branch per tool, with that tool's argument keys")
     func shape() throws {
         guard case let .object(root) = ScenarioSchema.document(),
               case let .object(properties) = root["properties"],
@@ -17,11 +18,21 @@ struct ScenarioSchemaTests {
         }
         #expect(root["additionalProperties"] == false)
         #expect(root["required"] == ["name", "app", "steps"])
-        #expect(branches.count == ScenarioVerb.allCases.count)
+        #expect(branches.count == ToolCallTools.names.count)
+        for (tool, branch) in zip(ToolCallTools.names, branches) {
+            guard case let .object(fields) = branch,
+                  case let .object(stepProperties) = fields["properties"],
+                  case let .object(arguments) = stepProperties[tool],
+                  case let .object(argumentProperties) = arguments["properties"]
+            else {
+                Issue.record("\(tool): unexpected branch")
+                continue
+            }
+            #expect(fields["required"] == .array([.string(tool)]))
+            #expect(Set(argumentProperties.keys) == ToolCallDecoder.argumentKeys(of: tool))
+        }
         let json = try String(decoding: ScenarioSchema.json(), as: UTF8.self)
         for role in PerceptionRole.allCases { #expect(json.contains("\"\(role.rawValue)\"")) }
-        for verb in ScenarioVerb.allCases { #expect(json.contains("\"\(verb.rawValue)\"")) }
-        // Round-trips as JSON.
         #expect(try JSONDecoder().decode(SchemaValue.self, from: ScenarioSchema.json()) == ScenarioSchema.document())
     }
 }

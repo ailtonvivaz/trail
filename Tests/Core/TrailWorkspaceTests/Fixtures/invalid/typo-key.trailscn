@@ -1,5 +1,0 @@
-name: x
-app: a.b
-steps:
-  - tap: Ok
-  - tap: { lable: Entrar }

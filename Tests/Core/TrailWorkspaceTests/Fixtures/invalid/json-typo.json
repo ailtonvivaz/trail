@@ -1,2 +1,1 @@
-{"name": "x", "app": "a.b",
- "steps": [{"tap": {"lable": "Entrar"}}]}
+{"name": "x", "app": "a.b", "steps": [{"tap": {"querry": "Save"}}]}
