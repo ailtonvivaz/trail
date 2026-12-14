@@ -11,6 +11,10 @@ struct DaemonWireError: Sendable, Hashable {
 enum DaemonWireMapper {
     private static let safeErrorDetailKeys: Set<String> = [
         "actionId",
+        // An action batch refused or busy: which step (counted from 1) and tool, and the batch.
+        "batchId",
+        "step",
+        "tool",
         // target_not_actionable: where the element is (normalized) and what covers it.
         "coveringElementId",
         "x",

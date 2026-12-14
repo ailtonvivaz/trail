@@ -215,19 +215,20 @@ struct WaitElementCommand: AsyncParsableCommand {
     }
 
     func condition() throws -> ElementWaitCondition {
-        let normalized = until == "has-text" ? ElementWaitUntil.hasText.rawValue : until
-        guard let parsed = ElementWaitUntil(rawValue: normalized) else {
-            throw TrailClientError(
-                code: .invalidArgument,
-                message: "Unknown wait condition '\(until)'. Use appears, disappears, actionable, or has-text.",
-                details: [.init(key: "field", value: "until")]
-            )
-        }
-        return try ElementWaitCondition(
-            query: selector.query(value: value),
-            until: parsed,
-            text: text
-        )
+        try elementCondition(until: until, query: selector.query(value: value), text: text)
     }
 
+}
+
+/// `appears|disappears|actionable|has-text` and a query as `trail wait element` and `trail assert element` take them.
+func elementCondition(until: String, query: ElementQuery, text: String?) throws -> ElementWaitCondition {
+    let normalized = until == "has-text" ? ElementWaitUntil.hasText.rawValue : until
+    guard let parsed = ElementWaitUntil(rawValue: normalized) else {
+        throw TrailClientError(
+            code: .invalidArgument,
+            message: "Unknown wait condition '\(until)'. Use appears, disappears, actionable, or has-text.",
+            details: [.init(key: "field", value: "until")]
+        )
+    }
+    return try ElementWaitCondition(query: query, until: parsed, text: text)
 }

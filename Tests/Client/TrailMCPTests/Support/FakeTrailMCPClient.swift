@@ -46,7 +46,40 @@ actor FakeTrailMCPClient: TrailMCPClient {
         try await handlers.startScenarioRun(deviceID, source)
     }
 
+    func runActionBatch(
+        deviceID: String,
+        steps: [TrailActionBatchStep],
+        secrets: [String: String],
+        batchID _: String,
+        agentEvidence _: Bool
+    ) async throws -> TrailActionBatchResult {
+        try await handlers.runActionBatch(deviceID, steps, secrets)
+    }
+
+    func readActionBatch(batchID: String) async throws -> TrailActionBatchDetail {
+        try await handlers.readActionBatch(batchID)
+    }
+
+    func assertElement(
+        deviceID: String,
+        applicationID _: String?,
+        condition: ElementWaitCondition,
+        timeoutMilliseconds _: UInt64,
+        pollIntervalMilliseconds _: UInt64?,
+        agentEvidence _: Bool
+    ) async throws -> TrailElementAssertion {
+        try await handlers.assertElement(deviceID, condition)
+    }
+
     struct Handlers: Sendable {
+        var runActionBatch: @Sendable (String, [TrailActionBatchStep], [String: String]) async throws
+            -> TrailActionBatchResult = { _, _, _ in throw FakeTrailMCPClientError.unimplemented }
+        var readActionBatch: @Sendable (String) async throws -> TrailActionBatchDetail = { _ in
+            throw FakeTrailMCPClientError.unimplemented
+        }
+        var assertElement: @Sendable (String, ElementWaitCondition) async throws -> TrailElementAssertion = { _, _ in
+            throw FakeTrailMCPClientError.unimplemented
+        }
         var validateScenario: @Sendable (String, String) async throws -> TrailScenarioValidation = { _, _ in
             throw FakeTrailMCPClientError.unimplemented
         }

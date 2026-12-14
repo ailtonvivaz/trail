@@ -147,6 +147,13 @@ struct TrailMCPSecurityTests {
         let missingOutputSchemas = definitions.compactMap { definition in
             definition.tool.outputSchema == nil ? definition.tool.name : nil
         }
+        // A batch step's key is the tool's name and its answer is that tool's, so these stay open;
+        // ToolCallDecoder rejects unknown keys in each step.
+        let allowedOpenObjects: Set<String> = [
+            "run_batch.input$.properties.steps.items",
+            "get_batch.output$.properties.result",
+            "get_batch.output$.properties.steps.items",
+        ]
         let openObjects = definitions.flatMap { definition in
             let schemas =
                 [("input", definition.tool.inputSchema)]
@@ -156,7 +163,7 @@ struct TrailMCPSecurityTests {
                     "\(definition.tool.name).\(kind)\(location)"
                 }
             }
-        }
+        }.filter { !allowedOpenObjects.contains($0) }
 
         #expect(
             missingOutputSchemas.isEmpty, "Tools without output schemas: \(missingOutputSchemas)")
@@ -246,6 +253,7 @@ struct TrailMCPSecurityTests {
             "TrailClient",
             "TrailInstallation",
             "TrailLogging",
+            "TrailToolCalls",
         ]
         let packageDependencies = try trailMCPDependencies(
             in: repository.read("Package.swift"),
@@ -255,6 +263,7 @@ struct TrailMCPSecurityTests {
             "TrailClient",
             "TrailInstallation",
             "TrailLogging",
+            "TrailToolCalls",
             "MCP",
             "Logging",
             "ServiceLifecycle",

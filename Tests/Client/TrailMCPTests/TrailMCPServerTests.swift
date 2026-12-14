@@ -57,7 +57,7 @@ struct TrailMCPServerTests {
         }
 
         let first = tools()
-        #expect(first.count == 133)
+        #expect(first.count == 136)
         #expect(first == tools())
     }
 
@@ -132,6 +132,9 @@ struct TrailMCPServerTests {
                 "wait_for_screen_change",
                 "wait_for_settled",
                 "wait_for_element",
+                "run_batch",
+                "get_batch",
+                "assert_element",
                 "probe_stream",
             ])
     }
@@ -167,7 +170,7 @@ struct TrailMCPServerTests {
         }
 
         #expect(Set(try names(.default)) == Set(TrailToolset.basic.toolNames))
-        #expect(try names(.init(includesAll: true)).count == 133)
+        #expect(try names(.init(includesAll: true)).count == 136)
     }
 
     @Test("toolsets and exact tools compose as a stable union")
@@ -233,9 +236,11 @@ struct TrailMCPServerTests {
         // ceiling 58 518; the always-load set is unchanged.
         // Reference targeting (`query.elementId` on the always-load action tools): always-load set 13 771 bytes,
         // ceiling 13 800.
+        // Batches (run_batch, get_batch, assert_element in basic without alwaysLoad): basic visible 59 485 bytes
+        // (+3 407), ceiling 62 460; outputs 86 268, ceiling 90 582; the always-load set is unchanged.
         #expect(drive.alwaysLoadCount == 6)
         #expect(drive.alwaysLoadVisibleBytes < 13_800, "always-load visible: \(drive.alwaysLoadVisibleBytes) bytes")
-        #expect(drive.visibleBytes < 58_518, "basic visible: \(drive.visibleBytes) bytes")
+        #expect(drive.visibleBytes < 62_460, "basic visible: \(drive.visibleBytes) bytes")
         #expect(
             (drive.largestVisibleTool?.visibleBytes ?? 0) < 3_665,
             "largest basic tool: \(String(describing: drive.largestVisibleTool))"
@@ -243,7 +248,7 @@ struct TrailMCPServerTests {
         #expect(drive.instructionsBytes < 3_266, "instructions: \(drive.instructionsBytes) bytes")
         // Output schemas never reach the model in Claude Code; this ceiling only keeps tools/list
         // from bloating on the wire.
-        #expect(drive.outputSchemaBytes < 83_314, "basic output schemas: \(drive.outputSchemaBytes) bytes")
+        #expect(drive.outputSchemaBytes < 90_582, "basic output schemas: \(drive.outputSchemaBytes) bytes")
         // Every tool's input schema stays under 5 KiB. There is no ceiling on the catalog's tool count:
         // the ceilings are the always-load and basic bytes above, and basic stays at 40 tools or fewer.
         for tool in all.tools {

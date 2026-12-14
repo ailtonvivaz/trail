@@ -201,7 +201,7 @@ enum SynchronizationTool {
         }
     }
 
-    private struct ElementArguments: Decodable {
+    struct ElementArguments: Decodable {
         let query: QueryArguments
         let until: ElementWaitUntil
         let text: String?
@@ -211,7 +211,7 @@ enum SynchronizationTool {
         }
     }
 
-    private struct QueryArguments: Decodable {
+    struct QueryArguments: Decodable {
         let value: String?
         let accessibilityIdentifier: String?
         let role: PerceptionRole?

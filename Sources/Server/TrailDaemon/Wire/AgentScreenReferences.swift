@@ -29,6 +29,7 @@ final class AgentScreenReferences: @unchecked Sendable {
     private var screens: [Reader: (ObservationReference, [String: String])] = [:]
     private var order: [Reader] = []
 
+    /// `snapshot` is the screen as the agent was shown it (projected, so `node-N` is the `eN` it read).
     func record(_ snapshot: PerceptionSnapshot, for reader: Reader) {
         var references: [String: String] = [:]
         references.reserveCapacity(snapshot.elements.count)

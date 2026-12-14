@@ -156,6 +156,11 @@ enum TrailMCPToolCatalog {
                 environmentDeviceID: environmentDeviceID,
                 observations: observations
             )
+            + BatchTool.definitions(
+                client: client,
+                environmentDeviceID: environmentDeviceID,
+                observations: observations
+            )
             + StreamTool.definitions(
                 client: client,
                 environmentDeviceID: environmentDeviceID,

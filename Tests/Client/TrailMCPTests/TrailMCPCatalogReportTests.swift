@@ -8,12 +8,12 @@ import TrailLogging
 
 @Suite("TrailMCP catalog report")
 struct TrailMCPCatalogReportTests {
-    @Test("basic toolset reports 36 tools, six loaded upfront, with totals equal to the rows")
+    @Test("basic toolset reports 39 tools, six loaded upfront, with totals equal to the rows")
     func basicReport() throws {
         let report = try TrailMCPCatalogReport.make(selection: .init(toolsets: [.basic]))
 
-        #expect(report.toolCount == 36)
-        #expect(report.tools.count == 36)
+        #expect(report.toolCount == 39)
+        #expect(report.tools.count == 39)
         #expect(report.alwaysLoadCount == 6)
         #expect(report.tools.filter(\.alwaysLoad).map(\.name).sorted() == TrailMCPToolCatalog.alwaysLoadToolNames.sorted())
         #expect(report.visibleBytes == report.tools.map(\.visibleBytes).reduce(0, +))
@@ -60,7 +60,7 @@ struct TrailMCPCatalogReportTests {
         let report = try TrailMCPCatalogReport.make(
             selection: .init(toolsets: [.basic], toolNames: ["get_logs"])
         )
-        #expect(report.toolCount == 37)
+        #expect(report.toolCount == 40)
         #expect(report.tools.filter(\.alwaysLoad).count == 6)
 
         #expect(throws: TrailMCPToolSelectionError.unknownTool("unknown_tool")) {

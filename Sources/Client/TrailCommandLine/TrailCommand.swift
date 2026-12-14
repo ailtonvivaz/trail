@@ -48,6 +48,8 @@ struct TrailCommand: AsyncParsableCommand {
             InputAppSwitcherCommand.self,
             InputShakeCommand.self,
             ScenarioCommand.self,
+            BatchCommand.self,
+            AssertCommand.self,
             MCPCommand.self,
             SessionsCommand.self,
             SessionCommand.self,

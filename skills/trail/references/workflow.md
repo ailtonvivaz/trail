@@ -40,3 +40,15 @@ For a repeatable query use `accessibilityIdentifier` or exact `value`, narrowed 
 - `scroll` with `until` and a stable query finds an item on this screen. Use `within` for a nested list and the correct axis for a carousel. A page scroll cannot navigate to another tab. Avoid repeated blind swipes.
 - `completion` mode `change` waits for a change. Mode `settled` waits for quiet. Read `changed`, `terminal` and any returned `screen` together. A tap may only close the keyboard. Check the intended next state before moving on.
 - After a deep link, recheck the app in front even if the action reported `application_not_foreground`. Stop if it is outside scope.
+
+## Batches
+
+When you already know the next steps, send them in one call: `run_batch` with up to 20 steps, or `trail batch run steps.json`. A step is one tool with its own arguments, plus optional `id`, `title` and `timeout`:
+
+```json
+{"steps":[{"fill":{"query":"@e3","text":"Ada"}},{"fill":{"query":"@e4","text":"${PASSWORD}"}},{"tap":{"query":"Save"},"timeout":"5s"}]}
+```
+
+Each step runs through its own tool, waits for its target to be actionable and for the screen to settle, and the batch stops at the first failure. The answer has a line per step and the screen after the last; `get_batch` reads each step's full answer. A step marked `effectUncertain` may have reached the device: read the screen before trying again. Act step by step when the next step depends on what you see.
+
+`${NAME}` is filled from `TRAIL_VAR_NAME` in the environment of `trail mcp` or `trail` (and `--env` on the CLI), only in `text` and `query` and never in a batch that opens a URL. Trail never repeats its value, but a field that is not a password field shows it on the screen. Check an outcome with `assert_element`, which answers `passed: true` or `false`.

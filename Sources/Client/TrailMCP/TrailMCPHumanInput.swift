@@ -49,6 +49,7 @@ struct TrailMCPHumanInput: Sendable {
     /// The daemon decides which calls need confirmation, per call or per Session.
     static let daemonConfirmedTools: Set<String> = [
         "run_scenario",
+        "run_batch",
         "set_location",
         "delete_location_place",
         "control_location_trip",

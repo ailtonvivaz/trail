@@ -130,6 +130,7 @@ var daemonDependencies: [Target.Dependency] = [
     "TrailTools",
 "TrailRemotePairing",
     "TrailWorkspace",
+    "TrailToolCalls",
     .product(name: "Crypto", package: "swift-crypto"),
     .product(name: "Logging", package: "swift-log"),
     .product(name: "HTTPTypes", package: "swift-http-types"),
@@ -483,6 +484,18 @@ var targets: [Target] = [
             .plugin(name: "OpenAPIGenerator", package: "swift-openapi-generator"),
         ],
     ),
+    // Agent tool calls (`{"fill": {...}}`) read once for the batch and the scenario file, into the wire
+    // requests of each tool's own call.
+    .target(
+        name: "TrailToolCalls",
+        dependencies: ["TrailAPITypes"],
+        path: "Sources/Core/TrailToolCalls",
+    ),
+    .testTarget(
+        name: "TrailToolCallsTests",
+        dependencies: ["TrailToolCalls", "TrailAPITypes"],
+        path: "Tests/Core/TrailToolCallsTests",
+    ),
     // The slice of the contract the Remote client uses (23 operations + the WebSocket payload schemas):
     // types and client, compiled for iOS and macOS. Nothing depends on it yet.
     .target(
@@ -499,6 +512,7 @@ var targets: [Target] = [
         name: "TrailClient",
         dependencies: [
             "TrailAPITypes",
+            "TrailToolCalls",
             "TrailCoreAPI",
             "TrailLogging",
             "TrailInstallation",
@@ -525,6 +539,7 @@ var targets: [Target] = [
         name: "TrailClientTests",
         dependencies: [
             "TrailClient",
+            "TrailToolCalls",
             "TrailAPITypes",
             "TrailCoreAPI",
             .product(name: "Crypto", package: "swift-crypto"),
@@ -541,6 +556,7 @@ var targets: [Target] = [
             .product(name: "Crypto", package: "swift-crypto"),
             "TrailLogging",
             "TrailClient",
+            "TrailToolCalls",
             "TrailInstallation",
             .product(name: "MCP", package: "swift-sdk"),
             .product(name: "Logging", package: "swift-log"),

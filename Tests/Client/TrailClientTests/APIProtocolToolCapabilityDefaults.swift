@@ -1361,3 +1361,34 @@ extension APIProtocol {
         throw TrailClientError(code: .internal, message: "The test API stub does not implement toolsets.")
     }
 }
+
+// Action batches and element assertions: stubs that do not test them refuse them.
+extension APIProtocol {
+    func runActionBatch(
+        _ input: Operations.RunActionBatch.Input
+    ) async throws -> Operations.RunActionBatch.Output {
+        _ = input
+        throw TrailClientError(code: .internal, message: "The test API stub does not implement action batches.")
+    }
+
+    func readActionBatch(
+        _ input: Operations.ReadActionBatch.Input
+    ) async throws -> Operations.ReadActionBatch.Output {
+        _ = input
+        throw TrailClientError(code: .internal, message: "The test API stub does not implement action batches.")
+    }
+
+    func cancelActionBatch(
+        _ input: Operations.CancelActionBatch.Input
+    ) async throws -> Operations.CancelActionBatch.Output {
+        _ = input
+        throw TrailClientError(code: .internal, message: "The test API stub does not implement action batches.")
+    }
+
+    func assertElement(
+        _ input: Operations.AssertElement.Input
+    ) async throws -> Operations.AssertElement.Output {
+        _ = input
+        throw TrailClientError(code: .internal, message: "The test API stub does not implement element assertions.")
+    }
+}

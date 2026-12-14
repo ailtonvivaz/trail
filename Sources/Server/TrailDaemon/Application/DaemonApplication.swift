@@ -372,6 +372,7 @@ private let deviceModelStore: DaemonDeviceModelStore
         ScenarioRunStore(root: productDataDirectory.appendingPathComponent("runs", isDirectory: true))
     }
     private var scenarioRunController: DaemonScenarioRunController?
+    private let actionBatches = DaemonActionBatchController()
     /// The video being recorded on each device; at most one per device.
     private var videos: [DeviceID: DaemonVideoCaptureController] = [:]
     private var videoWatchers: [String: Task<Void, Never>] = [:]
@@ -3936,6 +3937,34 @@ private let deviceModelStore: DaemonDeviceModelStore
         scenarioRuns.runDirectory(runID)
     }
 
+    // MARK: Action batches
+
+    /// Runs a checked batch, each step through this daemon's path for that call. Erasing app data
+    /// needs this call's confirmation; that is checked before the first step.
+    func runActionBatch(
+        batchID: String,
+        deviceID: DeviceID,
+        owner: SessionOwnerRequest,
+        validated: DaemonActionBatchWire.Validated
+    ) async throws -> ActionPlanResult {
+        try requireAdmission()
+        try ActionPlanEffects(validated.plan).requireConfirmation(on: deviceID, subject: "batch")
+        return try await actionBatches.run(
+            batchID: batchID,
+            deviceID: deviceID,
+            validated: validated,
+            performer: DaemonActionBatchPerformer(application: self, deviceID: deviceID, owner: owner)
+        )
+    }
+
+    func readActionBatch(batchID: String) async throws -> DaemonActionBatchController.Entry {
+        try await actionBatches.read(batchID: batchID)
+    }
+
+    func cancelActionBatch(batchID: String) async throws -> DaemonActionBatchController.Entry {
+        try await actionBatches.cancel(batchID: batchID)
+    }
+
     func beginShutdown() -> Task<DaemonShutdownResult, Never> {
         if let shutdownTask {
             return shutdownTask
@@ -3957,6 +3986,7 @@ private let deviceModelStore: DaemonDeviceModelStore
         for watcher in videoWatchers.values { watcher.cancel() }
         videoWatchers.removeAll()
         let scenarioRuns = scenarioRunController
+        let actionBatches = self.actionBatches
         let crashMonitor = self.crashMonitor
         let observationHub = self.observationHub
         let deviceDrivers = self.deviceDrivers
@@ -4025,6 +4055,7 @@ private let deviceModelStore: DaemonDeviceModelStore
                         group.addTask { await trip.close() }
                     }
                     // A cancelled Run still writes its verdict before its Session closes.
+                    group.addTask { await actionBatches.shutdown() }
                     if let scenarioRuns {
                         group.addTask { await scenarioRuns.shutdown() }
                     }

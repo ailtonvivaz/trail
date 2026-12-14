@@ -72,6 +72,14 @@ public struct TrailClientErrorGuidance: Sendable {
 
     /// Guidance for `error` on `surface`, or nil when the generic message is all there is.
     public static func text(for error: TrailClientError, surface: Surface) -> String? {
+        // A batch refused before it ran: the message names the step, the tool and the argument, and
+        // is written by the step decoder (never a value the caller sent).
+        if error.code == .invalidArgument,
+           error.details.contains(where: { $0.key == "step" }),
+           error.details.contains(where: { $0.key == "tool" })
+        {
+            return error.message + " Nothing ran."
+        }
         if error.code == .deviceNotReady, error.causes.isEmpty,
            error.details.first(where: { $0.key == "reason" }) == nil
         {
