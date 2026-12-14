@@ -3136,9 +3136,17 @@ private let deviceModelStore: DaemonDeviceModelStore
     ) async throws -> DaemonMicrophoneDriverStatus {
         try requireAdmission()
         let driver = try requireMicrophoneDriver()
-        switch action {
-        case .install: return try await driver.install()
-        case .remove: return try await driver.remove()
+        // Observers learn which sources simulators offer now, whether the change worked or not.
+        do {
+            let status = switch action {
+            case .install: try await driver.install()
+            case .remove: try await driver.remove()
+            }
+            await microphoneController.republish()
+            return status
+        } catch {
+            await microphoneController.republish()
+            throw error
         }
     }
 

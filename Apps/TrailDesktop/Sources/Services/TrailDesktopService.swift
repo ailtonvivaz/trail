@@ -112,6 +112,7 @@ protocol DesktopServicing:
     DesktopNetworkServicing,
     DesktopCameraServicing,
     DesktopHostCameraServicing,
+    DesktopMicrophoneServicing,
     DesktopProtectedScreenServicing,
     DesktopSimulatorServicesServicing,
     DesktopRegionalServicing,

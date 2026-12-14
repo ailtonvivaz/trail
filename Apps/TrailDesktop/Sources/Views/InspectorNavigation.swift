@@ -39,7 +39,7 @@ enum InspectorGroup: String, CaseIterable, Identifiable, Hashable {
         case .device: [.info, .applications, .permissions, .accessibilitySettings]
         case .inspect: [.accessibilityElements, .appData]
         case .interact: [.screenReader, .deepLinks]
-        case .simulate: [.location, .camera]
+        case .simulate: [.location, .camera, .microphone]
         case .observe: [.logs, .crashes, .network, .performance]
         }
     }
@@ -74,6 +74,7 @@ enum InspectorTool: String, CaseIterable, Identifiable, Hashable {
     case deepLinks
     case location
     case camera
+    case microphone
     case logs
     case crashes
     case network
@@ -91,6 +92,7 @@ enum InspectorTool: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .permissions: ["permissions"]
         case .camera: ["camera"]
+        case .microphone: ["microphone"]
         case .location: ["location"]
         case .appData: ["appData"]
         case .network: ["network"]
@@ -126,6 +128,7 @@ enum InspectorTool: String, CaseIterable, Identifiable, Hashable {
         case .screenReader: "inspector.screen_reader"
         case .location: "inspector.location"
         case .camera: "inspector.camera"
+        case .microphone: "inspector.microphone"
         case .permissions: "inspector.permissions"
         case .deepLinks: "inspector.deep_links"
         }
@@ -151,6 +154,7 @@ enum InspectorTool: String, CaseIterable, Identifiable, Hashable {
         case .screenReader: "speaker.wave.2.bubble"
         case .location: "location"
         case .camera: "camera"
+        case .microphone: "microphone"
         case .permissions: "hand.raised"
         case .deepLinks: "link"
         }

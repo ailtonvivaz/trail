@@ -259,6 +259,12 @@ struct WorkspaceInspectorView: View {
                 confirmColdBoot: workspace.confirmCameraColdBoot,
                 reopenApplication: { workspace.applications.launch(relaunch: true) }
             )
+        case .microphone:
+            MicrophoneInspectorView(
+                controller: workspace.microphone,
+                applicationID: workspace.applications.selectedApplicationID,
+                showApplications: { navigation.select(.applications) }
+            )
         }
     }
 

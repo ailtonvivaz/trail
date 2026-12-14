@@ -98,6 +98,12 @@ public actor MicrophoneController {
         if observers[deviceID]?.isEmpty == true { observers[deviceID] = nil }
     }
 
+    /// Sends every observer the current state again: the sources a device offers changed outside a
+    /// selection (Trail Microphone was installed or removed).
+    public func republish() {
+        for deviceID in observers.keys { publish(deviceID) }
+    }
+
     private func publish(_ deviceID: DeviceID) {
         guard let listeners = observers[deviceID] else { return }
         let snapshot = state(deviceID: deviceID)

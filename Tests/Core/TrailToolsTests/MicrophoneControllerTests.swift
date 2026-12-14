@@ -50,6 +50,15 @@ struct MicrophoneControllerTests {
         }
     }
 
+    @Test("Republishing sends observers the sources the device offers now")
+    func republish() async {
+        var changes = await controller.changes(deviceID: deviceID).makeAsyncIterator()
+        #expect(await changes.next()?.supportedSources == ["silence", "host", "file", "speech"])
+        provider.driverLoaded.withLock { $0 = false }
+        await controller.republish()
+        #expect(await changes.next()?.supportedSources == ["host"])
+    }
+
     @Test("An already active native stream is included in set without inventing a recording duration")
     func initialActivity() async throws {
         let native = RecordingMicrophoneProvider(native: true)
@@ -467,8 +476,12 @@ private actor RecordingMicrophoneProvider: MicrophoneProvider {
 
     nonisolated func supportedSources(for deviceID: DeviceID) -> [String] {
         guard deviceID.namespace != .androidEmulator else { return [] }
-        return permission == "managedBySimulator" ? ["host"] : ["silence", "host", "file", "speech"]
+        guard permission != "managedBySimulator", driverLoaded.withLock({ $0 }) else { return ["host"] }
+        return ["silence", "host", "file", "speech"]
     }
+
+    /// Whether the virtual input for file, speech and silence is loaded.
+    nonisolated let driverLoaded = Mutex(true)
 
     func failNext() { failing = true }
 
