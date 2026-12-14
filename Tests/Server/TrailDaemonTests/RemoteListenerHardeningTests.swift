@@ -155,7 +155,7 @@ struct RemoteConnectionAdmissionTests {
 struct RemoteListenerHardeningTests {
     @Test("It listens on the chosen addresses only and follows them as the network changes")
     func listensOnChosenAddresses() async throws {
-        let port = Int.random(in: 42_000 ..< 52_000)
+        let port = RemoteAccessTestSupport.listenPort()
         let chosen = NIOLockedValueBox(["127.0.0.1"])
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port) {
             chosen.withLockedValue { $0.map { RemoteListenAddress(address: $0) } }
@@ -191,7 +191,7 @@ struct RemoteListenerHardeningTests {
 
     @Test("Turning remote access on with no local network waits instead of failing")
     func startsWithoutNetwork() async throws {
-        let fixture = try await RemoteAccessTestSupport.Fixture.make(port: Int.random(in: 42_000 ..< 52_000)) { [] }
+        let fixture = try await RemoteAccessTestSupport.Fixture.make(port: RemoteAccessTestSupport.listenPort()) { [] }
         defer { await fixture.shutDown() }
         let snapshot = try await fixture.service.setEnabled(true)
         #expect(snapshot.enabled)
@@ -200,7 +200,7 @@ struct RemoteListenerHardeningTests {
 
     @Test("Connections beyond one source's ceiling are closed; silent ones leave at the handshake deadline")
     func capsAndHandshakeDeadline() async throws {
-        let port = Int.random(in: 42_000 ..< 52_000)
+        let port = RemoteAccessTestSupport.listenPort()
         var limits = RemoteConnectionLimits()
         limits.maximumConnectionsPerSource = 2
         limits.handshakeDeadline = .milliseconds(600)
@@ -229,7 +229,7 @@ struct RemoteListenerHardeningTests {
 
     @Test("A real TLS connection that sent a whole request outlives the first-request deadline")
     func requestSignalCrossesTLS() async throws {
-        let port = Int.random(in: 42_000 ..< 52_000)
+        let port = RemoteAccessTestSupport.listenPort()
         var limits = RemoteConnectionLimits()
         limits.firstRequestDeadline = .milliseconds(400)
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port, limits: limits)
@@ -283,7 +283,7 @@ struct RemoteListenerHardeningTests {
     /// Whether a TCP connection to `host:port` opens. Refused or unanswered is the answer no.
     @Test("On an address bound to a subnet, a source outside it is closed before a byte is read")
     func refusesSourcesOffTheSubnet() async throws {
-        let port = Int.random(in: 42_000 ..< 52_000)
+        let port = RemoteAccessTestSupport.listenPort()
         let office = try #require(TrailRemoteLocalNetwork.Subnet(address: "20.0.6.180", netmask: "255.255.255.0"))
         let loopback = try #require(TrailRemoteLocalNetwork.Subnet(address: "127.0.0.1", netmask: "255.0.0.0"))
         let allowed = NIOLockedValueBox(office)
