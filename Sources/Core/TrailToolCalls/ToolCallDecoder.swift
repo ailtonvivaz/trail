@@ -216,22 +216,23 @@ struct StepReader {
             let data = try JSONEncoder().encode(value)
             return try JSONDecoder().decode(Wire.self, from: data)
         } catch let decoding as DecodingError {
-            throw error(field: field, Self.explain(decoding))
+            throw error(field: field, Self.explain(decoding, tool: tool))
         } catch {
             throw self.error(field: field, "The arguments do not fit \(tool).")
         }
     }
 
-    private static func explain(_ error: DecodingError) -> String {
+    private static func explain(_ error: DecodingError, tool: String) -> String {
+        let unfit = "A value is not one \(tool) accepts: check each argument against the \(tool) tool."
         switch error {
         case let .keyNotFound(key, _):
-            "Missing argument \(key.stringValue)."
+            return "Missing argument \(key.stringValue)."
         case let .typeMismatch(_, context), let .valueNotFound(_, context), let .dataCorrupted(context):
-            context.codingPath.isEmpty
-                ? "The arguments do not fit this tool."
+            return context.codingPath.isEmpty
+                ? unfit
                 : "Bad value at \(context.codingPath.map(\.stringValue).joined(separator: "."))."
         @unknown default:
-            "The arguments do not fit this tool."
+            return unfit
         }
     }
 }

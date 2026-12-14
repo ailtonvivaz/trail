@@ -245,6 +245,8 @@ enum TrailMCPResult {
         "diagnostic",
         // A scroll's failure: how far it went, which way, in what, and the target's last state.
         "swipes", "direction", "containerId", "state",
+        // A batch refused before it ran: which step (from 1), tool and variable.
+        "step", "tool", "variable",
     ]
 
     static func agentDetails(_ details: [TrailErrorDetail]) -> [String: String]? {

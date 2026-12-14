@@ -171,3 +171,16 @@ extension ActionBatchVariablesTests {
         }
     }
 }
+
+extension ActionBatchVariablesTests {
+    @Test("A batch refusal reaches an agent with its step, tool and argument")
+    func refusalGuidance() {
+        let error = TrailClientError(
+            code: .invalidArgument,
+            message: "Step 2 (tap): Unknown argument speed.",
+            details: [.init(key: "step", value: "2"), .init(key: "tool", value: "tap"), .init(key: "field", value: "speed")]
+        )
+
+        #expect(error.guidance(for: .mcp) == "Step 2 (tap): Unknown argument speed. Nothing ran.")
+    }
+}
