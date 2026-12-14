@@ -40,7 +40,7 @@ struct IOSSimulatorIntegrationTests {
             dataDirectory: testHome
         )
         let adapter = IOSSimulatorAdapter(configuration: configuration)
-        let discovered = try await adapter.discoverDevices()
+        let discovered = try await Self.reportingDetails { try await adapter.discoverDevices() }
         let started = discovered.filter { $0.observedState == .started }
         let device: DeviceDescriptor
         if let explicit = environment["TRAIL_IOS_INTEGRATION_DEVICE"],
@@ -57,10 +57,12 @@ struct IOSSimulatorIntegrationTests {
             adapters: [adapter]
         )
         do {
-            let result = try await RuntimeConformanceHarness.exerciseSharedLifecycle(
-                runtime: runtime,
-                deviceID: device.deviceID
-            )
+            let result = try await Self.reportingDetails {
+                try await RuntimeConformanceHarness.exerciseSharedLifecycle(
+                    runtime: runtime,
+                    deviceID: device.deviceID
+                )
+            }
             #expect(result.firstSessionID == result.secondSessionID)
             #expect(result.finalSnapshots.first?.refcount == 0)
             let shutdown = await runtime.shutdown()
@@ -745,9 +747,8 @@ struct IOSSimulatorIntegrationTests {
             let disconnectError = await Self.captureTrailError {
                 _ = try await acquiredOldHandle.access.ping()
             }
-            #expect(
-                disconnectError.code == .runnerUnavailable || disconnectError.code == .timeout
-            )
+            // The old Session finds its Simulator shut down: the device is not ready.
+            #expect(disconnectError.code == .deviceNotReady, "\(disconnectError)")
 
             let fencedBeforeReboot = await Self.captureTrailError {
                 _ = try await acquiredOldHandle.access.ping()
@@ -815,6 +816,9 @@ struct IOSSimulatorIntegrationTests {
             let shutdown = await runtime.shutdown()
             #expect(shutdown.cleanupFailures.isEmpty)
         } catch {
+            if let error = error as? TrailError {
+                Issue.record("\(error) details: \(error.details.map { "\($0.key)=\($0.value)" })")
+            }
             if let oldHandle { await oldHandle.close() }
             if let newHandle { await newHandle.close() }
             do {
@@ -1111,6 +1115,19 @@ struct IOSSimulatorIntegrationTests {
             adapter: adapter,
             rejectAlreadyStarted: false
         )
+    }
+
+    /// A failing call's TrailError carries the step that failed (`operation`) and its context in
+    /// its details, which the thrown error's description leaves out: record them with the failure.
+    private static func reportingDetails<Value>(
+        _ body: () async throws -> Value
+    ) async throws -> Value {
+        do {
+            return try await body()
+        } catch let error as TrailError {
+            Issue.record("\(error) details: \(error.details.map { "\($0.key)=\($0.value)" })")
+            throw error
+        }
     }
 
     private static func captureTrailError(
