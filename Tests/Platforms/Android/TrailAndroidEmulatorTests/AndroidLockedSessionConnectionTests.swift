@@ -297,6 +297,25 @@ struct AndroidLockedSessionConnectionTests {
         await expectReason(TrailError.deviceLockedReason, operation)
     }
 
+    @Test("A TalkBack command on an Emulator without a hardware keyboard fails with the reason, sending no key")
+    func talkBackShortcutNeedsHardwareKeyboard() async throws {
+        // TalkBack ignores keys from an Emulator without `hw.keyboard`: a chord sent there moves nothing and says
+        // nothing, so the command fails with the reason before any key is sent.
+        let fixture = try LockedConnectionFixture(hardwareKeyboard: false)
+        await #expect(throws: AndroidEmulatorSessionConnection.hardwareKeyboardOff()) {
+            try await fixture.connection.sendTalkBackShortcut(.next)
+        }
+        #expect(fixture.input.events.isEmpty)
+    }
+
+    @Test("A TalkBack command on an Emulator with a hardware keyboard is sent as its chord")
+    func talkBackShortcutWithHardwareKeyboard() async throws {
+        let fixture = try LockedConnectionFixture()
+        try await fixture.connection.sendTalkBackShortcut(.next)
+        let shortcut = AndroidTalkBackShortcut.next
+        #expect(fixture.input.events.contains(.key(.press(shortcut.key))))
+    }
+
     private static func expectReason(_ reason: String, _ operation: () async throws -> Void) async {
         do {
             try await operation()
@@ -316,10 +335,11 @@ private struct LockedConnectionFixture {
     let executor = LockedADBExecutor()
     let hub = LockedFakeHub()
     let raw = LockedFakeRunner()
-    let input = LockedFakeEmulatorInput()
+    let input: LockedFakeEmulatorInput
     let connection: AndroidEmulatorSessionConnection
 
-    init() throws {
+    init(hardwareKeyboard: Bool = true) throws {
+        input = LockedFakeEmulatorInput(hasHardwareKeyboard: hardwareKeyboard)
         let deviceID = try DeviceID(namespace: .androidEmulator, nativeIdentifier: "Pixel_API_36")
         let token = GenerationToken(
             daemonBootID: "daemon-locked",
@@ -361,6 +381,11 @@ final class LockedFakeEmulatorInput: AndroidEmulatorInputting, Sendable {
     private let state = Mutex<[Event]>([])
     var events: [Event] { state.withLock { $0 } }
     let touchPanel: AndroidEmulatorTouchPanel? = nil
+    let hasHardwareKeyboard: Bool
+
+    init(hasHardwareKeyboard: Bool = true) {
+        self.hasHardwareKeyboard = hasHardwareKeyboard
+    }
 
     func sendTouch(_ touches: [AndroidEmulatorTouch], display _: Int) async throws {
         state.withLock { $0.append(contentsOf: touches.map(Event.touch)) }

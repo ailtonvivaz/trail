@@ -27,6 +27,9 @@ public final class AndroidEmulatorConnection: AndroidEmulatorControlling, Androi
     public let touchPanel: AndroidEmulatorTouchPanel?
     /// False when the running Emulator has no audio output (`AndroidEmulatorAudioOutput`), read once at open.
     private let hasAudioOutput: Bool
+    /// False when the running Emulator has no hardware keyboard (`AndroidEmulatorHardwareKeyboard`), read once at
+    /// open.
+    public let hasHardwareKeyboard: Bool
     private let connections: Task<Void, Never>
     /// Open server streams (screen frames, notifications). A graceful shutdown waits for every RPC
     /// in flight and these never end on their own, so `close()` cancels them first.
@@ -97,6 +100,7 @@ public final class AndroidEmulatorConnection: AndroidEmulatorControlling, Androi
         let avd = endpoint.avdName
         touchPanel = endpoint.avdDirectory.flatMap(AndroidEmulatorTouchPanel.read(avdDirectory:))
         hasAudioOutput = endpoint.avdDirectory.flatMap(AndroidEmulatorAudioOutput.isOn(avdDirectory:)) ?? true
+        hasHardwareKeyboard = endpoint.avdDirectory.flatMap(AndroidEmulatorHardwareKeyboard.isOn(avdDirectory:)) ?? true
         if touchPanel == nil {
             // Input then uses the lit panel's own pixels: right on a single-panel device, off on a folded one.
             Self.debugLog(

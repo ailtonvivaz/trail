@@ -278,6 +278,8 @@ public enum AndroidEmulatorKey: Sendable, Hashable {
 public protocol AndroidEmulatorInputting: Sendable {
     /// The space `sendTouch`'s coordinates are in; nil when the Emulator's configuration could not be read.
     var touchPanel: AndroidEmulatorTouchPanel? { get }
+    /// False when the Emulator runs without a hardware keyboard (`AndroidEmulatorHardwareKeyboard`).
+    var hasHardwareKeyboard: Bool { get }
     func sendTouch(_ touches: [AndroidEmulatorTouch], display: Int) async throws
     func sendKey(_ key: AndroidEmulatorKey) async throws
 }
@@ -330,26 +332,49 @@ public struct AndroidEmulatorTouchPanel: Sendable, Hashable {
 /// Whether an Emulator plays sound at all: `hw.audioOutput` of the configuration it runs. With it off the guest
 /// has no audio device, TalkBack is silent on the Mac and `streamAudio` has nothing to send.
 public enum AndroidEmulatorAudioOutput {
-    /// `hw.audioOutput` of the running Emulator: `hardware-qemu.ini`, which the Emulator writes into the AVD folder
-    /// at launch with the configuration it runs, else the AVD's `config.ini`. nil when neither says (the
+    /// `hw.audioOutput` of the running Emulator (`AndroidEmulatorHardwareSetting`). nil when neither ini says (the
     /// Emulator's default is on).
     public static func isOn(avdDirectory: URL) -> Bool? {
+        AndroidEmulatorHardwareSetting.flag("hw.audioOutput", avdDirectory: avdDirectory)
+    }
+
+    /// `hw.audioOutput` of an Emulator ini.
+    public static func parse(ini text: String) -> Bool? {
+        AndroidEmulatorHardwareSetting.flag("hw.audioOutput", ini: text)
+    }
+}
+
+/// Whether an Emulator has a hardware keyboard: `hw.keyboard` of the configuration it runs. TalkBack takes its
+/// keyboard commands from a hardware keyboard only; without one it ignores them, moving nothing and saying nothing
+/// (measured, API 36).
+public enum AndroidEmulatorHardwareKeyboard {
+    /// `hw.keyboard` of the running Emulator (`AndroidEmulatorHardwareSetting`). nil when neither ini says.
+    public static func isOn(avdDirectory: URL) -> Bool? {
+        AndroidEmulatorHardwareSetting.flag("hw.keyboard", avdDirectory: avdDirectory)
+    }
+}
+
+/// A yes/no setting of the configuration an Emulator runs.
+public enum AndroidEmulatorHardwareSetting {
+    /// `key` in `hardware-qemu.ini`, which the Emulator writes into the AVD folder at launch with the configuration
+    /// it runs (a command-line override included), else in the AVD's `config.ini`. nil when neither says.
+    public static func flag(_ key: String, avdDirectory: URL) -> Bool? {
         for name in ["hardware-qemu.ini", "config.ini"] {
             let url = avdDirectory.appendingPathComponent(name, isDirectory: false)
             guard let data = FileManager.default.contents(atPath: url.path),
                   let text = String(data: data, encoding: .utf8),
-                  let value = parse(ini: text)
+                  let value = flag(key, ini: text)
             else { continue }
             return value
         }
         return nil
     }
 
-    /// `hw.audioOutput` of an Emulator ini (`key = value` or `key=value`; `yes`/`no`, `true`/`false`).
-    public static func parse(ini text: String) -> Bool? {
+    /// `key` of an Emulator ini (`key = value` or `key=value`; `yes`/`no`, `true`/`false`).
+    public static func flag(_ key: String, ini text: String) -> Bool? {
         for line in text.split(whereSeparator: \.isNewline) {
             let parts = line.split(separator: "=", maxSplits: 1)
-            guard parts.count == 2, parts[0].trimmingCharacters(in: .whitespaces) == "hw.audioOutput" else { continue }
+            guard parts.count == 2, parts[0].trimmingCharacters(in: .whitespaces) == key else { continue }
             switch parts[1].trimmingCharacters(in: .whitespaces).lowercased() {
             case "yes", "true": return true
             case "no", "false": return false
