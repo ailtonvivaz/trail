@@ -10,12 +10,15 @@ struct MicrophoneControllerTests {
 
     @Test("A draft becomes a selection only with the fields its source needs")
     func draftSelection() {
-        var draft = DesktopMicrophoneDraft()
+        var draft = DesktopMicrophoneDraft(language: "en-US")
         draft.text = "  "
         #expect(draft.selection(applicationID: Self.app) == nil)
         draft.text = " Hello "
         #expect(draft.selection(applicationID: Self.app)
-            == MicrophoneSelection(source: "speech", applicationID: Self.app, text: "Hello"))
+            == MicrophoneSelection(source: "speech", applicationID: Self.app, text: "Hello", language: "en-US"))
+        // A saved source without a language speaks in the default one.
+        #expect(DesktopMicrophoneDraft(MicrophoneSelection(source: "speech", text: "Oi"), defaultLanguage: "pt-BR").language
+            == "pt-BR")
 
         draft.source = .file
         #expect(draft.selection(applicationID: Self.app) == nil)

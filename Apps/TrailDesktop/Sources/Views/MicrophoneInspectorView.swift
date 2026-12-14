@@ -13,6 +13,8 @@ struct MicrophoneInspectorView: View {
     @State private var confirmingInstall = false
     @State private var saving = false
     @State private var presetName = ""
+    @State private var preview = MicrophonePreview()
+    @State private var languages: [String] = []
 
     var body: some View {
         content
@@ -20,8 +22,10 @@ struct MicrophoneInspectorView: View {
                 await controller.activate(applicationID: applicationID)
             }
             .onDisappear {
+                preview.stop()
                 Task { await controller.deactivate() }
             }
+            .onChange(of: controller.draft) { preview.stop() }
             .errorAlert(
                 "microphone.error.title",
                 error: controller.presentedError,
@@ -142,6 +146,15 @@ struct MicrophoneInspectorView: View {
             }
             .labelsHidden()
             .lineLimit(3...7)
+            Picker(selection: draft.language) {
+                ForEach(languageOptions, id: \.self) { language in
+                    Text(verbatim: Self.languageName(language)).tag(Optional(language))
+                }
+            } label: {
+                Text("microphone.speech.language")
+            }
+            .task { languages = DesktopSpeechLanguage.available() }
+            previewButton
         case .file:
             LabeledContent {
                 Button { chooseFile() } label: { Text("microphone.file.choose") }
@@ -153,9 +166,34 @@ struct MicrophoneInspectorView: View {
                 }
             }
             Toggle(isOn: draft.loop) { Text("microphone.file.repeat") }
+            previewButton
         case .silence, .host:
             EmptyView()
         }
+    }
+
+    /// The installed voices' languages, by name, with the draft's own first if no voice has it.
+    private var languageOptions: [String] {
+        var options = languages
+        if let current = controller.draft.language, !options.contains(current) { options.append(current) }
+        return options.sorted { Self.languageName($0).localizedStandardCompare(Self.languageName($1)) == .orderedAscending }
+    }
+
+    private static func languageName(_ code: String) -> String {
+        Locale.current.localizedString(forIdentifier: code) ?? code
+    }
+
+    private var previewButton: some View {
+        Button {
+            if preview.isPlaying { preview.stop() } else { preview.play(controller.draft) }
+        } label: {
+            if preview.isPlaying {
+                Label { Text("microphone.preview.stop") } icon: { Image(systemName: "stop.fill") }
+            } else {
+                Label { Text("microphone.preview.play") } icon: { Image(systemName: "play.fill") }
+            }
+        }
+        .disabled(!MicrophonePreview.canPlay(controller.draft))
     }
 
     @ViewBuilder

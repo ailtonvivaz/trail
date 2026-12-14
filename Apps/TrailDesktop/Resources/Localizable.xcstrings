@@ -17448,6 +17448,29 @@
         }
       }
     },
+    "error.capture_export_timeout" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The export may still be running. Check the capture-exports folder on the Mac running Trail before exporting again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A exportação ainda pode estar em andamento. Antes de exportar de novo, confira a pasta capture-exports no Mac que executa o Trail."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出可能仍在进行。再次导出前，请检查运行 Trail 的 Mac 上的 capture-exports 文件夹。"
+          }
+        }
+      }
+    },
     "error.character_untypeable" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25398,6 +25421,52 @@
         }
       }
     },
+    "microphone.preview.play" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listen"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvir"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "试听"
+          }
+        }
+      }
+    },
+    "microphone.preview.stop" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止"
+          }
+        }
+      }
+    },
     "microphone.requires_application" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25716,6 +25785,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "语音"
+          }
+        }
+      }
+    },
+    "microphone.speech.language" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Language"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Idioma"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语言"
           }
         }
       }
@@ -58671,29 +58763,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关闭设备"
-          }
-        }
-      }
-    },
-    "error.capture_export_timeout" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The export may still be running. Check the capture-exports folder on the Mac running Trail before exporting again."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A exportação ainda pode estar em andamento. Antes de exportar de novo, confira a pasta capture-exports no Mac que executa o Trail."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "导出可能仍在进行。再次导出前，请检查运行 Trail 的 Mac 上的 capture-exports 文件夹。"
           }
         }
       }

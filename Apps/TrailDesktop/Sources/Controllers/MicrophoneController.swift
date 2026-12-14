@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 import TrailClient
@@ -14,10 +15,28 @@ enum DesktopMicrophoneSource: String, CaseIterable, Hashable, Sendable {
     var needsDriver: Bool { self != .host }
 }
 
+/// The languages the Mac can speak, and the one speech starts in.
+enum DesktopSpeechLanguage {
+    /// BCP 47 codes of the installed voices' languages.
+    static func available() -> [String] {
+        Array(Set(AVSpeechSynthesisVoice.speechVoices().map(\.language))).sorted()
+    }
+
+    /// Trail's own language, as the language of the voice the Mac would use for it.
+    static var trailDefault: String? {
+        let preferred = Bundle.main.preferredLocalizations.first ?? "en"
+        // Voices name Chinese by region, not by script.
+        let language = preferred == "zh-Hans" ? "zh-CN" : preferred
+        return AVSpeechSynthesisVoice(language: language)?.language
+    }
+}
+
 /// What the person is preparing in the tab before using it: one source with its own fields.
 struct DesktopMicrophoneDraft: Equatable, Sendable {
     var source: DesktopMicrophoneSource = .speech
     var text = ""
+    /// The speech's language; nil leaves it to the Mac's default voice.
+    var language: String?
     var fileURL: URL?
     var loop = false
 
@@ -27,7 +46,7 @@ struct DesktopMicrophoneDraft: Equatable, Sendable {
         case .speech:
             let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return nil }
-            return MicrophoneSelection(source: "speech", applicationID: applicationID, text: text)
+            return MicrophoneSelection(source: "speech", applicationID: applicationID, text: text, language: language)
         case .file:
             guard let fileURL else { return nil }
             return MicrophoneSelection(source: "file", applicationID: applicationID, path: fileURL.path, loop: loop)
@@ -39,11 +58,14 @@ struct DesktopMicrophoneDraft: Equatable, Sendable {
     /// Only files and speech can be saved.
     var canSave: Bool { source == .speech || source == .file }
 
-    init() {}
+    init(language: String? = DesktopSpeechLanguage.trailDefault) {
+        self.language = language
+    }
 
-    init(_ selection: MicrophoneSelection) {
+    init(_ selection: MicrophoneSelection, defaultLanguage: String? = DesktopSpeechLanguage.trailDefault) {
         source = DesktopMicrophoneSource(rawValue: selection.source) ?? .speech
         text = selection.text ?? ""
+        language = selection.language ?? defaultLanguage
         fileURL = selection.path.map { URL(fileURLWithPath: $0) }
         loop = selection.loop ?? false
     }
