@@ -157,14 +157,14 @@ public enum FoldVideoExporter {
                 let ahead = frameTime + CMTime(seconds: 1, preferredTimescale: 600)
                 while !input.isReadyForMoreMediaData {
                     audio?.pump(upTo: ahead)
-                    subtitles?.pump(upTo: ahead)
+                    subtitles?.pump()
                     try await Task.sleep(for: .milliseconds(5))
                 }
                 guard adaptor.append(buffer, withPresentationTime: frameTime) else {
                     throw FramedVideoExporter.Failure.writer(String(describing: writer.error))
                 }
                 audio?.pump(upTo: ahead)
-                subtitles?.pump(upTo: ahead)
+                subtitles?.pump()
                 if tick % 15 == 0 { progress(Double(tick) / Double(ticks)) }
             }
             input.markAsFinished()

@@ -16,8 +16,8 @@ public struct VideoCaption: Sendable, Hashable {
 }
 
 /// A subtitle track (3GPP timed text, `tx3g`) written next to a video by the same `AVAssetWriter`,
-/// interleaved with the picture by the caller like the sound (`pump` after each picture, `drain` at
-/// the end). It is not enabled by default: a player offers it, never forces it on the picture.
+/// interleaved with the picture by the caller (`pump` after each picture and while the picture
+/// waits, `drain` at the end). It is not enabled by default: a player offers it, never forces it on the picture.
 ///
 /// Its samples cover the whole video: a caption's text while it is said and an empty sample
 /// between captions, so one never stays on screen past its end. A failure drops the captions,
@@ -63,8 +63,10 @@ public final class VideoCaptionTrackWriter {
         }
     }
 
-    /// Writes the captions that begin up to `limit` on the video's clock, as far as the writer takes them.
-    public func pump(upTo limit: CMTime) {
+    /// Writes as many captions as the writer takes now. There is no time limit: the writer holds the
+    /// picture until this track has samples past it, and a caption sample can span seconds, so a
+    /// limit on the picture's clock would leave the writer waiting for samples never given.
+    public func pump() {
         guard !isFinished else { return }
         while input.isReadyForMoreMediaData {
             guard next < samples.count else {
@@ -72,9 +74,7 @@ public final class VideoCaptionTrackWriter {
                 isFinished = true
                 return
             }
-            let sample = samples[next]
-            if CMSampleBufferGetPresentationTimeStamp(sample) > limit { return }
-            guard input.append(sample) else {
+            guard input.append(samples[next]) else {
                 MediaLog.render.debug("Video export captions dropped: writer refused a caption sample")
                 input.markAsFinished()
                 isFinished = true
@@ -87,7 +87,7 @@ public final class VideoCaptionTrackWriter {
     /// Writes the rest of the captions, on the caller's actor (the exporter that owns the writer).
     public nonisolated(nonsending) func drain() async throws {
         while !isFinished {
-            pump(upTo: .positiveInfinity)
+            pump()
             if !isFinished { try await Task.sleep(for: .milliseconds(5)) }
         }
     }

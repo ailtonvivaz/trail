@@ -223,14 +223,14 @@ enum DaemonVideoPlainExporter {
                     let ahead = time + CMTime(seconds: 1, preferredTimescale: 600)
                     while !input.isReadyForMoreMediaData {
                         audio?.pump(upTo: ahead)
-                        subtitles?.pump(upTo: ahead)
+                        subtitles?.pump()
                         try await Task.sleep(for: .milliseconds(5))
                     }
                     guard adaptor.append(picture, withPresentationTime: time) else {
                         throw writer.error ?? TrailError(code: .internal, message: "The export writer refused a frame.")
                     }
                     audio?.pump(upTo: ahead)
-                    subtitles?.pump(upTo: ahead)
+                    subtitles?.pump()
                     lastTime = time
                     lastPicture = picture
                     frames += 1
@@ -245,7 +245,7 @@ enum DaemonVideoPlainExporter {
             if let lastPicture, lastTime.isValid, closing > lastTime {
                 while !input.isReadyForMoreMediaData {
                     audio?.pump(upTo: end)
-                    subtitles?.pump(upTo: end)
+                    subtitles?.pump()
                     try await Task.sleep(for: .milliseconds(5))
                 }
                 if adaptor.append(lastPicture, withPresentationTime: closing) { lastTime = closing }

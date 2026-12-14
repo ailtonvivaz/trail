@@ -110,12 +110,12 @@ public enum FramedVideoExporter {
                 let ahead = time + CMTime(seconds: 1, preferredTimescale: 600)
                 while !input.isReadyForMoreMediaData {
                     audio?.pump(upTo: ahead)
-                    subtitles?.pump(upTo: ahead)
+                    subtitles?.pump()
                     try await Task.sleep(for: .milliseconds(5))
                 }
                 guard input.append(sample) else { throw Failure.writer(String(describing: writer.error)) }
                 audio?.pump(upTo: ahead)
-                subtitles?.pump(upTo: ahead)
+                subtitles?.pump()
                 written += 1
                 if written % 15 == 0, seconds > 0 {
                     progress(min(1, CMSampleBufferGetPresentationTimeStamp(sample).seconds / seconds))
