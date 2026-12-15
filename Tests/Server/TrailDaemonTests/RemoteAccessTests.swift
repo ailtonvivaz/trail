@@ -441,8 +441,48 @@ struct RemoteListenerTLSTests {
 enum RemoteAccessTestSupport {
     /// A port for a test listener, below the system's ephemeral range (49152 and up on macOS):
     /// there, any outgoing connection of a test running alongside can take it, or the one after it.
+    ///
+    /// The port and the one after it were free to bind when this returned, and no other call of this
+    /// process gets either of them: suites run in parallel, and a listener that finds its port taken
+    /// moves to the next one, so two tests must never sit on neighbouring ports.
     static func listenPort() -> Int {
-        Int.random(in: 42_000 ..< 49_000)
+        ports.reserve { port in isFree(port) && isFree(port + 1) }
+    }
+
+    private static let ports = PortReservations()
+
+    private static func isFree(_ port: Int) -> Bool {
+        let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+        guard descriptor >= 0 else { return false }
+        defer { close(descriptor) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = in_port_t(port).bigEndian
+        address.sin_addr.s_addr = INADDR_ANY
+        let result = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        return result == 0
+    }
+
+    /// Ports handed out in this process, each with its successor.
+    private final class PortReservations: @unchecked Sendable {
+        private let lock = NSLock()
+        private var taken = Set<Int>()
+
+        func reserve(where isFree: (Int) -> Bool) -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            while true {
+                let port = Int.random(in: 42_000 ..< 49_000)
+                guard !taken.contains(port), !taken.contains(port + 1), !taken.contains(port - 1), isFree(port) else { continue }
+                taken.insert(port)
+                return port
+            }
+        }
     }
 
     static func record() -> RemoteClientRecord {
