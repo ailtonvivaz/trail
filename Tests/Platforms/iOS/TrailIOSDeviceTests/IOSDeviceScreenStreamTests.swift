@@ -313,7 +313,7 @@ struct IOSDeviceScreenStreamTests {
         #expect(stream.closeCount == 0)
 
         second.cancel()
-        try await Task.sleep(for: .milliseconds(600))
+        await Self.waitUntil { stream.closeCount == 1 }
         #expect(stream.closeCount == 1, "the media session is freed once nobody watches")
         _ = await rig.hub.shutdown()
     }

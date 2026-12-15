@@ -239,6 +239,7 @@ final class IOSDeviceSingleFlight<Value: Sendable>: Sendable {
     private struct State {
         var current: Flight?
         var nextID: UInt64 = 0
+        var joinedCallers = 0
     }
 
     private let state = Mutex(State())
@@ -251,7 +252,10 @@ final class IOSDeviceSingleFlight<Value: Sendable>: Sendable {
         _ read: @escaping @Sendable () async throws -> Value
     ) async throws -> (value: Value, joined: Bool) {
         let (task, joined) = state.withLock { state -> (Task<Value, any Error>, Bool) in
-            if let current = state.current, current.epoch == epoch { return (current.task, true) }
+            if let current = state.current, current.epoch == epoch {
+                state.joinedCallers += 1
+                return (current.task, true)
+            }
             state.nextID &+= 1
             let id = state.nextID
             let task = Task<Value, any Error> { [weak self] in
@@ -262,6 +266,12 @@ final class IOSDeviceSingleFlight<Value: Sendable>: Sendable {
             return (task, false)
         }
         return (try await task.value, joined)
+    }
+
+    /// Internal observation seam for deterministic tests: how many callers shared a reading
+    /// someone else started. Deliberately unavailable outside this module.
+    func joinedCallersForTesting() -> Int {
+        state.withLock { $0.joinedCallers }
     }
 
     private func finished(_ id: UInt64) {

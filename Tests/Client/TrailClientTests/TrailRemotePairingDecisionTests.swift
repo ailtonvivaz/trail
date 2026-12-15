@@ -45,8 +45,10 @@ struct TrailRemotePairingDecisionTests {
         let confirmation = TrailRemotePairingConfirmation()
         let script = Script([.allowed])
         let task = Task { try await wait(script, confirmation) }
-        try await Task.sleep(for: .milliseconds(80))
-        #expect(script.reads.withLock { $0 } >= 1)
+        // The allow is read before the person confirms.
+        while script.reads.withLock({ $0 }) < 1 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
         confirmation.confirm()
         let allowed = try await task.value
         #expect(allowed.clientID == "c1")

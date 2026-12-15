@@ -7,6 +7,10 @@ import TrailRuntimeTestSupport
 /// The runner on a real Session over the fake adapter: one app with a "Continue" button. The plans
 /// are built here as the daemon would map the file; the executor's own rules (implicit wait,
 /// settle, codes) are tested in `ActionPlanExecutorTests`.
+///
+/// The Session runs on a FakeRuntimeClock, advanced to the exact instants the waits sleep until:
+/// on the real clock a loaded runner missed the 200 ms assertions, and the tap's settle took 10 s.
+@Suite(.timeLimit(.minutes(1)))
 struct ScenarioRunnerTests {
     static let applicationID = "app.trail.fixture"
 
@@ -28,7 +32,16 @@ struct ScenarioRunnerTests {
             try Self.assertion("Missing", index: 2),
             try Self.tap("Done", index: 3),
         ])
-        let (run, published) = try await Self.run(scenario, plan: plan, fixture: fixture)
+        // The tap: its target read at 0 and 100 ms; the screen never changes, so its settle polls
+        // every 100 ms until its 10 s deadline. "Continue" appears at the first read; "Missing" is
+        // polled every 50 ms until its 200 ms deadline.
+        let settle = Array(stride(from: UInt64(100), through: 10_100, by: 100))
+        let (run, published) = try await Self.run(
+            scenario,
+            plan: plan,
+            fixture: fixture,
+            stepping: settle + [10_150, 10_200, 10_250, 10_300]
+        )
 
         let inputs = await fixture.adapter.recordedEvents().filter { $0.stage == .input }
         #expect(run.verdict == .failed)
@@ -65,7 +78,13 @@ struct ScenarioRunnerTests {
           - assert_element: { query: "${PASSWORD}", until: appears }
         """).get()
         let plan = ActionPlan(steps: [try Self.assertion("hunter2", index: 0, summary: "assert_element \"hunter2\"")])
-        let (run, _) = try await Self.run(scenario, plan: plan, fixture: fixture, env: ["PASSWORD": "hunter2"])
+        let (run, _) = try await Self.run(
+            scenario,
+            plan: plan,
+            fixture: fixture,
+            env: ["PASSWORD": "hunter2"],
+            stepping: [50, 100, 150, 200]
+        )
         #expect(run.steps[0].verdict == .failed)
         let json = try String(contentsOf: fixture.store.directory(for: run.id).appendingPathComponent("run.json"), encoding: .utf8)
         #expect(!json.contains("hunter2"))
@@ -96,7 +115,7 @@ struct ScenarioRunnerTests {
         let provider = ScenarioApplications()
         let adapter = ScenarioApplicationAdapter(device: base.device, connection: provider)
         let runtime = try RuntimeCoordinator(daemonBootID: "scenario", adapters: [adapter])
-        let fixture = Fixture(device: base.device, adapter: base.adapter, runtime: runtime, store: base.store)
+        let fixture = Fixture(device: base.device, adapter: base.adapter, runtime: runtime, store: base.store, clock: base.clock)
         let scenario = try ScenarioParser.parse("""
         name: Reset
         app: \(Self.applicationID)
@@ -154,6 +173,7 @@ struct ScenarioRunnerTests {
         let adapter: FakeSessionAdapter
         let runtime: RuntimeCoordinator
         let store: ScenarioRunStore
+        let clock: FakeRuntimeClock
     }
 
     final class Published: @unchecked Sendable {
@@ -167,7 +187,8 @@ struct ScenarioRunnerTests {
         _ scenario: Scenario,
         plan: ActionPlan,
         fixture: Fixture,
-        env: [String: String] = [:]
+        env: [String: String] = [:],
+        stepping milliseconds: [UInt64] = []
     ) async throws -> (ScenarioRun, [ScenarioRun]) {
         let runner = ScenarioRunner(store: fixture.store)
         let request = try ScenarioRunner.Request(
@@ -180,6 +201,15 @@ struct ScenarioRunnerTests {
             plan: plan
         )
         let published = Published()
+        // An instant no wait sleeps until stops the test at its time limit: the list is the Run's
+        // timeline. A Run that ends early returns at once.
+        let clock = fixture.clock
+        let advancing = Task {
+            for instant in milliseconds {
+                await clock.advance(toSleepUntil: instant * 1_000_000)
+            }
+        }
+        defer { advancing.cancel() }
         let run = try await fixture.runtime.withSession(
             deviceID: fixture.device.deviceID,
             owner: SessionOwnerRequest(
@@ -270,11 +300,13 @@ struct ScenarioRunnerTests {
         )
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("trail-scenario-runner-\(UUID().uuidString)", isDirectory: true)
+        let clock = FakeRuntimeClock()
         return Fixture(
             device: device,
             adapter: adapter,
-            runtime: try RuntimeCoordinator(daemonBootID: "daemon-scenario", adapters: [adapter]),
-            store: ScenarioRunStore(root: root)
+            runtime: try RuntimeCoordinator(daemonBootID: "daemon-scenario", adapters: [adapter], clock: clock),
+            store: ScenarioRunStore(root: root),
+            clock: clock
         )
     }
 

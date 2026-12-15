@@ -265,16 +265,19 @@ struct PlatformSetupServiceTests {
         harness.provider.setScript(holdingDownload(progress: box))
         try await harness.service.start(platform: .iOS, confirm: true)
         #expect(await waitUntil { box.value != nil })
-        // Let the first progress (preparing to downloading) settle before listening.
-        try await Task.sleep(for: .milliseconds(100))
+        // The first progress (preparing to downloading) is a phase change: listen only once the
+        // job shows it.
+        #expect(await waitUntil { await harness.job?.bytesDone == 100 })
 
         let woke = Box(false)
+        // Registered as the call returns, so nothing after this line is missed.
         let stream = harness.service.structuralChanges()
         let observer = Task {
             for await _ in stream { woke.value = true }
         }
-        try await Task.sleep(for: .milliseconds(50))
         box.value?(PlatformSetupProgress(phase: .downloading, bytesDone: 500, bytesTotal: 1_000))
+        #expect(await waitUntil { await harness.job?.bytesDone == 500 })
+        // "Nothing wakes" has no signal: the window lets the observer run after the update was applied.
         try await Task.sleep(for: .milliseconds(200))
         #expect(!woke.value)
 

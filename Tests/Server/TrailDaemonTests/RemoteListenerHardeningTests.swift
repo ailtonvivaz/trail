@@ -151,7 +151,7 @@ struct RemoteConnectionAdmissionTests {
     }
 }
 
-@Suite("Remote listener hardening", .serialized)
+@Suite("Remote listener hardening", .serialized, .timeLimit(.minutes(1)))
 struct RemoteListenerHardeningTests {
     @Test("It listens on the chosen addresses only and follows them as the network changes")
     func listensOnChosenAddresses() async throws {
@@ -264,10 +264,10 @@ struct RemoteListenerHardeningTests {
         ))
         // Only the TLS handshake, then silence.
         let silent = try await connect()
-
-        try await Task.sleep(for: .milliseconds(1_200))
-        #expect(talking.isActive, "The request signal did not reach the admission handler through TLS")
+        // The first-request deadline closes the silent one; the talking one, accepted first, outlived its own.
+        try await silent.closeFuture.get()
         #expect(!silent.isActive)
+        #expect(talking.isActive, "The request signal did not reach the admission handler through TLS")
         // The silent one's place comes back once its TLS close finishes (up to 1 s).
         #expect(await Self.eventually { await listener.openConnectionCount == 1 })
         #expect(talking.isActive)

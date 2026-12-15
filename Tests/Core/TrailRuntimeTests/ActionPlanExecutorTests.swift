@@ -5,7 +5,11 @@ import Testing
 import TrailRuntimeTestSupport
 
 /// The executor on a real Session over the fake adapter: one app with a "Continue" button.
-@Suite("ActionPlanExecutor")
+///
+/// The Session runs on a FakeRuntimeClock: time moves only when a test advances it, to the exact
+/// instants the waits sleep until (reads take no time on the fake clock). On the real clock a
+/// loaded runner read the tap's target too late for its 300 ms deadline and failed the step.
+@Suite("ActionPlanExecutor", .timeLimit(.minutes(1)))
 struct ActionPlanExecutorTests {
     static let applicationID = "app.trail.plan"
 
@@ -19,7 +23,13 @@ struct ActionPlanExecutorTests {
             Self.assertion("Missing", index: 1),
             Self.tap("Continue", index: 2),
         ])
-        let (result, published) = try await Self.run(plan, fixture: fixture)
+        // The tap: its target read at 0 and 100 ms, then its settle polls until 400 ms. The
+        // assertion: polls every 50 ms until its 200 ms deadline.
+        let (result, published) = try await Self.run(
+            plan,
+            fixture: fixture,
+            stepping: [100, 200, 300, 400, 450, 500, 550, 600]
+        )
 
         let inputs = await fixture.adapter.recordedEvents().filter { $0.stage == .input }
         #expect(result.verdict == .failed)
@@ -38,7 +48,8 @@ struct ActionPlanExecutorTests {
     func implicitWait() async throws {
         let fixture = try Self.makeFixture()
         let plan = try ActionPlan(steps: [Self.tap("Missing", index: 0, timeout: 200)])
-        let (result, _) = try await Self.run(plan, fixture: fixture)
+        // The target read at 0, 100 and 200 ms (its deadline).
+        let (result, _) = try await Self.run(plan, fixture: fixture, stepping: [100, 200])
 
         let inputs = await fixture.adapter.recordedEvents().filter { $0.stage == .input }
         #expect(result.steps[0].code == TrailErrorCode.targetNotFound.rawValue)
@@ -93,7 +104,7 @@ struct ActionPlanExecutorTests {
                 )
             ))
         )
-        let (result, _) = try await Self.run(try ActionPlan(steps: [step]), fixture: fixture)
+        let (result, _) = try await Self.run(try ActionPlan(steps: [step]), fixture: fixture, stepping: [10, 20, 30])
 
         #expect(result.steps[0].verdict == .passed, "\(result.steps[0].message ?? "")")
         _ = await fixture.runtime.shutdown()
@@ -103,7 +114,7 @@ struct ActionPlanExecutorTests {
     func unmetWait() async throws {
         let fixture = try Self.makeFixture()
         let wait = try ActionPlan(steps: [Self.waitFor("Never", index: 0)])
-        let (waited, _) = try await Self.run(wait, fixture: fixture)
+        let (waited, _) = try await Self.run(wait, fixture: fixture, stepping: [50, 100, 150, 200])
         #expect(waited.steps[0].code == ActionPlanStepResult.Code.syncTimeout)
         _ = await fixture.runtime.shutdown()
     }
@@ -115,7 +126,7 @@ struct ActionPlanExecutorTests {
         let fixture = try Self.makeFixture()
         // The fake screen never changes after the tap, so the settle ends at the step's timeout.
         let plan = try ActionPlan(steps: [Self.tap("Continue", index: 0, timeout: 300)])
-        let (result, _) = try await Self.run(plan, fixture: fixture)
+        let (result, _) = try await Self.run(plan, fixture: fixture, stepping: [100, 200, 300, 400])
 
         guard case let .input(receipt)? = result.steps[0].detail else {
             Issue.record("No receipt")
@@ -143,7 +154,8 @@ struct ActionPlanExecutorTests {
     func explicitCompletion() async throws {
         let fixture = try Self.makeFixture()
         let plan = try ActionPlan(steps: [Self.tap("Continue", index: 0, completion: .dispatch)])
-        let (result, _) = try await Self.run(plan, fixture: fixture)
+        // The target read at 0 and 100 ms; the input does not settle.
+        let (result, _) = try await Self.run(plan, fixture: fixture, stepping: [100])
 
         guard case let .input(receipt)? = result.steps[0].detail else {
             Issue.record("No receipt")
@@ -159,9 +171,14 @@ struct ActionPlanExecutorTests {
     func uncertainInput() async throws {
         let fixture = try Self.makeFixture()
         let plan = try ActionPlan(steps: [Self.tap("Continue", index: 0), Self.tap("Continue", index: 1)])
-        let result = try await Self.withAccess(fixture) { access in
-            let performer = InterferingPerformer(base: access, onInput: .fail(TrailError(code: .actionOutcomeUnknown, message: "Lost after dispatch.")))
-            return await ActionPlanExecutor(performer: performer).run(plan)
+        let result = try await Self.stepping(fixture, through: [100]) {
+            try await Self.withAccess(fixture) { access in
+                let performer = InterferingPerformer(
+                    base: access,
+                    onInput: .fail(TrailError(code: .actionOutcomeUnknown, message: "Lost after dispatch."))
+                )
+                return await ActionPlanExecutor(performer: performer).run(plan)
+            }
         }
 
         #expect(result.steps.map(\.verdict) == [.failed, .skipped])
@@ -182,10 +199,12 @@ struct ActionPlanExecutorTests {
         let plan = try ActionPlan(steps: [
             Self.tap("Continue", index: 0, timeout: 300), Self.tap("Continue", index: 1), Self.tap("Continue", index: 2),
         ])
-        let result = try await Self.withAccess(fixture) { access in
-            let performer = InterferingPerformer(base: access, onInput: .cancelTask)
-            // Its own task: the performer cancels the task that runs the plan, not the test.
-            return await Task { await ActionPlanExecutor(performer: performer).run(plan) }.value
+        let result = try await Self.stepping(fixture, through: [100, 200, 300, 400]) {
+            try await Self.withAccess(fixture) { access in
+                let performer = InterferingPerformer(base: access, onInput: .cancelTask)
+                // Its own task: the performer cancels the task that runs the plan, not the test.
+                return await Task { await ActionPlanExecutor(performer: performer).run(plan) }.value
+            }
         }
 
         #expect(result.verdict == .cancelled)
@@ -199,9 +218,11 @@ struct ActionPlanExecutorTests {
     func cancellationOnLastStep() async throws {
         let fixture = try Self.makeFixture()
         let plan = try ActionPlan(steps: [Self.tap("Continue", index: 0, timeout: 300)])
-        let result = try await Self.withAccess(fixture) { access in
-            let performer = InterferingPerformer(base: access, onInput: .cancelTask)
-            return await Task { await ActionPlanExecutor(performer: performer).run(plan) }.value
+        let result = try await Self.stepping(fixture, through: [100, 200, 300, 400]) {
+            try await Self.withAccess(fixture) { access in
+                let performer = InterferingPerformer(base: access, onInput: .cancelTask)
+                return await Task { await ActionPlanExecutor(performer: performer).run(plan) }.value
+            }
         }
 
         #expect(result.verdict == .cancelled)
@@ -215,8 +236,10 @@ struct ActionPlanExecutorTests {
     func secretsMasked() async throws {
         let fixture = try Self.makeFixture()
         let plan = try ActionPlan(steps: [Self.waitFor("hunter2", index: 0)])
-        let result = try await Self.withAccess(fixture) { access in
-            await ActionPlanExecutor(performer: access, mask: SecretMask(secrets: ["hunter2"])).run(plan)
+        let result = try await Self.stepping(fixture, through: [50, 100, 150, 200]) {
+            try await Self.withAccess(fixture) { access in
+                await ActionPlanExecutor(performer: access, mask: SecretMask(secrets: ["hunter2"])).run(plan)
+            }
         }
 
         #expect(result.steps[0].message?.contains("hunter2") == false)
@@ -313,6 +336,7 @@ struct ActionPlanExecutorTests {
         let device: DeviceDescriptor
         let adapter: FakeSessionAdapter
         let runtime: RuntimeCoordinator
+        let clock: FakeRuntimeClock
     }
 
     final class Published: @unchecked Sendable {
@@ -338,12 +362,37 @@ struct ActionPlanExecutorTests {
         )
     }
 
-    static func run(_ plan: ActionPlan, fixture: Fixture) async throws -> (ActionPlanResult, [ActionPlanResult]) {
+    static func run(
+        _ plan: ActionPlan,
+        fixture: Fixture,
+        stepping instants: [UInt64]
+    ) async throws -> (ActionPlanResult, [ActionPlanResult]) {
         let published = Published()
-        let result = try await withAccess(fixture) { access in
-            await ActionPlanExecutor(performer: access).run(plan) { published.append($0) }
+        let result = try await stepping(fixture, through: instants) {
+            try await withAccess(fixture) { access in
+                await ActionPlanExecutor(performer: access).run(plan) { published.append($0) }
+            }
         }
         return (result, published.all)
+    }
+
+    /// Runs `body` while moving the Session clock to each of `milliseconds` in turn, once a wait
+    /// sleeps until exactly that instant: the list is the plan's timeline. A body that ends early
+    /// (an error, fewer waits) returns at once; one that waits for an instant not in the list
+    /// stops the test at its time limit.
+    static func stepping<Result: Sendable>(
+        _ fixture: Fixture,
+        through milliseconds: [UInt64],
+        _ body: @escaping @Sendable () async throws -> Result
+    ) async throws -> Result {
+        let clock = fixture.clock
+        let advancing = Task {
+            for instant in milliseconds {
+                await clock.advance(toSleepUntil: instant * 1_000_000)
+            }
+        }
+        defer { advancing.cancel() }
+        return try await body()
     }
 
     static func makeFixture() throws -> Fixture {
@@ -399,10 +448,12 @@ struct ActionPlanExecutorTests {
             outputFixture: output,
             inputFixture: input
         )
+        let clock = FakeRuntimeClock()
         return Fixture(
             device: device,
             adapter: adapter,
-            runtime: try RuntimeCoordinator(daemonBootID: "daemon-plan", adapters: [adapter])
+            runtime: try RuntimeCoordinator(daemonBootID: "daemon-plan", adapters: [adapter], clock: clock),
+            clock: clock
         )
     }
 }

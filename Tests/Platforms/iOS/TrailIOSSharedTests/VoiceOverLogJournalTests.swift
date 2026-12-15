@@ -95,8 +95,12 @@ struct VoiceOverLogJournalTests {
     @Test("a held speech with no cursor is published as the reader's own after the window, without another line")
     func heldSettlesByDeadline() async throws {
         let journal = VoiceOverLogJournal(source: "test")
+        let changes = await journal.changes()
         await journal.ingest([VoiceOverLogEntry(message: Self.oneSpeech, time: Self.time)])
-        try await Task.sleep(for: .milliseconds(300))
+        // The deadline signals when it publishes the held speech; no other line arrives to settle it.
+        for await _ in changes {
+            if await !journal.speech(since: nil).phrases.isEmpty { break }
+        }
         #expect(await journal.speech(since: nil).phrases.map(\.origin) == [.system])
     }
 

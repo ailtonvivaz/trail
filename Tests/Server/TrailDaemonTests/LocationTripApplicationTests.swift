@@ -309,11 +309,14 @@ struct LocationTripApplicationTests {
             }
         }
         await provider.waitUntilHeld()
+        let tripEpoch = await application.locationActionEpochForTesting(deviceID)
         let teleport = Task {
             try await application.setLocation(deviceID: deviceID, coordinates: teleportPoint, place: nil, owner: owner)
         }
         // The teleport moves the epoch at once, then waits for the open (it holds the lease).
-        try await Task.sleep(for: .milliseconds(100))
+        while await application.locationActionEpochForTesting(deviceID) == tripEpoch {
+            try await Task.sleep(for: .milliseconds(1))
+        }
         provider.release()
 
         let tripError = await trip.value

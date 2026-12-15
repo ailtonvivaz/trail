@@ -3,7 +3,7 @@ import Synchronization
 import Testing
 @testable import TrailIOSDevice
 
-@Suite("Shared readings of a physical iPhone's large tables")
+@Suite("Shared readings of a physical iPhone's large tables", .timeLimit(.minutes(1)))
 struct IOSDeviceSharedReadsTests {
     @Test("Callers that arrive while a reading runs share it; a later caller reads again")
     func singleFlightSharesARunningReading() async throws {
@@ -22,7 +22,8 @@ struct IOSDeviceSharedReadsTests {
         try await waitUntil { reads.withLock { $0 } == 1 }
         async let second = flight.run(read)
         async let third = flight.run(read)
-        try await Task.sleep(for: .milliseconds(50))
+        // The gate opens once both later callers joined the running reading, never after a fixed delay.
+        try await waitUntil { flight.joinedCallersForTesting() == 2 }
         gate.open()
         let results = try await [first, second, third]
         #expect(results.map(\.value) == [1, 1, 1])

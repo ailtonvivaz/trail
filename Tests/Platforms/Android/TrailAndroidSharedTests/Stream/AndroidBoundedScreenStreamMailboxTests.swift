@@ -4,7 +4,7 @@ import Testing
 import TrailRuntime
 @testable import TrailAndroidShared
 
-@Suite("R6-G Android bounded stream mailbox")
+@Suite("R6-G Android bounded stream mailbox", .timeLimit(.minutes(1)))
 struct AndroidBoundedScreenStreamMailboxTests {
     @Test("Slow subscriber is bounded and recovers from configuration plus IDR")
     func slowSubscriberResynchronizes() async throws {
@@ -74,7 +74,9 @@ struct AndroidBoundedScreenStreamMailboxTests {
     func waiterConfigurationKeepsItsKeyframe() async throws {
         let mailbox = AndroidBoundedScreenStreamMailbox(onKeyframeRequest: {})
         async let first = mailbox.next()
-        try await Task.sleep(for: .milliseconds(20))
+        while !mailbox.hasPendingConsumerForTesting() {
+            try await Task.sleep(for: .milliseconds(1))
+        }
         mailbox.offerSynchronizationPoint(
             configuration: try Self.chunk(kind: .configuration, sequence: 1, bytes: 16),
             keyframe: try Self.chunk(kind: .keyframe, sequence: 2, bytes: 64)

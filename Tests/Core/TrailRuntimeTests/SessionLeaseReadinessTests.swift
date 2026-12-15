@@ -3,7 +3,7 @@ import Testing
 import TrailRuntimeTestSupport
 @testable import TrailRuntime
 
-@Suite("Session lease readiness")
+@Suite("Session lease readiness", .timeLimit(.minutes(1)))
 struct SessionLeaseReadinessTests {
     @Test("Publication and reacquire use the lease fence, never the functional ping")
     func leasesNeverPing() async throws {
@@ -75,7 +75,10 @@ struct SessionLeaseReadinessTests {
                 fixture.probe.slowLeaseFence(true)
                 let access = handle.access
                 let attempt = Task { try await access.confirmLeaseReadiness() }
-                try await Task.sleep(for: .milliseconds(50))
+                // Cancelled inside the fence, never before it began.
+                while fixture.probe.slowFencesEntered == 0 {
+                    try await Task.sleep(for: .milliseconds(1))
+                }
                 attempt.cancel()
                 _ = await attempt.result
                 fixture.probe.slowLeaseFence(false)
@@ -131,6 +134,7 @@ private final class LeaseReadinessProbe: Sendable {
         var leaseFences = 0
         var failLeaseFence = false
         var slowLeaseFence = false
+        var slowFencesEntered = 0
     }
 
     private let counts = Mutex(Counts())
@@ -146,7 +150,15 @@ private final class LeaseReadinessProbe: Sendable {
         counts.withLock { $0.slowLeaseFence = slow }
     }
 
-    var isLeaseFenceSlow: Bool { counts.withLock { $0.slowLeaseFence } }
+    var slowFencesEntered: Int { counts.withLock { $0.slowFencesEntered } }
+
+    /// Whether this fence is slow; a slow one is counted as entered.
+    func enterLeaseFence() -> Bool {
+        counts.withLock { counts in
+            if counts.slowLeaseFence { counts.slowFencesEntered += 1 }
+            return counts.slowLeaseFence
+        }
+    }
 
     func recordPing() {
         counts.withLock { $0.functionalPings += 1 }
@@ -172,7 +184,7 @@ private struct LeaseReadinessConnection: DeviceSessionConnection {
     }
 
     func confirmLeaseReadiness() async throws {
-        if probe.isLeaseFenceSlow { try await Task.sleep(for: .seconds(30)) }
+        if probe.enterLeaseFence() { try await Task.sleep(for: .seconds(30)) }
         try probe.recordLeaseFence()
     }
 
