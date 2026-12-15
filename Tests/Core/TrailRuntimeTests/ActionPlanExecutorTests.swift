@@ -259,6 +259,9 @@ struct ActionPlanExecutorTests {
             runtime: "Test",
             observedState: .started,
             bootIdentity: "boot",
+            physicalConnection: environment == .physical
+                ? PhysicalDeviceConnection(transports: [.usb], activeTransport: .usb, hardwareModel: "Pixel")
+                : nil,
             observedMonotonicNanoseconds: 1
         )
     }
