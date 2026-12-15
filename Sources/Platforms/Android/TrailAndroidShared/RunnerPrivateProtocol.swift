@@ -657,6 +657,9 @@ struct AndroidRunnerErrorPayload: Codable, Sendable, Hashable {
     let runnerInstanceID: String
     let code: String
     let message: String
+    /// The Runner says this request can succeed if asked again (a capture whose window tree
+    /// changed under the read); absent leaves it to the code.
+    var retryable: Bool?
 }
 
 private struct AndroidRunnerEnvelopeHeader: Decodable, Sendable {
@@ -2058,7 +2061,7 @@ package enum AndroidRunnerPrivateProtocol {
         throw TrailError(
             code: code.trailErrorCode,
             message: envelope.payload.message,
-            retryable: code.retryable,
+            retryable: code.retryable || envelope.payload.retryable == true,
             details: [.init(key: "origin", value: "authenticated-android-runner")],
         )
     }

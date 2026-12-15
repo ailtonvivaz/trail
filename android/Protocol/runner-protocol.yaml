@@ -562,6 +562,8 @@ messages:
   - type: runner.error
     direction: runner-to-adapter
     requiredFields: [requestID, payload.runnerInstanceID, payload.code, payload.message]
+    optionalFields:
+      - payload.retryable true when the same request can succeed if asked again (a capture whose window tree changed under the read); absent means the code decides
     responseLimitBytes: 1048576
     allowedCodes:
       - invalid_argument

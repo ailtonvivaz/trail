@@ -239,6 +239,8 @@ internal class RunnerCommandError(
   val code: String,
   message: String,
   cause: Throwable? = null,
+  /** The same request can succeed if the host asks again (`payload.retryable` on the wire). */
+  val retryable: Boolean = false,
 ) : Exception(message, cause) {
   init {
     require(code in semanticCodes) { "unsupported semantic Runner error code: $code" }
@@ -280,6 +282,13 @@ internal class RunnerCommandError(
 
     fun capabilityUnavailable(message: String, cause: Throwable? = null): RunnerCommandError =
       RunnerCommandError(CAPABILITY_UNAVAILABLE, message, cause)
+
+    /**
+     * The window tree changed under the read (a window went away, accessibility state changed):
+     * this capture failed, and reading again once the screen settles can succeed.
+     */
+    fun captureInterrupted(message: String, cause: Throwable? = null): RunnerCommandError =
+      RunnerCommandError(CAPABILITY_UNAVAILABLE, message, cause, retryable = true)
 
     fun timeout(message: String, cause: Throwable? = null): RunnerCommandError =
       RunnerCommandError(TIMEOUT, message, cause)

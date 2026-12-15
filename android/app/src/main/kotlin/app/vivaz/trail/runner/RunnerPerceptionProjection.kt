@@ -151,7 +151,7 @@ internal class RunnerPerceptionProjection(
       }
       return activeProjection.finish().copy(keyboardVisible = isKeyboardVisible(windows))
     } catch (error: RunnerAccessibilityCaptureException) {
-      throw RunnerCommandError.capabilityUnavailable(
+      throw RunnerCommandError.captureInterrupted(
         "Android accessibility capture could not read the current window tree.",
         error,
       )

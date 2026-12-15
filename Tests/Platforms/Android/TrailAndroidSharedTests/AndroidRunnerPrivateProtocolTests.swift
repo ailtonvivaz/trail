@@ -803,6 +803,47 @@ struct AndroidRunnerPrivateProtocolTests {
         } != nil)
     }
 
+    @Test("A capture the Runner marks retryable is a transient read, not a failed wait")
+    func retryableCaptureFailureIsTransient() throws {
+        // A screen reader turning off while a tap's settle read walked the tree: the Runner reports
+        // capability_unavailable for that capture. Unmarked, the wait stopped and the tap failed.
+        func decode(retryable: Bool?) throws -> Data {
+            try AndroidRunnerPrivateProtocol.encode(
+                AndroidRunnerEnvelope(
+                    version: AndroidRunnerPrivateProtocol.version,
+                    type: AndroidRunnerMessageType.error,
+                    requestID: "perception-1",
+                    payload: AndroidRunnerErrorPayload(
+                        runnerInstanceID: "runner-1",
+                        code: "capability_unavailable",
+                        message: "Android accessibility capture could not read the current window tree.",
+                        retryable: retryable
+                    )
+                )
+            )
+        }
+        func error(retryable: Bool?) throws -> TrailError? {
+            do {
+                _ = try AndroidRunnerPrivateProtocol.screenGeometry(
+                    from: try decode(retryable: retryable),
+                    requestID: "perception-1",
+                    runnerInstanceID: "runner-1"
+                )
+                return nil
+            } catch let error as TrailError {
+                return error
+            }
+        }
+
+        let interrupted = try #require(try error(retryable: true))
+        #expect(interrupted.code == .capabilityUnavailable)
+        #expect(interrupted.isTransientReadFailure)
+
+        // Without the mark the code decides: a capability the Runner lacks stays final.
+        let unavailable = try #require(try error(retryable: nil))
+        #expect(!unavailable.retryable)
+    }
+
     @Test("Maps bounded Runner semantic errors and rejects untrusted error codes")
     func mapsRunnerErrors() throws {
         let accepted = try AndroidRunnerPrivateProtocol.encode(
