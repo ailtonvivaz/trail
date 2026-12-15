@@ -1022,16 +1022,18 @@ struct IOSSimulatorIntegrationTests {
     private static let simulatorLifecycleBudget: Duration = .seconds(180)
     private static let simulatorLifecycleBudgetNanoseconds: UInt64 = 180_000_000_000
 
-    /// Blocks until the Simulator has finished booting, the same wait the workflow does.
+    /// Blocks until the Simulator has finished booting, the same wait the workflow does. A
+    /// nonzero exit is not an error here: the caller's device polling decides readiness.
     private static func waitForFullBoot(
         _ deviceID: DeviceID,
         configuration: IOSSimulatorConfiguration,
         executor: SubprocessCommandExecutor
     ) async throws {
-        try await runSimctl(
-            ["bootstatus", deviceID.nativeIdentifier, "-b"],
-            configuration: configuration,
-            executor: executor,
+        _ = try await executor.run(
+            SimulatorCommand(
+                executable: configuration.xcrunPath,
+                arguments: ["simctl", "bootstatus", deviceID.nativeIdentifier, "-b"]
+            ),
             timeoutNanoseconds: simulatorLifecycleBudgetNanoseconds
         )
     }
@@ -1105,6 +1107,11 @@ struct IOSSimulatorIntegrationTests {
             }
             try await clock.sleep(for: .milliseconds(500))
         } while clock.now < deadline
+
+        // The last boot wait can end after the deadline; observe the device once more.
+        let final = try await adapter.resolveDevice(deviceID)
+        lastObserved = final
+        if final.observedState == .started, final.bootIdentity != nil { return final }
 
         throw TrailError(
             code: .timeout,

@@ -43,7 +43,7 @@ extension SimulatorCommand {
         return words.joined(separator: " ")
     }
 
-    var timeoutDetails: [TrailErrorDetail] {
+    var diagnosticDetails: [TrailErrorDetail] {
         var details = [TrailErrorDetail(key: "executable", value: executable)]
         let leading = leadingArgumentsForDiagnostics
         if !leading.isEmpty {
@@ -193,7 +193,7 @@ public struct SubprocessCommandExecutor: SimulatorCommandExecuting {
         try await withTrailTimeout(
             nanoseconds: timeoutNanoseconds,
             operation: "subprocess",
-            details: command.timeoutDetails
+            details: command.diagnosticDetails
         ) {
             try await Self.execute(command)
         }
@@ -217,7 +217,7 @@ public struct SubprocessCommandExecutor: SimulatorCommandExecuting {
         return try await withTrailTimeout(
             nanoseconds: timeoutNanoseconds,
             operation: "subprocess-tail-lines",
-            details: command.timeoutDetails
+            details: command.diagnosticDetails
         ) {
             try await Self.executeTailLines(
                 command,
@@ -240,7 +240,7 @@ public struct SubprocessCommandExecutor: SimulatorCommandExecuting {
                     TrailError(
                         code: .cancelled,
                         message: "The subprocess was cancelled.",
-                        details: command.timeoutDetails
+                        details: command.diagnosticDetails
                     )
                 )
             } catch let error as TrailError {
@@ -250,7 +250,7 @@ public struct SubprocessCommandExecutor: SimulatorCommandExecuting {
                     TrailError(
                         code: .internal,
                         message: "The subprocess could not be executed.",
-                        details: command.timeoutDetails
+                        details: command.diagnosticDetails
                     )
                 )
             }
