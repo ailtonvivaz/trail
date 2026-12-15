@@ -23,6 +23,27 @@ struct VideoCaptionTrackWriterTests {
         #expect(tracks.map(\.mediaType).sorted { $0.rawValue < $1.rawValue } == [.subtitle, .video])
     }
 
+    @Test(
+        "a video with sound and captions finishes: the sound drains alongside the subtitles",
+        .timeLimit(.minutes(1))
+    )
+    func soundAndCaptionsFinish() async throws {
+        let sound = FileManager.default.temporaryDirectory.appendingPathComponent("captions-sound-\(UUID().uuidString).caf")
+        defer { try? FileManager.default.removeItem(at: sound) }
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let file = try AVAudioFile(forWriting: sound, settings: format.settings)
+        let silence = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44_100 * 8))
+        silence.frameLength = silence.frameCapacity
+        try file.write(from: silence)
+        let captions = [
+            VideoCaption(text: "Ajustes, Título", start: 0.5, end: 4),
+            VideoCaption(text: "Geral, Botão", start: 4, end: 5),
+        ]
+        let url = try await Self.export(seconds: 8, captions: captions, sound: sound)
+        let tracks = try await AVURLAsset(url: url).load(.tracks)
+        #expect(Set(tracks.map(\.mediaType)) == [.audio, .subtitle, .video])
+    }
+
     @Test("draining after the writer was cancelled ends with an error instead of waiting", .timeLimit(.minutes(1)))
     func drainAfterCancelledWriter() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("captions-\(UUID().uuidString).mp4")
@@ -42,7 +63,7 @@ struct VideoCaptionTrackWriterTests {
     }
 
     /// Writes `seconds` of a small gray picture at 10 frames per second with the exporters' pattern.
-    private static func export(seconds: Int, captions: [VideoCaption]) async throws -> URL {
+    private static func export(seconds: Int, captions: [VideoCaption], sound: URL? = nil) async throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("captions-\(UUID().uuidString).mp4")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -52,6 +73,12 @@ struct VideoCaptionTrackWriterTests {
         input.expectsMediaDataInRealTime = false
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
         writer.add(input)
+        let end = UInt64(seconds) * 1_000_000_000
+        let audio: VideoAudioTrackWriter? = if let sound {
+            try #require(await VideoAudioTrackWriter.attach(file: sound, startNanoseconds: 0, endNanoseconds: end, to: writer))
+        } else {
+            nil
+        }
         let subtitles = try #require(VideoCaptionTrackWriter.attach(captions, duration: Double(seconds), to: writer))
         #expect(writer.startWriting())
         writer.startSession(atSourceTime: .zero)
@@ -61,14 +88,18 @@ struct VideoCaptionTrackWriterTests {
         let picture = try #require(buffer)
         for frame in 0..<(seconds * 10) {
             let time = CMTime(value: CMTimeValue(frame), timescale: 10)
+            let ahead = time + CMTime(seconds: 1, preferredTimescale: 600)
             while !input.isReadyForMoreMediaData {
+                audio?.pump(upTo: ahead)
                 subtitles.pump()
                 try await Task.sleep(for: .milliseconds(5))
             }
             #expect(adaptor.append(picture, withPresentationTime: time))
+            audio?.pump(upTo: ahead)
             subtitles.pump()
         }
         input.markAsFinished()
+        try await audio?.drain(alongside: subtitles)
         try await subtitles.drain()
         writer.endSession(atSourceTime: CMTime(value: CMTimeValue(seconds), timescale: 1))
         await writer.finishWriting()

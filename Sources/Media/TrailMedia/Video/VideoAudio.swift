@@ -116,10 +116,13 @@ public final class VideoAudioTrackWriter {
         }
     }
 
-    /// Writes the rest of the sound.
-    public func drain() async throws {
+    /// Writes the rest of the sound. `subtitles` is written alongside: the writer holds the sound
+    /// until the subtitle track has samples past it, so draining one before the other would wait
+    /// forever.
+    public nonisolated(nonsending) func drain(alongside subtitles: VideoCaptionTrackWriter? = nil) async throws {
         while !isFinished {
             pump(upTo: .positiveInfinity)
+            subtitles?.pump()
             if !isFinished { try await Task.sleep(for: .milliseconds(5)) }
         }
     }
