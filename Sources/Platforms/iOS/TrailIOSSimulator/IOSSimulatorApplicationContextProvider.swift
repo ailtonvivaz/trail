@@ -98,7 +98,13 @@ actor IOSSimulatorApplicationContextProvider {
                 retryable: true
             )
         }
-        let lines = result.standardOutput.split(separator: "\n").map(String.init)
+        // The guest log survives a restart: lines from before this boot name the app that was in
+        // front then, not now.
+        let lines = Self.linesSinceBoot(
+            result.standardOutput.split(separator: "\n").map(String.init),
+            secondsSinceBoot: secondsSinceBoot(),
+            now: Date()
+        )
         // What the live stream saw is newer than any history of the same app.
         running = FrontBoardRunningApplications.replay(
             lines,
@@ -131,6 +137,30 @@ actor IOSSimulatorApplicationContextProvider {
         let cap: UInt64 = 120
         guard let secondsSinceBoot else { return "\(cap)m" }
         return "\(min(cap, secondsSinceBoot / 60 + 2))m"
+    }
+
+    /// `lines` from the boot on. The boot is `now - secondsSinceBoot`, a second earlier for the
+    /// truncated seconds. Compact lines start with `yyyy-MM-dd HH:mm:ss.SSS` in local time; a line
+    /// with no readable timestamp continues the entry before it and is kept or dropped with it.
+    /// Everything is kept when the boot is unknown.
+    static func linesSinceBoot(
+        _ lines: [String],
+        secondsSinceBoot: UInt64?,
+        now: Date
+    ) -> [String] {
+        guard let secondsSinceBoot else { return lines }
+        let boot = now.addingTimeInterval(-Double(secondsSinceBoot) - 1)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        var keeping = true
+        return lines.filter { line in
+            if let date = formatter.date(from: String(line.prefix(23))) {
+                keeping = date >= boot
+            }
+            return keeping
+        }
     }
 
     func consume(

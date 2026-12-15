@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import TrailRuntime
 @testable import TrailIOSSimulator
@@ -276,6 +277,62 @@ struct IOSSimulatorApplicationContextProviderTests {
         "2026-10-27 21:03:52.786 Df SpringBoard[47819:3125c9] "
             + "[com.apple.FrontBoard:ProcessWorkspace] [app<\(bundleID)>:\(pid)] "
             + "Workspace state did change: \(from) --> \(to) (assertion acquired)."
+    }
+
+    @Test("Lines from before the boot are dropped, later ones kept")
+    func linesSinceBootDropsPreBoot() throws {
+        let now = try #require(Self.date("2026-07-26 10:50:00.000"))
+        let old = Self.stamped("2026-07-26 10:49:03.000", "old")
+        let fresh = Self.stamped("2026-07-26 10:49:50.000", "fresh")
+        let kept = IOSSimulatorApplicationContextProvider.linesSinceBoot(
+            [old, fresh], secondsSinceBoot: 20, now: now
+        )
+        #expect(kept == [fresh])
+    }
+
+    @Test("A line without a timestamp follows the entry before it")
+    func continuationFollowsEntry() throws {
+        let now = try #require(Self.date("2026-07-26 10:50:00.000"))
+        let lines = [
+            Self.stamped("2026-07-26 10:49:03.000", "old"), "  continuation of old",
+            Self.stamped("2026-07-26 10:49:50.000", "fresh"), "  continuation of fresh",
+        ]
+        let kept = IOSSimulatorApplicationContextProvider.linesSinceBoot(
+            lines, secondsSinceBoot: 20, now: now
+        )
+        #expect(kept == Array(lines[2...]))
+    }
+
+    @Test("Unreadable timestamps and an unknown boot keep everything; pre-boot foreground no longer wins")
+    func unparsableAndUnknownBoot() throws {
+        let now = try #require(Self.date("2026-07-26 10:50:00.000"))
+        let junk = ["Timestamp Ty Process", "not-a-date 12:00 text"]
+        #expect(IOSSimulatorApplicationContextProvider.linesSinceBoot(
+            junk, secondsSinceBoot: 20, now: now
+        ) == junk)
+        let old = Self.stamped("2026-07-26 10:49:03.000", "old")
+        #expect(IOSSimulatorApplicationContextProvider.linesSinceBoot(
+            [old], secondsSinceBoot: nil, now: now
+        ) == [old])
+        let foreground = Self.line(
+            bundleID: "com.example.app", pid: 1, field: "visibility", value: "Foreground"
+        )
+        let since = IOSSimulatorApplicationContextProvider.linesSinceBoot(
+            [foreground], secondsSinceBoot: 5, now: Date()
+        )
+        #expect(FrontBoardLineParser.replay(since) == .unknown)
+    }
+
+    private static func date(_ text: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        return formatter.date(from: text)
+    }
+
+    private static func stamped(_ time: String, _ text: String) -> String {
+        "\(time) Df SpringBoard[1:1] \(text)"
     }
 
     private static func line(
