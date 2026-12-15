@@ -2,7 +2,7 @@ import Foundation
 
 /// One caption of a video: what the screen reader said, from `start` to `end` nanoseconds of the
 /// video.
-public struct ScreenVideoCaption: Sendable, Hashable {
+public struct ScreenVideoCaption: Codable, Sendable, Hashable {
     public let text: String
     public let start: UInt64
     public let end: UInt64

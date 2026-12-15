@@ -3558,7 +3558,15 @@ enum DaemonWireMapper {
                         )
                     },
                     sound: captureVideoSound(video.sound),
-                    speech: video.speech,
+                    captions: try video.captions.map { captions in
+                        try captions.map {
+                            try .init(
+                                text: $0.text,
+                                startMilliseconds: exactInt($0.start / 1_000_000, field: "startMilliseconds"),
+                                endMilliseconds: exactInt($0.end / 1_000_000, field: "endMilliseconds")
+                            )
+                        }
+                    },
                     interruptions: captureInterruptions(video.interruptions)
                 )
             }

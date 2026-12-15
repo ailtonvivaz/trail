@@ -176,9 +176,9 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
         var segments: [ScreenVideoSegment]
         /// The device's sound; a manifest without it is `.off`.
         var sound: ScreenVideoSound = .off
-        /// True when the screen reader spoke during the recording (its speech is on the timeline);
-        /// absent otherwise.
-        var speech: Bool?
+        /// What the screen reader said during the recording (`ScreenVideoCaptions`, read from the
+        /// timeline at the stop); absent when it said nothing.
+        var captions: [ScreenVideoCaption]?
         /// In order; nil when nothing was lost.
         var interruptions: [Interruption]?
 
@@ -199,7 +199,7 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case timeline, endedAt, durationNanoseconds, segments, sound, speech, interruptions
+            case timeline, endedAt, durationNanoseconds, segments, sound, captions, interruptions
         }
 
         init(from decoder: any Decoder) throws {
@@ -209,7 +209,7 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
             durationNanoseconds = try container.decodeIfPresent(UInt64.self, forKey: .durationNanoseconds)
             segments = try container.decode([ScreenVideoSegment].self, forKey: .segments)
             sound = try container.decodeIfPresent(ScreenVideoSound.self, forKey: .sound) ?? .off
-            speech = try container.decodeIfPresent(Bool.self, forKey: .speech)
+            captions = try container.decodeIfPresent([ScreenVideoCaption].self, forKey: .captions)
             interruptions = try container.decodeIfPresent([Interruption].self, forKey: .interruptions)
         }
     }
@@ -282,7 +282,7 @@ struct DaemonCaptureExport: Sendable, Hashable {
     let codec: DaemonVideoCodec?
     let durationNanoseconds: UInt64?
     let frames: UInt64?
-    /// True when the video carries the screen reader's speech as a subtitle track.
+    /// True when the video shows the screen reader's speech, drawn and as a subtitle track.
     var captions = false
 }
 
@@ -308,7 +308,7 @@ struct DaemonCaptureExportOptions: Sendable, Hashable {
     var touches = true
     var touchColor = Color(red: 0, green: 0.48, blue: 1)
     var codec: DaemonVideoCodec = .hevc
-    /// A video's screen reader speech as a subtitle track.
+    /// A video's screen reader speech, drawn on the picture and as a subtitle track.
     var captions = true
 }
 
@@ -946,7 +946,6 @@ actor DaemonVideoCaptureController {
             let media = if let held { await held.finish() } else { await recording.video.stop() }
             if interrupted { interrupt(at: media.durationNanoseconds, for: nil) }
             var final = manifest
-            final.video?.speech = spoke ? true : nil
             if !interrupted {
                 final.video?.endedAt = Date()
             }
@@ -976,6 +975,11 @@ actor DaemonVideoCaptureController {
                     skippedFrames: segment.skippedFrames,
                     byteCount: segment.byteCount
                 )
+            }
+            // What the reader said, as captions, read once from the timeline now that it is closed.
+            if spoke, let video = final.video {
+                let captions = DaemonVideoCaptions.read(video, directory: directory)
+                final.video?.captions = captions.isEmpty ? nil : captions
             }
             stopped = final
             do {

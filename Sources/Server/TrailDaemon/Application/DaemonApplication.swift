@@ -2064,8 +2064,8 @@ private let deviceModelStore: DaemonDeviceModelStore
             guard let video = manifest.video else {
                 throw TrailError(code: .invalidArgument, message: "The video has no recorded frames to export.")
             }
-            // What the screen reader said, as a subtitle track, when the export asks for it.
-            let captions = options.captions ? DaemonVideoCaptions.read(video, directory: status.directory) : []
+            // What the screen reader said, drawn and as a subtitle track, when the export asks for it.
+            let captions = options.captions ? video.captions ?? [] : []
             let export = try await DaemonVideoPlainExporter.export(
                 captureID: captureID,
                 video: video,

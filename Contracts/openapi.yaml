@@ -10124,11 +10124,13 @@ components:
             $ref: "#/components/schemas/CaptureSegment"
         sound:
           $ref: "#/components/schemas/CaptureVideoSound"
-        speech:
-          type: boolean
+        captions:
+          type: array
           description: >-
-            True when the screen reader spoke during the recording: its speech is on the timeline and an
-            export can carry it as captions. Absent otherwise.
+            What the screen reader said during the recording, one caption at a time, in order. An export
+            draws them on the picture and carries them as a subtitle track. Absent when it said nothing.
+          items:
+            $ref: "#/components/schemas/CaptureCaption"
         interruptions:
           type: array
           minItems: 1
@@ -10152,6 +10154,14 @@ components:
           description: Until the pictures came back; absent when they did not and the video ended there.
         code:
           $ref: "#/components/schemas/ErrorCode"
+    CaptureCaption:
+      type: object
+      additionalProperties: false
+      required: [text, startMilliseconds, endMilliseconds]
+      properties:
+        text: { type: string, minLength: 1 }
+        startMilliseconds: { type: integer, minimum: 0 }
+        endMilliseconds: { type: integer, minimum: 0 }
     CaptureFrameLayer:
       type: object
       additionalProperties: false
@@ -10338,8 +10348,8 @@ components:
         captions:
           type: boolean
           description: >-
-            What the screen reader said during a video, as a subtitle track the player can show (default
-            true; nothing to add when the reader said nothing).
+            What the screen reader said during a video, drawn at the bottom of the picture and as a
+            subtitle track the player can show (default true; nothing to add when the reader said nothing).
     CaptureExport:
       type: object
       additionalProperties: false
@@ -10361,7 +10371,7 @@ components:
         frames: { type: integer, minimum: 0 }
         captions:
           type: boolean
-          description: True when the video carries the screen reader's speech as a subtitle track.
+          description: True when the video shows the screen reader's speech, drawn and as a subtitle track.
     CaptureExportResponse:
       type: object
       additionalProperties: false

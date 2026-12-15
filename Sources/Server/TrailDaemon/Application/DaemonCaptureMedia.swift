@@ -355,7 +355,7 @@ enum DaemonCaptureMedia {
         )
     }
 
-    /// `captions`: carry the screen reader's speech as a subtitle track (an export asked for it).
+    /// `captions`: draw the screen reader's speech and carry it as a subtitle track (an export asked for it).
     static func videoSource(_ manifest: DaemonCaptureManifest, folder: URL, captions: Bool = false) -> VideoSource? {
         guard let video = manifest.video, !video.segments.isEmpty else { return nil }
         return VideoSource(
@@ -373,7 +373,7 @@ enum DaemonCaptureMedia {
             durationMilliseconds: video.durationNanoseconds.map { Int($0 / 1_000_000) },
             foldModel: foldModel(manifest),
             audio: audio(video.sound),
-            captions: captions ? DaemonVideoCaptions.media(DaemonVideoCaptions.read(video, directory: folder)) : []
+            captions: captions ? DaemonVideoCaptions.media(video.captions ?? []) : []
         )
     }
 

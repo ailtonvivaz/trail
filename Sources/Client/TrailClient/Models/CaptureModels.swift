@@ -105,8 +105,12 @@ public struct CaptureVideo: Codable, Hashable, Sendable {
     public let segments: [CaptureSegment]
     /// The device's sound: recorded, not asked for, or asked for and unavailable.
     public let sound: CaptureVideoSound
-    /// True when the screen reader spoke during the recording: an export can carry it as captions.
-    public let speech: Bool
+    /// What the screen reader said during the recording, in order; empty when it said nothing. An
+    /// export draws it on the picture and carries it as a subtitle track.
+    public let captions: [CaptureCaption]
+
+    /// True when the screen reader spoke during the recording.
+    public var speech: Bool { !captions.isEmpty }
     /// Stretches without pictures, in order, because the device was lost while recording; nil when none.
     public let interruptions: [CaptureInterruption]?
 
@@ -116,7 +120,7 @@ public struct CaptureVideo: Codable, Hashable, Sendable {
         timeline: String,
         segments: [CaptureSegment],
         sound: CaptureVideoSound = .off,
-        speech: Bool = false,
+        captions: [CaptureCaption] = [],
         interruptions: [CaptureInterruption]? = nil
     ) {
         self.endedAt = endedAt
@@ -124,7 +128,7 @@ public struct CaptureVideo: Codable, Hashable, Sendable {
         self.timeline = timeline
         self.segments = segments
         self.sound = sound
-        self.speech = speech
+        self.captions = captions
         self.interruptions = interruptions
     }
 }
@@ -149,6 +153,20 @@ public struct CaptureInterruption: Codable, Hashable, Sendable {
         let start = String(format: "%.1f s", Double(startMilliseconds) / 1000)
         guard let durationMilliseconds else { return "ended early at \(start) (\(code))" }
         return "no picture for \(String(format: "%.1f s", Double(durationMilliseconds) / 1000)) at \(start) (\(code))"
+    }
+}
+
+/// One caption of a video: what the screen reader said, from `startMilliseconds` to
+/// `endMilliseconds` of the video.
+public struct CaptureCaption: Codable, Hashable, Sendable {
+    public let text: String
+    public let startMilliseconds: Int
+    public let endMilliseconds: Int
+
+    public init(text: String, startMilliseconds: Int, endMilliseconds: Int) {
+        self.text = text
+        self.startMilliseconds = startMilliseconds
+        self.endMilliseconds = endMilliseconds
     }
 }
 
@@ -496,7 +514,7 @@ public struct CaptureExportOptions: Codable, Hashable, Sendable {
     /// `#RRGGBB`.
     public var touchColor: String?
     public var codec: CaptureCodec?
-    /// A video's screen reader speech as a subtitle track (the daemon's default is true).
+    /// A video's screen reader speech, drawn on the picture and as a subtitle track (the daemon's default is true).
     public var captions: Bool?
 
     public init(
@@ -529,7 +547,7 @@ public struct CaptureExport: Codable, Hashable, Sendable {
     public let codec: CaptureCodec?
     public let durationMilliseconds: Int?
     public let frames: Int?
-    /// True when the video carries the screen reader's speech as a subtitle track.
+    /// True when the video shows the screen reader's speech, drawn and as a subtitle track.
     public let captions: Bool?
 
     public init(
