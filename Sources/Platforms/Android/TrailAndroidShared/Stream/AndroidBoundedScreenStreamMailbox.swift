@@ -176,6 +176,12 @@ final class AndroidBoundedScreenStreamMailbox: PlatformScreenStreamSubscription,
         }
     }
 
+    /// Internal observation seam for deterministic tests: a consumer is parked in `next()`.
+    /// Deliberately unavailable outside this module.
+    func hasPendingConsumerForTesting() -> Bool {
+        state.withLock { $0.waiter != nil }
+    }
+
     func cancel() {
         finish(throwing: nil)
     }
