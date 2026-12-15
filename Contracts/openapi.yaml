@@ -3387,7 +3387,7 @@ paths:
         element step first waits for its target to be actionable, and an input step without `completion` waits for
         the screen to settle. The first failing step stops the batch; the steps after it are skipped, and an input
         whose effect is uncertain is never sent again. `${NAME}` in a text argument takes its value from `secrets`:
-        Trail never echoes it in a message, a summary or a log; the screen read back shows what the app shows. A step that erases app data requires Trail-Confirm. A batch
+        Trail never echoes it in a message, a summary or a log; the screen read back shows what the app shows. On a physical device, a step that erases app data requires Trail-Confirm. A batch
         runs at most 240 s; past that the step it is on fails with `timeout` and the rest are skipped. One batch runs
         per device at a time: another gets `claim_conflict`.
       parameters:
@@ -3521,8 +3521,9 @@ paths:
       description: >-
         Validates a Scenario and starts its Run on the device, under one Session owner held until the Run ends. Answers at once; the Run's steps arrive on the `scenarioRun` observation topic. An invalid file starts nothing and comes back with its diagnostics. One Run per device at a time (`claim_conflict`).
         Each step is a batch step and the whole plan is checked before the first one. erase_app steps erase
-        app data and require Trail-Confirm: true for this call, including on virtual devices.
-        Otherwise confirmation_required names the device and all affected applications.
+        app data; the Scenario summary lists the applications in `erasesDataFor`. On a simulator or an emulator
+        they run without confirmation. On a physical device they require Trail-Confirm: true for this call;
+        otherwise confirmation_required names the device and the affected applications.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
         - $ref: "#/components/parameters/TrailConfirm"

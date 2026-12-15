@@ -51,7 +51,6 @@ actor DaemonScenarioRunController {
         }
         let environment = try ScenarioEnvironment(scenario: scenario, provided: provided)
         let plan = try DaemonScenarioWire.plan(scenario, values: environment.values, client: client)
-        try ActionPlanEffects(plan, selectedApplication: scenario.app).requireConfirmation(on: deviceID, subject: "Scenario")
         // Reserve the device before the first suspension: a second start (reentrant actor) for
         // the same device must see it busy.
         let runID = UUID().uuidString.lowercased()
@@ -63,6 +62,7 @@ actor DaemonScenarioRunController {
                 throw TrailError(code: .deviceNotFound, message: "The device is not known to Trail.")
             }
             descriptor = known
+            try plan.requireErasureConfirmation(on: known, subject: "Scenario", selectedApplication: scenario.app)
             session = try await runtimeService.openSession(deviceID: deviceID, owner: owner)
         } catch {
             runningByDevice[deviceID] = nil

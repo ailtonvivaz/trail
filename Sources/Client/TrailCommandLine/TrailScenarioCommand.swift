@@ -92,7 +92,7 @@ struct ScenarioCommand: ParsableCommand {
     struct Run: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "run",
-            abstract: "Run a Scenario. Clearing app data requires --confirm. Press Ctrl-C to cancel."
+            abstract: "Run a Scenario. On a physical device, erasing app data needs --confirm. Press Ctrl-C to cancel."
         )
         @OptionGroup var confirmation: TrailConfirmationOptions
         @Argument(help: "Scenario file.") var file: String

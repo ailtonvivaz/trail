@@ -25,7 +25,7 @@ vars:
   QUANTITY: "2"
 
 steps:
-  # Start clean: erasing app data needs --confirm (MCP: confirm: true), even on a simulator.
+  # Start clean: erase the data of the application.
   - erase_app: { operation: clear_data }
     title: Start from a clean app
   - launch_app: { relaunch: true }

@@ -94,8 +94,6 @@ public struct ScenarioRunner: Sendable {
                     message: "The scenario is for \(platform.rawValue); the device is \(request.device.platform.rawValue)."
                 )
             }
-            try ActionPlanEffects(request.plan, selectedApplication: request.scenario.app)
-                .requireConfirmation(on: access.deviceID, subject: "Scenario")
         } catch {
             return await refuse(run, code: error.code.rawValue, message: mask.apply(error.message), observe, write: false)
         }

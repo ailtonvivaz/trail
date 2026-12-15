@@ -60,7 +60,7 @@ enum ScenarioTool {
                 .mutating(
                     name: "run_scenario",
                     title: "Run a Scenario",
-                    description: "Runs a Scenario and returns step verdicts and evidence. erase_app steps erase app data on any device. Ask before passing confirm: true.",
+                    description: "Runs a Scenario and returns step verdicts and evidence. erase_app steps erase app data; on a physical device, ask before passing confirm: true.",
                     operations: ["run"],
                     destructive: true,
                     idempotent: false

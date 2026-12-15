@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import TrailAndroidADB
 import TrailAndroidShared
 import TrailRuntime
@@ -49,7 +50,8 @@ actor AndroidDeviceSessionConnection:
     ProtectedScreenConnection,
     DeviceLockChangeObserving,
     ScreenContentChangeObserving,
-    ScreenGeometryChangeObserving
+    ScreenGeometryChangeObserving,
+    SessionContextBindingConnection
 {
     /// One keyguard read (three dumpsys filtered on the device).
     static let keyguardReadTimeoutNanoseconds: UInt64 = 5_000_000_000
@@ -83,6 +85,9 @@ actor AndroidDeviceSessionConnection:
     private let rotation: AndroidInterfaceRotation?
     let adbPath: String
     let serial: String
+    /// What the Session shows this generation: the person's confirmation for erasing app data. Nil
+    /// until the Runtime binds it; an erase then refuses.
+    private nonisolated let sessionContext = Mutex<SessionConnectionContext?>(nil)
     let bootIdentity: String
     let commandExecutor: any AndroidCommandExecuting
     private let applicationProvider: AndroidApplicationProvider
@@ -1063,7 +1068,22 @@ actor AndroidDeviceSessionConnection:
         try await admitted { try await self.applicationProvider.installApplication(at: bundleURL) }
     }
 
+    nonisolated func bindSession(_ context: SessionConnectionContext) {
+        sessionContext.withLock { $0 = context }
+    }
+
+    /// The person's data on a physical device is real: erasing it needs their yes, once per Session.
+    private func confirmErasure(_ effect: ConfirmableEffect, _ summary: String) async throws {
+        let request = ConfirmationRequest(effect: effect, summary: summary)
+        guard let context = sessionContext.withLock({ $0 }) else { throw TrailError.confirmationRequired(request) }
+        try await context.requireConfirmation(request)
+    }
+
     func uninstallApplication(_ applicationID: String) async throws {
+        try await confirmErasure(
+            .applicationUninstall,
+            "Uninstalls \(applicationID) from this Android device, with its data."
+        )
         try await admitted { try await self.applicationProvider.uninstallApplication(applicationID) }
     }
 
@@ -1084,6 +1104,7 @@ actor AndroidDeviceSessionConnection:
     }
 
     func resetApplication(_ applicationID: String) async throws {
+        try await confirmErasure(.applicationReset, "Erases the data of \(applicationID) on this Android device.")
         try await admitted(requiringUnlocked: "resetApplication") {
             try await self.applicationProvider.resetApplication(applicationID)
         }
@@ -1096,6 +1117,7 @@ actor AndroidDeviceSessionConnection:
     }
 
     func clearApplicationData(_ applicationID: String) async throws {
+        try await confirmErasure(.applicationReset, "Erases the data of \(applicationID) on this Android device.")
         try await admitted { try await self.applicationProvider.clearApplicationData(applicationID) }
     }
 

@@ -4,7 +4,7 @@ import Testing
 
 @Suite("TrailClient public façade")
 struct TrailClientFacadeTests {
-    @Test("A confirmed Scenario requires compatible registry and endpoint versions, even after validation",
+    @Test("A Scenario start requires compatible registry and endpoint versions, even after validation",
           arguments: [(1, 1), (2, 2), (2, 3), (3, 2)])
     func scenarioProtocol(registryMinor: Int, endpointMinor: Int) async throws {
         for validated in [false, true] {

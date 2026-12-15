@@ -64,16 +64,6 @@ public enum ActionPlanApplicationOperation: Sendable, Hashable {
     case reset(String?)
     case clearData(String?)
     case openURL(URL)
-
-    /// The application whose data this operation erases, when it erases data. `nil` inside = the
-    /// selected application.
-    var erasesData: String?? {
-        switch self {
-        case let .uninstall(application): .some(application)
-        case let .reset(application), let .clearData(application): .some(application)
-        default: nil
-        }
-    }
 }
 
 /// How each operation of a plan reaches the device: the same calls the single tools make. The

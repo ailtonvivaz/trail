@@ -46,7 +46,8 @@ struct TrailMCPHumanInput: Sendable {
         return operations.contains(operation)
     }
 
-    /// The daemon decides which calls need confirmation, per call or per Session.
+    /// The daemon decides which calls need confirmation, per call or per Session. `run_scenario` and
+    /// `run_batch` need it only to erase app data on a physical device.
     static let daemonConfirmedTools: Set<String> = [
         "run_scenario",
         "run_batch",

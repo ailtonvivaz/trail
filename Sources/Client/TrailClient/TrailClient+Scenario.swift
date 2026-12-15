@@ -18,7 +18,7 @@ extension TrailClient {
         fileName: String,
         environment: [String: String]
     ) async throws -> TrailScenarioRunStart {
-        // A Run can erase data. Never negotiate down or replay a start on a refreshed endpoint.
+        // Starting a Run is not idempotent. Never negotiate down or replay a start on a refreshed endpoint.
         let host = try requireHostServices()
         let state = try await ensureDaemonState()
         guard state.registry.protocolVersion == .current, state.endpoint.protocolVersion == .current else {

@@ -3941,8 +3941,8 @@ private let deviceModelStore: DaemonDeviceModelStore
 
     // MARK: Action batches
 
-    /// Runs a checked batch, each step through this daemon's path for that call. Erasing app data
-    /// needs this call's confirmation; that is checked before the first step.
+    /// Runs a checked batch, each step through this daemon's path for that call. On a physical
+    /// device, erasing app data needs this call's confirmation, checked before the first step.
     func runActionBatch(
         batchID: String,
         deviceID: DeviceID,
@@ -3950,7 +3950,9 @@ private let deviceModelStore: DaemonDeviceModelStore
         validated: DaemonActionBatchWire.Validated
     ) async throws -> ActionPlanResult {
         try requireAdmission()
-        try ActionPlanEffects(validated.plan).requireConfirmation(on: deviceID, subject: "batch")
+        if let device = await runtimeService.knownDevice(deviceID) {
+            try validated.plan.requireErasureConfirmation(on: device, subject: "batch")
+        }
         return try await actionBatches.run(
             batchID: batchID,
             deviceID: deviceID,

@@ -46,13 +46,13 @@ struct TrailMCPToolContractTests {
         "set_regional_settings",
     ]
 
-    @Test("Running a Scenario advertises data erasure and accepts per-run confirmation")
+    @Test("Running a Scenario advertises data erasure and takes confirm for a physical device")
     func scenarioConfirmation() throws {
         let tool = try #require(catalog().first { $0.tool.name == "run_scenario" }?.tool)
         #expect(tool.annotations.destructiveHint == true)
         #expect(tool.annotations.idempotentHint == false)
         #expect(tool.description?.contains("erase_app") == true)
-        #expect(TrailMCPHumanInput.daemonConfirmedTools.contains(tool.name))
+        #expect(TrailMCPHumanInput.confirmArgumentTools.contains(tool.name))
     }
 
     @Test("every tool states all four hints on purpose")
