@@ -224,22 +224,46 @@ struct ActionPlanExecutorTests {
         _ = await fixture.runtime.shutdown()
     }
 
-    @Test("Erasing app data needs this call's confirmation; input alone does not")
-    func confirmation() throws {
-        let device = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "plan")
+    @Test("Erasing app data asks only on a physical device, and only without this call's confirmation")
+    func erasureConfirmation() throws {
         let erase = ActionPlan(steps: [
             ActionPlanStep(index: 0, tool: "erase_app", summary: "erase_app", call: .application(.clearData(nil))),
+            ActionPlanStep(index: 1, tool: "erase_app", summary: "erase_app", call: .application(.uninstall("com.example.other"))),
         ])
         let input = try ActionPlan(steps: [Self.tap("Continue", index: 0)])
+        let physical = try Self.device(.physical)
 
-        #expect(throws: TrailError.self) {
-            try ActionPlanEffects(erase).requireConfirmation(on: device, subject: "batch")
+        for environment in [DeviceEnvironment.simulator, .emulator] {
+            try erase.requireErasureConfirmation(on: Self.device(environment), subject: "batch")
         }
+        let error = #expect(throws: TrailError.self) {
+            try erase.requireErasureConfirmation(on: physical, subject: "Scenario", selectedApplication: "com.example.app")
+        }
+        #expect(error?.code == .confirmationRequired)
+        #expect(error?.details.contains(.init(key: "deviceId", value: physical.deviceID.rawValue)) == true)
+        #expect(error?.message.contains("com.example.app, com.example.other") == true)
         try SessionCallConfirmation.$isConfirmed.withValue(true) {
-            try ActionPlanEffects(erase).requireConfirmation(on: device, subject: "batch")
+            try erase.requireErasureConfirmation(on: physical, subject: "batch")
         }
-        try ActionPlanEffects(input).requireConfirmation(on: device, subject: "batch")
-        #expect(ActionPlanEffects(erase).erasesDataFor == [ActionPlanEffects.selectedApplication])
+        try input.requireErasureConfirmation(on: physical, subject: "batch")
+        #expect(erase.erasedApplications(selectedApplication: "com.example.app") == ["com.example.app", "com.example.other"])
+        #expect(erase.erasedApplications() == [ActionPlan.selectedApplication, "com.example.other"].sorted())
+    }
+
+    static func device(_ environment: DeviceEnvironment) throws -> DeviceDescriptor {
+        try DeviceDescriptor(
+            deviceID: DeviceID(namespace: environment == .emulator ? .androidEmulator : environment == .physical ? .androidDevice : .iOSSimulator, nativeIdentifier: "plan"),
+            platform: environment == .simulator ? .iOS : .android,
+            environment: environment,
+            name: "Plan device",
+            runtime: "Test",
+            observedState: .started,
+            bootIdentity: "boot",
+            physicalConnection: environment == .physical
+                ? PhysicalDeviceConnection(transports: [.usb], activeTransport: .usb, hardwareModel: "Pixel")
+                : nil,
+            observedMonotonicNanoseconds: 1
+        )
     }
 
     // MARK: Steps

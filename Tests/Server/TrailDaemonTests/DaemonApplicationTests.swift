@@ -6,32 +6,27 @@ import TrailWorkspace
 @testable import TrailDaemon
 
 struct DaemonApplicationTests {
-    @Test("A late erase requires per-call confirmation before the simulator session opens")
-    func scenarioRefusal() async throws {
+    @Test("A Scenario that erases app data starts on a simulator without confirmation")
+    func scenarioErasesOnSimulator() async throws {
         let fixture = try Fixture.make()
-        let error = await #expect(throws: TrailError.self) {
-            try await fixture.application.startScenarioRun(
-                deviceID: fixture.device.deviceID,
-                owner: Self.owner(index: 0, operation: "scenario.run"),
-                source: """
-                name: Example
-                app: com.example.app
-                steps:
-                  - launch_app: {}
-                  - erase_app: { operation: clear_data, applicationId: com.example.other }
-                  - erase_app: { operation: reset }
-                """,
-                fileName: "example.trail",
-                environment: [:],
-                client: .init(deviceID: fixture.device.deviceID.rawValue, kind: .test, instanceID: "scenario-test")
-            )
-        }
-        #expect(error?.code == .confirmationRequired)
-        #expect(error?.details.contains(.init(key: "scope", value: "everyCall")) == true)
-        #expect(error?.details.contains(.init(key: "deviceId", value: fixture.device.deviceID.rawValue)) == true)
-        #expect(error?.message.contains("com.example.app") == true)
-        #expect(error?.message.contains("com.example.other") == true)
-        #expect(await fixture.adapter.recordedEvents().allSatisfy { $0.stage != .create })
+        let result = try await fixture.application.startScenarioRun(
+            deviceID: fixture.device.deviceID,
+            owner: Self.owner(index: 0, operation: "scenario.run"),
+            source: """
+            name: Example
+            app: com.example.app
+            steps:
+              - launch_app: {}
+              - erase_app: { operation: clear_data, applicationId: com.example.other }
+              - erase_app: { operation: reset }
+            """,
+            fileName: "example.trail",
+            environment: [:],
+            client: .init(deviceID: fixture.device.deviceID.rawValue, kind: .test, instanceID: "scenario-test")
+        )
+        let started = try result.get()
+        #expect(started.error == nil)
+        #expect(started.steps.map(\.tool) == ["launch_app", "erase_app", "erase_app"])
         _ = await (await fixture.application.beginShutdown()).value
     }
 

@@ -90,7 +90,7 @@ struct ScenarioRunnerTests {
         _ = await fixture.runtime.shutdown()
     }
 
-    @Test("An unconfirmed erase blocks the whole Run; a confirmed one erases its target")
+    @Test("A Scenario that erases app data on a virtual device runs without a confirmation")
     func erase() async throws {
         let base = try Self.makeFixture(platform: .android)
         let provider = ScenarioApplications()
@@ -108,15 +108,9 @@ struct ScenarioRunnerTests {
             ActionPlanStep(index: 0, tool: "launch_app", summary: "launch_app", call: .application(.launch(Self.applicationID, .init()))),
             ActionPlanStep(index: 1, tool: "erase_app", summary: "erase_app clear_data", call: .application(.clearData("com.example.other"))),
         ])
-        let (refused, _) = try await Self.run(scenario, plan: plan, fixture: fixture)
-        #expect(refused.error?.code == TrailErrorCode.confirmationRequired.rawValue)
-        #expect(refused.steps.map(\.verdict) == [.skipped, .skipped])
-        #expect(await provider.events == [])
-
-        let (confirmed, _) = try await SessionCallConfirmation.$isConfirmed.withValue(true) {
-            try await Self.run(scenario, plan: plan, fixture: fixture)
-        }
-        #expect(confirmed.steps[1].verdict == .passed)
+        let (run, _) = try await Self.run(scenario, plan: plan, fixture: fixture)
+        #expect(run.verdict == .passed)
+        #expect(run.steps.map(\.verdict) == [.passed, .passed])
         #expect(await provider.events == ["launch " + Self.applicationID, "clear com.example.other"])
         _ = await runtime.shutdown()
     }

@@ -78,7 +78,7 @@ struct BatchCommand: ParsableCommand {
 
             Each step runs through its own call and the batch stops at the first failure. ${NAME} in a \
             step comes from --env, --env-file or TRAIL_VAR_NAME in the environment; its value never comes \
-            back. Erasing app data needs --confirm.
+            back. On a physical device, erasing app data needs --confirm.
             """
         )
         @OptionGroup var confirmation: TrailConfirmationOptions

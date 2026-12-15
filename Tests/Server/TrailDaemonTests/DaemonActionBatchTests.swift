@@ -90,17 +90,18 @@ struct DaemonActionBatchTests {
         _ = await (await fixture.application.beginShutdown()).value
     }
 
-    @Test("Erasing app data without this call's confirmation is refused before anything runs")
-    func confirmation() async throws {
+    @Test("On a simulator, erasing app data needs no confirmation: the batch starts and the earlier steps run")
+    func erasingNeedsNoConfirmation() async throws {
         let fixture = try Self.makeFixture()
         let output = try await fixture.handler.runActionBatch(Self.request(fixture: fixture, steps: [
             #"{"tap": {"query": {"label": "Continue"}, "application": \#(Self.application)}}"#,
             #"{"erase_app": {"operation": "clear_data", "applicationId": "app.trail.batch"}}"#,
         ]))
-        let error = try Self.failure(output)
+        let result = try Self.ok(output).body.json.result
 
-        #expect(error.code == .confirmationRequired)
-        #expect(await fixture.adapter.recordedEvents().filter { $0.stage == .input }.isEmpty)
+        #expect(result.steps[0].verdict == .passed)
+        #expect(result.steps.allSatisfy { $0.code != "confirmation_required" })
+        #expect(await fixture.adapter.recordedEvents().filter { $0.stage == .input }.count == 1)
         _ = await (await fixture.application.beginShutdown()).value
     }
 
