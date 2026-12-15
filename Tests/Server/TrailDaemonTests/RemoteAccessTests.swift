@@ -476,12 +476,13 @@ enum RemoteAccessTestSupport {
         func reserve(where isFree: (Int) -> Bool) -> Int {
             lock.lock()
             defer { lock.unlock() }
-            while true {
+            for _ in 0 ..< 1_000 {
                 let port = Int.random(in: 42_000 ..< 49_000)
                 guard !taken.contains(port), !taken.contains(port + 1), !taken.contains(port - 1), isFree(port) else { continue }
                 taken.insert(port)
                 return port
             }
+            fatalError("No free listen port found in 42000..<49000 after 1000 attempts")
         }
     }
 
