@@ -354,7 +354,7 @@ struct MicrophoneInspectorView: View {
                 MicrophonePresetRow(
                     preset: preset,
                     canUse: controller.offeredSources.contains(DesktopMicrophoneSource(rawValue: preset.selection.source) ?? .speech),
-                    use: { controller.use(preset) },
+                    use: { use(preset) },
                     pin: { controller.setPinned(!preset.pinned, preset) },
                     rename: {
                         newName = preset.name
@@ -378,6 +378,14 @@ struct MicrophoneInspectorView: View {
                 Text("microphone.recents.rename.confirm")
             }
         }
+    }
+
+    /// Plays a recent source. Its text replaces what the field holds first, so the field losing
+    /// focus to the click has nothing of its own left to send.
+    private func use(_ preset: MicrophonePreset) {
+        editingText = preset.selection.text ?? ""
+        textFocused = false
+        controller.use(preset)
     }
 
     private func chooseFile() {
