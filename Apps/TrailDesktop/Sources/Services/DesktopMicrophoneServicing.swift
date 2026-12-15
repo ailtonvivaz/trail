@@ -15,7 +15,8 @@ protocol DesktopMicrophoneServicing: Sendable {
     func setMicrophone(_ selection: MicrophoneSelection, deviceID: String) async throws
     func saveMicrophonePreset(_ preset: MicrophonePreset) async throws
     func deleteMicrophonePreset(id: String, applicationID: String) async throws
-    func installMicrophoneDriver() async throws
+    /// Installs Trail Microphone; the status after it.
+    func installMicrophoneDriver() async throws -> MicrophoneDriverState
 }
 
 extension DesktopMicrophoneServicing {
@@ -46,7 +47,7 @@ extension DesktopMicrophoneServicing {
         throw DesktopMicrophoneUnavailable()
     }
 
-    func installMicrophoneDriver() async throws {
+    func installMicrophoneDriver() async throws -> MicrophoneDriverState {
         throw DesktopMicrophoneUnavailable()
     }
 }
@@ -91,7 +92,7 @@ extension TrailDesktopService: DesktopMicrophoneServicing {
         _ = try await client.deleteMicrophonePreset(id: id, applicationID: applicationID)
     }
 
-    func installMicrophoneDriver() async throws {
-        _ = try await client.changeMicrophoneDriver(.install)
+    func installMicrophoneDriver() async throws -> MicrophoneDriverState {
+        try await client.changeMicrophoneDriver(.install)
     }
 }

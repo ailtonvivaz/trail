@@ -107,6 +107,13 @@ final class MicrophoneController {
     private(set) var isApplying = false
     /// The value the person moved the switch to, while the daemon applies it; nil when nothing is pending.
     private(set) var pendingSimulating: Bool?
+    /// Turning the switch on without Trail Microphone asks first: installing it needs an
+    /// administrator password and interrupts the Mac's sound.
+    var confirmingDriverInstall = false
+    /// Installed, but Core Audio has not loaded it yet (a restart of the Mac may be needed).
+    private(set) var driverNotLoaded = false
+    /// The switch turns on once the installed driver shows up in the state.
+    private var simulateWhenDriverLoads = false
     private var applyAgain = false
     /// The draft as taken from a source chosen elsewhere; applying it again would only repeat it.
     private var adoptedDraft: DesktopMicrophoneDraft?
@@ -264,6 +271,7 @@ final class MicrophoneController {
                 controller.state = state
                 controller.presentationState = .ready
                 controller.adoptChoiceFromElsewhere()
+                controller.simulateIfDriverLoaded()
             },
             follow(saved, name: "microphonePresets") { controller, collection in
                 guard collection.applicationID == controller.applicationID else { return }
@@ -309,6 +317,10 @@ final class MicrophoneController {
     /// input back.
     func setSimulating(_ on: Bool) {
         guard pendingSimulating == nil else { return }
+        if on, needsDriver {
+            confirmingDriverInstall = true
+            return
+        }
         pendingSimulating = on
         if on { apply(force: true) } else { turnOff() }
     }
@@ -374,16 +386,29 @@ final class MicrophoneController {
         }
     }
 
-    /// Installs Trail Microphone. macOS asks for an administrator password; the person confirmed
-    /// that in the tab first. The `microphone` topic reports the new sources.
-    func installDriver() {
+    /// Installs Trail Microphone, then turns the switch on. macOS asks for an administrator
+    /// password; the person confirmed that when turning the switch on. The switch stays pending
+    /// until the `microphone` topic reports the new sources.
+    func installDriverAndSimulate() {
         guard !isInstallingDriver else { return }
         presentedError = nil
+        driverNotLoaded = false
         isInstallingDriver = true
+        pendingSimulating = true
         let service = self.service
         Task { [weak self] in
             do {
-                try await service.installMicrophoneDriver()
+                let status = try await service.installMicrophoneDriver()
+                guard let self else { return }
+                isInstallingDriver = false
+                guard status.status == .installed else {
+                    driverNotLoaded = status.status == .notLoaded
+                    pendingSimulating = nil
+                    return
+                }
+                simulateWhenDriverLoads = true
+                simulateIfDriverLoaded()
+                return
             } catch is CancellationError {
                 DesktopLog.application.debug("Microphone driver install cancelled")
             } catch {
@@ -391,7 +416,16 @@ final class MicrophoneController {
                 self?.presentedError = PresentationError.map(error)
             }
             self?.isInstallingDriver = false
+            self?.pendingSimulating = nil
         }
+    }
+
+    /// After an install, turns the switch on as soon as the device offers sources.
+    private func simulateIfDriverLoaded() {
+        guard simulateWhenDriverLoads, !needsDriver, !offeredSources.isEmpty else { return }
+        simulateWhenDriverLoads = false
+        pendingSimulating = nil
+        setSimulating(true)
     }
 
     // MARK: Internals

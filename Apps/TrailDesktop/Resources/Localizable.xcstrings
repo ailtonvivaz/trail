@@ -25076,75 +25076,6 @@
         }
       }
     },
-    "microphone.driver.description" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Simulators hear every microphone source through this virtual input."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Os simuladores ouvem todas as fontes do microfone por esta entrada virtual."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模拟器通过此虚拟输入接收所有麦克风来源。"
-          }
-        }
-      }
-    },
-    "microphone.driver.install" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Install…"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Instalar…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "安装…"
-          }
-        }
-      }
-    },
-    "microphone.driver.title" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trail Microphone"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trail Microphone"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trail Microphone"
-          }
-        }
-      }
-    },
     "microphone.error.title" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25283,6 +25214,52 @@
         }
       }
     },
+    "microphone.footer.driver_not_loaded" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail Microphone is installed, but macOS hasn’t loaded it yet. Restart the Mac if it stays this way."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Trail Microphone foi instalado, mas o macOS ainda não o carregou. Reinicie o Mac se continuar assim."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail Microphone已安装，但macOS尚未载入它。如果一直如此，请重新启动Mac。"
+          }
+        }
+      }
+    },
+    "microphone.footer.driver_required" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turning it on installs Trail Microphone, the virtual input simulators hear. macOS asks for an administrator password."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ao ligar, o Trail instala o Trail Microphone, a entrada virtual que os simuladores ouvem. O macOS pede a senha de administrador."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开后，Trail会安装Trail Microphone，即模拟器听到的虚拟输入。macOS会要求输入管理员密码。"
+          }
+        }
+      }
+    },
     "microphone.footer.host" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25302,6 +25279,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每次App打开麦克风时都会听到所选输入。"
+          }
+        }
+      }
+    },
+    "microphone.footer.installing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installing Trail Microphone…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instalando o Trail Microphone…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在安装Trail Microphone…"
           }
         }
       }

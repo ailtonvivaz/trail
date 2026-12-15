@@ -10,7 +10,6 @@ struct MicrophoneInspectorView: View {
     let applicationID: String?
     var showApplications: (() -> Void)?
 
-    @State private var confirmingInstall = false
     /// The source being renamed, and the name typed for it.
     @State private var renaming: MicrophonePreset?
     @State private var newName = ""
@@ -104,38 +103,12 @@ struct MicrophoneInspectorView: View {
 
     private var form: some View {
         Form {
-            if controller.needsDriver {
-                driverSection
-            }
             sourceSection
             if controller.isSimulating || !controller.presets.isEmpty {
                 recentsSection
             }
         }
         .formStyle(.grouped)
-    }
-
-    private var driverSection: some View {
-        Section {
-            LabeledContent {
-                if controller.isInstallingDriver {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button { confirmingInstall = true } label: { Text("microphone.driver.install") }
-                }
-            } label: {
-                Text("microphone.driver.title")
-                Text("microphone.driver.description")
-            }
-            .confirmationDialog(
-                Text("microphone.driver.confirm.title"),
-                isPresented: $confirmingInstall
-            ) {
-                Button { controller.installDriver() } label: { Text("microphone.driver.confirm.install") }
-            } message: {
-                Text("microphone.driver.confirm.message")
-            }
-        }
     }
 
     private var draft: Binding<DesktopMicrophoneDraft> {
@@ -153,7 +126,18 @@ struct MicrophoneInspectorView: View {
             ) {
                 Text("microphone.simulate")
             }
-            .disabled(controller.offeredSources.isEmpty || controller.pendingSimulating != nil)
+            .disabled((controller.offeredSources.isEmpty && !controller.needsDriver) || controller.pendingSimulating != nil)
+            .confirmationDialog(
+                Text("microphone.driver.confirm.title"),
+                isPresented: Binding(
+                    get: { controller.confirmingDriverInstall },
+                    set: { controller.confirmingDriverInstall = $0 }
+                )
+            ) {
+                Button { controller.installDriverAndSimulate() } label: { Text("microphone.driver.confirm.install") }
+            } message: {
+                Text("microphone.driver.confirm.message")
+            }
             if controller.pendingSimulating ?? controller.isSimulating {
                 Picker(selection: draft.source) {
                     ForEach(DesktopMicrophoneSource.picked, id: \.self) { source in
@@ -316,6 +300,12 @@ struct MicrophoneInspectorView: View {
             Text("microphone.footer.other_application \(other)")
         } else if controller.inputDisconnected {
             Label { Text("microphone.input.lost") } icon: { Image(systemName: "exclamationmark.triangle") }
+        } else if !controller.isSimulating, controller.isInstallingDriver {
+            Text("microphone.footer.installing")
+        } else if !controller.isSimulating, controller.driverNotLoaded {
+            Text("microphone.footer.driver_not_loaded")
+        } else if !controller.isSimulating, controller.needsDriver, controller.pendingSimulating == nil {
+            Text("microphone.footer.driver_required")
         } else if !controller.isSimulating {
             Text("microphone.footer.off")
         } else {
