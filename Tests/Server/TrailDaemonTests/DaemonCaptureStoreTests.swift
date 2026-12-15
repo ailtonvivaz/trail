@@ -1,6 +1,9 @@
 import Foundation
 import Testing
 import TrailRuntime
+#if canImport(TrailMedia)
+@testable import TrailMedia
+#endif
 
 @testable import TrailDaemon
 
@@ -177,11 +180,16 @@ struct DaemonCaptureStoreTests {
     func foldWithoutModel() async throws {
         let root = try Self.temporaryDirectory()
         defer { Self.remove(root) }
-        let previous = ProcessInfo.processInfo.environment["DEVELOPER_DIR"]
-        setenv("DEVELOPER_DIR", root.appendingPathComponent("NoXcode.app/Contents/Developer").path, 1)
-        defer {
-            if let previous { setenv("DEVELOPER_DIR", previous, 1) } else { unsetenv("DEVELOPER_DIR") }
+        // An Xcode without the model, for this test only: the process environment is shared by
+        // every test running in parallel.
+        let noXcode = root.appendingPathComponent("NoXcode.app/Contents/Developer").path
+        try await FoldModelLocator.$developerDirectoryOverride.withValue(noXcode) {
+            try await exportsWithoutModel(root: root)
         }
+    }
+
+    @MainActor
+    private func exportsWithoutModel(root: URL) async throws {
         let fixture = Self.fixtures.appendingPathComponent("v1/image.trailcapture", isDirectory: true)
         var manifest = try DaemonCaptureStore.read(fixture)
         manifest.device = .init(id: nil, platform: "ios", kind: "simulator", name: "iPhone Duo", os: "iOS 27.2", foldable: true)
