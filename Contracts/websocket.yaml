@@ -743,6 +743,7 @@ components:
         - $ref: "#/components/schemas/ObserveCameraValue"
         - $ref: "#/components/schemas/ObserveMicrophoneValue"
         - $ref: "#/components/schemas/ObserveMicrophonePresetsValue"
+        - $ref: "#/components/schemas/ObserveMicrophoneInputLevelValue"
         - $ref: "#/components/schemas/ObserveLocationTripValue"
         - $ref: "#/components/schemas/ObserveLocationTripPathValue"
         - $ref: "#/components/schemas/ObserveDeviceDriversValue"
@@ -762,6 +763,9 @@ components:
     ObserveMicrophoneValue:
       description: Topic `microphone`. The current device microphone state and recent history.
       $ref: "./openapi.yaml#/components/schemas/MicrophoneState"
+    ObserveMicrophoneInputLevelValue:
+      description: Topic `microphoneInputLevel`. The live level of one of the Mac's inputs.
+      $ref: "./openapi.yaml#/components/schemas/MicrophoneInputLevel"
     ObserveCameraValue:
       description: >-
         Topic `camera`; a reading (see x-trail-topic-reading) of the device's Camera runtime health, the
@@ -1349,6 +1353,15 @@ x-trail-topics:
     payload: openapi.yaml#/components/schemas/MicrophonePresetCollection
     source: >-
       The daemon sends the application's saved presets on subscription and after each save or deletion.
+  - name: microphoneInputLevel
+    class: state
+    scope: global
+    params: "input (optional; the Mac's default input without it)"
+    payload: openapi.yaml#/components/schemas/MicrophoneInputLevel
+    source: >-
+      The daemon opens the input while someone subscribes and sends its level ten times a second; it closes
+      the input when the last subscriber leaves. Subscribing never requests microphone access: without it the
+      value says why, and the daemon tries again when access changes.
   - name: microphone
     class: state
     scope: device

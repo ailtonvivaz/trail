@@ -184,6 +184,36 @@ final class MicrophoneController {
         return inputs.first { $0.id == id }?.name
     }
 
+    /// The input the Level row measures: the Microphone source the app hears, once the Mac granted
+    /// access. Shown while the tab is, the app recording or not, as System Settings' Sound input does.
+    struct MeteredInput: Hashable {
+        let id: String?
+    }
+
+    var meteredInput: MeteredInput? {
+        guard activeSource == .host, draft.source == .host, state?.permission == "authorized" else { return nil }
+        return MeteredInput(id: state?.selection?.input)
+    }
+
+    /// The metered input's level, 0...1; nil until the first reading or while it cannot be read.
+    private(set) var inputLevel: Double?
+
+    /// Follows the metered input's level until the task is cancelled (the tab went away, or the input
+    /// or source changed).
+    func followInputLevel(_ metered: MeteredInput) async {
+        inputLevel = nil
+        defer { inputLevel = nil }
+        do {
+            for try await observed in await service.observeMicrophoneInputLevel(input: metered.id) {
+                if case let .value(reading) = observed { inputLevel = reading.level }
+            }
+        } catch is CancellationError {
+            DesktopLog.application.debug("Microphone input level follow cancelled")
+        } catch {
+            DesktopLog.application.debug("Microphone input level follow ended code=\(error: error)")
+        }
+    }
+
     /// The chosen input is no longer connected to the Mac.
     var inputDisconnected: Bool {
         guard let input = state?.selection?.input, activeSource == .host else { return false }

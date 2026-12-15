@@ -14009,6 +14009,15 @@ components:
       properties:
         id: { type: string }
         name: { type: string }
+    MicrophoneInputLevel:
+      type: object
+      additionalProperties: false
+      description: The live level of one of the Mac's inputs, or why it cannot be read now.
+      properties:
+        level: { type: number, format: double, minimum: 0, maximum: 1, description: Normalized level, ten readings a second. }
+        unavailableReason:
+          type: string
+          description: microphone_permission_denied (choose the host source once to grant access), input_gone (the input is no longer connected) or unavailable.
     MicrophoneEvent:
       type: object
       additionalProperties: false

@@ -340,6 +340,11 @@ struct TrailCommandObservationEnvironment: Sendable {
         -> AsyncThrowingStream<TrailObserved<MicrophonePresetCollection>, any Error> = { _ in
             unavailableStream()
         }
+    /// The live level of one of the Mac's inputs (nil: the default one).
+    var microphoneInputLevel: @Sendable (String?)
+        -> AsyncThrowingStream<TrailObserved<MicrophoneInputLevel>, any Error> = { _ in
+            unavailableStream()
+        }
     /// One application's saved Deep Links.
     var deepLinks: @Sendable (String) -> AsyncThrowingStream<TrailObserved<SavedDeepLinkCollection>, any Error> = { _ in
         unavailableStream()
@@ -530,6 +535,9 @@ struct TrailCommandObservationEnvironment: Sendable {
             },
             microphonePresets: {
                 client.observe(TrailObservationTopic<MicrophonePresetCollection>.microphonePresets(applicationID: $0))
+            },
+            microphoneInputLevel: {
+                client.observe(TrailObservationTopic<MicrophoneInputLevel>.microphoneInputLevel(input: $0))
             },
             deepLinks: { client.observe(TrailObservationTopic<SavedDeepLinkCollection>.deepLinks(applicationID: $0)) },
             appDataSources: { deviceID, applicationID in

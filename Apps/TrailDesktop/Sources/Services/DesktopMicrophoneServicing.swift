@@ -9,6 +9,9 @@ protocol DesktopMicrophoneServicing: Sendable {
     func observeMicrophonePresets(
         applicationID: String
     ) async -> AsyncThrowingStream<DesktopObserved<MicrophonePresetCollection>, any Error>
+    /// The live level of one of the Mac's inputs (topic `microphoneInputLevel`); the daemon keeps it
+    /// open only while this is followed.
+    func observeMicrophoneInputLevel(input: String?) async -> AsyncThrowingStream<DesktopObserved<MicrophoneInputLevel>, any Error>
     func setMicrophone(_ selection: MicrophoneSelection, deviceID: String) async throws
     func saveMicrophonePreset(_ preset: MicrophonePreset) async throws
     func deleteMicrophonePreset(id: String, applicationID: String) async throws
@@ -24,6 +27,10 @@ extension DesktopMicrophoneServicing {
     func observeMicrophonePresets(
         applicationID: String
     ) async -> AsyncThrowingStream<DesktopObserved<MicrophonePresetCollection>, any Error> {
+        AsyncThrowingStream { $0.finish(throwing: DesktopMicrophoneUnavailable()) }
+    }
+
+    func observeMicrophoneInputLevel(input: String?) async -> AsyncThrowingStream<DesktopObserved<MicrophoneInputLevel>, any Error> {
         AsyncThrowingStream { $0.finish(throwing: DesktopMicrophoneUnavailable()) }
     }
 
@@ -62,6 +69,13 @@ extension TrailDesktopService: DesktopMicrophoneServicing {
                 applicationID: applicationID
             )),
             topic: "microphonePresets"
+        ) { $0 }
+    }
+
+    func observeMicrophoneInputLevel(input: String?) async -> AsyncThrowingStream<DesktopObserved<MicrophoneInputLevel>, any Error> {
+        Self.desktopObservation(
+            client.observe(TrailObservationTopic<MicrophoneInputLevel>.microphoneInputLevel(input: input)),
+            topic: "microphoneInputLevel"
         ) { $0 }
     }
 

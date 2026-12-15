@@ -241,3 +241,15 @@ private extension MicrophoneDriverState {
         self.init(status: status)
     }
 }
+
+public extension TrailObservationTopic where Value == MicrophoneInputLevel {
+    /// The live level of `input` (nil: the Mac's default input). The daemon opens the input only while
+    /// this is observed, and never asks for access.
+    static func microphoneInputLevel(input: String?) -> Self {
+        Self(
+            name: "microphoneInputLevel",
+            parameters: input.map { ["input": $0] } ?? [:],
+            wire: Components.Schemas.MicrophoneInputLevel.self
+        ) { MicrophoneInputLevel(level: $0.level, unavailableReason: $0.unavailableReason) }
+    }
+}

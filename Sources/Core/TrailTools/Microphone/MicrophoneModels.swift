@@ -222,6 +222,13 @@ public protocol MicrophoneProvider: Sendable {
     var defaultHostInput: String? { get }
     /// Signals each change of `hostInputs` or `defaultHostInput` (an input plugged in or out).
     func hostInputChanges() -> AsyncStream<Void>
+    /// Opens one of the Mac's inputs (nil: its default one) only to measure it; nil when the provider
+    /// has none. Never asks for access: it throws when access was not granted.
+    func monitorHostInput(
+        _ input: String?,
+        onLevel: @escaping @Sendable (Double) -> Void,
+        onFailure: @escaping @Sendable () -> Void
+    ) throws -> (any HostMicrophoneRecording)?
 
     /// Replace the source only on success. Report events in capture order. A host
     /// selection can pause and resume within a recording and start a new recording
@@ -246,5 +253,10 @@ extension MicrophoneProvider {
     public var hostInputs: [MicrophoneInput] { [] }
     public var defaultHostInput: String? { nil }
     public func hostInputChanges() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+    public func monitorHostInput(
+        _ input: String?,
+        onLevel: @escaping @Sendable (Double) -> Void,
+        onFailure: @escaping @Sendable () -> Void
+    ) throws -> (any HostMicrophoneRecording)? { nil }
     public func discard(deviceID: DeviceID) async {}
 }

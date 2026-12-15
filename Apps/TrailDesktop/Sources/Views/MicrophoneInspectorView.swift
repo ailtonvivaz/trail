@@ -42,6 +42,9 @@ struct MicrophoneInspectorView: View {
             .onChange(of: controller.draft.fileURL) { controller.apply() }
             .onChange(of: controller.draft.loop) { controller.apply() }
             .onChange(of: controller.draft.input) { controller.apply() }
+            .task(id: controller.meteredInput) {
+                if let metered = controller.meteredInput { await controller.followInputLevel(metered) }
+            }
             .task(id: controller.isPreparingSpeech) {
                 showsPreparing = false
                 guard controller.isPreparingSpeech else { return }
@@ -220,7 +223,7 @@ struct MicrophoneInspectorView: View {
             } label: {
                 Text("microphone.input")
             }
-            if controller.isRecording, let level = controller.state?.level {
+            if let level = controller.inputLevel ?? (controller.isRecording ? controller.state?.level : nil) {
                 LabeledContent {
                     ProgressView(value: level).progressViewStyle(.linear).frame(maxWidth: 160)
                 } label: {

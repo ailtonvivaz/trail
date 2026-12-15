@@ -69,6 +69,13 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
     public nonisolated var hostInputs: [MicrophoneInput] { host?.inputs() ?? [] }
     public nonisolated var defaultHostInput: String? { host?.defaultInput() }
     public nonisolated func hostInputChanges() -> AsyncStream<Void> { host?.changes() ?? AsyncStream { $0.finish() } }
+    public nonisolated func monitorHostInput(
+        _ input: String?,
+        onLevel: @escaping @Sendable (Double) -> Void,
+        onFailure: @escaping @Sendable () -> Void
+    ) throws -> (any HostMicrophoneRecording)? {
+        try host?.monitor(input, onLevel: onLevel, onFailure: onFailure)
+    }
 
     public nonisolated func supportedSources(for deviceID: DeviceID) -> [String] {
         guard deviceID.namespace == .androidEmulator else { return [] }

@@ -27,6 +27,13 @@ public struct MicrophoneProviders: MicrophoneProvider {
     public var hostInputs: [MicrophoneInput] { host?.hostInputs ?? [] }
     public var defaultHostInput: String? { host?.defaultHostInput }
     public func hostInputChanges() -> AsyncStream<Void> { host?.hostInputChanges() ?? AsyncStream { $0.finish() } }
+    public func monitorHostInput(
+        _ input: String?,
+        onLevel: @escaping @Sendable (Double) -> Void,
+        onFailure: @escaping @Sendable () -> Void
+    ) throws -> (any HostMicrophoneRecording)? {
+        try host?.monitorHostInput(input, onLevel: onLevel, onFailure: onFailure)
+    }
 
     public func unsupportedReason(for deviceID: DeviceID) -> String? {
         providers[deviceID.namespace]?.unsupportedReason(for: deviceID)

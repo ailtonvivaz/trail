@@ -3120,6 +3120,28 @@ private let deviceModelStore: DaemonDeviceModelStore
         return try await networkTrafficController.reconcileCondition(trafficID: trafficID)
     }
 
+    /// Opens one of the Mac's inputs only to measure it; nil when this host has none.
+    nonisolated func monitorHostMicrophone(
+        _ input: String?,
+        onLevel: @escaping @Sendable (Double) -> Void,
+        onFailure: @escaping @Sendable () -> Void
+    ) throws -> (any HostMicrophoneRecording)? {
+        try microphoneProvider?.monitorHostInput(input, onLevel: onLevel, onFailure: onFailure)
+    }
+
+    /// Signals each change of the Mac's microphone access or of its inputs.
+    nonisolated func hostMicrophoneChanges() -> AsyncStream<Void> {
+        let grants = microphoneGrantSignal.changes()
+        let inputs = microphoneProvider?.hostInputChanges() ?? AsyncStream { $0.finish() }
+        let (stream, sink) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let tasks = [
+            Task { for await _ in grants { sink.yield() } },
+            Task { for await _ in inputs { sink.yield() } },
+        ]
+        sink.onTermination = { _ in tasks.forEach { $0.cancel() } }
+        return stream
+    }
+
     nonisolated func microphonePresetChanges(applicationID: String) -> AsyncStream<Void> {
         microphonePresetStore.changes(applicationID: applicationID)
     }

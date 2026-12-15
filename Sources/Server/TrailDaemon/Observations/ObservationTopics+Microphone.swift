@@ -1,4 +1,5 @@
 import TrailAPITypes
+import TrailLogging
 import TrailRuntime
 import TrailTools
 
@@ -27,6 +28,65 @@ extension ObservationTopicRegistry {
                 ).values()
             }
         }
+    }
+
+    /// `microphoneInputLevel` (global, state): the live level of one of the Mac's inputs. The input is
+    /// open only while someone subscribes. Subscribing never asks for access: without it the value says
+    /// why, and the daemon tries again when access or the Mac's inputs change.
+    static func microphoneInputLevel(application: DaemonApplication) -> ObservationTopicDescriptor {
+        ObservationTopicDescriptor(name: "microphoneInputLevel", topicClass: .state, scope: .global) { key, _ in
+            guard key.parameters.keys.allSatisfy({ $0 == "input" }) else {
+                throw TrailError(
+                    code: .invalidArgument,
+                    message: "The microphoneInputLevel topic takes only an input.",
+                    details: [.init(key: "field", value: "input")]
+                )
+            }
+            let input = key.parameters["input"]
+            return StateObservationFeed<Components.Schemas.MicrophoneInputLevel> {
+                Self.relay(bufferingNewest: true) { continuation in
+                    var changes = application.hostMicrophoneChanges().makeAsyncIterator()
+                    while !Task.isCancelled {
+                        // nil marks a capture that stopped on its own.
+                        let (levels, sink) = AsyncStream<Double?>.makeStream(bufferingPolicy: .bufferingNewest(1))
+                        let recording: (any HostMicrophoneRecording)?
+                        do {
+                            recording = try application.monitorHostMicrophone(
+                                input, onLevel: { sink.yield($0) }, onFailure: { sink.yield(nil) }
+                            )
+                        } catch let error as TrailError {
+                            TrailLogger(.daemon, "observations").debug(
+                                "Mac input not measured", ["error.type": .type(of: error)]
+                            )
+                            continuation.yield(.init(unavailableReason: Self.inputLevelReason(error)))
+                            _ = await changes.next()
+                            continue
+                        }
+                        guard let recording else {
+                            continuation.yield(.init(unavailableReason: "unavailable"))
+                            return
+                        }
+                        continuation.yield(.init(level: 0))
+                        for await level in levels {
+                            guard let level else { break }
+                            continuation.yield(.init(level: level))
+                        }
+                        recording.stop()
+                        sink.finish()
+                        guard !Task.isCancelled else { return }
+                        continuation.yield(.init(unavailableReason: "input_gone"))
+                        _ = await changes.next()
+                    }
+                }
+            }
+        }
+    }
+
+    private static func inputLevelReason(_ error: TrailError) -> String {
+        if error.details.contains(where: { $0.key == "reason" && $0.value == "microphone_permission_denied" }) {
+            return "microphone_permission_denied"
+        }
+        return error.code == .targetNotFound ? "input_gone" : "unavailable"
     }
 
     static func microphone(application: DaemonApplication) -> ObservationTopicDescriptor {

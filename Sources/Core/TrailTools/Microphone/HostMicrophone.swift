@@ -39,6 +39,18 @@ public struct HostMicrophone: Sendable {
     }
 }
 
+extension HostMicrophone {
+    /// Opens `input` (nil: the Mac's default one) only to measure it, ten readings a second.
+    public func monitor(
+        _ input: String?,
+        onLevel: @escaping @Sendable (Double) -> Void,
+        onFailure: @escaping @Sendable () -> Void
+    ) throws -> any HostMicrophoneRecording {
+        let meter = MicrophoneLevelMeter(onLevel: onLevel)
+        return try capture(input, onFailure) { meter.feed($0) }
+    }
+}
+
 /// A running capture of the Mac's microphone.
 public protocol HostMicrophoneRecording: Sendable {
     /// Releases the Mac's microphone. Idempotent.

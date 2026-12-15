@@ -38,6 +38,19 @@ public struct MicrophoneSelection: Codable, Hashable, Sendable {
     }
 }
 
+/// The live level of one of the Mac's inputs (topic `microphoneInputLevel`), or why it cannot be read.
+public struct MicrophoneInputLevel: Codable, Equatable, Sendable {
+    /// 0...1, ten readings a second.
+    public let level: Double?
+    /// `microphone_permission_denied`, `input_gone` or `unavailable`.
+    public let unavailableReason: String?
+
+    public init(level: Double? = nil, unavailableReason: String? = nil) {
+        self.level = level
+        self.unavailableReason = unavailableReason
+    }
+}
+
 /// One of the Mac's audio inputs, as macOS names it.
 public struct MicrophoneInput: Codable, Hashable, Sendable, Identifiable {
     public let id: String
