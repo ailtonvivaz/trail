@@ -54,6 +54,7 @@ public enum FoldVideoExporter {
         )
 
         let canvas = canvasSize(style: style, longSide: longSide)
+        let captions = VideoCaptionStrips(captions: video.captions, canvas: canvas)
         var camera: FoldCamera?
 
         if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
@@ -88,7 +89,7 @@ public enum FoldVideoExporter {
         } else {
             audio = nil
         }
-        // What the screen reader said, as a subtitle track the player offers.
+        // What the screen reader said, drawn on each picture and as a subtitle track the player offers.
         let subtitles = VideoCaptionTrackWriter.attach(video.captions, duration: Double(duration) / 1e9, to: writer)
         guard writer.startWriting() else {
             audio?.cancel()
@@ -153,6 +154,7 @@ public enum FoldVideoExporter {
                     throw FramedVideoExporter.Failure.writer("texture")
                 }
                 try await renderer.render(camera: camera, into: texture)
+                captions?.draw(at: Double(t) / 1e9, on: buffer)
                 let frameTime = CMTime(value: CMTimeValue(tick), timescale: framesPerSecond)
                 let ahead = frameTime + CMTime(seconds: 1, preferredTimescale: 600)
                 while !input.isReadyForMoreMediaData {
@@ -168,7 +170,7 @@ public enum FoldVideoExporter {
                 if tick % 15 == 0 { progress(Double(tick) / Double(ticks)) }
             }
             input.markAsFinished()
-            try await audio?.drain()
+            try await audio?.drain(alongside: subtitles)
             try await subtitles?.drain()
         } catch {
             audio?.cancel()

@@ -82,7 +82,7 @@ struct CaptureExportFlags: ParsableArguments {
     @Option(name: .long, help: "A video's codec: hevc (smaller) or h264 (plays everywhere).")
     var codec: CaptureCodec?
 
-    @Flag(inversion: .prefixedNo, help: "A video's screen reader speech as a subtitle track the player can show.")
+    @Flag(inversion: .prefixedNo, help: "A video's screen reader speech, drawn at the bottom and as subtitles the player can show.")
     var captions = true
 
     var options: CaptureExportOptions {
@@ -413,7 +413,7 @@ struct CaptureExportCommand: AsyncParsableCommand {
         if let duration = export.durationMilliseconds { line += String(format: "  %.1f s", Double(duration) / 1000) }
         line += "  \(ByteCountFormatter.string(fromByteCount: Int64(export.byteCount), countStyle: .file))"
         var text = "\(export.path)\n\(line)"
-        if export.captions == true { text += "\nScreen reader captions: subtitle track" }
+        if export.captions == true { text += "\nScreen reader captions: drawn and subtitle track" }
         return text
     }
 }

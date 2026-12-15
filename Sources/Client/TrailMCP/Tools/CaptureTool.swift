@@ -42,7 +42,7 @@ enum CaptureTool {
                 .mutating(
                     name: "transfer_capture",
                     title: "Import or export a Capture",
-                    description: "`import` copies the package at `path` into the gallery, keeping its id (`imported` false when it was already there); `export` writes a Capture (by captureId or `path`) as PNG (image) or MP4 (video) and returns its file: `framed` (default true) puts the device's frame around the screen (a foldable always shows its 3D model) on `background` (#RRGGBB, or none for an image), in `aspect` (square, portrait, fourByFive, landscape), with a video's `touches` (default true) in `touchColor`, encoded with `codec` (hevc or h264), with the screen reader's speech as a subtitle track (`captions`, default true); unframed is the screen upright as drawn (not for a foldable's video).",
+                    description: "`import` copies the package at `path` into the gallery, keeping its id (`imported` false when it was already there); `export` writes a Capture (by captureId or `path`) as PNG (image) or MP4 (video) and returns its file: `framed` (default true) puts the device's frame around the screen (a foldable always shows its 3D model) on `background` (#RRGGBB, or none for an image), in `aspect` (square, portrait, fourByFive, landscape), with a video's `touches` (default true) in `touchColor`, encoded with `codec` (hevc or h264), with the screen reader's speech drawn and as subtitles (`captions`, default true); unframed is the screen upright as drawn (not for a foldable's video).",
                     operations: ["import", "export"],
                     destructive: false,
                     idempotent: false,
@@ -70,7 +70,7 @@ enum CaptureTool {
                 tool: Tool(
                     name: toolName,
                     title: "Capture",
-                    description: "Keeps the device in the gallery the desktop shows. Action `image` captures the screen and returns it; `start_video` records the screen until `stop_video` (by captureId; one video per device, it keeps recording across calls); `list` returns Captures newest first (filter by deviceId, kind); `show` reads one Capture by captureId or by `path` (an absolute path to a `.trailcapture` package anywhere on this Mac); `import` copies the package at `path` into the gallery, keeping its id (`imported` false when it was already there); `export` writes a Capture (by captureId or `path`) as PNG (image) or MP4 (video) and returns its file: `framed` (default true) puts the device's frame around the screen (a foldable always shows its 3D model) on `background` (#RRGGBB, or none for an image), in `aspect` (square, portrait, fourByFive, landscape), with a video's `touches` (default true) in `touchColor`, encoded with `codec` (hevc or h264), with the screen reader's speech as a subtitle track (`captions`, default true); unframed is the screen upright as drawn (not for a foldable's video). `delete` removes captureIds. To only look at the screen without saving, use take_screenshot.",
+                    description: "Keeps the device in the gallery the desktop shows. Action `image` captures the screen and returns it; `start_video` records the screen until `stop_video` (by captureId; one video per device, it keeps recording across calls); `list` returns Captures newest first (filter by deviceId, kind); `show` reads one Capture by captureId or by `path` (an absolute path to a `.trailcapture` package anywhere on this Mac); `import` copies the package at `path` into the gallery, keeping its id (`imported` false when it was already there); `export` writes a Capture (by captureId or `path`) as PNG (image) or MP4 (video) and returns its file: `framed` (default true) puts the device's frame around the screen (a foldable always shows its 3D model) on `background` (#RRGGBB, or none for an image), in `aspect` (square, portrait, fourByFive, landscape), with a video's `touches` (default true) in `touchColor`, encoded with `codec` (hevc or h264), with the screen reader's speech drawn and as subtitles (`captions`, default true); unframed is the screen upright as drawn (not for a foldable's video). `delete` removes captureIds. To only look at the screen without saving, use take_screenshot.",
                     inputSchema: inputSchema,
                     annotations: nil,
                     outputSchema: outputSchema
@@ -171,7 +171,7 @@ enum CaptureTool {
                         )
                         let output = Output(captures: [], export: result.export, metadata: result.metadata)
                         let text = "Exported \(result.export.captureID) to \(result.export.path)."
-                            + (result.export.captions == true ? " It carries the screen reader's speech as a subtitle track." : "")
+                            + (result.export.captions == true ? " It shows the screen reader's speech drawn and as subtitles." : "")
                         if result.export.kind == .image, let png = readFile(URL(fileURLWithPath: result.export.path)) {
                             return try TrailMCPResult.image(text: text, png: png, output: try encoded(output))
                         }
@@ -393,6 +393,14 @@ enum CaptureTool {
             ],
             required: ["state"]
         )
+        let caption = TrailMCPSchema.object(
+            properties: [
+                "text": TrailMCPSchema.string(),
+                "startMilliseconds": TrailMCPSchema.integer(minimum: 0),
+                "endMilliseconds": TrailMCPSchema.integer(minimum: 0),
+            ],
+            required: ["text", "startMilliseconds", "endMilliseconds"]
+        )
         let video = TrailMCPSchema.object(
             properties: [
                 "endedAt": TrailMCPSchema.string(),
@@ -400,7 +408,7 @@ enum CaptureTool {
                 "timeline": TrailMCPSchema.string(),
                 "segments": TrailMCPSchema.array(items: segment),
                 "sound": sound,
-                "speech": TrailMCPSchema.boolean(),
+                "captions": TrailMCPSchema.array(items: caption),
                 "interruptions": TrailMCPSchema.array(items: TrailMCPSchema.object(
                     properties: [
                         "startMilliseconds": TrailMCPSchema.integer(minimum: 0),
