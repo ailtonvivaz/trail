@@ -155,11 +155,17 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
         let observation = changes.map { changes in
             observed[token] = Observed()
             return Task { [weak self] in
+                // Each read runs in its own task: cancelling this loop must never cut a Runner
+                // exchange in the middle, which closes the whole connection.
+                let provider = self
+                let read: @Sendable () async -> Void = {
+                    await Task { await provider?.read(id, token: token, onEvent: report) }.value
+                }
                 // A recording already counted at the set's answer comes first.
-                await self?.read(id, token: token, onEvent: report)
+                await read()
                 for await _ in changes {
                     guard !Task.isCancelled else { return }
-                    await self?.read(id, token: token, onEvent: report)
+                    await read()
                 }
                 guard !Task.isCancelled else { return }
                 await self?.ended(id, token: token, onEvent: report)
@@ -175,8 +181,10 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
         { event in
             switch event {
             case .started:
+                // Open first: the first audio captured after the start is the recording's.
+                let opened = live.start(onFailure: { onEvent(.failed) })
                 onEvent(.started)
-                if !live.start(onFailure: { onEvent(.failed) }) { onEvent(.failed) }
+                if !opened { onEvent(.failed) }
                 return
             case .finished, .failed, .released:
                 live.stop()
@@ -305,8 +313,14 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
 final class LiveMicrophone: Sendable {
     private struct Running {
         let capture: any AndroidEmulatorMicrophoneProvider.HostCapture
-        let sender: Task<Void, Never>
         let sink: AsyncStream<Data>.Continuation
+        let stopped: Flag
+    }
+
+    final class Flag: Sendable {
+        private let value = Mutex(false)
+        var isSet: Bool { value.withLock { $0 } }
+        func set() { value.withLock { $0 = true } }
     }
 
     private static let logger = TrailLogger(.tools, "android-microphone")
@@ -335,8 +349,12 @@ final class LiveMicrophone: Sendable {
                 return false
             }
             let channel = channel
-            let sender = Task {
+            let stopped = Flag()
+            // Never cancelled: a Runner exchange cut in the middle closes the whole connection. A stop
+            // ends the loop between two exchanges instead.
+            Task {
                 for await chunk in audio {
+                    guard !stopped.isSet else { return }
                     do {
                         for part in Self.parts(of: chunk) { _ = try await channel.stream(part) }
                     } catch {
@@ -346,7 +364,7 @@ final class LiveMicrophone: Sendable {
                     }
                 }
             }
-            running = Running(capture: capture, sender: sender, sink: sink)
+            running = Running(capture: capture, sink: sink, stopped: stopped)
             return true
         }
     }
@@ -357,9 +375,9 @@ final class LiveMicrophone: Sendable {
             defer { running = nil }
             return running
         }) else { return }
+        current.stopped.set()
         current.capture.stop()
         current.sink.finish()
-        current.sender.cancel()
     }
 
     /// Whole 16-bit samples, each within the Runner's chunk limit.

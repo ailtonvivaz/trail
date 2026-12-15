@@ -77,6 +77,31 @@ struct AndroidEmulatorMicrophoneProviderTests {
         #expect(host.calls == ["requestAccess", "capture", "stop"])
     }
 
+    @Test("A recording that stops while audio is on its way never cuts that exchange")
+    func hostStopDuringSend() async throws {
+        let host = FakeHost()
+        let live = AndroidEmulatorMicrophoneProvider(
+            prepare: { _ in Data() }, host: host.host, connect: { _ in throw CancellationError() }, clock: clock
+        )
+        let (events, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
+        var iterator = events.makeAsyncIterator()
+        try await live.apply(
+            MicrophoneSelection(source: "host", applicationID: app), deviceID: deviceID, packageName: app,
+            channel: { [channel] in channel }, onEvent: { sink.yield($0) }
+        )
+        channel.update(recording: true, recordings: 1)
+        #expect(await iterator.next().map(describe) == "started")
+        channel.holdStreams()
+        host.send(Data(count: 4))
+        await channel.streamHeld()
+
+        channel.update(recording: false, recordings: 1)
+        #expect(await iterator.next().map(describe) == "finished 0.0")
+        channel.releaseStreams()
+        await channel.streamed(bytes: 4)
+        #expect(!channel.streamWasCancelled)
+    }
+
     @Test("A capture that can't open reports a failed recording")
     func hostCaptureFails() async throws {
         let host = FakeHost(captureFails: true)
@@ -289,6 +314,10 @@ private final class FakeMicrophoneChannel: AndroidMicrophoneChannel, Sendable {
         var ended = false
         var endWaiters: [CheckedContinuation<Void, Never>] = []
         var streamedBytes = 0
+        var holding = false
+        var held: CheckedContinuation<Void, Never>?
+        var heldWaiter: CheckedContinuation<Void, Never>?
+        var streamWasCancelled = false
         var streamWaiters: [(Int, CheckedContinuation<Void, Never>)] = []
     }
 
@@ -341,7 +370,42 @@ private final class FakeMicrophoneChannel: AndroidMicrophoneChannel, Sendable {
         }
     }
 
+    func holdStreams() { state.withLock { $0.holding = true } }
+
+    /// Returns once a stream call is waiting to be released.
+    func streamHeld() async {
+        await withCheckedContinuation { continuation in
+            let ready = state.withLock {
+                if $0.held == nil { $0.heldWaiter = continuation }
+                return $0.held != nil
+            }
+            if ready { continuation.resume() }
+        }
+    }
+
+    func releaseStreams() {
+        let held = state.withLock {
+            $0.holding = false
+            defer { $0.held = nil }
+            return $0.held
+        }
+        held?.resume()
+    }
+
+    var streamWasCancelled: Bool { state.withLock { $0.streamWasCancelled } }
+
     func stream(_ chunk: Data) async throws -> Bool {
+        if state.withLock({ $0.holding }) {
+            await withCheckedContinuation { continuation in
+                let waiter = state.withLock {
+                    $0.held = continuation
+                    defer { $0.heldWaiter = nil }
+                    return $0.heldWaiter
+                }
+                waiter?.resume()
+            }
+            if Task.isCancelled { state.withLock { $0.streamWasCancelled = true } }
+        }
         let ready = state.withLock { state in
             state.streamedBytes += chunk.count
             let total = state.streamedBytes
