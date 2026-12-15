@@ -273,6 +273,9 @@ struct VideoPreview: View {
     /// How tall the picture may grow; it is as wide as it can be within that.
     var maximumHeight = 560.0
 
+    /// The export's choice, shared with the detail column: the preview draws the reader's captions
+    /// as the export will.
+    @AppStorage("clips.captions") private var captions = true
     @State private var player: AVPlayer?
     @State private var composition: VideoComposition?
     @State private var duration = 0.0
@@ -285,7 +288,7 @@ struct VideoPreview: View {
     @State private var cornerRadius = VideoPreview.plainCornerRadius
 
     private var foldable: Bool { video.capture.foldable }
-    private var source: VideoSource { VideoSource(video.capture) }
+    private var source: VideoSource { VideoSource(video.capture, captions: captions) }
 
     private var backdrop: Color {
         guard case let .color(color) = style.background else { return .clear }
@@ -330,7 +333,7 @@ struct VideoPreview: View {
                     .id(ObjectIdentifier(player))
             }
         }
-        .task(id: "\(video.id)-\(video.capture.phase.rawValue)-\(video.capture.preview ?? "")-\(framed)") { await load() }
+        .task(id: "\(video.id)-\(video.capture.phase.rawValue)-\(video.capture.preview ?? "")-\(framed)-\(captions)") { await load() }
         .task(id: foldKey) { await makeFoldPreview() }
         .onChange(of: style) { restyle() }
         .onDisappear { player?.pause() }
@@ -387,7 +390,8 @@ struct VideoPreview: View {
             art: art,
             timeline: VideoTimeline.read(source.timelineURL),
             style: style,
-            durationNanoseconds: UInt64(video.capture.video?.durationMilliseconds ?? 0) * 1_000_000
+            durationNanoseconds: UInt64(video.capture.video?.durationMilliseconds ?? 0) * 1_000_000,
+            captions: source.captions
         )
     }
 
@@ -427,7 +431,7 @@ struct VideoPreview: View {
     private var foldKey: String {
         guard foldable, video.capture.phase != .recording else { return "" }
         // The version changes when the 3D export draws differently, so old previews go.
-        return "\(video.id)-v5-\(Self.stableHash(String(describing: style)))"
+        return "\(video.id)-v5-\(Self.stableHash(String(describing: style)))-\(captions && video.capture.video?.speech == true)"
     }
 
     /// The 3D can't be drawn while playing, so a small export of it plays: made once per look,

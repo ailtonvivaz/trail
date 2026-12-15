@@ -7890,19 +7890,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adds what the screen reader said as subtitles the player can turn on."
+            "value" : "Shows what the screen reader said at the bottom of the video and adds it as subtitles the player can turn on."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adiciona o que o leitor de tela falou como legendas que o player pode ativar."
+            "value" : "Mostra o que o leitor de tela falou na parte de baixo do vídeo e o adiciona como legendas que o player pode ativar."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将屏幕阅读器所说的内容添加为播放器可以打开的字幕。"
+            "value" : "在视频底部显示屏幕阅读器所说的内容，并将其添加为播放器可以打开的字幕。"
           }
         }
       }
