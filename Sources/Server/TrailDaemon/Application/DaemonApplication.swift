@@ -1521,6 +1521,12 @@ private let deviceModelStore: DaemonDeviceModelStore
         return next
     }
 
+    /// Internal observation seam for deterministic tests: the device's latest location action.
+    /// Deliberately unavailable outside this module.
+    func locationActionEpochForTesting(_ deviceID: DeviceID) -> UInt64 {
+        locationTripEpochs[deviceID] ?? 0
+    }
+
     private func isCurrentLocationAction(_ epoch: UInt64, deviceID: DeviceID) -> Bool {
         locationTripEpochs[deviceID] == epoch
     }
