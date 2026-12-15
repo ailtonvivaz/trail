@@ -487,6 +487,7 @@ protocol TrailClientWire: TrailClientCoreWire {
     ) async throws -> MicrophoneDriverState
     func changeMicrophoneDriver(
         _ action: MicrophoneDriverAction,
+        restartSimulators: Bool,
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> MicrophoneDriverState

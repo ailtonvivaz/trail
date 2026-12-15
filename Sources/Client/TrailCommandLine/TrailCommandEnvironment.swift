@@ -345,6 +345,10 @@ struct TrailCommandObservationEnvironment: Sendable {
         -> AsyncThrowingStream<TrailObserved<MicrophoneInputLevel>, any Error> = { _ in
             unavailableStream()
         }
+    /// Trail Microphone and the open simulators without sound.
+    var microphoneDriver: @Sendable () -> AsyncThrowingStream<TrailObserved<MicrophoneDriverState>, any Error> = {
+        unavailableStream()
+    }
     /// One application's saved Deep Links.
     var deepLinks: @Sendable (String) -> AsyncThrowingStream<TrailObserved<SavedDeepLinkCollection>, any Error> = { _ in
         unavailableStream()
@@ -539,6 +543,7 @@ struct TrailCommandObservationEnvironment: Sendable {
             microphoneInputLevel: {
                 client.observe(TrailObservationTopic<MicrophoneInputLevel>.microphoneInputLevel(input: $0))
             },
+            microphoneDriver: { client.observe(TrailObservationTopic<MicrophoneDriverState>.microphoneDriver) },
             deepLinks: { client.observe(TrailObservationTopic<SavedDeepLinkCollection>.deepLinks(applicationID: $0)) },
             appDataSources: { deviceID, applicationID in
                 client.observe(TrailObservationTopic<TrailObservedReading<AppDataSourceList>>.appDataSources(
@@ -868,7 +873,7 @@ struct TrailCommandEnvironment: Sendable {
     let microphone: @Sendable (String) async throws -> MicrophoneState
     let setMicrophone: @Sendable (String, MicrophoneSelection) async throws -> MicrophoneState
     let microphoneDriver: @Sendable () async throws -> MicrophoneDriverState
-    let changeMicrophoneDriver: @Sendable (MicrophoneDriverAction) async throws -> MicrophoneDriverState
+    let changeMicrophoneDriver: @Sendable (MicrophoneDriverAction, Bool) async throws -> MicrophoneDriverState
     let describeCamera: @Sendable (String) async throws -> CameraDescriptionResult
     let setCameraSource: @Sendable (
         String,
@@ -1455,7 +1460,7 @@ struct TrailCommandEnvironment: Sendable {
         microphoneDriver: @escaping @Sendable () async throws -> MicrophoneDriverState = {
             throw TrailClientError(code: .internal, message: "No microphone driver read operation was configured.")
         },
-        changeMicrophoneDriver: @escaping @Sendable (MicrophoneDriverAction) async throws -> MicrophoneDriverState = { _ in
+        changeMicrophoneDriver: @escaping @Sendable (MicrophoneDriverAction, Bool) async throws -> MicrophoneDriverState = { _, _ in
             throw TrailClientError(code: .internal, message: "No microphone driver change operation was configured.")
         },
         describeCamera: @escaping @Sendable (String) async throws -> CameraDescriptionResult = { _ in
@@ -2012,7 +2017,7 @@ struct TrailCommandEnvironment: Sendable {
             microphone: { try await client.microphone(deviceID: $0) },
             setMicrophone: { try await client.setMicrophone($1, deviceID: $0) },
             microphoneDriver: { try await client.microphoneDriver() },
-            changeMicrophoneDriver: { try await client.changeMicrophoneDriver($0) },
+            changeMicrophoneDriver: { try await client.changeMicrophoneDriver($0, restartSimulators: $1) },
             describeCamera: { try await client.describeCamera(deviceID: $0) },
             setCameraSource: { deviceID, selection in
                 try await client.setCameraSource(deviceID: deviceID, selection: selection)

@@ -123,6 +123,8 @@ func microphoneDescription(_ state: MicrophoneState) -> String {
         return "Trail can't confirm that an app is recording on this Android Emulator."
     case "driverRequired":
         return "Install Trail Microphone to simulate a microphone in \(state.deviceID): trail microphone driver install"
+    case "restartRequired":
+        return "\(state.deviceID) has had no sound since the Mac's sound restarted. Restart it to simulate a microphone: trail devices restart \(state.deviceID)"
     case .some:
         return "Microphone simulation is unavailable on \(state.deviceID)."
     case nil:
@@ -289,16 +291,12 @@ private struct MicrophoneDriverCommand: AsyncParsableCommand {
             }
             try await runCommand(command: command, json: json) { environment, output in
                 let state = try await action(environment)
-                var human = Self.description(state)
-                if changesCoreAudio {
-                    human += "\nCore Audio restarted: restart simulators that were already running before they use it."
-                }
-                try output.success(command: command, payload: state, json: json, human: human)
+                try output.success(command: command, payload: state, json: json, human: Self.description(state))
             }
         }
 
         static func description(_ state: MicrophoneDriverState) -> String {
-            switch state.status {
+            let status = switch state.status {
             case .installed:
                 "Trail Microphone: installed."
             case .missing:
@@ -308,7 +306,17 @@ private struct MicrophoneDriverCommand: AsyncParsableCommand {
             case .notLoaded:
                 "Trail Microphone: installed but not loaded. Restart the Mac if it stays not loaded."
             }
+            guard !state.simulatorsWithoutSound.isEmpty else { return status }
+            let names = state.simulatorsWithoutSound.map { "\($0.name) (\($0.deviceID))" }.joined(separator: ", ")
+            return status + "\nNo sound until restarted, since the Mac's sound restarted: \(names). "
+                + "Restart each with trail devices restart <device>."
         }
+    }
+
+    /// Changing the driver restarts Core Audio, which leaves every open simulator without sound.
+    struct RestartOptions: ParsableArguments {
+        @Flag(name: .long, help: "Afterwards, restart the open simulators that lost sound with the change.")
+        var restartSimulators = false
     }
 
     struct Status: AsyncParsableCommand {
@@ -329,14 +337,18 @@ private struct MicrophoneDriverCommand: AsyncParsableCommand {
             abstract: "Install or update Trail Microphone.",
             discussion: """
             Shows the macOS administrator prompt and restarts Core Audio, which interrupts sound on the Mac \
-            for a moment. Simulators that were already running need a restart before they use it. Every source \
-            on an iOS Simulator needs it.
+            for a moment and leaves open simulators without sound until they restart; --restart-simulators \
+            restarts them afterwards. Every source on an iOS Simulator needs it.
             """
         )
         @OptionGroup var options: Options
+        @OptionGroup var restart: RestartOptions
 
         mutating func run() async throws {
-            try await options.run("microphone.driver.install", changesCoreAudio: true) { try await $0.changeMicrophoneDriver(.install) }
+            let restartSimulators = restart.restartSimulators
+            try await options.run("microphone.driver.install", changesCoreAudio: true) {
+                try await $0.changeMicrophoneDriver(.install, restartSimulators)
+            }
         }
     }
 
@@ -346,14 +358,17 @@ private struct MicrophoneDriverCommand: AsyncParsableCommand {
             abstract: "Remove Trail Microphone.",
             discussion: """
             Shows the macOS administrator prompt and restarts Core Audio, which interrupts sound on the Mac \
-            for a moment. Requires --confirm.
+            for a moment and leaves open simulators without sound until they restart; --restart-simulators \
+            restarts them afterwards. Requires --confirm.
             """
         )
         @OptionGroup var options: Options
+        @OptionGroup var restart: RestartOptions
         @OptionGroup var confirmation: TrailConfirmationOptions
 
         mutating func run() async throws {
             let confirmed = confirmation.confirm
+            let restartSimulators = restart.restartSimulators
             try await options.run("microphone.driver.remove", changesCoreAudio: confirmed) { environment in
                 guard confirmed else {
                     throw TrailClientError(
@@ -365,7 +380,7 @@ private struct MicrophoneDriverCommand: AsyncParsableCommand {
                         ]
                     )
                 }
-                return try await environment.changeMicrophoneDriver(.remove)
+                return try await environment.changeMicrophoneDriver(.remove, restartSimulators)
             }
         }
     }

@@ -27,11 +27,16 @@ public extension TrailClient {
     }
 
     /// Installs or removes Trail Microphone. Shows the macOS administrator prompt and restarts
-    /// Core Audio, which interrupts sound on the Mac for a moment.
-    func changeMicrophoneDriver(_ action: MicrophoneDriverAction) async throws -> MicrophoneDriverState {
+    /// Core Audio, which interrupts sound on the Mac for a moment and leaves open simulators without
+    /// sound; `restartSimulators` restarts those afterwards.
+    func changeMicrophoneDriver(
+        _ action: MicrophoneDriverAction,
+        restartSimulators: Bool = false
+    ) async throws -> MicrophoneDriverState {
         try await withEnsuredHostWire { wire in
             try await wire.changeMicrophoneDriver(
-                action, clientKind: clientKind, clientInstanceID: clientInstanceID
+                action, restartSimulators: restartSimulators,
+                clientKind: clientKind, clientInstanceID: clientInstanceID
             )
         }
     }
@@ -175,6 +180,7 @@ extension TrailClientWire {
 
     func changeMicrophoneDriver(
         _ action: MicrophoneDriverAction,
+        restartSimulators: Bool,
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> MicrophoneDriverState {
@@ -207,16 +213,20 @@ extension OpenAPIWireClient {
 
     func changeMicrophoneDriver(
         _ action: MicrophoneDriverAction,
+        restartSimulators: Bool,
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> MicrophoneDriverState {
         do {
-            switch try await api.changeMicrophoneDriver(
+            // The change waits for the administrator password, for Core Audio to come back and, when asked, for
+            // every silenced simulator to restart, so it uses the lifecycle budget instead of the 60-second one.
+            switch try await deviceLifecycleAPI.changeMicrophoneDriver(
                 headers: .init(xTrailProtocolVersion: requestedProtocol.description),
                 body: .json(.init(
                     clientKind: .init(rawValue: clientKind.rawValue) ?? .unknown,
                     clientInstanceId: clientInstanceID,
-                    action: action == .install ? .install : .remove
+                    action: action == .install ? .install : .remove,
+                    restartSimulators: restartSimulators ? true : nil
                 ))
             ) {
             case let .ok(response):
@@ -238,7 +248,24 @@ private extension MicrophoneDriverState {
         case .outdated: .outdated
         case .notLoaded: .notLoaded
         }
-        self.init(status: status)
+        let simulators = { (list: [Components.Schemas.MicrophoneDriverSimulator]) in
+            list.map { Simulator(deviceID: $0.deviceId, name: $0.name) }
+        }
+        self.init(
+            status: status,
+            openSimulators: simulators(wire.openSimulators),
+            simulatorsWithoutSound: simulators(wire.simulatorsWithoutSound)
+        )
+    }
+}
+
+public extension TrailObservationTopic where Value == MicrophoneDriverState {
+    /// Trail Microphone and the open simulators without sound, after each install or removal, device
+    /// start or stop, and change of the Mac's audio devices.
+    static var microphoneDriver: Self {
+        Self(name: "microphoneDriver", parameters: [:], wire: Components.Schemas.MicrophoneDriverState.self) {
+            MicrophoneDriverState(wire: $0)
+        }
     }
 }
 

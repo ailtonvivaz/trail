@@ -362,4 +362,24 @@ struct IOSSimulatorSimulatedMicrophoneTests {
         #expect(provider.unsupportedReason(for: deviceID) == "driverRequired")
         #expect(provider.unsupportedReason(for: try! DeviceID(namespace: .androidEmulator, nativeIdentifier: "TESTSERIAL01")) == nil)
     }
+
+    @Test("A simulator without sound offers nothing, says to restart it, and refuses a source without touching its route")
+    func restartRequired() async throws {
+        let provider = IOSSimulatorMicrophoneProvider(
+            makeRoute: rig.route, observe: rig.observe, virtualDevice: { 42 },
+            lostSound: { $0 == "SIMULATOR" }, play: rig.play
+        )
+        #expect(provider.supportedSources(for: deviceID).isEmpty)
+        #expect(provider.unsupportedReason(for: deviceID) == "restartRequired")
+        let other = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "OTHER")
+        #expect(provider.supportedSources(for: other) == ["file", "speech", "silence"])
+        let error = await #expect(throws: TrailError.self) {
+            try await provider.apply(
+                MicrophoneSelection(source: "silence", applicationID: app), deviceID: deviceID, applicationID: app
+            ) { _ in }
+        }
+        #expect(error?.code == .deviceNotReady)
+        #expect(error?.details.contains(.init(key: "reason", value: "restartRequired")) == true)
+        #expect(rig.log.isEmpty)
+    }
 }

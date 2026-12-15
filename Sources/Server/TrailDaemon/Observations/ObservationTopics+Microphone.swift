@@ -89,6 +89,23 @@ extension ObservationTopicRegistry {
         return error.code == .targetNotFound ? "input_gone" : "unavailable"
     }
 
+    /// `microphoneDriver` (global, state): Trail Microphone and the open simulators without sound. Read again
+    /// after a driver change, a device starting or stopping, or a change of the Mac's audio devices.
+    static func microphoneDriver(application: DaemonApplication) -> ObservationTopicDescriptor {
+        ObservationTopicDescriptor(name: "microphoneDriver", topicClass: .state, scope: .global) { key, _ in
+            try Self.refuseParameters(key)
+            return StateObservationFeed<Components.Schemas.MicrophoneDriverState> {
+                SignaledObservationSource(
+                    name: "microphoneDriver",
+                    safetyInterval: nil,
+                    debounce: .milliseconds(300),
+                    signals: { application.microphoneDriverChanges() },
+                    read: { DaemonWireMapper.microphoneDriver(try await application.microphoneDriverStatus()) }
+                ).values()
+            }
+        }
+    }
+
     static func microphone(application: DaemonApplication) -> ObservationTopicDescriptor {
         ObservationTopicDescriptor(name: "microphone", topicClass: .state, scope: .device) { key, _ in
             guard let deviceID = key.deviceID else {

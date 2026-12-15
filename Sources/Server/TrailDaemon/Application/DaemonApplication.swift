@@ -26,6 +26,9 @@ actor DaemonApplication {
     private let microphoneProvider: (any MicrophoneProvider)?
     private let microphoneDriver: (any DaemonMicrophoneDriverControlling)?
     private let microphoneGrantSignal = ChangeSignal<Int>()
+    /// Trail Microphone was installed or removed, or open simulators were restarted after it.
+    private let microphoneDriverSignal = ChangeSignal<Int>()
+    private static let microphoneDriverLogger = TrailLogger(.daemon, "microphone-driver")
     private let microphoneTimelines = DaemonMicrophoneTimelines()
     private let deviceFrameStore: DaemonDeviceFrameStore
 private let deviceModelStore: DaemonDeviceModelStore
@@ -3166,29 +3169,90 @@ private let deviceModelStore: DaemonDeviceModelStore
         return try await microphonePresetStore.delete(applicationID: applicationID, id: id)
     }
 
-    func microphoneDriverStatus() async throws -> DaemonMicrophoneDriverStatus {
+    func microphoneDriverStatus() async throws -> DaemonMicrophoneDriverReport {
         try requireAdmission()
         let driver = try requireMicrophoneDriver()
-        return await driver.status()
+        return await microphoneDriverReport(driver, status: await driver.status())
     }
 
+    /// Installing or removing the driver restarts Core Audio, which leaves every open simulator without
+    /// sound. With `restartSimulators`, the ones that lost it are restarted afterwards; a restart that
+    /// fails leaves that simulator listed without sound.
     func changeMicrophoneDriver(
-        _ action: DaemonMicrophoneDriverAction
-    ) async throws -> DaemonMicrophoneDriverStatus {
+        _ action: DaemonMicrophoneDriverAction,
+        restartSimulators: Bool = false
+    ) async throws -> DaemonMicrophoneDriverReport {
         try requireAdmission()
         let driver = try requireMicrophoneDriver()
+        defer { microphoneDriverSignal.notifyAll() }
+        let clock = ContinuousClock()
+        var phaseStart = clock.now
+        // Each phase can wait on the system (the password, Core Audio, CoreSimulator), so its duration is logged.
+        func logPhase(_ phase: StaticString) {
+            let elapsed = clock.now - phaseStart
+            phaseStart = clock.now
+            Self.microphoneDriverLogger.debug(
+                "Trail Microphone change phase finished",
+                ["phase": .public(phase), "duration.ms": .public(Int(elapsed / .milliseconds(1)))]
+            )
+        }
         // Observers learn which sources simulators offer now, whether the change worked or not.
+        let status: DaemonMicrophoneDriverStatus
         do {
-            let status = switch action {
+            status = switch action {
             case .install: try await driver.install()
             case .remove: try await driver.remove()
             }
-            await microphoneController.republish()
-            return status
         } catch {
             await microphoneController.republish()
             throw error
         }
+        logPhase("driver")
+        if restartSimulators {
+            let silenced = await microphoneDriverReport(driver, status: status).simulatorsWithoutSound
+            logPhase("discovery")
+            // One at a time: two simulators restarting together took longer than in sequence and starved the
+            // daemon's other requests.
+            for simulator in silenced {
+                do {
+                    _ = try await restartDevice(deviceID: simulator.deviceID)
+                    logPhase("restart")
+                } catch {
+                    Self.microphoneDriverLogger.debug(
+                        "Could not restart a simulator without sound",
+                        ["device": .private(simulator.deviceID.rawValue), "error.type": .type(of: error)]
+                    )
+                }
+            }
+        }
+        await microphoneController.republish()
+        let report = await microphoneDriverReport(driver, status: status)
+        logPhase("report")
+        return report
+    }
+
+    /// Signals a driver change, a device that started or stopped, or a change of the Mac's audio devices
+    /// (Core Audio restarting included).
+    nonisolated func microphoneDriverChanges() -> AsyncStream<Void> {
+        ChangeSignals.merged([
+            microphoneDriverSignal.changes(),
+            runtimeService.deviceAvailabilityChanges(),
+            hostMicrophoneChanges(),
+        ])
+    }
+
+    private func microphoneDriverReport(
+        _ driver: any DaemonMicrophoneDriverControlling,
+        status: DaemonMicrophoneDriverStatus
+    ) async -> DaemonMicrophoneDriverReport {
+        let open = await runtimeService.discoverDevices().devices
+            .filter { $0.deviceID.namespace == .iOSSimulator && $0.observedState == .started }
+            .map { DaemonMicrophoneDriverSimulator(deviceID: $0.deviceID, name: $0.name) }
+        return DaemonMicrophoneDriverReport(
+            status: status,
+            openSimulators: open,
+            simulatorsWithoutSound: open.filter { driver.lostSound(udid: $0.deviceID.nativeIdentifier) }
+        )
     }
 
     private func requireMicrophoneDriver() throws -> any DaemonMicrophoneDriverControlling {

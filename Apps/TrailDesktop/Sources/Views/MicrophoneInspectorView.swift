@@ -127,31 +127,31 @@ struct MicrophoneInspectorView: View {
                 Text("microphone.simulate")
             }
             .disabled((controller.offeredSources.isEmpty && !controller.needsDriver) || controller.pendingSimulating != nil)
-            .confirmationDialog(
-                Text("microphone.driver.confirm.title"),
-                isPresented: Binding(
-                    get: { controller.confirmingDriverInstall },
-                    set: { controller.confirmingDriverInstall = $0 }
-                )
-            ) {
-                Button { controller.installDriverAndSimulate() } label: { Text("microphone.driver.confirm.install") }
-            } message: {
-                Text("microphone.driver.confirm.message")
+            .microphoneDriverConfirmation(
+                Bindable(controller).driverChange,
+                simulators: controller.driverOpenSimulators
+            ) { _, restartSimulators in
+                controller.installDriverAndSimulate(restartSimulators: restartSimulators)
             }
             if controller.pendingSimulating ?? controller.isSimulating {
-                Picker(selection: draft.source) {
-                    ForEach(DesktopMicrophoneSource.picked, id: \.self) { source in
-                        Label { Text(source.title) } icon: { Image(systemName: source.systemImage) }
-                            .tag(source)
-                            .selectionDisabled(!controller.offeredSources.contains(source))
+                // While the switch is still settling (installing Trail Microphone, restarting simulators),
+                // the source and its rows wait with it.
+                Group {
+                    Picker(selection: draft.source) {
+                        ForEach(DesktopMicrophoneSource.picked, id: \.self) { source in
+                            Label { Text(source.title) } icon: { Image(systemName: source.systemImage) }
+                                .tag(source)
+                                .selectionDisabled(!controller.offeredSources.contains(source))
+                        }
+                    } label: {
+                        Text("microphone.source")
                     }
-                } label: {
-                    Text("microphone.source")
+                    editor
+                    if controller.draft.source == .speech || controller.draft.source == .file {
+                        player
+                    }
                 }
-                editor
-                if controller.draft.source == .speech || controller.draft.source == .file {
-                    player
-                }
+                .disabled(controller.pendingSimulating != nil)
             }
         } footer: {
             footer
@@ -300,6 +300,8 @@ struct MicrophoneInspectorView: View {
             Text("microphone.footer.other_application \(other)")
         } else if controller.inputDisconnected {
             Label { Text("microphone.input.lost") } icon: { Image(systemName: "exclamationmark.triangle") }
+        } else if controller.needsRestart {
+            Text("microphone.footer.restart_required")
         } else if !controller.isSimulating, controller.isInstallingDriver {
             Text("microphone.footer.installing")
         } else if !controller.isSimulating, controller.driverNotLoaded {

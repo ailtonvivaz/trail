@@ -8,12 +8,12 @@ import TrailClient
 struct ObserveCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "observe",
-        abstract: "Follow a daemon state or event topic: devices, sessions, applicationContext, permissions, camera, microphone, locationTrip, locationTripPath, deviceDrivers, screenReader, screenReaderCursor, screenReaderSpeech, networkCondition, hostCameras, screenGeometry, location, locationPlaces, deepLinks, microphonePresets, microphoneInputLevel, appDataSources, appDataContent, appDataTable, perception, accessibilityTree, screenGate, fold, performance, simulatorServices, accessibilitySettings, reactNative, networkTraffic, biometricEnrollment, captures, deviceArt, quitSettings, platformSetup, hostReadiness, toolsets, networkSharing, commandLink, applications, regional, rotationLock, devicePairings or crashes.",
+        abstract: "Follow a daemon state or event topic: devices, sessions, applicationContext, permissions, camera, microphone, locationTrip, locationTripPath, deviceDrivers, screenReader, screenReaderCursor, screenReaderSpeech, networkCondition, hostCameras, screenGeometry, location, locationPlaces, deepLinks, microphonePresets, microphoneInputLevel, microphoneDriver, appDataSources, appDataContent, appDataTable, perception, accessibilityTree, screenGate, fold, performance, simulatorServices, accessibilitySettings, reactNative, networkTraffic, biometricEnrollment, captures, deviceArt, quitSettings, platformSetup, hostReadiness, toolsets, networkSharing, commandLink, applications, regional, rotationLock, devicePairings or crashes.",
         discussion: """
         State topics (every topic but crashes and screenReaderSpeech) print the current value first and then \
         one line per change; --once prints that first value and exits. crashes and screenReaderSpeech are event topics: \
         one line per crash created or updated, or per phrase the screen reader says, from now on. \
-        Every topic but devices, sessions, crashes, locationPlaces, deepLinks, microphonePresets, microphoneInputLevel, captures, deviceArt, devicePairings, quitSettings, platformSetup, hostReadiness, toolsets, networkSharing and commandLink takes --device like the other device commands; \
+        Every topic but devices, sessions, crashes, locationPlaces, deepLinks, microphonePresets, microphoneInputLevel, microphoneDriver, captures, deviceArt, devicePairings, quitSettings, platformSetup, hostReadiness, toolsets, networkSharing and commandLink takes --device like the other device commands; \
         permissions also needs --app (the application bundle identifier) and prints a reading: the permissions, or why there are none right now. \
         camera prints a reading of the Camera replacement state (as trail camera health reports it) each time any client changes it; \
         microphone prints the current input source and activity each time they change. \
@@ -28,6 +28,7 @@ struct ObserveCommand: AsyncParsableCommand {
         microphonePresets needs --app and prints the number of saved microphone presets for that app. \
         microphoneInputLevel (no --device; optional --input from trail microphone get) prints the live level of one of the Mac's inputs, \
         which stays open while it runs; it never asks for microphone access. \
+        microphoneDriver (no --device) prints Trail Microphone's status and the open simulators without sound, as trail microphone driver reports it. \
         deepLinks needs --app and prints that application's saved Deep Links. \
         appDataSources (--app), appDataContent (--app --source) and appDataTable (--app --source --table, first page) print \
         readings of the application's App Data as trail app-data reports it, again whenever the app's data changes. \
@@ -53,7 +54,7 @@ struct ObserveCommand: AsyncParsableCommand {
         """
     )
 
-    @Argument(help: "Topic: devices, sessions, applicationContext, permissions, camera, microphone, locationTrip, locationTripPath, deviceDrivers, screenReader, screenReaderCursor, screenReaderSpeech, networkCondition, hostCameras, screenGeometry, location, locationPlaces, deepLinks, microphonePresets, microphoneInputLevel, appDataSources, appDataContent, appDataTable, perception, accessibilityTree, screenGate, fold, performance, simulatorServices, accessibilitySettings, reactNative, networkTraffic, biometricEnrollment, captures, deviceArt, quitSettings, platformSetup, hostReadiness, toolsets, networkSharing, commandLink, applications, regional, rotationLock, devicePairings or crashes.")
+    @Argument(help: "Topic: devices, sessions, applicationContext, permissions, camera, microphone, locationTrip, locationTripPath, deviceDrivers, screenReader, screenReaderCursor, screenReaderSpeech, networkCondition, hostCameras, screenGeometry, location, locationPlaces, deepLinks, microphonePresets, microphoneInputLevel, microphoneDriver, appDataSources, appDataContent, appDataTable, perception, accessibilityTree, screenGate, fold, performance, simulatorServices, accessibilitySettings, reactNative, networkTraffic, biometricEnrollment, captures, deviceArt, quitSettings, platformSetup, hostReadiness, toolsets, networkSharing, commandLink, applications, regional, rotationLock, devicePairings or crashes.")
     var topic: ObserveTopicArgument
 
     @Option(name: .long, help: TrailCLIHelp.device)
@@ -380,6 +381,18 @@ struct ObserveCommand: AsyncParsableCommand {
                             + (value.unavailableReason.map { " unavailable=\($0)" } ?? "")
                     }
                 )
+            case .microphoneDriver:
+                try await runObserve(
+                    stream: environment.observe.microphoneDriver(),
+                    once: once,
+                    json: json,
+                    environment: environment,
+                    encode: observeEncode,
+                    describe: { value, mark in
+                        observePrefix("microphoneDriver", mark) + " status=\(value.status.rawValue)"
+                            + " open=\(value.openSimulators.count) withoutSound=\(value.simulatorsWithoutSound.count)"
+                    }
+                )
             case .deepLinks:
                 guard let app else {
                     throw TrailClientError(
@@ -595,6 +608,7 @@ enum ObserveTopicArgument: String, ExpressibleByArgument, CaseIterable {
     case deepLinks
     case microphonePresets
     case microphoneInputLevel
+    case microphoneDriver
     case appDataSources
     case appDataContent
     case appDataTable
@@ -630,12 +644,12 @@ private func validateObserveInput(
     once: Bool
 ) throws {
     let globalTopics: Set<ObserveTopicArgument> = [
-        .devices, .sessions, .crashes, .locationPlaces, .deepLinks, .microphonePresets, .microphoneInputLevel, .captures, .deviceArt, .devicePairings, .quitSettings, .platformSetup, .hostReadiness, .toolsets, .networkSharing, .commandLink,
+        .devices, .sessions, .crashes, .locationPlaces, .deepLinks, .microphonePresets, .microphoneInputLevel, .microphoneDriver, .captures, .deviceArt, .devicePairings, .quitSettings, .platformSetup, .hostReadiness, .toolsets, .networkSharing, .commandLink,
     ]
     if globalTopics.contains(topic), device != nil {
         throw TrailClientError(
             code: .invalidArgument,
-            message: "--device does not apply to the devices, sessions, crashes, locationPlaces, deepLinks, microphonePresets, microphoneInputLevel, captures, deviceArt, devicePairings, quitSettings, platformSetup, hostReadiness, toolsets, networkSharing and commandLink topics.",
+            message: "--device does not apply to the devices, sessions, crashes, locationPlaces, deepLinks, microphonePresets, microphoneInputLevel, microphoneDriver, captures, deviceArt, devicePairings, quitSettings, platformSetup, hostReadiness, toolsets, networkSharing and commandLink topics.",
             details: [.init(key: "field", value: "device")]
         )
     }

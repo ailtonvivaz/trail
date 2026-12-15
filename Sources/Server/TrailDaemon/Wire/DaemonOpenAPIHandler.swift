@@ -3862,7 +3862,9 @@ struct DaemonOpenAPIHandler: APIProtocol {
             case .install: .install
             case .remove: .remove
             }
-            let status = try await application.changeMicrophoneDriver(action)
+            let status = try await application.changeMicrophoneDriver(
+                action, restartSimulators: wire.restartSimulators ?? false
+            )
             return .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),
                 body: .json(DaemonWireMapper.microphoneDriver(status))

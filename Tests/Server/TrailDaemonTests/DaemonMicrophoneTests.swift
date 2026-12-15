@@ -178,6 +178,12 @@ struct DaemonMicrophoneTests {
     private actor FakeDriver: DaemonMicrophoneDriverControlling {
         private(set) var current: DaemonMicrophoneDriverStatus = .missing
         private(set) var calls: [String] = []
+        /// UDIDs of the simulators that booted before Core Audio last restarted.
+        nonisolated let silenced: Set<String>
+
+        init(silenced: Set<String> = []) { self.silenced = silenced }
+
+        nonisolated func lostSound(udid: String) -> Bool { silenced.contains(udid) }
 
         func status() -> DaemonMicrophoneDriverStatus { current }
 
@@ -198,13 +204,50 @@ struct DaemonMicrophoneTests {
     func driver() async throws {
         let fake = FakeDriver()
         let app = DaemonApplication(runtimeService: runtime, microphoneDriver: fake)
-        #expect(try await app.microphoneDriverStatus() == .missing)
-        #expect(try await app.changeMicrophoneDriver(.install) == .installed)
-        #expect(try await app.microphoneDriverStatus() == .installed)
-        #expect(try await app.changeMicrophoneDriver(.remove) == .missing)
+        #expect(try await app.microphoneDriverStatus().status == .missing)
+        #expect(try await app.changeMicrophoneDriver(.install).status == .installed)
+        #expect(try await app.microphoneDriverStatus().status == .installed)
+        #expect(try await app.changeMicrophoneDriver(.remove).status == .missing)
         #expect(await fake.calls == ["install", "remove"])
         #expect(try await app.sessionSnapshots().isEmpty)
-        #expect(DaemonWireMapper.microphoneDriver(.notLoaded).status == .notLoaded)
+        let report = DaemonMicrophoneDriverReport(status: .notLoaded, openSimulators: [], simulatorsWithoutSound: [])
+        #expect(DaemonWireMapper.microphoneDriver(report).status == .notLoaded)
+        _ = await app.beginShutdown().value
+    }
+
+    @Test("The driver lists the open simulators and restarts only those without sound, when asked")
+    func driverRestartsSimulatorsWithoutSound() async throws {
+        func simulator(_ udid: String, _ name: String, _ state: DeviceObservedState) throws -> DeviceDescriptor {
+            try DeviceDescriptor(
+                deviceID: DeviceID(namespace: .iOSSimulator, nativeIdentifier: udid), platform: .iOS,
+                environment: .simulator, name: name, runtime: "iOS", observedState: state,
+                bootIdentity: state == .started ? "boot-\(udid)" : nil, observedMonotonicNanoseconds: 1
+            )
+        }
+        let silent = try simulator("SILENT", "iPhone A", .started)
+        let fine = try simulator("FINE", "iPhone B", .started)
+        let off = try simulator("OFF", "iPhone C", .stopped)
+        let adapter = FakeSessionAdapter(devices: [silent, fine, off])
+        let service = try DaemonRuntimeService(
+            daemonBootID: "boot", adapters: [adapter], clock: FakeRuntimeClock(now: 1_000), idGenerator: FakeIDGenerator()
+        )
+        let app = DaemonApplication(runtimeService: service, microphoneDriver: FakeDriver(silenced: ["SILENT"]))
+        let named = { (device: DeviceDescriptor) in DaemonMicrophoneDriverSimulator(deviceID: device.deviceID, name: device.name) }
+
+        let before = try await app.microphoneDriverStatus()
+        #expect(Set(before.openSimulators.map(\.name)) == ["iPhone A", "iPhone B"])
+        #expect(before.simulatorsWithoutSound == [named(silent)])
+
+        _ = try await app.changeMicrophoneDriver(.install)
+        let lifecycle = { await adapter.recordedEvents().filter { $0.stage == .start || $0.stage == .stop } }
+        #expect(try await lifecycle().isEmpty)
+
+        let after = try await app.changeMicrophoneDriver(.install, restartSimulators: true)
+        #expect(after.status == .installed)
+        #expect(try await lifecycle().map(\.deviceID) == [silent.deviceID, silent.deviceID])
+        let wire = DaemonWireMapper.microphoneDriver(after)
+        #expect(wire.openSimulators.count == 2)
+        #expect(wire.simulatorsWithoutSound.map(\.deviceId) == [silent.deviceID.rawValue])
         _ = await app.beginShutdown().value
     }
 

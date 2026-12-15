@@ -14,6 +14,9 @@ import TrailRuntime
 /// so both run only on an explicit request and show the macOS authorization prompt. Reading the
 /// status never prompts.
 public actor TrailMicrophoneDriver {
+    /// The `reason` of the error when the person dismisses the administrator prompt: not a failure.
+    public static let authorizationCancelled = "authorization_cancelled"
+
     public enum Status: String, Sendable, Equatable {
         /// Core Audio lists the device, and it is the version this Trail carries.
         case installed
@@ -242,11 +245,15 @@ public actor TrailMicrophoneDriver {
 
     /// Core Audio restarts in the background. Wait briefly for the device list to follow.
     private func settle(expectingDevice: Bool) async throws -> Status {
+        var polls = 0
         for _ in 0..<40 {
+            polls += 1
             if (findDevice() != nil) == expectingDevice { break }
             try await sleep(250_000_000)
         }
-        return status()
+        let status = status()
+        Self.logger.debug("Trail Microphone settled after Core Audio restarted", ["polls": .public(polls)])
+        return status
     }
 
     private func runAsAdministrator(_ commands: [String], prompt: String) async throws {
@@ -263,7 +270,8 @@ public actor TrailMicrophoneDriver {
                 throw TrailError(
                     code: .capabilityUnavailable,
                     message: "The administrator authorization was cancelled.",
-                    retryable: true
+                    retryable: true,
+                    details: [.init(key: "reason", value: Self.authorizationCancelled)]
                 )
             }
             Self.logger.debug("Trail Microphone installation step failed", ["stderr": .private(result.standardError.suffix(2_000))])

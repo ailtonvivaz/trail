@@ -15,8 +15,17 @@ protocol DesktopMicrophoneServicing: Sendable {
     func setMicrophone(_ selection: MicrophoneSelection, deviceID: String) async throws
     func saveMicrophonePreset(_ preset: MicrophonePreset) async throws
     func deleteMicrophonePreset(id: String, applicationID: String) async throws
-    /// Installs Trail Microphone; the status after it.
-    func installMicrophoneDriver() async throws -> MicrophoneDriverState
+    /// Trail Microphone's status and the open simulators; never prompts.
+    func microphoneDriver() async throws -> MicrophoneDriverState
+    /// Trail Microphone's status as the daemon pushes it (topic `microphoneDriver`): a snapshot on
+    /// subscribe, then every change.
+    func microphoneDriverChanges() async -> AsyncThrowingStream<DesktopObserved<MicrophoneDriverState>, any Error>
+    /// Installs (or updates) or removes Trail Microphone; the state after it. With `restartSimulators`
+    /// the daemon restarts the simulators the change left without sound.
+    func changeMicrophoneDriver(
+        _ action: MicrophoneDriverAction,
+        restartSimulators: Bool
+    ) async throws -> MicrophoneDriverState
 }
 
 extension DesktopMicrophoneServicing {
@@ -47,7 +56,18 @@ extension DesktopMicrophoneServicing {
         throw DesktopMicrophoneUnavailable()
     }
 
-    func installMicrophoneDriver() async throws -> MicrophoneDriverState {
+    func microphoneDriver() async throws -> MicrophoneDriverState {
+        throw DesktopMicrophoneUnavailable()
+    }
+
+    func microphoneDriverChanges() async -> AsyncThrowingStream<DesktopObserved<MicrophoneDriverState>, any Error> {
+        AsyncThrowingStream { $0.finish(throwing: DesktopMicrophoneUnavailable()) }
+    }
+
+    func changeMicrophoneDriver(
+        _ action: MicrophoneDriverAction,
+        restartSimulators: Bool
+    ) async throws -> MicrophoneDriverState {
         throw DesktopMicrophoneUnavailable()
     }
 }
@@ -92,7 +112,21 @@ extension TrailDesktopService: DesktopMicrophoneServicing {
         _ = try await client.deleteMicrophonePreset(id: id, applicationID: applicationID)
     }
 
-    func installMicrophoneDriver() async throws -> MicrophoneDriverState {
-        try await client.changeMicrophoneDriver(.install)
+    func microphoneDriver() async throws -> MicrophoneDriverState {
+        try await client.microphoneDriver()
+    }
+
+    func microphoneDriverChanges() async -> AsyncThrowingStream<DesktopObserved<MicrophoneDriverState>, any Error> {
+        Self.desktopObservation(
+            client.observe(TrailObservationTopic<MicrophoneDriverState>.microphoneDriver),
+            topic: "microphoneDriver"
+        ) { $0 }
+    }
+
+    func changeMicrophoneDriver(
+        _ action: MicrophoneDriverAction,
+        restartSimulators: Bool
+    ) async throws -> MicrophoneDriverState {
+        try await client.changeMicrophoneDriver(action, restartSimulators: restartSimulators)
     }
 }

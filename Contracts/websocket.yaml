@@ -744,6 +744,7 @@ components:
         - $ref: "#/components/schemas/ObserveMicrophoneValue"
         - $ref: "#/components/schemas/ObserveMicrophonePresetsValue"
         - $ref: "#/components/schemas/ObserveMicrophoneInputLevelValue"
+        - $ref: "#/components/schemas/ObserveMicrophoneDriverValue"
         - $ref: "#/components/schemas/ObserveLocationTripValue"
         - $ref: "#/components/schemas/ObserveLocationTripPathValue"
         - $ref: "#/components/schemas/ObserveDeviceDriversValue"
@@ -766,6 +767,9 @@ components:
     ObserveMicrophoneInputLevelValue:
       description: Topic `microphoneInputLevel`. The live level of one of the Mac's inputs.
       $ref: "./openapi.yaml#/components/schemas/MicrophoneInputLevel"
+    ObserveMicrophoneDriverValue:
+      description: Topic `microphoneDriver`. Trail Microphone on this Mac and the open simulators without sound.
+      $ref: "./openapi.yaml#/components/schemas/MicrophoneDriverState"
     ObserveCameraValue:
       description: >-
         Topic `camera`; a reading (see x-trail-topic-reading) of the device's Camera runtime health, the
@@ -1362,6 +1366,15 @@ x-trail-topics:
       The daemon opens the input while someone subscribes and sends its level ten times a second; it closes
       the input when the last subscriber leaves. Subscribing never requests microphone access: without it the
       value says why, and the daemon tries again when access changes.
+  - name: microphoneDriver
+    class: state
+    scope: global
+    params: none
+    payload: openapi.yaml#/components/schemas/MicrophoneDriverState
+    source: >-
+      Sent on subscription, after each install or removal, when a device starts or stops and when the Mac's
+      audio devices change (Core Audio restarting included); signals within 300 ms are one read and an
+      unchanged state is not re-sent. Reading never prompts.
   - name: microphone
     class: state
     scope: device

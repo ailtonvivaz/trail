@@ -11,7 +11,7 @@ enum MicrophoneTool {
                 tool: Tool(
                     name: "get_microphone",
                     title: "Read microphone",
-                    description: "Reads the simulated microphone sources (file, speech, silence) and recent recordings. They need Trail Microphone on the Mac: if none is listed, ask the user to run trail microphone driver install. Agents never use the Mac's own microphone.",
+                    description: "Reads the simulated microphone sources (file, speech, silence) and recent recordings. They need Trail Microphone on the Mac: if none is listed, ask the user to run trail microphone driver install. unsupportedReason restartRequired: the simulator lost sound when the Mac's sound restarted; restarting it (stop_device, operation restart) fixes it. Agents never use the Mac's own microphone.",
                     inputSchema: TrailMCPSchema.rootObject(properties: TrailMCPToolSupport.inputProperties()),
                     annotations: TrailMCPToolSupport.readOnlyAnnotations(title: "Read microphone"),
                     outputSchema: outputSchema

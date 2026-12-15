@@ -32,6 +32,8 @@ final class DesktopAppState {
     let settings: DesktopSettingsController
     /// What each platform needs before it has a device, and its setup job (`platformSetup` topic).
     let platformSetup: PlatformSetupController
+    /// Settings › Platforms › Trail Microphone (`microphoneDriver` topic).
+    let microphoneDriver: MicrophoneDriverController
     /// The sidebar's search and platform filter; next/previous device walks what it shows.
     let sidebarFilter = DeviceSidebarFilter()
     var selectedDeviceID: String?
@@ -155,6 +157,10 @@ final class DesktopAppState {
             commandLinkService: service as? any DesktopCommandLinkServicing
         )
         platformSetup = PlatformSetupController(service: service as? any DesktopPlatformSetupServicing)
+        microphoneDriver = MicrophoneDriverController(
+            service: service,
+            restartSimulator: { _ = try await service.restartDevice(deviceID: $0) }
+        )
         operability = DesktopRuntimeOperabilityController(service: service)
         operability.onDaemonConnectionLost = { [weak self] in
             self?.reconnectDaemon()

@@ -2017,7 +2017,7 @@ paths:
   /v0/microphone-driver-changes:
     post:
       operationId: changeMicrophoneDriver
-      description: Installs or removes Trail Microphone. Shows the macOS administrator prompt and restarts Core Audio, which interrupts sound on the Mac for a moment.
+      description: Installs or removes Trail Microphone. Shows the macOS administrator prompt and restarts Core Audio, which interrupts sound on the Mac for a moment and leaves open simulators without sound until they restart (restartSimulators restarts them).
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -13946,15 +13946,33 @@ components:
           type: string
           enum: [install, remove]
           description: install builds and installs the driver, or updates an older one. remove uninstalls it.
+        restartSimulators:
+          type: boolean
+          description: After the change, restart every open simulator that lost sound with it. Changing the driver restarts Core Audio, and an open iOS Simulator has no sound until it restarts. Defaults to false.
+    MicrophoneDriverSimulator:
+      type: object
+      additionalProperties: false
+      required: [deviceId, name]
+      properties:
+        deviceId: { type: string }
+        name: { type: string }
     MicrophoneDriverState:
       type: object
       additionalProperties: false
-      required: [status]
+      required: [status, openSimulators, simulatorsWithoutSound]
       properties:
         status:
           type: string
           enum: [installed, missing, outdated, not_loaded]
           description: The virtual input simulators use for file and speech sources. installed is ready. missing is not installed. outdated is an older driver, install again to update it. not_loaded is current but Core Audio does not list it yet.
+        openSimulators:
+          type: array
+          description: The open iOS simulators. Installing or removing the driver restarts Core Audio, which leaves each of them without sound until it restarts.
+          items: { $ref: "#/components/schemas/MicrophoneDriverSimulator" }
+        simulatorsWithoutSound:
+          type: array
+          description: Open iOS simulators that started before Core Audio last restarted, for any reason. They have no sound, and no simulated microphone, until they restart.
+          items: { $ref: "#/components/schemas/MicrophoneDriverSimulator" }
     MicrophoneState:
       type: object
       additionalProperties: false
@@ -13967,7 +13985,7 @@ components:
           items: { type: string }
         unsupportedReason:
           type: string
-          description: Why no source is offered. physicalDevice, androidCaptureUnavailable, driverRequired (install Trail Microphone on the Mac), or unavailable.
+          description: Why no source is offered. physicalDevice, androidCaptureUnavailable, driverRequired (install Trail Microphone on the Mac), restartRequired (the simulator started before Core Audio last restarted and has no sound until it restarts), or unavailable.
         source:
           type: string
           description: Active input, off when released, releasing when restoration needs a retry, or unsupported.

@@ -95,17 +95,22 @@ struct TrailClientMicrophoneWireTests {
         #expect(wireValues == MicrophoneDriverState.Status.allCases.map(\.rawValue))
     }
 
-    @Test("Install and remove send their action and return the status after the change")
+    @Test("Install and remove send their action and restart choice, and return the state after the change")
     func driverChange() async throws {
         let api = MicrophoneAPIStub(driverStatus: .installed)
         let wire = OpenAPIWireClient(api: api)
         let installed = try await wire.changeMicrophoneDriver(
-            .install, clientKind: .cli, clientInstanceID: "test-install"
+            .install, restartSimulators: true, clientKind: .cli, clientInstanceID: "test-install"
         )
-        #expect(installed == MicrophoneDriverState(status: .installed))
-        _ = try await wire.changeMicrophoneDriver(.remove, clientKind: .cli, clientInstanceID: "test-remove")
-        let actions = await api.driverActions
-        #expect(actions == [.install, .remove])
+        let simulator = MicrophoneDriverState.Simulator(deviceID: "ios-simulator:A", name: "iPhone A")
+        #expect(installed == MicrophoneDriverState(
+            status: .installed, openSimulators: [simulator], simulatorsWithoutSound: [simulator]
+        ))
+        _ = try await wire.changeMicrophoneDriver(
+            .remove, restartSimulators: false, clientKind: .cli, clientInstanceID: "test-remove"
+        )
+        #expect(await api.driverActions == [.install, .remove])
+        #expect(await api.driverRestarts == [true, nil])
     }
 
     @Test("Saving a loop returns its assigned identifier and the same collection the app observes")
@@ -176,6 +181,7 @@ private actor MicrophoneAPIStub: APIProtocol {
     private let driverStatus: Components.Schemas.MicrophoneDriverState.StatusPayload
     private(set) var driverRead: Operations.GetMicrophoneDriver.Input?
     private(set) var driverActions: [Components.Schemas.MicrophoneDriverChangeRequest.ActionPayload] = []
+    private(set) var driverRestarts: [Bool?] = []
 
     init(driverStatus: Components.Schemas.MicrophoneDriverState.StatusPayload = .missing) {
         self.driverStatus = driverStatus
@@ -187,7 +193,7 @@ private actor MicrophoneAPIStub: APIProtocol {
         driverRead = input
         return .ok(.init(
             headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),
-            body: .json(.init(status: driverStatus))
+            body: .json(.init(status: driverStatus, openSimulators: [], simulatorsWithoutSound: []))
         ))
     }
 
@@ -195,11 +201,14 @@ private actor MicrophoneAPIStub: APIProtocol {
         _ input: Operations.ChangeMicrophoneDriver.Input
     ) async throws -> Operations.ChangeMicrophoneDriver.Output {
         switch input.body {
-        case let .json(body): driverActions.append(body.action)
+        case let .json(body):
+            driverActions.append(body.action)
+            driverRestarts.append(body.restartSimulators)
         }
+        let simulator = Components.Schemas.MicrophoneDriverSimulator(deviceId: "ios-simulator:A", name: "iPhone A")
         return .ok(.init(
             headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),
-            body: .json(.init(status: driverStatus))
+            body: .json(.init(status: driverStatus, openSimulators: [simulator], simulatorsWithoutSound: [simulator]))
         ))
     }
 

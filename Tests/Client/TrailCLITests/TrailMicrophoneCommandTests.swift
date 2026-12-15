@@ -61,6 +61,43 @@ struct TrailMicrophoneCommandTests {
         #expect(backend.driverActions.withLock { $0 }.isEmpty)
     }
 
+    @Test("driver status names the simulators without sound and how to restart them")
+    func driverStatusWithoutSound() async throws {
+        let backend = MicrophoneBackend()
+        backend.driver.withLock { $0 = .installed }
+        backend.withoutSound.withLock { $0 = [.init(deviceID: "ios-simulator:A", name: "iPhone A")] }
+        try await TrailCommand.execute(arguments: ["microphone", "driver"], environment: backend.environment)
+        let output = backend.output.withLock { $0 }
+        #expect(output.contains("iPhone A (ios-simulator:A)"))
+        #expect(output.contains("trail devices restart <device>"))
+    }
+
+    @Test("A simulator without sound says to restart it")
+    func restartRequired() {
+        let state = MicrophoneState(
+            deviceID: "ios-simulator:A", supportedSources: [], unsupportedReason: "restartRequired", source: "unsupported",
+            injecting: false, pending: false, permission: "unavailable", history: []
+        )
+        #expect(microphoneDescription(state).contains("trail devices restart ios-simulator:A"))
+    }
+
+    @Test("driver install and remove pass --restart-simulators, off by default")
+    func driverRestartSimulators() async throws {
+        let backend = MicrophoneBackend()
+        try await TrailCommand.execute(
+            arguments: ["microphone", "driver", "install", "--json"], environment: backend.environment
+        )
+        try await TrailCommand.execute(
+            arguments: ["microphone", "driver", "install", "--restart-simulators", "--json"], environment: backend.environment
+        )
+        try await TrailCommand.execute(
+            arguments: ["microphone", "driver", "remove", "--confirm", "--restart-simulators", "--json"],
+            environment: backend.environment
+        )
+        #expect(backend.driverActions.withLock { $0 } == [.install, .install, .remove])
+        #expect(backend.driverRestarts.withLock { $0 } == [false, true, true])
+    }
+
     @Test("driver status emits the stable envelope")
     func driverStatusJSON() async throws {
         let backend = MicrophoneBackend()
@@ -207,6 +244,8 @@ private final class MicrophoneBackend: Sendable {
     let deletions = Mutex<[String]>([])
     let driver = Mutex(MicrophoneDriverState.Status.missing)
     let driverActions = Mutex<[MicrophoneDriverAction]>([])
+    let driverRestarts = Mutex<[Bool]>([])
+    let withoutSound = Mutex<[MicrophoneDriverState.Simulator]>([])
 
     static func state(_ deviceID: String, _ source: String) -> MicrophoneState {
         MicrophoneState(
@@ -251,9 +290,15 @@ private final class MicrophoneBackend: Sendable {
                 self.selections.withLock { $0.append(selection) }
                 return Self.state(deviceID, selection.source)
             },
-            microphoneDriver: { MicrophoneDriverState(status: self.driver.withLock { $0 }) },
-            changeMicrophoneDriver: { action in
+            microphoneDriver: {
+                let silent = self.withoutSound.withLock { $0 }
+                return MicrophoneDriverState(
+                    status: self.driver.withLock { $0 }, openSimulators: silent, simulatorsWithoutSound: silent
+                )
+            },
+            changeMicrophoneDriver: { action, restart in
                 self.driverActions.withLock { $0.append(action) }
+                self.driverRestarts.withLock { $0.append(restart) }
                 return MicrophoneDriverState(status: action == .install ? .installed : .missing)
             },
             openSessionHold: { _ in throw unexpected },

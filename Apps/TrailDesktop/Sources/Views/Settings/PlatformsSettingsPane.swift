@@ -172,6 +172,8 @@ struct PlatformsSettingsPane: View {
                         .foregroundStyle(.red)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+
+                MicrophoneDriverRow(controller: state.microphoneDriver)
             }
 
             if let skew = probe.toolchain?.payloadSkew {

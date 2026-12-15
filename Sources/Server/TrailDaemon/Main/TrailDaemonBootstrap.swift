@@ -687,6 +687,10 @@ private struct MicrophoneDriverAdapter: DaemonMicrophoneDriverControlling {
         Self.map(try await driver.remove())
     }
 
+    func lostSound(udid: String) -> Bool {
+        IOSSimulatorSound.lostSound(udid: udid)
+    }
+
     private static func map(_ status: TrailMicrophoneDriver.Status) -> DaemonMicrophoneDriverStatus {
         switch status {
         case .installed: .installed

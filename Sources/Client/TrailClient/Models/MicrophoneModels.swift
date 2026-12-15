@@ -106,10 +106,30 @@ public struct MicrophoneDriverState: Codable, Equatable, Sendable {
         case notLoaded = "not_loaded"
     }
 
-    public let status: Status
+    /// An open iOS Simulator, by device ID and name.
+    public struct Simulator: Codable, Hashable, Sendable, Identifiable {
+        public let deviceID: String
+        public let name: String
+        public var id: String { deviceID }
 
-    public init(status: Status) {
+        public init(deviceID: String, name: String) {
+            self.deviceID = deviceID
+            self.name = name
+        }
+    }
+
+    public let status: Status
+    /// Open iOS simulators. Installing or removing the driver restarts Core Audio, which leaves each
+    /// of them without sound until it restarts.
+    public let openSimulators: [Simulator]
+    /// Open iOS simulators booted before Core Audio last restarted: no sound, and no simulated
+    /// microphone, until they restart.
+    public let simulatorsWithoutSound: [Simulator]
+
+    public init(status: Status, openSimulators: [Simulator] = [], simulatorsWithoutSound: [Simulator] = []) {
         self.status = status
+        self.openSimulators = openSimulators
+        self.simulatorsWithoutSound = simulatorsWithoutSound
     }
 }
 

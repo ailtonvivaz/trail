@@ -109,7 +109,9 @@ final class MicrophoneController {
     private(set) var pendingSimulating: Bool?
     /// Turning the switch on without Trail Microphone asks first: installing it needs an
     /// administrator password and interrupts the Mac's sound.
-    var confirmingDriverInstall = false
+    var driverChange: MicrophoneDriverChange?
+    /// The simulators open when the confirmation was prepared; they lose sound with the change.
+    private(set) var driverOpenSimulators: [String] = []
     /// Installed, but Core Audio has not loaded it yet (a restart of the Mac may be needed).
     private(set) var driverNotLoaded = false
     /// The switch turns on once the installed driver shows up in the state.
@@ -147,6 +149,9 @@ final class MicrophoneController {
 
     /// Speech this window chose is being prepared (the first one of a daemon run takes about a second).
     var isPreparingSpeech: Bool { isApplying && usedDraft?.source == .speech && usedDraft?.isComplete == true }
+
+    /// The simulator lost its sound when the Mac's sound restarted; it offers no source until it restarts.
+    var needsRestart: Bool { state?.unsupportedReason == "restartRequired" }
 
     /// Every source plays through Trail Microphone, and it is not installed.
     var needsDriver: Bool { state?.unsupportedReason == "driverRequired" }
@@ -318,7 +323,7 @@ final class MicrophoneController {
     func setSimulating(_ on: Bool) {
         guard pendingSimulating == nil else { return }
         if on, needsDriver {
-            confirmingDriverInstall = true
+            confirmDriverInstall()
             return
         }
         pendingSimulating = on
@@ -386,10 +391,29 @@ final class MicrophoneController {
         }
     }
 
+    /// Reads the open simulators just before asking, so the confirmation names the ones that lose sound.
+    private func confirmDriverInstall() {
+        presentedError = nil
+        let service = self.service
+        Task { [weak self] in
+            do {
+                let driver = try await service.microphoneDriver()
+                self?.driverOpenSimulators = driver.openSimulators.map(\.name)
+                self?.driverChange = .installing(over: driver.status)
+            } catch is CancellationError {
+                DesktopLog.application.debug("Microphone driver read cancelled")
+            } catch {
+                DesktopLog.application.error("Microphone driver read failed code=\(error: error)")
+                self?.presentedError = PresentationError.map(error)
+            }
+        }
+    }
+
     /// Installs Trail Microphone, then turns the switch on. macOS asks for an administrator
-    /// password; the person confirmed that when turning the switch on. The switch stays pending
-    /// until the `microphone` topic reports the new sources.
-    func installDriverAndSimulate() {
+    /// password; the person confirmed that when turning the switch on, and chose whether the
+    /// simulators that lose sound restart. The switch stays pending until the `microphone` topic
+    /// reports the new sources.
+    func installDriverAndSimulate(restartSimulators: Bool) {
         guard !isInstallingDriver else { return }
         presentedError = nil
         driverNotLoaded = false
@@ -398,7 +422,7 @@ final class MicrophoneController {
         let service = self.service
         Task { [weak self] in
             do {
-                let status = try await service.installMicrophoneDriver()
+                let status = try await service.changeMicrophoneDriver(.install, restartSimulators: restartSimulators)
                 guard let self else { return }
                 isInstallingDriver = false
                 guard status.status == .installed else {
@@ -406,21 +430,27 @@ final class MicrophoneController {
                     pendingSimulating = nil
                     return
                 }
+                // The daemon saw the driver loaded. The switch turns on once this device offers its
+                // sources, which waits for the device to boot again when the install restarted it.
                 simulateWhenDriverLoads = true
                 simulateIfDriverLoaded()
-                // Core Audio lists a new driver within moments of its restart. One that never shows
-                // up gives the switch back with the hint to restart the Mac instead of spinning on.
-                try await Task.sleep(for: .seconds(10))
+                try await Task.sleep(for: .seconds(60))
                 guard simulateWhenDriverLoads else { return }
+                DesktopLog.application.debug("Microphone sources did not arrive after the driver install")
                 simulateWhenDriverLoads = false
-                driverNotLoaded = true
                 pendingSimulating = nil
                 return
             } catch is CancellationError {
                 DesktopLog.application.debug("Microphone driver install cancelled")
             } catch {
-                DesktopLog.application.error("Microphone driver install failed code=\(error: error)")
-                self?.presentedError = PresentationError.map(error)
+                let presented = PresentationError.map(error)
+                if presented.reason == "authorization_cancelled" {
+                    // The person dismissed the administrator prompt: nothing to report.
+                    DesktopLog.application.debug("Microphone driver install not authorized")
+                } else {
+                    DesktopLog.application.error("Microphone driver install failed code=\(error: error)")
+                    self?.presentedError = presented
+                }
             }
             self?.isInstallingDriver = false
             self?.pendingSimulating = nil
