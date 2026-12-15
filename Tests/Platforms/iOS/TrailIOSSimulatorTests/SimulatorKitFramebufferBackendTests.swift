@@ -181,7 +181,8 @@ struct SimulatorKitFramebufferBackendTests {
             queueBlocked.signal()
             releaseQueue.wait()
         }
-        #expect(queueBlocked.wait(timeout: .now() + 1) == .success)
+        // A hang guard, not a budget: a dispatch queue on a loaded machine can take over a second.
+        #expect(queueBlocked.wait(timeout: .now() + 30) == .success)
 
         for index in 0 ..< 1_000 {
             fixture.emitFrame(descriptor: descriptors[index.isMultiple(of: 2) ? 1 : 0])
@@ -191,7 +192,7 @@ struct SimulatorKitFramebufferBackendTests {
             events.withLock { $0.append("queue-tail") }
         }
         releaseQueue.signal()
-        #expect(latestDelivered.wait(timeout: .now() + 1) == .success)
+        #expect(latestDelivered.wait(timeout: .now() + 30) == .success)
         callbackQueue.sync {}
 
         #expect(events.withLock { $0 } == ["first", "queue-tail", "latest"])
