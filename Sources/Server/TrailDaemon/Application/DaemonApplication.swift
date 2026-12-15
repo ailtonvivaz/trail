@@ -3950,9 +3950,11 @@ private let deviceModelStore: DaemonDeviceModelStore
         validated: DaemonActionBatchWire.Validated
     ) async throws -> ActionPlanResult {
         try requireAdmission()
-        if let device = await runtimeService.knownDevice(deviceID) {
-            try validated.plan.requireErasureConfirmation(on: device, subject: "batch")
+        // Fail closed: without the device's descriptor Trail cannot tell a physical device apart.
+        guard let device = await runtimeService.knownDevice(deviceID) else {
+            throw TrailError(code: .deviceNotFound, message: "The device is not known to Trail.")
         }
+        try validated.plan.requireErasureConfirmation(on: device, subject: "batch")
         return try await actionBatches.run(
             batchID: batchID,
             deviceID: deviceID,
