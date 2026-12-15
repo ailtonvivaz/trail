@@ -11,8 +11,9 @@ struct MicrophoneInspectorView: View {
     var showApplications: (() -> Void)?
 
     @State private var confirmingInstall = false
-    @State private var saving = false
-    @State private var presetName = ""
+    /// The source being renamed, and the name typed for it.
+    @State private var renaming: MicrophonePreset?
+    @State private var newName = ""
     @State private var preview = MicrophonePreview()
     @State private var languages: [String] = []
     /// The text being typed; it becomes the draft's when the field loses focus or on Return.
@@ -40,6 +41,7 @@ struct MicrophoneInspectorView: View {
             .onChange(of: controller.draft.language) { controller.apply() }
             .onChange(of: controller.draft.fileURL) { controller.apply() }
             .onChange(of: controller.draft.loop) { controller.apply() }
+            .onChange(of: controller.draft.input) { controller.apply() }
             .task(id: controller.isPreparingSpeech) {
                 showsPreparing = false
                 guard controller.isPreparingSpeech else { return }
@@ -103,8 +105,8 @@ struct MicrophoneInspectorView: View {
                 driverSection
             }
             sourceSection
-            if controller.draft.canSave || !controller.presets.isEmpty {
-                savedSection
+            if controller.isSimulating || !controller.presets.isEmpty {
+                recentsSection
             }
         }
         .formStyle(.grouped)
@@ -205,9 +207,31 @@ struct MicrophoneInspectorView: View {
                 }
             }
             Toggle(isOn: draft.loop) { Text("microphone.file.repeat") }
-        case .silence, .host:
+        case .host:
+            Picker(selection: draft.input) {
+                Text(defaultInputTitle).tag(String?.none)
+                ForEach(controller.inputs) { input in
+                    Text(verbatim: input.name).tag(Optional(input.id))
+                }
+            } label: {
+                Text("microphone.input")
+            }
+            if controller.isRecording, let level = controller.state?.level {
+                LabeledContent {
+                    ProgressView(value: level).progressViewStyle(.linear).frame(maxWidth: 160)
+                } label: {
+                    Text("microphone.level")
+                }
+            }
+        case .silence:
             EmptyView()
         }
+    }
+
+    /// The default input, with the device macOS uses for it now.
+    private var defaultInputTitle: LocalizedStringResource {
+        if let name = controller.defaultInputName { return "microphone.input.default \(name)" }
+        return "microphone.input.default_plain"
     }
 
     /// The typed text becomes the draft's, and the source when the switch is on.
@@ -225,7 +249,7 @@ struct MicrophoneInspectorView: View {
     /// One row for speech and a file: listen on this Mac, where the audio is, and whether this Mac
     /// also plays it when the app listens.
     private var player: some View {
-        TimelineView(.animation(paused: !preview.isPlaying)) { context in
+        TimelineView(.animation(paused: !preview.isPlaying && !controller.isRecording)) { context in
             HStack(spacing: 8) {
                 Button {
                     if preview.isPlaying { preview.stop() } else { preview.play(controller.draft) }
@@ -236,9 +260,12 @@ struct MicrophoneInspectorView: View {
                 .disabled(!MicrophonePreview.canPlay(controller.draft))
                 .help(Text(previewTitle))
                 .accessibilityLabel(Text(previewTitle))
-                ProgressView(value: preview.progress(at: context.date))
+                // While the app records, where the audio it hears is; otherwise the listen on this Mac.
+                ProgressView(value: preview.isPlaying
+                             ? preview.progress(at: context.date)
+                             : controller.listeningProgress(at: context.date) ?? 0)
                     .progressViewStyle(.linear)
-                if let duration = preview.duration {
+                if let duration = preview.duration ?? (controller.draft == controller.usedDraft ? controller.state?.audioDuration : nil) {
                     Text(Duration.seconds(duration), format: .time(pattern: .minuteSecond))
                         .font(.callout)
                         .monospacedDigit()
@@ -280,6 +307,8 @@ struct MicrophoneInspectorView: View {
     private var footer: some View {
         if let other = controller.followsOtherApplication {
             Text("microphone.footer.other_application \(other)")
+        } else if controller.inputDisconnected {
+            Label { Text("microphone.input.lost") } icon: { Image(systemName: "exclamationmark.triangle") }
         } else if !controller.isSimulating {
             Text("microphone.footer.off")
         } else {
@@ -318,56 +347,40 @@ struct MicrophoneInspectorView: View {
         }
     }
 
-    private var savedSection: some View {
+    /// The app's sources: pinned first, then the ones it heard most recently. A click uses one.
+    private var recentsSection: some View {
         Section {
-            if controller.presets.isEmpty {
-                Text("microphone.saved.empty").foregroundStyle(.secondary)
+            if controller.recents.isEmpty {
+                Text("microphone.recents.empty").foregroundStyle(.secondary)
             }
-            ForEach(controller.presets) { preset in
+            ForEach(controller.recents) { preset in
                 MicrophonePresetRow(
                     preset: preset,
                     canUse: controller.offeredSources.contains(DesktopMicrophoneSource(rawValue: preset.selection.source) ?? .speech),
                     use: { controller.use(preset) },
-                    edit: { controller.edit(preset) },
-                    delete: { controller.delete(preset) }
+                    pin: { controller.setPinned(!preset.pinned, preset) },
+                    rename: {
+                        newName = preset.name
+                        renaming = preset
+                    },
+                    remove: { controller.delete(preset) }
                 )
             }
         } header: {
-            HStack {
-                Text("microphone.saved")
-                Spacer()
-                Button {
-                    presetName = ""
-                    saving = true
-                } label: {
-                    Label { Text("microphone.save") } icon: { Image(systemName: "plus") }
-                }
-                .buttonStyle(.borderless)
-                .disabled(!controller.draft.canSave || !controller.draft.isComplete || controller.isBusy)
-                .popover(isPresented: $saving, arrowEdge: .bottom) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        TextField(text: $presetName) { Text("microphone.save.name") }
-                            .onSubmit(save)
-                        HStack {
-                            Spacer()
-                            Button { saving = false } label: { Text("action.cancel") }
-                                .keyboardShortcut(.cancelAction)
-                            Button(action: save) { Text("microphone.save.confirm") }
-                                .keyboardShortcut(.defaultAction)
-                                .disabled(presetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                    }
-                    .padding()
-                    .frame(width: 240)
-                }
+            Text("microphone.recents")
+        }
+        .alert(
+            Text("microphone.recents.rename.title"),
+            isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
+        ) {
+            TextField(text: $newName) { Text("microphone.recents.rename.title") }
+            Button(role: .cancel) {} label: { Text("action.cancel") }
+            Button {
+                if let renaming { controller.rename(renaming, to: newName) }
+            } label: {
+                Text("microphone.recents.rename.confirm")
             }
         }
-    }
-
-    private func save() {
-        guard !presetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        controller.save(name: presetName)
-        saving = false
     }
 
     private func chooseFile() {
@@ -415,40 +428,61 @@ private struct MicrophonePresetRow: View {
     let preset: MicrophonePreset
     let canUse: Bool
     let use: () -> Void
-    let edit: () -> Void
-    let delete: () -> Void
+    let pin: () -> Void
+    let rename: () -> Void
+    let remove: () -> Void
 
     private var source: DesktopMicrophoneSource {
         DesktopMicrophoneSource(rawValue: preset.selection.source) ?? .speech
     }
 
-    private var summary: String {
-        preset.selection.text ?? preset.selection.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""
+    /// A file deleted or moved since: it can no longer play.
+    private var missing: Bool {
+        preset.selection.path.map { !FileManager.default.fileExists(atPath: $0) } ?? false
     }
+
+    private var usable: Bool { canUse && !missing }
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: source.systemImage).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: preset.name).lineLimit(1)
-                Text(verbatim: summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(verbatim: preset.name)
+                    .lineLimit(1)
+                    .foregroundStyle(missing ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                subtitle.font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
+            Button(action: pin) {
+                Image(systemName: preset.pinned ? "pin.fill" : "pin")
+            }
+            .buttonStyle(.borderless)
+            .help(Text(preset.pinned ? "microphone.recents.unpin" : "microphone.recents.pin"))
+            .accessibilityLabel(Text(preset.pinned ? "microphone.recents.unpin" : "microphone.recents.pin"))
         }
         .contentShape(.rect)
-        .onTapGesture { if canUse { use() } }
+        .onTapGesture(count: 2, perform: rename)
+        .onTapGesture { if usable { use() } }
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { if canUse { use() } }
+        .accessibilityAction { if usable { use() } }
         .contextMenu {
             Button(action: use) { Text("microphone.use") }
-                .disabled(!canUse)
-            Button(action: edit) {
-                Label { Text("microphone.saved.edit") } icon: { Image(systemName: "pencil") }
-            }
+                .disabled(!usable)
+            Button(action: pin) { Text(preset.pinned ? "microphone.recents.unpin" : "microphone.recents.pin") }
+            Button(action: rename) { Text("microphone.recents.rename") }
             Divider()
-            Button(role: .destructive, action: delete) {
-                Label { Text("microphone.saved.delete") } icon: { Image(systemName: "trash") }
-            }
+            Button(role: .destructive, action: remove) { Text("microphone.recents.remove") }
+        }
+    }
+
+    @ViewBuilder
+    private var subtitle: some View {
+        if missing {
+            Text("microphone.recents.missing")
+        } else if let usedAt = preset.usedAt {
+            Text(Date(timeIntervalSince1970: usedAt), format: .relative(presentation: .named))
+        } else if let language = preset.selection.language {
+            Text(verbatim: Locale.current.localizedString(forIdentifier: language) ?? language)
         }
     }
 }

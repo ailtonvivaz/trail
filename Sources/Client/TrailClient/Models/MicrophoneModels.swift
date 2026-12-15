@@ -6,6 +6,11 @@ public struct MicrophoneSelection: Codable, Hashable, Sendable {
     public let text: String?
     public let voice: String?
     public let language: String?
+    /// The Mac's input a host source plays, by its ID; nil follows the Mac's default input.
+    public let input: String?
+
+    /// The most characters speech plays.
+    public static let speechLimit = 256
 
     public init(
         source: String,
@@ -14,7 +19,8 @@ public struct MicrophoneSelection: Codable, Hashable, Sendable {
         loop: Bool? = nil,
         text: String? = nil,
         voice: String? = nil,
-        language: String? = nil
+        language: String? = nil,
+        input: String? = nil
     ) {
         self.source = source
         self.applicationID = applicationID
@@ -23,24 +29,43 @@ public struct MicrophoneSelection: Codable, Hashable, Sendable {
         self.text = text
         self.voice = voice
         self.language = language
+        self.input = input
     }
 
     private enum CodingKeys: String, CodingKey {
-        case source, path, loop, text, voice, language
+        case source, path, loop, text, voice, language, input
         case applicationID = "applicationId"
     }
 }
 
+/// One of the Mac's audio inputs, as macOS names it.
+public struct MicrophoneInput: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+/// A source kept for an app: pinned until deleted, or one of the few the app heard most recently
+/// (unpinned, recorded and named by the daemon).
 public struct MicrophonePreset: Codable, Hashable, Sendable, Identifiable {
     /// Send an empty identifier when creating a new preset.
     public let id: String
     public let name: String
     public let selection: MicrophoneSelection
+    public let pinned: Bool
+    /// When the app last heard it, in seconds since the Unix epoch.
+    public let usedAt: Double?
 
-    public init(id: String = "", name: String, selection: MicrophoneSelection) {
+    public init(id: String = "", name: String, selection: MicrophoneSelection, pinned: Bool = true, usedAt: Double? = nil) {
         self.id = id
         self.name = name
         self.selection = selection
+        self.pinned = pinned
+        self.usedAt = usedAt
     }
 }
 
@@ -92,6 +117,14 @@ public struct MicrophoneState: Codable, Equatable, Sendable {
     public let history: [MicrophoneEvent]
     /// Measured audio level in 0...1, or nil when no measurement is available.
     public let level: Double?
+    /// The source the device plays, with its fields; nil when off.
+    public let selection: MicrophoneSelection?
+    /// Seconds of audio a file or speech source plays at each recording, its first silence included.
+    public let audioDuration: Double?
+    /// The Mac's inputs a host source can play, when the device offers it.
+    public let inputs: [MicrophoneInput]
+    /// The input the Mac uses by default.
+    public let defaultInput: String?
 
     public init(
         deviceID: String,
@@ -103,7 +136,11 @@ public struct MicrophoneState: Codable, Equatable, Sendable {
         pending: Bool,
         permission: String,
         history: [MicrophoneEvent],
-        level: Double? = nil
+        level: Double? = nil,
+        selection: MicrophoneSelection? = nil,
+        audioDuration: Double? = nil,
+        inputs: [MicrophoneInput] = [],
+        defaultInput: String? = nil
     ) {
         self.deviceID = deviceID
         self.supportedSources = supportedSources
@@ -115,11 +152,16 @@ public struct MicrophoneState: Codable, Equatable, Sendable {
         self.permission = permission
         self.history = history
         self.level = level
+        self.selection = selection
+        self.audioDuration = audioDuration
+        self.inputs = inputs
+        self.defaultInput = defaultInput
     }
 
     private enum CodingKeys: String, CodingKey {
         case deviceID = "deviceId"
         case supportedSources, unsupportedReason, source, injecting, pending, permission, history, level
+        case selection, audioDuration, inputs, defaultInput
         case applicationID = "applicationId"
     }
 }

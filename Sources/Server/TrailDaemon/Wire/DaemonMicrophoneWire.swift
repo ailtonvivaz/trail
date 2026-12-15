@@ -34,7 +34,26 @@ extension DaemonWireMapper {
                     fileName: $0.fileName
                 )
             },
-            level: state.level
+            level: state.level,
+            selection: state.selection.flatMap(microphoneSelection),
+            audioDuration: state.audioDuration,
+            inputs: state.inputs.prefix(64).map { .init(id: $0.id, name: $0.name) },
+            defaultInput: state.defaultInput
+        )
+    }
+
+    /// A selection with its app; nil without one (the wire always names the app).
+    static func microphoneSelection(_ selection: MicrophoneSelection) -> Components.Schemas.MicrophoneSelection? {
+        guard let applicationID = selection.applicationID else { return nil }
+        return .init(
+            source: selection.source,
+            applicationId: applicationID,
+            path: selection.path,
+            loop: selection.loop,
+            text: selection.text,
+            voice: selection.voice,
+            language: selection.language,
+            input: selection.input
         )
     }
 
@@ -56,7 +75,9 @@ extension DaemonWireMapper {
                         text: selection.text,
                         voice: selection.voice,
                         language: selection.language
-                    )
+                    ),
+                    pinned: preset.pinned,
+                    usedAt: preset.usedAt
                 )
             }
         )

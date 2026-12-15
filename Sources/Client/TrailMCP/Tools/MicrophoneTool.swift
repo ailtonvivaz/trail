@@ -71,19 +71,34 @@ enum MicrophoneTool {
 
     private static let sources = ["file", "speech", "silence", "off"]
 
-    /// The Mac's own input is never offered to an agent.
+    /// What an agent reads: the Mac's own inputs are never offered to it.
+    private struct Simulated: Codable {
+        let deviceId: String
+        let supportedSources: [String]
+        let unsupportedReason: String?
+        let source: String
+        let applicationId: String?
+        let injecting: Bool
+        let pending: Bool
+        let permission: String
+        let history: [MicrophoneEvent]
+        let level: Double?
+        let audioDuration: Double?
+    }
+
     private static func result(_ state: MicrophoneState) throws -> CallTool.Result {
-        let simulated = MicrophoneState(
-            deviceID: state.deviceID,
+        let simulated = Simulated(
+            deviceId: state.deviceID,
             supportedSources: state.supportedSources.filter { $0 != "host" },
             unsupportedReason: state.unsupportedReason,
             source: state.source,
-            applicationID: state.applicationID,
+            applicationId: state.applicationID,
             injecting: state.injecting,
             pending: state.pending,
             permission: state.permission,
             history: state.history,
-            level: state.level
+            level: state.level,
+            audioDuration: state.audioDuration
         )
         return try TrailMCPResult.success(text: "Microphone on \(state.deviceID): \(state.source).", output: simulated)
     }
@@ -93,7 +108,7 @@ enum MicrophoneTool {
         "applicationId": TrailMCPSchema.string(),
         "path": TrailMCPSchema.string(description: "Absolute path to the audio file on the host."),
         "loop": TrailMCPSchema.boolean(),
-        "text": TrailMCPSchema.string(),
+        "text": TrailMCPSchema.string(description: "Up to 256 characters."),
         "voice": TrailMCPSchema.string(description: "Name or identifier of an installed voice."),
         "language": TrailMCPSchema.string(description: "Speech language code, such as en-US."),
     ]
@@ -113,6 +128,7 @@ enum MicrophoneTool {
             "pending": TrailMCPSchema.boolean(),
             "permission": TrailMCPSchema.string(),
             "level": TrailMCPSchema.number(minimum: 0, maximum: 1),
+            "audioDuration": TrailMCPSchema.number(),
             "history": TrailMCPSchema.array(items: TrailMCPSchema.object(
                 properties: [
                     "source": TrailMCPSchema.string(),
@@ -138,6 +154,7 @@ enum MicrophonePresetTools {
         let applicationId: String
         let name: String
         let presetId: String?
+        let pinned: Bool?
     }
 
     private struct Delete: Decodable {
@@ -151,7 +168,7 @@ enum MicrophonePresetTools {
                 tool: Tool(
                     name: "list_microphone_presets",
                     title: "List microphone presets",
-                    description: "Lists an app's file and speech presets. Check get_microphone for support before using a preset.",
+                    description: "Lists an app's file and speech presets: pinned ones and the five it heard most recently (pinned false). Check get_microphone for support before using a preset.",
                     inputSchema: TrailMCPSchema.rootObject(
                         properties: ["applicationId": TrailMCPSchema.string()], required: ["applicationId"]
                     ),
@@ -168,7 +185,7 @@ enum MicrophonePresetTools {
                 tool: Tool(
                     name: "save_microphone_preset",
                     title: "Save microphone preset",
-                    description: "Saves a file or speech source for an app without activating it. Pass presetId to update an existing preset.",
+                    description: "Saves a file or speech source for an app without activating it, pinned unless pinned is false. Pass presetId to rename, change or pin an existing one.",
                     inputSchema: TrailMCPSchema.rootObject(
                         properties: saveProperties, required: ["applicationId", "name", "source"]
                     ),
@@ -184,7 +201,9 @@ enum MicrophonePresetTools {
                     let selection = try TrailMCPArgumentDecoder.decode(
                         MicrophoneSelection.self, from: arguments, allowedKeys: Set(saveProperties.keys)
                     )
-                    let preset = MicrophonePreset(id: fields.presetId ?? "", name: fields.name, selection: selection)
+                    let preset = MicrophonePreset(
+                        id: fields.presetId ?? "", name: fields.name, selection: selection, pinned: fields.pinned ?? true
+                    )
                     let result = try await client.saveMicrophonePreset(preset)
                     return try TrailMCPResult.success(text: "Saved microphone preset for \(fields.applicationId).", output: result)
                 }
@@ -219,6 +238,7 @@ enum MicrophonePresetTools {
     private static let saveProperties = MicrophoneTool.presetProperties.merging([
         "name": TrailMCPSchema.string(),
         "presetId": TrailMCPSchema.string(),
+        "pinned": TrailMCPSchema.boolean(),
     ]) { _, replacement in replacement }
 
     private static let outputSchema = TrailMCPSchema.rootObject(
@@ -231,8 +251,10 @@ enum MicrophonePresetTools {
                     "selection": TrailMCPSchema.object(
                         properties: MicrophoneTool.presetProperties, required: ["source", "applicationId"]
                     ),
+                    "pinned": TrailMCPSchema.boolean(),
+                    "usedAt": TrailMCPSchema.number(),
                 ],
-                required: ["id", "name", "selection"]
+                required: ["id", "name", "selection", "pinned"]
             )),
         ],
         required: ["applicationId", "presets"]

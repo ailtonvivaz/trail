@@ -27,7 +27,7 @@ final class TrailMicrophonePlayback: Sendable {
     private let samples: [Float]
     private let loop: Bool
     /// The Mac's microphone and what to do if it stops on its own; nil for prepared audio.
-    private let host: (microphone: HostMicrophone, onFailure: @Sendable () -> Void)?
+    private let host: (microphone: HostMicrophone, input: String?, onFailure: @Sendable () -> Void)?
     private let live = LiveAudioRing()
     private let frames = Atomic<Int>(0)
     private let proc = Mutex<Running?>(nil)
@@ -44,11 +44,15 @@ final class TrailMicrophonePlayback: Sendable {
     }
 
     /// Plays the Mac's microphone live. `onFailure` runs once if the capture stops on its own.
-    init(device: @escaping @Sendable () -> AudioDeviceID?, host: HostMicrophone, onFailure: @escaping @Sendable () -> Void) {
+    /// `input` is the Mac's input to play; nil follows its default input.
+    init(
+        device: @escaping @Sendable () -> AudioDeviceID?, host: HostMicrophone, input: String?,
+        onFailure: @escaping @Sendable () -> Void
+    ) {
         self.device = device
         loop = false
         samples = []
-        self.host = (host, onFailure)
+        self.host = (host, input, onFailure)
     }
 
     /// Seconds of audio delivered so far, without the silence after a file that does not loop.
@@ -89,7 +93,7 @@ final class TrailMicrophonePlayback: Sendable {
     private func openHost() throws {
         guard let host else { return }
         live.reset()
-        let recording = try host.microphone.capture(host.onFailure) { [live] in live.write($0) }
+        let recording = try host.microphone.capture(host.input, host.onFailure) { [live] in live.write($0) }
         capture.withLock { $0 = recording }
     }
 

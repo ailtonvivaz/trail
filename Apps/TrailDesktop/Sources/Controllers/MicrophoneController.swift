@@ -43,6 +43,8 @@ struct DesktopMicrophoneDraft: Equatable, Sendable {
     var language: String?
     var fileURL: URL?
     var loop = false
+    /// For the Mac's microphone, the input by ID; nil follows the Mac's default input.
+    var input: String?
 
     /// The selection for `applicationID`, or nil while a required field is empty.
     func selection(applicationID: String) -> MicrophoneSelection? {
@@ -54,8 +56,10 @@ struct DesktopMicrophoneDraft: Equatable, Sendable {
         case .file:
             guard let fileURL else { return nil }
             return MicrophoneSelection(source: "file", applicationID: applicationID, path: fileURL.path, loop: loop)
-        case .silence, .host:
-            return MicrophoneSelection(source: source.rawValue, applicationID: applicationID)
+        case .host:
+            return MicrophoneSelection(source: "host", applicationID: applicationID, input: input)
+        case .silence:
+            return MicrophoneSelection(source: "silence", applicationID: applicationID)
         }
     }
 
@@ -75,6 +79,7 @@ struct DesktopMicrophoneDraft: Equatable, Sendable {
         language = selection.language ?? defaultLanguage
         fileURL = selection.path.map { URL(fileURLWithPath: $0) }
         loop = selection.loop ?? false
+        input = selection.input
     }
 }
 
@@ -88,7 +93,7 @@ final class MicrophoneController {
     private(set) var presentationState: LocationPresentationState = .inactive
     /// The device's microphone as last observed.
     private(set) var state: MicrophoneState?
-    /// The selected app's saved sources, newest first as the daemon keeps them.
+    /// The selected app's pinned sources and the ones it heard most recently, as the daemon keeps them.
     private(set) var presets: [MicrophonePreset] = []
     private(set) var isReconnecting = false
     private(set) var pendingActions = 0
@@ -104,7 +109,7 @@ final class MicrophoneController {
     /// The draft as taken from a source chosen elsewhere; applying it again would only repeat it.
     private var adoptedDraft: DesktopMicrophoneDraft?
     /// The choice last adopted, so a later state update never undoes what the person typed since.
-    private var adoptedChoice: Double?
+    private var adoptedChoice: MicrophoneSelection?
 
     let deviceID: String
     private(set) var applicationID: String?
@@ -156,17 +161,42 @@ final class MicrophoneController {
     /// The source the app hears is the one this window chose last, not one from an agent, the CLI
     /// or another window.
     var isChosenHere: Bool {
-        guard let active = activeSource, let used = usedDraft else { return false }
+        guard activeSource != nil, let used = usedDraft, let applicationID, let current = state?.selection else { return false }
         // An incomplete draft plays silence.
-        if active == .silence { return !used.isComplete }
-        guard active == used.source,
-              let selected = state?.history.last(where: { $0.kind == "selected" }), selected.source == active.rawValue
-        else { return false }
-        switch active {
-        case .speech: return selected.text == used.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        case .file: return selected.fileName != nil && selected.fileName == used.fileURL?.lastPathComponent
-        case .silence, .host: return true
-        }
+        let expected = used.selection(applicationID: applicationID)
+            ?? MicrophoneSelection(source: DesktopMicrophoneSource.silence.rawValue, applicationID: applicationID)
+        return current == expected
+    }
+
+    /// Recent and pinned sources: pinned first, then the most recently heard.
+    var recents: [MicrophonePreset] {
+        presets.filter(\.pinned) + presets.filter { !$0.pinned }.sorted { ($0.usedAt ?? 0) > ($1.usedAt ?? 0) }
+    }
+
+    /// The Mac's inputs the Microphone source can play.
+    var inputs: [MicrophoneInput] { state?.inputs ?? [] }
+
+    /// The name of the input the Mac uses by default.
+    var defaultInputName: String? {
+        guard let id = state?.defaultInput else { return nil }
+        return inputs.first { $0.id == id }?.name
+    }
+
+    /// The chosen input is no longer connected to the Mac.
+    var inputDisconnected: Bool {
+        guard let input = state?.selection?.input, activeSource == .host else { return false }
+        return !inputs.contains { $0.id == input }
+    }
+
+    /// Where the audio the app hears is, 0 to 1, while it records speech or a file.
+    func listeningProgress(at date: Date) -> Double? {
+        guard isRecording, activeSource == .speech || activeSource == .file,
+              let duration = state?.audioDuration, duration > 0,
+              let started = state?.history.last(where: { $0.kind == "started" })?.timestamp else { return nil }
+        let elapsed = date.timeIntervalSince1970 - started
+        return state?.selection?.loop == true
+            ? elapsed.truncatingRemainder(dividingBy: duration) / duration
+            : min(1, max(0, elapsed / duration))
     }
 
     /// What the Mac can play along while the app records: speech or a file this window chose and
@@ -214,18 +244,10 @@ final class MicrophoneController {
     /// tab never offers one source while the app hears another.
     private func adoptChoiceFromElsewhere() {
         guard !isApplying, let active = activeSource, active != .silence, !isChosenHere,
-              let selected = state?.history.last(where: { $0.kind == "selected" }), selected.source == active.rawValue,
-              selected.timestamp != adoptedChoice
+              let current = state?.selection, current != adoptedChoice
         else { return }
-        adoptedChoice = selected.timestamp
-        var adopted = draft
-        adopted.source = active
-        switch active {
-        case .speech: adopted.text = selected.text ?? ""
-        case .file:
-            if adopted.fileURL?.lastPathComponent != selected.fileName { adopted.fileURL = nil }
-        case .silence, .host: break
-        }
+        adoptedChoice = current
+        let adopted = DesktopMicrophoneDraft(current, defaultLanguage: draft.language)
         adoptedDraft = adopted
         draft = adopted
     }
@@ -287,9 +309,6 @@ final class MicrophoneController {
         apply(force: true)
     }
 
-    func edit(_ preset: MicrophonePreset) {
-        draft = DesktopMicrophoneDraft(preset.selection)
-    }
 
     /// Gives the simulator its own input back.
     func turnOff() {
@@ -297,12 +316,18 @@ final class MicrophoneController {
         perform("off") { service, deviceID in try await service.setMicrophone(selection, deviceID: deviceID) }
     }
 
-    func save(name: String) {
+    /// Pins a source (kept until removed) or returns it to the recent ones.
+    func setPinned(_ pinned: Bool, _ preset: MicrophonePreset) {
+        let changed = MicrophonePreset(id: preset.id, name: preset.name, selection: preset.selection, pinned: pinned)
+        perform("pin_preset") { service, _ in try await service.saveMicrophonePreset(changed) }
+    }
+
+    /// Names a source; an empty name keeps the current one.
+    func rename(_ preset: MicrophonePreset, to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, draft.canSave, !isBusy, let applicationID,
-              let selection = draft.selection(applicationID: applicationID) else { return }
-        let preset = MicrophonePreset(name: name, selection: selection)
-        perform("save_preset") { service, _ in try await service.saveMicrophonePreset(preset) }
+        guard !name.isEmpty, name != preset.name else { return }
+        let changed = MicrophonePreset(id: preset.id, name: name, selection: preset.selection, pinned: preset.pinned)
+        perform("rename_preset") { service, _ in try await service.saveMicrophonePreset(changed) }
     }
 
     func delete(_ preset: MicrophonePreset) {

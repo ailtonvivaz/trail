@@ -102,8 +102,8 @@ struct MicrophoneControllerTests {
         let service = FakeMicrophoneService()
         let controller = MicrophoneController(deviceID: "device", service: service)
         await controller.activate(applicationID: Self.app)
-        let selected = [MicrophoneEvent(source: "speech", kind: "selected", timestamp: 1, duration: nil, text: "Hi", fileName: nil)]
-        service.send(state(sources: ["file", "speech", "silence", "host"], source: "speech", app: Self.app, history: selected))
+        let selected = MicrophoneSelection(source: "speech", applicationID: Self.app, text: "Hi", language: "en-US")
+        service.send(state(sources: ["file", "speech", "silence", "host"], source: "speech", app: Self.app, selection: selected))
         try await waitUntil { controller.draft.text == "Hi" }
         #expect(controller.draft.source == .speech)
         controller.apply()
@@ -111,7 +111,7 @@ struct MicrophoneControllerTests {
 
         // The person edits; a later update of the same choice leaves the edit alone.
         controller.draft.source = .host
-        service.send(state(sources: ["file", "speech", "silence", "host"], source: "speech", app: Self.app, injecting: true, history: selected))
+        service.send(state(sources: ["file", "speech", "silence", "host"], source: "speech", app: Self.app, injecting: true, selection: selected))
         try await waitUntil { controller.isRecording }
         #expect(controller.draft.source == .host)
         await controller.stop()
@@ -123,25 +123,26 @@ struct MicrophoneControllerTests {
         let controller = MicrophoneController(deviceID: "device", service: service)
         await controller.activate(applicationID: Self.app)
         let sources = ["host", "file", "speech", "silence"]
-        func selected(_ text: String) -> [MicrophoneEvent] {
-            [MicrophoneEvent(source: "speech", kind: "selected", timestamp: 1, duration: nil, text: text, fileName: nil)]
+        func selected(_ text: String) -> MicrophoneSelection {
+            MicrophoneSelection(source: "speech", applicationID: Self.app, text: text, language: "en-US")
         }
 
         // An agent's choice: this window used nothing.
-        service.send(state(sources: sources, source: "speech", app: Self.app, injecting: true, history: selected("Hi")))
+        service.send(state(sources: sources, source: "speech", app: Self.app, injecting: true, selection: selected("Hi")))
         try await waitUntil { controller.isRecording }
         #expect(controller.playedAlong == nil)
 
         controller.draft = DesktopMicrophoneDraft(language: "en-US")
         controller.draft.text = "Hi"
-        controller.apply()
+        // The same text, now chosen in this window.
+        controller.setSimulating(true)
         #expect(controller.playedAlong == controller.draft)
 
         // Replaced by other text from elsewhere.
-        service.send(state(sources: sources, source: "speech", app: Self.app, injecting: true, history: selected("Bye")))
+        service.send(state(sources: sources, source: "speech", app: Self.app, injecting: true, selection: selected("Bye")))
         try await waitUntil { controller.playedAlong == nil }
 
-        service.send(state(sources: sources, source: "speech", app: Self.app, injecting: false, history: selected("Hi")))
+        service.send(state(sources: sources, source: "speech", app: Self.app, injecting: false, selection: selected("Hi")))
         try await waitUntil { !controller.isRecording }
         #expect(controller.playedAlong == nil)
         await controller.stop()
@@ -153,7 +154,8 @@ struct MicrophoneControllerTests {
         source: String = "off",
         app: String? = nil,
         injecting: Bool = false,
-        history: [MicrophoneEvent] = []
+        history: [MicrophoneEvent] = [],
+        selection: MicrophoneSelection? = nil
     ) -> MicrophoneState {
         MicrophoneState(
             deviceID: "device",
@@ -164,7 +166,8 @@ struct MicrophoneControllerTests {
             injecting: injecting,
             pending: false,
             permission: "notDetermined",
-            history: history
+            history: history,
+            selection: selection
         )
     }
 

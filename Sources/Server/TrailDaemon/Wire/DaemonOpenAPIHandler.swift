@@ -3729,7 +3729,8 @@ struct DaemonOpenAPIHandler: APIProtocol {
                     text: selection.text,
                     voice: selection.voice,
                     language: selection.language
-                )
+                ),
+                pinned: request.pinned ?? true
             )
             return .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),
@@ -3810,7 +3811,8 @@ struct DaemonOpenAPIHandler: APIProtocol {
                     loop: wire.loop,
                     text: wire.text,
                     voice: wire.voice,
-                    language: wire.language
+                    language: wire.language,
+                    input: wire.input
                 ),
                 owner: SessionOwnerRequest(
                     clientKind: DaemonWireMapper.sessionClientKind(wire.clientKind),

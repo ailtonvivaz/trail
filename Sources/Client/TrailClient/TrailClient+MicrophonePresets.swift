@@ -78,7 +78,8 @@ extension OpenAPIWireClient {
                         text: selection.text,
                         voice: selection.voice,
                         language: selection.language
-                    )
+                    ),
+                    pinned: preset.pinned
                 ))
             ) {
             case let .ok(response):
@@ -132,7 +133,9 @@ private extension MicrophonePresetCollection {
                         text: selection.text,
                         voice: selection.voice,
                         language: selection.language
-                    )
+                    ),
+                    pinned: preset.pinned ?? true,
+                    usedAt: preset.usedAt
                 )
             }
         )

@@ -13864,13 +13864,14 @@ components:
       additionalProperties: false
       required: [source, applicationId]
       properties:
-        source: { type: string, description: A file or speech source. }
+        source: { type: string, description: A file or speech source; a device's current selection can also be host or silence. }
         applicationId: { type: string, minLength: 1, maxLength: 255 }
         path: { type: string, description: Absolute audio file path on the host. }
         loop: { type: boolean }
-        text: { type: string }
+        text: { type: string, maxLength: 256 }
         voice: { type: string }
         language: { type: string }
+        input: { type: string, description: The Mac's input a host source plays, by its id from the device's inputs. }
     MicrophonePreset:
       type: object
       additionalProperties: false
@@ -13883,6 +13884,10 @@ components:
           pattern: "^[A-Za-z0-9_-]*$"
         name: { type: string, minLength: 1, maxLength: 128 }
         selection: { $ref: "#/components/schemas/MicrophoneSelection" }
+        pinned:
+          type: boolean
+          description: A pinned preset stays until deleted. Unpinned ones are the sources the app heard most recently, named after their text or file; the five newest are kept. Saving creates a pinned preset unless this is false.
+        usedAt: { type: number, format: double, description: When the app last heard it, in seconds since the Unix epoch. }
     MicrophonePresetCollection:
       type: object
       additionalProperties: false
@@ -13911,7 +13916,7 @@ components:
         clientInstanceId: { type: string, minLength: 1, maxLength: 256 }
         source:
           type: string
-          description: Select a supported source. On iOS Simulator, host follows the Mac's default input for the entire simulator. Use off to release the route without muting the microphone.
+          description: Select a supported source. host plays one of the Mac's inputs (input) while the app records. Use off to release the route without muting the microphone.
         applicationId:
           type: string
           minLength: 1
@@ -13919,9 +13924,10 @@ components:
           description: On iOS Simulator, identifies the app whose audio input activity to observe. Optional for off.
         path: { type: string, description: Absolute path to the audio file on the host. }
         loop: { type: boolean, description: Repeat the file until the source changes. }
-        text: { type: string, description: Text to speak. }
+        text: { type: string, maxLength: 256, description: Text to speak. }
         voice: { type: string, description: Speech voice identifier. }
         language: { type: string, description: Speech language tag. }
+        input: { type: string, description: For host, the Mac's input to play, by its id from inputs; the Mac's default input when absent. }
     MicrophoneDriverRequest:
       type: object
       additionalProperties: false
@@ -13984,6 +13990,25 @@ components:
           minimum: 0
           maximum: 1
           description: Normalized audio level. Absent when the provider has no current measurement.
+        selection: { $ref: "#/components/schemas/MicrophoneSelection" }
+        audioDuration:
+          type: number
+          format: double
+          minimum: 0
+          description: Seconds of audio a file or speech source plays at each recording, its first half second of silence included.
+        inputs:
+          type: array
+          description: The Mac's inputs a host source can play, as macOS names them. Empty when the device does not offer host.
+          maxItems: 64
+          items: { $ref: "#/components/schemas/MicrophoneInput" }
+        defaultInput: { type: string, description: The id of the input the Mac uses by default. }
+    MicrophoneInput:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
     MicrophoneEvent:
       type: object
       additionalProperties: false

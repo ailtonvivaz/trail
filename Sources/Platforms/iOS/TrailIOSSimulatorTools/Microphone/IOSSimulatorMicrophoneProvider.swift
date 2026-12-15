@@ -42,7 +42,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
     ) throws -> Close
     typealias Prepare = @Sendable (MicrophoneSelection) async throws -> Data
     typealias Play = @Sendable (Data, Bool) -> any Playback
-    typealias PlayLive = @Sendable (HostMicrophone, @escaping @Sendable () -> Void) -> any Playback
+    typealias PlayLive = @Sendable (HostMicrophone, String?, @escaping @Sendable () -> Void) -> any Playback
 
     private struct Input {
         let token: UUID
@@ -78,7 +78,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         prepare = MicrophoneAudio.prepare
         play = { TrailMicrophonePlayback(device: { TrailMicrophoneDriver.device() }, pcm: $0, loop: $1) }
         self.host = host
-        playLive = { TrailMicrophonePlayback(device: { TrailMicrophoneDriver.device() }, host: $0, onFailure: $1) }
+        playLive = { TrailMicrophonePlayback(device: { TrailMicrophoneDriver.device() }, host: $0, input: $1, onFailure: $2) }
     }
 
     init(
@@ -101,6 +101,10 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
 
     /// The Mac's microphone authorization, which only `host` needs.
     public nonisolated var permission: String { host?.permission() ?? "unavailable" }
+
+    public nonisolated var hostInputs: [MicrophoneInput] { host?.inputs() ?? [] }
+    public nonisolated var defaultHostInput: String? { host?.defaultInput() }
+    public nonisolated func hostInputChanges() -> AsyncStream<Void> { host?.changes() ?? AsyncStream { $0.finish() } }
 
     /// None without Trail Microphone: `unsupportedReason(for:)` says to install it.
     public nonisolated func supportedSources(for deviceID: DeviceID) -> [String] {
@@ -158,9 +162,11 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
             guard let host, let playLive else { throw TrailError(code: .capabilityUnavailable, message: "Choose a supported microphone source.") }
             // The only place that may ask for the Mac's microphone: an explicit choice of it.
             try await host.requestAccess()
-            playback = playLive(host) { onEvent(.failed) }
+            playback = playLive(host, selection.input) { onEvent(.failed) }
         default:
-            playback = play(try await prepare(selection), selection.loop == true)
+            let pcm = try await prepare(selection)
+            onEvent(.prepared(duration: MicrophoneAudio.duration(of: pcm)))
+            playback = play(pcm, selection.loop == true)
         }
         try await select(
             deviceID: id, applicationID: app, route: .device(uid: TrailMicrophoneDriver.deviceUID),

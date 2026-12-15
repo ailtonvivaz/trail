@@ -60,9 +60,10 @@ private struct MicrophoneSetCommand: AsyncParsableCommand {
         Check supported sources with 'trail microphone get'. --app names the app to follow; the choice covers \
         the entire device, so a speech recognizer recording for the app hears it too. On iOS Simulator, every \
         source needs Trail Microphone ('trail microphone driver install'). Each recording by the app plays the \
-        audio from the start, after half a second of silence. Host plays the Mac's default input: Trail asks for \
-        microphone access when you choose it and opens the input only while the device records. It carries real sound from around the Mac: select it only when a person asks, never as an \
-        automation step. The app still needs its own microphone permission. Use off to restore the previous \
+        audio from the start, after half a second of silence. Speech takes up to 256 characters. Host plays one \
+        of the Mac's inputs (--input, an id from 'trail microphone get'; the Mac's default input without it): \
+        Trail asks for microphone access when you choose it and opens the input only while the device records. \
+        It carries real sound from around the Mac: select it only when a person asks, never as an automation step. The app still needs its own microphone permission. Use off to restore the previous \
         input if it hasn't changed.
         """
     )
@@ -97,6 +98,9 @@ private struct MicrophoneSourceOptions: ParsableArguments {
     @Option(name: .long, help: "Speech language code, such as en-US.")
     var language: String?
 
+    @Option(name: .long, help: "For host, the id of the Mac's input to play, from 'trail microphone get'.")
+    var input: String?
+
     func selection(app: String?) -> MicrophoneSelection {
         MicrophoneSelection(
             source: source,
@@ -105,7 +109,8 @@ private struct MicrophoneSourceOptions: ParsableArguments {
             loop: loop ? true : nil,
             text: text,
             voice: voice,
-            language: language
+            language: language,
+            input: input
         )
     }
 }
@@ -130,6 +135,11 @@ func microphoneDescription(_ state: MicrophoneState) -> String {
     ]
     lines.append("Mac microphone access: \(state.permission)")
     if let applicationID = state.applicationID { lines.append("App: \(applicationID)") }
+    if let selected = state.selection?.input ?? (state.source == "host" ? state.defaultInput : nil),
+       let name = state.inputs.first(where: { $0.id == selected })?.name {
+        lines.append("Input: \(name)")
+    }
+    if let duration = state.audioDuration { lines.append("Audio length: \(duration) s") }
     if let level = state.level { lines.append("Input level: \(level)") }
     if state.injecting {
         lines.append("The app is recording.")
@@ -140,6 +150,12 @@ func microphoneDescription(_ state: MicrophoneState) -> String {
         lines.append("Use off again to restore the previous input.")
     } else if state.pending {
         lines.append("Waiting for a source")
+    }
+    if !state.inputs.isEmpty {
+        lines.append("Mac inputs (--input):")
+        for input in state.inputs {
+            lines.append("  \(input.id)\t\(input.name)\(input.id == state.defaultInput ? " (default)" : "")")
+        }
     }
     for event in state.history {
         let time = Date(timeIntervalSince1970: event.timestamp).ISO8601Format()
@@ -154,7 +170,7 @@ func microphoneDescription(_ state: MicrophoneState) -> String {
 private struct MicrophonePresetsCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "presets",
-        abstract: "Manage file and speech presets for an app.",
+        abstract: "Manage an app's file and speech presets: pinned ones, and the five it heard most recently.",
         subcommands: [List.self, Save.self, Delete.self]
     )
 
@@ -174,7 +190,7 @@ private struct MicrophonePresetsCommand: ParsableCommand {
                 let rows = collection.presets.map { preset in
                     let input = preset.selection
                     let detail = input.path ?? input.text ?? ""
-                    return "\(preset.id)\t\(preset.name)\t\(input.source)\t\(String(reflecting: detail))"
+                    return "\(preset.id)\t\(preset.pinned ? "pinned" : "recent")\t\(preset.name)\t\(input.source)\t\(String(reflecting: detail))"
                 }
                 try output.success(
                     command: command,
@@ -199,15 +215,21 @@ private struct MicrophonePresetsCommand: ParsableCommand {
 
     struct Save: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            commandName: "save", abstract: "Save file or speech settings without changing the active source."
+            commandName: "save",
+            abstract: "Save file or speech settings without changing the active source.",
+            discussion: """
+            A saved preset is pinned: kept until deleted. With --id, saving renames, changes or pins a preset, \
+            a recent one included; --no-pinned returns it to the recent ones.
+            """
         )
         @OptionGroup var options: Options
         @OptionGroup var input: MicrophoneSourceOptions
         @Option(name: .long, help: "Preset name.") var name: String
         @Option(name: .long, help: "ID of a preset to update.") var id: String?
+        @Flag(inversion: .prefixedNo, help: "Keep it until deleted.") var pinned = true
 
         mutating func run() async throws {
-            let preset = MicrophonePreset(id: id ?? "", name: name, selection: input.selection(app: options.app))
+            let preset = MicrophonePreset(id: id ?? "", name: name, selection: input.selection(app: options.app), pinned: pinned)
             try await options.run("microphone.presets.save") { applications, _ in
                 try await applications.saveMicrophonePreset(preset)
             }
@@ -245,7 +267,7 @@ private struct MicrophonePresetsCommand: ParsableCommand {
 private struct MicrophoneDriverCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "driver",
-        abstract: "Check, install or remove Trail Microphone, the virtual input for file and speech sources.",
+        abstract: "Check, install or remove Trail Microphone, the virtual input iOS Simulators hear.",
         subcommands: [Status.self, Install.self, Remove.self],
         defaultSubcommand: Status.self
     )
@@ -307,8 +329,8 @@ private struct MicrophoneDriverCommand: AsyncParsableCommand {
             abstract: "Install or update Trail Microphone.",
             discussion: """
             Shows the macOS administrator prompt and restarts Core Audio, which interrupts sound on the Mac \
-            for a moment. Simulators that were already running need a restart before they use it. Needed only \
-            for the file and speech sources.
+            for a moment. Simulators that were already running need a restart before they use it. Every source \
+            on an iOS Simulator needs it.
             """
         )
         @OptionGroup var options: Options

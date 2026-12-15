@@ -187,13 +187,15 @@ private final class MicrophoneRig: Sendable {
         .init(
             permission: { "notDetermined" },
             requestAccess: { [self] in state.withLock { $0.log.append("requestAccess") } },
-            capture: { _, _ in throw Failure.unavailable }
+            capture: { _, _, _ in throw Failure.unavailable }
         )
     }
 
-    func playLive(_ host: HostMicrophone, _ onFailure: @escaping @Sendable () -> Void) -> any IOSSimulatorMicrophoneProvider.Playback {
+    func playLive(
+        _ host: HostMicrophone, _ input: String?, _ onFailure: @escaping @Sendable () -> Void
+    ) -> any IOSSimulatorMicrophoneProvider.Playback {
         state.withLock {
-            $0.log.append("live")
+            $0.log.append("live \(input ?? "default")")
             $0.captureFailure = onFailure
         }
         return FakePlayback(log: { [self] entry in state.withLock { $0.log.append(entry) } })
@@ -262,8 +264,9 @@ struct IOSSimulatorSimulatedMicrophoneTests {
         ) { sink.yield($0) }
         rig.activity(true)
         rig.activity(false)
-        guard case .started = await events.next(), case .finished(1.5) = await events.next() else {
-            Issue.record("Expected one recording with the played duration.")
+        guard case .prepared(1) = await events.next(), case .started = await events.next(),
+              case .finished(1.5) = await events.next() else {
+            Issue.record("Expected the audio's length, then one recording with the played duration.")
             return
         }
         try await provider.stop(deviceID: deviceID)
@@ -331,7 +334,7 @@ struct IOSSimulatorSimulatedMicrophoneTests {
         let (stream, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
         var events = stream.makeAsyncIterator()
         try await provider.apply(
-            MicrophoneSelection(source: "host", applicationID: app), deviceID: deviceID, applicationID: app
+            MicrophoneSelection(source: "host", applicationID: app, input: "usb-mic"), deviceID: deviceID, applicationID: app
         ) { sink.yield($0) }
         rig.activity(true)
         rig.activity(false)
@@ -347,7 +350,7 @@ struct IOSSimulatorSimulatedMicrophoneTests {
         }
         try await provider.stop(deviceID: deviceID)
         #expect(rig.log == [
-            "requestAccess", "live", "observe SIMULATOR com.example.app", "select SIMULATOR virtual",
+            "requestAccess", "live usb-mic", "observe SIMULATOR com.example.app", "select SIMULATOR virtual",
             "play", "stop", "play", "close com.example.app", "stop", "restore",
         ])
     }

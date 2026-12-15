@@ -9,6 +9,11 @@ public struct MicrophoneSelection: Codable, Equatable, Sendable {
     public let text: String?
     public let voice: String?
     public let language: String?
+    /// The Mac's input a host source plays, by its ID; nil follows the Mac's default input.
+    public let input: String?
+
+    /// The most characters speech plays.
+    public static let speechLimit = 256
 
     public init(
         source: String,
@@ -17,7 +22,8 @@ public struct MicrophoneSelection: Codable, Equatable, Sendable {
         loop: Bool? = nil,
         text: String? = nil,
         voice: String? = nil,
-        language: String? = nil
+        language: String? = nil,
+        input: String? = nil
     ) {
         self.source = source
         self.applicationID = applicationID
@@ -26,6 +32,13 @@ public struct MicrophoneSelection: Codable, Equatable, Sendable {
         self.text = text
         self.voice = voice
         self.language = language
+        self.input = input
+    }
+
+    /// The same audio: what a preset or a recent entry stands for, whatever the app.
+    public func sameAudio(as other: Self) -> Bool {
+        source == other.source && path == other.path && (loop ?? false) == (other.loop ?? false)
+            && text == other.text && voice == other.voice && language == other.language
     }
 
     public func validatedForPreset() throws -> Self {
@@ -71,6 +84,12 @@ public struct MicrophoneSelection: Codable, Equatable, Sendable {
         guard source == "speech" || (text == nil && voice == nil && language == nil) else {
             throw invalid("text", "Only a speech source accepts text, a voice or a language.")
         }
+        guard source == "host" || input == nil else {
+            throw invalid("input", "Only a host source accepts an input.")
+        }
+        if let input, input.isEmpty || input.utf8.count > 256 || input.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) {
+            throw invalid("input", "Choose one of the Mac's inputs from get_microphone.")
+        }
         switch source {
         case "file":
             guard let path, path.hasPrefix("/"), !path.utf8.contains(0), path.utf8.count <= 4096 else {
@@ -80,8 +99,8 @@ public struct MicrophoneSelection: Codable, Equatable, Sendable {
             guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw invalid("text", "Enter the text to speak.")
             }
-            guard text.utf8.count <= 8192 else {
-                throw invalid("text", "Limit speech to 8192 UTF-8 bytes.")
+            guard text.count <= Self.speechLimit else {
+                throw invalid("text", "Limit speech to \(Self.speechLimit) characters.")
             }
             for (field, value) in [("voice", voice), ("language", language)] {
                 if let value, value.utf8.count > 256 || value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -100,6 +119,17 @@ public struct MicrophoneSelection: Codable, Equatable, Sendable {
     }
 }
 
+/// One of the Mac's audio inputs, as macOS names it.
+public struct MicrophoneInput: Equatable, Sendable {
+    public let id: String
+    public let name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
 public struct MicrophoneState: Equatable, Sendable {
     public let deviceID: String
     public let supportedSources: [String]
@@ -111,6 +141,14 @@ public struct MicrophoneState: Equatable, Sendable {
     public let permission: String
     public let history: [MicrophoneEvent]
     public let level: Double?
+    /// The source the device plays, with its fields (text, file, input); nil when off.
+    public let selection: MicrophoneSelection?
+    /// Seconds of audio a file or speech source plays at each recording, its first silence included.
+    public let audioDuration: Double?
+    /// The Mac's inputs a host source can play, when the device offers it.
+    public let inputs: [MicrophoneInput]
+    /// The input the Mac uses by default, among `inputs`.
+    public let defaultInput: String?
 
     public init(
         deviceID: String,
@@ -122,7 +160,11 @@ public struct MicrophoneState: Equatable, Sendable {
         pending: Bool,
         permission: String,
         history: [MicrophoneEvent],
-        level: Double? = nil
+        level: Double? = nil,
+        selection: MicrophoneSelection? = nil,
+        audioDuration: Double? = nil,
+        inputs: [MicrophoneInput] = [],
+        defaultInput: String? = nil
     ) {
         self.deviceID = deviceID
         self.supportedSources = supportedSources
@@ -134,6 +176,10 @@ public struct MicrophoneState: Equatable, Sendable {
         self.permission = permission
         self.history = history
         self.level = level
+        self.selection = selection
+        self.audioDuration = audioDuration
+        self.inputs = inputs
+        self.defaultInput = defaultInput
     }
 
     public func requireSupport() throws {
@@ -148,6 +194,8 @@ public struct MicrophoneState: Equatable, Sendable {
 }
 
 public enum MicrophoneProviderEvent: Sendable {
+    /// The audio a file or speech source plays at each recording is ready: its length in seconds.
+    case prepared(duration: Double)
     case started
     case paused
     case resumed
@@ -169,6 +217,11 @@ public protocol MicrophoneProvider: Sendable {
     /// Why `deviceID` offers no source when the provider knows better than its kind of device
     /// (`driverRequired`: Trail Microphone is not installed); nil otherwise.
     func unsupportedReason(for deviceID: DeviceID) -> String?
+    /// The Mac's inputs a host source can play, and the one macOS uses by default.
+    var hostInputs: [MicrophoneInput] { get }
+    var defaultHostInput: String? { get }
+    /// Signals each change of `hostInputs` or `defaultHostInput` (an input plugged in or out).
+    func hostInputChanges() -> AsyncStream<Void>
 
     /// Replace the source only on success. Report events in capture order. A host
     /// selection can pause and resume within a recording and start a new recording
@@ -190,5 +243,8 @@ public protocol MicrophoneProvider: Sendable {
 extension MicrophoneProvider {
     public func permission(for deviceID: DeviceID) -> String { permission }
     public func unsupportedReason(for deviceID: DeviceID) -> String? { nil }
+    public var hostInputs: [MicrophoneInput] { [] }
+    public var defaultHostInput: String? { nil }
+    public func hostInputChanges() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
     public func discard(deviceID: DeviceID) async {}
 }

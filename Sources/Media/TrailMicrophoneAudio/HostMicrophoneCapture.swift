@@ -1,11 +1,14 @@
 import AVFoundation
+import CoreAudio
 import CoreMedia
 import Foundation
 import Synchronization
+import TrailLogging
 import TrailRuntime
 import TrailTools
 
-/// The Mac's default input as headerless, mono, signed 16-bit PCM at 48 kHz.
+/// One of the Mac's inputs (its default one unless told otherwise) as headerless, mono, signed
+/// 16-bit PCM at 48 kHz.
 ///
 /// Access is requested only by `requestAccess()`, which runs on an explicit choice of the Mac's
 /// microphone. A capture starts later, when the device records, and only checks that access.
@@ -49,12 +52,37 @@ public final class HostMicrophoneCapture: Sendable {
     }
 
     private static let unavailable = TrailError(code: .capabilityUnavailable, message: "The Mac's microphone is unavailable.")
+    private static let inputGone = TrailError(
+        code: .targetNotFound, message: "That input is no longer connected to the Mac. Choose another one from get_microphone.",
+        details: [.init(key: "field", value: "input")]
+    )
+
+    /// The Mac's audio inputs as macOS names them, without `excluded` IDs. Listing never asks
+    /// for access.
+    public static func inputs(excluding excluded: Set<String>) -> [MicrophoneInput] {
+        AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified)
+            .devices
+            .filter { !excluded.contains($0.uniqueID) }
+            .map { MicrophoneInput(id: $0.uniqueID, name: $0.localizedName) }
+    }
+
+    /// The input macOS records from by default.
+    public static var defaultInput: String? { AVCaptureDevice.default(for: .audio)?.uniqueID }
+
+    /// Signals each input plugged in or out and each change of the default input.
+    public static func inputChanges() -> AsyncStream<Void> {
+        let (stream, sink) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let watch = InputWatch { sink.yield() }
+        sink.onTermination = { _ in watch.stop() }
+        return stream
+    }
     private let recording = Mutex<Recording?>(nil)
 
     /// Starts capturing at once. `onPCM` runs on a serial queue, in capture order; `onFailure` runs
     /// once if the capture stops on its own (the device was unplugged, the session was interrupted).
     /// Never asks for access: a recording on the device can begin long after the choice.
     public init(
+        input: String? = nil,
         onFailure: @escaping @Sendable () -> Void,
         onPCM: @escaping @Sendable (Data) -> Void
     ) throws {
@@ -67,15 +95,18 @@ public final class HostMicrophoneCapture: Sendable {
             }
         }
         try recording.withLock {
-            $0 = try Self.start(onPCM: onPCM, failed: failed)
+            $0 = try Self.start(input: input, onPCM: onPCM, failed: failed)
         }
     }
 
     private static func start(
+        input: String?,
         onPCM: @escaping @Sendable (Data) -> Void,
         failed: @escaping @Sendable (Notification) -> Void
     ) throws -> Recording {
-        guard let device = AVCaptureDevice.default(for: .audio) else { throw unavailable }
+        let chosen = input.flatMap { AVCaptureDevice(uniqueID: $0) }
+        if input != nil, chosen == nil { throw inputGone }
+        guard let device = chosen ?? AVCaptureDevice.default(for: .audio) else { throw unavailable }
         let input = try AVCaptureDeviceInput(device: device)
         let session = AVCaptureSession()
         guard session.canAddInput(input) else { throw unavailable }
@@ -155,10 +186,46 @@ private final class SampleDelegate: NSObject, AVCaptureAudioDataOutputSampleBuff
 extension HostMicrophoneCapture: HostMicrophoneRecording {}
 
 extension HostMicrophone {
-    /// The Mac's default input through `HostMicrophoneCapture`.
-    public static let mac = HostMicrophone(
-        permission: { HostMicrophoneCapture.permission },
-        requestAccess: HostMicrophoneCapture.requestAccess,
-        capture: { try HostMicrophoneCapture(onFailure: $0, onPCM: $1) }
-    )
+    /// The Mac's inputs through `HostMicrophoneCapture`, without `excluded` IDs (Trail's own
+    /// virtual input, which would play the device back to itself).
+    public static func mac(excluding excluded: Set<String>) -> HostMicrophone {
+        HostMicrophone(
+            permission: { HostMicrophoneCapture.permission },
+            requestAccess: HostMicrophoneCapture.requestAccess,
+            inputs: { HostMicrophoneCapture.inputs(excluding: excluded) },
+            defaultInput: { HostMicrophoneCapture.defaultInput },
+            changes: { HostMicrophoneCapture.inputChanges() },
+            capture: { try HostMicrophoneCapture(input: $0, onFailure: $1, onPCM: $2) }
+        )
+    }
+}
+
+/// Core Audio listeners on the Mac's device list and default input, removed by `stop()`.
+private final class InputWatch: @unchecked Sendable {
+    private static let selectors = [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice]
+    // Set once in init and only read after; Core Audio needs the same block to remove it.
+    private let queue = DispatchQueue(label: "trail.microphone.inputs")
+    private let listener: AudioObjectPropertyListenerBlock
+
+    init(onChange: @escaping @Sendable () -> Void) {
+        listener = { _, _ in onChange() }
+        for selector in Self.selectors {
+            var address = Self.address(selector)
+            let status = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listener)
+            if status != noErr {
+                TrailLogger(.media, "microphone").debug("Could not follow the Mac's inputs", ["status": .public(Int(status))])
+            }
+        }
+    }
+
+    func stop() {
+        for selector in Self.selectors {
+            var address = Self.address(selector)
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listener)
+        }
+    }
+
+    private static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    }
 }

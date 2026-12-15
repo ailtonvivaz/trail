@@ -3,7 +3,8 @@ import Synchronization
 import TrailLogging
 import TrailRuntime
 
-/// One source per device. Selecting a file or speech arms it until the app starts recording.
+/// One source per device. Selecting a file or speech arms it until the app starts recording. A
+/// choice made while another is still preparing replaces it: the newest choice wins.
 public actor MicrophoneController {
     private enum Capture {
         case active(since: UInt64)
@@ -26,6 +27,7 @@ public actor MicrophoneController {
         let selection: MicrophoneSelection
         var capture: Capture?
         var level: Double?
+        var audioDuration: Double?
         var listener: Task<Void, Never>?
     }
 
@@ -34,6 +36,7 @@ public actor MicrophoneController {
     private let clock: any RuntimeClock
     private let timestamp: @Sendable () -> Double
     private let onEvent: @Sendable (DeviceID, MicrophoneEvent) -> Void
+    private let onHeard: @Sendable (MicrophoneSelection) -> Void
     private var inputs: [DeviceID: Input] = [:]
     private var history: [DeviceID: [MicrophoneEvent]] = [:]
     private var observers: [DeviceID: [UUID: AsyncStream<MicrophoneState>.Continuation]] = [:]
@@ -45,12 +48,23 @@ public actor MicrophoneController {
         provider: (any MicrophoneProvider)? = nil,
         clock: any RuntimeClock = ContinuousRuntimeClock(),
         timestamp: @escaping @Sendable () -> Double = { Date().timeIntervalSince1970 },
-        onEvent: @escaping @Sendable (DeviceID, MicrophoneEvent) -> Void = { _, _ in }
+        onEvent: @escaping @Sendable (DeviceID, MicrophoneEvent) -> Void = { _, _ in },
+        onHeard: @escaping @Sendable (MicrophoneSelection) -> Void = { _ in }
     ) {
         self.provider = provider
         self.clock = clock
         self.timestamp = timestamp
         self.onEvent = onEvent
+        self.onHeard = onHeard
+    }
+
+    /// Republishes every device's state on each change of the Mac's inputs, until the stream ends.
+    public func followHostInputs() async {
+        guard let provider else { return }
+        for await _ in provider.hostInputChanges() {
+            guard !closed else { return }
+            republish()
+        }
     }
 
     public func state(deviceID: DeviceID) -> MicrophoneState {
@@ -66,6 +80,7 @@ public actor MicrophoneController {
         case .iOSSimulator: reason = "unavailable"
         }
         let input = inputs[deviceID]
+        let offersHost = sources.contains("host")
         return MicrophoneState(
             deviceID: deviceID.rawValue,
             supportedSources: sources,
@@ -76,7 +91,11 @@ public actor MicrophoneController {
             pending: input?.selection.source == "releasing",
             permission: sources.isEmpty ? "unavailable" : provider?.permission(for: deviceID) ?? "unavailable",
             history: history[deviceID] ?? [],
-            level: input?.level
+            level: input?.level,
+            selection: input.map(\.selection).flatMap { $0.source == "releasing" ? nil : $0 },
+            audioDuration: input?.audioDuration,
+            inputs: offersHost ? provider?.hostInputs ?? [] : [],
+            defaultInput: offersHost ? provider?.defaultHostInput : nil
         )
     }
 
@@ -119,9 +138,12 @@ public actor MicrophoneController {
         try Task.checkCancellation()
         let deviceID = access.deviceID
         guard !closed else { throw CancellationError() }
-        guard preparing[deviceID] == nil, stopping[deviceID] == nil else {
+        guard stopping[deviceID] == nil else {
             throw TrailError(code: .claimConflict, message: "The microphone source is changing. Try again.", retryable: true)
         }
+        // The newest choice wins: one still preparing is cancelled, and this one starts after it ends.
+        let replaced = preparing.removeValue(forKey: deviceID)
+        replaced?.cancel()
         let current = state(deviceID: deviceID)
         try current.requireSupport()
         let validated = try selection.validated(for: deviceID, previousApplicationID: current.applicationID)
@@ -142,6 +164,7 @@ public actor MicrophoneController {
         let initial = Mutex<[MicrophoneProviderEvent]?>([])
         let (events, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
         let preparation = Task {
+            _ = await replaced?.result
             try Task.checkCancellation()
             try await provider.set(validated, using: access) { event in
                 initial.withLock { buffer in
@@ -166,6 +189,7 @@ public actor MicrophoneController {
             }
         } catch {
             sink.finish()
+            if preparing[deviceID] != preparation, error is CancellationError { throw Self.replaced }
             if preparing[deviceID] == preparation, inputs[deviceID] == nil,
                (error as? TrailError)?.code == .actionOutcomeUnknown {
                 inputs[deviceID] = Input(selection: .init(source: "releasing"))
@@ -176,7 +200,7 @@ public actor MicrophoneController {
         }
         guard preparing[deviceID] == preparation else {
             sink.finish()
-            throw CancellationError()
+            throw Self.replaced
         }
         guard !preparation.isCancelled, !Task.isCancelled, !closed else {
             sink.finish()
@@ -212,14 +236,20 @@ public actor MicrophoneController {
         return state(deviceID: deviceID)
     }
 
+    private static let replaced = TrailError(code: .cancelled, message: "A newer microphone choice replaced this one.")
+
     private func receive(_ event: MicrophoneProviderEvent, deviceID: DeviceID, notify: Bool = true) {
         // A queued callback from an old listener may reach the actor after a replacement.
         guard !Task.isCancelled, let input = inputs[deviceID] else { return }
         switch event {
+        case let .prepared(duration):
+            guard duration.isFinite, duration >= 0 else { return }
+            inputs[deviceID]?.audioDuration = duration
         case .started:
             guard input.capture == nil else { return }
             inputs[deviceID]?.capture = .active(since: clock.now())
             record("started", selection: input.selection, deviceID: deviceID)
+            if input.selection.source == "speech" || input.selection.source == "file" { onHeard(input.selection) }
         case .paused:
             guard input.selection.source == "host", case let .active(since) = input.capture else { return }
             inputs[deviceID]?.capture = .paused(elapsed: clock.now() - since)

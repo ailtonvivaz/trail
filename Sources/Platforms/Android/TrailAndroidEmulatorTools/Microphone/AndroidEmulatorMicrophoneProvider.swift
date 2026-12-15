@@ -66,6 +66,10 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
     /// The Mac's microphone authorization, which only `host` needs.
     public nonisolated var permission: String { host?.permission() ?? "unavailable" }
 
+    public nonisolated var hostInputs: [MicrophoneInput] { host?.inputs() ?? [] }
+    public nonisolated var defaultHostInput: String? { host?.defaultInput() }
+    public nonisolated func hostInputChanges() -> AsyncStream<Void> { host?.changes() ?? AsyncStream { $0.finish() } }
+
     public nonisolated func supportedSources(for deviceID: DeviceID) -> [String] {
         guard deviceID.namespace == .androidEmulator else { return [] }
         return host == nil ? Self.sources : ["host"] + Self.sources
@@ -106,6 +110,7 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
         }
         let pcm = selection.source == "silence" || isHost ? Data() : try await prepare(selection)
         try Task.checkCancellation()
+        if !pcm.isEmpty { onEvent(.prepared(duration: Double(pcm.count / 2) / 48_000)) }
         let channel = try await open()
         // Silence plays nothing and reports nothing; the others listen before the set, so a
         // recording that starts right after it is not missed.
@@ -124,7 +129,7 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
         pendingClears[id] = nil
         let token = UUID()
         // The Mac's microphone opens while the device records and closes when it stops.
-        let live = isHost ? host.map { LiveMicrophone(host: $0, channel: channel) } : nil
+        let live = isHost ? host.map { LiveMicrophone(host: $0, input: selection.input, channel: channel) } : nil
         let report = live.map { Self.opening($0, reporting: onEvent) } ?? onEvent
         let observation = changes.map { changes in
             observed[token] = Observed()
@@ -301,11 +306,14 @@ final class LiveMicrophone: Sendable {
     /// About half a second of capture buffers.
     private static let backlog = 24
     private let host: HostMicrophone
+    /// The Mac's input to play; nil follows its default input.
+    private let input: String?
     private let channel: any AndroidMicrophoneChannel
     private let running = Mutex<Running?>(nil)
 
-    init(host: HostMicrophone, channel: any AndroidMicrophoneChannel) {
+    init(host: HostMicrophone, input: String?, channel: any AndroidMicrophoneChannel) {
         self.host = host
+        self.input = input
         self.channel = channel
     }
 
@@ -316,7 +324,7 @@ final class LiveMicrophone: Sendable {
             let (audio, sink) = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingNewest(Self.backlog))
             let capture: any HostMicrophoneRecording
             do {
-                capture = try host.capture(onFailure) { sink.yield($0) }
+                capture = try host.capture(input, onFailure) { sink.yield($0) }
             } catch {
                 Self.logger.debug("Could not open the Mac's microphone: \(error: error)")
                 sink.finish()

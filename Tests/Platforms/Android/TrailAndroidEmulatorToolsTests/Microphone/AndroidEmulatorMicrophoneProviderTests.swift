@@ -256,6 +256,7 @@ struct AndroidEmulatorMicrophoneProviderTests {
 
 private func describe(_ event: MicrophoneProviderEvent) -> String {
     switch event {
+    case let .prepared(duration): "prepared \(duration)"
     case .started: "started"
     case let .finished(duration): "finished \(duration.map { "\($0)" } ?? "nil")"
     case .released: "released"
@@ -286,7 +287,7 @@ private final class FakeHost: HostMicrophoneRecording, Sendable {
         .init(
             permission: { "notDetermined" },
             requestAccess: { [self] in state.withLock { $0.calls.append("requestAccess") } },
-            capture: { [self] _, onPCM in
+            capture: { [self] _, _, onPCM in
                 if captureFails { throw TrailError(code: .forbidden, message: "No access in this test.") }
                 state.withLock {
                     $0.calls.append("capture")

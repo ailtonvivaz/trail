@@ -5,11 +5,36 @@ import TrailTools
 
 /// The daemon serializes read-modify-write per library. Each file belongs to one application;
 /// paths and speech text stay in the user's private data directory.
+///
+/// A library holds the app's pinned presets, kept until deleted, and the sources the app heard most
+/// recently (unpinned), recorded on their own and named after their text or file; only the newest
+/// `maximumRecent` of those stay.
 actor DaemonMicrophonePresetStore {
     struct Preset: Codable, Equatable, Sendable {
         let id: String
         let name: String
         let selection: MicrophoneSelection
+        var pinned: Bool
+        /// When the app last heard it, in seconds since the Unix epoch.
+        var usedAt: Double?
+
+        init(id: String, name: String, selection: MicrophoneSelection, pinned: Bool = true, usedAt: Double? = nil) {
+            self.id = id
+            self.name = name
+            self.selection = selection
+            self.pinned = pinned
+            self.usedAt = usedAt
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decode(String.self, forKey: .id)
+            name = try container.decode(String.self, forKey: .name)
+            selection = try container.decode(MicrophoneSelection.self, forKey: .selection)
+            // Presets saved before recents were all kept for good.
+            pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? true
+            usedAt = try container.decodeIfPresent(Double.self, forKey: .usedAt)
+        }
 
         func validated() throws -> Self {
             try DaemonMicrophonePresetStore.validateID(id)
@@ -18,7 +43,7 @@ actor DaemonMicrophonePresetStore {
                   trimmed.rangeOfCharacter(from: .controlCharacters) == nil else {
                 throw TrailError(code: .invalidArgument, message: "Enter a preset name of up to 128 UTF-8 bytes.")
             }
-            return try Self(id: id, name: trimmed, selection: selection.validatedForPreset())
+            return try Self(id: id, name: trimmed, selection: selection.validatedForPreset(), pinned: pinned, usedAt: usedAt)
         }
     }
 
@@ -28,6 +53,7 @@ actor DaemonMicrophonePresetStore {
     }
 
     private static let maximumPresets = 100
+    static let maximumRecent = 5
     // Save returns the full library. Leave room for the MCP result envelope.
     private static let maximumBytes = 240 * 1_024
     private let directory: URL
@@ -66,9 +92,10 @@ actor DaemonMicrophonePresetStore {
         }
     }
 
-    func save(id: String, name: String, selection: MicrophoneSelection) throws -> Library {
-        let preset = try Preset(
-            id: id.isEmpty ? UUID().uuidString.lowercased() : id, name: name, selection: selection
+    /// Creates (empty `id`) or replaces a preset: a new name, new audio, or pinned on or off.
+    func save(id: String, name: String, selection: MicrophoneSelection, pinned: Bool = true) throws -> Library {
+        var preset = try Preset(
+            id: id.isEmpty ? UUID().uuidString.lowercased() : id, name: name, selection: selection, pinned: pinned
         ).validated()
         guard let applicationID = preset.selection.applicationID else {
             throw TrailError(code: .invalidArgument, message: "Choose an app for this microphone preset.")
@@ -78,13 +105,62 @@ actor DaemonMicrophonePresetStore {
             guard let index = library.presets.firstIndex(where: { $0.id == id }) else {
                 throw TrailError(code: .targetNotFound, message: "This app has no microphone preset with that ID.")
             }
+            preset.usedAt = library.presets[index].usedAt
+            library.presets.remove(at: index)
+        } else if let index = library.presets.firstIndex(where: { !$0.pinned && $0.selection.sameAudio(as: preset.selection) }) {
+            // Saving audio the app heard recently keeps it once, as the saved one.
+            preset.usedAt = library.presets[index].usedAt
             library.presets.remove(at: index)
         }
         guard library.presets.count < Self.maximumPresets else {
             throw TrailError(code: .invalidArgument, message: "An app can have up to 100 microphone presets.")
         }
         library.presets.insert(preset, at: 0)
+        Self.trimRecent(&library)
         return try persist(library)
+    }
+
+    /// The app heard `selection` (speech or a file) at `time`: it moves to the front, or joins the
+    /// recent ones named after its text or file.
+    func recordUse(_ selection: MicrophoneSelection, at time: Double) throws {
+        guard let applicationID = selection.applicationID,
+              selection.source == "speech" || selection.source == "file" else { return }
+        var library = try list(applicationID: applicationID)
+        let entry: Preset
+        if let index = library.presets.firstIndex(where: { $0.selection.sameAudio(as: selection) }) {
+            var existing = library.presets.remove(at: index)
+            existing.usedAt = time
+            entry = existing
+        } else {
+            let heard = MicrophoneSelection(
+                source: selection.source, applicationID: applicationID, path: selection.path, loop: selection.loop,
+                text: selection.text, voice: selection.voice, language: selection.language
+            )
+            entry = try Preset(
+                id: UUID().uuidString.lowercased(), name: Self.name(for: heard), selection: heard, pinned: false, usedAt: time
+            ).validated()
+        }
+        library.presets.insert(entry, at: 0)
+        Self.trimRecent(&library)
+        guard library.presets.count <= Self.maximumPresets else { return }
+        _ = try persist(library)
+    }
+
+    /// The first line of the text or the file's name, within a preset name's limit.
+    static func name(for selection: MicrophoneSelection) -> String {
+        let full = selection.source == "file"
+            ? selection.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""
+            : (selection.text ?? "").split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        var name = full.trimmingCharacters(in: .whitespacesAndNewlines).filter { !$0.unicodeScalars.contains { $0.properties.generalCategory == .control } }
+        while name.utf8.count > 128 { name.removeLast() }
+        return name.isEmpty ? "Audio" : name
+    }
+
+    /// Keeps the newest `maximumRecent` unpinned presets.
+    private static func trimRecent(_ library: inout Library) {
+        let recent = library.presets.filter { !$0.pinned }.sorted { ($0.usedAt ?? 0) > ($1.usedAt ?? 0) }
+        let dropped = Set(recent.dropFirst(maximumRecent).map(\.id))
+        library.presets.removeAll { dropped.contains($0.id) }
     }
 
     func delete(applicationID: String, id: String) throws -> Library {

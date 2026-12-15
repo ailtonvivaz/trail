@@ -490,15 +490,32 @@ private let deviceModelStore: DaemonDeviceModelStore
         self.systemAudio = systemAudio
         self.microphoneProvider = microphoneProvider
         self.microphoneDriver = microphoneDriver
-        self.microphonePresetStore = DaemonMicrophonePresetStore(dataDirectory: self.productDataDirectory)
+        let presetStore = DaemonMicrophonePresetStore(dataDirectory: self.productDataDirectory)
+        self.microphonePresetStore = presetStore
         let timelines = microphoneTimelines
         self.microphoneController = MicrophoneController(
             provider: microphoneProvider,
             clock: screenStreamClock,
             onEvent: { deviceID, event in
                 timelines.append(event, deviceID: deviceID, at: screenStreamClock.now())
+            },
+            onHeard: { selection in
+                // What the app heard joins its recent sources.
+                let time = Date().timeIntervalSince1970
+                Task {
+                    do {
+                        try await presetStore.recordUse(selection, at: time)
+                    } catch {
+                        TrailLogger(.daemon, "microphone-presets").debug(
+                            "Could not record a recent microphone source", ["error.type": .type(of: error)]
+                        )
+                    }
+                }
             }
         )
+        let controller = self.microphoneController
+        // The Mac's inputs reach every client as they are plugged in or out.
+        Task { await controller.followHostInputs() }
         self.microphoneSessions = DaemonMicrophoneSessions(service: runtimeService, controller: microphoneController)
         self.captureSettings = DaemonCaptureSettingsStore(
             dataDirectory: self.productDataDirectory,
@@ -3115,10 +3132,11 @@ private let deviceModelStore: DaemonDeviceModelStore
     func saveMicrophonePreset(
         id: String,
         name: String,
-        selection: MicrophoneSelection
+        selection: MicrophoneSelection,
+        pinned: Bool = true
     ) async throws -> DaemonMicrophonePresetStore.Library {
         try requireAdmission()
-        return try await microphonePresetStore.save(id: id, name: name, selection: selection)
+        return try await microphonePresetStore.save(id: id, name: name, selection: selection, pinned: pinned)
     }
 
     func deleteMicrophonePreset(applicationID: String, id: String) async throws -> DaemonMicrophonePresetStore.Library {

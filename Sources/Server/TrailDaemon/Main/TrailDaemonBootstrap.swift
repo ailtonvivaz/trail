@@ -324,11 +324,13 @@ public enum TrailDaemonBootstrap {
     /// The iOS Simulator's and the Android Emulator's microphones. Both play the Mac's input
     /// through the same capture, so either answers the Mac's authorization.
     private static func microphoneProviders() -> MicrophoneProviders {
-        let ios = IOSSimulatorMicrophoneProvider(host: .mac)
+        // Trail Microphone is the simulators' input: playing it would send the device back to itself.
+        let mac = HostMicrophone.mac(excluding: [TrailMicrophoneDriver.deviceUID])
+        let ios = IOSSimulatorMicrophoneProvider(host: mac)
         return MicrophoneProviders(
             [
                 .iOSSimulator: ios,
-                .androidEmulator: AndroidEmulatorMicrophoneProvider(prepare: MicrophoneAudio.prepare, host: .mac),
+                .androidEmulator: AndroidEmulatorMicrophoneProvider(prepare: MicrophoneAudio.prepare, host: mac),
             ],
             host: ios
         )

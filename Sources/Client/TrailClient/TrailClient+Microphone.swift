@@ -111,7 +111,8 @@ extension OpenAPIWireClient {
                     loop: selection.loop,
                     text: selection.text,
                     voice: selection.voice,
-                    language: selection.language
+                    language: selection.language,
+                    input: selection.input
                 ))
             ) {
             case let .ok(response):
@@ -150,7 +151,16 @@ private extension MicrophoneState {
                     fileName: $0.fileName
                 )
             },
-            level: wire.level
+            level: wire.level,
+            selection: wire.selection.map {
+                MicrophoneSelection(
+                    source: $0.source, applicationID: $0.applicationId, path: $0.path, loop: $0.loop,
+                    text: $0.text, voice: $0.voice, language: $0.language, input: $0.input
+                )
+            },
+            audioDuration: wire.audioDuration,
+            inputs: (wire.inputs ?? []).map { MicrophoneInput(id: $0.id, name: $0.name) },
+            defaultInput: wire.defaultInput
         )
     }
 }

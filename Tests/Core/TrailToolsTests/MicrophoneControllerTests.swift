@@ -11,19 +11,26 @@ struct MicrophoneControllerTests {
     private let clock = FakeRuntimeClock()
     private let controller: MicrophoneController
     private let timeline = Timeline()
+    private let heard = Heard()
     private let file = MicrophoneSelection(source: "file", applicationID: "com.example.app", path: "/tmp/test.wav")
     private let speech = MicrophoneSelection(source: "speech", applicationID: "com.example.app", text: "Hello")
     private let host = MicrophoneSelection(source: "host", applicationID: "com.example.app")
 
     init() throws {
         deviceID = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "simulation")
-        controller = MicrophoneController(provider: provider, clock: clock, timestamp: { 42 }) { [timeline] _, event in
-            timeline.events.withLock { $0.append(event) }
-        }
+        controller = MicrophoneController(
+            provider: provider, clock: clock, timestamp: { 42 },
+            onEvent: { [timeline] _, event in timeline.events.withLock { $0.append(event) } },
+            onHeard: { [heard] selection in heard.selections.withLock { $0.append(selection) } }
+        )
     }
 
     private final class Timeline: Sendable {
         let events = Mutex<[MicrophoneEvent]>([])
+    }
+
+    private final class Heard: Sendable {
+        let selections = Mutex<[MicrophoneSelection]>([])
     }
 
     @Test("A subscription replays the current state, reports capture times and keeps the source for the next recording")
@@ -370,7 +377,7 @@ struct MicrophoneControllerTests {
     @Test("Long utterances evict old entries before they can overflow the response")
     func historyBudget() async throws {
         try await withSession { access in
-            let utterance = String(repeating: "x", count: 8192)
+            let utterance = String(repeating: "x", count: MicrophoneSelection.speechLimit)
             let choice = MicrophoneSelection(source: "speech", applicationID: "com.example.app", text: utterance)
             _ = try await controller.set(file, using: access)
             for _ in 0..<4 { _ = try await controller.set(choice, using: access) }
@@ -380,22 +387,47 @@ struct MicrophoneControllerTests {
         }
     }
 
-    @Test("A second mutation conflicts while the provider prepares audio")
-    func conflict() async throws {
+    @Test("A choice made while another prepares replaces it, and only the newest reaches the provider")
+    func newestWins() async throws {
         try await withSession { access in
             await provider.barrier.close()
-            let request = Task { try await controller.set(file, using: access) }
+            let first = Task { try await controller.set(file, using: access) }
             await provider.barrier.waitForArrivals(1)
-            await #expect(throws: TrailError(
-                code: .claimConflict, message: "The microphone source is changing. Try again.", retryable: true
-            )) { try await controller.set(host, using: access) }
-            request.cancel()
+            let second = Task { try await controller.set(speech, using: access) }
             await provider.barrier.open()
-            await #expect(throws: CancellationError.self) { try await request.value }
-            #expect(await provider.selections == [])
-            _ = try await controller.set(speech, using: access)
+            await #expect(throws: TrailError(code: .cancelled, message: "A newer microphone choice replaced this one.")) {
+                try await first.value
+            }
+            let state = try await second.value
+            #expect(state.source == "speech")
             #expect(await provider.selections == [speech])
         }
+    }
+
+    @Test("The state carries the choice, its audio length, and the app hearing it joins its recent sources")
+    func preparedAndHeard() async throws {
+        try await withSession { access in
+            _ = try await controller.set(speech, using: access)
+            await provider.emit(.prepared(duration: 2.5))
+            await provider.emit(.started)
+            let state = await controller.state(deviceID: deviceID)
+            #expect(state.selection == speech)
+            #expect(state.audioDuration == 2.5)
+            #expect(heard.selections.withLock { $0 } == [speech])
+
+            _ = try await controller.set(host, using: access)
+            await provider.emit(.started, at: 1)
+            #expect(heard.selections.withLock { $0 } == [speech], "The Mac's microphone never joins the recent sources.")
+        }
+    }
+
+    @Test("The Mac's inputs show only where a host source is offered")
+    func hostInputs() async throws {
+        let state = await controller.state(deviceID: deviceID)
+        #expect(state.inputs == [MicrophoneInput(id: "built-in", name: "Built-in")])
+        #expect(state.defaultInput == "built-in")
+        let emulator = try DeviceID(namespace: .androidEmulator, nativeIdentifier: "TESTSERIAL01")
+        #expect(await controller.state(deviceID: emulator).inputs.isEmpty)
     }
 
     @Test("Shutdown clears the app, stops the provider once and finishes observation")
@@ -431,7 +463,9 @@ struct MicrophoneControllerTests {
         MicrophoneSelection(source: "host", applicationID: "com.example.app,other"),
         MicrophoneSelection(source: "file", applicationID: "com.example.app", path: "relative"),
         MicrophoneSelection(source: "speech", applicationID: "com.example.app", text: " "),
-        MicrophoneSelection(source: "speech", applicationID: "com.example.app", text: String(repeating: "x", count: 8193)),
+        MicrophoneSelection(source: "speech", applicationID: "com.example.app", text: String(repeating: "x", count: 257)),
+        MicrophoneSelection(source: "file", applicationID: "com.example.app", path: "/tmp/a.wav", input: "built-in"),
+        MicrophoneSelection(source: "host", applicationID: "com.example.app", input: ""),
     ])
     func invalid(_ selection: MicrophoneSelection) async throws {
         try await withSession { access in
@@ -506,6 +540,9 @@ private actor RecordingMicrophoneProvider: MicrophoneProvider {
 
     /// Whether the virtual input for file, speech and silence is loaded.
     nonisolated let driverLoaded = Mutex(true)
+
+    nonisolated var hostInputs: [MicrophoneInput] { [MicrophoneInput(id: "built-in", name: "Built-in")] }
+    nonisolated var defaultHostInput: String? { "built-in" }
 
     func failNext() { failing = true }
 

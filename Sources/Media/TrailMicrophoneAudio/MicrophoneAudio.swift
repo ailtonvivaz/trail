@@ -13,6 +13,11 @@ public enum MicrophoneAudio {
     /// Half a second of silence before the audio.
     static let leadInBytes = sampleRate / 2 * MemoryLayout<Int16>.size
 
+    /// Seconds of prepared audio.
+    public static func duration(of pcm: Data) -> Double {
+        Double(pcm.count / MemoryLayout<Int16>.size) / Double(sampleRate)
+    }
+
     /// The audio of a file or speech selection; empty for any other source (silence).
     ///
     /// The audio starts after half a second of silence: a recording begins with a pause before a
