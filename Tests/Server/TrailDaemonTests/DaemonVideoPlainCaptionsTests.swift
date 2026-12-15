@@ -65,7 +65,68 @@ struct DaemonVideoPlainCaptionsTests {
         }
     }
 
-    private static func writeSegment(to url: URL, times: [Double]) async throws {
+    @Test("a video with recorded sound and captions finishes its export", .timeLimit(.minutes(1)))
+    func soundAndCaptionsFinish() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("plain-sound-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await Self.writeSegment(to: folder.appendingPathComponent("segment.mp4"), times: [0, 11], seconds: 12)
+        try Data().write(to: folder.appendingPathComponent("timeline.jsonl"))
+        let byteCount = try Self.writeSilence(to: folder.appendingPathComponent("audio.m4a"), seconds: 12)
+        var video = DaemonCaptureManifest.Video(
+            timeline: "timeline.jsonl",
+            endedAt: Date(),
+            durationNanoseconds: 12_000_000_000,
+            segments: [ScreenVideoSegment(
+                panel: "panel-0",
+                file: "segment.mp4",
+                pixelSize: try ScreenPixelSize(width: 160, height: 320),
+                codec: "h264",
+                startNanoseconds: 0,
+                frames: 2,
+                skippedFrames: 0,
+                byteCount: 1
+            )]
+        )
+        video.sound = .recorded(ScreenAudioTrack(
+            file: "audio.m4a",
+            startNanoseconds: 0,
+            codec: .aac,
+            sampleRate: 48_000,
+            channels: 2,
+            byteCount: byteCount,
+            durationNanoseconds: 12_000_000_000
+        ))
+        let file = folder.appendingPathComponent("export.mp4")
+        _ = try await DaemonVideoPlainExporter.export(
+            captureID: "01J0000000000000000000000B",
+            video: video,
+            directory: folder,
+            codec: .h264,
+            // Many captions: the subtitle track cannot be written all at once, so it must keep moving
+            // while the sound drains.
+            captions: (0..<12).map { VideoCaption(text: "Item \($0)", start: Double($0), end: Double($0) + 0.5) },
+            to: file
+        )
+        let tracks = try await AVURLAsset(url: file).load(.tracks)
+        #expect(Set(tracks.map(\.mediaType)) == [.audio, .subtitle, .video])
+    }
+
+    /// Writes `seconds` of AAC silence, as the device's sound is recorded, and returns its size.
+    private static func writeSilence(to url: URL, seconds: Int) throws -> UInt64 {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,
+            ])
+            let silence = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(48_000 * seconds)))
+            silence.frameLength = silence.frameCapacity
+            try file.write(from: silence)
+        }
+        return try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64 ?? 0
+    }
+
+    private static func writeSegment(to url: URL, times: [Double], seconds: Double = 4) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 160, AVVideoHeightKey: 320,
@@ -86,7 +147,7 @@ struct DaemonVideoPlainCaptionsTests {
             #expect(adaptor.append(picture, withPresentationTime: CMTime(seconds: time, preferredTimescale: 600)))
         }
         input.markAsFinished()
-        writer.endSession(atSourceTime: CMTime(seconds: 4, preferredTimescale: 600))
+        writer.endSession(atSourceTime: CMTime(seconds: seconds, preferredTimescale: 600))
         await writer.finishWriting()
         #expect(writer.status == .completed, "\(String(describing: writer.error))")
     }
