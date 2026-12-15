@@ -25260,25 +25260,48 @@
         }
       }
     },
+    "microphone.footer.chosen_elsewhere" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chosen outside this window."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolhida fora desta janela."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在此窗口之外选择。"
+          }
+        }
+      }
+    },
     "microphone.footer.host" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The app hears this Mac’s microphone."
+            "value" : "The app hears this Mac’s microphone whenever it listens."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O app ouve o microfone deste Mac."
+            "value" : "O app ouve o microfone deste Mac sempre que estiver ouvindo."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App接收此Mac的麦克风。"
+            "value" : "App 收听时会听到此 Mac 的麦克风。"
           }
         }
       }
@@ -25289,19 +25312,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The device uses its own input until you choose a source."
+            "value" : "When off, Trail doesn’t change what the app hears."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O dispositivo usa a própria entrada até você escolher uma fonte."
+            "value" : "Desligado, o Trail não altera o que o app ouve."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在你选择来源之前，设备使用自己的输入。"
+            "value" : "关闭时，Trail 不会更改 App 听到的内容。"
           }
         }
       }
@@ -25312,19 +25335,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The microphone follows %@. Use a source here to switch to this app."
+            "value" : "The microphone follows %@. Turn on the simulation here to switch to this app."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O microfone acompanha %@. Use uma fonte aqui para passar a este app."
+            "value" : "O microfone acompanha %@. Ative a simulação aqui para passar a este app."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "麦克风正在跟随%@。在此使用来源即可切换到此App。"
+            "value" : "麦克风正跟随“%@”。在此打开模拟即可切换到此 App。"
           }
         }
       }
@@ -25335,42 +25358,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Plays from the start each time the app records."
+            "value" : "Plays from the start each time the app opens the microphone."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toca do início sempre que o app grava."
+            "value" : "Toca do início sempre que o app abre o microfone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每次App录音时从头播放。"
-          }
-        }
-      }
-    },
-    "microphone.footer.silence" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The app records silence."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O app grava silêncio."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App录制静音。"
+            "value" : "每次 App 打开麦克风时从头播放。"
           }
         }
       }
@@ -25427,19 +25427,88 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Play on this Mac while the app records"
+            "value" : "Play on This Mac"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tocar neste Mac enquanto o app grava"
+            "value" : "Tocar neste Mac"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App 录音时在此 Mac 上播放"
+            "value" : "在此 Mac 上播放"
+          }
+        }
+      }
+    },
+    "microphone.play_along.elsewhere" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plays on this Mac only what this window chose"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só toca neste Mac o que for escolhido nesta janela"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅在此 Mac 上播放在此窗口中选择的内容"
+          }
+        }
+      }
+    },
+    "microphone.play_along.off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doesn’t play on this Mac when the app listens"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não toca neste Mac quando o app ouvir"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 收听时不在此 Mac 上播放"
+          }
+        }
+      }
+    },
+    "microphone.play_along.on" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plays on this Mac when the app listens"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca neste Mac quando o app ouvir"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 收听时在此 Mac 上播放"
           }
         }
       }
@@ -25697,6 +25766,29 @@
         }
       }
     },
+    "microphone.simulate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simulate Microphone"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simular microfone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模拟麦克风"
+          }
+        }
+      }
+    },
     "microphone.source" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25749,19 +25841,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac Microphone"
+            "value" : "Microphone"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Microfone do Mac"
+            "value" : "Microfone"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac麦克风"
+            "value" : "麦克风"
           }
         }
       }
@@ -25795,19 +25887,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Speech"
+            "value" : "Text to Speech"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fala"
+            "value" : "Texto para fala"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "语音"
+            "value" : "文本转语音"
           }
         }
       }
@@ -25881,71 +25973,140 @@
         }
       }
     },
-    "microphone.status.recording" : {
+    "microphone.status.listening" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Recording"
+            "value" : "The app is listening"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gravando"
+            "value" : "O app está ouvindo"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在录音"
+            "value" : "App 正在收听"
           }
         }
       }
     },
-    "microphone.status.waiting" : {
+    "microphone.status.pending_silence" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Waiting for Recording"
+            "value" : "The app hears silence until you leave the field."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aguardando gravação"
+            "value" : "O app ouve silêncio até você sair do campo."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "等待录音"
+            "value" : "在你离开此栏之前，App 听到的是静音。"
           }
         }
       }
     },
-    "microphone.turn_off" : {
+    "microphone.status.pending_text" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Turn Off"
+            "value" : "The app hears the previous text until you leave the field."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desligar"
+            "value" : "O app ouve o texto anterior até você sair do campo."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关闭"
+            "value" : "在你离开此栏之前，App 听到的是之前的文本。"
+          }
+        }
+      }
+    },
+    "microphone.status.preparing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing speech…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparando a fala…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在准备语音…"
+          }
+        }
+      }
+    },
+    "microphone.status.silence_file" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app hears silence until you choose a file."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O app ouve silêncio até você escolher um arquivo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你选择文件之前，App 听到的是静音。"
+          }
+        }
+      }
+    },
+    "microphone.status.silence_text" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app hears silence until you write the text."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O app ouve silêncio até você escrever o texto."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你输入文本之前，App 听到的是静音。"
           }
         }
       }

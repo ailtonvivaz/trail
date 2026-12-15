@@ -4,13 +4,20 @@ import Observation
 import TrailClient
 import TrailLogging
 
-/// A microphone source the tab offers: the daemon's source names, in the picker's order.
+/// A microphone source: the daemon's source names, in the picker's order.
 enum DesktopMicrophoneSource: String, CaseIterable, Hashable, Sendable {
     case speech
     case file
     case silence
     case host
+
+    /// What the picker offers. Silence is what the switch gives before a source is complete,
+    /// never a choice of its own.
+    static let picked: [DesktopMicrophoneSource] = [.speech, .file, .host]
 }
+
+/// The most text speech plays.
+let microphoneSpeechLimit = 256
 
 /// The languages the Mac can speak, and the one speech starts in.
 enum DesktopSpeechLanguage {
@@ -55,6 +62,9 @@ struct DesktopMicrophoneDraft: Equatable, Sendable {
     /// Only files and speech can be saved.
     var canSave: Bool { source == .speech || source == .file }
 
+    /// Has what its source needs: text for speech, a file for a file.
+    var isComplete: Bool { selection(applicationID: "") != nil }
+
     init(language: String? = DesktopSpeechLanguage.trailDefault) {
         self.language = language
     }
@@ -88,6 +98,13 @@ final class MicrophoneController {
     var draft = DesktopMicrophoneDraft()
     /// The draft this window last used.
     private(set) var usedDraft: DesktopMicrophoneDraft?
+    /// A choice on its way to the daemon; a newer one waits for it.
+    private(set) var isApplying = false
+    private var applyAgain = false
+    /// The draft as taken from a source chosen elsewhere; applying it again would only repeat it.
+    private var adoptedDraft: DesktopMicrophoneDraft?
+    /// The choice last adopted, so a later state update never undoes what the person typed since.
+    private var adoptedChoice: Double?
 
     let deviceID: String
     private(set) var applicationID: String?
@@ -108,8 +125,14 @@ final class MicrophoneController {
     /// The sources the device offers now, in the picker's order.
     var offeredSources: [DesktopMicrophoneSource] {
         let supported = Set(state?.supportedSources ?? [])
-        return DesktopMicrophoneSource.allCases.filter { supported.contains($0.rawValue) }
+        return DesktopMicrophoneSource.picked.filter { supported.contains($0.rawValue) }
     }
+
+    /// The switch: on while a source follows the selected app.
+    var isSimulating: Bool { activeSource != nil }
+
+    /// Speech this window chose is being prepared (the first one of a daemon run takes about a second).
+    var isPreparingSpeech: Bool { isApplying && usedDraft?.source == .speech && usedDraft?.isComplete == true }
 
     /// Every source plays through Trail Microphone, and it is not installed.
     var needsDriver: Bool { state?.unsupportedReason == "driverRequired" }
@@ -130,25 +153,27 @@ final class MicrophoneController {
 
     var isRecording: Bool { activeSource != nil && state?.injecting == true }
 
-    /// What the Mac can play along while the app records: speech or a file this window chose and
-    /// the device still uses. A source an agent chose is never played on the Mac.
-    var playedAlong: DesktopMicrophoneDraft? {
-        guard isRecording, let used = usedDraft, activeSource == used.source,
-              let selected = state?.history.last(where: { $0.kind == "selected" }), selected.source == used.source.rawValue
-        else { return nil }
-        switch used.source {
-        case .speech:
-            return selected.text == used.text.trimmingCharacters(in: .whitespacesAndNewlines) ? used : nil
-        case .file:
-            return selected.fileName != nil && selected.fileName == used.fileURL?.lastPathComponent ? used : nil
-        case .silence, .host:
-            return nil
+    /// The source the app hears is the one this window chose last, not one from an agent, the CLI
+    /// or another window.
+    var isChosenHere: Bool {
+        guard let active = activeSource, let used = usedDraft else { return false }
+        // An incomplete draft plays silence.
+        if active == .silence { return !used.isComplete }
+        guard active == used.source,
+              let selected = state?.history.last(where: { $0.kind == "selected" }), selected.source == active.rawValue
+        else { return false }
+        switch active {
+        case .speech: return selected.text == used.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        case .file: return selected.fileName != nil && selected.fileName == used.fileURL?.lastPathComponent
+        case .silence, .host: return true
         }
     }
 
-    var canUse: Bool {
-        guard !isBusy, let applicationID, offeredSources.contains(draft.source) else { return false }
-        return draft.selection(applicationID: applicationID) != nil
+    /// What the Mac can play along while the app records: speech or a file this window chose and
+    /// the device still uses. A source chosen elsewhere is never played on the Mac.
+    var playedAlong: DesktopMicrophoneDraft? {
+        guard isRecording, isChosenHere, let used = usedDraft, used.source == .speech || used.source == .file else { return nil }
+        return used
     }
 
     // MARK: Lifecycle
@@ -176,12 +201,33 @@ final class MicrophoneController {
             follow(microphone, name: "microphone") { controller, state in
                 controller.state = state
                 controller.presentationState = .ready
+                controller.adoptChoiceFromElsewhere()
             },
             follow(saved, name: "microphonePresets") { controller, collection in
                 guard collection.applicationID == controller.applicationID else { return }
                 controller.presets = collection.presets
             },
         ]
+    }
+
+    /// Shows a source chosen elsewhere (an agent, the CLI, another window) in the picker, so the
+    /// tab never offers one source while the app hears another.
+    private func adoptChoiceFromElsewhere() {
+        guard !isApplying, let active = activeSource, active != .silence, !isChosenHere,
+              let selected = state?.history.last(where: { $0.kind == "selected" }), selected.source == active.rawValue,
+              selected.timestamp != adoptedChoice
+        else { return }
+        adoptedChoice = selected.timestamp
+        var adopted = draft
+        adopted.source = active
+        switch active {
+        case .speech: adopted.text = selected.text ?? ""
+        case .file:
+            if adopted.fileURL?.lastPathComponent != selected.fileName { adopted.fileURL = nil }
+        case .silence, .host: break
+        }
+        adoptedDraft = adopted
+        draft = adopted
     }
 
     func deactivate() async {
@@ -205,17 +251,40 @@ final class MicrophoneController {
 
     // MARK: Actions
 
-    /// Plays the draft into the selected app's next recordings.
-    func use() {
-        guard let applicationID, let selection = draft.selection(applicationID: applicationID) else { return }
+    /// The switch. On plays the draft (silence while it is incomplete); off gives the device its
+    /// input back.
+    func setSimulating(_ on: Bool) {
+        if on { apply(force: true) } else { turnOff() }
+    }
+
+    /// Plays the draft at once, as the Camera tab does, while the switch is on. An incomplete
+    /// draft plays silence. A choice made while another is on its way waits for it, so the
+    /// daemon never sees two at once.
+    func apply(force: Bool = false) {
+        guard force || isSimulating || isApplying, let applicationID, offeredSources.contains(draft.source) else { return }
+        guard !isApplying else {
+            applyAgain = true
+            return
+        }
+        guard force || draft != usedDraft || !isChosenHere else { return }
+        guard force || draft != adoptedDraft else { return }
+        let selection = draft.selection(applicationID: applicationID)
+            ?? MicrophoneSelection(source: DesktopMicrophoneSource.silence.rawValue, applicationID: applicationID)
         usedDraft = draft
-        perform("set") { service, deviceID in try await service.setMicrophone(selection, deviceID: deviceID) }
+        isApplying = true
+        perform("set") { service, deviceID in try await service.setMicrophone(selection, deviceID: deviceID) } done: { controller in
+            controller.isApplying = false
+            if controller.applyAgain {
+                controller.applyAgain = false
+                if controller.draft != controller.usedDraft { controller.apply(force: true) }
+            }
+        }
     }
 
     /// Loads a saved source into the draft and plays it.
     func use(_ preset: MicrophonePreset) {
         draft = DesktopMicrophoneDraft(preset.selection)
-        use()
+        apply(force: true)
     }
 
     func edit(_ preset: MicrophonePreset) {
@@ -230,7 +299,7 @@ final class MicrophoneController {
 
     func save(name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, draft.canSave, let applicationID,
+        guard !name.isEmpty, draft.canSave, !isBusy, let applicationID,
               let selection = draft.selection(applicationID: applicationID) else { return }
         let preset = MicrophonePreset(name: name, selection: selection)
         perform("save_preset") { service, _ in try await service.saveMicrophonePreset(preset) }
@@ -267,7 +336,8 @@ final class MicrophoneController {
 
     private func perform(
         _ name: StaticString,
-        _ operation: @escaping @Sendable (any DesktopMicrophoneServicing, String) async throws -> Void
+        _ operation: @escaping @Sendable (any DesktopMicrophoneServicing, String) async throws -> Void,
+        done: @escaping @MainActor (MicrophoneController) -> Void = { _ in }
     ) {
         presentedError = nil
         pendingActions += 1
@@ -283,6 +353,7 @@ final class MicrophoneController {
                 self?.presentedError = PresentationError.map(error)
             }
             self?.pendingActions -= 1
+            if let self { done(self) }
         }
     }
 

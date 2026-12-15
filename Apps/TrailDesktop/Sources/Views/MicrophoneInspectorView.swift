@@ -15,6 +15,11 @@ struct MicrophoneInspectorView: View {
     @State private var presetName = ""
     @State private var preview = MicrophonePreview()
     @State private var languages: [String] = []
+    /// The text being typed; it becomes the draft's when the field loses focus or on Return.
+    @State private var editingText = ""
+    @FocusState private var textFocused: Bool
+    /// "Preparing speech" shows only when preparing takes long enough to notice.
+    @State private var showsPreparing = false
     /// A choice of this Mac, not of the device: agents never play audio on the Mac.
     @AppStorage("microphone.playAlong") private var playAlong = false
 
@@ -28,6 +33,19 @@ struct MicrophoneInspectorView: View {
                 Task { await controller.deactivate() }
             }
             .onChange(of: controller.draft) { preview.stop() }
+            .onChange(of: controller.draft.text, initial: true) { _, text in
+                if !textFocused { editingText = text }
+            }
+            .onChange(of: controller.draft.source) { controller.apply() }
+            .onChange(of: controller.draft.language) { controller.apply() }
+            .onChange(of: controller.draft.fileURL) { controller.apply() }
+            .onChange(of: controller.draft.loop) { controller.apply() }
+            .task(id: controller.isPreparingSpeech) {
+                showsPreparing = false
+                guard controller.isPreparingSpeech else { return }
+                try? await Task.sleep(for: .milliseconds(300))
+                showsPreparing = controller.isPreparingSpeech
+            }
             .onChange(of: controller.playedAlong) { _, played in
                 if playAlong, let played {
                     // The device hears half a second of silence before the audio.
@@ -119,28 +137,28 @@ struct MicrophoneInspectorView: View {
         Binding(get: { controller.draft }, set: { controller.draft = $0 })
     }
 
+    /// As the Camera tab: the switch, the source and its rows in one group; what the app hears
+    /// below it.
     private var sourceSection: some View {
         Section {
-            Picker(selection: draft.source) {
-                ForEach(DesktopMicrophoneSource.allCases, id: \.self) { source in
-                    Label { Text(source.title) } icon: { Image(systemName: source.systemImage) }
-                        .tag(source)
-                        .selectionDisabled(!controller.offeredSources.contains(source))
-                }
-            } label: {
-                Text("microphone.source")
+            Toggle(isOn: Binding(get: { controller.isSimulating }, set: { controller.setSimulating($0) })) {
+                Text("microphone.simulate")
             }
-            editor
-            HStack {
-                status
-                Spacer()
-                if controller.activeSource != nil || controller.followsOtherApplication != nil {
-                    Button { controller.turnOff() } label: { Text("microphone.turn_off") }
-                        .disabled(controller.isBusy)
+            .disabled(controller.offeredSources.isEmpty)
+            if controller.isSimulating {
+                Picker(selection: draft.source) {
+                    ForEach(DesktopMicrophoneSource.picked, id: \.self) { source in
+                        Label { Text(source.title) } icon: { Image(systemName: source.systemImage) }
+                            .tag(source)
+                            .selectionDisabled(!controller.offeredSources.contains(source))
+                    }
+                } label: {
+                    Text("microphone.source")
                 }
-                Button { controller.use() } label: { Text("microphone.use") }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!controller.canUse)
+                editor
+                if controller.draft.source == .speech || controller.draft.source == .file {
+                    player
+                }
             }
         } footer: {
             footer
@@ -151,11 +169,23 @@ struct MicrophoneInspectorView: View {
     private var editor: some View {
         switch controller.draft.source {
         case .speech:
-            TextField(text: draft.text, prompt: Text("microphone.speech.placeholder"), axis: .vertical) {
-                Text("microphone.speech.text")
+            VStack(alignment: .trailing, spacing: 4) {
+                TextField(text: $editingText, prompt: Text("microphone.speech.placeholder"), axis: .vertical) {
+                    Text("microphone.speech.text")
+                }
+                .labelsHidden()
+                .lineLimit(3...)
+                .focused($textFocused)
+                .onSubmit(commitText)
+                .onChange(of: textFocused) { _, focused in if !focused { commitText() } }
+                .onChange(of: editingText) { _, text in
+                    if text.count > microphoneSpeechLimit { editingText = String(text.prefix(microphoneSpeechLimit)) }
+                }
+                Text(verbatim: "\(editingText.count)/\(microphoneSpeechLimit)")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(editingText.count >= microphoneSpeechLimit ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
             }
-            .labelsHidden()
-            .lineLimit(3...7)
             Picker(selection: draft.language) {
                 ForEach(languageOptions, id: \.self) { language in
                     Text(verbatim: Self.languageName(language)).tag(Optional(language))
@@ -164,8 +194,6 @@ struct MicrophoneInspectorView: View {
                 Text("microphone.speech.language")
             }
             .task { languages = DesktopSpeechLanguage.available() }
-            previewButton
-            Toggle(isOn: $playAlong) { Text("microphone.play_along") }
         case .file:
             LabeledContent {
                 Button { chooseFile() } label: { Text("microphone.file.choose") }
@@ -177,11 +205,64 @@ struct MicrophoneInspectorView: View {
                 }
             }
             Toggle(isOn: draft.loop) { Text("microphone.file.repeat") }
-            previewButton
-            Toggle(isOn: $playAlong) { Text("microphone.play_along") }
         case .silence, .host:
             EmptyView()
         }
+    }
+
+    /// The typed text becomes the draft's, and the source when the switch is on.
+    private func commitText() {
+        guard controller.draft.text != editingText else { return }
+        controller.draft.text = editingText
+        controller.apply()
+    }
+
+    /// Typed but not yet what the app hears.
+    private var textPending: Bool {
+        controller.draft.source == .speech && editingText != controller.draft.text
+    }
+
+    /// One row for speech and a file: listen on this Mac, where the audio is, and whether this Mac
+    /// also plays it when the app listens.
+    private var player: some View {
+        TimelineView(.animation(paused: !preview.isPlaying)) { context in
+            HStack(spacing: 8) {
+                Button {
+                    if preview.isPlaying { preview.stop() } else { preview.play(controller.draft) }
+                } label: {
+                    Image(systemName: preview.isPlaying ? "stop.fill" : "play.fill").frame(width: 16)
+                }
+                .buttonStyle(.borderless)
+                .disabled(!MicrophonePreview.canPlay(controller.draft))
+                .help(Text(previewTitle))
+                .accessibilityLabel(Text(previewTitle))
+                ProgressView(value: preview.progress(at: context.date))
+                    .progressViewStyle(.linear)
+                if let duration = preview.duration {
+                    Text(Duration.seconds(duration), format: .time(pattern: .minuteSecond))
+                        .font(.callout)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                Toggle(isOn: $playAlong) {
+                    Image(systemName: playAlong ? "speaker.wave.2.fill" : "speaker.slash").frame(width: 18)
+                }
+                .toggleStyle(.button)
+                .buttonStyle(.borderless)
+                .disabled(controller.isSimulating && !controller.isChosenHere)
+                .help(Text(playAlongHelp))
+                .accessibilityLabel(Text("microphone.play_along"))
+            }
+        }
+    }
+
+    private var previewTitle: LocalizedStringResource {
+        preview.isPlaying ? "microphone.preview.stop" : "microphone.preview.play"
+    }
+
+    private var playAlongHelp: LocalizedStringResource {
+        if controller.isSimulating && !controller.isChosenHere { return "microphone.play_along.elsewhere" }
+        return playAlong ? "microphone.play_along.on" : "microphone.play_along.off"
     }
 
     /// The installed voices' languages, by name, with the draft's own first if no voice has it.
@@ -195,40 +276,45 @@ struct MicrophoneInspectorView: View {
         Locale.current.localizedString(forIdentifier: code) ?? code
     }
 
-    private var previewButton: some View {
-        Button {
-            if preview.isPlaying { preview.stop() } else { preview.play(controller.draft) }
-        } label: {
-            if preview.isPlaying {
-                Label { Text("microphone.preview.stop") } icon: { Image(systemName: "stop.fill") }
-            } else {
-                Label { Text("microphone.preview.play") } icon: { Image(systemName: "play.fill") }
+    @ViewBuilder
+    private var footer: some View {
+        if let other = controller.followsOtherApplication {
+            Text("microphone.footer.other_application \(other)")
+        } else if !controller.isSimulating {
+            Text("microphone.footer.off")
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                if !controller.isChosenHere, !controller.isApplying { Text("microphone.footer.chosen_elsewhere") }
+                status
             }
         }
-        .disabled(!MicrophonePreview.canPlay(controller.draft))
     }
 
     @ViewBuilder
     private var status: some View {
-        if controller.isRecording {
-            Label { Text("microphone.status.recording") } icon: { Image(systemName: "waveform") }
-                .foregroundStyle(.secondary)
-        } else if controller.activeSource != nil {
-            Label { Text("microphone.status.waiting") } icon: { Image(systemName: "clock") }
-                .foregroundStyle(.secondary)
-        } else if controller.pendingActions > 0 {
-            ProgressView().controlSize(.small)
-        }
-    }
-
-    @ViewBuilder
-    private var footer: some View {
-        if let active = controller.activeSource {
+        if showsPreparing {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text("microphone.status.preparing")
+            }
+        } else if textPending {
+            Label {
+                Text(controller.activeSource == .speech
+                     ? LocalizedStringResource("microphone.status.pending_text")
+                     : LocalizedStringResource("microphone.status.pending_silence"))
+            } icon: {
+                Image(systemName: "pencil")
+            }
+        } else if controller.isRecording {
+            Label { Text("microphone.status.listening") } icon: { Image(systemName: "waveform") }
+                .symbolEffect(.variableColor.iterative, isActive: true)
+                .foregroundStyle(.tint)
+        } else if controller.activeSource == .silence {
+            Text(controller.draft.source == .file
+                 ? LocalizedStringResource("microphone.status.silence_file")
+                 : LocalizedStringResource("microphone.status.silence_text"))
+        } else if let active = controller.activeSource {
             Text(active.activeDescription)
-        } else if let other = controller.followsOtherApplication {
-            Text("microphone.footer.other_application \(other)")
-        } else {
-            Text("microphone.footer.off")
         }
     }
 
@@ -240,8 +326,7 @@ struct MicrophoneInspectorView: View {
             ForEach(controller.presets) { preset in
                 MicrophonePresetRow(
                     preset: preset,
-                    canUse: !controller.isBusy
-                        && controller.offeredSources.contains(DesktopMicrophoneSource(rawValue: preset.selection.source) ?? .speech),
+                    canUse: controller.offeredSources.contains(DesktopMicrophoneSource(rawValue: preset.selection.source) ?? .speech),
                     use: { controller.use(preset) },
                     edit: { controller.edit(preset) },
                     delete: { controller.delete(preset) }
@@ -258,7 +343,7 @@ struct MicrophoneInspectorView: View {
                     Label { Text("microphone.save") } icon: { Image(systemName: "plus") }
                 }
                 .buttonStyle(.borderless)
-                .disabled(!controller.draft.canSave || !controller.canUse)
+                .disabled(!controller.draft.canSave || !controller.draft.isComplete || controller.isBusy)
                 .popover(isPresented: $saving, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 12) {
                         TextField(text: $presetName) { Text("microphone.save.name") }
@@ -316,11 +401,11 @@ extension DesktopMicrophoneSource {
         }
     }
 
-    /// The footer while this source follows the selected app.
+    /// The footer while this source follows the selected app and nothing records.
     var activeDescription: LocalizedStringResource {
         switch self {
         case .speech, .file: "microphone.footer.plays"
-        case .silence: "microphone.footer.silence"
+        case .silence: "microphone.status.silence_text"
         case .host: "microphone.footer.host"
         }
     }
@@ -349,10 +434,14 @@ private struct MicrophonePresetRow: View {
                 Text(verbatim: summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
+        }
+        .contentShape(.rect)
+        .onTapGesture { if canUse { use() } }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { if canUse { use() } }
+        .contextMenu {
             Button(action: use) { Text("microphone.use") }
                 .disabled(!canUse)
-        }
-        .contextMenu {
             Button(action: edit) {
                 Label { Text("microphone.saved.edit") } icon: { Image(systemName: "pencil") }
             }

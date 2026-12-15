@@ -57,11 +57,63 @@ struct MicrophoneControllerTests {
         try await waitUntil { controller.activeSource == .speech }
         #expect(!controller.needsDriver)
         #expect(controller.isRecording)
-        #expect(controller.offeredSources == [.speech, .file, .silence, .host])
+        #expect(controller.offeredSources == [.speech, .file, .host])
 
         service.send(state(sources: ["host", "file", "speech", "silence"], source: "file", app: "com.example.other"))
         try await waitUntil { controller.followsOtherApplication == "com.example.other" }
         #expect(controller.activeSource == nil)
+        await controller.stop()
+    }
+
+    @Test("The switch plays silence until the draft is complete, and a newer choice waits for the one on its way")
+    func appliesAtOnce() async throws {
+        let service = FakeMicrophoneService()
+        let controller = MicrophoneController(deviceID: "device", service: service)
+        await controller.activate(applicationID: Self.app)
+        service.send(state(sources: ["file", "speech", "silence"]))
+        try await waitUntil { controller.presentationState == .ready }
+        #expect(controller.offeredSources == [.speech, .file], "Silence is never a choice in the picker.")
+
+        // Off: changing the draft sends nothing.
+        controller.draft.text = "Hi"
+        controller.apply()
+        #expect(service.sets.isEmpty)
+
+        var sent = service.setEvents.makeAsyncIterator()
+        service.holdsSets = true
+        controller.draft.text = ""
+        controller.setSimulating(true)
+        #expect(await sent.next()?.source == "silence")
+
+        controller.draft.text = "Hi"
+        controller.apply()
+        controller.draft.text = "Hello"
+        controller.apply()
+        service.holdsSets = false
+        service.release()
+        #expect(await sent.next()?.text == "Hello", "Only the newest waiting choice goes out.")
+        try await waitUntil { !controller.isApplying }
+        #expect(service.sets.count == 2, "Nothing else went out while a choice was on its way.")
+        await controller.stop()
+    }
+
+    @Test("A source chosen elsewhere shows in the picker once, without being sent again")
+    func adoptsChoiceFromElsewhere() async throws {
+        let service = FakeMicrophoneService()
+        let controller = MicrophoneController(deviceID: "device", service: service)
+        await controller.activate(applicationID: Self.app)
+        let selected = [MicrophoneEvent(source: "speech", kind: "selected", timestamp: 1, duration: nil, text: "Hi", fileName: nil)]
+        service.send(state(sources: ["file", "speech", "silence", "host"], source: "speech", app: Self.app, history: selected))
+        try await waitUntil { controller.draft.text == "Hi" }
+        #expect(controller.draft.source == .speech)
+        controller.apply()
+        #expect(service.sets.isEmpty, "The adopted choice is already what the app hears.")
+
+        // The person edits; a later update of the same choice leaves the edit alone.
+        controller.draft.source = .host
+        service.send(state(sources: ["file", "speech", "silence", "host"], source: "speech", app: Self.app, injecting: true, history: selected))
+        try await waitUntil { controller.isRecording }
+        #expect(controller.draft.source == .host)
         await controller.stop()
     }
 
@@ -82,7 +134,7 @@ struct MicrophoneControllerTests {
 
         controller.draft = DesktopMicrophoneDraft(language: "en-US")
         controller.draft.text = "Hi"
-        controller.use()
+        controller.apply()
         #expect(controller.playedAlong == controller.draft)
 
         // Replaced by other text from elsewhere.
@@ -143,5 +195,45 @@ private final class FakeMicrophoneService: DesktopMicrophoneServicing, @unchecke
         applicationID: String
     ) async -> AsyncThrowingStream<DesktopObserved<MicrophonePresetCollection>, any Error> {
         AsyncThrowingStream { $0.yield(.value(MicrophonePresetCollection(applicationID: applicationID, presets: []))) }
+    }
+
+    private let lock = NSLock()
+    private var recorded: [MicrophoneSelection] = []
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private var holding = false
+
+    /// While true, a set is recorded and then waits for `release()`; turn it off before releasing.
+    var holdsSets: Bool {
+        get { lock.withLock { holding } }
+        set { lock.withLock { holding = newValue } }
+    }
+
+    var sets: [MicrophoneSelection] { lock.withLock { recorded } }
+    /// Each set as it arrives.
+    let (setEvents, setSink) = AsyncStream<MicrophoneSelection>.makeStream()
+
+    func setMicrophone(_ selection: MicrophoneSelection, deviceID: String) async throws {
+        let hold = lock.withLock {
+            recorded.append(selection)
+            return holding
+        }
+        setSink.yield(selection)
+        guard hold else { return }
+        // A release that came first (holding already off) lets it through at once.
+        await withCheckedContinuation { continuation in
+            let wait = lock.withLock {
+                if holding { held.append(continuation) }
+                return holding
+            }
+            if !wait { continuation.resume() }
+        }
+    }
+
+    func release() {
+        let waiting = lock.withLock {
+            defer { held = [] }
+            return held
+        }
+        waiting.forEach { $0.resume() }
     }
 }
