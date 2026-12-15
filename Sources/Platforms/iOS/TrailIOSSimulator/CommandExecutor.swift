@@ -24,6 +24,47 @@ public struct SimulatorCommand: Sendable, Hashable {
     }
 }
 
+extension SimulatorCommand {
+    private static let leadingArgumentLimit = 3
+    private static let leadingArgumentByteLimit = 64
+
+    /// The leading arguments that name what the command does, such as `simctl boot <udid>`, for
+    /// a timeout error. It stops at the first argument that is not a plain word, so a URL, a
+    /// path, a flag value or any secret passed later in the line never reaches an error.
+    var leadingArgumentsForDiagnostics: String {
+        var words: [String] = []
+        for argument in arguments.prefix(Self.leadingArgumentLimit) {
+            guard argument.utf8.count <= Self.leadingArgumentByteLimit,
+                  !argument.isEmpty,
+                  argument.utf8.allSatisfy(Self.isPlainWordByte)
+            else { break }
+            words.append(argument)
+        }
+        return words.joined(separator: " ")
+    }
+
+    var timeoutDetails: [TrailErrorDetail] {
+        var details = [TrailErrorDetail(key: "executable", value: executable)]
+        let leading = leadingArgumentsForDiagnostics
+        if !leading.isEmpty {
+            details.append(.init(key: "arguments", value: leading))
+        }
+        return details
+    }
+
+    private static func isPlainWordByte(_ byte: UInt8) -> Bool {
+        switch byte {
+        case UInt8(ascii: "a")...UInt8(ascii: "z"),
+             UInt8(ascii: "A")...UInt8(ascii: "Z"),
+             UInt8(ascii: "0")...UInt8(ascii: "9"),
+             UInt8(ascii: "."), UInt8(ascii: "_"), UInt8(ascii: "-"):
+            return true
+        default:
+            return false
+        }
+    }
+}
+
 public enum SimulatorCommandTermination: Sendable, Hashable {
     case exited(Int32)
     case signaled(Int32)
@@ -152,7 +193,7 @@ public struct SubprocessCommandExecutor: SimulatorCommandExecuting {
         try await withTrailTimeout(
             nanoseconds: timeoutNanoseconds,
             operation: "subprocess",
-            details: [.init(key: "executable", value: command.executable)]
+            details: command.timeoutDetails
         ) {
             try await Self.execute(command)
         }
@@ -176,7 +217,7 @@ public struct SubprocessCommandExecutor: SimulatorCommandExecuting {
         return try await withTrailTimeout(
             nanoseconds: timeoutNanoseconds,
             operation: "subprocess-tail-lines",
-            details: [.init(key: "executable", value: command.executable)]
+            details: command.timeoutDetails
         ) {
             try await Self.executeTailLines(
                 command,
@@ -199,7 +240,7 @@ public struct SubprocessCommandExecutor: SimulatorCommandExecuting {
                     TrailError(
                         code: .cancelled,
                         message: "The subprocess was cancelled.",
-                        details: [.init(key: "executable", value: command.executable)]
+                        details: command.timeoutDetails
                     )
                 )
             } catch let error as TrailError {
@@ -209,7 +250,7 @@ public struct SubprocessCommandExecutor: SimulatorCommandExecuting {
                     TrailError(
                         code: .internal,
                         message: "The subprocess could not be executed.",
-                        details: [.init(key: "executable", value: command.executable)]
+                        details: command.timeoutDetails
                     )
                 )
             }
