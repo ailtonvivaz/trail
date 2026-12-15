@@ -92,7 +92,7 @@ A launcher that starts a fresh CLI process for each step can pass the same `TRAI
 of one task (1–64 ASCII letters, digits, dots, underscores or hyphens). Use a different ID for each task.
 Each MCP server has its own session. Start it with `TRAIL_DEVICE` or pass `deviceId` per call.
 
-`trail app select com.example.app` selects an app without opening it. Launch and activate also select it.
+`trail app select com.example.app` selects an app without opening it. Launch and activate also select it. A launch from the CLI or MCP selects the app in Trail Desktop too; select and activate do not.
 `snapshot` follows focus. Element actions, scrolling and waits expect the selected app in focus, or use the
 focused app if none is selected. After switching apps, read the screen and use `--app` for one step or
 select the new app. Use `trail app context` to check both focus and selection.

@@ -181,6 +181,48 @@ struct ApplicationCapabilityTests {
         }
     }
 
+    @Test("An agent's launch selects the app for the people's view; a failed launch and other mutations do not")
+    func agentLaunchSelectsForPeople() async throws {
+        let applications = try [
+            Self.application(Self.primaryApplicationID, name: "Primary", isSystem: false),
+            Self.application(Self.secondaryApplicationID, name: "Secondary", isSystem: false),
+        ]
+
+        try await Self.withFixture(applications: applications) { fixture in
+            let person = try Self.owner("person", kind: .desktop)
+            let agent = try Self.owner("agent", kind: .cli)
+            try await fixture.runtime.withSession(deviceID: fixture.device.deviceID, owner: person) { access in
+                _ = try await access.selectApplication(Self.primaryApplicationID)
+            }
+
+            try await fixture.runtime.withSession(deviceID: fixture.device.deviceID, owner: agent) { access in
+                await fixture.provider.setFailure(
+                    TrailError(code: .capabilityUnavailable, message: "Injected application provider failure."),
+                    for: .launch
+                )
+                let error = await Self.captureTrailError {
+                    try await access.launchApplication(Self.secondaryApplicationID)
+                }
+                #expect(error.code == .capabilityUnavailable)
+                await fixture.provider.setFailure(nil, for: .launch)
+            }
+            #expect(await fixture.runtime.selectedApplicationID(deviceID: fixture.device.deviceID, owner: person)
+                == Self.primaryApplicationID)
+
+            try await fixture.runtime.withSession(deviceID: fixture.device.deviceID, owner: agent) { access in
+                _ = try await access.selectApplication(Self.secondaryApplicationID)
+            }
+            #expect(await fixture.runtime.selectedApplicationID(deviceID: fixture.device.deviceID, owner: person)
+                == Self.primaryApplicationID)
+
+            try await fixture.runtime.withSession(deviceID: fixture.device.deviceID, owner: agent) { access in
+                _ = try await access.launchApplication(Self.secondaryApplicationID)
+            }
+            #expect(await fixture.runtime.selectedApplicationID(deviceID: fixture.device.deviceID, owner: person)
+                == Self.secondaryApplicationID)
+        }
+    }
+
     @Test("Terminate preserves an existing selection even when targeting another app")
     func terminatePreservesSelection() async throws {
         let applications = try [
@@ -416,9 +458,9 @@ struct ApplicationCapabilityTests {
         )
     }
 
-    private static func owner(_ suffix: String) throws -> SessionOwnerRequest {
+    private static func owner(_ suffix: String, kind: SessionClientKind = .test) throws -> SessionOwnerRequest {
         try SessionOwnerRequest(
-            clientKind: .test,
+            clientKind: kind,
             clientInstanceID: "application-\(suffix)",
             operation: "application.contract",
             correlationID: "application-correlation-\(suffix)"
