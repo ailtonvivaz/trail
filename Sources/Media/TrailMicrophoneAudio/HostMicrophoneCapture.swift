@@ -57,17 +57,21 @@ public final class HostMicrophoneCapture: Sendable {
         details: [.init(key: "field", value: "input")]
     )
 
-    /// The Mac's audio inputs as macOS names them, without `excluded` IDs. Listing never asks
-    /// for access.
+    /// The Mac's audio inputs as macOS names them, without `excluded` IDs. Read from Core Audio, never
+    /// AVFoundation: listing capture devices there can show the system's microphone prompt, which only
+    /// an explicit choice of the Mac's microphone may do.
     public static func inputs(excluding excluded: Set<String>) -> [MicrophoneInput] {
-        AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified)
-            .devices
-            .filter { !excluded.contains($0.uniqueID) }
-            .map { MicrophoneInput(id: $0.uniqueID, name: $0.localizedName) }
+        CoreAudioInputs.devices().compactMap { device in
+            guard CoreAudioInputs.hasInput(device), let uid = CoreAudioInputs.string(device, kAudioDevicePropertyDeviceUID),
+                  !excluded.contains(uid) else { return nil }
+            return MicrophoneInput(id: uid, name: CoreAudioInputs.string(device, kAudioObjectPropertyName) ?? uid)
+        }
     }
 
-    /// The input macOS records from by default.
-    public static var defaultInput: String? { AVCaptureDevice.default(for: .audio)?.uniqueID }
+    /// The input macOS records from by default, by its Core Audio UID (the ID a capture opens).
+    public static var defaultInput: String? {
+        CoreAudioInputs.defaultInput().flatMap { CoreAudioInputs.string($0, kAudioDevicePropertyDeviceUID) }
+    }
 
     /// Signals each input plugged in or out and each change of the default input.
     public static func inputChanges() -> AsyncStream<Void> {
@@ -227,5 +231,50 @@ private final class InputWatch: @unchecked Sendable {
 
     private static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    }
+}
+
+/// Core Audio reads of the Mac's devices. Reading properties never touches audio, so it never asks
+/// for microphone access.
+private enum CoreAudioInputs {
+    static func devices() -> [AudioDeviceID] {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain
+        )
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr else { return [] }
+        var devices = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &devices) == noErr else { return [] }
+        return devices
+    }
+
+    static func defaultInput() -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var device = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr,
+              device != kAudioObjectUnknown else { return nil }
+        return device
+    }
+
+    static func hasInput(_ device: AudioDeviceID) -> Bool {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain
+        )
+        var size: UInt32 = 0
+        return AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr && size > 0
+    }
+
+    static func string(_ device: AudioDeviceID, _ selector: AudioObjectPropertySelector) -> String? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain
+        )
+        var value: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr, let value else { return nil }
+        return value.takeRetainedValue() as String
     }
 }
