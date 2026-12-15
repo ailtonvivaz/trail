@@ -25082,19 +25082,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Simulators hear speech, audio files, a Mac microphone and silence through this virtual input."
+            "value" : "Simulators hear every microphone source through this virtual input."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Os simuladores ouvem fala, arquivos de áudio, um microfone do Mac e silêncio por esta entrada virtual."
+            "value" : "Os simuladores ouvem todas as fontes do microfone por esta entrada virtual."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "模拟器通过此虚拟输入接收语音、音频文件、Mac 麦克风和静音。"
+            "value" : "模拟器通过此虚拟输入接收所有麦克风来源。"
           }
         }
       }
@@ -25289,19 +25289,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The app hears this Mac’s microphone whenever it listens."
+            "value" : "The app hears the chosen input each time it opens the microphone."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O app ouve o microfone deste Mac sempre que estiver ouvindo."
+            "value" : "O app ouve a entrada escolhida sempre que abre o microfone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App 收听时会听到此 Mac 的麦克风。"
+            "value" : "每次App打开麦克风时都会听到所选输入。"
           }
         }
       }
@@ -25324,7 +25324,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关闭时，Trail 不会更改 App 听到的内容。"
+            "value" : "关闭时，Trail不会更改App听到的内容。"
           }
         }
       }
@@ -25347,7 +25347,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "麦克风正跟随“%@”。在此打开模拟即可切换到此 App。"
+            "value" : "麦克风正跟随“%@”。在此打开模拟即可切换到此App。"
           }
         }
       }
@@ -25364,13 +25364,13 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toca do início sempre que o app abre o microfone."
+            "value" : "Reproduz do início sempre que o app abre o microfone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每次 App 打开麦克风时从头播放。"
+            "value" : "每次App打开麦克风时从头播放。"
           }
         }
       }
@@ -25548,13 +25548,13 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tocar neste Mac"
+            "value" : "Reproduzir neste Mac"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在此 Mac 上播放"
+            "value" : "在此Mac上播放"
           }
         }
       }
@@ -25571,13 +25571,13 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Só toca neste Mac o que for escolhido nesta janela"
+            "value" : "Só reproduz neste Mac o que for escolhido nesta janela"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅在此 Mac 上播放在此窗口中选择的内容"
+            "value" : "仅在此Mac上播放在此窗口中选择的内容"
           }
         }
       }
@@ -25594,13 +25594,13 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não toca neste Mac quando o app ouvir"
+            "value" : "Não reproduz neste Mac quando o app ouvir"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App 收听时不在此 Mac 上播放"
+            "value" : "App收听时不在此Mac上播放"
           }
         }
       }
@@ -25617,13 +25617,13 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toca neste Mac quando o app ouvir"
+            "value" : "Reproduz neste Mac quando o app ouvir"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App 收听时在此 Mac 上播放"
+            "value" : "App收听时在此Mac上播放"
           }
         }
       }
@@ -25715,7 +25715,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App 听到的来源会显示在这里。"
+            "value" : "App听到的来源会显示在这里。"
           }
         }
       }
@@ -26152,7 +26152,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App 正在收听"
+            "value" : "App正在收听"
           }
         }
       }
@@ -26175,7 +26175,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在你离开此栏之前，App 听到的是静音。"
+            "value" : "在你离开此栏之前，App听到的是静音。"
           }
         }
       }
@@ -26198,7 +26198,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在你离开此栏之前，App 听到的是之前的文本。"
+            "value" : "在你离开此栏之前，App听到的是之前的文本。"
           }
         }
       }
@@ -26244,7 +26244,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在你选择文件之前，App 听到的是静音。"
+            "value" : "在你选择文件之前，App听到的是静音。"
           }
         }
       }
@@ -26267,7 +26267,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在你输入文本之前，App 听到的是静音。"
+            "value" : "在你输入文本之前，App听到的是静音。"
           }
         }
       }

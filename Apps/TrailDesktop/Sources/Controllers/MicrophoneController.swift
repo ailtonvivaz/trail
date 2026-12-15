@@ -105,6 +105,8 @@ final class MicrophoneController {
     private(set) var usedDraft: DesktopMicrophoneDraft?
     /// A choice on its way to the daemon; a newer one waits for it.
     private(set) var isApplying = false
+    /// The value the person moved the switch to, while the daemon applies it; nil when nothing is pending.
+    private(set) var pendingSimulating: Bool?
     private var applyAgain = false
     /// The draft as taken from a source chosen elsewhere; applying it again would only repeat it.
     private var adoptedDraft: DesktopMicrophoneDraft?
@@ -276,6 +278,8 @@ final class MicrophoneController {
     /// The switch. On plays the draft (silence while it is incomplete); off gives the device its
     /// input back.
     func setSimulating(_ on: Bool) {
+        guard pendingSimulating == nil else { return }
+        pendingSimulating = on
         if on { apply(force: true) } else { turnOff() }
     }
 
@@ -296,6 +300,7 @@ final class MicrophoneController {
         isApplying = true
         perform("set") { service, deviceID in try await service.setMicrophone(selection, deviceID: deviceID) } done: { controller in
             controller.isApplying = false
+            controller.pendingSimulating = nil
             if controller.applyAgain {
                 controller.applyAgain = false
                 if controller.draft != controller.usedDraft { controller.apply(force: true) }
@@ -313,7 +318,9 @@ final class MicrophoneController {
     /// Gives the simulator its own input back.
     func turnOff() {
         let selection = MicrophoneSelection(source: "off")
-        perform("off") { service, deviceID in try await service.setMicrophone(selection, deviceID: deviceID) }
+        perform("off") { service, deviceID in try await service.setMicrophone(selection, deviceID: deviceID) } done: { controller in
+            controller.pendingSimulating = nil
+        }
     }
 
     /// Pins a source (kept until removed) or returns it to the recent ones.

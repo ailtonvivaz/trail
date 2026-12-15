@@ -42,7 +42,8 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
     ) throws -> Close
     typealias Prepare = @Sendable (MicrophoneSelection) async throws -> Data
     typealias Play = @Sendable (Data, Bool) -> any Playback
-    typealias PlayLive = @Sendable (HostMicrophone, String?, @escaping @Sendable () -> Void) -> any Playback
+    /// Plays the Mac's input (nil: its default one), reporting its level and a capture that stops on its own.
+    typealias PlayLive = @Sendable (HostMicrophone, String?, @escaping @Sendable (MicrophoneProviderEvent) -> Void) -> any Playback
 
     private struct Input {
         let token: UUID
@@ -78,7 +79,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         prepare = MicrophoneAudio.prepare
         play = { TrailMicrophonePlayback(device: { TrailMicrophoneDriver.device() }, pcm: $0, loop: $1) }
         self.host = host
-        playLive = { TrailMicrophonePlayback(device: { TrailMicrophoneDriver.device() }, host: $0, input: $1, onFailure: $2) }
+        playLive = { TrailMicrophonePlayback(device: { TrailMicrophoneDriver.device() }, host: $0, input: $1, onEvent: $2) }
     }
 
     init(
@@ -162,7 +163,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
             guard let host, let playLive else { throw TrailError(code: .capabilityUnavailable, message: "Choose a supported microphone source.") }
             // The only place that may ask for the Mac's microphone: an explicit choice of it.
             try await host.requestAccess()
-            playback = playLive(host, selection.input) { onEvent(.failed) }
+            playback = playLive(host, selection.input, onEvent)
         default:
             let pcm = try await prepare(selection)
             onEvent(.prepared(duration: MicrophoneAudio.duration(of: pcm)))

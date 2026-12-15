@@ -143,11 +143,15 @@ struct MicrophoneInspectorView: View {
     /// below it.
     private var sourceSection: some View {
         Section {
-            Toggle(isOn: Binding(get: { controller.isSimulating }, set: { controller.setSimulating($0) })) {
+            PendingToggle(
+                isOn: controller.isSimulating,
+                pending: controller.pendingSimulating,
+                set: { controller.setSimulating($0) }
+            ) {
                 Text("microphone.simulate")
             }
-            .disabled(controller.offeredSources.isEmpty)
-            if controller.isSimulating {
+            .disabled(controller.offeredSources.isEmpty || controller.pendingSimulating != nil)
+            if controller.pendingSimulating ?? controller.isSimulating {
                 Picker(selection: draft.source) {
                     ForEach(DesktopMicrophoneSource.picked, id: \.self) { source in
                         Label { Text(source.title) } icon: { Image(systemName: source.systemImage) }

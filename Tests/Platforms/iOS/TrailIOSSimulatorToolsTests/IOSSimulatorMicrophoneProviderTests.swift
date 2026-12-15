@@ -192,11 +192,11 @@ private final class MicrophoneRig: Sendable {
     }
 
     func playLive(
-        _ host: HostMicrophone, _ input: String?, _ onFailure: @escaping @Sendable () -> Void
+        _ host: HostMicrophone, _ input: String?, _ onEvent: @escaping @Sendable (MicrophoneProviderEvent) -> Void
     ) -> any IOSSimulatorMicrophoneProvider.Playback {
         state.withLock {
             $0.log.append("live \(input ?? "default")")
-            $0.captureFailure = onFailure
+            $0.captureFailure = { onEvent(.failed) }
         }
         return FakePlayback(log: { [self] entry in state.withLock { $0.log.append(entry) } })
     }

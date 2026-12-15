@@ -30,6 +30,9 @@ product logic lives in the packages (`Sources/Core`, `Sources/Client`), the apps
   component.
 - No new visual styles. No hardcoded colors, spacing or radii; use the semantic system colors and the values the
   components already use. No colored side borders as state accents.
+- **A switch whose change waits on the daemon is pending until it lands**: `PendingToggle` (or `PendingSwitch` in a
+  `SettingsRow`), moved to the person's value at once with the spinner, and disabled until the change finishes. A
+  plain `Toggle` is only for a value the app keeps itself.
 - **No hardcoded user-visible text.** Every string comes from the app's String Catalog
   (`Resources/Localizable.xcstrings`; `InfoPlist.xcstrings` for Info.plist text), written in English first. Load the
   `localize-ui-text` skill before touching any label, button, menu, help tag, accessibility label, alert or error.
