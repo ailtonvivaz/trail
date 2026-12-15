@@ -79,12 +79,14 @@ actor IOSSimulatorApplicationContextProvider {
     /// also stops at the boot: the history before it cannot hold the current foreground.
     func reconcile() async throws -> ApplicationContextObservation {
         let transitionsBefore = liveTransitionCount
+        // One reading: the window, the cut and the coverage must describe the same boot.
+        let secondsSinceBoot = secondsSinceBoot()
         let result = try await commandExecutor.run(
             SimulatorCommand(
                 executable: xcrunPath,
                 arguments: [
                     "simctl", "spawn", udid, "log", "show", "--last",
-                    Self.historyWindow(secondsSinceBoot: secondsSinceBoot()),
+                    Self.historyWindow(secondsSinceBoot: secondsSinceBoot),
                     "--style", "compact", "--predicate",
                     FrontBoardLineParser.logPredicate,
                 ]
@@ -102,13 +104,13 @@ actor IOSSimulatorApplicationContextProvider {
         // front then, not now.
         let lines = Self.linesSinceBoot(
             result.standardOutput.split(separator: "\n").map(String.init),
-            secondsSinceBoot: secondsSinceBoot(),
+            secondsSinceBoot: secondsSinceBoot,
             now: Date()
         )
         // What the live stream saw is newer than any history of the same app.
         running = FrontBoardRunningApplications.replay(
             lines,
-            complete: Self.historyCoversBoot(secondsSinceBoot: secondsSinceBoot())
+            complete: Self.historyCoversBoot(secondsSinceBoot: secondsSinceBoot)
         ).overridden(by: running)
         // `log show` takes over a second; a live transition in that window is newer than the
         // history it read, so the live surface stands.
@@ -139,8 +141,8 @@ actor IOSSimulatorApplicationContextProvider {
         return "\(min(cap, secondsSinceBoot / 60 + 2))m"
     }
 
-    /// `lines` from the boot on. The boot is `now - secondsSinceBoot`, a second earlier for the
-    /// truncated seconds. Compact lines start with `yyyy-MM-dd HH:mm:ss.SSS` in local time; a line
+    /// `lines` from the boot on. The boot is `now - secondsSinceBoot`, three seconds earlier for
+    /// the truncated seconds and clock skew (the stale lines this drops are tens of seconds older). Compact lines start with `yyyy-MM-dd HH:mm:ss.SSS` in local time; a line
     /// with no readable timestamp continues the entry before it and is kept or dropped with it.
     /// Everything is kept when the boot is unknown.
     static func linesSinceBoot(
@@ -149,7 +151,7 @@ actor IOSSimulatorApplicationContextProvider {
         now: Date
     ) -> [String] {
         guard let secondsSinceBoot else { return lines }
-        let boot = now.addingTimeInterval(-Double(secondsSinceBoot) - 1)
+        let boot = now.addingTimeInterval(-Double(secondsSinceBoot) - 3)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = .current
