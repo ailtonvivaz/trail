@@ -65,11 +65,42 @@ struct MicrophoneControllerTests {
         await controller.stop()
     }
 
+    @Test("Only speech this window chose, still the device's source, plays along on the Mac")
+    func playedAlong() async throws {
+        let service = FakeMicrophoneService()
+        let controller = MicrophoneController(deviceID: "device", service: service)
+        await controller.activate(applicationID: Self.app)
+        let sources = ["host", "file", "speech", "silence"]
+        func selected(_ text: String) -> [MicrophoneEvent] {
+            [MicrophoneEvent(source: "speech", kind: "selected", timestamp: 1, duration: nil, text: text, fileName: nil)]
+        }
+
+        // An agent's choice: this window used nothing.
+        service.send(state(sources: sources, source: "speech", app: Self.app, injecting: true, history: selected("Hi")))
+        try await waitUntil { controller.isRecording }
+        #expect(controller.playedAlong == nil)
+
+        controller.draft = DesktopMicrophoneDraft(language: "en-US")
+        controller.draft.text = "Hi"
+        controller.use()
+        #expect(controller.playedAlong == controller.draft)
+
+        // Replaced by other text from elsewhere.
+        service.send(state(sources: sources, source: "speech", app: Self.app, injecting: true, history: selected("Bye")))
+        try await waitUntil { controller.playedAlong == nil }
+
+        service.send(state(sources: sources, source: "speech", app: Self.app, injecting: false, history: selected("Hi")))
+        try await waitUntil { !controller.isRecording }
+        #expect(controller.playedAlong == nil)
+        await controller.stop()
+    }
+
     private func state(
         sources: [String],
         source: String = "off",
         app: String? = nil,
-        injecting: Bool = false
+        injecting: Bool = false,
+        history: [MicrophoneEvent] = []
     ) -> MicrophoneState {
         MicrophoneState(
             deviceID: "device",
@@ -79,7 +110,7 @@ struct MicrophoneControllerTests {
             injecting: injecting,
             pending: false,
             permission: "managedBySimulator",
-            history: []
+            history: history
         )
     }
 

@@ -89,6 +89,8 @@ final class MicrophoneController {
     /// The last action's error. Cleared by `dismissError()` and by the next action.
     var presentedError: PresentationError?
     var draft = DesktopMicrophoneDraft()
+    /// The draft this window last used.
+    private(set) var usedDraft: DesktopMicrophoneDraft?
 
     let deviceID: String
     private(set) var applicationID: String?
@@ -133,6 +135,22 @@ final class MicrophoneController {
     }
 
     var isRecording: Bool { activeSource != nil && state?.injecting == true }
+
+    /// What the Mac can play along while the app records: speech or a file this window chose and
+    /// the device still uses. A source an agent chose is never played on the Mac.
+    var playedAlong: DesktopMicrophoneDraft? {
+        guard isRecording, let used = usedDraft, activeSource == used.source,
+              let selected = state?.history.last(where: { $0.kind == "selected" }), selected.source == used.source.rawValue
+        else { return nil }
+        switch used.source {
+        case .speech:
+            return selected.text == used.text.trimmingCharacters(in: .whitespacesAndNewlines) ? used : nil
+        case .file:
+            return selected.fileName != nil && selected.fileName == used.fileURL?.lastPathComponent ? used : nil
+        case .silence, .host:
+            return nil
+        }
+    }
 
     var canUse: Bool {
         guard !isBusy, let applicationID, offeredSources.contains(draft.source) else { return false }
@@ -185,6 +203,7 @@ final class MicrophoneController {
         presets = []
         applicationID = nil
         draft = DesktopMicrophoneDraft()
+        usedDraft = nil
         isReconnecting = false
     }
 
@@ -195,6 +214,7 @@ final class MicrophoneController {
     /// Plays the draft into the selected app's next recordings.
     func use() {
         guard let applicationID, let selection = draft.selection(applicationID: applicationID) else { return }
+        usedDraft = draft
         perform("set") { service, deviceID in try await service.setMicrophone(selection, deviceID: deviceID) }
     }
 

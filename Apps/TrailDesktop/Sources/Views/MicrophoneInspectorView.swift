@@ -15,6 +15,8 @@ struct MicrophoneInspectorView: View {
     @State private var presetName = ""
     @State private var preview = MicrophonePreview()
     @State private var languages: [String] = []
+    /// A choice of this Mac, not of the device: agents never play audio on the Mac.
+    @AppStorage("microphone.playAlong") private var playAlong = false
 
     var body: some View {
         content
@@ -26,6 +28,14 @@ struct MicrophoneInspectorView: View {
                 Task { await controller.deactivate() }
             }
             .onChange(of: controller.draft) { preview.stop() }
+            .onChange(of: controller.playedAlong) { _, played in
+                if playAlong, let played {
+                    // The device hears half a second of silence before the audio.
+                    preview.play(played, after: .milliseconds(500))
+                } else {
+                    preview.stop()
+                }
+            }
             .errorAlert(
                 "microphone.error.title",
                 error: controller.presentedError,
@@ -155,6 +165,7 @@ struct MicrophoneInspectorView: View {
             }
             .task { languages = DesktopSpeechLanguage.available() }
             previewButton
+            Toggle(isOn: $playAlong) { Text("microphone.play_along") }
         case .file:
             LabeledContent {
                 Button { chooseFile() } label: { Text("microphone.file.choose") }
@@ -167,6 +178,7 @@ struct MicrophoneInspectorView: View {
             }
             Toggle(isOn: draft.loop) { Text("microphone.file.repeat") }
             previewButton
+            Toggle(isOn: $playAlong) { Text("microphone.play_along") }
         case .silence, .host:
             EmptyView()
         }

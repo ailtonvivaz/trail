@@ -25421,6 +25421,29 @@
         }
       }
     },
+    "microphone.play_along" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play on this Mac while the app records"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tocar neste Mac enquanto o app grava"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 录音时在此 Mac 上播放"
+          }
+        }
+      }
+    },
     "microphone.preview.play" : {
       "extractionState" : "manual",
       "localizations" : {
