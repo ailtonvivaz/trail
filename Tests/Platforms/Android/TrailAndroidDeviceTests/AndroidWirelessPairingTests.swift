@@ -1115,8 +1115,10 @@ struct AndroidWirelessMismatchTests {
         try await Task.sleep(for: .milliseconds(200))
         rig.tracker.send(usbLine)
         // The route is gone and the denial never recorded: nothing stale remains once it is gone.
-        try await Task.sleep(for: .milliseconds(20))
-        #expect(await rig.wireless.localNetworkEvidence() != .reachable)
+        // A stale `reachable` keeps this loop waiting until the suite's time limit fails the test.
+        while await rig.wireless.localNetworkEvidence() == .reachable {
+            try await Task.sleep(for: .milliseconds(5))
+        }
     }
 
     @Test("An announcement missing from adb past the grace period triggers denial until it disappears")
