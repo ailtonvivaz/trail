@@ -161,6 +161,8 @@ actor SessionSlot {
 
     private enum ApplicationSelectionUpdate: Sendable {
         case select(String)
+        /// A launch Trail performed: the caller's selection, and the people's too when an agent launched.
+        case selectAfterLaunch(String)
         case clearIfMatching(String)
     }
 
@@ -1254,8 +1256,11 @@ actor SessionSlot {
                     timeoutNanoseconds: Self.foregroundConfirmationTimeoutNanoseconds
                 )
                 _ = try await applicationContext.select(.identifier(applicationID), for: lease.selection)
+                if lease.selection != .shared {
+                    _ = try await applicationContext.select(.identifier(applicationID), for: .shared)
+                }
             }
-            return .applicationSelection(.select(applicationID))
+            return .applicationSelection(.selectAfterLaunch(applicationID))
         }
         return applicationReceipt(
             .launch,
@@ -5419,6 +5424,9 @@ actor SessionSlot {
         switch update {
         case let .select(applicationID):
             selections[key] = applicationID
+        case let .selectAfterLaunch(applicationID):
+            selections[key] = applicationID
+            selections[.shared] = applicationID
         case let .clearIfMatching(applicationID):
             if selections[key] == applicationID { selections[key] = nil }
         }
