@@ -26,16 +26,25 @@ struct TrailMicrophoneCommandTests {
         #expect(envelope.data == MicrophoneBackend.state("ios:one", "host"))
     }
 
-    @Test("An active input makes no claim about the signal or host permission")
-    func nativeInput() async throws {
+    @Test("The Mac's microphone shows its access and the recording, never a signal claim")
+    func hostInput() async throws {
         let backend = MicrophoneBackend()
         try await TrailCommand.execute(
             arguments: ["microphone", "set", "host", "--app", "com.example.app"], environment: backend.environment
         )
         let text = backend.output.withLock { $0 }
-        #expect(text.contains("All apps in this simulator use the Mac's default input."))
-        #expect(text.contains("The app has an active audio input."))
+        #expect(text.contains("Mac microphone access: authorized"))
+        #expect(text.contains("The app is recording."))
         #expect(!text.contains("Sending audio"))
+    }
+
+    @Test("A simulator without Trail Microphone says how to install it")
+    func driverRequired() {
+        let state = MicrophoneState(
+            deviceID: "ios:one", supportedSources: [], unsupportedReason: "driverRequired", source: "unsupported",
+            injecting: false, pending: false, permission: "unavailable", history: []
+        )
+        #expect(microphoneDescription(state).contains("trail microphone driver install"))
     }
 
     @Test("driver status is the default and describes what to do for each state", arguments: [
@@ -207,7 +216,7 @@ private final class MicrophoneBackend: Sendable {
             applicationID: source == "host" ? "com.example.app" : nil,
             injecting: source == "host",
             pending: false,
-            permission: source == "host" ? "managedBySimulator" : "notDetermined",
+            permission: source == "host" ? "authorized" : "notDetermined",
             history: [.init(source: "speech", kind: "finished", timestamp: 1, duration: 2, text: "hello")]
         )
     }

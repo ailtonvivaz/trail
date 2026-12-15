@@ -163,10 +163,12 @@ public enum MicrophoneProviderEvent: Sendable {
 public protocol MicrophoneProvider: Sendable {
     /// The Mac's microphone authorization. These reads must never request microphone access.
     var permission: String { get }
-    /// The authorization that applies to `deviceID`: `permission`, or a value naming who manages
-    /// access when the device and its app do (`managedBySimulator`).
+    /// The authorization that applies to `deviceID`.
     func permission(for deviceID: DeviceID) -> String
     func supportedSources(for deviceID: DeviceID) -> [String]
+    /// Why `deviceID` offers no source when the provider knows better than its kind of device
+    /// (`driverRequired`: Trail Microphone is not installed); nil otherwise.
+    func unsupportedReason(for deviceID: DeviceID) -> String?
 
     /// Replace the source only on success. Report events in capture order. A host
     /// selection can pause and resume within a recording and start a new recording
@@ -187,5 +189,6 @@ public protocol MicrophoneProvider: Sendable {
 
 extension MicrophoneProvider {
     public func permission(for deviceID: DeviceID) -> String { permission }
+    public func unsupportedReason(for deviceID: DeviceID) -> String? { nil }
     public func discard(deviceID: DeviceID) async {}
 }

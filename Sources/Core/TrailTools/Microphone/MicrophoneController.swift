@@ -59,6 +59,8 @@ public actor MicrophoneController {
         let reason: String?
         switch deviceID.namespace {
         case _ where !sources.isEmpty: reason = nil
+        case _ where !physical && provider?.unsupportedReason(for: deviceID) != nil:
+            reason = provider?.unsupportedReason(for: deviceID)
         case .iOSDevice, .androidDevice: reason = "physicalDevice"
         case .androidEmulator: reason = "androidCaptureUnavailable"
         case .iOSSimulator: reason = "unavailable"
@@ -254,8 +256,7 @@ public actor MicrophoneController {
         guard let input = inputs.removeValue(forKey: deviceID) else { return }
         input.listener?.cancel()
         guard failed || input.capture != nil || duration != nil else { return }
-        // The simulator reports an input stream, not when audio reached the app.
-        let elapsed = provider?.permission(for: deviceID) == "managedBySimulator" ? nil : input.capture?.duration(at: clock.now())
+        let elapsed = input.capture?.duration(at: clock.now())
         record(
             failed ? "failed" : "finished",
             selection: input.selection,

@@ -13959,7 +13959,9 @@ components:
           description: Available inputs among silence, host, file and speech. Empty on unsupported devices.
           type: array
           items: { type: string }
-        unsupportedReason: { type: string }
+        unsupportedReason:
+          type: string
+          description: Why no source is offered. physicalDevice, androidCaptureUnavailable, driverRequired (install Trail Microphone on the Mac), or unavailable.
         source:
           type: string
           description: Active input, off when released, releasing when restoration needs a retry, or unsupported.
@@ -13970,7 +13972,7 @@ components:
         pending: { type: boolean, description: A source choice or release is pending. Retry off if the source is releasing. }
         permission:
           type: string
-          description: Host microphone authorization status. managedBySimulator means the simulator and the app handle access independently of Trail. unavailable means the device has no supported sources.
+          description: The Mac's microphone authorization, which only the host source needs. unavailable means the device has no supported sources.
         history:
           type: array
           description: The most recent events in chronological order.

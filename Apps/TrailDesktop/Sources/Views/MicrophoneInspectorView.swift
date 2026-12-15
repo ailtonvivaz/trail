@@ -3,8 +3,8 @@ import SwiftUI
 import TrailClient
 import UniformTypeIdentifiers
 
-/// Simulate > Microphone: what the selected app hears when it records. Speech, an audio file and
-/// silence play through Trail Microphone; the Mac's microphone is the simulator's own input.
+/// Simulate > Microphone: what the selected app hears when it records. On a simulator every
+/// source, the Mac's microphone included, plays through Trail Microphone.
 struct MicrophoneInspectorView: View {
     let controller: MicrophoneController
     let applicationID: String?

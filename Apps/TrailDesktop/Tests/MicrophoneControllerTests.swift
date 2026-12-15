@@ -48,10 +48,10 @@ struct MicrophoneControllerTests {
         let controller = MicrophoneController(deviceID: "device", service: service)
         await controller.activate(applicationID: Self.app)
 
-        service.send(state(sources: ["host"]))
+        service.send(state(sources: [], unsupportedReason: "driverRequired"))
         try await waitUntil { controller.presentationState == .ready }
         #expect(controller.needsDriver)
-        #expect(controller.offeredSources == [.host])
+        #expect(controller.offeredSources.isEmpty)
 
         service.send(state(sources: ["host", "file", "speech", "silence"], source: "speech", app: Self.app, injecting: true))
         try await waitUntil { controller.activeSource == .speech }
@@ -97,6 +97,7 @@ struct MicrophoneControllerTests {
 
     private func state(
         sources: [String],
+        unsupportedReason: String? = nil,
         source: String = "off",
         app: String? = nil,
         injecting: Bool = false,
@@ -105,11 +106,12 @@ struct MicrophoneControllerTests {
         MicrophoneState(
             deviceID: "device",
             supportedSources: sources,
+            unsupportedReason: unsupportedReason,
             source: source,
             applicationID: app,
             injecting: injecting,
             pending: false,
-            permission: "managedBySimulator",
+            permission: "notDetermined",
             history: history
         )
     }

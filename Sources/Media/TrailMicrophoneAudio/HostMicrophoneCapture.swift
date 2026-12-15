@@ -3,6 +3,7 @@ import CoreMedia
 import Foundation
 import Synchronization
 import TrailRuntime
+import TrailTools
 
 /// The Mac's default input as headerless, mono, signed 16-bit PCM at 48 kHz.
 ///
@@ -149,4 +150,15 @@ private final class SampleDelegate: NSObject, AVCaptureAudioDataOutputSampleBuff
         }
         if status == noErr { onPCM(data) }
     }
+}
+
+extension HostMicrophoneCapture: HostMicrophoneRecording {}
+
+extension HostMicrophone {
+    /// The Mac's default input through `HostMicrophoneCapture`.
+    public static let mac = HostMicrophone(
+        permission: { HostMicrophoneCapture.permission },
+        requestAccess: HostMicrophoneCapture.requestAccess,
+        capture: { try HostMicrophoneCapture(onFailure: $0, onPCM: $1) }
+    )
 }

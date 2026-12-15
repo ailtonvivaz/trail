@@ -58,11 +58,10 @@ private struct MicrophoneSetCommand: AsyncParsableCommand {
         abstract: "Choose the device's microphone input.",
         discussion: """
         Check supported sources with 'trail microphone get'. --app names the app to follow; the choice covers \
-        the entire device, so a speech recognizer recording for the app hears it too. On iOS Simulator, file, speech and \
-        silence need Trail Microphone ('trail microphone driver install'). Each recording by the app plays the \
-        audio from the start, after half a second of silence. Host uses the Mac's default input; on Android \
-        Emulator Trail asks for microphone access when you choose it and opens the input only while the device \
-        records. It carries real sound from around the Mac: select it only when a person asks, never as an \
+        the entire device, so a speech recognizer recording for the app hears it too. On iOS Simulator, every \
+        source needs Trail Microphone ('trail microphone driver install'). Each recording by the app plays the \
+        audio from the start, after half a second of silence. Host plays the Mac's default input: Trail asks for \
+        microphone access when you choose it and opens the input only while the device records. It carries real sound from around the Mac: select it only when a person asks, never as an \
         automation step. The app still needs its own microphone permission. Use off to restore the previous \
         input if it hasn't changed.
         """
@@ -111,12 +110,14 @@ private struct MicrophoneSourceOptions: ParsableArguments {
     }
 }
 
-private func microphoneDescription(_ state: MicrophoneState) -> String {
+func microphoneDescription(_ state: MicrophoneState) -> String {
     switch state.unsupportedReason {
     case "physicalDevice":
         return "Microphone simulation is unavailable on physical devices."
     case "androidCaptureUnavailable":
         return "Trail can't confirm that an app is recording on this Android Emulator."
+    case "driverRequired":
+        return "Install Trail Microphone to simulate a microphone in \(state.deviceID): trail microphone driver install"
     case .some:
         return "Microphone simulation is unavailable on \(state.deviceID)."
     case nil:
@@ -127,18 +128,11 @@ private func microphoneDescription(_ state: MicrophoneState) -> String {
         "Source: \(state.source)",
         "Supported sources: \(state.supportedSources.joined(separator: ", "))",
     ]
-    if state.permission == "managedBySimulator" {
-        lines.append("The simulator and the app manage microphone access.")
-        if state.source == "host" {
-            lines.append("All apps in this simulator use the Mac's default input.")
-        }
-    } else {
-        lines.append("Mac microphone access: \(state.permission)")
-    }
+    lines.append("Mac microphone access: \(state.permission)")
     if let applicationID = state.applicationID { lines.append("App: \(applicationID)") }
     if let level = state.level { lines.append("Input level: \(level)") }
     if state.injecting {
-        lines.append(state.permission == "managedBySimulator" ? "The app has an active audio input." : "The app is recording.")
+        lines.append("The app is recording.")
     } else if ["file", "speech", "host"].contains(state.source) {
         lines.append("Waiting for the app to record")
     }

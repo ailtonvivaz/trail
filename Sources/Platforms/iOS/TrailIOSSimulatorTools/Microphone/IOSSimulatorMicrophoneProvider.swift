@@ -9,9 +9,11 @@ import TrailTools
 
 /// The simulator owns its audio route. The application ID scopes activity reporting only.
 ///
-/// `host` routes the simulator to the Mac's default input. `file`, `speech` and `silence` route it
-/// to Trail Microphone, a virtual device whose input returns what Trail plays into its output, and
-/// play the prepared audio each time the app starts recording. They need Trail Microphone installed.
+/// Every source routes the simulator to Trail Microphone, a virtual device whose input returns what
+/// Trail plays into its output, so the simulator never opens one of the Mac's inputs itself. `file`
+/// and `speech` play the prepared audio each time the app starts recording; `host` plays the Mac's
+/// microphone, which Trail opens only while the app records; `silence` plays nothing. Every source
+/// needs Trail Microphone installed.
 public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
     struct Route: Sendable {
         let select: @Sendable (IOSSimulatorAudioRoute.Input, @escaping @Sendable () -> Void) async throws -> Void
@@ -40,6 +42,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
     ) throws -> Close
     typealias Prepare = @Sendable (MicrophoneSelection) async throws -> Data
     typealias Play = @Sendable (Data, Bool) -> any Playback
+    typealias PlayLive = @Sendable (HostMicrophone, @escaping @Sendable () -> Void) -> any Playback
 
     private struct Input {
         let token: UUID
@@ -50,16 +53,20 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
     }
 
     static let simulatedSources = ["file", "speech", "silence"]
+    static let driverRemediation = "trail microphone driver install"
     private static let logger = TrailLogger(.ios, "microphone")
     private let makeRoute: @Sendable (String) -> Route
     private let observe: Observe
     private let virtualDevice: @Sendable () -> AudioDeviceID?
     private let prepare: Prepare
     private let play: Play
+    private let host: HostMicrophone?
+    private let playLive: PlayLive?
     private var inputs: [DeviceID: Input] = [:]
     private var pendingRestores: [DeviceID: Route] = [:]
 
-    public init() {
+    /// `host` is the Mac's microphone the `host` source plays; without it that source is not offered.
+    public init(host: HostMicrophone?) {
         makeRoute = Route.simulator
         observe = { udid, app, input, changed in
             let activity = try SimulatorMicrophoneActivity(
@@ -70,6 +77,8 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         virtualDevice = { TrailMicrophoneDriver.device() }
         prepare = MicrophoneAudio.prepare
         play = { TrailMicrophonePlayback(device: { TrailMicrophoneDriver.device() }, pcm: $0, loop: $1) }
+        self.host = host
+        playLive = { TrailMicrophonePlayback(device: { TrailMicrophoneDriver.device() }, host: $0, onFailure: $1) }
     }
 
     init(
@@ -77,20 +86,30 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         observe: @escaping Observe,
         virtualDevice: @escaping @Sendable () -> AudioDeviceID? = { nil },
         prepare: @escaping Prepare = { _ in Data() },
-        play: @escaping Play
+        play: @escaping Play,
+        host: HostMicrophone? = nil,
+        playLive: PlayLive? = nil
     ) {
         self.makeRoute = makeRoute
         self.observe = observe
         self.virtualDevice = virtualDevice
         self.prepare = prepare
         self.play = play
+        self.host = host
+        self.playLive = playLive
     }
 
-    public nonisolated var permission: String { "managedBySimulator" }
+    /// The Mac's microphone authorization, which only `host` needs.
+    public nonisolated var permission: String { host?.permission() ?? "unavailable" }
 
+    /// None without Trail Microphone: `unsupportedReason(for:)` says to install it.
     public nonisolated func supportedSources(for deviceID: DeviceID) -> [String] {
-        guard deviceID.namespace == .iOSSimulator else { return [] }
-        return virtualDevice() == nil ? ["host"] : ["host"] + Self.simulatedSources
+        guard deviceID.namespace == .iOSSimulator, virtualDevice() != nil else { return [] }
+        return host == nil || playLive == nil ? Self.simulatedSources : ["host"] + Self.simulatedSources
+    }
+
+    public nonisolated func unsupportedReason(for deviceID: DeviceID) -> String? {
+        deviceID.namespace == .iOSSimulator && virtualDevice() == nil ? "driverRequired" : nil
     }
 
     public func set(
@@ -109,11 +128,11 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
 
     private nonisolated func requireSupport(_ source: String, deviceID: DeviceID) throws {
         guard supportedSources(for: deviceID).contains(source) else {
-            if Self.simulatedSources.contains(source) {
+            if deviceID.namespace == .iOSSimulator, virtualDevice() == nil {
                 throw TrailError(
                     code: .capabilityUnavailable,
-                    message: "Install Trail Microphone to play files, speech or silence into a simulator.",
-                    details: [.init(key: "remediation", value: "trail microphone driver install")]
+                    message: "Install Trail Microphone to simulate a microphone in a simulator.",
+                    details: [.init(key: "remediation", value: Self.driverRemediation)]
                 )
             }
             throw TrailError(code: .capabilityUnavailable, message: "Choose a supported microphone source.")
@@ -128,29 +147,24 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
         onEvent: @escaping @Sendable (MicrophoneProviderEvent) -> Void
     ) async throws {
         try requireSupport(selection.source, deviceID: id)
-        if selection.source == "host" {
-            try await select(deviceID: id, applicationID: app, route: .host, activity: .systemDefault, playback: nil, onEvent: onEvent)
-            return
-        }
         guard let device = virtualDevice() else {
             throw TrailError(code: .capabilityUnavailable, message: "Trail Microphone is not loaded. Check it with trail microphone driver.")
         }
-        let playback = selection.source == "silence"
-            ? nil
-            : play(try await prepare(selection), selection.loop == true)
+        let playback: (any Playback)?
+        switch selection.source {
+        case "silence":
+            playback = nil
+        case "host":
+            guard let host, let playLive else { throw TrailError(code: .capabilityUnavailable, message: "Choose a supported microphone source.") }
+            // The only place that may ask for the Mac's microphone: an explicit choice of it.
+            try await host.requestAccess()
+            playback = playLive(host) { onEvent(.failed) }
+        default:
+            playback = play(try await prepare(selection), selection.loop == true)
+        }
         try await select(
             deviceID: id, applicationID: app, route: .device(uid: TrailMicrophoneDriver.deviceUID),
             activity: .device(device), playback: playback, onEvent: onEvent
-        )
-    }
-
-    func selectHost(
-        deviceID id: DeviceID, applicationID: String,
-        onEvent: @escaping @Sendable (MicrophoneProviderEvent) -> Void
-    ) async throws {
-        try await select(
-            deviceID: id, applicationID: applicationID, route: .host, activity: .systemDefault,
-            playback: nil, onEvent: onEvent
         )
     }
 
@@ -223,7 +237,7 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
                 throw TrailError(
                     code: .capabilityUnavailable,
                     message: "The simulator does not offer Trail Microphone as an input. Install it again to update it.",
-                    details: [.init(key: "remediation", value: "trail microphone driver install")]
+                    details: [.init(key: "remediation", value: Self.driverRemediation)]
                 )
             }
             throw error

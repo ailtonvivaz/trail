@@ -19,32 +19,6 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
     public typealias Prepare = @Sendable (MicrophoneSelection) async throws -> Data
     typealias Connect = @Sendable (DeviceSessionAccess) async throws -> any AndroidMicrophoneChannel
 
-    /// The Mac's microphone: its authorization (read without asking), the request an explicit
-    /// choice may make, and a capture that sends PCM in order and reports a failure once.
-    public struct Host: Sendable {
-        public typealias Capture = @Sendable (
-            _ onFailure: @escaping @Sendable () -> Void,
-            _ onPCM: @escaping @Sendable (Data) -> Void
-        ) throws -> any HostCapture
-        let permission: @Sendable () -> String
-        let requestAccess: @Sendable () async throws -> Void
-        let capture: Capture
-
-        public init(
-            permission: @escaping @Sendable () -> String,
-            requestAccess: @escaping @Sendable () async throws -> Void,
-            capture: @escaping Capture
-        ) {
-            self.permission = permission
-            self.requestAccess = requestAccess
-            self.capture = capture
-        }
-    }
-
-    public protocol HostCapture: Sendable {
-        func stop()
-    }
-
     private struct Input {
         let token: UUID
         let channel: any AndroidMicrophoneChannel
@@ -61,7 +35,7 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
     static let sources = ["file", "speech", "silence"]
     private static let logger = TrailLogger(.tools, "android-microphone")
     private let prepare: Prepare
-    private let host: Host?
+    private let host: HostMicrophone?
     private let connect: Connect
     private let clock: any RuntimeClock
     private var inputs: [DeviceID: Input] = [:]
@@ -69,7 +43,7 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
     /// A Runner whose clear failed; the next stop retries it.
     private var pendingClears: [DeviceID: any AndroidMicrophoneChannel] = [:]
 
-    public init(prepare: @escaping Prepare, host: Host? = nil, clock: any RuntimeClock = ContinuousRuntimeClock()) {
+    public init(prepare: @escaping Prepare, host: HostMicrophone? = nil, clock: any RuntimeClock = ContinuousRuntimeClock()) {
         self.init(
             prepare: prepare,
             host: host,
@@ -82,7 +56,7 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
         )
     }
 
-    init(prepare: @escaping Prepare, host: Host? = nil, connect: @escaping Connect, clock: any RuntimeClock) {
+    init(prepare: @escaping Prepare, host: HostMicrophone? = nil, connect: @escaping Connect, clock: any RuntimeClock) {
         self.prepare = prepare
         self.host = host
         self.connect = connect
@@ -312,7 +286,7 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
 /// device hears.
 final class LiveMicrophone: Sendable {
     private struct Running {
-        let capture: any AndroidEmulatorMicrophoneProvider.HostCapture
+        let capture: any HostMicrophoneRecording
         let sink: AsyncStream<Data>.Continuation
         let stopped: Flag
     }
@@ -326,11 +300,11 @@ final class LiveMicrophone: Sendable {
     private static let logger = TrailLogger(.tools, "android-microphone")
     /// About half a second of capture buffers.
     private static let backlog = 24
-    private let host: AndroidEmulatorMicrophoneProvider.Host
+    private let host: HostMicrophone
     private let channel: any AndroidMicrophoneChannel
     private let running = Mutex<Running?>(nil)
 
-    init(host: AndroidEmulatorMicrophoneProvider.Host, channel: any AndroidMicrophoneChannel) {
+    init(host: HostMicrophone, channel: any AndroidMicrophoneChannel) {
         self.host = host
         self.channel = channel
     }
@@ -340,7 +314,7 @@ final class LiveMicrophone: Sendable {
         running.withLock { running in
             guard running == nil else { return true }
             let (audio, sink) = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingNewest(Self.backlog))
-            let capture: any AndroidEmulatorMicrophoneProvider.HostCapture
+            let capture: any HostMicrophoneRecording
             do {
                 capture = try host.capture(onFailure) { sink.yield($0) }
             } catch {

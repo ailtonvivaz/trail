@@ -321,21 +321,14 @@ public enum TrailDaemonBootstrap {
     private static let listenerTeardownGrace: Duration = .seconds(10)
 
     #if os(macOS)
-    /// The iOS Simulator's and the Android Emulator's microphones. Only the iOS provider can open
-    /// the Mac's input, so it answers the Mac's authorization.
+    /// The iOS Simulator's and the Android Emulator's microphones. Both play the Mac's input
+    /// through the same capture, so either answers the Mac's authorization.
     private static func microphoneProviders() -> MicrophoneProviders {
-        let ios = IOSSimulatorMicrophoneProvider()
+        let ios = IOSSimulatorMicrophoneProvider(host: .mac)
         return MicrophoneProviders(
             [
                 .iOSSimulator: ios,
-                .androidEmulator: AndroidEmulatorMicrophoneProvider(
-                    prepare: MicrophoneAudio.prepare,
-                    host: .init(
-                        permission: { HostMicrophoneCapture.permission },
-                        requestAccess: HostMicrophoneCapture.requestAccess,
-                        capture: { try HostMicrophoneCapture(onFailure: $0, onPCM: $1) }
-                    )
-                ),
+                .androidEmulator: AndroidEmulatorMicrophoneProvider(prepare: MicrophoneAudio.prepare, host: .mac),
             ],
             host: ios
         )
@@ -744,4 +737,3 @@ private final class FileIOSNetworkHeartbeatLease: IOSNetworkHeartbeatLease {
 }
 #endif
 
-extension HostMicrophoneCapture: AndroidEmulatorMicrophoneProvider.HostCapture {}

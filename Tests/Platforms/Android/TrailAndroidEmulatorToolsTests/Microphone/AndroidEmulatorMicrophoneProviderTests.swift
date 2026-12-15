@@ -267,7 +267,7 @@ private func describe(_ event: MicrophoneProviderEvent) -> String {
 }
 
 /// The Mac's microphone as the test drives it.
-private final class FakeHost: AndroidEmulatorMicrophoneProvider.HostCapture, Sendable {
+private final class FakeHost: HostMicrophoneRecording, Sendable {
     private struct State {
         var calls: [String] = []
         var onPCM: (@Sendable (Data) -> Void)?
@@ -282,7 +282,7 @@ private final class FakeHost: AndroidEmulatorMicrophoneProvider.HostCapture, Sen
 
     var calls: [String] { state.withLock { $0.calls } }
 
-    var host: AndroidEmulatorMicrophoneProvider.Host {
+    var host: HostMicrophone {
         .init(
             permission: { "notDetermined" },
             requestAccess: { [self] in state.withLock { $0.calls.append("requestAccess") } },

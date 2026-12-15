@@ -24,6 +24,10 @@ public struct MicrophoneProviders: MicrophoneProvider {
         providers[deviceID.namespace]?.supportedSources(for: deviceID) ?? []
     }
 
+    public func unsupportedReason(for deviceID: DeviceID) -> String? {
+        providers[deviceID.namespace]?.unsupportedReason(for: deviceID)
+    }
+
     public func set(
         _ selection: MicrophoneSelection,
         using access: DeviceSessionAccess,

@@ -4,10 +4,15 @@ import Synchronization
 import TrailLogging
 import TrailMicrophoneAudio
 import TrailRuntime
+import TrailTools
 
-/// Plays prepared audio into Trail Microphone's output. The driver returns its output on its
-/// input, which is what a simulator routed to Trail Microphone records. The playback turns off
-/// the device's input stream for its own IO, so it only writes and never reads a microphone.
+/// Plays audio into Trail Microphone's output. The driver returns its output on its input, which
+/// is what a simulator routed to Trail Microphone records. The playback turns off the device's
+/// input stream for its own IO, so it never reads Trail Microphone.
+///
+/// The audio is either prepared (a file or speech, from its start at each recording) or the Mac's
+/// microphone, opened at each start and closed at each stop, so the Mac's input is open only while
+/// the app records.
 final class TrailMicrophonePlayback: Sendable {
     private static let logger = TrailLogger(.ios, "microphone.playback")
 
@@ -21,22 +26,35 @@ final class TrailMicrophonePlayback: Sendable {
     /// Mono samples at the driver's rate.
     private let samples: [Float]
     private let loop: Bool
+    /// The Mac's microphone and what to do if it stops on its own; nil for prepared audio.
+    private let host: (microphone: HostMicrophone, onFailure: @Sendable () -> Void)?
+    private let live = LiveAudioRing()
     private let frames = Atomic<Int>(0)
     private let proc = Mutex<Running?>(nil)
+    private let capture = Mutex<(any HostMicrophoneRecording)?>(nil)
 
     /// `pcm` is headerless mono signed 16-bit at 48 kHz, as `MicrophoneAudio` prepares it.
     init(device: @escaping @Sendable () -> AudioDeviceID?, pcm: Data, loop: Bool) {
         self.device = device
         self.loop = loop
+        host = nil
         samples = pcm.withUnsafeBytes { raw in
             raw.bindMemory(to: Int16.self).map { Float(Int16(littleEndian: $0)) / 32_768 }
         }
     }
 
+    /// Plays the Mac's microphone live. `onFailure` runs once if the capture stops on its own.
+    init(device: @escaping @Sendable () -> AudioDeviceID?, host: HostMicrophone, onFailure: @escaping @Sendable () -> Void) {
+        self.device = device
+        loop = false
+        samples = []
+        self.host = (host, onFailure)
+    }
+
     /// Seconds of audio delivered so far, without the silence after a file that does not loop.
     var duration: Double {
         let played = frames.load(ordering: .relaxed)
-        let delivered = loop || samples.isEmpty ? played : min(played, samples.count)
+        let delivered = loop || host != nil || samples.isEmpty ? played : min(played, samples.count)
         return Double(delivered) / Double(MicrophoneAudio.sampleRate)
     }
 
@@ -46,24 +64,45 @@ final class TrailMicrophonePlayback: Sendable {
             guard current == nil else { return }
             guard let device = device() else { throw Self.failure(kAudioHardwareBadDeviceError) }
             frames.store(0, ordering: .relaxed)
+            // Open the Mac's input first: what it captures from here on is the recording's.
+            try openHost()
             var created: AudioDeviceIOProcID?
             // The block keeps this object alive until stop() destroys it.
             let status = AudioDeviceCreateIOProcIDWithBlock(&created, device, nil) { [self] _, _, _, output, _ in
                 render(into: output)
             }
-            guard status == noErr, let created else { throw Self.failure(status) }
+            guard status == noErr, let created else {
+                closeHost()
+                throw Self.failure(status)
+            }
             let disabled = Self.disableInput(device: device, proc: created)
             let started = disabled == noErr ? AudioDeviceStart(device, created) : disabled
             guard started == noErr else {
                 AudioDeviceDestroyIOProcID(device, created)
+                closeHost()
                 throw Self.failure(started)
             }
             current = Running(device: device, proc: created)
         }
     }
 
-    /// Stops sending audio. Safe to call more than once.
+    private func openHost() throws {
+        guard let host else { return }
+        live.reset()
+        let recording = try host.microphone.capture(host.onFailure) { [live] in live.write($0) }
+        capture.withLock { $0 = recording }
+    }
+
+    private func closeHost() {
+        capture.withLock { current in
+            current?.stop()
+            current = nil
+        }
+    }
+
+    /// Stops sending audio and closes the Mac's input. Safe to call more than once.
     func stop() {
+        defer { closeHost() }
         proc.withLock { current in
             guard let running = current else { return }
             current = nil
@@ -109,6 +148,28 @@ final class TrailMicrophonePlayback: Sendable {
     /// Runs on Core Audio's real-time thread: no locks and no allocation.
     private func render(into output: UnsafeMutablePointer<AudioBufferList>) {
         let buffers = UnsafeMutableAudioBufferListPointer(output)
+        if host != nil {
+            var written = 0
+            for (index, buffer) in buffers.enumerated() {
+                guard let data = buffer.mData else { continue }
+                let channels = Int(max(buffer.mNumberChannels, 1))
+                let count = Int(buffer.mDataByteSize) / (MemoryLayout<Float>.size * channels)
+                let out = data.assumingMemoryBound(to: Float.self)
+                // One read per callback: every buffer gets the same frames.
+                if index == 0 {
+                    live.take(into: out, frames: count, channels: channels)
+                } else if let first = buffers[0].mData {
+                    let source = first.assumingMemoryBound(to: Float.self)
+                    let firstChannels = Int(max(buffers[0].mNumberChannels, 1))
+                    for frame in 0..<count {
+                        for channel in 0..<channels { out[frame * channels + channel] = source[frame * firstChannels] }
+                    }
+                }
+                written = max(written, count)
+            }
+            frames.store(frames.load(ordering: .relaxed) + written, ordering: .relaxed)
+            return
+        }
         var position = frames.load(ordering: .relaxed)
         var written = 0
         for buffer in buffers {
@@ -135,5 +196,57 @@ final class TrailMicrophonePlayback: Sendable {
             retryable: true,
             details: [.init(key: "status", value: String(status))]
         )
+    }
+}
+
+/// The Mac's microphone on its way to Trail Microphone: one writer (the capture queue) and one
+/// reader (Core Audio's real-time thread), with no locks and no allocation on the reader's side.
+/// The reader skips ahead when audio builds up, so the app hears the Mac with little delay; the
+/// writer drops what does not fit when the reader stalls.
+final class LiveAudioRing: @unchecked Sendable {
+    /// About a third of a second at 48 kHz; a power of two.
+    static let capacity = 16_384
+    /// The most audio the reader lets wait, about 60 ms; it skips to half of it beyond that.
+    static let maximumLag = 2_880
+
+    // Written only by `write` and read only by `take`, ordered by `written` and `consumed`.
+    private let storage = UnsafeMutablePointer<Float>.allocate(capacity: capacity)
+    private let written = Atomic<Int>(0)
+    private let consumed = Atomic<Int>(0)
+
+    deinit { storage.deallocate() }
+
+    /// Empties the ring. Only while neither side runs.
+    func reset() {
+        written.store(0, ordering: .releasing)
+        consumed.store(0, ordering: .releasing)
+    }
+
+    /// Headerless mono signed 16-bit little-endian PCM.
+    func write(_ pcm: Data) {
+        let start = written.load(ordering: .relaxed)
+        let free = Self.capacity - (start - consumed.load(ordering: .acquiring))
+        let count = min(pcm.count / 2, free)
+        guard count > 0 else { return }
+        pcm.withUnsafeBytes { raw in
+            for index in 0..<count {
+                let sample = Int16(littleEndian: raw.loadUnaligned(fromByteOffset: index * 2, as: Int16.self))
+                storage[(start + index) & (Self.capacity - 1)] = Float(sample) / 32_768
+            }
+        }
+        written.store(start + count, ordering: .releasing)
+    }
+
+    /// Fills `frames` interleaved frames, silence where no audio has arrived.
+    func take(into out: UnsafeMutablePointer<Float>, frames: Int, channels: Int) {
+        let end = written.load(ordering: .acquiring)
+        var start = consumed.load(ordering: .relaxed)
+        if end - start > Self.maximumLag { start = end - Self.maximumLag / 2 }
+        let available = min(frames, end - start)
+        for frame in 0..<frames {
+            let value = frame < available ? storage[(start + frame) & (Self.capacity - 1)] : 0
+            for channel in 0..<channels { out[frame * channels + channel] = value }
+        }
+        consumed.store(start + available, ordering: .releasing)
     }
 }

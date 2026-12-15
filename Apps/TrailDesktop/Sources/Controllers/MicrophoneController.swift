@@ -10,9 +10,6 @@ enum DesktopMicrophoneSource: String, CaseIterable, Hashable, Sendable {
     case file
     case silence
     case host
-
-    /// Sources that play through Trail Microphone and need it installed.
-    var needsDriver: Bool { self != .host }
 }
 
 /// The languages the Mac can speak, and the one speech starts in.
@@ -114,11 +111,8 @@ final class MicrophoneController {
         return DesktopMicrophoneSource.allCases.filter { supported.contains($0.rawValue) }
     }
 
-    /// Files, speech and silence need Trail Microphone, and the device offers none of them.
-    var needsDriver: Bool {
-        guard let state, state.unsupportedReason == nil else { return false }
-        return !state.supportedSources.contains(DesktopMicrophoneSource.speech.rawValue)
-    }
+    /// Every source plays through Trail Microphone, and it is not installed.
+    var needsDriver: Bool { state?.unsupportedReason == "driverRequired" }
 
     /// The source playing for the selected app, or nil when the microphone is off or follows
     /// another app.

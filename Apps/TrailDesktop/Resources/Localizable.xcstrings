@@ -25082,19 +25082,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Simulators hear speech, audio files and silence through this virtual input."
+            "value" : "Simulators hear speech, audio files, a Mac microphone and silence through this virtual input."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Os simuladores ouvem fala, arquivos de áudio e silêncio por esta entrada virtual."
+            "value" : "Os simuladores ouvem fala, arquivos de áudio, um microfone do Mac e silêncio por esta entrada virtual."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "模拟器通过此虚拟输入接收语音、音频文件和静音。"
+            "value" : "模拟器通过此虚拟输入接收语音、音频文件、Mac 麦克风和静音。"
           }
         }
       }
