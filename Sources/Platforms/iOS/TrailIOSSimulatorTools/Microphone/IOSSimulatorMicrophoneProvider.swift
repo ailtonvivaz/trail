@@ -75,11 +75,12 @@ public actor IOSSimulatorMicrophoneProvider: MicrophoneProvider {
             )
             return { activity.close() }
         }
-        virtualDevice = { TrailMicrophoneDriver.device() }
+        // An older driver without the feed asks for an update: Trail never plays into the input itself.
+        virtualDevice = { TrailMicrophoneDriver.feedDevice() == nil ? nil : TrailMicrophoneDriver.device() }
         prepare = MicrophoneAudio.prepare
-        play = { TrailMicrophonePlayback(device: { TrailMicrophoneDriver.device() }, pcm: $0, loop: $1) }
+        play = { TrailMicrophonePlayback(device: { TrailMicrophoneDriver.feedDevice() }, pcm: $0, loop: $1) }
         self.host = host
-        playLive = { TrailMicrophonePlayback(device: { TrailMicrophoneDriver.device() }, host: $0, input: $1, onEvent: $2) }
+        playLive = { TrailMicrophonePlayback(device: { TrailMicrophoneDriver.feedDevice() }, host: $0, input: $1, onEvent: $2) }
     }
 
     init(

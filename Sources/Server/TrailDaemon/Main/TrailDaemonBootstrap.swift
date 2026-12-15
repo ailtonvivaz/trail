@@ -325,7 +325,7 @@ public enum TrailDaemonBootstrap {
     /// through the same capture, so either answers the Mac's authorization.
     private static func microphoneProviders() -> MicrophoneProviders {
         // Trail Microphone is the simulators' input: playing it would send the device back to itself.
-        let mac = HostMicrophone.mac(excluding: [TrailMicrophoneDriver.deviceUID])
+        let mac = HostMicrophone.mac(excluding: [TrailMicrophoneDriver.deviceUID, TrailMicrophoneDriver.feedUID])
         let ios = IOSSimulatorMicrophoneProvider(host: mac)
         return MicrophoneProviders(
             [

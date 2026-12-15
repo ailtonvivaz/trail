@@ -1,8 +1,10 @@
-// Trail Microphone: a virtual audio device for simulators. Audio written to its output comes
-// back on its input after a fixed delay, so Trail can play a file or speech into the input an
-// app in a simulator records from. It is offered as an input, which the iOS Simulator requires,
-// and never as the Mac's output or system sound device. Core Audio loads it from
-// /Library/Audio/Plug-Ins/HAL.
+// Trail Microphone: a virtual audio input for simulators. Two devices share one ring: Trail writes
+// to the hidden, output-only feed, and what it writes comes back on the Trail Microphone input
+// after a fixed delay, so Trail can play a file or speech into the input an app in a simulator
+// records from. Writing to a device without input never counts as using a microphone, so playing
+// into it never brings up the Mac's microphone prompt. The input is offered as one, which the iOS
+// Simulator requires; the feed never becomes the Mac's output or system sound device. Core Audio
+// loads it from /Library/Audio/Plug-Ins/HAL.
 
 #include <CoreAudio/AudioServerPlugIn.h>
 #include <mach/mach_time.h>
@@ -15,9 +17,11 @@ typedef AudioServerPlugInDriverRef Driver;
 typedef AudioObjectPropertyAddress Address;
 typedef AudioServerPlugInClientInfo Client;
 typedef AudioServerPlugInIOCycleInfo Cycle;
-enum { Plugin = kAudioObjectPlugInObject, Device, Input, Output };
+enum { Plugin = kAudioObjectPlugInObject, Device, Input, Feed, Output };
 enum { Rate = 48000, Delay = 2880, Capacity = 32768, Period = 512 };
 #define UID CFSTR("app.vivaz.trail.microphone")
+#define FEED_UID CFSTR("app.vivaz.trail.microphone.feed")
+static bool isDevice(AudioObjectID id) { return id == Device || id == Feed; }
 static const AudioStreamBasicDescription format = {
     .mSampleRate = Rate, .mFormatID = kAudioFormatLinearPCM,
     .mFormatFlags = kAudioFormatFlagsNativeFloatPacked,
@@ -40,8 +44,10 @@ static OSStatus initialize(Driver driver, AudioServerPlugInHostRef host) {
     return noErr;
 }
 
+// Both devices run on one clock: the first client of either starts it, so the feed's output time
+// and the input's time count the same samples.
 static OSStatus start(Driver driver, AudioObjectID device, UInt32 client) {
-    if (device != Device) return kAudioHardwareBadDeviceError;
+    if (!isDevice(device)) return kAudioHardwareBadDeviceError;
     pthread_mutex_lock(&lifecycle);
     if (!clients) {
         for (size_t i = 0; i < Capacity; ++i) ring[i].tag = 0;
@@ -54,7 +60,7 @@ static OSStatus start(Driver driver, AudioObjectID device, UInt32 client) {
 }
 
 static OSStatus stop(Driver driver, AudioObjectID device, UInt32 client) {
-    if (device != Device) return kAudioHardwareBadDeviceError;
+    if (!isDevice(device)) return kAudioHardwareBadDeviceError;
     pthread_mutex_lock(&lifecycle);
     OSStatus result = clients ? noErr : kAudioHardwareIllegalOperationError;
     if (clients) --clients;
@@ -64,7 +70,7 @@ static OSStatus stop(Driver driver, AudioObjectID device, UInt32 client) {
 
 static OSStatus timestamp(Driver driver, AudioObjectID device, UInt32 client,
                           Float64 *sample, UInt64 *host, UInt64 *generation) {
-    if (device != Device || !clients) return kAudioHardwareIllegalOperationError;
+    if (!isDevice(device) || !clients) return kAudioHardwareIllegalOperationError;
     uint64_t anchor = epoch;
     *sample = floor((mach_absolute_time() - anchor) / (ticksPerFrame * Period)) * Period;
     *host = anchor + (UInt64)(*sample * ticksPerFrame);
@@ -74,21 +80,21 @@ static OSStatus timestamp(Driver driver, AudioObjectID device, UInt32 client,
 
 static OSStatus supports(Driver driver, AudioObjectID device, UInt32 client,
                          UInt32 op, Boolean *yes, Boolean *inPlace) {
-    *yes = op == kAudioServerPlugInIOOperationWriteMix || op == kAudioServerPlugInIOOperationReadInput;
+    *yes = device == Feed ? op == kAudioServerPlugInIOOperationWriteMix : op == kAudioServerPlugInIOOperationReadInput;
     *inPlace = true;
-    return device == Device ? noErr : kAudioHardwareBadDeviceError;
+    return isDevice(device) ? noErr : kAudioHardwareBadDeviceError;
 }
 
 static OSStatus boundary(Driver driver, AudioObjectID device, UInt32 client, UInt32 op,
                          UInt32 frames, const Cycle *cycle) {
-    return device == Device ? noErr : kAudioHardwareBadDeviceError;
+    return isDevice(device) ? noErr : kAudioHardwareBadDeviceError;
 }
 
 static OSStatus process(Driver driver, AudioObjectID device, AudioObjectID stream, UInt32 client,
                         UInt32 op, UInt32 frames, const Cycle *cycle, void *primary, void *secondary) {
-    if (device != Device || !primary || !clients) return kAudioHardwareIllegalOperationError;
-    bool write = op == kAudioServerPlugInIOOperationWriteMix && stream == Output;
-    if (!write && (op != kAudioServerPlugInIOOperationReadInput || stream != Input))
+    if (!isDevice(device) || !primary || !clients) return kAudioHardwareIllegalOperationError;
+    bool write = device == Feed && op == kAudioServerPlugInIOOperationWriteMix && stream == Output;
+    if (!write && (device != Device || op != kAudioServerPlugInIOOperationReadInput || stream != Input))
         return kAudioHardwareUnsupportedOperationError;
     double time = write ? cycle->mOutputTime.mSampleTime : cycle->mInputTime.mSampleTime - Delay;
     if (!isfinite(time) || fabs(time) >= 0x1p53) return kAudioHardwareIllegalOperationError;
@@ -129,14 +135,14 @@ static OSStatus property(AudioObjectID id, const Address *a, UInt32 qsize, const
                          UInt32 capacity, UInt32 *used, void *out) {
     if (id < Plugin || id > Output) return kAudioHardwareBadObjectError;
     if (a->mElement != kAudioObjectPropertyElementMain) return kAudioHardwareUnknownPropertyError;
-    UInt32 streams[] = { Input, Output };
+    UInt32 devices[] = { Device, Feed };
     UInt32 channels[] = { 1, 2 };
     Float64 rate = Rate;
     AudioValueRange rates = { Rate, Rate };
     AudioStreamRangedDescription formats = { format, rates };
-    CFStringRef name = CFSTR("Trail Microphone");
+    CFStringRef name = id == Feed || id == Output ? CFSTR("Trail Microphone Feed") : CFSTR("Trail Microphone");
     CFStringRef vendor = CFSTR("Trail");
-    CFStringRef uid = UID;
+    CFStringRef uid = id == Feed ? FEED_UID : UID;
     CFStringRef bundle = CFSTR("app.vivaz.trail.microphone-driver");
     #define GIVE(x) return copyValue(&(x),sizeof(x),capacity,used,out)
     #define NUMBER(x) return copyValue(&(UInt32){(x)},sizeof(UInt32),capacity,used,out)
@@ -144,46 +150,50 @@ static OSStatus property(AudioObjectID id, const Address *a, UInt32 qsize, const
     switch (a->mSelector) {
         case kAudioObjectPropertyBaseClass: NUMBER(kAudioObjectClassID);
         case kAudioObjectPropertyClass: NUMBER(id==Plugin ? kAudioPlugInClassID : id==Device ? kAudioDeviceClassID : kAudioStreamClassID);
-        case kAudioObjectPropertyOwner: NUMBER(id==Plugin ? kAudioObjectUnknown : id==Device ? Plugin : Device);
+        case kAudioObjectPropertyOwner:
+            NUMBER(id==Plugin ? kAudioObjectUnknown : isDevice(id) ? Plugin : id==Input ? Device : Feed);
         case kAudioObjectPropertyManufacturer: GIVE(vendor);
         case kAudioObjectPropertyName: GIVE(name);
         case kAudioObjectPropertyOwnedObjects:
-            if (id==Plugin) NUMBER(Device);
-            if (id!=Device) EMPTY;
+            if (id==Plugin) GIVE(devices);
+            if (!isDevice(id)) EMPTY;
             break;
     }
     if (id==Plugin) {
         switch (a->mSelector) {
             case kAudioPlugInPropertyBundleID: GIVE(bundle);
-            case kAudioPlugInPropertyDeviceList: NUMBER(Device);
+            case kAudioPlugInPropertyDeviceList: GIVE(devices);
             case kAudioPlugInPropertyTranslateUIDToDevice:
                 if (!out) NUMBER(0);
                 if (!q || qsize != sizeof(uid)) return kAudioHardwareBadPropertySizeError;
-                NUMBER(CFEqual(*(CFStringRef *)q, uid) ? Device : kAudioObjectUnknown);
+                NUMBER(CFEqual(*(CFStringRef *)q, UID) ? Device : CFEqual(*(CFStringRef *)q, FEED_UID) ? Feed : kAudioObjectUnknown);
             case kAudioPlugInPropertyClockDeviceList:
             case kAudioPlugInPropertyBoxList: EMPTY;
             case kAudioPlugInPropertyTranslateUIDToClockDevice:
             case kAudioPlugInPropertyTranslateUIDToBox: NUMBER(kAudioObjectUnknown);
         }
-    } else if (id == Device) {
+    } else if (isDevice(id)) {
+        // The input device has only an input stream, and the feed only an output stream.
+        AudioObjectPropertyScope own = id == Device ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput;
         switch (a->mSelector) {
             case kAudioObjectPropertyOwnedObjects:
             case kAudioDevicePropertyStreams:
-                if (a->mScope == kAudioObjectPropertyScopeInput) NUMBER(Input);
-                if (a->mScope == kAudioObjectPropertyScopeOutput) NUMBER(Output);
-                GIVE(streams);
+                if (a->mScope != kAudioObjectPropertyScopeGlobal && a->mScope != own) EMPTY;
+                NUMBER(id == Device ? Input : Output);
             case kAudioDevicePropertyDeviceUID:
             case kAudioDevicePropertyModelUID: GIVE(uid);
-            case kAudioDevicePropertyRelatedDevices: NUMBER(Device);
+            case kAudioDevicePropertyRelatedDevices: NUMBER(id);
             case kAudioDevicePropertyTransportType: NUMBER(kAudioDeviceTransportTypeVirtual);
             case kAudioDevicePropertyDeviceIsAlive:
             case kAudioDevicePropertyClockIsStable: NUMBER(1);
             case kAudioDevicePropertyDeviceIsRunning: NUMBER(clients != 0);
             // The iOS Simulator offers only devices that can be a default input, so the input scope
             // says yes. The output never becomes the Mac's speaker or system sound device.
-            case kAudioDevicePropertyDeviceCanBeDefaultDevice: NUMBER(a->mScope == kAudioObjectPropertyScopeInput);
+            case kAudioDevicePropertyDeviceCanBeDefaultDevice:
+                NUMBER(id == Device && a->mScope == kAudioObjectPropertyScopeInput);
+            // The feed is Trail's own: it never shows in the Mac's sound settings.
+            case kAudioDevicePropertyIsHidden: NUMBER(id == Feed);
             case kAudioDevicePropertyClockDomain:
-            case kAudioDevicePropertyIsHidden:
             case kAudioDevicePropertyDeviceCanBeDefaultSystemDevice:
             case kAudioDevicePropertySafetyOffset: NUMBER(0);
             case kAudioDevicePropertyLatency: NUMBER(a->mScope == kAudioObjectPropertyScopeInput ? Delay : 0);
@@ -239,7 +249,7 @@ static OSStatus create(Driver d, CFDictionaryRef props, const Client *info, Audi
 }
 static OSStatus destroy(Driver d, AudioObjectID id) { return kAudioHardwareUnsupportedOperationError; }
 static OSStatus client(Driver d, AudioObjectID id, const Client *info) {
-    return id == Device ? noErr : kAudioHardwareBadDeviceError;
+    return isDevice(id) ? noErr : kAudioHardwareBadDeviceError;
 }
 static OSStatus change(Driver d, AudioObjectID id, UInt64 action, void *info) {
     return kAudioHardwareUnsupportedOperationError;

@@ -26,6 +26,8 @@ public actor TrailMicrophoneDriver {
     }
 
     public static let deviceUID = "app.vivaz.trail.microphone"
+    /// The hidden, output-only device Trail plays into; what it gets comes back on Trail Microphone.
+    public static let feedUID = "app.vivaz.trail.microphone.feed"
     static let bundleName = "TrailMicrophone.driver"
     static let executableName = "TrailMicrophone"
     static let sourceFiles = ["TrailMicrophone.c", "Info.plist"]
@@ -89,7 +91,13 @@ public actor TrailMicrophoneDriver {
     }
 
     /// The Core Audio device for Trail Microphone, when it is loaded.
-    public static func device() -> AudioDeviceID? {
+    public static func device() -> AudioDeviceID? { device(uid: deviceUID) }
+
+    /// The feed Trail plays into, when a driver that has it is loaded. Playing into a device without
+    /// input never counts as using a microphone.
+    public static func feedDevice() -> AudioDeviceID? { device(uid: feedUID) }
+
+    private static func device(uid deviceUID: String) -> AudioDeviceID? {
         var uid = deviceUID as CFString
         var device = AudioDeviceID(kAudioObjectUnknown)
         var address = AudioObjectPropertyAddress(

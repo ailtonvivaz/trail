@@ -6,9 +6,10 @@ import TrailMicrophoneAudio
 import TrailRuntime
 import TrailTools
 
-/// Plays audio into Trail Microphone's output. The driver returns its output on its input, which
-/// is what a simulator routed to Trail Microphone records. The playback turns off the device's
-/// input stream for its own IO, so it never reads Trail Microphone.
+/// Plays audio into Trail Microphone's feed, an output-only device: the driver returns what it gets
+/// on the Trail Microphone input, which is what a simulator routed to it records. The feed has no
+/// input, so playing never counts as using a microphone; any input stream a device has is still
+/// turned off for this IO.
 ///
 /// The audio is either prepared (a file or speech, from its start at each recording) or the Mac's
 /// microphone, opened at each start and closed at each stop, so the Mac's input is open only while
@@ -134,7 +135,12 @@ final class TrailMicrophonePlayback: Sendable {
             mScope: kAudioObjectPropertyScopeInput,
             mElement: kAudioObjectPropertyElementMain
         )
+        var inputStreams = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain
+        )
         var size: UInt32 = 0
+        // The feed has no input stream: nothing to turn off.
+        guard AudioObjectGetPropertyDataSize(device, &inputStreams, 0, nil, &size) == noErr, size > 0 else { return noErr }
         var status = AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size)
         guard status == noErr else { return status }
         let header = MemoryLayout<AudioHardwareIOProcStreamUsage>.offset(of: \.mStreamIsOn) ?? 0
