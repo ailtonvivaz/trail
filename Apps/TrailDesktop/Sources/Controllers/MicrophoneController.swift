@@ -408,6 +408,13 @@ final class MicrophoneController {
                 }
                 simulateWhenDriverLoads = true
                 simulateIfDriverLoaded()
+                // Core Audio lists a new driver within moments of its restart. One that never shows
+                // up gives the switch back with the hint to restart the Mac instead of spinning on.
+                try await Task.sleep(for: .seconds(10))
+                guard simulateWhenDriverLoads else { return }
+                simulateWhenDriverLoads = false
+                driverNotLoaded = true
+                pendingSimulating = nil
                 return
             } catch is CancellationError {
                 DesktopLog.application.debug("Microphone driver install cancelled")

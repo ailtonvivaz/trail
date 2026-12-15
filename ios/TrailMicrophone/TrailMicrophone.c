@@ -149,7 +149,7 @@ static OSStatus property(AudioObjectID id, const Address *a, UInt32 qsize, const
     #define EMPTY return copyValue(NULL,0,capacity,used,out)
     switch (a->mSelector) {
         case kAudioObjectPropertyBaseClass: NUMBER(kAudioObjectClassID);
-        case kAudioObjectPropertyClass: NUMBER(id==Plugin ? kAudioPlugInClassID : id==Device ? kAudioDeviceClassID : kAudioStreamClassID);
+        case kAudioObjectPropertyClass: NUMBER(id==Plugin ? kAudioPlugInClassID : isDevice(id) ? kAudioDeviceClassID : kAudioStreamClassID);
         case kAudioObjectPropertyOwner:
             NUMBER(id==Plugin ? kAudioObjectUnknown : isDevice(id) ? Plugin : id==Input ? Device : Feed);
         case kAudioObjectPropertyManufacturer: GIVE(vendor);
