@@ -23,6 +23,52 @@ struct CommandExecutorTests {
         #expect(result.standardError.isEmpty)
     }
 
+    @Test("A timeout names the executable and the leading words of the command")
+    func diagnosticDetailsNameTheCommand() {
+        let boot = SimulatorCommand(
+            executable: "/usr/bin/xcrun",
+            arguments: ["simctl", "boot", "5A1F2C3D-0000-4000-8000-123456789ABC"]
+        )
+        #expect(boot.diagnosticDetails == [
+            .init(key: "executable", value: "/usr/bin/xcrun"),
+            .init(key: "arguments", value: "simctl boot 5A1F2C3D-0000-4000-8000-123456789ABC"),
+        ])
+    }
+
+    @Test("A timeout never carries arguments past the first one that is not a plain word")
+    func diagnosticDetailsStopBeforeAnythingThatCouldBeSecret() {
+        let openURL = SimulatorCommand(
+            executable: "/usr/bin/xcrun",
+            arguments: ["simctl", "openurl", "https://example.com/?token=secret", "booted"]
+        )
+        #expect(openURL.leadingArgumentsForDiagnostics == "simctl openurl")
+
+        let flagValue = SimulatorCommand(
+            executable: "/usr/bin/xcrun",
+            arguments: ["simctl", "launch", "tok=abc"]
+        )
+        #expect(flagValue.leadingArgumentsForDiagnostics == "simctl launch")
+
+        let noArguments = SimulatorCommand(executable: "/bin/cat", arguments: [])
+        #expect(noArguments.diagnosticDetails == [.init(key: "executable", value: "/bin/cat")])
+    }
+
+    @Test("A subprocess that outlives its deadline fails with the command in the error")
+    func subprocessTimeoutNamesTheCommand() async throws {
+        let error = await #expect(throws: TrailError.self) {
+            try await SubprocessCommandExecutor().run(
+                SimulatorCommand(executable: "/bin/sleep", arguments: ["5"]),
+                timeoutNanoseconds: 50_000_000
+            )
+        }
+        #expect(error?.code == .timeout)
+        #expect(error?.details == [
+            .init(key: "operation", value: "subprocess"),
+            .init(key: "executable", value: "/bin/sleep"),
+            .init(key: "arguments", value: "5"),
+        ])
+    }
+
     @Test("The streaming executor enforces aggregate tail bytes, caps stderr, and returns nonzero exits")
     func streamsBoundedTailAndStandardError() async throws {
         let result = try await SubprocessCommandExecutor().runTailLines(

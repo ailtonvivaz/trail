@@ -735,13 +735,13 @@ struct IOSSimulatorIntegrationTests {
                 ["shutdown", deviceID.nativeIdentifier],
                 configuration: configuration,
                 executor: executor,
-                timeoutNanoseconds: 60_000_000_000
+                timeoutNanoseconds: Self.simulatorLifecycleBudgetNanoseconds
             )
             _ = try await Self.waitForDevice(
                 deviceID,
                 state: .stopped,
                 adapter: adapter,
-                timeout: .seconds(60)
+                timeout: Self.simulatorLifecycleBudget
             )
 
             let disconnectError = await Self.captureTrailError {
@@ -1017,6 +1017,27 @@ struct IOSSimulatorIntegrationTests {
         }
     }
 
+    /// A hosted runner can spend minutes on data migration after `simctl boot` returns, so every
+    /// shutdown, boot and boot wait gets this budget.
+    private static let simulatorLifecycleBudget: Duration = .seconds(180)
+    private static let simulatorLifecycleBudgetNanoseconds: UInt64 = 180_000_000_000
+
+    /// Blocks until the Simulator has finished booting, the same wait the workflow does. A
+    /// nonzero exit is not an error here: the caller's device polling decides readiness.
+    private static func waitForFullBoot(
+        _ deviceID: DeviceID,
+        configuration: IOSSimulatorConfiguration,
+        executor: SubprocessCommandExecutor
+    ) async throws {
+        _ = try await executor.run(
+            SimulatorCommand(
+                executable: configuration.xcrunPath,
+                arguments: ["simctl", "bootstatus", deviceID.nativeIdentifier, "-b"]
+            ),
+            timeoutNanoseconds: simulatorLifecycleBudgetNanoseconds
+        )
+    }
+
     private static func bootOwnedSimulator(
         deviceID: DeviceID,
         configuration: IOSSimulatorConfiguration,
@@ -1025,7 +1046,9 @@ struct IOSSimulatorIntegrationTests {
         rejectAlreadyStarted: Bool
     ) async throws -> DeviceDescriptor {
         let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(120))
+        // `bootstatus` may use the whole lifecycle budget; the rest covers the device list
+        // catching up with the booted Simulator.
+        let deadline = clock.now.advanced(by: Self.simulatorLifecycleBudget + .seconds(60))
         var lastTermination: SimulatorCommandTermination?
         var didIssueExternalBoot = false
         var lastObserved: DeviceDescriptor?
@@ -1037,9 +1060,14 @@ struct IOSSimulatorIntegrationTests {
                     executable: configuration.xcrunPath,
                     arguments: ["simctl", "boot", deviceID.nativeIdentifier]
                 ),
-                timeoutNanoseconds: 60_000_000_000
+                timeoutNanoseconds: Self.simulatorLifecycleBudgetNanoseconds
             )
             lastTermination = boot.termination
+            try await waitForFullBoot(
+                deviceID,
+                configuration: configuration,
+                executor: executor
+            )
         }
 
         repeat {
@@ -1061,9 +1089,14 @@ struct IOSSimulatorIntegrationTests {
                         executable: configuration.xcrunPath,
                         arguments: ["simctl", "boot", deviceID.nativeIdentifier]
                     ),
-                    timeoutNanoseconds: 60_000_000_000
+                    timeoutNanoseconds: Self.simulatorLifecycleBudgetNanoseconds
                 )
                 lastTermination = boot.termination
+                try await waitForFullBoot(
+                    deviceID,
+                    configuration: configuration,
+                    executor: executor
+                )
             case .transitioning:
                 break
             case .unknown, .unavailable:
@@ -1074,6 +1107,11 @@ struct IOSSimulatorIntegrationTests {
             }
             try await clock.sleep(for: .milliseconds(500))
         } while clock.now < deadline
+
+        // The last boot wait can end after the deadline; observe the device once more.
+        let final = try await adapter.resolveDevice(deviceID)
+        lastObserved = final
+        if final.observedState == .started, final.bootIdentity != nil { return final }
 
         throw TrailError(
             code: .timeout,
@@ -1101,7 +1139,7 @@ struct IOSSimulatorIntegrationTests {
         if current.observedState == .started { return }
         if current.observedState == .transitioning {
             let clock = ContinuousClock()
-            let deadline = clock.now.advanced(by: .seconds(30))
+            let deadline = clock.now.advanced(by: Self.simulatorLifecycleBudget)
             repeat {
                 try await clock.sleep(for: .milliseconds(250))
                 current = try await adapter.resolveDevice(deviceID)
