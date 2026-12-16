@@ -67,26 +67,31 @@ public struct IOSAccessibilityTree: Sendable, Hashable {
     public let truncationReason: String?
     /// The bundle identifier of the frontmost application, when the host could tell.
     public let rootBundleIdentifier: String?
+    /// Whether that application is a system view service, which draws inside another app.
+    public let rootIsViewService: Bool
 
     public init(
         geometry: ScreenGeometry,
         nodes: [IOSAccessibilityTreeNode],
         rootProcessID: Int32?,
         truncationReason: String?,
-        rootBundleIdentifier: String? = nil
+        rootBundleIdentifier: String? = nil,
+        rootIsViewService: Bool = false
     ) {
         self.geometry = geometry
         self.nodes = nodes
         self.rootProcessID = rootProcessID
         self.truncationReason = truncationReason
         self.rootBundleIdentifier = rootBundleIdentifier
+        self.rootIsViewService = rootIsViewService
     }
 
     /// Names the application each node's process runs, and the root's, with one resolution
     /// per process. The same attribution `trail accessibility tree` gives each node its owner
     /// with (`IOSSimulatorProcessIdentity.applicationIDs`), so both read the same app.
     package func attributed(
-        resolving resolve: (Int32) -> String? = IOSSimulatorProcessIdentity.bundleIdentifier(processID:)
+        resolving resolve: (Int32) -> String? = IOSSimulatorProcessIdentity.bundleIdentifier(processID:),
+        isViewService: (Int32) -> Bool = IOSSimulatorProcessIdentity.isViewService(processID:)
     ) -> Self {
         let owners = IOSSimulatorProcessIdentity.applicationIDs(
             of: [rootProcessID] + nodes.map(\.processID),
@@ -97,7 +102,8 @@ public struct IOSAccessibilityTree: Sendable, Hashable {
             nodes: zip(nodes, owners.dropFirst()).map { node, owner in node.attributed(to: owner) },
             rootProcessID: rootProcessID,
             truncationReason: truncationReason,
-            rootBundleIdentifier: owners[0]
+            rootBundleIdentifier: owners[0],
+            rootIsViewService: rootProcessID.map(isViewService) ?? false
         )
     }
 }
@@ -197,6 +203,7 @@ public enum IOSAccessibilityPerceptionMapper {
             )
         }
 
+        try requireRequestedApplication(in: tree, applicationID: applicationID)
         if let owner = try systemSurfaceOwner(in: tree, nodes: nodes, applicationID: applicationID) {
             // The surface over the app is a system window, as Android reports its dialogs: its
             // elements are ordinary elements the agent reads and targets.
@@ -320,6 +327,27 @@ public enum IOSAccessibilityPerceptionMapper {
             placeholders.insert(offset)
         }
         return placeholders
+    }
+
+    /// Refuses the tree of another application. For a few seconds after one app replaces another
+    /// in front, the frontmost accessibility application is still the one that left (measured, iOS
+    /// 27.2): its elements would be read, and tapped, as the requested app's. SpringBoard has its
+    /// own rule (`systemSurfaceOwner`), and a view service at the root is taken as the app it draws in.
+    static func requireRequestedApplication(in tree: IOSAccessibilityTree, applicationID: String) throws {
+        guard let owner = tree.rootBundleIdentifier,
+              owner != applicationID,
+              owner != IOSSimulatorProcessIdentity.springBoardBundleIdentifier,
+              !tree.rootIsViewService
+        else { return }
+        throw TrailError(
+            code: .applicationNotForeground,
+            message: "The screen still answers for another application, not the requested one.",
+            retryable: true,
+            details: [
+                .init(key: "expected", value: applicationID),
+                .init(key: "observed", value: owner),
+            ]
+        )
     }
 
     /// With a system alert up, the frontmost accessibility application is SpringBoard and its

@@ -15,6 +15,30 @@ package enum IOSSimulatorProcessIdentity {
     private static let cache = Mutex<[String: String]>([:])
 
     package static func bundleIdentifier(processID: Int32) -> String? {
+        guard let bundlePath = applicationBundlePath(processID: processID) else { return nil }
+        if let cached = cache.withLock({ $0[bundlePath] }) { return cached }
+        guard let identifier = Bundle(path: bundlePath)?.bundleIdentifier else {
+            IOSSimulatorLog.runtime.debug(
+                "No bundle identifier at \(bundlePath, privacy: .private) for guest pid \(processID, privacy: .id)"
+            )
+            return nil
+        }
+        cache.withLock { $0[bundlePath] = identifier }
+        return identifier
+    }
+
+    /// Whether the process is one of the system's view services: an app bundle tagged as hidden,
+    /// with no icon on the Home screen, that draws inside another app.
+    package static func isViewService(processID: Int32) -> Bool {
+        guard let bundlePath = applicationBundlePath(processID: processID) else { return false }
+        return isViewService(infoDictionary: Bundle(path: bundlePath)?.infoDictionary ?? [:])
+    }
+
+    static func isViewService(infoDictionary: [String: Any]) -> Bool {
+        (infoDictionary["SBAppTags"] as? [String])?.contains("hidden") == true
+    }
+
+    private static func applicationBundlePath(processID: Int32) -> String? {
         guard processID > 0 else { return nil }
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
         let length = proc_pidpath(processID, &buffer, UInt32(buffer.count))
@@ -25,16 +49,7 @@ package enum IOSSimulatorProcessIdentity {
             return nil
         }
         let executable = String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
-        guard let bundlePath = applicationBundlePath(ofExecutable: executable) else { return nil }
-        if let cached = cache.withLock({ $0[bundlePath] }) { return cached }
-        guard let identifier = Bundle(path: bundlePath)?.bundleIdentifier else {
-            IOSSimulatorLog.runtime.debug(
-                "No bundle identifier at \(bundlePath, privacy: .private) for guest pid \(processID, privacy: .id)"
-            )
-            return nil
-        }
-        cache.withLock { $0[bundlePath] = identifier }
-        return identifier
+        return applicationBundlePath(ofExecutable: executable)
     }
 
     /// The `.app` an executable is the main binary of: an iOS app's executable sits directly in
