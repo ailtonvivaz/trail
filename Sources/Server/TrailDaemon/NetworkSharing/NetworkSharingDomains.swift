@@ -23,6 +23,13 @@ enum NetworkSharingDomains {
         return domains.contains { host == $0 || host.hasSuffix("." + $0) }
     }
 
+    /// Only what a host name can hold, in lowercase. The system cuts a name at some other bytes, so one that
+    /// ends in a domain of the list could lead to another server.
+    static func isHostName(_ host: String) -> Bool {
+        let name = host.hasSuffix(".") ? host.dropLast() : host[...]
+        return name.utf8.count <= 253 && name.split(separator: ".", omittingEmptySubsequences: false).allSatisfy(isLabel)
+    }
+
     private static func isLabel(_ label: Substring) -> Bool {
         (1 ... 63).contains(label.utf8.count) && label.first != "-" && label.last != "-"
             && label.utf8.allSatisfy { byte in

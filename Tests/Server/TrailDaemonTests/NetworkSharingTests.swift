@@ -42,9 +42,23 @@ struct NetworkSharingParsingTests {
         ))
     }
 
+    @Test("A forwarded request names the server of its URL, whatever its Host field says")
+    func forwardsTheURLsHost() throws {
+        let forward = try request("GET http://api.example.com:8080/ HTTP/1.1\r\nHost: other.test\r\nAccept: */*\r\nhost: b.test")
+        #expect(forward.target == .forward(
+            host: "api.example.com", port: 8080,
+            head: Array("GET / HTTP/1.1\r\nHost: api.example.com:8080\r\nAccept: */*\r\nConnection: close\r\n\r\n".utf8)
+        ))
+    }
+
     @Test("A head that is not a usable HTTP/1 request is refused", arguments: [
         "", "GET", "GET / HTTP/2", "CONNECT [::1]:443 HTTP/1.1", "CONNECT host:99999 HTTP/1.1",
         "GET http://user@example.com/ HTTP/1.1", "GET ftp://example.com/ HTTP/1.1",
+        // The system would cut these names and connect to 10.0.0.5.
+        "CONNECT 10.0.0.5\0.example.com:443 HTTP/1.1", "GET http://10.0.0.5\0.example.com/ HTTP/1.1",
+        "CONNECT 10.0.0.5#.example.com:443 HTTP/1.1", "CONNECT 10.0.0.5%a.example.com:443 HTTP/1.1",
+        "CONNECT a..example.com:443 HTTP/1.1", "CONNECT .:443 HTTP/1.1",
+        "GET http://example.com/ HTTP/1.1\r\nX: a\nHost: other.test", "GET http://example.com/ HTTP/1.1\r\nX: a\0",
     ])
     func refusesBadHeads(head: String) {
         #expect(NetworkSharingRequest(head: Array(head.utf8)) == nil)

@@ -49,6 +49,8 @@ struct NetworkSharingRequest: Equatable, Sendable {
     init?(head: some Collection<UInt8>) {
         guard let text = String(bytes: head, encoding: .utf8) else { return nil }
         let lines = text.components(separatedBy: "\r\n")
+        // A stray line break or NUL would read differently on the server.
+        guard !lines.contains(where: { $0.utf8.contains { ($0 < 0x20 && $0 != 0x09) || $0 == 0x7F } }) else { return nil }
         let start = lines[0].split(separator: " ", omittingEmptySubsequences: false).map(String.init)
         guard start.count == 3, start[2].hasPrefix("HTTP/1."), !start[0].isEmpty else { return nil }
         let fields = lines.dropFirst().compactMap { line -> (name: String, line: String, value: String)? in
@@ -80,14 +82,15 @@ struct NetworkSharingRequest: Equatable, Sendable {
             guard let authority = Self.authority(String(name), defaultPort: 80) else { return nil }
             var path = String(rest.dropFirst(name.count))
             if !path.hasPrefix("/") { path = "/" + path }
-            if authority.host.lowercased() == Self.checkHost {
+            if authority.host == Self.checkHost {
                 target = .check(code: String(path.dropFirst()))
                 return
             }
-            // One request per connection: the next one may be for another server.
-            let hopByHop: Set<String> = ["connection", "proxy-connection", "proxy-authorization", "keep-alive"]
-            let kept = fields.filter { !hopByHop.contains($0.name) }.map(\.line)
-            let lines = ["\(method) \(path) \(start[2])"] + kept + ["Connection: close", "", ""]
+            // One request per connection: the next one may be for another server. The server is the URL's, which
+            // was checked, not what the Host field says.
+            let replaced: Set<String> = ["host", "connection", "proxy-connection", "proxy-authorization", "keep-alive"]
+            let kept = fields.filter { !replaced.contains($0.name) }.map(\.line)
+            let lines = ["\(method) \(path) \(start[2])", "Host: \(name)"] + kept + ["Connection: close", "", ""]
             target = .forward(host: authority.host, port: authority.port, head: Array(lines.joined(separator: "\r\n").utf8))
         } else {
             return nil
@@ -97,10 +100,11 @@ struct NetworkSharingRequest: Equatable, Sendable {
     /// `host` or `host:port`. An IPv6 literal is not a name in anyone's domain list: nil.
     private static func authority(_ text: String, defaultPort: Int) -> (host: String, port: Int)? {
         let parts = text.split(separator: ":", omittingEmptySubsequences: false)
-        guard (1 ... 2).contains(parts.count), !parts[0].isEmpty, !parts[0].contains("@") else { return nil }
-        guard parts.count == 2 else { return (parts[0].lowercased(), defaultPort) }
+        let host = parts[0].lowercased()
+        guard (1 ... 2).contains(parts.count), NetworkSharingDomains.isHostName(host) else { return nil }
+        guard parts.count == 2 else { return (host, defaultPort) }
         guard let port = Int(parts[1]), (1 ... 65535).contains(port) else { return nil }
-        return (parts[0].lowercased(), port)
+        return (host, port)
     }
 }
 
