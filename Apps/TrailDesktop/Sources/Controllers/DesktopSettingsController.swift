@@ -361,12 +361,6 @@ final class DesktopSettingsController {
         agentSnapshots = agentService.snapshots()
     }
 
-    /// Start-up rule: agents connected to this Trail get their outdated skills without a click.
-    func updateOutdatedSkills() async {
-        await agentService.updateOutdatedSkills()
-        refreshAgents()
-    }
-
     func toggleAgent(_ kind: DesktopAgentKind, to enabled: Bool) {
         guard pendingAgentToggles[kind] == nil, !busyAgentActions.contains(kind) else { return }
         pendingAgentToggles[kind] = enabled
