@@ -211,7 +211,8 @@ internal data class RunnerPerceptionSnapshotPayload(
   val truncated: Boolean,
   val truncationReason: String?,
   /** An input method window is up. Android draws the keyboard in its own window,
-   * never in the application's tree, so only the window list can tell. */
+   * never in the application's tree, so only the window list can tell. That window is
+   * also a `keyboard` leaf under the application root, with the area it covers. */
   val keyboardVisible: Boolean = false,
 ) {
   init {

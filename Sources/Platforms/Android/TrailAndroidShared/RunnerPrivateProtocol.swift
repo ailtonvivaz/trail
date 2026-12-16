@@ -214,7 +214,8 @@ struct AndroidRunnerPerceptionSnapshotPayload: Codable, Sendable, Hashable {
     let nodes: [AndroidRunnerPerceptionNodePayload]
     let truncated: Bool
     let truncationReason: String?
-    /// An input method window is up (the keyboard is never in the app's nodes).
+    /// An input method window is up. Its area is the frame of the `keyboard` node; its keys are
+    /// never sent.
     var keyboardVisible: Bool = false
 }
 

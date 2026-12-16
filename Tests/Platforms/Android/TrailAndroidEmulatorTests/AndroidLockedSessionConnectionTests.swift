@@ -33,6 +33,26 @@ struct AndroidLockedSessionConnectionTests {
         _ = await fixture.connection.shutdown()
     }
 
+    @Test("Closing the keyboard sends one Back, and only while the Emulator says the keyboard is up")
+    func dismissKeyboard() async throws {
+        let fixture = try LockedConnectionFixture()
+        await fixture.connection.beginUnlocking()
+        await fixture.connection.activateRunner(fixture.raw)
+
+        // Without a keyboard Back leaves the screen: hidden, or no answer at all, sends nothing.
+        for line in ["  mShowRequested=false mInputShown=false", ""] {
+            await fixture.executor.setInputShownLine(line)
+            #expect(try await fixture.connection.dismissKeyboard() == false)
+        }
+        #expect(fixture.raw.actions.withLock { $0 }.isEmpty)
+
+        await fixture.executor.setInputShownLine("  mShowRequested=true mInputShown=true")
+        #expect(try await fixture.connection.dismissKeyboard())
+        #expect(fixture.raw.actions.withLock { $0 } == [.physical(.back(bestEffort: false))])
+        #expect(fixture.input.events.isEmpty)
+        _ = await fixture.connection.shutdown()
+    }
+
     @Test("A locked Session pings over ADB, reads its geometry over ADB and reports the lock")
     func lockedSessionIsUsable() async throws {
         let fixture = try LockedConnectionFixture()
@@ -398,6 +418,12 @@ final class LockedFakeEmulatorInput: AndroidEmulatorInputting, Sendable {
 
 actor LockedADBExecutor: AndroidCommandExecuting {
     private(set) var commands: [AndroidCommand] = []
+    /// What the guest's input method service says about its keyboard.
+    private var inputShownLine = ""
+
+    func setInputShownLine(_ line: String) {
+        inputShownLine = line
+    }
 
     func count(containing argument: String) -> Int {
         commands.filter { $0.arguments.contains(argument) }.count
@@ -411,6 +437,8 @@ actor LockedADBExecutor: AndroidCommandExecuting {
             output = """
               mOverrideDisplayInfo=DisplayInfo{"Built-in Screen", displayId 0", real 1080 x 2400, rotation 0, density 420 (420.0 x 420.0) dpi}
             """
+        } else if arguments.contains(AndroidKeyboardDismissal.shellScript) {
+            output = inputShownLine
         } else if arguments.contains("sys.boot_completed") {
             output = "1\n"
         } else if arguments.contains("pidof") {

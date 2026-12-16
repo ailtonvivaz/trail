@@ -58,6 +58,31 @@ struct ActionPlanExecutorTests {
         _ = await fixture.runtime.shutdown()
     }
 
+    @Test("A target the keyboard still covers after a moment goes to its action, which can close it")
+    func keyboardOverTarget() async throws {
+        let performer = KeyboardCoverPerformer(closesKeyboard: true)
+        let plan = try ActionPlan(steps: [Self.tap("Continue", index: 0, completion: .dispatch)])
+
+        let result = await ActionPlanExecutor(performer: performer).run(plan)
+
+        #expect(result.steps[0].verdict == .passed, "\(result.steps[0].message ?? "")")
+        // The last wait is the final screen read.
+        #expect(performer.calls.withLock { $0 } == ["wait 1000", "input", "wait 3000"])
+    }
+
+    @Test("Where the keyboard cannot be closed the step waits its whole timeout, then fails with the refusal")
+    func keyboardStaysOverTarget() async throws {
+        let performer = KeyboardCoverPerformer(closesKeyboard: false)
+        let plan = try ActionPlan(steps: [Self.tap("Continue", index: 0, completion: .dispatch)])
+
+        let result = await ActionPlanExecutor(performer: performer).run(plan)
+
+        #expect(result.steps[0].code == TrailErrorCode.targetNotActionable.rawValue)
+        #expect(result.steps[0].message == KeyboardCoverPerformer.refusal.message)
+        #expect(!result.steps[0].effectUncertain)
+        #expect(performer.calls.withLock { $0 } == ["wait 1000", "input", "wait 9000", "wait 3000"])
+    }
+
     @Test("A reference goes straight to its action, which answers stale_ref, with no implicit wait")
     func staleReference() async throws {
         let performer = StaleReferencePerformer()
@@ -489,6 +514,67 @@ private struct InterferingPerformer: ActionStepPerformer {
 
     func performApplicationOperation(_ operation: ActionPlanApplicationOperation) async throws -> ApplicationOperationReceipt {
         try await base.performApplicationOperation(operation)
+    }
+}
+
+/// A screen whose keyboard covers every target: the action closes it, or is refused because of it.
+private final class KeyboardCoverPerformer: ActionStepPerformer, Sendable {
+    static let refusal = TrailError(
+        code: .targetNotActionable,
+        message: "The keyboard is drawn over the element.",
+        details: [
+            .init(key: "reason", value: TapRefusalReason.covered),
+            .init(key: "cause", value: "keyboard"),
+        ]
+    )
+
+    let calls = Mutex<[String]>([])
+    let closesKeyboard: Bool
+
+    init(closesKeyboard: Bool) {
+        self.closesKeyboard = closesKeyboard
+    }
+
+    func performInput(_ request: InputActionRequest) async throws -> ActionReceipt {
+        calls.withLock { $0.append("input") }
+        guard closesKeyboard else { throw Self.refusal }
+        return ActionReceipt(
+            actionID: request.actionID,
+            deviceID: try DeviceID(namespace: .androidEmulator, nativeIdentifier: "plan-device"),
+            sessionID: "session",
+            generation: 1,
+            sequence: 1,
+            action: request.action.summary,
+            resolution: nil,
+            timing: ActionTiming(
+                queueNanoseconds: 0, resolutionNanoseconds: 0, dispatchNanoseconds: 0, totalNanoseconds: 0
+            )
+        )
+    }
+
+    func waitForSynchronization(_ request: SynchronizationWaitRequest) async throws -> SynchronizationResult {
+        calls.withLock { $0.append("wait \(request.policy.timeoutMilliseconds)") }
+        return SynchronizationResult(
+            mode: request.policy.mode,
+            terminal: .timedOut,
+            changed: false,
+            observationCount: 1,
+            timing: SynchronizationTiming(firstChangeNanoseconds: nil, settleNanoseconds: nil, totalNanoseconds: 0),
+            element: request.element.map {
+                ElementWaitOutcome(
+                    until: $0.until, satisfied: false, state: .covered, matchedBy: .exact,
+                    candidateCount: 1, element: nil, coveredBy: "keyboard"
+                )
+            }
+        )
+    }
+
+    func scroll(_: ScrollRequest) async throws -> ScrollResult {
+        throw TrailError(code: .internal, message: "No scroll in this test.")
+    }
+
+    func performApplicationOperation(_: ActionPlanApplicationOperation) async throws -> ApplicationOperationReceipt {
+        throw TrailError(code: .internal, message: "No app in this test.")
     }
 }
 
