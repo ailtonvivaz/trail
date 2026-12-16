@@ -80,7 +80,9 @@ package struct AndroidRunnerLauncher: Sendable {
     /// (another Trail, an uninstall) is not noticed up front: the normal path stays free of
     /// probes. When the Runner does not start, or starts with another build's identity, the
     /// record is dropped and the whole setup runs once more, which probes, installs or updates
-    /// and starts again. Exactly one retry: a second failure is reported with what to do.
+    /// and starts again. Exactly one retry: a second failure is reported with what to do. Each
+    /// try keeps its own deadlines; the retry is reached only after a fast failure (the process
+    /// exited, or the handshake named another build), never after a deadline ran out.
     package func launch(
         _ context: AndroidRunnerLaunchContext
     ) async throws -> any AndroidRunnerSessionCapabilityConnection {
