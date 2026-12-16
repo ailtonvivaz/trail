@@ -731,14 +731,14 @@ var targets: [Target] = [
     targets.append(
         .target(
             name: "TrailAppUI",
-            dependencies: ["TrailMirror", "TrailClient", "TrailMedia", "TrailLogging"],
+            dependencies: ["TrailMirror", "TrailClient", "TrailMedia", "TrailLogging", "TrailToolCalls"],
             path: "Sources/Client/TrailAppUI",
         ),
     )
     targets.append(
         .testTarget(
             name: "TrailAppUITests",
-            dependencies: ["TrailAppUI", "TrailMirror", "TrailClient", "TrailMedia"],
+            dependencies: ["TrailAppUI", "TrailMirror", "TrailClient", "TrailMedia", "TrailToolCalls"],
             path: "Tests/Client/TrailAppUITests",
         ),
     )

@@ -9,7 +9,29 @@ import TrailMirror
 /// through this seam.
 extension DeviceWorkspaceController: DeviceCanvasModel {
     /// The saved capture's toast when there is one, else the cable notice: one toast at a time in the canvas.
-    var canvasToast: CanvasToast? { captureToast() ?? cableNotices.toast }
+    /// A Scenario that just ended comes first: it is what the person waits for.
+    var canvasToast: CanvasToast? { scenarioToast ?? captureToast() ?? cableNotices.toast }
+
+    /// How the Scenario that ran on this device ended, whoever started it.
+    private var scenarioToast: CanvasToast? {
+        guard let run = presence.finishedScenario else { return nil }
+        let (symbol, title): (String, LocalizedStringResource) = switch run.verdict {
+        case "passed": ("checkmark.circle", "scenario.toast.passed")
+        case "cancelled": ("stop.circle", "scenario.toast.stopped")
+        default: ("xmark.circle", "scenario.toast.failed")
+        }
+        return CanvasToast(
+            id: "scenario-\(run.id)",
+            leading: .symbol(symbol),
+            title: title,
+            lifetime: .seconds(6),
+            button: (title: "scenario.toast.view", perform: { [weak self] in
+                self?.presence.dismissFinishedScenario()
+                self?.openScenarioRun(run)
+            }),
+            dismiss: { [weak self] in self?.presence.dismissFinishedScenario() }
+        )
+    }
 
     var canvasDevice: CanvasDevice {
         CanvasDevice(

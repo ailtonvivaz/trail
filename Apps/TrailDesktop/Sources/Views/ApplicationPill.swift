@@ -23,14 +23,14 @@ struct ApplicationPill: View {
     var body: some View {
         HStack(spacing: 10) {
             applicationMenu
-                .disabled(!actionsEnabled)
+                .disabled(!actionsEnabled || presence.isLocked)
             // No identity swap between states: a replaced view keeps its slot while it fades
             // out, which made the width jump at the end. The frame animates instead.
             if statusKey != nil {
                 Divider().frame(height: 16)
                 statusView
                     .contentTransition(.interpolate)
-                    .disabled(!actionsEnabled)
+                    .disabled(!actionsEnabled || presence.isLocked)
             }
         }
         .font(.callout)
@@ -39,6 +39,7 @@ struct ApplicationPill: View {
         .fixedSize()
         .clipShape(.capsule) // new state text stays inside while the capsule grows
         .glassEffect(.regular, in: .capsule)
+        .help(lockReason ?? Text(verbatim: ""))
         .animation(Self.animation, value: statusKey)
         .animation(Self.animation, value: controller.selectedApplicationID)
         .alert(
@@ -61,6 +62,12 @@ struct ApplicationPill: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    /// Changing the app under a Scenario or an agent would break what it is doing.
+    private var lockReason: Text? {
+        if presence.runningScenario != nil { return Text("app_pill.locked.scenario") }
+        return presence.controllingAgent.map { Text("presence.using.one \($0.client.displayName)") }
     }
 
     private var applicationMenu: some View {

@@ -12,7 +12,7 @@ public struct ProtocolVersion: Codable, Sendable, Hashable, Comparable {
         self.minor = minor
     }
 
-    public static let current = ProtocolVersion(major: 0, minor: 3)
+    public static let current = ProtocolVersion(major: 0, minor: 4)
 
     public static func < (lhs: ProtocolVersion, rhs: ProtocolVersion) -> Bool {
         (lhs.major, lhs.minor) < (rhs.major, rhs.minor)

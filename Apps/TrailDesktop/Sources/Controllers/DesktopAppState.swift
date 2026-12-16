@@ -82,6 +82,9 @@ final class DesktopAppState {
     @ObservationIgnored var closeDetachedWindow: (String) -> Void = { _ in }
     /// Set by the app delegate: brings the pairing approval window forward.
     @ObservationIgnored var showRemoteApproval: () -> Void = {}
+    /// Set by the app delegate: a Scenario file's window (with the device it was dropped on) and a Run's.
+    @ObservationIgnored var openScenarioFile: (URL, String?) -> Void = { _, _ in }
+    @ObservationIgnored var openScenarioRun: (TrailScenarioRun) -> Void = { _ in }
 
     let service: any DesktopServicing
     private let frameLibrary: DeviceFrameLibrary
@@ -1085,6 +1088,8 @@ final class DesktopAppState {
         next.prepareImageCapture = { [weak self] in
             await self?.captures.prepareImage(deviceID: id)
         }
+        next.openScenarioFile = { [weak self] url in self?.openScenarioFile(url, id) }
+        next.openScenarioRun = { [weak self] run in self?.openScenarioRun(run) }
         next.captureToast = { [weak self] in self?.captures.canvasToast(deviceID: id) }
         next.onScreenshotStarted = { [weak self] preview in
             guard let self else { return }

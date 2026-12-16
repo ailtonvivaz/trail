@@ -28,7 +28,7 @@ extension ObservationTopicRegistry {
                 Self.relay(bufferingNewest: true) { continuation in
                     for await run in application.scenarioRunStates.changes(for: deviceID) {
                         try Task.checkCancellation()
-                        continuation.yield(DaemonScenarioWire.runResponse(
+                        continuation.yield(try DaemonScenarioWire.runResponse(
                             run,
                             directory: application.scenarioRunStore.directory(for: run.id),
                             correlationID: "observation",

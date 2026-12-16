@@ -810,11 +810,11 @@ extension OpenAPIWireClient {
         }
     }
 
-    func readScenarioRun(runID: String) async throws -> TrailScenarioRunResult {
+    func readScenarioRun(_ selector: TrailScenarioRunSelector) async throws -> TrailScenarioRunResult {
         do {
             switch try await api.readScenarioRun(
                 headers: .init(xTrailProtocolVersion: requestedProtocol.description),
-                body: .json(.init(runId: runID))
+                body: .json(.init(runId: selector.runID, deviceId: selector.deviceID))
             ) {
             case let .ok(value):
                 _ = try validateProtocolHeader(value.headers.xTrailProtocolVersion)
@@ -828,11 +828,11 @@ extension OpenAPIWireClient {
         }
     }
 
-    func cancelScenarioRun(runID: String) async throws -> TrailScenarioRunResult {
+    func cancelScenarioRun(_ selector: TrailScenarioRunSelector) async throws -> TrailScenarioRunResult {
         do {
             switch try await api.cancelScenarioRun(
                 headers: .init(xTrailProtocolVersion: requestedProtocol.description),
-                body: .json(.init(runId: runID))
+                body: .json(.init(runId: selector.runID, deviceId: selector.deviceID))
             ) {
             case let .ok(value):
                 _ = try validateProtocolHeader(value.headers.xTrailProtocolVersion)

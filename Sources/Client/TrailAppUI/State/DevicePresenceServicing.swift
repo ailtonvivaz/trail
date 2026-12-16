@@ -12,6 +12,12 @@ public protocol DevicePresenceServicing: Sendable {
     var presenceInstanceID: String { get }
     /// Immediately clears any active agent's exclusive control reservation on `deviceID` (human Take Over).
     func releaseDeviceControl(deviceID: String) async throws -> DeviceControlReleaseReceipt
+    /// The device's latest Scenario Run (`scenarioRun` topic), then every change of it.
+    func observeScenarioRun(
+        deviceID: String
+    ) async -> AsyncThrowingStream<AppObserved<TrailScenarioRunResult>, any Error>
+    /// Ends the Scenario Run on the device, whoever started it.
+    func cancelScenarioRun(deviceID: String) async throws
 }
 
 extension DevicePresenceServicing {
@@ -23,6 +29,14 @@ extension DevicePresenceServicing {
     }
 
     public var presenceInstanceID: String { "" }
+
+    public func observeScenarioRun(
+        deviceID _: String
+    ) async -> AsyncThrowingStream<AppObserved<TrailScenarioRunResult>, any Error> {
+        AsyncThrowingStream { $0.finish() }
+    }
+
+    public func cancelScenarioRun(deviceID _: String) async throws {}
 
     public func releaseDeviceControl(deviceID: String) async throws -> DeviceControlReleaseReceipt {
         DeviceControlReleaseReceipt(

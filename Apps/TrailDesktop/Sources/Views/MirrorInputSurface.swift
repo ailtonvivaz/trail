@@ -75,7 +75,7 @@ struct MirrorInputSurface: ViewModifier {
             .onChange(of: interactionPolicy) { _, policy in
                 interactionPolicyChanged(to: policy)
             }
-            .onChange(of: workspace.presence.isControlledByAgent) { _, controlled in
+            .onChange(of: workspace.presence.isLocked) { _, controlled in
                 guard controlled else { return }
                 mirrorFocused = false
                 textPump.cancel()
@@ -234,7 +234,7 @@ struct MirrorInputSurface: ViewModifier {
                     viewPoint != nil
                         && interactionPolicy.route(.pointerBegan) == .device
                         && workspace.mirrorTakesTouches
-                        && !workspace.presence.isControlledByAgent
+                        && !workspace.presence.isLocked
                 },
                 began: { [workspace] in workspace.pointerBegan(at: $0) },
                 moved: { [workspace] in workspace.pointerMoved(to: $0) },
@@ -296,7 +296,7 @@ struct MirrorInputSurface: ViewModifier {
         }
         // Watch mode: block accidental clicks and drags immediately on press (mouseDown), nudging
         // the bottom AgentControlPill and playing the Force Touch trackpad haptic.
-        if workspace.presence.isControlledByAgent {
+        if workspace.presence.isLocked {
             workspace.presence.notifyBlockedInput()
             gestureSuppressed = true
             return false
@@ -331,7 +331,7 @@ struct MirrorInputSurface: ViewModifier {
               !gestureSuppressed,
               interactionPolicy.route(.pointerBegan) == .device,
               workspace.mirrorTakesTouches,
-              !workspace.presence.isControlledByAgent
+              !workspace.presence.isLocked
         else { return nil }
         return MirrorTouchPointer.style(shape: pointerShape, pressed: pointerActive)
     }
@@ -367,7 +367,7 @@ struct MirrorInputSurface: ViewModifier {
               workspace.isReady,
               interactionPolicy.route(.type) == .device
         else { return .ignored }
-        if workspace.presence.isControlledByAgent {
+        if workspace.presence.isLocked {
             workspace.presence.notifyBlockedInput()
             return .handled
         }

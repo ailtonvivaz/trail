@@ -4901,6 +4901,7 @@ enum DaemonWireMapper {
         let kind: Components.Schemas.SessionClaim.KindPayload = switch source.kind {
         case .runnerMaintenance: .runnerMaintenance
         case .interactiveInput: .interactiveInput
+        case .scenarioRun: .scenarioRun
         }
         return .init(claimId: source.claimID, kind: kind, ownerId: source.ownerID)
     }

@@ -16,6 +16,12 @@ public final class DevicePresenceController {
     public private(set) var drivers: [DeviceDriver] = []
     /// The single agent (CLI or MCP client) currently holding exclusive control, or `nil` when free.
     public private(set) var controllingAgent: DeviceDriver?
+    /// The Scenario running on the device, whoever started it: it alone acts until it ends.
+    public private(set) var runningScenario: TrailScenarioRun?
+    /// The Scenario that ended while this mirror was shown, until its notice goes.
+    public private(set) var finishedScenario: TrailScenarioRun?
+    /// True from asking a Scenario to stop until it ended.
+    public private(set) var isStoppingScenario = false
     /// True while a human Take Over request is in flight.
     public private(set) var isTakingOver = false
     /// Incremented on accidental mirror touch/click/drag while watching an agent: drives the bottom
@@ -52,6 +58,11 @@ public final class DevicePresenceController {
         controllingAgent != nil
     }
 
+    /// The mirror is watched, not touched: an agent or a Scenario acts on the device.
+    public var isLocked: Bool {
+        isControlledByAgent || runningScenario != nil
+    }
+
     /// The driver whose color the ring shows: the single controlling agent (nil when free).
     public var lead: DeviceDriver? {
         controllingAgent
@@ -65,13 +76,70 @@ public final class DevicePresenceController {
 
     /// The presence glow's color: the controlling agent's fixed semantic brand color, or `nil` when free.
     public var ringColor: MirrorPlatformColor? {
-        guard let controllingAgent else { return nil }
+        guard let controllingAgent else {
+            return runningScenario == nil ? nil : .canvasAccent
+        }
         return appearances.appearance(for: controllingAgent.client.instanceID)?.color
             ?? DriverAppearance.brand(for: controllingAgent.client).color
     }
 
-    /// Follows the device's drivers and control state until the calling task is cancelled.
+    /// Follows the device's drivers, control state and Scenario until the calling task is cancelled.
     public func follow() async {
+        async let scenario: Void = followScenario()
+        await followDrivers()
+        await scenario
+    }
+
+    private func followScenario() async {
+        defer {
+            runningScenario = nil
+            finishedScenario = nil
+            isStoppingScenario = false
+        }
+        let stream = await service.observeScenarioRun(deviceID: deviceID)
+        do {
+            for try await observed in stream {
+                guard case let .value(result) = observed else { continue }
+                apply(result.run)
+            }
+        } catch {
+            AppUILog.presence.debug("Scenario observation ended \(error: error)")
+        }
+    }
+
+    private func apply(_ run: TrailScenarioRun) {
+        if run.isFinished {
+            // The topic opens with the device's last Run: only one seen running is news.
+            if runningScenario?.id == run.id { finishedScenario = run }
+            runningScenario = nil
+            isStoppingScenario = false
+        } else {
+            if runningScenario?.id != run.id { isStoppingScenario = false }
+            finishedScenario = nil
+            runningScenario = run
+        }
+    }
+
+    public func dismissFinishedScenario() {
+        finishedScenario = nil
+    }
+
+    /// Ends the Scenario and gives the device back; the topic tells when it did.
+    public func stopScenario() {
+        guard runningScenario != nil, !isStoppingScenario else { return }
+        isStoppingScenario = true
+        let (service, deviceID) = (service, deviceID)
+        Task { @MainActor [weak self] in
+            do {
+                try await service.cancelScenarioRun(deviceID: deviceID)
+            } catch {
+                AppUILog.presence.error("Scenario not stopped \(error: error)")
+                self?.isStoppingScenario = false
+            }
+        }
+    }
+
+    private func followDrivers() async {
         defer {
             drivers = []
             controllingAgent = nil
@@ -111,9 +179,9 @@ public final class DevicePresenceController {
     }
 
     /// Called immediately on press (`mouseDown` / touch down) when the person accidentally clicks,
-    /// taps, or drags the mirror while an agent holds control.
+    /// taps, or drags the mirror while an agent or a Scenario holds it.
     public func notifyBlockedInput() {
-        guard isControlledByAgent else { return }
+        guard isLocked else { return }
         nudgeCount += 1
         hapticTask?.cancel()
         hapticTask = PlatformHaptics.playBlockedControlNudge()

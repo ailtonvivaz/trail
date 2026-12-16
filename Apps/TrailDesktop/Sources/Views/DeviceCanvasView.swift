@@ -46,13 +46,18 @@ struct DeviceCanvasView: View {
         // the 3D mirror alike; the screen shows where it goes.
         .contentShape(.rect)
         .dropDestination(for: URL.self) { candidates, _ in
-            guard isLive else { return false }
+            if let scenario = candidates.first(where: ScenarioWindows.isScenario) {
+                workspace.openScenarioFile(scenario)
+                return true
+            }
+            // Installing under a Scenario or an agent would pull the app from under it.
+            guard isLive, !workspace.presence.isLocked else { return false }
             return workspace.applications.install(
                 candidates: candidates,
                 platform: workspace.device.platform
             )
         } isTargeted: { isTargeted in
-            isInstallDropTargeted = isTargeted && isLive
+            isInstallDropTargeted = isTargeted && isLive && (Self.draggedScenario || !workspace.presence.isLocked)
         }
         // Android hides FLAG_SECURE screens from the stream: while the mirror is live, the
         // workspace follows whether one is in front (`ProtectedScreenContent`).
@@ -78,6 +83,12 @@ struct DeviceCanvasView: View {
         .background { MirrorWindowVisibility(stream: workspace.stream) }
         .animation(.snappy(duration: 0.2), value: workspace.screenshotExportState)
         .animation(.snappy(duration: 0.2), value: workspace.state)
+    }
+
+    /// Whether the drag over the canvas carries a Scenario file: it opens, it is not installed.
+    static var draggedScenario: Bool {
+        let urls = NSPasteboard(name: .drag).readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
+        return urls.contains(where: ScenarioWindows.isScenario)
     }
 
     private struct FoldRestKey: Hashable {
@@ -142,6 +153,16 @@ struct ApplicationInstallFeedback: View {
     private func content(_ phase: Phase) -> some View {
         VStack(spacing: 8) {
             switch phase {
+            case .dragging where DeviceCanvasView.draggedScenario:
+                Image(systemName: "play.rectangle")
+                    .font(.title)
+                    .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+                Text("scenario.drop_target")
+                    .font(.headline)
+                Text("scenario.drop_hint")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             case .dragging:
                 Image(systemName: "square.and.arrow.down")
                     .font(.title)

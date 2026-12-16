@@ -402,7 +402,7 @@ struct DeviceButtonsMenu: View {
                     }
                 }
             }
-            .disabled(workspace?.acceptsInput != true || workspace?.presence.isControlledByAgent == true)
+            .disabled(workspace?.acceptsInput != true || workspace?.presence.isLocked == true)
         }
     }
 }
@@ -431,7 +431,7 @@ struct DeviceActionsMenu: View {
                 Divider()
             }
             Button("input.shake", systemImage: "iphone.radiowaves.left.and.right", action: workspace.shake)
-                .disabled(!workspace.acceptsInput || workspace.presence.isControlledByAgent)
+                .disabled(!workspace.acceptsInput || workspace.presence.isLocked)
             DeviceButtonsMenu(workspace: workspace)
             Divider()
             Button("workspace.show_device", systemImage: "arrow.up.forward.app",

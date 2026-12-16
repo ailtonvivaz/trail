@@ -936,6 +936,9 @@ final class DeviceWorkspaceController {
     @ObservationIgnored var onScreenshotCaptured: ((DesktopScreenshot) -> Void)?
     /// Set by the app: this device's saved-capture toast, if one shows (`CaptureLibrary.canvasToast`).
     @ObservationIgnored var captureToast: () -> CanvasToast? = { nil }
+    /// Set by the app: opens a Scenario file dropped on this device, and the window of a Run on it.
+    @ObservationIgnored var openScenarioFile: (URL) -> Void = { _ in }
+    @ObservationIgnored var openScenarioRun: (TrailScenarioRun) -> Void = { _ in }
     /// An image capture started with the mirror's picture of the screen: the toast shows it at once.
     @ObservationIgnored var onScreenshotStarted: ((NSImage) -> Void)?
     /// The capture `onScreenshotStarted` announced failed or was cancelled.

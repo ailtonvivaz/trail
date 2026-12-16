@@ -53,6 +53,7 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
     @State private var screenArea: CGRect?
     /// The mirror is down long enough to say so: blurred, untouchable, with a notice.
     @State private var mirrorPaused = false
+    @State private var controlsOverhang: CGFloat = 0
 
     private static var canvasSpace: String { "deviceCanvas" }
 
@@ -104,12 +105,15 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
                     isRecording: slots.isRecording
                 ) { glass in
                     slots.trailingPills(glass: glass)
+                } scenario: { run, glass in
+                    slots.scenarioPill(run, glass: glass)
                 }
+                .onPreferenceChange(DeviceControlsOverhang.self) { controlsOverhang = $0 }
                 // Follows who controls the device while the canvas is shown.
                 .task(id: ObjectIdentifier(model)) { await model.presence.follow() }
                 // Every toast, in one place: right above the controls, never over them.
                 .overlay(alignment: .top) {
-                    CanvasToastHost(toast: model.canvasToast, spacing: layout.spacing)
+                    CanvasToastHost(toast: model.canvasToast, spacing: layout.spacing + controlsOverhang)
                 }
             }
             .padding(layout.padding)

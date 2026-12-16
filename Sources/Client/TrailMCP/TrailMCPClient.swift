@@ -500,8 +500,8 @@ protocol TrailMCPClient: Sendable {
         fileName: String,
         environment: [String: String]
     ) async throws -> TrailScenarioRunStart
-    func readScenarioRun(runID: String) async throws -> TrailScenarioRunResult
-    func cancelScenarioRun(runID: String) async throws -> TrailScenarioRunResult
+    func readScenarioRun(_ selector: TrailScenarioRunSelector) async throws -> TrailScenarioRunResult
+    func cancelScenarioRun(_ selector: TrailScenarioRunSelector) async throws -> TrailScenarioRunResult
     func scenarioSchema() async throws -> Data
     func followScenarioRun(
         deviceID: String,
@@ -1110,8 +1110,8 @@ extension TrailMCPClient {
         fileName _: String,
         environment _: [String: String]
     ) async throws -> TrailScenarioRunStart { throw Self.scenarioUnavailable() }
-    func readScenarioRun(runID _: String) async throws -> TrailScenarioRunResult { throw Self.scenarioUnavailable() }
-    func cancelScenarioRun(runID _: String) async throws -> TrailScenarioRunResult { throw Self.scenarioUnavailable() }
+    func readScenarioRun(_: TrailScenarioRunSelector) async throws -> TrailScenarioRunResult { throw Self.scenarioUnavailable() }
+    func cancelScenarioRun(_: TrailScenarioRunSelector) async throws -> TrailScenarioRunResult { throw Self.scenarioUnavailable() }
     func scenarioSchema() async throws -> Data { throw Self.scenarioUnavailable() }
     func followScenarioRun(
         deviceID _: String,

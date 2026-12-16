@@ -2,6 +2,7 @@ import Crypto
 import Foundation
 import TrailLogging
 import TrailRuntime
+import TrailToolCalls
 
 /// Runs a Scenario on one Session (the caller holds one owner from the first step to the last).
 /// The steps run through `ActionPlanExecutor`, the same executor as an agent's batch: each step
@@ -17,6 +18,7 @@ public struct ScenarioRunner: Sendable {
         public var source: String
         public var environment: ScenarioEnvironment
         public var device: ScenarioRun.Device
+        public var startedBy: ScenarioRun.Starter?
         /// The Scenario's steps as the runtime runs them, with the Run's values in place.
         public var plan: ActionPlan
 
@@ -27,6 +29,7 @@ public struct ScenarioRunner: Sendable {
             source: String,
             environment: ScenarioEnvironment,
             device: ScenarioRun.Device,
+            startedBy: ScenarioRun.Starter? = nil,
             plan: ActionPlan
         ) {
             self.runID = runID
@@ -35,6 +38,7 @@ public struct ScenarioRunner: Sendable {
             self.source = source
             self.environment = environment
             self.device = device
+            self.startedBy = startedBy
             self.plan = plan
         }
     }
@@ -57,6 +61,7 @@ public struct ScenarioRunner: Sendable {
             scenario: .init(name: request.scenario.name, fileName: request.fileName, sha256: Self.sha256(request.source)),
             device: request.device,
             app: request.scenario.app,
+            startedBy: request.startedBy,
             startedAt: now(),
             finishedAt: nil,
             verdict: .running,
@@ -67,6 +72,8 @@ public struct ScenarioRunner: Sendable {
                     title: step.title,
                     tool: step.tool,
                     summary: mask.apply(step.summary),
+                    arguments: step.arguments.mapValues { $0.masked(by: mask) },
+                    source: mask.apply(step.source),
                     line: step.position?.line,
                     column: step.position?.column,
                     verdict: .pending
@@ -238,5 +245,18 @@ public struct ScenarioRunner: Sendable {
 
     static func sha256(_ text: String) -> String {
         SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+extension ToolCallValue {
+    /// The value with every secret inside its texts hidden.
+    func masked(by mask: SecretMask) -> ToolCallValue {
+        guard !mask.isEmpty else { return self }
+        return switch self {
+        case let .string(text): .string(mask.apply(text))
+        case let .array(values): .array(values.map { $0.masked(by: mask) })
+        case let .object(values): .object(values.mapValues { $0.masked(by: mask) })
+        case .null, .bool, .integer, .number: self
+        }
     }
 }

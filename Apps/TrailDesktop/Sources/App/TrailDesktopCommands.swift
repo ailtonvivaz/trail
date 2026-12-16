@@ -1,5 +1,6 @@
 import SwiftUI
 import TrailClient
+import UniformTypeIdentifiers
 
 struct TrailDesktopCommands: Commands {
     let state: DesktopAppState
@@ -24,6 +25,11 @@ struct TrailDesktopCommands: Commands {
                 }
                 .disabled(!AppUpdater.shared.canCheckForUpdates)
             }
+        }
+
+        CommandGroup(after: .newItem) {
+            Button("command.open_scenario") { Self.openScenario(in: state) }
+                .keyboardShortcut("o", modifiers: .command)
         }
 
         CommandGroup(after: .help) {
@@ -168,6 +174,16 @@ struct TrailDesktopCommands: Commands {
             }
             .disabled(deletable == nil)
         }
+    }
+
+    /// The Open panel for Scenario files.
+    @MainActor
+    private static func openScenario(in state: DesktopAppState) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "trail") ?? .yaml]
+        panel.allowsMultipleSelection = true
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls { state.openScenarioFile(url, nil) }
     }
 
     @MainActor

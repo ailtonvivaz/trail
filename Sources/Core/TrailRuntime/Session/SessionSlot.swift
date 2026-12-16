@@ -1970,12 +1970,14 @@ actor SessionSlot {
     func performOrderedMutation(
         lease: LeaseIdentity,
         label: String,
+        changesDevice: Bool = true,
         operation: @Sendable @escaping () async throws -> Void,
     ) async throws -> SessionMutationReceipt {
         let completion = try await enqueueMutation(
             lease: lease,
             label: label,
             retireOnStructuralFailure: false,
+            allowedDuringScenarioRun: !changesDevice,
         ) { _, _ in
             try await operation()
             return .none
@@ -2952,7 +2954,9 @@ actor SessionSlot {
         _ = try await enqueueMutation(
             lease: lease,
             label: "input.pointer.\(event.phase.rawValue)",
-            retireOnStructuralFailure: true
+            retireOnStructuralFailure: true,
+            // A finger already down when the Run starts still lifts.
+            allowedDuringScenarioRun: event.isFinal
         ) { _, _ in
             if let touchOrigin {
                 // The other mirrors follow the pointer live; the one that sent it draws its own.
@@ -2981,7 +2985,8 @@ actor SessionSlot {
         _ = try await enqueueMutation(
             lease: lease,
             label: "input.button.\(button.rawValue).\(phase.rawValue)",
-            retireOnStructuralFailure: true
+            retireOnStructuralFailure: true,
+            allowedDuringScenarioRun: phase == .up
         ) { _, _ in
             try await input.performHardwareButton(button, phase: phase)
             return .none
@@ -3172,12 +3177,14 @@ actor SessionSlot {
         lease: LeaseIdentity,
         label: String,
         retireOnStructuralFailure: Bool,
+        allowedDuringScenarioRun: Bool = false,
         operation: @Sendable @escaping (UInt64, UInt64) async throws -> SessionMutationValue,
     ) async throws -> SessionMutationCompletion {
         guard !label.isEmpty else {
             throw TrailError(code: .invalidArgument, message: "Mutation label must not be empty.")
         }
         try validate(lease: lease)
+        if !allowedDuringScenarioRun { try requireNoScenarioRun(except: lease) }
         try Task.checkCancellation()
         nextMutationSequence &+= 1
         let sequence = nextMutationSequence
@@ -3203,6 +3210,27 @@ actor SessionSlot {
         } onCancel: {
             Task { await self.cancelMutation(sequence: sequence) }
         }
+    }
+
+    /// While a Scenario runs, it alone changes the device: another client's action would make its
+    /// result mean nothing, whoever started it.
+    private func requireNoScenarioRun(except lease: LeaseIdentity) throws {
+        guard let claim = ready?.claims.values.first(where: { $0.kind == .scenarioRun }),
+              claim.leaseID != lease.leaseID
+        else { return }
+        throw TrailError(
+            code: .claimConflict,
+            message: "A Scenario is running on this device. Wait for it to finish, or cancel it.",
+            retryable: true,
+            details: [
+                .init(key: "deviceId", value: deviceID.rawValue),
+                .init(key: "holder", value: SessionClaimKind.scenarioRun.rawValue),
+                .init(
+                    key: "remediation",
+                    value: "Reading the device still works. Cancel the Run with `trail scenario cancel --device \(deviceID.rawValue)` (MCP: `cancel_scenario`)."
+                ),
+            ]
+        )
     }
 
     func retireIfIdle(at now: UInt64) {

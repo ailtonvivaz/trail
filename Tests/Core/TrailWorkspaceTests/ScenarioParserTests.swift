@@ -93,6 +93,27 @@ struct ScenarioParserTests {
         #expect(scenario.erasesDataFor == ["com.example.app"])
     }
 
+    @Test("A step keeps its arguments and its text in the file, without the next step's comments")
+    func stepSource() throws {
+        let scenario = try ScenarioParser.parse("""
+        name: Source
+        app: com.example.app
+        steps:
+          - title: Open the form
+            tap:
+              query: Form
+            timeout: 5s
+          # About the next one.
+          - go_back
+        """).get()
+        #expect(scenario.steps.map(\.source) == [
+            "- title: Open the form\n  tap:\n    query: Form\n  timeout: 5s",
+            "- go_back",
+        ])
+        #expect(scenario.steps[0].arguments == ["query": .string("Form"), "timeout": .string("5s")])
+        #expect(scenario.steps[1].arguments.isEmpty)
+    }
+
     @Test("A step without applicationId acts on the scenario's app")
     func applicationDefault() throws {
         let scenario = try ScenarioParser.parse("""
@@ -270,27 +291,27 @@ struct ScenarioParserTests {
           .timeLimit(.minutes(1)))
     func nodeBudget() throws {
         let root = Self.sharedTree(levels: 22)
-        var structure = ScenarioNodeReader()
+        var structure = ScenarioNodeReader(lines: [])
         structure.checkStructure(root, path: "")
         #expect(structure.diagnostics.map(\.code) == [.invalidValue])
         #expect(structure.diagnostics.first?.message.contains("\(ScenarioLimits.nodeVisits)") == true)
 
-        var scalars = ScenarioNodeReader()
+        var scalars = ScenarioNodeReader(lines: [])
         _ = scalars.scalars(root)
         #expect(scalars.diagnostics.map(\.code) == [.invalidValue])
 
-        var values = ScenarioNodeReader()
+        var values = ScenarioNodeReader(lines: [])
         _ = values.value(root)
         #expect(values.diagnostics.map(\.code) == [.invalidValue])
 
-        var references = ScenarioNodeReader()
+        var references = ScenarioNodeReader(lines: [])
         references.checkNoElementReferences(Self.sharedMappings(levels: 22), path: "")
         #expect(references.diagnostics.map(\.code) == [.invalidValue])
     }
 
     @Test("A tree within the budget is walked in full")
     func nodeBudgetLeavesRealFilesAlone() throws {
-        var reader = ScenarioNodeReader()
+        var reader = ScenarioNodeReader(lines: [])
         reader.checkStructure(Self.sharedTree(levels: 10), path: "")
         #expect(reader.diagnostics.isEmpty)
     }

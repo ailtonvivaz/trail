@@ -5,7 +5,9 @@ import TrailWorkspace
 
 /// The Scenario Runs of this daemon: at most one running per device, each holding one
 /// Session owner from its first step to its verdict. Every change of a device's latest
-/// Run is published to `states` (the `scenarioRun` topic) as the runner makes it.
+/// Run is published to `states` (the `scenarioRun` topic) as the runner makes it. The Session holds
+/// the `scenarioRun` claim meanwhile, so no other client changes the device, the one that started
+/// the Run included; everyone still reads it.
 actor DaemonScenarioRunController {
     private static let logger = TrailLogger(.daemon, "scenario-run")
 
@@ -68,6 +70,14 @@ actor DaemonScenarioRunController {
             runningByDevice[deviceID] = nil
             throw error
         }
+        do {
+            // Released with the Session's lease.
+            _ = try await session.handle.acquireClaim(.scenarioRun)
+        } catch {
+            runningByDevice[deviceID] = nil
+            await session.handle.close()
+            throw error
+        }
         guard !closed else {
             runningByDevice[deviceID] = nil
             await session.handle.close()
@@ -81,6 +91,7 @@ actor DaemonScenarioRunController {
             source: source,
             environment: environment,
             device: .init(id: deviceID.rawValue, platform: descriptor.platform, name: descriptor.name),
+            startedBy: .init(clientKind: owner.clientKind, clientName: owner.clientName),
             plan: plan
         )
         let initial = runner.initialRun(request)
@@ -125,6 +136,31 @@ actor DaemonScenarioRunController {
                 details: [.init(key: "runId", value: runID)]
             )
         }
+    }
+
+    /// The Run on a device now, else the last one there since the daemon started.
+    func read(deviceID: DeviceID) throws -> ScenarioRun {
+        guard let latest = states.latest(for: deviceID) else {
+            throw TrailError(
+                code: .invalidArgument,
+                message: "No Scenario ran on this device since the daemon started.",
+                details: [.init(key: "deviceId", value: deviceID.rawValue)]
+            )
+        }
+        return latest
+    }
+
+    /// Cancels the Run on a device; without one running, the last one is returned as is.
+    func cancel(deviceID: DeviceID) async throws -> ScenarioRun {
+        guard let runID = runningByDevice[deviceID] else { return try read(deviceID: deviceID) }
+        return try await cancel(runID: runID)
+    }
+
+    /// The person takes the device back: a Run on it ends first.
+    func yield(deviceID: DeviceID) async {
+        guard let runID = runningByDevice[deviceID], let running = active[runID] else { return }
+        running.task.cancel()
+        _ = await running.task.value
     }
 
     /// Cancels a running Run and waits for its verdict; a finished one is returned as is.

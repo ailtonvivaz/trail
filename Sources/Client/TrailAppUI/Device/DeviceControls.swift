@@ -178,12 +178,14 @@ public struct DeviceControlsFit: Equatable, Sendable {
 /// What the last device's controls showed, kept outside the generic view so a new device starts from it.
 @MainActor private var lastShowedControlPoses = false
 
-public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
+public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View, Scenario: View>: View {
     let model: Model
     let hasCapture: Bool
     let isRecording: Bool
     /// Gets the glass namespace of the container, so the app's pills can name their glass in it.
     let trailing: (Namespace.ID) -> Trailing
+    /// Takes the pills' place while a Scenario runs, whoever started it.
+    let scenario: (TrailScenarioRun, Namespace.ID) -> Scenario
     @Environment(\.canvasDensity) private var density
     @State private var lastHomeActivation: Date?
     @State private var optionHeld = false
@@ -199,18 +201,21 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
         model: Model,
         hasCapture: Bool = false,
         isRecording: Bool = false,
-        @ViewBuilder trailing: @escaping (Namespace.ID) -> Trailing
+        @ViewBuilder trailing: @escaping (Namespace.ID) -> Trailing,
+        @ViewBuilder scenario: @escaping (TrailScenarioRun, Namespace.ID) -> Scenario
     ) {
         self.model = model
         self.hasCapture = hasCapture
         self.isRecording = isRecording
         self.trailing = trailing
+        self.scenario = scenario
     }
 
     public var body: some View {
         let controls = model.controls
         let shown = shownPoses(controls)
         let controllingAgent = model.presence.controllingAgent
+        let runningScenario = model.presence.runningScenario
         let agentWidths: (full: CGFloat, compact: CGFloat, icon: CGFloat)? = controllingAgent.map { agent in
             let name = agent.client.displayName
             let usingSentence = String(localized: "control.agent_using \(name)")
@@ -249,7 +254,12 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
             .overlay {
                 GlassEffectContainer(spacing: 8) {
                     HStack(spacing: 8) {
-                        if let agent = controllingAgent {
+                        if let runningScenario {
+                            scenario(runningScenario, glass)
+                            if fit.showsNormalCapture {
+                                trailing(glass)
+                            }
+                        } else if let agent = controllingAgent {
                             AgentControlPill(
                                 agent: agent,
                                 glass: ("system", glass),
@@ -284,6 +294,7 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
             .animation(.smooth, value: controls.foldability)
             .animation(.smooth, value: controls.canRotate)
             .animation(.smooth, value: controllingAgent)
+            .animation(.smooth, value: runningScenario?.id)
             .onChange(of: controls.foldability, initial: true) { _, foldability in
                 guard let foldability else { return }
                 lastShowedControlPoses = foldability
@@ -540,7 +551,18 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
     }
 }
 
-extension DeviceControls where Trailing == EmptyView {
+extension DeviceControls where Scenario == EmptyView {
+    public init(
+        model: Model,
+        hasCapture: Bool = false,
+        isRecording: Bool = false,
+        @ViewBuilder trailing: @escaping (Namespace.ID) -> Trailing
+    ) {
+        self.init(model: model, hasCapture: hasCapture, isRecording: isRecording, trailing: trailing) { _, _ in EmptyView() }
+    }
+}
+
+extension DeviceControls where Trailing == EmptyView, Scenario == EmptyView {
     public init(model: Model) {
         self.init(model: model) { _ in EmptyView() }
     }

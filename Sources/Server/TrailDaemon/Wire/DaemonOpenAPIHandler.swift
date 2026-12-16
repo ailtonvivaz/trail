@@ -4499,7 +4499,7 @@ struct DaemonOpenAPIHandler: APIProtocol {
             }
             return .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),
-                body: .json(DaemonScenarioWire.validation(
+                body: .json(try DaemonScenarioWire.validation(
                     application.validateScenario(source: request.source),
                     correlationID: context.correlationID,
                     protocolVersion: context.protocolVersion
@@ -4542,7 +4542,7 @@ struct DaemonOpenAPIHandler: APIProtocol {
             var body = Components.Schemas.ScenarioRunStartResponse(diagnostics: [], metadata: metadata)
             switch result {
             case let .success(run):
-                body.run = DaemonScenarioWire.run(run)
+                body.run = try DaemonScenarioWire.run(run)
                 body.runDirectory = await application.scenarioRunDirectory(runID: run.id).path
             case let .failure(failure):
                 body.diagnostics = DaemonScenarioWire.diagnostics(failure)
@@ -4563,10 +4563,10 @@ struct DaemonOpenAPIHandler: APIProtocol {
             let request: Components.Schemas.ScenarioRunQueryRequest = switch input.body {
             case let .json(request): request
             }
-            let run = try await application.readScenarioRun(runID: request.runId)
+            let run = try await application.readScenarioRun(try await scenarioRunSelector(request))
             return .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),
-                body: .json(DaemonScenarioWire.runResponse(
+                body: .json(try DaemonScenarioWire.runResponse(
                     run,
                     directory: await application.scenarioRunDirectory(runID: run.id),
                     correlationID: context.correlationID,
@@ -4588,10 +4588,10 @@ struct DaemonOpenAPIHandler: APIProtocol {
             let request: Components.Schemas.ScenarioRunQueryRequest = switch input.body {
             case let .json(request): request
             }
-            let run = try await application.cancelScenarioRun(runID: request.runId)
+            let run = try await application.cancelScenarioRun(try await scenarioRunSelector(request))
             return .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),
-                body: .json(DaemonScenarioWire.runResponse(
+                body: .json(try DaemonScenarioWire.runResponse(
                     run,
                     directory: await application.scenarioRunDirectory(runID: run.id),
                     correlationID: context.correlationID,
@@ -4601,6 +4601,19 @@ struct DaemonOpenAPIHandler: APIProtocol {
         } catch {
             let failure = errorResponse(error, context: context)
             return .default(statusCode: failure.statusCode, failure.response)
+        }
+    }
+
+    private func scenarioRunSelector(
+        _ request: Components.Schemas.ScenarioRunQueryRequest
+    ) async throws -> ScenarioRunSelector {
+        switch (request.runId, request.deviceId) {
+        case let (runID?, nil):
+            return .run(runID)
+        case let (nil, deviceID?):
+            return .device(try await application.resolveDeviceSelector(deviceID))
+        default:
+            throw TrailError(code: .invalidArgument, message: "Name the Run by runId or by deviceId, exactly one.")
         }
     }
 

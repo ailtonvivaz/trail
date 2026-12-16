@@ -3,8 +3,8 @@
 `openapi.yaml` is the canonical source for the REST routes, errors and shared JSON payloads.
 `websocket.yaml` describes the persistent lifecycles of Session hold, log follow, screen stream and
 Network events and the multiplexed `/v0/observations` channel, references the common OpenAPI schemas and specifies the binary `TRS1` envelope.
-The current protocol is **0.3** (`ProtocolVersion.current` in the daemon, `TrailProtocolVersion.current` in the
-client; `info.version` 0.3.0 in both contracts). Rotating any device over REST
+The current protocol is **0.4** (`ProtocolVersion.current` in the daemon, `TrailProtocolVersion.current` in the
+client; `info.version` 0.4.0 in both contracts). Rotating any device over REST
 (`/v0/device-orientation-changes`) and the `orientation` command of the screen stream are the same rotation and
 apply to any device, foldable or not.
 

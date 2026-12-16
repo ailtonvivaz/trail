@@ -80,6 +80,17 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
         DeviceCaptureControls(workspace: workspace, glass: glass)
     }
 
+    func scenarioPill(_ run: TrailScenarioRun, glass: Namespace.ID) -> some View {
+        ScenarioControlPill(
+            run: run,
+            glass: glass,
+            isStopping: workspace.presence.isStoppingScenario,
+            nudge: workspace.presence.nudgeCount,
+            open: { workspace.openScenarioRun(run) },
+            stop: { workspace.presence.stopScenario() }
+        )
+    }
+
     func screenOverlay(_ screen: CanvasScreenContext) -> some View {
         DesktopScreenOverlay(workspace: workspace, screen: screen)
     }

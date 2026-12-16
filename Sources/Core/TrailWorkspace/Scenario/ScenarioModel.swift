@@ -125,19 +125,31 @@ public struct ScenarioStep: Sendable, Hashable {
     public let position: ScenarioSourcePosition?
     /// The step object as written: `{"fill": {...}, "title": "..."}`.
     package let call: [String: ToolCallValue]
+    /// The step's own lines in the file, from its dash to the next step.
+    public let source: String
+
+    /// What the step passes to its tool and how long it waits, as written (`${NAME}` included).
+    package var arguments: [String: ToolCallValue] {
+        var arguments: [String: ToolCallValue] = [:]
+        if case let .object(object)? = call[tool] { arguments = object }
+        if let timeout = call["timeout"] { arguments["timeout"] = timeout }
+        return arguments
+    }
 
     package init(
         tool: String,
         title: String?,
         summary: String,
         position: ScenarioSourcePosition?,
-        call: [String: ToolCallValue]
+        call: [String: ToolCallValue],
+        source: String = ""
     ) {
         self.tool = tool
         self.title = title
         self.summary = summary
         self.position = position
         self.call = call
+        self.source = source
     }
 
     public static func == (lhs: Self, rhs: Self) -> Bool {

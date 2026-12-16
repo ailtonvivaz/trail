@@ -129,8 +129,8 @@ extension TrailClientWire {
         clientKind _: TrailClientKind,
         clientInstanceID _: String
     ) async throws -> TrailScenarioRunStart { throw parityUnavailable() }
-    func readScenarioRun(runID _: String) async throws -> TrailScenarioRunResult { throw parityUnavailable() }
-    func cancelScenarioRun(runID _: String) async throws -> TrailScenarioRunResult { throw parityUnavailable() }
+    func readScenarioRun(_: TrailScenarioRunSelector) async throws -> TrailScenarioRunResult { throw parityUnavailable() }
+    func cancelScenarioRun(_: TrailScenarioRunSelector) async throws -> TrailScenarioRunResult { throw parityUnavailable() }
     func scenarioSchema() async throws -> Data { throw parityUnavailable() }
 
     func quitSettings() async throws -> TrailQuitSettings { throw parityUnavailable() }

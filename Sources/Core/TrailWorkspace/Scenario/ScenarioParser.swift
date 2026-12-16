@@ -1,4 +1,5 @@
 import Foundation
+import TrailLogging
 import TrailRuntime
 import TrailToolCalls
 import Yams
@@ -34,7 +35,7 @@ public enum ScenarioParser {
         } catch {
             return .failure(.init(diagnostics: [syntaxDiagnostic(error)]))
         }
-        var reader = ScenarioNodeReader()
+        var reader = ScenarioNodeReader(lines: source.split(separator: "\n", omittingEmptySubsequences: false).map(String.init))
         reader.checkStructure(root, path: "")
         let scenario = reader.scenario(root)
         if reader.diagnostics.isEmpty, let scenario {
@@ -80,9 +81,12 @@ struct KeyedNode {
 struct ScenarioNodeReader {
     static let headerKeys = ["name", "description", "app", "platform", "vars", "steps"]
     static let variableKeys = ["default", "secret"]
+    private static let logger = TrailLogger(.workspace, "scenario-parser")
     /// A stand-in for a variable without a default while validating: the decoder needs a value.
     static let probeValue = "x"
 
+    /// The file's lines, to quote a step as written.
+    let lines: [String]
     var diagnostics: [ScenarioDiagnostic] = []
     var declared: [ScenarioVariable] = []
     /// Nodes visited by every walk of this reader. Yams hands an alias back as the anchored node
@@ -208,7 +212,7 @@ struct ScenarioNodeReader {
         if let scalar = node.scalar {
             let tool = scalar.string
             guard ToolCallDecoder.argumentKeys(of: tool) != nil else {
-                fail(node, path, .unknownTool, "Unknown tool \(tool). Tools: \(ToolCallTools.names.joined(separator: ", ")).")
+                fail(node, "\(path).\(tool)", .unknownTool, "Unknown tool \(tool). Tools: \(ToolCallTools.names.joined(separator: ", ")).")
                 return nil
             }
             return decodedStep(tool: tool, call: [tool: .object([:])], node: node, index: index, app: app)
@@ -273,8 +277,37 @@ struct ScenarioNodeReader {
             title: decoded.title,
             summary: decoded.summary,
             position: position(node),
-            call: call
+            call: call,
+            source: source(of: node)
         )
+    }
+
+    /// The lines of a step, from its dash to the next line that is not part of it, without the
+    /// list's indentation. A step that does not start its own line (JSON, one-line lists) is
+    /// written again from its nodes.
+    func source(of node: Node) -> String {
+        let start = position(node)
+        if lines.indices.contains(start.line - 1) {
+            let first = lines[start.line - 1]
+            let indentation = first.prefix { $0 == " " }.count
+            let lead = first.unicodeScalars.prefix(start.column - 1).dropFirst(indentation)
+            if lead.first == "-", lead.dropFirst().allSatisfy({ $0 == " " }) {
+                let rest = lines[start.line...].prefix { line in
+                    let text = line.drop { $0 == " " }
+                    return text.isEmpty || text == "\r" || line.count - text.count > indentation
+                }
+                var block = [first] + rest
+                while let last = block.last, last.allSatisfy(\.isWhitespace) { block.removeLast() }
+                return block.map { String($0.dropFirst(min(indentation, $0.prefix { $0 == " " }.count))) }
+                    .joined(separator: "\n")
+            }
+        }
+        do {
+            return try Yams.serialize(node: Node([node])).trimmingCharacters(in: .newlines)
+        } catch {
+            Self.logger.debug("Step text not written again", ["error": .error(error)])
+            return ""
+        }
     }
 
     /// Every `${NAME}` in the step names a declared variable.

@@ -28,7 +28,7 @@ public extension TrailToolbox {
         let context = ToolSessionContext(access: access)
         let provider = try locationProvider(for: context)
         _ = provider
-        _ = try await access.performOrderedMutation(label: "tools.location.current") {}
+        _ = try await access.performOrderedMutation(label: "tools.location.current", changesDevice: false) {}
         try Task.checkCancellation()
         let applied = locationStateStore.state(for: context)
         let deviceRead: LocationCoordinates?

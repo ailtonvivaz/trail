@@ -219,6 +219,37 @@ struct SessionEngineTests {
         _ = await fixture.runtime.shutdown()
     }
 
+    @Test("While a Scenario runs, only its own session changes the device; reading still works")
+    func scenarioRunReservesTheDevice() async throws {
+        let fixture = try await Fixture.make()
+        let run = try await fixture.runtime.openSession(deviceID: fixture.device.deviceID, owner: Self.owner(1))
+        try await closingOnExit({ await run.close() }) {
+            let other = try await fixture.runtime.openSession(deviceID: fixture.device.deviceID, owner: Self.owner(2))
+            try await closingOnExit({ await other.close() }) {
+                let hold = FakeStageBarrier(open: false)
+                let claim = Task {
+                    try await run.withClaim(.scenarioRun) { _ in await hold.arriveAndWait() }
+                }
+                await hold.waitForArrivals(1)
+
+                do {
+                    _ = try await other.access.performOrderedMutation(label: "other") {}
+                    Issue.record("Another client changed the device during the Run")
+                } catch let error as TrailError {
+                    #expect(error.code == .claimConflict)
+                    #expect(error.details.first { $0.key == "holder" }?.value == "scenarioRun")
+                }
+                _ = try await run.access.performOrderedMutation(label: "step") {}
+                _ = try await other.access.performOrderedMutation(label: "read", changesDevice: false) {}
+
+                await hold.open()
+                try await claim.value
+                _ = try await other.access.performOrderedMutation(label: "after") {}
+            }
+        }
+        _ = await fixture.runtime.shutdown()
+    }
+
     @Test("Mutations execute in explicit admission order")
     func mutationFIFO() async throws {
         let fixture = try await Fixture.make()

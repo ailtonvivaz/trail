@@ -12,13 +12,15 @@ struct TrailCLIScenarioOperations: Sendable {
         _ runID: String,
         _ progress: @escaping @Sendable (TrailScenarioRunResult) async -> Void
     ) async throws -> TrailScenarioRunResult
-    var cancel: @Sendable (_ runID: String) async throws -> TrailScenarioRunResult
+    var read: @Sendable (TrailScenarioRunSelector) async throws -> TrailScenarioRunResult
+    var cancel: @Sendable (TrailScenarioRunSelector) async throws -> TrailScenarioRunResult
     var schema: @Sendable () async throws -> Data
 
     static let unconfigured = TrailCLIScenarioOperations(
         validate: { _, _ in throw unconfiguredError() },
         start: { _, _, _, _ in throw unconfiguredError() },
         follow: { _, _, _ in throw unconfiguredError() },
+        read: { _ in throw unconfiguredError() },
         cancel: { _ in throw unconfiguredError() },
         schema: { throw unconfiguredError() }
     )
@@ -28,7 +30,8 @@ struct TrailCLIScenarioOperations: Sendable {
             validate: { try await client.validateScenario(source: $0, fileName: $1) },
             start: { try await client.startScenarioRun(deviceID: $0, source: $1, fileName: $2, environment: $3) },
             follow: { try await client.followScenarioRun(deviceID: $0, runID: $1, progress: $2) },
-            cancel: { try await client.cancelScenarioRun(runID: $0) },
+            read: { try await client.readScenarioRun($0) },
+            cancel: { try await client.cancelScenarioRun($0) },
             schema: { try await client.scenarioSchema() }
         )
     }
@@ -42,7 +45,7 @@ struct ScenarioCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "scenario",
         abstract: "Validate, run and describe Scenario files (.trail, YAML).",
-        subcommands: [Validate.self, Run.self, Schema.self]
+        subcommands: [Validate.self, Run.self, Show.self, Cancel.self, Schema.self]
     )
 
     /// Exit codes: 0 valid/passed, 1 the command failed, 2 the file is invalid or the Run failed
@@ -70,7 +73,7 @@ struct ScenarioCommand: ParsableCommand {
                 for file in files {
                     let source = try readScenarioFile(file, environment: environment)
                     let result = try await environment.scenario.validate(source, file)
-                    results.append(ScenarioValidationOutput(file: file, result: result))
+                    results.append(ScenarioValidationOutput(file: file, result: result.brief))
                     if result.valid {
                         human.append("\(file): valid (\(result.summary?.steps ?? 0) steps)" + result.erasureWarning)
                     } else {
@@ -117,7 +120,7 @@ struct ScenarioCommand: ParsableCommand {
                     passed = false
                     try output.success(
                         command: "scenario.run",
-                        payload: ScenarioValidationOutput(file: file, result: validation),
+                        payload: ScenarioValidationOutput(file: file, result: validation.brief),
                         json: json,
                         human: validation.diagnostics.map { $0.formatted(fileName: file) }.joined(separator: "\n")
                     )
@@ -171,17 +174,82 @@ struct ScenarioCommand: ParsableCommand {
                     group.cancelAll()
                     if let first { return first }
                     // Ctrl-C: the Run belongs to the daemon; cancel it and report where it stopped.
-                    return try await environment.scenario.cancel(run.id)
+                    return try await environment.scenario.cancel(.run(run.id))
                 }
                 passed = final.run.passed
                 try output.success(
                     command: "scenario.run",
-                    payload: final,
+                    payload: final.brief,
                     json: json,
                     human: ScenarioStepPrinter.summary(final)
                 )
             }
             if !passed { throw ExitCode(ScenarioCommand.notPassedExitCode) }
+        }
+    }
+
+    /// The Run a subcommand acts on: the id when given, else the one on the selected device.
+    private static func selectRun(
+        _ runID: String?,
+        device: String?,
+        environment: TrailCommandEnvironment,
+        output: TrailCommandOutput
+    ) async throws -> TrailScenarioRunSelector {
+        if let runID {
+            guard device == nil else {
+                throw TrailClientError(code: .invalidArgument, message: "Pass a Run id or --device, not both.")
+            }
+            return .run(runID)
+        }
+        return .device(try await selectDevice(explicitDeviceID: device, environment: environment, output: output).deviceID)
+    }
+
+    struct Show: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "show",
+            abstract: "Show a Run: the one on the device now (or the last one there), or any Run by id."
+        )
+        @Argument(help: "Run id. Without it, the device's Run.") var runID: String?
+        @Option(name: .long, help: TrailCLIHelp.device) var device: String?
+        @Flag(name: .long, help: "Emit one stable JSON result envelope.") var json = false
+
+        mutating func run() async throws {
+            let (runID, device, json) = (runID, device, json)
+            try await runCommand(command: "scenario.show", json: json) { environment, output in
+                let selector = try await ScenarioCommand.selectRun(runID, device: device, environment: environment, output: output)
+                let result = try await environment.scenario.read(selector)
+                let steps = ScenarioStepPrinter().newLines(result.run)
+                try output.success(
+                    command: "scenario.show",
+                    payload: result.brief,
+                    json: json,
+                    human: (steps + [ScenarioStepPrinter.summary(result)]).joined(separator: "\n")
+                )
+            }
+        }
+    }
+
+    struct Cancel: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "cancel",
+            abstract: "Cancel the Run on the device, whoever started it, or a Run by id."
+        )
+        @Argument(help: "Run id. Without it, the device's Run.") var runID: String?
+        @Option(name: .long, help: TrailCLIHelp.device) var device: String?
+        @Flag(name: .long, help: "Emit one stable JSON result envelope.") var json = false
+
+        mutating func run() async throws {
+            let (runID, device, json) = (runID, device, json)
+            try await runCommand(command: "scenario.cancel", json: json) { environment, output in
+                let selector = try await ScenarioCommand.selectRun(runID, device: device, environment: environment, output: output)
+                let result = try await environment.scenario.cancel(selector)
+                try output.success(
+                    command: "scenario.cancel",
+                    payload: result.brief,
+                    json: json,
+                    human: ScenarioStepPrinter.summary(result)
+                )
+            }
         }
     }
 

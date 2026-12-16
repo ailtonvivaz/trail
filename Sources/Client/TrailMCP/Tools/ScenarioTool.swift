@@ -54,7 +54,7 @@ enum ScenarioTool {
                 .readOnly(
                     name: "get_scenario",
                     title: "Get a Scenario or a Run",
-                    description: "Validates a Scenario file (.trail, YAML) with line:column errors, reads a Run by id, or returns the Scenario JSON Schema. Run one with run_scenario.",
+                    description: "Validates a Scenario file (.trail, YAML) with line:column errors, reads a Run by runId or the one on a device, or returns the Scenario JSON Schema. Run one with run_scenario.",
                     operations: ["validate", "read", "schema"]
                 ),
                 .mutating(
@@ -68,7 +68,7 @@ enum ScenarioTool {
                 .mutating(
                     name: "cancel_scenario",
                     title: "Cancel a Scenario Run",
-                    description: "Cancels a running Scenario Run by runId. Find it with get_scenario.",
+                    description: "Cancels the Scenario Run on a device, whoever started it, or a Run by runId.",
                     operations: ["cancel"],
                     destructive: false,
                     idempotent: true
@@ -106,20 +106,20 @@ enum ScenarioTool {
                         let text = result.valid
                             ? "\(fileName) is a valid Scenario (\(result.summary?.steps ?? 0) steps)." + result.erasureWarning
                             : result.diagnostics.map { $0.formatted(fileName: fileName) }.joined(separator: "\n")
-                        return try TrailMCPResult.success(text: text, output: result)
+                        return try TrailMCPResult.success(text: text, output: result.brief)
                     case .read:
-                        let result = try await client.readScenarioRun(runID: try runID(decoded))
-                        return try TrailMCPResult.success(text: summary(result), output: result)
+                        let result = try await client.readScenarioRun(try selector(decoded, environmentDeviceID: environmentDeviceID, client: client))
+                        return try TrailMCPResult.success(text: summary(result), output: result.brief)
                     case .cancel:
-                        let result = try await client.cancelScenarioRun(runID: try runID(decoded))
-                        return try TrailMCPResult.success(text: summary(result), output: result)
+                        let result = try await client.cancelScenarioRun(try selector(decoded, environmentDeviceID: environmentDeviceID, client: client))
+                        return try TrailMCPResult.success(text: summary(result), output: result.brief)
                     case .run:
                         let (source, fileName) = try sourceAndName(decoded)
                         let validation = try await client.validateScenario(source: source, fileName: fileName)
                         guard validation.valid, let scenario = validation.summary else {
                             return try TrailMCPResult.success(
                                 text: validation.diagnostics.map { $0.formatted(fileName: fileName) }.joined(separator: "\n"),
-                                output: validation
+                                output: validation.brief
                             )
                         }
                         let deviceID = try TrailMCPToolSupport.selectedDevice(
@@ -160,7 +160,7 @@ enum ScenarioTool {
                         if !result.run.isFinished {
                             text += "\nStill running after \(wait) s: read it with get_scenario operation=read runId=\(run.id)."
                         }
-                        return try TrailMCPResult.success(text: text, output: result)
+                        return try TrailMCPResult.success(text: text, output: result.brief)
                     }
                 }
             )
@@ -233,11 +233,23 @@ enum ScenarioTool {
         }
     }
 
-    private static func runID(_ arguments: Arguments) throws -> String {
-        guard let runID = arguments.runID, !runID.isEmpty else {
-            throw TrailMCPArgumentError(message: "This operation needs runId.")
+    /// The Run a call names: its id, else the one on the given or selected device.
+    private static func selector(
+        _ arguments: Arguments,
+        environmentDeviceID: String?,
+        client: any TrailMCPClient
+    ) throws -> TrailScenarioRunSelector {
+        if let runID = arguments.runID, !runID.isEmpty {
+            guard arguments.deviceID == nil else {
+                throw TrailMCPArgumentError(message: "Pass runId or deviceId, not both.")
+            }
+            return .run(runID)
         }
-        return runID
+        return .device(try TrailMCPToolSupport.selectedDevice(
+            explicitDeviceID: arguments.deviceID,
+            environmentDeviceID: environmentDeviceID,
+            client: client
+        ))
     }
 
     private static func decode(_ arguments: [String: Value]) throws -> Arguments {
@@ -249,7 +261,7 @@ enum ScenarioTool {
         let allowedKeys: Set<String> = switch operation {
         case .schema: ["operation"]
         case .validate: ["operation", "path", "source", "fileName"]
-        case .read, .cancel: ["operation", "runId"]
+        case .read, .cancel: ["operation", "runId", "deviceId"]
         case .run: ["operation", "deviceId", "path", "source", "fileName", "env", "waitSeconds"]
         }
         return try TrailMCPArgumentDecoder.decode(Arguments.self, from: arguments, allowedKeys: allowedKeys)
@@ -267,9 +279,14 @@ private enum ScenarioSchemas {
         "fileName": TrailMCPSchema.string(description: "Name shown in diagnostics; defaults to the path's name."),
     ]
 
+    static let runSelector: [String: Value] = [
+        "runId": TrailMCPSchema.string(description: "Without it, the device's Run."),
+        "deviceId": TrailMCPSchema.string(),
+    ]
+
     static let input = TrailMCPSchema.rootOneOf([
         operationInput(.validate, properties: file),
-        operationInput(.read, properties: ["runId": TrailMCPSchema.string()], required: ["runId"]),
+        operationInput(.read, properties: runSelector),
         operationInput(.schema),
         operationInput(
             .run,
@@ -285,7 +302,7 @@ private enum ScenarioSchemas {
                 "waitSeconds": TrailMCPSchema.integer(minimum: 1, maximum: ScenarioTool.maximumWaitSeconds),
             ]) { _, replacement in replacement }
         ),
-        operationInput(.cancel, properties: ["runId": TrailMCPSchema.string()], required: ["runId"]),
+        operationInput(.cancel, properties: runSelector),
     ])
 
     static let diagnostic = TrailMCPSchema.object(
@@ -314,6 +331,7 @@ private enum ScenarioSchemas {
                     "required": TrailMCPSchema.boolean(),
                     "secret": TrailMCPSchema.boolean(),
                     "hasDefault": TrailMCPSchema.boolean(),
+                    "defaultValue": TrailMCPSchema.string(),
                 ],
                 required: ["name", "required", "secret"]
             )),
@@ -376,6 +394,10 @@ private enum ScenarioSchemas {
                 required: ["id", "platform"]
             ),
             "app": TrailMCPSchema.string(),
+            "startedBy": TrailMCPSchema.object(
+                properties: ["clientKind": TrailMCPSchema.string(), "clientName": TrailMCPSchema.string()],
+                required: ["clientKind"]
+            ),
             "startedAt": TrailMCPSchema.string(),
             "finishedAt": TrailMCPSchema.string(),
             "verdict": TrailMCPSchema.string(enum: ["running", "passed", "failed", "cancelled"]),
