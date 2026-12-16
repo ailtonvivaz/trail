@@ -155,7 +155,8 @@ private struct LauncherFixture: Sendable {
     let script: LauncherScript
     let device = LauncherDevice()
     let launcher: AndroidRunnerLauncher
-    let context: AndroidRunnerLaunchContext
+    let deviceID: DeviceID
+    let supervisor: AndroidRunnerProcessSupervisor
 
     init(attempts: [LauncherAttempt]) throws {
         script = LauncherScript(attempts: attempts)
@@ -176,7 +177,12 @@ private struct LauncherFixture: Sendable {
             guestPort: 8765,
             confirmTarget: { $0.initialSerial }
         )
-        let deviceID = try DeviceID(namespace: .androidEmulator, nativeIdentifier: "Pixel_API_36")
+        deviceID = try DeviceID(namespace: .androidEmulator, nativeIdentifier: "Pixel_API_36")
+        self.supervisor = supervisor
+    }
+
+    /// One context per open, as a Session setup has: a generation's cleanup takes one connection.
+    private func makeContext() -> AndroidRunnerLaunchContext {
         let token = GenerationToken(
             daemonBootID: "daemon-1",
             deviceID: deviceID,
@@ -184,7 +190,7 @@ private struct LauncherFixture: Sendable {
             ordinal: 1,
             sessionID: "session-1"
         )
-        context = AndroidRunnerLaunchContext(
+        return AndroidRunnerLaunchContext(
             deviceID: deviceID,
             token: token,
             bootIdentity: "boot-1",
@@ -203,7 +209,7 @@ private struct LauncherFixture: Sendable {
     }
 
     func launch() async throws -> any AndroidRunnerSessionCapabilityConnection {
-        try await launcher.launch(context)
+        try await launcher.launch(makeContext())
     }
 }
 
