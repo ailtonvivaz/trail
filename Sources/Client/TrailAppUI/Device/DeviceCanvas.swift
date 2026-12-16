@@ -105,8 +105,6 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
                     isRecording: slots.isRecording
                 ) { glass in
                     slots.trailingPills(glass: glass)
-                } scenario: { run, glass in
-                    slots.scenarioPill(run, glass: glass)
                 }
                 .onPreferenceChange(DeviceControlsOverhang.self) { controlsOverhang = $0 }
                 // Follows who controls the device while the canvas is shown.

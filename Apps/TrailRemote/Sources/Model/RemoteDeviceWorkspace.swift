@@ -40,6 +40,8 @@ final class RemoteDeviceWorkspace {
         var rotationLock: DeviceRotationLockState?
         /// A surface over the device that this client cannot feed yet.
         var surface: DeviceSurface?
+        /// A Scenario's Run on the device, one state after the other.
+        var scenarioRuns: [TrailScenarioRunResult] = []
         /// A cable notice held on screen for the capture (the real one leaves by itself).
         var cable: DeviceCableEvent.Kind?
         /// The sample shells of `-TrailRemoteSampleFrames`, one file per sample device id.
@@ -157,7 +159,7 @@ final class RemoteDeviceWorkspace {
         if let client {
             service = RemoteDeviceService(client: client)
         } else {
-            service = LocalDeviceService(rotationLock: sample?.rotationLock)
+            service = LocalDeviceService(rotationLock: sample?.rotationLock, scenarioRuns: sample?.scenarioRuns ?? [])
         }
         var session: MirrorStreamSession?
         if let client {

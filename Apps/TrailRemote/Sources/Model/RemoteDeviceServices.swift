@@ -47,6 +47,16 @@ struct RemoteDeviceService: RotationLockServicing, DeviceFrameServicing, DeviceP
         try await client.releaseDeviceControl(deviceID: Self.macDeviceID(deviceID))
     }
 
+    func observeScenarioRun(
+        deviceID: String
+    ) async -> AsyncThrowingStream<AppObserved<TrailScenarioRunResult>, any Error> {
+        AppObservation.scenarioRun(client, deviceID: Self.macDeviceID(deviceID))
+    }
+
+    func cancelScenarioRun(deviceID: String) async throws {
+        _ = try await client.cancelScenarioRun(.device(Self.macDeviceID(deviceID)))
+    }
+
     func useDeviceOverWifi(deviceID: String) async throws {
         _ = try await client.useDeviceOverWifi(deviceID: Self.macDeviceID(deviceID))
     }
@@ -74,6 +84,17 @@ struct SampleWifiConnectionService: WifiConnectionServicing {
 struct LocalDeviceService: RotationLockServicing, DeviceFrameServicing, DevicePresenceServicing {
     /// nil: the device has no rotation setting (a simulator, an emulator, an iPhone).
     let rotationLock: DeviceRotationLockState?
+    /// The Scenario that runs on the device, one state after the other.
+    var scenarioRuns: [TrailScenarioRunResult] = []
+
+    func observeScenarioRun(
+        deviceID _: String
+    ) async -> AsyncThrowingStream<AppObserved<TrailScenarioRunResult>, any Error> {
+        AsyncThrowingStream { continuation in
+            for run in scenarioRuns { continuation.yield(.value(run)) }
+            // Open, as a Mac's topic is: the last state stays on screen.
+        }
+    }
 
     func setRotationLock(deviceID _: String, automatic: Bool) async throws -> DeviceRotationLockState {
         DeviceRotationLockState(automatic: automatic, changedByTrail: false, lockedTurns: automatic ? nil : 0)

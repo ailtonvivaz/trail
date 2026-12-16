@@ -17,7 +17,6 @@ public protocol DeviceCanvasSlots {
     associatedtype UseActions: View = EmptyView
     associatedtype ScreenOverlay: View = EmptyView
     associatedtype TrailingPills: View = EmptyView
-    associatedtype ScenarioPill: View = EmptyView
     associatedtype ScreenInput: View = EmptyView
     associatedtype FoldInput: View = EmptyView
 
@@ -40,9 +39,6 @@ public protocol DeviceCanvasSlots {
     @ViewBuilder func screenOverlay(_ screen: CanvasScreenContext) -> ScreenOverlay
     /// After the device controls, in their glass container (the Desktop: the capture pill).
     @ViewBuilder func trailingPills(glass: Namespace.ID) -> TrailingPills
-    /// In place of the device controls while a Scenario runs on the device (the Desktop: its steps
-    /// and Stop).
-    @ViewBuilder func scenarioPill(_ run: TrailScenarioRun, glass: Namespace.ID) -> ScenarioPill
     /// Whether `trailingPills` renders a Capture pill (`[ 📷 ● ]`) that participates in responsive bottom-bar fit.
     var hasTrailingCapture: Bool { get }
     /// Whether a video recording is currently active on this device (Capture is never dropped while recording).
@@ -122,10 +118,6 @@ extension DeviceCanvasSlots where ScreenOverlay == EmptyView {
 
 extension DeviceCanvasSlots where TrailingPills == EmptyView {
     public func trailingPills(glass: Namespace.ID) -> EmptyView { EmptyView() }
-}
-
-extension DeviceCanvasSlots where ScenarioPill == EmptyView {
-    public func scenarioPill(_ run: TrailScenarioRun, glass: Namespace.ID) -> EmptyView { EmptyView() }
 }
 
 extension DeviceCanvasSlots where ScreenInput == EmptyView {

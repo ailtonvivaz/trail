@@ -30,7 +30,7 @@ extension ObservationTopicRegistry {
                         try Task.checkCancellation()
                         continuation.yield(try DaemonScenarioWire.runResponse(
                             run,
-                            directory: application.scenarioRunStore.directory(for: run.id),
+                            directory: nil,
                             correlationID: "observation",
                             protocolVersion: .current
                         ))

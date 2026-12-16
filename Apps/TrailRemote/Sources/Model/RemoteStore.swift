@@ -1248,6 +1248,10 @@ final class RemoteStore {
         case mirrorTaken
         case cableConnected
         case cableDisconnected
+        // A Scenario on the device
+        case scenarioRunning
+        case scenarioRunningByAgent
+        case scenarioFailed
 
         var id: String { rawValue }
 
@@ -1602,6 +1606,12 @@ final class RemoteStore {
             // Held for the capture: the real notice leaves by itself.
             sampleSetups[Self.sampleID("phys-moto"), default: .init()].cable =
                 scenario == .cableConnected ? .connected : .disconnected(continuesOverWifi: false)
+        case .scenarioRunning, .scenarioRunningByAgent, .scenarioFailed:
+            guard let selectedDeviceID else { break }
+            sampleSetups[selectedDeviceID, default: .init()].scenarioRuns = SampleScenarioRun.states(
+                startedByAgent: scenario == .scenarioRunningByAgent,
+                fails: scenario == .scenarioFailed
+            )
         case .pairingFailed, .pairingNearbyFailed, .pairingFailedBusy, .pairingFailedRateLimited,
              .pairingFailedPaused, .pairingFailedRemoteAccessOff,
              .pairingFailedRefused, .pairingFailedExpired, .pairingFailedIdentityChanged, .pairingFailedCodesDeclined:

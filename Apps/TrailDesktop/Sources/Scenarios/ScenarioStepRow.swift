@@ -103,27 +103,3 @@ struct ScenarioStepRow: View {
         }
     }
 }
-
-/// The step's number, then how it went.
-struct ScenarioStepMark: View {
-    let index: Int
-    let verdict: String
-
-    var body: some View {
-        switch verdict {
-        case "running":
-            ProgressView().controlSize(.small)
-        case "passed":
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                .accessibilityLabel(Text("scenario.step.passed"))
-        case "failed":
-            Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
-                .accessibilityLabel(Text("scenario.step.failed"))
-        case "skipped":
-            Image(systemName: "minus.circle").foregroundStyle(.secondary)
-                .accessibilityLabel(Text("scenario.step.skipped"))
-        default:
-            Text(index + 1, format: .number).monospacedDigit().foregroundStyle(.secondary)
-        }
-    }
-}

@@ -178,14 +178,12 @@ public struct DeviceControlsFit: Equatable, Sendable {
 /// What the last device's controls showed, kept outside the generic view so a new device starts from it.
 @MainActor private var lastShowedControlPoses = false
 
-public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View, Scenario: View>: View {
+public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
     let model: Model
     let hasCapture: Bool
     let isRecording: Bool
     /// Gets the glass namespace of the container, so the app's pills can name their glass in it.
     let trailing: (Namespace.ID) -> Trailing
-    /// Takes the pills' place while a Scenario runs, whoever started it.
-    let scenario: (TrailScenarioRun, Namespace.ID) -> Scenario
     @Environment(\.canvasDensity) private var density
     @State private var lastHomeActivation: Date?
     @State private var optionHeld = false
@@ -201,14 +199,12 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View, Scenario:
         model: Model,
         hasCapture: Bool = false,
         isRecording: Bool = false,
-        @ViewBuilder trailing: @escaping (Namespace.ID) -> Trailing,
-        @ViewBuilder scenario: @escaping (TrailScenarioRun, Namespace.ID) -> Scenario
+        @ViewBuilder trailing: @escaping (Namespace.ID) -> Trailing
     ) {
         self.model = model
         self.hasCapture = hasCapture
         self.isRecording = isRecording
         self.trailing = trailing
-        self.scenario = scenario
     }
 
     public var body: some View {
@@ -255,7 +251,16 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View, Scenario:
                 GlassEffectContainer(spacing: 8) {
                     HStack(spacing: 8) {
                         if let runningScenario {
-                            scenario(runningScenario, glass)
+                            ScenarioControlPill(
+                                run: runningScenario,
+                                glass: ("system", glass),
+                                isStopping: model.presence.isStoppingScenario,
+                                nudge: model.presence.nudgeCount,
+                                open: model.openScenario.map { open in { open(runningScenario) } },
+                                stop: { model.presence.stopScenario() }
+                            )
+                            // A bar's text stops growing where the system's bars do.
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                             if fit.showsNormalCapture {
                                 trailing(glass)
                             }
@@ -551,18 +556,7 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View, Scenario:
     }
 }
 
-extension DeviceControls where Scenario == EmptyView {
-    public init(
-        model: Model,
-        hasCapture: Bool = false,
-        isRecording: Bool = false,
-        @ViewBuilder trailing: @escaping (Namespace.ID) -> Trailing
-    ) {
-        self.init(model: model, hasCapture: hasCapture, isRecording: isRecording, trailing: trailing) { _, _ in EmptyView() }
-    }
-}
-
-extension DeviceControls where Trailing == EmptyView, Scenario == EmptyView {
+extension DeviceControls where Trailing == EmptyView {
     public init(model: Model) {
         self.init(model: model) { _ in EmptyView() }
     }

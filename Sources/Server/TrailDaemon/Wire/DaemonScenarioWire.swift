@@ -78,15 +78,16 @@ enum DaemonScenarioWire {
         }
     }
 
+    /// `directory` is for a client on this Mac: the topic and a paired device go without it.
     static func runResponse(
         _ run: ScenarioRun,
-        directory: URL,
+        directory: URL?,
         correlationID: String,
         protocolVersion: ProtocolVersion
     ) throws -> Components.Schemas.ScenarioRunResponse {
         try .init(
             run: self.run(run),
-            runDirectory: directory.path,
+            runDirectory: directory?.path,
             metadata: DaemonWireMapper.metadata(correlationID: correlationID, protocolVersion: protocolVersion)
         )
     }

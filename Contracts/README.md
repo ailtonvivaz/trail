@@ -398,7 +398,10 @@ Protocol:
   has the active Xcode's V68.usdz (`usdz`); an Android Emulator foldable has the AVD skin artwork
   packaged by the daemon (`androidFoldArt`, `AndroidFoldArtPackage`), from which the client builds the model.
   No app reads Xcode or the Android SDK, only the daemon. The remote
-  listener (Trail Remote) allows `getScreenInfo`, `resolveDeviceModel` and `readDeviceModelAsset`. On the remote listener `/v0/observations` only advertises and accepts the `devices` and `fold` topics, and the client is always `remote`;
+  listener (Trail Remote) allows `getScreenInfo`, `resolveDeviceModel` and `readDeviceModelAsset`. On the remote listener `/v0/observations` only advertises and accepts the topics `devices`, `fold`, `rotationLock`,
+  `deviceArt`, `deviceDrivers`, `physicalDevicePreferences` and `scenarioRun`, and the client is always `remote`. A paired
+  device follows a Scenario's Run and ends it (`cancelScenarioRun`); it never starts one, reads a file or learns where the
+  Run is written (`runDirectory`);
 - remote access client certificate renewal:
   `/v0/remote-client-certificate-renewals` (`renewRemoteClientCertificate`), only on the remote listener and only
   for a paired client, no body: returns a new certificate (base64 DER + `expiresAt`) for the same

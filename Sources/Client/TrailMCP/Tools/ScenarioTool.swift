@@ -177,7 +177,7 @@ enum ScenarioTool {
             lines.append(line)
         }
         if let error = run.error { lines.append("\(error.code): \(error.message)") }
-        lines.append("Evidence: \(result.runDirectory)")
+        if let directory = result.runDirectory { lines.append("Evidence: \(directory)") }
         return lines.joined(separator: "\n")
     }
 

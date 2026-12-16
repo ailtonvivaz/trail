@@ -14144,11 +14144,11 @@ components:
     ScenarioRunResponse:
       type: object
       additionalProperties: false
-      required: [run, runDirectory, metadata]
+      required: [run, metadata]
       properties:
         run:
           $ref: "#/components/schemas/ScenarioRun"
-        runDirectory: { type: string }
+        runDirectory: { type: string, description: "Where run.json and the step evidence are written on the Mac. Only in an answer on the local listener: never in the `scenarioRun` topic nor to a paired device." }
         metadata:
           $ref: "#/components/schemas/ResponseMetadata"
     ScenarioSchemaResponse:

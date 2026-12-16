@@ -87,11 +87,3 @@ extension ScenarioController.DeviceFit {
         }
     }
 }
-
-extension TrailScenarioRun {
-    /// The step it is on, counted from one.
-    var position: Int {
-        let current = steps.firstIndex { $0.verdict == "running" } ?? steps.firstIndex { $0.verdict == "pending" } ?? steps.count - 1
-        return min(current + 1, max(steps.count, 1))
-    }
-}

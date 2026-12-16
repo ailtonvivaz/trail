@@ -157,10 +157,10 @@ public struct TrailScenarioRun: Codable, Sendable, Hashable {
     public var passed: Bool { verdict == "passed" }
 }
 
-/// A Run and the folder that holds its run.json and evidence.
+/// A Run and the folder on the Mac that holds its run.json and evidence (nil in the `scenarioRun` topic).
 public struct TrailScenarioRunResult: Codable, Sendable, Hashable {
     public private(set) var run: TrailScenarioRun
-    public let runDirectory: String
+    public let runDirectory: String?
 
     /// Without what each step was written with: the CLI and the MCP server answer with this.
     package var brief: Self {

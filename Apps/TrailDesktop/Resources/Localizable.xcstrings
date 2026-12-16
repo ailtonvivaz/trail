@@ -57385,6 +57385,30 @@
           }
         }
       }
+    },
+    "scenario.toast.failed_at %lld %lld" : {
+      "comment" : "A Scenario failed, shown where no window can show its steps. First: the failed step's number. Second: how many steps.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The scenario failed at step %1$lld of %2$lld"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O cenário falhou no passo %1$lld de %2$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "场景在第%1$lld步失败（共%2$lld步）"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

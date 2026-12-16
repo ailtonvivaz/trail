@@ -4593,7 +4593,7 @@ struct DaemonOpenAPIHandler: APIProtocol {
                 headers: .init(xTrailProtocolVersion: context.protocolText),
                 body: .json(try DaemonScenarioWire.runResponse(
                     run,
-                    directory: await application.scenarioRunDirectory(runID: run.id),
+                    directory: DaemonRemoteRequest.caller == nil ? await application.scenarioRunDirectory(runID: run.id) : nil,
                     correlationID: context.correlationID,
                     protocolVersion: context.protocolVersion
                 ))

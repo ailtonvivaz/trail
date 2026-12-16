@@ -12,26 +12,8 @@ extension DeviceWorkspaceController: DeviceCanvasModel {
     /// A Scenario that just ended comes first: it is what the person waits for.
     var canvasToast: CanvasToast? { scenarioToast ?? captureToast() ?? cableNotices.toast }
 
-    /// How the Scenario that ran on this device ended, whoever started it.
-    private var scenarioToast: CanvasToast? {
-        guard let run = presence.finishedScenario else { return nil }
-        let (symbol, title): (String, LocalizedStringResource) = switch run.verdict {
-        case "passed": ("checkmark.circle", "scenario.toast.passed")
-        case "cancelled": ("stop.circle", "scenario.toast.stopped")
-        default: ("xmark.circle", "scenario.toast.failed")
-        }
-        return CanvasToast(
-            id: "scenario-\(run.id)",
-            leading: .symbol(symbol),
-            title: title,
-            // A failure waits to be read: its Scenario's window is hidden while it runs.
-            lifetime: run.verdict == "failed" ? nil : .seconds(6),
-            button: (title: "scenario.toast.view", perform: { [weak self] in
-                self?.presence.dismissFinishedScenario()
-                self?.openScenarioRun(run)
-            }),
-            dismiss: { [weak self] in self?.presence.dismissFinishedScenario() }
-        )
+    var openScenario: (@MainActor (TrailScenarioRun) -> Void)? {
+        { [weak self] run in self?.openScenarioRun(run) }
     }
 
     var canvasDevice: CanvasDevice {

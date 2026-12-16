@@ -125,7 +125,8 @@ channels:
       State topics are latest-only with a revision; flow topics carry an offset and report loss
       with `observe.dropped`. A client resumes with epoch + position. No per-connection sequence.
       On Trail Remote's listener (TLS with a paired client certificate) the
-      channel announces and accepts only the topics `devices` and `fold`, and the client is
+      channel announces and accepts only the topics `devices`, `fold`, `rotationLock`, `deviceArt`,
+      `deviceDrivers`, `physicalDevicePreferences` and `scenarioRun`, and the client is
       always the `remote` kind whatever `observe.hello` says; revoking the client closes it.
     messages:
       hello:

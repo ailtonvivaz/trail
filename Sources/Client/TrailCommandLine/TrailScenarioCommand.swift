@@ -333,7 +333,7 @@ final class ScenarioStepPrinter: @unchecked Sendable {
         let count = { (verdict: String) in run.steps.filter { $0.verdict == verdict }.count }
         var text = "\(run.verdict.uppercased()) \(run.scenario.name): \(count("passed")) passed, \(count("failed")) failed, \(count("skipped")) skipped"
         if let error = run.error { text += "\n\(error.code): \(error.message)" }
-        text += "\nRun: \(result.runDirectory)"
+        if let directory = result.runDirectory { text += "\nRun: \(directory)" }
         return text
     }
 }
