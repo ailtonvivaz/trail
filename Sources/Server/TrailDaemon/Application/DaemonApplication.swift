@@ -1951,17 +1951,21 @@ private let deviceModelStore: DaemonDeviceModelStore
         return try captureStatus(captureID)
     }
 
+    /// Follows the video through every Session it needs: it goes on in the next one where it can, and is
+    /// interrupted where it cannot.
     private func watchUnexpectedTermination(_ controller: DaemonVideoCaptureController, deviceID: DeviceID) {
-        guard let waitForFailure = controller.unexpectedTermination else { return }
         let captureID = controller.captureID
         videoWatchers[captureID] = Task { [weak self] in
-            guard let error = await waitForFailure(), let self else { return }
-            await self.handleUnexpectedVideoTermination(
-                deviceID: deviceID,
-                captureID: captureID,
-                controller: controller,
-                error: error
-            )
+            while !Task.isCancelled, let termination = await controller.termination() {
+                if await controller.resume(after: termination) { continue }
+                await self?.handleUnexpectedVideoTermination(
+                    deviceID: deviceID,
+                    captureID: captureID,
+                    controller: controller,
+                    error: termination.error
+                )
+                return
+            }
         }
     }
 

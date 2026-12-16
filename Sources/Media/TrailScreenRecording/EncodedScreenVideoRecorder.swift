@@ -2,6 +2,56 @@ import Foundation
 import Synchronization
 import TrailRuntime
 
+#if canImport(AVFoundation)
+/// A video between two recorders. One object for the whole video: a recorder that continues it puts its own
+/// segments here when it ends.
+package final class EncodedScreenVideoContinuation: ScreenVideoContinuation, Sendable {
+    fileprivate struct Recorded: Sendable {
+        var segments: [ScreenVideoSegment] = []
+        /// Segments opened so far, the empty ones too: the next file takes the next number.
+        var segmentsOpened = 0
+        var endNanoseconds: UInt64 = 0
+    }
+
+    package let timeline: ScreenVideoTimeline
+    package let audioSink: ScreenAudioWriter?
+    private let recorded = Mutex(Recorded())
+    private let finishing = Mutex<Task<ScreenVideoMedia, Never>?>(nil)
+
+    fileprivate init(timeline: ScreenVideoTimeline, audioSink: ScreenAudioWriter?) {
+        self.timeline = timeline
+        self.audioSink = audioSink
+    }
+
+    package var endNanoseconds: UInt64 { recorded.withLock { $0.endNanoseconds } }
+
+    fileprivate var state: Recorded { recorded.withLock { $0 } }
+
+    fileprivate func keep(_ state: Recorded) {
+        recorded.withLock { $0 = state }
+    }
+
+    /// Closes the sound at the last picture's end, so both stop together, and the timeline.
+    package func finish() async -> ScreenVideoMedia {
+        let task = finishing.withLock { current -> Task<ScreenVideoMedia, Never> in
+            if let current { return current }
+            let task = Task {
+                let state = self.state
+                let sound = await self.audioSink?.finish(endingAtOffset: state.endNanoseconds)
+                self.timeline.close()
+                return ScreenVideoMedia(
+                    segments: state.segments,
+                    durationNanoseconds: state.endNanoseconds,
+                    sound: sound ?? .off
+                )
+            }
+            current = task
+            return task
+        }
+        return await task.value
+    }
+}
+
 /// Records a live encoded screen stream (`PlatformScreenStreamSubscription`, HEVC or H.264 in AVCC
 /// framing) straight into fragmented MP4 segments + `timeline.jsonl` without decoding or
 /// re-encoding.
@@ -15,7 +65,11 @@ import TrailRuntime
 /// scrcpy exit, writer error), every open segment is finalized cleanly so recorded frames stay valid,
 /// `onDetach` runs immediately (freeing the iPhone's microphone), and `unexpectedTermination` resolves
 /// with the `TrailError`.
-#if canImport(AVFoundation)
+///
+/// With `continuable`, a recording whose Session is retired or whose stream ends is held open instead of closed
+/// (`suspend()`): a recorder started on the next Session with that continuation goes on in the same folder, on the
+/// same timeline and in the same sound file, from a new segment. The time between the two has no pictures, and the
+/// sound file holds silence there.
 package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Sendable {
     package static let defaultStartupTimeoutNanoseconds: UInt64 = 15_000_000_000
     package static let panelName = "panel-0"
@@ -45,21 +99,23 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
         private var activeEpoch: ScreenStreamEpoch?
         private var activeFile: String?
         private var activeStartNanoseconds: UInt64 = 0
-        private var segmentIndex = 0
+        private var recorded: EncodedScreenVideoContinuation.Recorded
         private var pendingConfiguration: EncodedScreenChunk?
         private var lastGeometry: ScreenGeometry?
         private var lastTurns: Int?
         private var closedSegments: [ClosedSegment] = []
-        private var endedAtMonotonicNanoseconds: UInt64?
         private var finished = false
+        private var finishing: Task<EncodedScreenVideoContinuation.Recorded, Never>?
 
         init(
             directory: URL,
             timeline: ScreenVideoTimeline,
             clock: any RuntimeClock,
+            recorded: EncodedScreenVideoContinuation.Recorded,
             tracksChunkGeometry: Bool,
             uprightQuarterTurns: @escaping @Sendable (ScreenGeometry) -> Int
         ) {
+            self.recorded = recorded
             self.directory = directory
             self.timeline = timeline
             self.clock = clock
@@ -153,14 +209,20 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
             ))
         }
 
-        func finish(at stopNanoseconds: UInt64) async -> ScreenVideoMedia {
-            if !finished {
-                finished = true
-                endedAtMonotonicNanoseconds = stopNanoseconds
-                await closeActiveTrack(at: stopNanoseconds)
-            }
-            let end = endedAtMonotonicNanoseconds ?? stopNanoseconds
-            let segments = closedSegments
+        /// Closes the pictures at `stopNanoseconds` and returns the whole video's, with what came before this
+        /// recorder. The first call decides the end.
+        func finish(at stopNanoseconds: UInt64) async -> EncodedScreenVideoContinuation.Recorded {
+            if let finishing { return await finishing.value }
+            finished = true
+            let task = Task { await close(at: stopNanoseconds) }
+            finishing = task
+            return await task.value
+        }
+
+        private func close(at stopNanoseconds: UInt64) async -> EncodedScreenVideoContinuation.Recorded {
+            await closeActiveTrack(at: stopNanoseconds)
+            recorded.endNanoseconds = timeline.offset(stopNanoseconds)
+            recorded.segments += closedSegments
                 .filter { $0.statistics.writtenFrames > 0 }
                 .map { closed in
                     ScreenVideoSegment(
@@ -175,14 +237,14 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
                     )
                 }
                 .sorted { ($0.startNanoseconds, $0.file) < ($1.startNanoseconds, $1.file) }
-            return ScreenVideoMedia(segments: segments, durationNanoseconds: timeline.offset(end))
+            return recorded
         }
 
         private func openSegment(configuration: EncodedScreenChunk, keyframe: EncodedScreenChunk) throws {
-            segmentIndex += 1
+            recorded.segmentsOpened += 1
             let panelDirectory = directory.appendingPathComponent(EncodedScreenVideoRecorder.panelName, isDirectory: true)
             try FileManager.default.createDirectory(at: panelDirectory, withIntermediateDirectories: true)
-            let file = "\(EncodedScreenVideoRecorder.panelName)/\(String(format: "%04d", segmentIndex)).mp4"
+            let file = "\(EncodedScreenVideoRecorder.panelName)/\(String(format: "%04d", recorded.segmentsOpened)).mp4"
             let track = try EncodedScreenVideoTrack(
                 url: directory.appendingPathComponent(file),
                 codec: configuration.codec,
@@ -236,6 +298,10 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
     /// the video's end and puts the result in `ScreenVideoMedia.sound`; without it the media says `.off`.
     package let audioSink: ScreenAudioWriter?
 
+    package let startNanoseconds: UInt64
+
+    private let video: EncodedScreenVideoContinuation
+    private let continuable: Bool
     private let subscription: any PlatformScreenStreamSubscription
     private let writer: Writer
     private let clock: any RuntimeClock
@@ -244,7 +310,15 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
     private let detached = Mutex(false)
     private let termination = Mutex(TerminationState())
     private let tasks = Mutex<(pump: Task<Void, Never>?, geometry: Task<Void, Never>?)>((nil, nil))
-    private let stopping = Mutex<Task<ScreenVideoMedia, Never>?>(nil)
+
+    /// How the recording is being closed; the first way chosen stays.
+    private enum Closing {
+        case open
+        case stopping(Task<ScreenVideoMedia, Never>)
+        case suspending(Task<(any ScreenVideoContinuation)?, Never>)
+    }
+
+    private let closing = Mutex(Closing.open)
 
     package var unexpectedTermination: (@Sendable () async -> TrailError?)? {
         { [weak self] in
@@ -254,15 +328,19 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
     }
 
     private init(
-        timeline: ScreenVideoTimeline,
-        audioSink: ScreenAudioWriter?,
+        video: EncodedScreenVideoContinuation,
+        startNanoseconds: UInt64,
+        continuable: Bool,
         subscription: any PlatformScreenStreamSubscription,
         writer: Writer,
         clock: any RuntimeClock,
         onDetach: @escaping @Sendable () async -> Void
     ) {
-        self.timeline = timeline
-        self.audioSink = audioSink
+        timeline = video.timeline
+        audioSink = video.audioSink
+        self.video = video
+        self.startNanoseconds = startNanoseconds
+        self.continuable = continuable
         self.subscription = subscription
         self.writer = writer
         self.clock = clock
@@ -282,7 +360,11 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
     ///     timeline `.geometry` events (Android physical).
     ///   - uprightQuarterTurns: Clockwise quarter turns that stand the recorded buffer upright.
     ///   - clock: Runtime monotonic clock (injectable for deterministic tests).
-    ///   - sound: Whether to own an `audioSink` (the effective `ScreenVideoRequest.sound`).
+    ///   - sound: Whether to own an `audioSink` (the effective `ScreenVideoRequest.sound`). A recording that
+    ///     continues another keeps that one's.
+    ///   - continuable: Whether the recording is held open when its Session or stream ends (`suspend()`).
+    ///   - continuing: The video to go on with (`ScreenVideoRequest.continuing`). A start that fails leaves it as
+    ///     it was, for another try.
     ///   - startupTimeoutNanoseconds: Maximum wait for the first keyframe before failing startup.
     ///   - onDetach: Called once when recording ends (normal stop, failure, or startup failure),
     ///     after `subscription.cancel()`.
@@ -294,6 +376,8 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
         uprightQuarterTurns: @escaping @Sendable (ScreenGeometry) -> Int = { _ in 0 },
         clock: any RuntimeClock = ContinuousRuntimeClock(),
         sound: Bool = false,
+        continuable: Bool = false,
+        continuing: (any ScreenVideoContinuation)? = nil,
         startupTimeoutNanoseconds: UInt64 = defaultStartupTimeoutNanoseconds,
         onDetach: @escaping @Sendable () async -> Void = {}
     ) async throws -> EncodedScreenVideoRecorder {
@@ -310,17 +394,29 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
             throw error
         }
 
-        let timeline: ScreenVideoTimeline
+        let video: EncodedScreenVideoContinuation
         let writer: Writer
         do {
-            timeline = try ScreenVideoTimeline(
-                url: directory.appendingPathComponent(ScreenVideoRequest.timelineFilename),
-                startedAtMonotonicNanoseconds: syncPoint.keyframe.capturedAtMonotonicNanoseconds
-            )
+            if let continuing {
+                guard let known = continuing as? EncodedScreenVideoContinuation else {
+                    throw TrailError(code: .internal, message: "This recorder cannot continue that video.")
+                }
+                video = known
+            } else {
+                let timeline = try ScreenVideoTimeline(
+                    url: directory.appendingPathComponent(ScreenVideoRequest.timelineFilename),
+                    startedAtMonotonicNanoseconds: syncPoint.keyframe.capturedAtMonotonicNanoseconds
+                )
+                video = EncodedScreenVideoContinuation(
+                    timeline: timeline,
+                    audioSink: sound ? ScreenAudioWriter(directory: directory, timeline: timeline, clock: clock) : nil
+                )
+            }
             writer = Writer(
                 directory: directory,
-                timeline: timeline,
+                timeline: video.timeline,
                 clock: clock,
+                recorded: video.state,
                 tracksChunkGeometry: geometryUpdates == nil,
                 uprightQuarterTurns: uprightQuarterTurns
             )
@@ -335,9 +431,11 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
             throw error
         }
 
+        if continuing != nil { video.audioSink?.resume() }
         let recorder = EncodedScreenVideoRecorder(
-            timeline: timeline,
-            audioSink: sound ? ScreenAudioWriter(directory: directory, timeline: timeline, clock: clock) : nil,
+            video: video,
+            startNanoseconds: video.timeline.offset(syncPoint.keyframe.capturedAtMonotonicNanoseconds),
+            continuable: continuable,
             subscription: subscription,
             writer: writer,
             clock: clock,
@@ -348,13 +446,72 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
     }
 
     package func stop() async -> ScreenVideoMedia {
-        let task = stopping.withLock { current -> Task<ScreenVideoMedia, Never> in
-            if let current { return current }
-            let task = Task { await self.finish() }
-            current = task
+        let task = closing.withLock { current -> Task<ScreenVideoMedia, Never> in
+            let task: Task<ScreenVideoMedia, Never>
+            switch current {
+            case let .stopping(running):
+                return running
+            case .open:
+                stopRequested.withLock { $0 = true }
+                task = Task {
+                    await self.closePictures(waitingForPump: true)
+                    let media = await self.video.finish()
+                    await self.detachOnce()
+                    self.resolveTermination(nil)
+                    return media
+                }
+            case let .suspending(suspension):
+                // Held open, and nobody goes on with it.
+                task = Task {
+                    _ = await suspension.value
+                    return await self.video.finish()
+                }
+            }
+            current = .stopping(task)
             return task
         }
         return await task.value
+    }
+
+    package func suspend() -> Task<(any ScreenVideoContinuation)?, Never> {
+        guard continuable else {
+            stopRequested.withLock { $0 = true }
+            return Task {
+                _ = await self.stop()
+                return nil
+            }
+        }
+        return beginSuspension(waitingForPump: true).task
+    }
+
+    /// `began` is false when the recording was already being closed. The pump suspends from inside itself, so it
+    /// never waits for a suspension it did not begin.
+    private func beginSuspension(
+        waitingForPump: Bool
+    ) -> (task: Task<(any ScreenVideoContinuation)?, Never>, began: Bool) {
+        closing.withLock { current in
+            switch current {
+            case let .suspending(task):
+                return (task, false)
+            case let .stopping(stopping):
+                return (Task {
+                    _ = await stopping.value
+                    return nil
+                }, false)
+            case .open:
+                stopRequested.withLock { $0 = true }
+                // What the sound source says while it is let go is about the Session, not the video's sound.
+                video.audioSink?.suspend()
+                let task = Task<(any ScreenVideoContinuation)?, Never> {
+                    await self.closePictures(waitingForPump: waitingForPump)
+                    await self.detachOnce()
+                    if waitingForPump { self.resolveTermination(nil) }
+                    return self.video
+                }
+                current = .suspending(task)
+                return (task, true)
+            }
+        }
     }
 
     private func startBackgroundTasks(geometryUpdates: AsyncStream<ScreenGeometry>?) {
@@ -374,12 +531,14 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
 
     private func runPump() async {
         var unexpectedError: TrailError?
+        var writerFailed = false
         do {
             while let event = try await subscription.next() {
                 guard !stopRequested.withLock({ $0 }) else { break }
                 guard case let .chunk(chunk) = event else { continue }
                 if let writerError = await writer.handle(chunk) {
                     unexpectedError = writerError
+                    writerFailed = true
                     break
                 }
             }
@@ -400,40 +559,29 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
         MediaLog.recording.debug(
             "Encoded screen video ended unexpectedly; cause=\(error: unexpectedError)"
         )
-        tasks.withLock { $0.geometry }?.cancel()
-        subscription.cancel()
-        _ = await finishMedia(at: clock.now())
-        await detachOnce()
+        // A stream that ended can start again on the same video; a file that cannot be written cannot.
+        if continuable, !writerFailed {
+            let suspension = beginSuspension(waitingForPump: false)
+            if suspension.began { _ = await suspension.task.value }
+        } else {
+            await closePictures(waitingForPump: false)
+            _ = await video.finish()
+            await detachOnce()
+        }
         resolveTermination(unexpectedError)
     }
 
-    private func finish() async -> ScreenVideoMedia {
-        stopRequested.withLock { $0 = true }
+    /// Ends the subscription and closes the pictures. The sound file and the timeline stay open. Idempotent.
+    private func closePictures(waitingForPump: Bool) async {
         let activeTasks = tasks.withLock { current -> (pump: Task<Void, Never>?, geometry: Task<Void, Never>?) in
             defer { current = (nil, nil) }
             return current
         }
         activeTasks.geometry?.cancel()
         subscription.cancel()
-        await activeTasks.pump?.value
+        if waitingForPump { await activeTasks.pump?.value }
         await activeTasks.geometry?.value
-        let media = await finishMedia(at: clock.now())
-        await detachOnce()
-        resolveTermination(nil)
-        return media
-    }
-
-    /// Closes the video and then the sound at the video's own end, so both stop together. Idempotent: both
-    /// parts keep their first result.
-    private func finishMedia(at stopNanoseconds: UInt64) async -> ScreenVideoMedia {
-        let video = await writer.finish(at: stopNanoseconds)
-        guard let audioSink else { return video }
-        let sound = await audioSink.finish(endingAtOffset: video.durationNanoseconds)
-        return ScreenVideoMedia(
-            segments: video.segments,
-            durationNanoseconds: video.durationNanoseconds,
-            sound: sound
-        )
+        video.keep(await writer.finish(at: clock.now()))
     }
 
     private func detachOnce() async {

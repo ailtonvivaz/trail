@@ -7,6 +7,8 @@ import CoreImage
 /// renderer it is the raw screen.
 public struct VideoComposition {
     public static let framesPerSecond: Int32 = 30
+    /// The join of two segments of a continuous recording is shorter than this.
+    private static let longestSeam = CMTime(value: 1, timescale: 10)
 
     public let asset: AVComposition
     public let videoComposition: AVVideoComposition?
@@ -18,6 +20,8 @@ public struct VideoComposition {
         let composition = AVMutableComposition()
         guard let track = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
         else { throw FramedVideoExporter.Failure.noMedia }
+        // A track does not keep its asset alive.
+        var previous: (asset: AVURLAsset, track: AVAssetTrack, end: CMTime)?
         for (index, segment) in video.segments.sorted(by: { $0.startMilliseconds < $1.startMilliseconds }).enumerated() {
             let asset = AVURLAsset(url: folder.appendingPathComponent(segment.file))
             guard let source = try await asset.loadTracks(withMediaType: .video).first else { continue }
@@ -33,7 +37,16 @@ public struct VideoComposition {
                 try track.insertTimeRange(CMTimeRange(start: first, duration: sliver), of: source, at: .zero)
                 track.scaleTimeRange(CMTimeRange(start: .zero, duration: sliver), toDuration: first)
             }
+            // A stretch nobody recorded (the device's connection was replaced mid-video) holds the last picture
+            // before it: left empty it would play black.
+            if let previous, first - track.timeRange.end > longestSeam {
+                let end = track.timeRange.end
+                let last = CMTimeRange(start: previous.end - sliver, duration: sliver)
+                try track.insertTimeRange(last, of: previous.track, at: end)
+                track.scaleTimeRange(CMTimeRange(start: end, duration: sliver), toDuration: first - end)
+            }
             try track.insertTimeRange(CMTimeRange(start: first, end: range.end), of: source, at: first)
+            previous = (asset, source, range.end)
         }
         guard !track.segments.isEmpty else { throw FramedVideoExporter.Failure.noMedia }
         // The recorder ends each segment on its last picture at the stop, so the track already

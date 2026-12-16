@@ -590,6 +590,7 @@ actor AndroidDeviceSessionConnection:
                     subscription: subscription,
                     clock: clock,
                     sound: request.sound,
+                    continuing: request.continuing,
                     // Normal stop, unexpected end or failed start: the second server goes with the video.
                     onDetach: { await source?.stop() }
                 )
@@ -601,7 +602,8 @@ actor AndroidDeviceSessionConnection:
         }
         if let sink = recorder.audioSink {
             if let soundUnavailable {
-                sink.abandon(reason: soundUnavailable)
+                // A video that continues keeps the sound it already has.
+                if request.continuing == nil { sink.abandon(reason: soundUnavailable) } else { sink.markInterrupted() }
             } else {
                 source?.attach(sink)
             }

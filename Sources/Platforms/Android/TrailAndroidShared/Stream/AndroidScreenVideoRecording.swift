@@ -27,12 +27,15 @@ package enum AndroidScreenVideoRecording {
     }
 
     /// Starts the recorder on `subscription`. `onDetach` runs on a normal stop, an unexpected end and a failed
-    /// start (a provider's sound source stops there).
+    /// start (a provider's sound source stops there). The recording is held open when its Session or stream ends,
+    /// and `continuing` goes on with one held that way: an Android Session is replaced whenever its Runner fails,
+    /// with the device still there.
     package static func startRecorder(
         directory: URL,
         subscription: any PlatformScreenStreamSubscription,
         clock: any RuntimeClock,
         sound: Bool,
+        continuing: (any ScreenVideoContinuation)?,
         onDetach: @escaping @Sendable () async -> Void
     ) async throws -> EncodedScreenVideoRecorder {
         try await EncodedScreenVideoRecorder.start(
@@ -41,6 +44,8 @@ package enum AndroidScreenVideoRecording {
             uprightQuarterTurns: { _ in 0 },
             clock: clock,
             sound: sound,
+            continuable: true,
+            continuing: continuing,
             onDetach: onDetach
         )
     }

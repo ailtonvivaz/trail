@@ -144,6 +144,18 @@ package final class ScreenAudioWriter: Sendable {
         pipeline.withLock { $0.markInterrupted() }
     }
 
+    /// The recording lost its Session and may go on with another source: until `resume()`, what the source being let
+    /// go reports (`markInterrupted`, `abandon`) says nothing about the video's sound.
+    package func suspend() {
+        pipeline.withLock { $0.suspended = true }
+    }
+
+    /// A new source feeds the file from here on. A PCM track takes sound again even after a source failed; the
+    /// time nobody recorded becomes silence when the next block arrives.
+    package func resume() {
+        pipeline.withLock { $0.resume() }
+    }
+
     /// Closes the file at the video's end (`endingAtOffset`, nanoseconds on the recording clock, i.e. the
     /// video's `durationNanoseconds`), padding a PCM track with silence up to it. Idempotent: later calls
     /// return the first result.
@@ -408,6 +420,8 @@ private struct Pipeline {
     private var mode = Mode.idle
     /// Set by `markInterrupted()`: no more input, and the file ends at the last sample.
     private var interrupted = false
+    /// Between two recordings of the same video (`suspend()`).
+    var suspended = false
 
     init(url: URL) {
         self.url = url
@@ -584,7 +598,14 @@ private struct Pipeline {
 
     // MARK: Lifecycle
 
+    mutating func resume() {
+        suspended = false
+        // An encoded track has no silence to keep it on the clock, so what failed there stays ended.
+        if case .pcm = mode { interrupted = false }
+    }
+
     mutating func abandon(reason: ScreenVideoSoundUnavailableReason) {
+        guard !suspended else { return }
         switch mode {
         case .closing, .ended:
             return
@@ -600,6 +621,7 @@ private struct Pipeline {
     }
 
     mutating func markInterrupted() {
+        guard !suspended else { return }
         switch mode {
         case .closing, .ended:
             return

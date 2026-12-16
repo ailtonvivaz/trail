@@ -61,6 +61,15 @@ public enum RuntimeLifecycleTerminalReason: String, Sendable, Hashable, CaseIter
     case cleanupUncertain
     case recoveryProven
     case recoveryFailed
+
+    /// Whether a Session retired for this reason can be followed by another on the same device, so a video it was
+    /// recording is worth holding open. Not when somebody is stopping the device or Trail.
+    var leavesDeviceToContinue: Bool {
+        switch self {
+        case .runnerUnavailable, .deviceChanged, .invalidated: true
+        default: false
+        }
+    }
 }
 
 /// The safe owner subset allowed in lifecycle events.

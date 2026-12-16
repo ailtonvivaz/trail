@@ -199,6 +199,36 @@ struct ScreenAudioWriterTests {
         #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("audio.m4a").path))
     }
 
+    @Test("A source let go with its Session does not end the sound: the next source goes on after silence")
+    func soundGoesOnWithTheNextSource() async throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let timeline = try ScreenVideoTimeline(
+            url: directory.appendingPathComponent(ScreenVideoRequest.timelineFilename),
+            startedAtMonotonicNanoseconds: Self.zero
+        )
+        let clock = FixedClock(now: Self.zero + 10_000_000_000)
+        let writer = ScreenAudioWriter(directory: directory, timeline: timeline, clock: clock, hostNow: { clock.now() })
+
+        writer.appendPCM(tone(seconds: 1, hostNanoseconds: Self.zero))
+        writer.suspend()
+        writer.markInterrupted()
+        writer.abandon(reason: .captureFailed)
+        writer.resume()
+        writer.appendPCM(tone(seconds: 1, hostNanoseconds: Self.zero + 4_000_000_000))
+        let sound = await writer.finish(endingAtOffset: 5_000_000_000)
+
+        guard case let .recorded(track) = sound else {
+            Issue.record("expected a recorded track, got \(sound)")
+            return
+        }
+        #expect(track.durationNanoseconds + 60_000_000 >= 5_000_000_000)
+        let url = directory.appendingPathComponent("audio.m4a")
+        #expect(try await rms(of: url, from: 0.2, to: 0.8) > 0.05)
+        #expect(try await rms(of: url, from: 1.5, to: 3.5) < 0.001)
+        #expect(try await rms(of: url, from: 4.2, to: 4.8) > 0.05)
+    }
+
     // MARK: - Helpers
 
     private func tone(seconds: Double, hostNanoseconds: UInt64) -> ScreenAudioPCMBlock {

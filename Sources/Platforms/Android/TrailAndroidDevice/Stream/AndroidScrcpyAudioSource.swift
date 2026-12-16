@@ -145,7 +145,7 @@ final class AndroidScrcpyAudioSource: Sendable {
             state.sink = sink
             return state.failed
         }
-        if alreadyFailed { sink.abandon(reason: .captureFailed) }
+        if alreadyFailed { sink.markInterrupted() }
     }
 
     /// Ends the capture: closes the sockets (which unblocks a read in flight), then waits for the server to be

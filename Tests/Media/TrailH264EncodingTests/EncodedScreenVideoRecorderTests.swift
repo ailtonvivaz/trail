@@ -4,6 +4,7 @@ import CoreVideo
 import Foundation
 import Synchronization
 import Testing
+import TrailMedia
 @testable import TrailScreenRecording
 import TrailRuntime
 import VideoToolbox
@@ -305,6 +306,127 @@ struct EncodedScreenVideoRecorderTests {
         #expect(detaches.value == 1)
     }
 
+    @Test("A recording held when its Session ends goes on in the next one: one video, one clock, no black stretch")
+    func continuesAcrossSessions() async throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let stream = try H264TestStream.encode(width: 160, height: 96, frames: 4)
+        let clock = ManualClock(now: Self.base)
+        let firstDetaches = Counter()
+
+        let lost = FakeScreenSubscription()
+        try push(stream, to: lost, epoch: 1, from: Self.base)
+        let first = try await EncodedScreenVideoRecorder.start(
+            directory: directory,
+            subscription: lost,
+            clock: clock,
+            sound: true,
+            continuable: true,
+            onDetach: { firstDetaches.increment() }
+        )
+        await lost.waitUntilIdle()
+        clock.set(Self.base + 1_000_000_000)
+        let held = try #require(await first.suspend().value)
+        #expect(held.endNanoseconds == 1_000_000_000)
+        #expect(firstDetaches.value == 1)
+        #expect(await first.unexpectedTermination?() == nil)
+        #expect(!held.timeline.isClosed)
+
+        // The next Session's stream starts its epochs over, 3 s later.
+        let back = FakeScreenSubscription()
+        try push(stream, to: back, epoch: 1, from: Self.base + 4_000_000_000)
+        let second = try await EncodedScreenVideoRecorder.start(
+            directory: directory,
+            subscription: back,
+            clock: clock,
+            sound: true,
+            continuable: true,
+            continuing: held
+        )
+        #expect(second.startNanoseconds == 4_000_000_000)
+        await back.waitUntilIdle()
+        clock.set(Self.base + 5_000_000_000)
+        let media = await second.stop()
+
+        #expect(media.segments.map(\.file) == ["panel-0/0001.mp4", "panel-0/0002.mp4"])
+        #expect(media.segments.map(\.startNanoseconds) == [0, 4_000_000_000])
+        #expect(media.segments.map(\.frames) == [4, 4])
+        #expect(media.durationNanoseconds == 5_000_000_000)
+        guard case let .recorded(sound) = media.sound else {
+            Issue.record("expected one sound track, got \(media.sound)")
+            return
+        }
+        #expect(sound.durationNanoseconds + 60_000_000 >= 5_000_000_000)
+        #expect(held.timeline.isClosed)
+        #expect(try readTimeline(directory).filter { $0.kind == .segment }.map(\.file) == media.segments.map(\.file))
+
+        // The export and the player hold the last picture over the stretch without any.
+        let composition = try await VideoComposition.make(
+            video: VideoSource(
+                folder: directory,
+                segments: media.segments.map {
+                    .init(
+                        file: $0.file,
+                        panel: $0.panel,
+                        startMilliseconds: Int($0.startNanoseconds / 1_000_000),
+                        width: $0.pixelSize.width,
+                        height: $0.pixelSize.height
+                    )
+                },
+                timelineFile: ScreenVideoRequest.timelineFilename,
+                durationMilliseconds: 5_000,
+                foldModel: nil
+            ),
+            renderer: nil
+        )
+        let track = try #require(composition.asset.tracks(withMediaType: .video).first)
+        #expect(track.segments.filter(\.isEmpty).isEmpty)
+        #expect(abs(composition.duration.seconds - 5) < 0.1)
+    }
+
+    @Test("A continuable recording whose stream ends says why and is held open; stopping it then closes it")
+    func streamEndHoldsContinuableRecording() async throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let stream = try H264TestStream.encode(width: 160, height: 96, frames: 3)
+        let subscription = FakeScreenSubscription()
+        try push(stream, to: subscription, epoch: 1, from: Self.base)
+        subscription.finish()
+        let recorder = try await EncodedScreenVideoRecorder.start(
+            directory: directory,
+            subscription: subscription,
+            clock: ManualClock(now: Self.time(3)),
+            continuable: true
+        )
+
+        #expect(await recorder.unexpectedTermination?()?.code == .hostTransportUnavailable)
+        let held = try #require(await recorder.suspend().value)
+        #expect(!held.timeline.isClosed)
+
+        let media = await recorder.stop()
+        #expect(media.segments.map(\.frames) == [3])
+        #expect(media == (await held.finish()))
+        #expect(held.timeline.isClosed)
+    }
+
+    @Test("A recording that cannot continue is stopped when its Session ends")
+    func suspendStopsWhenNotContinuable() async throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let stream = try H264TestStream.encode(width: 160, height: 96, frames: 3)
+        let subscription = FakeScreenSubscription()
+        try push(stream, to: subscription, epoch: 1, from: Self.base)
+        let recorder = try await EncodedScreenVideoRecorder.start(
+            directory: directory,
+            subscription: subscription,
+            clock: ManualClock(now: Self.time(3))
+        )
+        await subscription.waitUntilIdle()
+
+        #expect(await recorder.suspend().value == nil)
+        #expect(await recorder.stop().segments.map(\.frames) == [3])
+    }
+
     @Test("Startup times out when no keyframe arrives: error, cancel and detach")
     func startupTimeout() async throws {
         let directory = try makeTemporaryDirectory()
@@ -430,6 +552,23 @@ struct EncodedScreenVideoRecorderTests {
             geometry: geometry,
             payload: kind == .configuration ? stream.avcC : (payload ?? stream.units[index].payload)
         ))
+    }
+
+    /// A whole stream, its configuration first, at 30 fps from `start`.
+    private func push(
+        _ stream: H264TestStream.Encoded,
+        to subscription: FakeScreenSubscription,
+        epoch: UInt64,
+        from start: UInt64
+    ) throws {
+        let epoch = try ScreenStreamEpoch(rawValue: epoch)
+        try subscription.push(chunk(.configuration, stream, epoch: epoch, index: 0, at: start))
+        for index in stream.units.indices {
+            try subscription.push(chunk(
+                stream.units[index].isKeyframe ? .keyframe : .delta,
+                stream, epoch: epoch, index: index, at: start + UInt64(index) * 33_000_000
+            ))
+        }
     }
 
     private static let sequenceCounter = Mutex<UInt64>(0)
