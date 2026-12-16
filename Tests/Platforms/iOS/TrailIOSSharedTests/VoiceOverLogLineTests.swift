@@ -29,7 +29,14 @@ struct VoiceOverLogLineTests {
     @Test("The speech queue running an utterance is the voice starting")
     func speechStarted() {
         let message = "Run Item => Utterance [ id: DOLEpZ, voice: <nil>, priority: 0, behavior: stop, isoBehavior: replace]"
-        #expect(Line.parse(message) == .speechStarted)
+        #expect(Line.parse(message) == .speechStarted(utterance: "DOLEpZ"))
+        #expect(Line.parse("Run Item => Utterance") == .speechStarted(utterance: nil))
+    }
+
+    @Test("The synthesizer completing an utterance names it")
+    func speechCompleted() {
+        #expect(Line.parse("Completed utterance with id c1knth") == .speechCompleted(utterance: "c1knth"))
+        #expect(Line.parse("Completed utterance with id ") == .unrecognized(marker: "Completed utterance with id"))
     }
 
     @Test("The audio queue stopping says whether the voice was cut, by its pending buffers")

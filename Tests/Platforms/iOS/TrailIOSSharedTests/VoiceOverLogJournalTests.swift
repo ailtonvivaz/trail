@@ -194,7 +194,11 @@ struct VoiceOverLogJournalTests {
         #expect(all.items.last?.text == "a300")
     }
 
-    private static let started = "Run Item => Utterance [ id: DOLEpZ, voice: <nil>, priority: 0, behavior: stop, isoBehavior: replace]"
+    private static let started = runItem("DOLEpZ")
+    private static func runItem(_ id: String) -> String {
+        "Run Item => Utterance [ id: \(id), voice: <nil>, priority: 0, behavior: stop, isoBehavior: replace]"
+    }
+    private static func completed(_ id: String) -> String { "Completed utterance with id \(id)" }
     private static func stopped(cut: Bool) -> String {
         "Stopping audio queue, canceling \(cut ? 1 : 0) pending buffers"
     }
@@ -217,6 +221,28 @@ struct VoiceOverLogJournalTests {
             .init(text: "Heading", time: Self.time, mark: 2, request: 1,
                   startedAt: Self.time + 0.169, endedAt: Self.time + 0.8, interrupted: false),
         ])
+    }
+
+    @Test("a request said to its end ends where the voice completed it, not at the next one")
+    func requestCompleted() async {
+        let phrases = await timed([
+            (Self.oneSpeech, 0), (Self.runItem("aaa"), 0.1), (Self.completed("aaa"), 1.5),
+            ("SEND req:[0x2] OutputRequest:\nAction: 'Next'", 9), (Self.runItem("bbb"), 9.1),
+        ])
+        #expect(phrases.map(\.startedAt) == [Self.time + 0.1, Self.time + 9.1])
+        #expect(phrases.map(\.endedAt) == [Self.time + 1.5, nil])
+        #expect(phrases.map(\.interrupted) == [false, nil])
+    }
+
+    @Test("a cut request stays cut when the voice completes it after, even past the next one's start")
+    func cutRequestCompletedLate() async {
+        let phrases = await timed([
+            (Self.oneSpeech, 0), (Self.runItem("aaa"), 0.1), (Self.stopped(cut: true), 0.5),
+            ("SEND req:[0x2] OutputRequest:\nAction: 'Next'", 0.51), (Self.runItem("bbb"), 0.52),
+            (Self.completed("aaa"), 0.53), (Self.completed("bbb"), 2),
+        ])
+        #expect(phrases.map(\.endedAt) == [Self.time + 0.5, Self.time + 2])
+        #expect(phrases.map(\.interrupted) == [true, false])
     }
 
     @Test("a request cut short by the next one is interrupted where the voice stopped")

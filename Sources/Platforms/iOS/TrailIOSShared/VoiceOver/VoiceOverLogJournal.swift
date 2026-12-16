@@ -170,8 +170,9 @@ public actor VoiceOverLogJournal: VoiceOverSpeechReading {
     /// Requests the voice has not begun yet, oldest first. The speech queue replaces: when it begins,
     /// it says the newest, and the older ones were dropped.
     private var waitingRequests: [UInt64] = []
-    /// The request the voice is saying, until its audio queue stops.
+    /// The request the voice is saying, until it completes or is stopped, and the speech queue's id for it.
     private var speakingRequest: UInt64?
+    private var speakingUtterance: String?
     /// The one-shot deadline that publishes a held request when no later line comes to settle it.
     private var settleTask: Task<Void, Never>?
     private var cursorValue: VoiceOverCursor?
@@ -252,6 +253,7 @@ public actor VoiceOverLogJournal: VoiceOverSpeechReading {
         unpairedCursor = nil
         waitingRequests.removeAll()
         speakingRequest = nil
+        speakingUtterance = nil
         signals.signal()
     }
 
@@ -317,7 +319,7 @@ public actor VoiceOverLogJournal: VoiceOverSpeechReading {
     }
 
     /// The voice began the newest waiting request; the older waiting ones were dropped unsaid.
-    private func voiceStarted(at time: Date) -> Bool {
+    private func voiceStarted(_ utterance: String?, at time: Date) -> Bool {
         guard let request = waitingRequests.popLast() else { return false }
         // A voice still speaking with no stop logged: the new one cut it.
         if let speaking = speakingRequest {
@@ -328,13 +330,22 @@ public actor VoiceOverLogJournal: VoiceOverSpeechReading {
         }
         waitingRequests.removeAll()
         speakingRequest = request
+        speakingUtterance = utterance
         updatePhrases(of: request) { $0.with(startedAt: time) }
         return true
+    }
+
+    /// The voice said `utterance` to its end. One already stopped, or that another replaced, is not the
+    /// one being said any more.
+    private func voiceCompleted(_ utterance: String, at time: Date) -> Bool {
+        guard utterance == speakingUtterance else { return false }
+        return voiceStopped(at: time, cut: false)
     }
 
     private func voiceStopped(at time: Date, cut: Bool) -> Bool {
         guard let request = speakingRequest else { return false }
         speakingRequest = nil
+        speakingUtterance = nil
         updatePhrases(of: request) { $0.with(endedAt: time, interrupted: cut) }
         return true
     }
@@ -407,8 +418,10 @@ public actor VoiceOverLogJournal: VoiceOverSpeechReading {
             return true
         // The speech queue's lines time the requests; they never vouch for the log's format, which only
         // the request, cursor and note lines do.
-        case .speechStarted:
-            return voiceStarted(at: time)
+        case .speechStarted(let utterance):
+            return voiceStarted(utterance, at: time)
+        case .speechCompleted(let utterance):
+            return voiceCompleted(utterance, at: time)
         case .speechStopped(let cut):
             return voiceStopped(at: time, cut: cut)
         case .unrecognized(let marker):
