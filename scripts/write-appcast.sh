@@ -43,4 +43,4 @@ XML
 </rss>
 XML
 } >"$out"
-xmllint --noout "$out"
+python3 -I -c 'import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$out"
