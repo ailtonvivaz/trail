@@ -171,6 +171,8 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate {
         error: (any Error)?
     ) {
         MainActor.assumeIsolated {
+            // A cycle that ends in an error did not relaunch: a later quit is the person's again.
+            if error != nil { relaunchGate.cancel() }
             // Another session ending (launch check, prompt) must not cancel a request still waiting.
             guard requestedCheckRunning else { return }
             if let error {

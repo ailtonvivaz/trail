@@ -110,6 +110,11 @@ jobs:
             echo "Missing docs/release-notes/$VERSION.md: write the release notes (Markdown) and commit them first." >&2
             exit 1
           fi
+          # The appcast holds the notes in a CDATA section, which this sequence would end early.
+          if grep -q ']]>' "docs/release-notes/$VERSION.md"; then
+            echo "docs/release-notes/$VERSION.md contains ']]>', which cannot go in the appcast." >&2
+            exit 1
+          fi
           # Publishing creates the v<version> tag, which only the public repository may create.
           # GitHub keeps the case the repository was created with, so compare lowercased.
           if [[ "$PUBLISH" == "true" && "${REPOSITORY,,}" != "ailtonvivaz/trail" ]]; then
