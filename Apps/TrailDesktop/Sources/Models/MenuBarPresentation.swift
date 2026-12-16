@@ -64,7 +64,7 @@ struct MenuBarPresentation {
         detachedDeviceIDs: Set<String>,
         onboardingCompleted: Bool = true
     ) {
-        shuttingDownDeviceNames = quitting && shuttingDownDevices ? shuttingDownDeviceNames : []
+        self.shuttingDownDeviceNames = quitting && shuttingDownDevices ? shuttingDownDeviceNames : []
         let running: Bool
         var newer: NewerTrailInfo?
         if case let .failed(error) = daemon, error.newerTrail != nil, !quitting {
