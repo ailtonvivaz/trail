@@ -23,7 +23,7 @@ struct DaemonVideoPlainCaptionsTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         // A white screen that changed only at the start and at 3 s, in a 4 s video.
-        try await Self.writeSegment(to: folder.appendingPathComponent("segment.mp4"), times: [0, 3])
+        try await PlainExportFixture.writeSegment(to: folder.appendingPathComponent("segment.mp4"), times: [0, 3])
         try Data().write(to: folder.appendingPathComponent("timeline.jsonl"))
         let video = DaemonCaptureManifest.Video(
             timeline: "timeline.jsonl",
@@ -50,11 +50,6 @@ struct DaemonVideoPlainCaptionsTests {
             to: file
         )
 
-        let pictures = try await Self.pictures(file)
-        let times = pictures.map(\.time)
-        for change in [start, end] {
-            #expect(times.contains { $0 >= change && $0 < change + 0.003 }, "\(change) in \(times)")
-        }
         // Halfway up the strip, in its side padding: dark while said, white before and after.
         let strips = try #require(VideoCaptionStrips(
             captions: [VideoCaption(text: "OK, Botão", start: start, end: end)],
@@ -62,12 +57,16 @@ struct DaemonVideoPlainCaptionsTests {
         ))
         let strip = try #require(strips.strip(at: start))
         let probe = (x: Int(strip.frame.minX) + 3, y: 320 - Int(strip.frame.midY))
+        let pictures = try await Self.samples(file, x: probe.x, y: probe.y)
+        let times = pictures.map(\.time)
+        for change in [start, end] {
+            #expect(times.contains { $0 >= change && $0 < change + 0.003 }, "\(change) in \(times)")
+        }
         for picture in pictures {
-            let green = Self.green(picture.buffer, x: probe.x, y: probe.y)
             if picture.time >= start, picture.time < end {
-                #expect(green < 110, "at \(picture.time)")
+                #expect(picture.green < 110, "at \(picture.time)")
             } else {
-                #expect(green > 200, "at \(picture.time)")
+                #expect(picture.green > 200, "at \(picture.time)")
             }
         }
     }
@@ -77,7 +76,7 @@ struct DaemonVideoPlainCaptionsTests {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("plain-sound-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        try await Self.writeSegment(to: folder.appendingPathComponent("segment.mp4"), times: [0, 11], seconds: 12)
+        try await PlainExportFixture.writeSegment(to: folder.appendingPathComponent("segment.mp4"), times: [0, 11], seconds: 12)
         try Data().write(to: folder.appendingPathComponent("timeline.jsonl"))
         let byteCount = try Self.writeNoise(to: folder.appendingPathComponent("audio.m4a"), seconds: 12)
         var video = DaemonCaptureManifest.Video(
@@ -143,30 +142,11 @@ struct DaemonVideoPlainCaptionsTests {
         return try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64 ?? 0
     }
 
-    private static func writeSegment(to url: URL, times: [Double], seconds: Double = 4) async throws {
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 160, AVVideoHeightKey: 320,
-        ])
-        input.expectsMediaDataInRealTime = false
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
-        writer.add(input)
-        #expect(writer.startWriting())
-        writer.startSession(atSourceTime: .zero)
-        var buffer: CVPixelBuffer?
-        CVPixelBufferCreate(nil, 160, 320, kCVPixelFormatType_32BGRA, nil, &buffer)
-        let picture = try #require(buffer)
-        CVPixelBufferLockBaseAddress(picture, [])
-        memset(CVPixelBufferGetBaseAddress(picture), 0xFF, CVPixelBufferGetBytesPerRow(picture) * 320)
-        CVPixelBufferUnlockBaseAddress(picture, [])
-        for time in times {
-            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
-            #expect(adaptor.append(picture, withPresentationTime: CMTime(seconds: time, preferredTimescale: 600)))
+    private static func samples(_ file: URL, x: Int, y: Int) async throws -> [(time: Double, green: UInt8)] {
+        // Reading waits for each picture too.
+        try await VideoExportQueue.run {
+            try await pictures(file).map { ($0.time, green($0.buffer, x: x, y: y)) }
         }
-        input.markAsFinished()
-        writer.endSession(atSourceTime: CMTime(seconds: seconds, preferredTimescale: 600))
-        await writer.finishWriting()
-        #expect(writer.status == .completed, "\(String(describing: writer.error))")
     }
 
     private static func pictures(_ url: URL) async throws -> [(time: Double, buffer: CVPixelBuffer)] {

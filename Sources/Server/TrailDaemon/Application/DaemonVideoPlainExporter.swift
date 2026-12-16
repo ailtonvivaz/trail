@@ -112,6 +112,7 @@ enum DaemonVideoPlainExporter {
                 directory: directory,
                 codec: codec,
                 rotateByHeldOrientation: rotateByHeldOrientation,
+                captions: captions,
                 to: file
             )
         }
@@ -123,6 +124,7 @@ enum DaemonVideoPlainExporter {
         directory: URL,
         codec: DaemonVideoCodec,
         rotateByHeldOrientation: Bool,
+        captions: [VideoCaption],
         to file: URL
     ) async throws -> DaemonVideoExport {
         let timeline = DaemonVideoTimelineReading.read(
