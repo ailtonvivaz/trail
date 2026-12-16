@@ -428,6 +428,28 @@ struct AndroidRunnerConnectionTests {
         #expect(await fixture.forward.closeCount == 1)
     }
 
+    @Test("A Runner that is already gone does not fail the shutdown that frees its resources")
+    func shutdownOfALostRunnerProvesAbsence() async throws {
+        // Regression test: a killed Runner made every device stop fail with
+        // `runner_unavailable` ("could not prove resource absence"), one
+        // `android-runner-private-channel` failure per lost Session.
+        let fixture = try Self.makeFixture()
+        let connection = try await AndroidRunnerConnection.open(
+            transport: fixture.transport,
+            expectation: fixture.expectation,
+            secret: fixture.secret,
+            clock: FakeRuntimeClock(),
+        )
+        try await fixture.socket.close()
+
+        let shutdown = await connection.shutdown()
+
+        #expect(shutdown.resourceAbsenceProven)
+        #expect(shutdown.failures.isEmpty)
+        #expect(await fixture.responder.shutdownCount == 0)
+        #expect(await fixture.forward.closeCount == 1)
+    }
+
     @Test("An uncertain action fences queued mutations before the gate releases", .timeLimit(.minutes(1)))
     func uncertainInputRejectsQueuedMutationBeforeDispatch() async throws {
         let clock = FakeRuntimeClock()

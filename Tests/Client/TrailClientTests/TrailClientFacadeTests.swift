@@ -192,6 +192,55 @@ struct TrailClientFacadeTests {
         #expect(await wire.shutdownCount() == 1)
     }
 
+    @Test("A device whose shutdown fails once is retried and the daemon still stops")
+    func shutdownRetriesATransientDeviceFailure() async throws {
+        let state = loadedState(token: "token")
+        let running = RunningDaemon(
+            daemonBootID: "boot-one",
+            processID: 40,
+            baseURL: state.registry.baseURL,
+            protocolVersion: state.registry.protocolVersion
+        )
+        let lifecycle = LifecycleStub(
+            status: .running(running), ensureStates: Array(repeating: state, count: 8), existingStates: [state]
+        )
+        let wire = WireRecorder(deviceList: mixedDeviceList(), stopFailuresPerDevice: 1)
+        let client = makeClient(lifecycle: lifecycle, wire: wire)
+
+        let result = try await client.shutdownDaemonAndDevices()
+
+        #expect(result?.accepted == true)
+        #expect(await wire.deviceStopCalls() == [sampleDeviceID, sampleDeviceID])
+        #expect(await wire.shutdownCount() == 1)
+    }
+
+    @Test("A device that still fails is named, and the daemon stays up")
+    func shutdownNamesTheDeviceThatFailedTwice() async throws {
+        let state = loadedState(token: "token")
+        let running = RunningDaemon(
+            daemonBootID: "boot-one",
+            processID: 40,
+            baseURL: state.registry.baseURL,
+            protocolVersion: state.registry.protocolVersion
+        )
+        let lifecycle = LifecycleStub(
+            status: .running(running), ensureStates: Array(repeating: state, count: 8), existingStates: [state]
+        )
+        let wire = WireRecorder(deviceList: mixedDeviceList(), stopFailuresPerDevice: 2)
+        let client = makeClient(lifecycle: lifecycle, wire: wire)
+
+        do {
+            _ = try await client.shutdownDaemonAndDevices()
+            Issue.record("A device that did not shut down must fail the shutdown")
+        } catch let error as TrailClientError {
+            #expect(error.code == .hostTransportUnavailable)
+            #expect(error.details.filter { $0.key == "failedDevice" }.map(\.value) == [sampleDeviceList().devices[0].name])
+            #expect(error.details.filter { $0.key == "failedDeviceId" }.map(\.value) == [sampleDeviceID])
+        }
+        #expect(await wire.deviceStopCalls() == [sampleDeviceID, sampleDeviceID])
+        #expect(await wire.shutdownCount() == 0)
+    }
+
     @Test("an operation reloads credentials and retries once after 401")
     func devicesRefreshCredentialOnce() async throws {
         let initial = loadedState(token: "expired-token", bootID: "boot-one")
@@ -970,6 +1019,7 @@ private actor WireRecorder {
     private let terminalError: TrailClientError?
     private let healthBootID: String
     private let deviceList: DeviceList
+    private let stopFailuresPerDevice: Int
     private var observedTokens: [String] = []
     private var observedDeviceStartCalls: [String] = []
     private var observedDeviceStopCalls: [String] = []
@@ -987,7 +1037,9 @@ private actor WireRecorder {
         terminalError: TrailClientError? = nil,
         healthBootID: String = "boot-one",
         deviceList: DeviceList = sampleDeviceList(),
+        stopFailuresPerDevice: Int = 0,
     ) {
+        self.stopFailuresPerDevice = stopFailuresPerDevice
         self.unauthorizedTokens = unauthorizedTokens
         self.terminalError = terminalError
         self.healthBootID = healthBootID
@@ -1029,6 +1081,13 @@ private actor WireRecorder {
     func stopDevice(token: String, deviceID: String) throws -> DeviceStopReceipt {
         try admit(token)
         observedDeviceStopCalls.append(deviceID)
+        if observedDeviceStopCalls.filter({ $0 == deviceID }).count <= stopFailuresPerDevice {
+            throw TrailClientError(
+                code: .hostTransportUnavailable,
+                message: "The Android Emulator shutdown command failed.",
+                retryable: true
+            )
+        }
         guard let device = deviceList.devices.first(where: { $0.deviceID == deviceID }) else {
             throw TrailClientError(code: .deviceNotFound, message: "Unknown device in test.")
         }

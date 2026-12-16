@@ -124,8 +124,13 @@ protocol DesktopServicing:
 {
     func ensureDaemon() async throws -> DesktopDaemonIdentity
     /// Stops this build's daemon (the CLI's `trail daemon stop`), with `shuttingDownDevices` its
-    /// started devices first (`--shutdown-devices`); never starts one.
-    func shutdownDaemon(shuttingDownDevices: Bool) async throws
+    /// started devices first (`--shutdown-devices`); never starts one. `onProgress` receives the
+    /// names of the devices still shutting down. A device that fails to shut down throws a
+    /// `TrailClientError` whose `failedDevice` details name it, with the daemon still up.
+    func shutdownDaemon(
+        shuttingDownDevices: Bool,
+        onProgress: @escaping @Sendable (_ shuttingDown: [String]) -> Void
+    ) async throws
     func devices() async throws -> [DesktopDevice]
     func startDevice(deviceID: String) async throws -> DesktopDevice
     func stopDevice(deviceID: String) async throws -> DesktopDevice
@@ -226,9 +231,12 @@ actor TrailDesktopService: DesktopServicing {
         Self.daemon(try await client.ensureDaemon())
     }
 
-    func shutdownDaemon(shuttingDownDevices: Bool) async throws {
+    func shutdownDaemon(
+        shuttingDownDevices: Bool,
+        onProgress: @escaping @Sendable ([String]) -> Void
+    ) async throws {
         let result = shuttingDownDevices
-            ? try await client.shutdownDaemonAndDevices()
+            ? try await client.shutdownDaemonAndDevices(onProgress: onProgress)
             : try await client.shutdownDaemon()
         if result == nil {
             DesktopLog.runtime.debug("Daemon shutdown found no running daemon")

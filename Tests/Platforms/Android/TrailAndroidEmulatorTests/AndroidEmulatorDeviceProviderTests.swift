@@ -345,6 +345,55 @@ struct AndroidEmulatorDeviceProviderTests {
         ]))
     }
 
+    @Test("A shutdown command refused while the emulator goes off counts as stopped")
+    func refusedKillOfAnEmulatorGoingDownIsStopped() async throws {
+        let (result, kills) = try await stopWith(kills: [.failsWhileGoingDown])
+        #expect(result.device.observedState == .stopped)
+        #expect(kills == 1)
+    }
+
+    @Test("A shutdown command that fails once is retried once")
+    func failedKillIsRetriedOnce() async throws {
+        let (result, kills) = try await stopWith(kills: [.failsAndStays, .works])
+        #expect(result.device.observedState == .stopped)
+        #expect(kills == 2)
+    }
+
+    @Test("A shutdown command that keeps failing reports adb's exit status")
+    func twiceFailedKillReportsStatus() async throws {
+        do {
+            _ = try await stopWith(kills: [.failsAndStays, .failsAndStays])
+            Issue.record("Two failed shutdown commands must fail the stop")
+        } catch let error as TrailError {
+            #expect(error.code == .hostTransportUnavailable)
+            #expect(error.details.contains(.init(key: "adbStatus", value: "exited 1")))
+        }
+    }
+
+    private func stopWith(
+        kills: [StopProviderCommandExecutor.Kill]
+    ) async throws -> (DeviceStopResult, Int) {
+        // A guest that finished booting reads as started, not as changing: a kill that keeps failing is then reported.
+        let executor = StopProviderCommandExecutor(bootComplete: true, kills: kills)
+        let root = URL(fileURLWithPath: "/tmp/trail-android-stop-retry-test")
+        let provider = AndroidEmulatorAdapter(
+            tools: Self.tools,
+            configuration: AndroidEmulatorConfiguration(
+                dataDirectory: root,
+                developmentArtifactDirectory: root,
+                packagedArtifactDirectory: root,
+                stopPollIntervalNanoseconds: 1
+            ),
+            commandExecutor: executor,
+            avdIsInstalled: { _, _ in true },
+            clock: FixedClock(value: 99)
+        )
+        let deviceID = try DeviceID(namespace: .androidEmulator, nativeIdentifier: "Pixel_API_36")
+        let result = try await provider.stopDevice(deviceID)
+        let count = await executor.arguments().filter { $0 == ["-s", "emulator-5554", "emu", "kill"] }.count
+        return (result, count)
+    }
+
     @Test("Restart reboots the guest in place and waits for a new completed boot")
     func restartRebootsGuestAndWaitsForNewBoot() async throws {
         let executor = RebootProviderCommandExecutor()
@@ -742,8 +791,13 @@ private actor StopProviderCommandExecutor: AndroidCommandExecuting {
     private var stopped = false
     private var observedArguments: [[String]] = []
 
-    init(bootComplete: Bool) {
+    /// What `emu kill` does, per call: the first entries answer the first calls.
+    enum Kill { case works, failsWhileGoingDown, failsAndStays }
+    private var kills: [Kill]
+
+    init(bootComplete: Bool, kills: [Kill] = [.works]) {
         self.bootComplete = bootComplete
+        self.kills = kills
     }
 
     func run(
@@ -769,8 +823,20 @@ private actor StopProviderCommandExecutor: AndroidCommandExecuting {
         case ["-s", "emulator-5554", "emu", "avd", "snapshot", "save", AndroidEmulatorQuickbootSnapshot.name]:
             output = "OK\n"
         case ["-s", "emulator-5554", "emu", "kill"]:
-            stopped = true
-            output = "OK\n"
+            switch kills.isEmpty ? .works : kills.removeFirst() {
+            case .works:
+                stopped = true
+                output = "OK\n"
+            case .failsWhileGoingDown:
+                stopped = true
+                return AndroidCommandResult(
+                    termination: .exited(1), standardOutput: "", standardError: "error: closed\n"
+                )
+            case .failsAndStays:
+                return AndroidCommandResult(
+                    termination: .exited(1), standardOutput: "", standardError: "error: device offline\n"
+                )
+            }
         default:
             throw TrailError(code: .internal, message: "Unexpected Android stop command.")
         }

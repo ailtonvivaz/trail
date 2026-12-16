@@ -14,20 +14,105 @@ extension TrailClient {
         }
     }
 
+    /// Most devices shut down at once: each one saves its own state first, so a few in parallel
+    /// are faster than one by one, and the host is not flooded by many.
+    static let maximumConcurrentDeviceShutdowns = 3
+
     /// Stops the running daemon after shutting down every started simulator and emulator it sees:
-    /// `trail daemon stop --shutdown-devices` and the Desktop's Stop Trail with its checkbox.
+    /// `trail daemon stop --shutdown-devices` and the Desktop's Quit Trail Completely with its checkbox.
     /// Physical devices stay on: Trail never stops real hardware, so they neither get a stop nor
-    /// block the shutdown. Never starts a daemon (`nil`: none was running). A virtual device that
-    /// fails to shut down stops here, with the daemon still up, so nothing reads as stopped that is not.
-    public func shutdownDaemonAndDevices() async throws -> DaemonShutdownResult? {
+    /// block the shutdown. Never starts a daemon (`nil`: none was running).
+    ///
+    /// Devices shut down in parallel (a few at a time). A failed one is tried once more; a device that
+    /// turns out off afterwards counts as shut down. When some still fail, every other device has
+    /// been given its turn, the daemon stays up (nothing reads as stopped that is not) and the error
+    /// names them: `hostTransportUnavailable` with one `failedDevice` detail (the device's name) and
+    /// one `failedDeviceId` detail per device. `onProgress` receives the names still shutting down.
+    public func shutdownDaemonAndDevices(
+        onProgress: (@Sendable (_ shuttingDown: [String]) -> Void)? = nil
+    ) async throws -> DaemonShutdownResult? {
         guard case .running = await daemonStatus() else { return nil }
         let started = try await devices().devices.filter {
             $0.observedState == .started && $0.environment != .physical
         }
-        for device in started {
-            _ = try await stopDevice(deviceID: device.deviceID)
-        }
+        let failures = await shutDown(started, onProgress: onProgress)
+        try Task.checkCancellation()
+        guard failures.isEmpty else { throw Self.devicesShutdownError(failures) }
         return try await shutdownDaemon()
+    }
+
+    private static let shutdownLogger = TrailLogger(.client, "device-shutdown")
+
+    private struct DeviceShutdownFailure: Sendable {
+        let deviceID: String
+        let name: String
+    }
+
+    private func shutDown(
+        _ devices: [DeviceDescriptor],
+        onProgress: (@Sendable ([String]) -> Void)?
+    ) async -> [DeviceShutdownFailure] {
+        let pending = DeviceShutdownProgress(names: [], report: onProgress)
+        var failures: [DeviceShutdownFailure] = []
+        await withTaskGroup(of: DeviceShutdownFailure?.self) { group in
+            var remaining = devices[...]
+            func addNext() {
+                guard let device = remaining.popFirst() else { return }
+                group.addTask { [self] in
+                    await pending.began(device.name)
+                    let failure = await shutDownOnce(device)
+                    await pending.finished(device.name)
+                    return failure
+                }
+            }
+            for _ in 0..<Self.maximumConcurrentDeviceShutdowns { addNext() }
+            while let result = await group.next() {
+                if let result { failures.append(result) }
+                addNext()
+            }
+        }
+        return failures
+    }
+
+    /// One device: stop it, once more when that failed, then trust what the device reports.
+    private func shutDownOnce(_ device: DeviceDescriptor) async -> DeviceShutdownFailure? {
+        for attempt in 1...2 {
+            do {
+                _ = try await withEnsuredWire { wire in
+                    try await wire.stopDevice(deviceID: device.deviceID)
+                }
+                return nil
+            } catch {
+                Self.shutdownLogger.warning(
+                    "Device shutdown failed",
+                    ["device": .id(device.deviceID), "attempt": .public(attempt), "error": .error(error)]
+                )
+                if error is CancellationError { break }
+            }
+        }
+        if let list = try? await devices(),
+           let now = list.devices.first(where: { $0.deviceID == device.deviceID }),
+           now.observedState == .stopped
+        {
+            return nil
+        }
+        return DeviceShutdownFailure(deviceID: device.deviceID, name: device.name)
+    }
+
+    private static func devicesShutdownError(_ failures: [DeviceShutdownFailure]) -> TrailClientError {
+        let failures = failures.sorted { $0.name < $1.name }
+        let names = failures.map(\.name).joined(separator: ", ")
+        return TrailClientError(
+            code: .hostTransportUnavailable,
+            message: "These devices did not shut down, so the Trail daemon is still running: \(names).",
+            retryable: true,
+            details: failures.flatMap {
+                [
+                    TrailErrorDetail(key: "failedDevice", value: $0.name),
+                    TrailErrorDetail(key: "failedDeviceId", value: $0.deviceID),
+                ]
+            }
+        )
     }
 
     public func devices() async throws -> DeviceList {
@@ -1491,5 +1576,26 @@ extension TrailClient {
                 details: [.init(key: "field", value: "trafficId")],
             )
         }
+    }
+}
+
+/// The names of the devices shutting down at this moment, reported on every change.
+private actor DeviceShutdownProgress {
+    private var names: [String]
+    private let report: (@Sendable ([String]) -> Void)?
+
+    init(names: [String], report: (@Sendable ([String]) -> Void)?) {
+        self.names = names
+        self.report = report
+    }
+
+    func began(_ name: String) {
+        names.append(name)
+        report?(names)
+    }
+
+    func finished(_ name: String) {
+        if let index = names.firstIndex(of: name) { names.remove(at: index) }
+        report?(names)
     }
 }

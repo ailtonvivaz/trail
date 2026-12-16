@@ -36,6 +36,8 @@ struct MenuBarPresentation {
     let icon: Icon
     /// Trail's state, only when it is not ready (the icon already says "ready").
     let status: LocalizedStringResource?
+    /// The devices Quit Trail waits for, under the status line while it shuts them down.
+    let shuttingDownDeviceNames: [String]
     /// Started (or settling) devices first, the rest in "Other Devices"; both empty while Trail
     /// is not ready, when the devices are unknown.
     let startedDevices: [Device]
@@ -57,10 +59,12 @@ struct MenuBarPresentation {
         phase: DesktopRuntimeOperabilityPhase,
         quitting: Bool = false,
         shuttingDownDevices: Bool = false,
+        shuttingDownDeviceNames: [String] = [],
         devices: [DesktopDevice],
         detachedDeviceIDs: Set<String>,
         onboardingCompleted: Bool = true
     ) {
+        self.shuttingDownDeviceNames = quitting && shuttingDownDevices ? shuttingDownDeviceNames : []
         let running: Bool
         var newer: NewerTrailInfo?
         if case let .failed(error) = daemon, error.newerTrail != nil, !quitting {
