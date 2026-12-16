@@ -11,12 +11,14 @@ public enum ScenarioLimits {
     public static let depth = 64
     /// One scalar, in UTF-8 bytes.
     public static let scalarBytes = 65_536
-    /// `*` characters anywhere in one file, quoted or not. Every alias needs one, and `n` aliases
-    /// can multiply a node at most about 3^(n/3) times, so this bounds the work Yams does on an
-    /// alias even if the text scan misses it.
-    public static let asterisks = 32
-    /// Nodes the reader visits across all its walks of one file.
-    public static let nodeVisits = 2_000_000
+    /// `*` characters that could start an alias (after a blank, a line start or one of `[{,:`), anywhere in
+    /// one file, quoted or not. Every alias needs one, and `n` aliases can multiply a node at most
+    /// about 3^(n/3) times, so this bounds the work Yams does on an alias even if the text scan
+    /// misses it. A `*` inside a word (`*bold*`, `a*b`) never starts one and is not counted.
+    public static let asterisks = 40
+    /// Nodes the reader visits across all its walks of one file: a file of the size limit holds
+    /// about half a million nodes at most, and each of the four walks visits each once.
+    public static let nodeVisits = 4_000_000
     public static let steps = 1_000
     public static let variables = 200
 }
@@ -32,14 +34,47 @@ enum ScenarioSourceGuard {
             )
         }
         let bytes = Array(source.utf8)
-        if let found = unicodeLineBreak(in: bytes) { return found }
+        if let found = unsupportedText(in: bytes) { return found }
         var scanner = Scanner(bytes: bytes)
-        return scanner.run()
+        if let found = scanner.run() { return found }
+        return tooManyAsterisks(in: bytes)
     }
 
-    /// libyaml also ends a line at U+0085, U+2028 and U+2029; the scan below ends it only at
-    /// `\n` and `\r`, so a text that holds one could hide a token from it. Refused, at its position.
-    private static func unicodeLineBreak(in bytes: [UInt8]) -> ScenarioDiagnostic? {
+    /// A backstop that holds whatever the scan misses: an alias needs a `*` that follows a blank, a
+    /// line start or a flow indicator, so the count bounds what Yams can do with aliases. Read after
+    /// the scan, so a real alias is reported at itself.
+    private static func canStartAlias(after previous: UInt8?) -> Bool {
+        guard let previous else { return true }
+        return [" ", "\t", "\n", "\r", "[", "{", ",", ":"].contains(Character(UnicodeScalar(previous)))
+    }
+
+    private static func tooManyAsterisks(in bytes: [UInt8]) -> ScenarioDiagnostic? {
+        var line = 1
+        var lineStart = 0
+        var asterisks = 0
+        for (index, byte) in bytes.enumerated() {
+            if byte == UInt8(ascii: "*"), canStartAlias(after: index > 0 ? bytes[index - 1] : nil) {
+                asterisks += 1
+                if asterisks > ScenarioLimits.asterisks {
+                    let column = bytes[lineStart..<index].reduce(1) { $0 + ($1 & 0xC0 != 0x80 ? 1 : 0) }
+                    return problem(
+                        .init(line: line, column: column),
+                        "The file has more than \(ScenarioLimits.asterisks) `*` characters that start a word; a Scenario has no aliases, so this many is refused."
+                    )
+                }
+            } else if byte == UInt8(ascii: "\n") || (byte == UInt8(ascii: "\r") && bytes[safe: index + 1] != UInt8(ascii: "\n")) {
+                line += 1
+                lineStart = index + 1
+            }
+        }
+        return nil
+    }
+
+    /// Text the scan below cannot read the way libyaml does, or that would let it be fooled, refused at its position:
+    /// - libyaml also ends a line at U+0085, U+2028 and U+2029; the scan ends it only at `\n` and `\r`.
+    /// - libyaml skips a U+FEFF at the start of any line and the scan would read it as text, so what
+    ///   follows could pass unseen. A leading one is removed by the caller before the guard runs.
+    private static func unsupportedText(in bytes: [UInt8]) -> ScenarioDiagnostic? {
         var line = 1
         var column = 1
         var index = 0
@@ -52,6 +87,12 @@ enum ScenarioSourceGuard {
                 return problem(
                     .init(line: line, column: column),
                     "The Unicode line separators U+0085, U+2028 and U+2029 are not supported; end a line with a line feed."
+                )
+            }
+            if byte == 0xEF, bytes[safe: index + 1] == 0xBB, bytes[safe: index + 2] == 0xBF {
+                return problem(
+                    .init(line: line, column: column),
+                    "The byte order mark U+FEFF is only allowed once, at the start of the file."
                 )
             }
             if byte == UInt8(ascii: "\n") || (byte == UInt8(ascii: "\r") && bytes[safe: index + 1] != UInt8(ascii: "\n")) {
@@ -280,7 +321,10 @@ enum ScenarioSourceGuard {
                     if expectToken, flowDepth == 0 {
                         // A plain scalar never starts with `|` or `>`: this is a block scalar header,
                         // and its indented lines are text.
-                        blockParent = (firstTokenColumn == nil || firstTokenColumn == column) ? dashColumn : (firstTokenColumn ?? entry)
+                        let owner = (firstTokenColumn == nil || firstTokenColumn == column) ? dashColumn : (firstTokenColumn ?? entry)
+                        // A header alone on its line (`key:` then `|`) has no dash or key before it
+                        // on this line: its owner is the enclosing collection, one level up.
+                        blockParent = owner >= 0 ? owner : (indents.dropLast().last ?? -1)
                         index = skipToBreak(from: cursor + 1)
                         return nil
                     }
