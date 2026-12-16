@@ -29,7 +29,7 @@ public struct ScreenVideoCaption: Codable, Sendable, Hashable {
 /// - Captions never overlap (a subtitle track shows one at a time): one that would run into the
 ///   next ends where the next begins. Nothing runs past the video's end.
 /// - A caption cut short also says when its whole text would have ended (`wholeEnd`), at the pace
-///   the same voice kept in the phrases it said to their end, so what is drawn can follow the voice
+///   the same voice kept in the longest phrase it said to its end, so what is drawn can follow the voice
 ///   and leave out what it never reached.
 public enum ScreenVideoCaptions {
     /// How long the normal speech rate takes per character, for a phrase whose end the device does
@@ -104,21 +104,20 @@ public enum ScreenVideoCaptions {
         let interrupted: Bool?
     }
 
-    /// How long this video's voice takes per character, from what it said to the end.
+    /// How long this video's voice takes per character, from the longest phrase it said to its end: a
+    /// short one is mostly the silence around it, which would make a long one seem slower than it is.
     private struct Pace {
-        private var characters = 0
-        private var nanoseconds: UInt64 = 0
+        private var longest: (characters: Int, nanoseconds: UInt64)?
 
         mutating func add(_ run: Run) {
-            guard run.interrupted == false, let end = run.end, end > run.start else { return }
-            characters += run.characters
-            nanoseconds += end - run.start
+            guard run.interrupted == false, let end = run.end, end > run.start, run.characters > longest?.characters ?? 0 else { return }
+            longest = (run.characters, end - run.start)
         }
 
         /// The estimate of the normal rate when the voice said nothing to its end.
         func length(of count: Int) -> UInt64 {
-            guard characters > 0 else { return UInt64(count) * estimatedNanosecondsPerCharacter }
-            return UInt64(Double(nanoseconds) / Double(characters) * Double(count))
+            guard let longest else { return UInt64(count) * estimatedNanosecondsPerCharacter }
+            return UInt64(Double(longest.nanoseconds) / Double(longest.characters) * Double(count))
         }
     }
 

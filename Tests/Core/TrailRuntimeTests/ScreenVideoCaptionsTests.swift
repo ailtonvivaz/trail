@@ -81,17 +81,20 @@ struct ScreenVideoCaptionsTests {
         #expect(captions.map(\.text) == ["Sign in to see more. Button"])
     }
 
-    @Test("a phrase cut short ends at the cut and tells its whole length, at the pace of those said to the end")
+    @Test("a phrase cut short ends at the cut and tells its whole length, at the pace of the longest one said to its end")
     func cutShort() {
         let captions = Self.captions([
             // 10 characters in one second, timed together.
             Self.said("12345", at: 0, until: Self.second, cut: false, group: "r1"),
             Self.said("67890", at: 0, until: Self.second, cut: false, group: "r1"),
+            // A short one is slower by the silence around it, and is not the pace.
+            Self.said("OK", at: Self.second, until: 2 * Self.second, cut: false, group: "r3"),
             // Cut: its own pace is not counted.
             Self.said("12345678901234567890", at: 2 * Self.second, until: 3 * Self.second, cut: true, group: "r2"),
         ])
         #expect(captions == [
             ScreenVideoCaption(text: "12345, 67890", start: 0, end: Self.second),
+            ScreenVideoCaption(text: "OK", start: Self.second, end: 2 * Self.second),
             ScreenVideoCaption(text: "12345678901234567890", start: 2 * Self.second, end: 3 * Self.second, wholeEnd: 4 * Self.second),
         ])
     }
