@@ -1064,9 +1064,16 @@ private class AndroidInputNode(val node: AccessibilityNodeInfo) : AutoCloseable 
     get() = readNode { node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT } }
   fun refresh(): Boolean = readNode { node.refresh() }
 
-  fun editingState() = RunnerEditingState(
-    accessibilityTextForReplacement(text, isShowingHintText).orEmpty(), selectionStart, selectionEnd,
-  )
+  fun editingState(): RunnerEditingState {
+    val shown = text
+    val hint = isShowingHintText
+    return RunnerEditingState(
+      text = accessibilityTextForReplacement(shown, hint).orEmpty(),
+      start = selectionStart,
+      end = selectionEnd,
+      empty = isEmptyField(shown, hint, password),
+    )
+  }
 
   fun insertion(inserted: String): String = replacementText(
     existing = accessibilityTextForReplacement(text, isShowingHintText),

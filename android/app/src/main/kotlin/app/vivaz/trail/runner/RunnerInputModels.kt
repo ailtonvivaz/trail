@@ -200,9 +200,20 @@ internal fun pacedMotionEventTimeMilliseconds(
   return maxOf(targetMilliseconds, nowMilliseconds())
 }
 
-/** Capture selection and text together. Replacing a stale selection can destroy concurrent edits. */
-internal class RunnerEditingState(val text: String, val start: Int, val end: Int) {
+/**
+ * Capture selection and text together. Replacing a stale selection can destroy concurrent edits.
+ *
+ * [empty]: the field itself says it has no text ([isEmptyField]).
+ */
+internal class RunnerEditingState(
+  val text: String,
+  val start: Int,
+  val end: Int,
+  val empty: Boolean = false,
+) {
   fun inserting(inserted: String, current: RunnerEditingState): String {
+    // An empty field has one place to insert at, whatever it reports as its selection.
+    if (empty && current.empty) return inserted
     if (current.text != text || current.start != start || current.end != end ||
       start !in 0..text.length || end !in start..text.length
     ) throw RunnerCommandError.targetNotActionable(
@@ -370,6 +381,16 @@ internal fun accessibilityTextForReplacement(
   accessibilityText: String?,
   isShowingHintText: Boolean,
 ): String? = if (isShowingHintText) null else accessibilityText
+
+/**
+ * Whether a field says it holds no text. Android gives an empty field its hint as text, or none at all
+ * when it has no hint; a [password] field's text is withheld, so it never says it is empty.
+ */
+internal fun isEmptyField(
+  accessibilityText: String?,
+  isShowingHintText: Boolean,
+  password: Boolean,
+): Boolean = !password && (isShowingHintText || accessibilityText.isNullOrEmpty())
 
 internal fun RunnerPixelRect.logicalRect(scale: Double): RunnerScreenRectPayload =
   RunnerScreenRectPayload(

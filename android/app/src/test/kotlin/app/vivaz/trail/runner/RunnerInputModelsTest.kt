@@ -466,4 +466,23 @@ class RunnerInputModelsTest {
     val missing = RunnerEditingState("abcd", -1, -1)
     assertThrows(RunnerCommandError::class.java) { missing.inserting("x", missing) }
   }
+
+  @Test
+  fun `directed insertion needs no selection in an empty field and still refuses a concurrent edit`() {
+    val empty = RunnerEditingState("", -1, -1, empty = true)
+    assertEquals("x", empty.inserting("x", RunnerEditingState("", -1, -1, empty = true)))
+    // Taking focus can place the cursor between the two readings.
+    assertEquals("x", empty.inserting("x", RunnerEditingState("", 0, 0, empty = true)))
+
+    // Someone typed meanwhile, or the field stopped saying what it holds.
+    for (current in listOf(RunnerEditingState("a", 1, 1), RunnerEditingState("", -1, -1))) {
+      assertThrows(RunnerCommandError::class.java) { empty.inserting("x", current) }
+    }
+  }
+
+  @Test
+  fun `a password field never says it is empty`() {
+    assertFalse(isEmptyField(null, isShowingHintText = false, password = true))
+    assertFalse(isEmptyField("Password", isShowingHintText = true, password = true))
+  }
 }
