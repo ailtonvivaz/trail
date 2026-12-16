@@ -170,6 +170,19 @@ struct RuntimeSynchronizationCapabilityTests {
         #expect(receipt.synchronization?.terminal == .timedOut)
         #expect(receipt.synchronization?.changed == false)
         #expect(receipt.synchronization?.observationCount == 3)
+        // Reads completed after the action, so the screen it ended on is one a scroll can use; a
+        // wait that failed before its first read holds only the screen from before the action.
+        let ended = try #require(receipt.synchronization)
+        #expect(ended.snapshotAfterSettling == ended.terminalSnapshot)
+        let beforeAnyRead = SynchronizationResult(
+            mode: .settled,
+            terminal: .timedOut,
+            changed: false,
+            observationCount: 0,
+            terminalSnapshot: ended.terminalSnapshot,
+            timing: ended.timing
+        )
+        #expect(beforeAnyRead.snapshotAfterSettling == nil)
         #expect(await fixture.adapter.recordedEvents().filter { $0.stage == .input }.count == 1)
         await Self.shutdownAndExpectDrained(fixture)
     }
@@ -340,6 +353,118 @@ struct RuntimeSynchronizationCapabilityTests {
         await Self.shutdownAndExpectDrained(fixture)
     }
 
+    @Test("A visual baseline slower than the wait can afford is dropped and the action still settles on the tree")
+    func slowVisualBaselineFallsBackToSemantic() async throws {
+        // A physical phone whose every visual sample (a screenshot over USB) takes 2 s against a
+        // 3 s wait. The baseline may take half of it, so the visual signal is dropped before the
+        // gesture, instead of the action failing.
+        let clock = FakeRuntimeClock()
+        let fixture = try Self.makeFixture(
+            visualSubscription: SlowVisualSubscription(
+                clock: clock,
+                sampleNanoseconds: Self.milliseconds(2_000),
+                sample: try Self.visualSample(fill: 0, sequence: 1)
+            ),
+            clock: clock
+        )
+        let changed = try Self.observation(label: "Done", offset: 24)
+        await fixture.adapter.setPerceptionSequence(
+            [fixture.baseline, changed, changed, changed],
+            applicationID: Self.applicationID
+        )
+        let request = try InputActionRequest(
+            actionID: Self.actionID(6),
+            action: .physical(.swipe(
+                from: NormalizedPoint(x: 0.5, y: 0.7),
+                to: NormalizedPoint(x: 0.5, y: 0.3),
+                duration: InputDuration(milliseconds: 350)
+            )),
+            completion: InputCompletionPolicy(
+                mode: .settled,
+                signal: .semanticAndVisual,
+                applicationID: Self.applicationID,
+                timeoutMilliseconds: 3_000,
+                pollIntervalMilliseconds: 10,
+                quietWindowMilliseconds: 20
+            )
+        )
+
+        let action = Task {
+            try await fixture.runtime.withSession(
+                deviceID: fixture.device.deviceID,
+                owner: try Self.owner("slow-baseline")
+            ) { try await $0.performInput(request) }
+        }
+        await fixture.clock.advance(toSleepUntil: Self.milliseconds(1_500))
+        await fixture.clock.advance(toSleepUntil: Self.milliseconds(1_510))
+        await fixture.clock.advance(toSleepUntil: Self.milliseconds(1_520))
+        let receipt = try await action.value
+
+        #expect(receipt.outcome == .performed)
+        #expect(receipt.synchronization?.signal == .semantic)
+        #expect(receipt.synchronization?.terminal == .settled)
+        #expect(receipt.synchronization?.snapshotAfterSettling != nil)
+        #expect(await fixture.adapter.recordedEvents().filter { $0.stage == .input }.count == 1)
+        await Self.shutdownAndExpectDrained(fixture)
+    }
+
+    @Test("A visual-only wait whose baseline never arrives sends nothing and keeps the Session")
+    func slowVisualBaselineWithoutTreeFailsBeforeDispatch() async throws {
+        let clock = FakeRuntimeClock()
+        let fixture = try Self.makeFixture(
+            visualSubscription: SlowVisualSubscription(
+                clock: clock,
+                sampleNanoseconds: Self.milliseconds(4_000),
+                sample: try Self.visualSample(fill: 0, sequence: 1)
+            ),
+            clock: clock
+        )
+        let swipe = try InputActionRequest(
+            actionID: Self.actionID(7),
+            action: .physical(.swipe(
+                from: NormalizedPoint(x: 0.5, y: 0.7),
+                to: NormalizedPoint(x: 0.5, y: 0.3),
+                duration: InputDuration(milliseconds: 350)
+            )),
+            completion: InputCompletionPolicy(
+                mode: .settled,
+                signal: .visual,
+                timeoutMilliseconds: 3_000,
+                pollIntervalMilliseconds: 10,
+                quietWindowMilliseconds: 20
+            )
+        )
+        let tap = try InputActionRequest(
+            actionID: Self.actionID(8),
+            action: .physical(.tap(point: NormalizedPoint(x: 0.5, y: 0.5)))
+        )
+
+        let action = Task {
+            try await fixture.runtime.withSession(
+                deviceID: fixture.device.deviceID,
+                owner: try Self.owner("slow-visual-only")
+            ) { access -> (TrailError?, ActionReceipt) in
+                var failure: TrailError?
+                do {
+                    _ = try await access.performInput(swipe)
+                } catch let error as TrailError {
+                    failure = error
+                }
+                // The same Session takes the next action: the slow sample did not retire it.
+                return (failure, try await access.performInput(tap))
+            }
+        }
+        // The baseline may take half the 3 s wait.
+        await fixture.clock.advance(toSleepUntil: Self.milliseconds(1_500))
+        let (failure, receipt) = try await action.value
+
+        #expect(failure?.code == .timeout)
+        #expect(failure?.details.contains { $0.key == "reason" && $0.value == "action_not_dispatched" } == true)
+        #expect(receipt.outcome == .performed)
+        #expect(await fixture.adapter.recordedEvents().filter { $0.stage == .input }.count == 1)
+        await Self.shutdownAndExpectDrained(fixture)
+    }
+
     private static let applicationID = "app.trail.fixture"
 
     private struct Fixture: Sendable {
@@ -351,7 +476,8 @@ struct RuntimeSynchronizationCapabilityTests {
     }
 
     private static func makeFixture(
-        visualSubscription: (any PlatformVisualObservationSubscription)? = nil
+        visualSubscription: (any PlatformVisualObservationSubscription)? = nil,
+        clock: FakeRuntimeClock = FakeRuntimeClock()
     ) throws -> Fixture {
         let device = try DeviceDescriptor(
             deviceID: DeviceID(namespace: .iOSSimulator, nativeIdentifier: "sync-device"),
@@ -400,7 +526,6 @@ struct RuntimeSynchronizationCapabilityTests {
             outputFixture: output,
             inputFixture: input
         )
-        let clock = FakeRuntimeClock()
         return Fixture(
             device: device,
             adapter: adapter,
@@ -544,4 +669,24 @@ private final class VisualSampleScript: PlatformVisualObservationSubscription, S
             state.cancelCount += 1
         }
     }
+}
+
+/// A visual subscription whose every sample takes `sampleNanoseconds` of the injected clock.
+private final class SlowVisualSubscription: PlatformVisualObservationSubscription, Sendable {
+    private let clock: any RuntimeClock
+    private let sampleNanoseconds: UInt64
+    private let sample: PlatformVisualSample
+
+    init(clock: any RuntimeClock, sampleNanoseconds: UInt64, sample: PlatformVisualSample) {
+        self.clock = clock
+        self.sampleNanoseconds = sampleNanoseconds
+        self.sample = sample
+    }
+
+    func latest() async throws -> PlatformVisualSample {
+        try await clock.sleep(untilMonotonicNanoseconds: clock.now() + sampleNanoseconds)
+        return sample
+    }
+
+    func cancel() {}
 }

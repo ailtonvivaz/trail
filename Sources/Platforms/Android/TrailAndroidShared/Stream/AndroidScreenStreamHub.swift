@@ -47,7 +47,7 @@ extension AndroidScreenStreamHubbing {
 
 /// Owns one warm Android producer and isolates each consumer behind a bounded mailbox.
 package final class AndroidScreenStreamHub: AndroidScreenStreamHubbing, Sendable {
-    private typealias VisualWaiter = CheckedContinuation<Result<PlatformVisualSample, TrailError>, Never>
+    private typealias VisualWaiter = VisualSampleWait
 
     private struct VisualOwner {
         var minimumSequence: UInt64
@@ -491,7 +491,7 @@ package final class AndroidScreenStreamHub: AndroidScreenStreamHubbing, Sendable
             }
             return waiters
         }
-        for waiter in waiters { waiter.resume(returning: .success(sample)) }
+        for waiter in waiters { waiter.finish(with: .success(sample)) }
     }
 
     private func receive(_ producer: ScreenStreamProducerStatistics) {
@@ -513,42 +513,68 @@ package final class AndroidScreenStreamHub: AndroidScreenStreamHubbing, Sendable
         }
     }
 
+    /// Waits for the next sample. A cancelled caller leaves at once: the sample can take seconds
+    /// (a screenshot over USB), and a deadline that fires meanwhile must not wait for it.
     private func latestVisualSample(for identifier: UUID) async throws -> PlatformVisualSample {
-        let result: Result<PlatformVisualSample, TrailError> = await withCheckedContinuation {
-            continuation in
-            let disposition = state.withLock { state -> (PlatformVisualSample?, TrailError?, Bool) in
-                guard !state.stopped, var owner = state.visualOwners[identifier] else {
-                    return (nil, state.terminalError ?? TrailError(
-                        code: .cancelled,
-                        message: "The Android visual observation subscription is closed."
-                    ), false)
-                }
-                guard owner.waiter == nil else {
-                    return (nil, TrailError(
-                        code: .claimConflict,
-                        message: "An Android visual subscription supports one pending latest call."
-                    ), false)
-                }
-                if let sample = state.latestVisualSample,
-                   sample.sequence >= owner.minimumSequence
-                {
-                    owner.minimumSequence = sample.sequence &+ 1
+        let waiter = VisualSampleWait()
+        let cancellation = TrailError(
+            code: .cancelled,
+            message: "The Android visual observation wait was cancelled."
+        )
+        return try await withTaskCancellationHandler {
+            let result: Result<PlatformVisualSample, TrailError> = await withCheckedContinuation {
+                continuation in
+                waiter.install(continuation)
+                guard !waiter.isFinished else { return }
+
+                let disposition = state.withLock { state -> (PlatformVisualSample?, TrailError?, Bool) in
+                    guard !state.stopped, var owner = state.visualOwners[identifier] else {
+                        return (nil, state.terminalError ?? TrailError(
+                            code: .cancelled,
+                            message: "The Android visual observation subscription is closed."
+                        ), false)
+                    }
+                    guard owner.waiter == nil else {
+                        return (nil, TrailError(
+                            code: .claimConflict,
+                            message: "An Android visual subscription supports one pending latest call."
+                        ), false)
+                    }
+                    if let sample = state.latestVisualSample,
+                       sample.sequence >= owner.minimumSequence
+                    {
+                        owner.minimumSequence = sample.sequence &+ 1
+                        state.visualOwners[identifier] = owner
+                        return (sample, nil, false)
+                    }
+                    guard !waiter.isFinished else { return (nil, cancellation, false) }
+                    owner.waiter = waiter
                     state.visualOwners[identifier] = owner
-                    return (sample, nil, false)
+                    return (nil, nil, true)
                 }
-                owner.waiter = continuation
-                state.visualOwners[identifier] = owner
-                return (nil, nil, true)
+                if let sample = disposition.0 {
+                    waiter.finish(with: .success(sample))
+                } else if let error = disposition.1 {
+                    waiter.finish(with: .failure(error))
+                } else if disposition.2 {
+                    source.requestVisualSample()
+                }
             }
-            if let sample = disposition.0 {
-                continuation.resume(returning: .success(sample))
-            } else if let error = disposition.1 {
-                continuation.resume(returning: .failure(error))
-            } else if disposition.2 {
-                source.requestVisualSample()
-            }
+            return try result.get()
+        } onCancel: {
+            // Leave the owner first: a sample that lands meanwhile stays cached for the next call
+            // instead of going to a waiter that is already finished.
+            self.removeVisualWait(waiter, for: identifier)
+            waiter.finish(with: .failure(cancellation))
         }
-        return try result.get()
+    }
+
+    private func removeVisualWait(_ waiter: VisualWaiter, for identifier: UUID) {
+        state.withLock { state in
+            guard var owner = state.visualOwners[identifier], owner.waiter === waiter else { return }
+            owner.waiter = nil
+            state.visualOwners[identifier] = owner
+        }
     }
 
     private func requestKeyframe() {
@@ -571,7 +597,7 @@ package final class AndroidScreenStreamHub: AndroidScreenStreamHubbing, Sendable
         let waiter = state.withLock { state -> VisualWaiter? in
             state.visualOwners.removeValue(forKey: identifier)?.waiter
         }
-        waiter?.resume(returning: .failure(TrailError(
+        waiter?.finish(with: .failure(TrailError(
             code: .cancelled,
             message: "The Android visual observation subscription is closed."
         )))
@@ -608,7 +634,7 @@ package final class AndroidScreenStreamHub: AndroidScreenStreamHubbing, Sendable
                     code: .cancelled,
                     message: "The Android screen stream hub is closed."
                 )
-                for waiter in waiters { waiter.resume(returning: .failure(visualError)) }
+                for waiter in waiters { waiter.finish(with: .failure(visualError)) }
 
                 guard shouldStopSource else {
                     return SessionTeardownReport(resourceAbsenceProven: true)
@@ -717,5 +743,59 @@ private final class AndroidHubVisualObservationSubscription: PlatformVisualObser
             return true
         }
         if shouldCancel { onCancel() }
+    }
+}
+
+/// One pending `latest()` call. It can be finished by a sample, by the subscription closing or by
+/// the caller's cancellation, in any order, and resumes its continuation exactly once.
+private final class VisualSampleWait: Sendable {
+    typealias Continuation = CheckedContinuation<
+        Result<PlatformVisualSample, TrailError>, Never
+    >
+
+    private enum State {
+        case pending
+        case waiting(Continuation)
+        case finished(Result<PlatformVisualSample, TrailError>)
+    }
+
+    private let state = Mutex<State>(.pending)
+
+    var isFinished: Bool {
+        state.withLock { state in
+            if case .finished = state { return true }
+            return false
+        }
+    }
+
+    func install(_ continuation: Continuation) {
+        let immediate = state.withLock { state -> Result<PlatformVisualSample, TrailError>? in
+            switch state {
+            case .pending:
+                state = .waiting(continuation)
+                return nil
+            case .waiting:
+                preconditionFailure("A visual sample wait continuation can only be installed once.")
+            case let .finished(result):
+                return result
+            }
+        }
+        if let immediate { continuation.resume(returning: immediate) }
+    }
+
+    func finish(with result: Result<PlatformVisualSample, TrailError>) {
+        let continuation = state.withLock { state -> Continuation? in
+            switch state {
+            case .pending:
+                state = .finished(result)
+                return nil
+            case let .waiting(continuation):
+                state = .finished(result)
+                return continuation
+            case .finished:
+                return nil
+            }
+        }
+        continuation?.resume(returning: result)
     }
 }

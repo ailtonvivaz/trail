@@ -64,6 +64,20 @@ struct TrailClientErrorGuidanceTests {
         #expect(error("pairing_rejected").guidance(for: .cli) == nil)
     }
 
+    @Test("a timeout before the action was sent says repeating it is safe")
+    func timeoutBeforeDispatch() {
+        let notSent = TrailClientError(
+            code: .timeout,
+            message: "Daemon text.",
+            details: [.init(key: "reason", value: "action_not_dispatched")]
+        )
+        #expect(notSent.guidance(for: .cli)?.contains("nothing was sent") == true)
+        #expect(notSent.guidance(for: .cli)?.contains("Do not repeat") == false)
+        #expect(notSent.guidance(for: .mcp)?.contains("repeating this tool is safe") == true)
+        let unknown = TrailClientError(code: .timeout, message: "Daemon text.")
+        #expect(unknown.guidance(for: .cli)?.contains("Do not repeat an action with an uncertain outcome") == true)
+    }
+
     @Test("a capability a physical device lacks says why on MCP too, and not to retry")
     func physicalUnsupported() {
         func error(_ capability: String) -> TrailClientError {

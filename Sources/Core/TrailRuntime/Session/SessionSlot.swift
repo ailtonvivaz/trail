@@ -2692,19 +2692,44 @@ actor SessionSlot {
             let semanticBaseline = request.completion.signal.includesSemantic
                 ? groundingBaseline
                 : nil
-            let visualBaseline: VisualObservation? = if let visualSubscription {
-                try await Self.makeVisualObservation(
-                    sample: Self.latestVisualSample(
-                        from: visualSubscription,
-                        deadline: deadline,
-                        clock: clock,
-                    ),
-                    deviceID: deviceID,
-                    token: token,
-                    mutationSequence: priorMutationSequence,
-                )
+            // The baseline the visual signal compares against is read before anything is sent. A
+            // device whose sample takes longer than the wait can afford (a screenshot over USB)
+            // never gets a baseline (it may take half the wait): with a semantic signal beside it
+            // the wait goes on without the visual one, and without it nothing was sent, so the
+            // action fails untouched.
+            let visualBaseline: VisualObservation?
+            let settleSubscription: (any PlatformVisualObservationSubscription)?
+            let settlePolicy: InputCompletionPolicy
+            if let visualSubscription {
+                do {
+                    visualBaseline = try await Self.makeVisualObservation(
+                        sample: Self.latestVisualSample(
+                            from: visualSubscription,
+                            deadline: Self.visualBaselineDeadline(now: clock.now(), deadline: deadline),
+                            clock: clock,
+                        ),
+                        deviceID: deviceID,
+                        token: token,
+                        mutationSequence: priorMutationSequence,
+                    )
+                    settleSubscription = visualSubscription
+                    settlePolicy = request.completion
+                } catch let error as TrailError where error.code == .timeout {
+                    guard let semanticOnly = request.completion.droppingVisualSignal() else {
+                        throw error.beforeDispatch().generationIntact()
+                    }
+                    RuntimeLog.debug(
+                        category: "synchronization",
+                        "visual_baseline_unavailable continuing=semantic"
+                    )
+                    visualBaseline = nil
+                    settleSubscription = nil
+                    settlePolicy = semanticOnly
+                }
             } else {
-                nil
+                visualBaseline = nil
+                settleSubscription = nil
+                settlePolicy = request.completion
             }
             let groundingFinishedAt = clock.now()
             guard groundingFinishedAt < deadline else {
@@ -2772,10 +2797,10 @@ actor SessionSlot {
                         } else {
                             nil
                         }
-                        let currentVisual: VisualObservation? = if let visualSubscription {
+                        let currentVisual: VisualObservation? = if let settleSubscription {
                             try await Self.makeVisualObservation(
                                 sample: Self.latestVisualSample(
-                                    from: visualSubscription,
+                                    from: settleSubscription,
                                     deadline: deadline,
                                     clock: clock,
                                 ),
@@ -2792,7 +2817,7 @@ actor SessionSlot {
                         )
                     }
                     synchronization = try await SynchronizationEngine.observeSignals(
-                        policy: request.completion,
+                        policy: settlePolicy,
                         semanticBaseline: semanticBaseline,
                         visualBaseline: visualBaseline,
                         deadline: deadline,
@@ -2807,7 +2832,7 @@ actor SessionSlot {
                     // observed on this generation, so the receipt says so instead of the whole
                     // action failing as stale.
                     synchronization = Self.interruptedSynchronization(
-                        policy: request.completion,
+                        policy: settlePolicy,
                         semanticBaseline: semanticBaseline,
                         visualBaseline: visualBaseline,
                         startedAt: settleStartedAt,
@@ -5938,6 +5963,15 @@ actor SessionSlot {
         }
     }
 
+    /// When the pre-dispatch visual baseline must have arrived: at most half of what is left of
+    /// the wait, because the settle that follows needs the rest. A device that cannot sample that
+    /// fast is better served by the semantic signal alone, or, with none beside it, by an action
+    /// that fails before anything is sent instead of one sent with no time left to settle.
+    static func visualBaselineDeadline(now: UInt64, deadline: UInt64) -> UInt64 {
+        let remaining = deadline > now ? deadline - now : 0
+        return now + remaining / 2
+    }
+
     private static func addingDurations(_ lhs: UInt64, _ rhs: UInt64) -> UInt64 {
         let sum = lhs.addingReportingOverflow(rhs)
         return sum.overflow ? UInt64.max : sum.partialValue
@@ -6144,5 +6178,20 @@ extension SessionSlot {
             try await focus?.check()
             return try await input.performInput(retry).matched(by: .tolerant)
         }
+    }
+}
+
+private extension TrailError {
+    /// This failure, said to have happened before the action reached the device: the caller can
+    /// repeat the call without sending anything twice. Nothing was torn down either: only a sample
+    /// that is slow to arrive ran out of time.
+    func beforeDispatch() -> TrailError {
+        TrailError(
+            code: code,
+            message: "The screen could not be sampled in time, so nothing was sent to the device.",
+            retryable: true,
+            details: details + [.init(key: "reason", value: "action_not_dispatched")],
+            causes: causes
+        )
     }
 }

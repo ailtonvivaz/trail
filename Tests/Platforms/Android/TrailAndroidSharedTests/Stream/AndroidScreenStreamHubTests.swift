@@ -147,6 +147,31 @@ struct AndroidScreenStreamHubTests {
         #expect(report.resourceAbsenceProven)
     }
 
+    @Test("A cancelled visual wait returns without waiting for a sample and leaves the next one usable")
+    func cancelledVisualWait() async throws {
+        let source = FakeAndroidScreenStreamSource()
+        let hub = AndroidScreenStreamHub(source: source)
+        let portrait = try androidStreamTestGeometry(width: 100, height: 200)
+        let observation = try hub.openVisualObservation(geometry: portrait)
+
+        let waiting = Task { try await observation.latest() }
+        // The open requests one sample; the wait parked behind it requests another.
+        while source.visualRequestCount < 2 { await Task.yield() }
+        waiting.cancel()
+        do {
+            _ = try await waiting.value
+            Issue.record("A cancelled visual wait must not return a sample.")
+        } catch let error as TrailError {
+            #expect(error.code == .cancelled)
+        }
+
+        source.emitVisual(geometry: portrait, value: 5)
+        let next = try await observation.latest()
+        #expect(next.luma.first == 5)
+        observation.cancel()
+        #expect((await hub.shutdown()).resourceAbsenceProven)
+    }
+
     @Test("Producer failure is shared and teardown remains idempotent")
     func producerFailureAndTeardown() async throws {
         let source = FakeAndroidScreenStreamSource()
@@ -233,6 +258,7 @@ private final class FakeAndroidScreenStreamSource: AndroidScreenStreamSourcing, 
     var startCount: Int { state.withLock { $0.starts } }
     var stopCount: Int { state.withLock { $0.stops } }
     var keyframeRequestCount: Int { state.withLock { $0.keyframeRequests } }
+    var visualRequestCount: Int { state.withLock { $0.visualRequests } }
     var startedGeometry: ScreenGeometry? { state.withLock { $0.declaredGeometry } }
     var recoveryCount: Int { state.withLock { $0.recoveries } }
 

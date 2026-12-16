@@ -80,6 +80,13 @@ public struct TrailClientErrorGuidance: Sendable {
         {
             return error.message + " Nothing ran."
         }
+        if error.code == .timeout,
+           error.details.contains(where: { $0.key == "reason" && $0.value == "action_not_dispatched" })
+        {
+            return "The screen could not be sampled in time and nothing was sent to the device, so "
+                + "repeating \(surface.call) is safe. If it keeps failing, this device samples the screen "
+                + "too slowly for a visual wait: use signal semantic."
+        }
         if error.code == .deviceNotReady, error.causes.isEmpty,
            error.details.first(where: { $0.key == "reason" }) == nil
         {
