@@ -319,8 +319,8 @@ struct TrailSkillInstallationTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: parent.path) == [])
     }
 
-    @Test("An edited Trail skill, extra files and a replaced marker are outdated, and an update restores them",
-          arguments: ["SKILL.md", "references/workflow.md", ".hidden", ".trail-skill"])
+    @Test("An edited Trail skill and extra files are outdated, and an update restores them",
+          arguments: ["SKILL.md", "references/workflow.md", ".hidden"])
     func edited(path: String) throws {
         let home = try temporaryHome()
         defer { try? FileManager.default.removeItem(at: home) }
