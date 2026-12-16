@@ -748,6 +748,7 @@ components:
         - $ref: "#/components/schemas/ObserveCaptureSettingsValue"
         - $ref: "#/components/schemas/ObservePlatformSetupValue"
         - $ref: "#/components/schemas/ObserveToolsetsValue"
+        - $ref: "#/components/schemas/ObserveNetworkSharingValue"
         - $ref: "#/components/schemas/ObserveCommandLinkValue"
     ObserveDeviceDriversValue:
       description: Topic `deviceDrivers`; the `DeviceDriversResponse` shape of who uses the device.
@@ -789,6 +790,10 @@ components:
       description: >-
         Topic `toolsets`; the `GET /v0/toolsets` shape.
       $ref: "./openapi.yaml#/components/schemas/ToolsetsResponse"
+    ObserveNetworkSharingValue:
+      description: >-
+        Topic `networkSharing`; the `GET /v0/network-sharing` shape.
+      $ref: "./openapi.yaml#/components/schemas/NetworkSharingStatus"
     ObserveCommandLinkValue:
       type: object
       additionalProperties: false
@@ -1433,6 +1438,15 @@ x-trail-topics:
     source: >-
       pushed by the daemon's toolsets store at every change (Desktop, CLI or MCP); never read on a
       timer
+  - name: networkSharing
+    class: state
+    scope: global
+    params: none
+    payload: openapi.yaml#/components/schemas/NetworkSharingStatus
+    source: >-
+      pushed by the daemon's network sharing service at every change: the person's (Desktop or CLI, off
+      from the MCP), a device added or that starts or stops using the proxy, and this Mac's addresses;
+      never read on a timer
   - name: commandLink
     class: state
     scope: global

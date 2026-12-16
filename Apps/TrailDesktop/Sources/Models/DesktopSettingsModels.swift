@@ -8,6 +8,7 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable, Sendable {
     case platforms
     case agents
     case remoteAccess
+    case networkSharing
 
     var id: String { rawValue }
 
@@ -17,6 +18,7 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .platforms: "settings.tab.platforms"
         case .agents: "settings.tab.agents"
         case .remoteAccess: "settings.tab.remote"
+        case .networkSharing: "settings.tab.network"
         }
     }
 
@@ -26,6 +28,7 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable, Sendable {
         case .platforms: "wrench.and.screwdriver"
         case .agents: "sparkles"
         case .remoteAccess: "macbook.and.iphone"
+        case .networkSharing: "network"
         }
     }
 }

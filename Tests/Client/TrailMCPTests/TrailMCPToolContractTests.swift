@@ -41,6 +41,7 @@ struct TrailMCPToolContractTests {
         "cancel_platform_setup",
         "set_clipboard",
         "disable_remote_access",
+        "disable_network_sharing",
         "set_accessibility_settings",
         "restart_accessibility_service",
         "set_regional_settings",

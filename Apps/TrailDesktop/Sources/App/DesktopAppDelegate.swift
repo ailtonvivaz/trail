@@ -59,7 +59,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
                 presence: presence,
                 detachedWindows: detachedWindows,
                 onboarding: onboarding,
-                openSettingsAction: { [weak self] in self?.showSettings() },
+                openSettingsAction: { [weak self] tab in self?.showSettings(tab: tab) },
                 openOnboardingAction: { [weak self] in self?.showOnboarding() }
             )
         }

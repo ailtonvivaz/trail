@@ -12,7 +12,7 @@ final class TrailMenuBar {
     private let presence: AppPresenceController
     private let detachedWindows: DetachedDeviceWindows
     private let onboarding: OnboardingController
-    private let openSettingsAction: @MainActor () -> Void
+    private let openSettingsAction: @MainActor (DesktopSettingsTab?) -> Void
     private let openOnboardingAction: @MainActor () -> Void
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
 
@@ -21,7 +21,7 @@ final class TrailMenuBar {
         presence: AppPresenceController,
         detachedWindows: DetachedDeviceWindows,
         onboarding: OnboardingController,
-        openSettingsAction: @escaping @MainActor () -> Void = {},
+        openSettingsAction: @escaping @MainActor (DesktopSettingsTab?) -> Void = { _ in },
         openOnboardingAction: @escaping @MainActor () -> Void = {}
     ) {
         self.state = state
@@ -94,7 +94,25 @@ final class TrailMenuBar {
     }
 
     func openSettings() {
-        openSettingsAction()
+        openSettingsAction(nil)
+    }
+
+    // MARK: Network sharing
+
+    /// Nil until the daemon says its state.
+    var networkSharing: NetworkSharingController? {
+        state.networkSharing.flatMap { $0.status == nil ? nil : $0 }
+    }
+
+    func openNetworkSharing() {
+        openSettingsAction(.networkSharing)
+    }
+
+    /// A failure shows in Settings, which has the message.
+    func setNetworkSharing(_ enabled: Bool) {
+        Task {
+            if let sharing = networkSharing, await !sharing.setEnabled(enabled) { openNetworkSharing() }
+        }
     }
 
     /// The device in Trail Desktop: its own window when it has one, else selected in the main window.
@@ -281,11 +299,29 @@ struct TrailMenuBarMenu: View {
             }
         }
 
+        if let sharing = actions.networkSharing {
+            Divider()
+            networkSharingItem(sharing).disabled(presentation.isQuitting)
+        }
+
         Divider()
         recoveryActions(presentation)
         // No ⌘Q here: in the app ⌘Q quits only Trail Desktop.
         Button(Self.localized("menubar.quit_trail")) { actions.quitTrail() }
             .disabled(presentation.isQuitting)
+    }
+
+    /// The switch of Settings › Network; without a domain it opens Settings to add one.
+    @ViewBuilder
+    private func networkSharingItem(_ sharing: NetworkSharingController) -> some View {
+        if sharing.status?.domains.isEmpty ?? true {
+            Button(Self.localized("network_sharing.menu_set_up")) { actions.openNetworkSharing() }
+        } else {
+            Toggle(Self.localized("network_sharing.enabled"), isOn: Binding(
+                get: { sharing.isEnabled },
+                set: { actions.setNetworkSharing($0) }
+            ))
+        }
     }
 
     /// Trail's state when it is not ready, and which Trail owns the daemon when a newer one does.

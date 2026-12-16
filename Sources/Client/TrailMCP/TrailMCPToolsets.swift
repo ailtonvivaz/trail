@@ -68,7 +68,7 @@ extension TrailToolset {
         case .locationCamera:
             "simulated location, place search, trips and saved places, camera source"
         case .network:
-            "proxy, traffic, flows, network conditions, React Native"
+            "proxy, traffic, flows, network conditions, network sharing, React Native"
         case .logs:
             "app logs, crashes, performance, waits for state changes"
         case .capture:
@@ -137,6 +137,7 @@ extension TrailToolset {
                 "get_network_proxy", "set_network_proxy", "get_network_traffic", "set_network_traffic",
                 "list_network_flows", "export_network_flows",
                 "get_network_condition", "set_network_condition",
+                "get_network_sharing", "disable_network_sharing",
                 "get_react_native", "connect_react_native",
             ]
         case .logs:

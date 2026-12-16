@@ -56,6 +56,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             }
         }
 
+        if let networkSharing = state.networkSharing {
+            tabs.addTab(
+                id: DesktopSettingsTab.networkSharing.rawValue,
+                title: String(localized: DesktopSettingsTab.networkSharing.localizedTitle),
+                systemImage: DesktopSettingsTab.networkSharing.systemImage
+            ) {
+                NetworkSharingSettingsView(controller: networkSharing)
+            }
+        }
+
         window.contentViewController = tabs
         window.delegate = self
         window.title = String(localized: DesktopSettingsTab.general.localizedTitle)

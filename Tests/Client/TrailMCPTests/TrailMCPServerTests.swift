@@ -57,7 +57,7 @@ struct TrailMCPServerTests {
         }
 
         let first = tools()
-        #expect(first.count == 136)
+        #expect(first.count == 138)
         #expect(first == tools())
     }
 
@@ -170,7 +170,7 @@ struct TrailMCPServerTests {
         }
 
         #expect(Set(try names(.default)) == Set(TrailToolset.basic.toolNames))
-        #expect(try names(.init(includesAll: true)).count == 136)
+        #expect(try names(.init(includesAll: true)).count == 138)
     }
 
     @Test("toolsets and exact tools compose as a stable union")
@@ -259,7 +259,7 @@ struct TrailMCPServerTests {
         #expect(drive.visibleBytes * 2 < all.visibleBytes)
     }
 
-    @Test("maps exactly 120 finite tool operations to the approved domain schemas")
+    @Test("maps exactly 124 finite tool operations to the approved domain schemas")
     func trailToolsOperationMatrix() throws {
         let definitions = TrailMCPToolCatalog.trailTools(
             client: FakeTrailMCPClient(),
@@ -279,6 +279,8 @@ struct TrailMCPServerTests {
             ("get_remote_access", nil),
             ("disable_remote_access", nil),
             ("remove_remote_client", ["refuse", "revoke"]),
+            ("get_network_sharing", nil),
+            ("disable_network_sharing", nil),
             ("run_doctor", nil),
             ("export_diagnostics", nil),
             ("get_quit_settings", nil),
@@ -371,8 +373,9 @@ struct TrailMCPServerTests {
         // 107 with restart_accessibility_service (1.90); 108 with the quit settings (1.96);
         // 112 with remote access (status, disable, refuse, revoke); 113 with the screen
         // reader's speech rate; 115 with list_toolsets and set_toolsets; 116 with the platform setup read; 118 with its start and cancel; 120 with the location
-        // trip, search and place operations (get/set/save/delete/control split); 122 with get/set_capture_settings.
-        #expect(variantCount == 122)
+        // trip, search and place operations (get/set/save/delete/control split); 122 with get/set_capture_settings;
+        // 124 with network sharing (status, disable).
+        #expect(variantCount == 124)
     }
 
     @Test("the daemon notice rides _meta once, on success and on failure, never in the structure")

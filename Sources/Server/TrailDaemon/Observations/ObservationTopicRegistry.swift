@@ -118,6 +118,7 @@ extension ObservationTopicRegistry {
                     platformSetup(application: application),
                     hostReadiness(application: application),
                     toolsets(application: application),
+                    networkSharing(application: application),
                     commandLink(application: application),
                     applications(application: application),
                     regional(application: application),

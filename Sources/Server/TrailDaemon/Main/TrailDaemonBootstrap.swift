@@ -250,10 +250,12 @@ public enum TrailDaemonBootstrap {
                 logger.notice("Daemon listening", ["port": .public(port), "boot": .id(resources.daemonBootID)])
                 // Remote access left on comes back once this daemon is ready.
                 Task { await remoteAccess.restore() }
+                Task { await application.networkSharing.restore() }
             },
             onShutdownRequested: {
                 // DaemonHostTransport invokes this only after Runtime and listener teardown.
                 await remoteListener.stop()
+                await application.networkSharing.stopListening()
                 reportCleanup(resources.cleanup())
                 logger.notice("Daemon stopped")
             },

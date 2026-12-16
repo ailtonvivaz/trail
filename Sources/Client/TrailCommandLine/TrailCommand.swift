@@ -55,6 +55,7 @@ struct TrailCommand: AsyncParsableCommand {
             SessionCommand.self,
             SimulatorCommand.self,
             RemoteCommand.self,
+            NetworkSharingCommand.self,
             FoldCommand.self,
             RotateCommand.self,
             RotationCommand.self,

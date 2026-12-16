@@ -10,6 +10,10 @@ protocol TrailClientWire: TrailClientCoreWire {
     func markRemotePairingShown(requestID: String) async throws -> TrailRemoteAccessStatus
     func resumeNearbyPairing() async throws -> TrailRemoteAccessStatus
     func revokeRemoteClient(clientID: String) async throws -> TrailRemoteAccessStatus
+    func networkSharing() async throws -> TrailNetworkSharingStatus
+    func changeNetworkSharing(_ change: TrailNetworkSharingChange) async throws -> TrailNetworkSharingStatus
+    func startNetworkSharingInvitation() async throws -> TrailNetworkSharingInvitation
+    func endNetworkSharingInvitations() async throws
     func hostReadiness() async throws -> HostReadinessReport
     func devices() async throws -> DeviceList
     func simulatorProfileCatalog() async throws -> TrailSimulatorProfileCatalog

@@ -17,7 +17,7 @@ public enum TrailToolset: String, Codable, CaseIterable, Sendable {
     case screenReader = "screen-reader"
     /// Location and camera.
     case locationCamera = "location-camera"
-    /// Proxy, traffic, flows, conditions, React Native.
+    /// Proxy, traffic, flows, conditions, network sharing, React Native.
     case network
     /// Logs, crashes, performance, state-change waits.
     case logs

@@ -455,6 +455,8 @@ protocol TrailMCPClient: Sendable {
     func readCrash(_ reference: String, detail: CrashDetail, wait: Duration?) async throws -> CrashReadResult
     func simulatorProfileCatalog() async throws -> TrailSimulatorProfileCatalog
     func performRemoteAccess(_ action: TrailRemoteAccessAction) async throws -> TrailRemoteAccessStatus
+    func networkSharing() async throws -> TrailNetworkSharingStatus
+    func changeNetworkSharing(_ change: TrailNetworkSharingChange) async throws -> TrailNetworkSharingStatus
     func simulatorProfile(deviceID: String?, bundleID: String?) async throws -> TrailSimulatorProfile
     func changeSimulatorProfile(
         _ change: TrailSimulatorProfileChange,
@@ -1436,6 +1438,17 @@ extension TrailMCPClient {
         } catch let error as TrailClientError {
             throw TrailMCPArgumentError(message: error.message)
         }
+    }
+}
+
+/// Doubles without network sharing answer unavailable.
+extension TrailMCPClient {
+    func networkSharing() async throws -> TrailNetworkSharingStatus {
+        throw TrailClientError(code: .capabilityUnavailable, message: "Network sharing is unavailable here.")
+    }
+
+    func changeNetworkSharing(_: TrailNetworkSharingChange) async throws -> TrailNetworkSharingStatus {
+        throw TrailClientError(code: .capabilityUnavailable, message: "Network sharing is unavailable here.")
     }
 }
 

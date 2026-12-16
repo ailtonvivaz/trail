@@ -4016,6 +4016,92 @@ paths:
                 $ref: "#/components/schemas/SimulatorProfileMeasurementResponse"
         default:
           $ref: "#/components/responses/ErrorResponse"
+  /v0/network-sharing:
+    get:
+      operationId: getNetworkSharing
+      description: >-
+        Local listener only. Whether physical devices on the same Wi-Fi reach the listed domains through this Mac's
+        network and VPN, the domains, and the devices added. The secret address of a device never appears here.
+        Changes reach every client on the `networkSharing` observation topic.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      responses:
+        "200":
+          description: The network sharing state.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkSharingStatus"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/network-sharing-changes:
+    post:
+      operationId: changeNetworkSharing
+      description: >-
+        Local listener only. Makes one change: turn sharing on or off, add or remove a domain, or remove a device.
+        Exactly one property is sent. Off by default; the choice survives a restart. Turning on needs at least one
+        domain (`reason: no_domains`); removing the last domain turns sharing off.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NetworkSharingChangeRequest"
+      responses:
+        "200":
+          description: The network sharing state after the change.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkSharingStatus"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+  /v0/network-sharing-invitations:
+    post:
+      operationId: startNetworkSharingInvitation
+      description: >-
+        Local listener only. Issues the link a device opens to be added: it works for one device, for 90 seconds. A
+        caller that keeps a QR code on screen asks for a new one every minute; the one before works until it expires.
+        Sharing must be on.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      responses:
+        "200":
+          description: The invitation.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkSharingInvitation"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
+    delete:
+      operationId: endNetworkSharingInvitations
+      description: Local listener only. Ends every invitation not used yet.
+      parameters:
+        - $ref: "#/components/parameters/ProtocolVersionHeader"
+      responses:
+        "200":
+          description: The network sharing state.
+          headers:
+            X-Trail-Protocol-Version:
+              $ref: "#/components/headers/ProtocolVersionHeader"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkSharingStatus"
+        default:
+          $ref: "#/components/responses/ErrorResponse"
   /v0/remote-access:
     get:
       operationId: getRemoteAccess
@@ -5578,6 +5664,84 @@ components:
             The client's display name from its `X-Trail-Client-Name` header (data,
             never localized); absent when it sent none.
           $ref: "#/components/schemas/ClientName"
+    NetworkSharingStatus:
+      type: object
+      additionalProperties: false
+      required: [enabled, listening, port, addresses, domains, devices, metadata]
+      properties:
+        enabled:
+          type: boolean
+          description: The person's choice.
+        listening:
+          type: boolean
+          description: The proxy accepts devices now. `issue` says why not while sharing is on.
+        issue:
+          type: string
+          enum: [no_local_network, port_unavailable]
+          description: Present only while sharing is on and devices cannot connect.
+        port: { type: integer, minimum: 1, maximum: 65535 }
+        addresses:
+          type: array
+          description: This Mac's local network addresses the proxy listens on.
+          items: { type: string }
+        domains:
+          type: array
+          description: The domains that go through this Mac, subdomains included.
+          items: { type: string }
+        devices:
+          type: array
+          items: { $ref: "#/components/schemas/NetworkSharingDevice" }
+        metadata:
+          $ref: "#/components/schemas/ResponseMetadata"
+    NetworkSharingDevice:
+      type: object
+      additionalProperties: false
+      required: [id, kind, addedAt, inUse, addressChanged]
+      properties:
+        id: { type: string }
+        name:
+          type: string
+          description: >-
+            The name the device announces on the local network, or the model of an Android device once its Wi-Fi
+            settings use its address. Absent while unknown. Untrusted text.
+        kind: { type: string, enum: [iphone, ipad, android, other] }
+        ipAddress:
+          type: string
+          description: The address it last used the proxy from; before that, the one it was added from.
+        addedAt:
+          type: string
+          format: date-time
+          description: When it last opened an invitation. A device that opens another one keeps its entry.
+        lastUsedAt:
+          type: string
+          format: date-time
+          description: Absent until the device's Wi-Fi settings use its address.
+        inUse:
+          type: boolean
+          description: It has a connection open through this Mac, or had one in the last minute.
+        addressChanged:
+          type: boolean
+          description: It was set up with an address this Mac no longer has, so it must be added again.
+    NetworkSharingChangeRequest:
+      type: object
+      additionalProperties: false
+      description: Exactly one property.
+      properties:
+        enabled: { type: boolean }
+        addDomain: { type: string, minLength: 1, maxLength: 253 }
+        removeDomain: { type: string, minLength: 1, maxLength: 253 }
+        removeDeviceId: { type: string, minLength: 1 }
+    NetworkSharingInvitation:
+      type: object
+      additionalProperties: false
+      required: [url, expiresAt, metadata]
+      properties:
+        url:
+          type: string
+          description: What the QR code encodes. A bearer secret, for one device.
+        expiresAt: { type: string, format: date-time }
+        metadata:
+          $ref: "#/components/schemas/ResponseMetadata"
     RemoteAccessStatus:
       type: object
       additionalProperties: false
