@@ -223,7 +223,7 @@ class RunnerPerceptionProjectionTest {
   }
 
   @Test
-  fun `projection scopes only exact application windows and excludes IME system and foreign apps`() {
+  fun `projection scopes only exact application windows and excludes IME content system and foreign apps`() {
     val applicationID = "com.example.target"
     val snapshot = project(
       applicationID = applicationID,
@@ -252,9 +252,9 @@ class RunnerPerceptionProjectionTest {
     )
 
     assertEquals(listOf("allowed"), snapshot.nodes.mapNotNull { it.label })
-    assertEquals(3, snapshot.nodes.size)
+    // The IME's own nodes stay out; its window is the one `keyboard` node.
+    assertEquals(listOf("application", "window", "other", "keyboard"), snapshot.nodes.map { it.role })
     assertTrue(snapshot.nodes.all { it.platformRole != "com.android.systemui" })
-    // The IME's nodes stay out; its window says the keyboard is up.
     assertTrue(snapshot.keyboardVisible)
     assertTrue(snapshot.json("runner").getBoolean("keyboardVisible"))
   }
@@ -282,6 +282,40 @@ class RunnerPerceptionProjectionTest {
     assertFalse(isKeyboardVisible(listOf(application)))
     assertFalse(isKeyboardVisible(listOf(application, ime(RunnerScreenRectPayload(0.0, 900.0, 400.0, 0.0)))))
     assertTrue(isKeyboardVisible(listOf(application, ime(rect()))))
+  }
+
+  @Test
+  fun `the keyboard is one leaf with its area placed in drawing order`() {
+    val applicationID = "com.example.target"
+    val keyboardArea = RunnerScreenRectPayload(0.0, 500.0, 360.0, 300.0)
+    fun ime(bounds: RunnerScreenRectPayload) = RunnerObservedWindow(
+      kind = RunnerObservedWindowKind.INPUT_METHOD,
+      layer = 5,
+      observedOrder = 0,
+      boundsInScreen = bounds,
+      root = null,
+    )
+    val below = applicationWindow(
+      layer = 1, order = 1, root = node(applicationID, "android.widget.Button", label = "Search"),
+    )
+    val above = applicationWindow(
+      layer = 9, order = 2, root = node(applicationID, "android.widget.Button", label = "Dialog"),
+    )
+
+    val snapshot = project(applicationID, listOf(ime(keyboardArea), below, above))
+
+    assertEquals(
+      listOf("application", "window", "button", "keyboard", "window", "button"),
+      snapshot.nodes.map { it.role },
+    )
+    assertEquals(listOf(null, 0, 1, 0, 0, 4), snapshot.nodes.map { it.parentIndex })
+    assertEquals(keyboardArea, snapshot.nodes[3].frameInScreenPoints)
+    assertNull(snapshot.nodes[3].label)
+
+    // A window the keyboard left without an area is not a keyboard.
+    val closed = project(applicationID, listOf(ime(RunnerScreenRectPayload(0.0, 800.0, 360.0, 0.0)), below))
+    assertEquals(listOf("application", "window", "button"), closed.nodes.map { it.role })
+    assertFalse(closed.keyboardVisible)
   }
 
   @Test

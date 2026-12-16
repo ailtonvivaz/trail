@@ -89,10 +89,11 @@ internal fun rangePercentText(type: Int, current: Float, min: Float, max: Float)
 }
 
 /** An input method window with an area is the on-screen keyboard. */
-internal fun isKeyboardVisible(windows: List<RunnerObservedWindow>): Boolean = windows.any { window ->
+internal fun isKeyboard(window: RunnerObservedWindow): Boolean =
   window.kind == RunnerObservedWindowKind.INPUT_METHOD &&
     window.boundsInScreen.width > 0 && window.boundsInScreen.height > 0
-}
+
+internal fun isKeyboardVisible(windows: List<RunnerObservedWindow>): Boolean = windows.any(::isKeyboard)
 
 internal class RunnerPerceptionProjection(
   private val limits: RunnerPerceptionProjectionLimits = RunnerPerceptionProjectionLimits(),
@@ -132,6 +133,13 @@ internal class RunnerPerceptionProjection(
         )
       }
 
+      // The keyboard covers what lies under it, so the host needs to know where it is. Only its
+      // window is reported, as one leaf in drawing order: never the keys.
+      val keyboards = windows
+        .filter(::isKeyboard)
+        .sortedWith(compareBy<RunnerObservedWindow> { it.layer }.thenBy { it.observedOrder })
+        .toMutableList()
+
       val activeProjection = ProjectionState(
         normalizedApplicationID,
         geometry,
@@ -140,6 +148,9 @@ internal class RunnerPerceptionProjection(
       projection = activeProjection
       activeProjection.appendSyntheticApplicationRoot()
       for (selected in selectedWindows) {
+        while (keyboards.isNotEmpty() && keyboards[0].layer < selected.window.layer) {
+          activeProjection.appendKeyboard(keyboards.removeAt(0))
+        }
         if (!activeProjection.canAppendNode()) {
           activeProjection.nodeLimitReached = true
           break
@@ -149,6 +160,7 @@ internal class RunnerPerceptionProjection(
         activeProjection.appendSubtree(root, windowIndex, selected.ownerPackage)
         if (activeProjection.nodeLimitReached) break
       }
+      for (keyboard in keyboards) activeProjection.appendKeyboard(keyboard)
       return activeProjection.finish().copy(keyboardVisible = isKeyboardVisible(windows))
     } catch (error: RunnerAccessibilityCaptureException) {
       throw RunnerCommandError.captureInterrupted(
@@ -221,6 +233,28 @@ internal class RunnerPerceptionProjection(
       selected = null,
       systemOwner = systemOwner,
     )
+
+    /** The keyboard's window, whose frame is the area it takes from the application. */
+    fun appendKeyboard(window: RunnerObservedWindow) {
+      if (!canAppendNode()) {
+        nodeLimitReached = true
+        return
+      }
+      append(
+        parentIndex = 0,
+        role = "keyboard",
+        platformRole = "android.view.accessibility.AccessibilityWindowInfo",
+        accessibilityIdentifier = null,
+        label = null,
+        title = null,
+        value = null,
+        placeholder = null,
+        frame = window.boundsInScreen,
+        enabled = true,
+        focused = null,
+        selected = null,
+      )
+    }
 
     /** [ownerPackage] is the application, or the system dialog's owner for a system window. */
     fun appendSubtree(root: RunnerAccessibilityNodeSource, parentIndex: Int, ownerPackage: String) {

@@ -200,7 +200,7 @@ internal class AndroidRunnerInputService(
         requireInputOwnerUnchanged(applicationID, owner)
         node.revalidate(owner, target)
         val geometry = outputService.screenGeometry()
-        val bounds = node.requireActionableBounds(geometry)
+        val bounds = node.requireActionableBounds(geometry, ::keyboardBounds)
         if ((request.kind == "type" || request.kind == "fill") && !node.editable) {
           throw RunnerCommandError.targetNotActionable(
             "The selected Android element cannot accept text input.",
@@ -483,6 +483,29 @@ internal class AndroidRunnerInputService(
       remainingWindows.forEach(::recycleWindow)
     }
     return roots.sortedWith(compareBy<RootEntry> { it.layer }.thenBy { it.order })
+  }
+
+  /** Where the on-screen keyboard is. Only words a refusal, so a failed read answers none. */
+  private fun keyboardBounds(): List<RunnerPixelRect> {
+    var windows = emptyList<AccessibilityWindowInfo>()
+    return try {
+      windows = automation.windows
+      windows
+        .filter { windowKind(it.type) == RunnerObservedWindowKind.INPUT_METHOD }
+        .map { window ->
+          val bounds = Rect().also(window::getBoundsInScreen)
+          RunnerPixelRect(bounds.left, bounds.top, bounds.right, bounds.bottom)
+        }
+        .filter(RunnerPixelRect::isNonEmpty)
+    } catch (error: SecurityException) {
+      Log.d(LOG_TAG, "The keyboard's window could not be read for a refused target.", error)
+      emptyList()
+    } catch (error: IllegalStateException) {
+      Log.d(LOG_TAG, "The keyboard's window could not be read for a refused target.", error)
+      emptyList()
+    } finally {
+      for (window in windows) recycleWindow(window)
+    }
   }
 
   /** The touches of the action being dispatched; set by `perform` around its dispatch. */
@@ -1114,7 +1137,11 @@ private class AndroidInputNode(val node: AccessibilityNodeInfo) : AutoCloseable 
     }
   }
 
-  fun requireActionableBounds(geometry: RunnerScreenGeometryPayload): RunnerPixelRect {
+  /** [keyboardBounds] is asked only when the target has nothing to touch, to say why. */
+  fun requireActionableBounds(
+    geometry: RunnerScreenGeometryPayload,
+    keyboardBounds: () -> List<RunnerPixelRect>,
+  ): RunnerPixelRect {
     val snapshot = snapshot()
     val display = RunnerPixelRect(0, 0, geometry.pixelSize.width, geometry.pixelSize.height)
     val visible = snapshot.visibleBoundsInPixels?.intersect(display)
@@ -1122,11 +1149,7 @@ private class AndroidInputNode(val node: AccessibilityNodeInfo) : AutoCloseable 
       throw RunnerCommandError.targetNotActionable("The Android input target is disabled.")
     }
     if (!readNode { node.isVisibleToUser } || visible == null) {
-      throw RunnerCommandError.targetNotActionable(
-        "The Android input target has no visible area: it is hidden, outside the screen, or an input " +
-          "drawn by other views (a PIN or code field made of boxes). Tap the visible container, check " +
-          "that the snapshot shows this field as focused, then type into the focused field.",
-      )
+      throw RunnerCommandError.targetNotActionable(invisibleTargetMessage(visible, keyboardBounds()))
     }
     return visible
   }

@@ -285,6 +285,23 @@ internal data class RunnerPixelRect(
   )
 }
 
+/** Why an element with nothing to touch is refused: the keyboard over it, or nothing drawn at all. */
+internal fun invisibleTargetMessage(target: RunnerPixelRect?, keyboards: List<RunnerPixelRect>): String {
+  val center = target?.center()
+  val underKeyboard = center != null && keyboards.any { keyboard ->
+    center.x >= keyboard.left && center.x < keyboard.right &&
+      center.y >= keyboard.top && center.y < keyboard.bottom
+  }
+  return if (underKeyboard) {
+    "The on-screen keyboard covers the Android input target. Close the keyboard or scroll the target " +
+      "above it, then ask again."
+  } else {
+    "The Android input target has no visible area: it is hidden, outside the screen, or an input " +
+      "drawn by other views (a PIN or code field made of boxes). Tap the visible container, check " +
+      "that the snapshot shows this field as focused, then type into the focused field."
+  }
+}
+
 internal fun normalizedPointInPixels(
   point: RunnerNormalizedPointPayload,
   geometry: RunnerScreenGeometryPayload,

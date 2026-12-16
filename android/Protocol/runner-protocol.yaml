@@ -140,7 +140,7 @@ messages:
       - nodes[].heading, nodes[].checkable and nodes[].checked are optional booleans; absent means not observed (heading needs API 28) and they never enter identity or fingerprint
       - nodes[].checked requires nodes[].checkable true
       - nodes[].scrollable, nodes[].canScrollForward and nodes[].canScrollBackward are optional booleans (J3); canScroll* say whether ACTION_SCROLL_FORWARD/DOWN/RIGHT or ACTION_SCROLL_BACKWARD/UP/LEFT is offered now, appear only on a node whose scrollable is true, and never enter identity or fingerprint
-      - keyboardVisible is true when an input method window with an area is up; Android draws the keyboard in its own window, never in the application's nodes
+      - keyboardVisible is true when an input method window with an area is up; Android draws the keyboard in its own window, never in the application's nodes. That window is one node of role keyboard, a child of the application root without children, whose frame is the area the keyboard covers; it comes after the windows drawn below it, and its keys are never sent
       - nodes[].systemOwner is the package of a system dialog (permission controller, package installer, android) and appears only on a synthetic window node; that window's subtree is the dialog. While such a dialog covers the application, Android omits the application window, so a snapshot may hold only the application root and the dialog window
   - type: runner.action.perform
     direction: adapter-to-runner

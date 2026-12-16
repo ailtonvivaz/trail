@@ -74,6 +74,20 @@ class RunnerInputModelsTest {
   }
 
   @Test
+  fun `a target with nothing to touch blames the keyboard only when it is over the target`() {
+    val keyboard = RunnerPixelRect(0, 1500, 1080, 2400)
+    val under = RunnerPixelRect(40, 2100, 1040, 2250)
+    val above = RunnerPixelRect(40, 400, 1040, 550)
+
+    assertTrue(invisibleTargetMessage(under, listOf(keyboard)).startsWith("The on-screen keyboard covers"))
+    listOf(
+      invisibleTargetMessage(under, emptyList()),
+      invisibleTargetMessage(above, listOf(keyboard)),
+      invisibleTargetMessage(null, listOf(keyboard)),
+    ).forEach { assertTrue(it.contains("a PIN or code field made of boxes")) }
+  }
+
+  @Test
   fun `unicode fallback replaces selection or appends without a valid selection`() {
     assertEquals(
       "Olá 🌎!",

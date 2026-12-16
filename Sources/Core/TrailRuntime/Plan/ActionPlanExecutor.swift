@@ -8,6 +8,8 @@ import TrailLogging
 /// - an element step first waits for its target to be `actionable` (a single call acts on the screen
 ///   it reads and does not wait; in a plan no agent looks between the steps), except a reference
 ///   (`@e3`), which names an element of the screen already shown and answers `stale_ref` at once;
+/// - a target the keyboard still covers after a moment goes to its action, which closes the keyboard
+///   where the platform can; where it cannot, the step waits for its target as for any other cover;
 /// - an input step without `completion` waits for the screen to settle;
 /// - the first failure stops the plan and the steps after it are `skipped`; an input whose effect is
 ///   uncertain is never sent again;
@@ -15,6 +17,9 @@ import TrailLogging
 /// - secrets never leave in a message.
 public struct ActionPlanExecutor: Sendable {
     public static let defaultTimeoutMilliseconds: UInt64 = 10_000
+    /// How long a keyboard over the target gets to leave by itself: one the last step closed is gone
+    /// well before it.
+    static let keyboardLeavesMilliseconds: UInt64 = 1_000
 
     private static let logger = TrailLogger(.runtime, "action-plan")
 
@@ -132,6 +137,7 @@ public struct ActionPlanExecutor: Sendable {
             switch step.call {
             case let .input(action, completion, scrollIntoView, expectScreenReader):
                 var focused = application
+                var uncovering: UInt64?
                 // A reference (`@e3`) names one element of the screen the caller was shown: it does
                 // not come back by waiting, and the action itself answers `stale_ref` at once.
                 if case let .element(element) = action, !scrollIntoView, element.query.stableID == nil {
@@ -140,16 +146,35 @@ public struct ActionPlanExecutor: Sendable {
                         return Outcome(failure: failure)
                     }
                     focused = actionable.application ?? focused
+                    uncovering = actionable.remainingUnderKeyboard
                 }
-                let request = try InputActionRequest(
-                    actionID: UUID().uuidString.lowercased(),
-                    action: action,
-                    completion: completion ?? Self.settledPolicy(for: action, focused: focused, timeout: timeout),
-                    scrollIntoView: scrollIntoView,
-                    expectScreenReader: expectScreenReader
-                )
-                sent = true
-                let receipt = try await performer.performInput(request)
+                let policy = try completion ?? Self.settledPolicy(for: action, focused: focused, timeout: timeout)
+                func perform() async throws -> ActionReceipt {
+                    let request = try InputActionRequest(
+                        actionID: UUID().uuidString.lowercased(),
+                        action: action,
+                        completion: policy,
+                        scrollIntoView: scrollIntoView,
+                        expectScreenReader: expectScreenReader
+                    )
+                    sent = true
+                    return try await performer.performInput(request)
+                }
+                let receipt: ActionReceipt
+                do {
+                    receipt = try await perform()
+                } catch let error as TrailError where Self.isCoveredByKeyboard(error) {
+                    // Refused before anything reached the element, so waiting and asking again is safe.
+                    guard let uncovering, uncovering > 0, case let .element(element) = action else { throw error }
+                    sent = false
+                    let waited = try await wait(for: element, timeout: uncovering)
+                    if let failure = Self.unmet(waited, element: element, timeout: timeout) {
+                        // Still the keyboard: the refusal says what to do about it.
+                        if waited.terminal == .timedOut, waited.element?.coveredBy == Self.keyboardCover { throw error }
+                        return Outcome(failure: failure)
+                    }
+                    receipt = try await perform()
+                }
                 return Outcome(
                     note: Self.settleNote(receipt.synchronization, timeout: timeout),
                     detail: .input(receipt),
@@ -210,24 +235,65 @@ public struct ActionPlanExecutor: Sendable {
         }
     }
 
-    /// The implicit wait before an element step: a failure, or the app the screen showed.
-    func awaitActionable(
-        _ element: ElementInputAction,
-        timeout: UInt64
-    ) async throws -> (failure: Failure?, application: String?) {
+    struct Readiness: Sendable {
+        var failure: Failure?
+        /// The app the screen showed.
+        var application: String?
+        /// Only the keyboard is over the target: what is left of the step's timeout, in milliseconds.
+        var remainingUnderKeyboard: UInt64?
+    }
+
+    /// The implicit wait before an element step.
+    func awaitActionable(_ element: ElementInputAction, timeout: UInt64) async throws -> Readiness {
+        // In two parts, so a keyboard that stays over the target does not cost the whole timeout.
+        let first = min(timeout, Self.keyboardLeavesMilliseconds)
+        var result = try await wait(for: element, timeout: first)
+        if result.terminal == .timedOut {
+            if result.element?.coveredBy == Self.keyboardCover {
+                return Readiness(
+                    application: result.terminalSnapshot?.applicationID,
+                    remainingUnderKeyboard: timeout - first
+                )
+            }
+            if timeout > first { result = try await wait(for: element, timeout: timeout - first) }
+        }
+        if let failure = Self.unmet(result, element: element, timeout: timeout) {
+            return Readiness(failure: failure)
+        }
+        return Readiness(application: result.terminalSnapshot?.applicationID)
+    }
+
+    /// How a wait and a refusal name the system keyboard as the cover (`ElementQueryResolver`).
+    static let keyboardCover = "keyboard"
+
+    static func isCoveredByKeyboard(_ error: TrailError) -> Bool {
+        error.code == .targetNotActionable
+            && error.details.contains(.init(key: "reason", value: TapRefusalReason.covered))
+            && error.details.contains(.init(key: "cause", value: keyboardCover))
+    }
+
+    private func wait(for element: ElementInputAction, timeout: UInt64) async throws -> SynchronizationResult {
         let request = try Self.elementWait(
             ElementWaitCondition(query: element.query, until: .actionable),
             application: element.application,
             timeout: timeout
         )
-        let result = try await performer.waitForSynchronization(request)
-        guard result.terminal != .satisfied else { return (nil, result.terminalSnapshot?.applicationID) }
-        if let failure = Self.runtimeFailure(result) { return (failure, nil) }
-        let explanation = result.element.map(Self.explain) ?? "no read completed"
-        return (Failure(
-            code: result.element.map { Self.code(for: $0.state) } ?? (result.failureCode ?? .targetNotFound).rawValue,
+        return try await performer.waitForSynchronization(request)
+    }
+
+    /// Why the target was not actionable within the step's `timeout`; nil when it was.
+    private static func unmet(
+        _ result: SynchronizationResult,
+        element: ElementInputAction,
+        timeout: UInt64
+    ) -> Failure? {
+        guard result.terminal != .satisfied else { return nil }
+        if let failure = runtimeFailure(result) { return failure }
+        let explanation = result.element.map(explain) ?? "no read completed"
+        return Failure(
+            code: result.element.map { code(for: $0.state) } ?? (result.failureCode ?? .targetNotFound).rawValue,
             message: "\(element.query.summary) was not actionable after \(timeout) ms: \(explanation)."
-        ), nil)
+        )
     }
 
     /// The settled wait after an application operation: semantic on the launched app, else visual.
