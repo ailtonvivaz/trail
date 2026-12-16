@@ -85,7 +85,7 @@ extension TrailClient {
             } catch {
                 Self.shutdownLogger.warning(
                     "Device shutdown failed",
-                    ["device": .public(device.deviceID), "attempt": .public(attempt), "error": .error(error)]
+                    ["device": .id(device.deviceID), "attempt": .public(attempt), "error": .error(error)]
                 )
                 if error is CancellationError { break }
             }
