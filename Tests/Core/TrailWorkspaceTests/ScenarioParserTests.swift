@@ -296,4 +296,25 @@ struct ScenarioParserTests {
         let failure = try #require(Self.failure(source))
         #expect(failure.diagnostics.first?.position == ScenarioSourcePosition(line: 5, column: 6))
     }
+
+    @Test("An alias cannot hide behind a flow indicator the scan could misread", arguments: [
+        "  - tap: { query: a, ? *x : b }",
+        #"  - tap: { "query":*x }"#,
+        "  - tap: { [a]:*x }",
+        "  - tap: [!t,*x]",
+        "  - tap: [!<tag:yaml.org,2002:str>,*x]",
+    ])
+    func aliasBehindFlowIndicators(step: String) throws {
+        let failure = try #require(Self.failure(Self.scenario(steps: step)))
+        #expect(failure.diagnostics.contains { $0.message.contains("aliases") })
+    }
+
+    @Test("A Unicode line separator is refused at its position, since the scan and libyaml would disagree on lines")
+    func unicodeLineSeparators() throws {
+        for separator in ["\u{85}", "\u{2028}", "\u{2029}"] {
+            let source = "name: S # note\(separator)*a\napp: a.b\nsteps:\n  - go_home\n"
+            let failure = try #require(Self.failure(source))
+            #expect(failure.diagnostics.map(\.position) == [ScenarioSourcePosition(line: 1, column: 15)])
+        }
+    }
 }

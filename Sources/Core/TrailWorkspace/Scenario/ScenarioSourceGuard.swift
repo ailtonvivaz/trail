@@ -25,8 +25,38 @@ enum ScenarioSourceGuard {
                 "The file is \(size) bytes; a Scenario file has at most \(ScenarioLimits.sourceBytes) bytes."
             )
         }
-        var scanner = Scanner(bytes: Array(source.utf8))
+        let bytes = Array(source.utf8)
+        if let found = unicodeLineBreak(in: bytes) { return found }
+        var scanner = Scanner(bytes: bytes)
         return scanner.run()
+    }
+
+    /// libyaml also ends a line at U+0085, U+2028 and U+2029; the scan below ends it only at
+    /// `\n` and `\r`, so a text that holds one could hide a token from it. Refused, at its position.
+    private static func unicodeLineBreak(in bytes: [UInt8]) -> ScenarioDiagnostic? {
+        var line = 1
+        var column = 1
+        var index = 0
+        while index < bytes.count {
+            let byte = bytes[index]
+            let isNEL = byte == 0xC2 && bytes[safe: index + 1] == 0x85
+            let isSeparator = byte == 0xE2 && bytes[safe: index + 1] == 0x80
+                && (bytes[safe: index + 2] == 0xA8 || bytes[safe: index + 2] == 0xA9)
+            if isNEL || isSeparator {
+                return problem(
+                    .init(line: line, column: column),
+                    "The Unicode line separators U+0085, U+2028 and U+2029 are not supported; end a line with a line feed."
+                )
+            }
+            if byte == UInt8(ascii: "\n") || (byte == UInt8(ascii: "\r") && bytes[safe: index + 1] != UInt8(ascii: "\n")) {
+                line += 1
+                column = 1
+            } else if byte & 0xC0 != 0x80 {
+                column += 1
+            }
+            index += 1
+        }
+        return nil
     }
 
     private static func problem(_ position: ScenarioSourcePosition, _ message: String) -> ScenarioDiagnostic {
@@ -277,7 +307,8 @@ enum ScenarioSourceGuard {
                         continue
                     }
                 case UInt8(ascii: "-"), UInt8(ascii: "?"):
-                    if expectToken, isBlank(next), flowDepth == 0 {
+                    // `? ` is an explicit key in a flow collection too; `- ` only starts a block entry.
+                    if expectToken, isBlank(next), flowDepth == 0 || byte == UInt8(ascii: "?") {
                         dashColumn = column
                         dashes += 1
                         if indents.count + dashes - 1 + flowDepth > ScenarioLimits.depth { return depthProblem(at: cursor) }
@@ -289,7 +320,9 @@ enum ScenarioSourceGuard {
                         continue
                     }
                 case UInt8(ascii: ":"):
-                    if isBlank(next) || (flowDepth > 0 && (next == UInt8(ascii: ",") || next == UInt8(ascii: "]") || next == UInt8(ascii: "}"))) {
+                    // In a flow collection every `:` may end a key (`{"a":*x}`, `{[a]:*x}`): reading the
+                    // next token as a node only ever reads more.
+                    if isBlank(next) || flowDepth > 0 {
                         cursor += 1
                         previous = Self.space
                         inPlain = false
@@ -301,7 +334,17 @@ enum ScenarioSourceGuard {
                 case UInt8(ascii: "!"):
                     if expectToken {
                         // A tag precedes its node: skip it and keep expecting one.
-                        while cursor < bytes.count, !isBlank(bytes[cursor]) { cursor += 1 }
+                        if next == UInt8(ascii: "<") {
+                            // A verbatim tag `!<...>` runs to its `>`.
+                            while cursor < bytes.count, !isBreak(bytes[cursor]), bytes[cursor] != UInt8(ascii: ">") { cursor += 1 }
+                            if cursor < bytes.count, bytes[cursor] == UInt8(ascii: ">") { cursor += 1 }
+                        } else {
+                            // In a flow collection a tag also ends at its indicators.
+                            while cursor < bytes.count, !isBlank(bytes[cursor]) {
+                                if flowDepth > 0, [UInt8(ascii: ","), UInt8(ascii: "["), UInt8(ascii: "]"), UInt8(ascii: "{"), UInt8(ascii: "}")].contains(bytes[cursor]) { break }
+                                cursor += 1
+                            }
+                        }
                         previous = Self.space
                         continue
                     }
