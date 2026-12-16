@@ -523,7 +523,8 @@ public final class AndroidEmulatorAdapter: SessionAdapter, Sendable {
                 [
                     "device": .public(deviceID),
                     "attempt": .public(attempt),
-                    "status": .public(status),
+                    "adb.exit": .public(Self.exitCode(command.termination)),
+                    "adb.signal": .public(Self.signal(command.termination)),
                     "stdout": .private(command.standardOutput),
                     "stderr": .private(command.standardError),
                 ]
@@ -583,6 +584,16 @@ public final class AndroidEmulatorAdapter: SessionAdapter, Sendable {
                 .init(key: "serial", value: serial),
             ]
         )
+    }
+
+    private static func exitCode(_ termination: AndroidCommandTermination) -> Int {
+        if case let .exited(code) = termination { return Int(code) }
+        return -1
+    }
+
+    private static func signal(_ termination: AndroidCommandTermination) -> Int {
+        if case let .signaled(signal) = termination { return Int(signal) }
+        return 0
     }
 
     private static func describe(_ termination: AndroidCommandTermination) -> String {
