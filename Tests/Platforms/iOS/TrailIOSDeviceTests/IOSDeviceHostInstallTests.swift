@@ -224,7 +224,7 @@ struct IOSDeviceHostInstallTests {
 
     @Test("The device-services path says what to do when it fails: Xcode makes Trail install through CoreDevice")
     func xcodeHint() async throws {
-        for failureKind in [IOSDeviceServiceFailure.unavailable("device socket io failed"), .refused("no"), .timeout("slow")] {
+        for failureKind in [IOSDeviceServiceFailure.unavailable("device socket io failed"), .refused("no")] {
             var script = FakeIOSDeviceServices.Script()
             script.failure = failureKind
             let harness = Harness(host: .unavailable, script: script)
@@ -279,6 +279,22 @@ struct IOSDeviceHostInstallFailureMapperTests {
 
         let blocked = map(json: #"{"error":{"localizedDescription":"Access was blocked."}}"#)
         #expect(reason(of: blocked) == IOSDeviceFailureContainment.deviceRefusedReason)
+    }
+
+    @Test("Text that only mentions locked things is not a locked device")
+    func lockedNeedsTheDevice() {
+        let keychain = map(json: #"{"error":{"localizedDescription":"The keychain is locked."}}"#)
+        #expect(reason(of: keychain) == IOSDeviceFailureContainment.deviceRefusedReason)
+    }
+
+    @Test("A tool killed by a signal may have finished the transfer: the outcome is unknown")
+    func signaled() {
+        let error = IOSDeviceHostInstallFailureMapper.trailError(
+            IOSDeviceHostInstallFailure(termination: "signaled(9)", outputJSON: nil, standardError: ""),
+            deviceID: deviceID
+        )
+        #expect(error.code == .actionOutcomeUnknown)
+        #expect(!error.retryable)
     }
 
     @Test("A device CoreDevice cannot reach is told as unreachable, and the Session goes on")

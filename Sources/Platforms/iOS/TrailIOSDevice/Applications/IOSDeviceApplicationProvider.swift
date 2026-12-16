@@ -233,6 +233,7 @@ public final class IOSDeviceApplicationProvider: Sendable {
             }
             switch result {
             case .installed:
+                slowLink?.recordSuccess()
                 return
             case let .failed(failure):
                 let error = IOSDeviceHostInstallFailureMapper.trailError(failure, deviceID: deviceID)
@@ -263,7 +264,6 @@ public final class IOSDeviceApplicationProvider: Sendable {
         let reason = error.details.first { $0.key == "reason" }?.value
         let generic = reason == IOSDeviceFailureContainment.serviceLinkLostReason
             || reason == IOSDeviceFailureContainment.deviceRefusedReason
-            || (reason == nil && error.code == .actionOutcomeUnknown)
         guard generic else { return error }
         let hint = " Installing through the device's own services can fail where Xcode's installer works: with "
             + "Xcode installed on this Mac, Trail installs through it. Install Xcode and retry."

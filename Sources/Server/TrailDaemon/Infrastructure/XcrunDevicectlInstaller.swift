@@ -37,6 +37,9 @@ struct XcrunDevicectlInstaller: IOSDeviceHostInstalling {
             guard try await devicectl.isAvailable(timeoutSeconds: Self.locateTimeoutSeconds) else {
                 return .unavailable
             }
+        } catch let error as TrailError where error.code == .cancelled {
+            // Nothing has started yet: a plain cancellation, not an uncertain outcome.
+            throw CancellationError()
         } catch let error as TrailError where error.code == .timeout {
             // A lookup that did not answer says nothing about Xcode, and nothing reached the device: no install is
             // attempted, on either route.

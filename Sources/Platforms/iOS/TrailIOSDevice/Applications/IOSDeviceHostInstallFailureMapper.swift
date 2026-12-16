@@ -52,8 +52,18 @@ enum IOSDeviceHostInstallFailureMapper {
     /// The error for a command that ran and failed. The device is untouched or unchanged as far as this says, and the
     /// Session goes on.
     static func trailError(_ failure: IOSDeviceHostInstallFailure, deviceID: DeviceID) -> TrailError {
-        let reading = read(failure)
         let details = [TrailErrorDetail(key: "deviceId", value: deviceID.rawValue)]
+        if failure.termination.hasPrefix("signaled") {
+            // The tool was killed, not finished: the transfer may have completed first.
+            return TrailError(
+                code: .actionOutcomeUnknown,
+                message: "The install through CoreDevice was stopped before it finished. The app may still have "
+                    + "reached the device: read the app list before installing again.",
+                retryable: false,
+                details: details
+            ).generationIntact()
+        }
+        let reading = read(failure)
 
         if let diagnostic = IOSDeviceFailureMapper.map(reading.text, context: .install) {
             var withReason = details + [.init(key: "reason", value: diagnostic.code)]
@@ -107,7 +117,8 @@ enum IOSDeviceHostInstallFailureMapper {
 
     // The wording of these causes has not been captured from a device: they are matched on the tool's text, the way `IOSDeviceFailureMapper` matches the library's, and fall back to the general error.
     private static func matchesLocked(_ text: String) -> Bool {
-        text.range(of: "\\blocked\\b", options: .regularExpression) != nil
+        ["device is locked", "device was locked", "device locked", "locked device", "passcode", "unlock the device"]
+            .contains { text.contains($0) }
     }
 
     private static func matchesUnavailable(_ text: String) -> Bool {
