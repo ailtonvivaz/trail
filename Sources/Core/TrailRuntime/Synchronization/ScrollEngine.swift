@@ -525,11 +525,14 @@ enum ScrollEngine {
         return element.role == .scrollView || element.role == .list
     }
 
+    /// The nearest ancestor that scrolls and shows on screen. One scrolled wholly off it (a carousel
+    /// above the fold) has nowhere to put a finger: what holds it has to scroll first.
     static func scrollableAncestor(of element: PerceptionElement, in snapshot: PerceptionSnapshot) -> PerceptionElement? {
+        let viewport = snapshot.geometry.viewportInScreenPoints
         let byID = Dictionary(snapshot.elements.map { ($0.elementID, $0) }, uniquingKeysWith: { first, _ in first })
         var parentID = element.parentElementID
         while let id = parentID, let parent = byID[id] {
-            if isScrollable(parent) { return parent }
+            if isScrollable(parent), visibleArea(parent.frameInScreenPoints, viewport) > 0 { return parent }
             parentID = parent.parentElementID
         }
         return nil
@@ -564,11 +567,14 @@ enum ScrollEngine {
         }
     }
 
+    /// The nearest ancestor whose content overflows the screen and that shows on it. A form section
+    /// scrolled wholly past an edge holds fields beyond that edge too, yet it is not what scrolls.
     static func overflowingAncestor(of element: PerceptionElement, in snapshot: PerceptionSnapshot) -> PerceptionElement? {
+        let viewport = snapshot.geometry.viewportInScreenPoints
         let byID = Dictionary(snapshot.elements.map { ($0.elementID, $0) }, uniquingKeysWith: { first, _ in first })
         var parentID = element.parentElementID
         while let id = parentID, let parent = byID[id] {
-            if isOverflowing(parent, in: snapshot) { return parent }
+            if isOverflowing(parent, in: snapshot), visibleArea(parent.frameInScreenPoints, viewport) > 0 { return parent }
             parentID = parent.parentElementID
         }
         return nil
