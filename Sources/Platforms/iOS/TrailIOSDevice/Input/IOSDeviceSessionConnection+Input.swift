@@ -251,11 +251,12 @@ extension IOSDeviceSessionConnection: InputConnection {
             .init(key: "sequence", value: String(event.sequence)),
             .init(key: "phase", value: event.phase.rawValue),
         ]
+        let now = ContinuousClock.now
         let contacts = contactIdentifiers.withLock { identifiers in
             event.contacts.map { contact in
                 let touching = contact.phase == .began || contact.phase == .moved
                 return IOSDeviceTouchContact(
-                    id: identifiers.identifier(finger: contact.id, touching: touching),
+                    id: identifiers.identifier(finger: contact.id, touching: touching, at: now),
                     touching: touching,
                     point: IOSDevicePanelPoint(normalized: panelPoint(fromScreen: contact.point))
                 )
@@ -298,7 +299,7 @@ extension IOSDeviceSessionConnection: InputConnection {
             return contact
         }) else { return }
         let lifted = active.contacts.map { IOSDeviceTouchContact(id: $0.id, touching: false, point: $0.point) }
-        contactIdentifiers.withLock { $0.releaseAll() }
+        contactIdentifiers.withLock { $0.releaseAll(at: .now) }
         do {
             try await generation.sendTouchContacts(lifted)
         } catch {
