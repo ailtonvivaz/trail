@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import Sparkle
+import TrailAppUI
 import TrailLogging
 
 /// In-app updates (Sparkle). Off while the bundle has no `SUFeedURL` or `SUPublicEDKey` (Debug builds): no controller
@@ -15,10 +16,15 @@ import TrailLogging
 final class AppUpdater: NSObject, SPUUpdaterDelegate {
     static let shared = AppUpdater()
 
+    /// The person accepted an update and Sparkle's installer is about to quit Trail and relaunch it
+    /// (menu, daily check, the CLI's request): the quit event that follows must end the app.
+    var isRelaunchingForUpdate: Bool { relaunchGate.isArmed }
+
     /// False in Debug: there is no feed, so nothing here does anything.
     let isEnabled: Bool
     private(set) var canCheckForUpdates = false
 
+    @ObservationIgnored private var relaunchGate = UpdateRelaunchGate()
     @ObservationIgnored private var controller: SPUStandardUpdaterController?
     @ObservationIgnored private var canCheckObservation: NSKeyValueObservation?
     @ObservationIgnored private var sessionObservation: NSKeyValueObservation?
@@ -133,6 +139,16 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate {
         return install
     }
 
+    /// Sparkle sends this before the quit event in every path that relaunches: "Install and Relaunch" in its
+    /// window, the direct install, and an update downloaded earlier. An update installed when the person
+    /// quits on their own does not relaunch, so it never reaches here and ⌘Q keeps its behavior.
+    nonisolated func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+        MainActor.assumeIsolated {
+            DesktopLog.runtime.debug("Update accepted: the next quit ends Trail so the update can replace it")
+            relaunchGate.willRelaunch()
+        }
+    }
+
     nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: any Error) {
         MainActor.assumeIsolated {
             guard requestedCheckRunning else { return }
@@ -144,6 +160,7 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate {
     nonisolated func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
         MainActor.assumeIsolated {
             DesktopLog.runtime.debug("Update aborted requested=\(self.requestedCheckRunning, privacy: .public) error=\(error: error)")
+            relaunchGate.cancel()
             if requestedCheckRunning { finishRequest() }
         }
     }
@@ -154,6 +171,8 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate {
         error: (any Error)?
     ) {
         MainActor.assumeIsolated {
+            // A cycle that ends in an error did not relaunch: a later quit is the person's again.
+            if error != nil { relaunchGate.cancel() }
             // Another session ending (launch check, prompt) must not cancel a request still waiting.
             guard requestedCheckRunning else { return }
             if let error {
