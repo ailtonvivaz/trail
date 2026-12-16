@@ -445,7 +445,10 @@ var targets: [Target] = [
     ),
     .testTarget(
         name: "TrailWorkspaceTests",
-        dependencies: ["TrailWorkspace", "TrailRuntime", "TrailToolCalls", "TrailRuntimeTestSupport"],
+        dependencies: [
+            "TrailWorkspace", "TrailRuntime", "TrailToolCalls", "TrailRuntimeTestSupport",
+            .product(name: "Yams", package: "Yams"),
+        ],
         path: "Tests/Core/TrailWorkspaceTests",
         resources: [.copy("Fixtures")],
     ),

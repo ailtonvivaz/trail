@@ -65,13 +65,13 @@ public enum ScenarioParser {
     }
 }
 
-private struct KeyedNode {
+struct KeyedNode {
     let key: String
     let keyNode: Node
     let value: Node
 }
 
-private struct ScenarioNodeReader {
+struct ScenarioNodeReader {
     static let headerKeys = ["name", "description", "app", "platform", "vars", "steps"]
     static let variableKeys = ["default", "secret"]
     /// A stand-in for a variable without a default while validating: the decoder needs a value.

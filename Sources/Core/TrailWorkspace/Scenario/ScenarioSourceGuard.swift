@@ -11,6 +11,12 @@ public enum ScenarioLimits {
     public static let depth = 64
     /// One scalar, in UTF-8 bytes.
     public static let scalarBytes = 65_536
+    /// `*` characters anywhere in one file, quoted or not. Every alias needs one, and `n` aliases
+    /// can multiply a node at most about 3^(n/3) times, so this bounds the work Yams does on an
+    /// alias even if the text scan misses it.
+    public static let asterisks = 32
+    /// Nodes the reader visits across all its walks of one file.
+    public static let nodeVisits = 2_000_000
     public static let steps = 1_000
     public static let variables = 200
 }

@@ -3,6 +3,7 @@ import Testing
 import TrailRuntime
 import TrailToolCalls
 @testable import TrailWorkspace
+import Yams
 
 struct ScenarioParserTests {
     static let fixtures = Bundle.module.url(forResource: "Fixtures", withExtension: nil)!
@@ -206,6 +207,92 @@ struct ScenarioParserTests {
         let scenario = try ScenarioParser.parse(source).get()
         #expect(scenario.steps.count == 3)
         #expect(scenario.description == "Use *bold* and &anchor-looking text here.\n  - not a list\n")
+    }
+
+    // MARK: Gaps in the text scan, and the work limit behind it
+
+    @Test("A block scalar header alone on its line does not hide the lines after the scalar")
+    func blockScalarHeaderOnItsOwnLine() throws {
+        let source = "name: S\napp: a.b\ndescription:\n  |\n  text\nvars:\n  A: &a x\nsteps:\n  - go_home\n"
+        let failure = try #require(Self.failure(source))
+        #expect(failure.diagnostics.first?.position == ScenarioSourcePosition(line: 7, column: 6))
+        #expect(failure.diagnostics.first?.message.contains("anchors") == true)
+    }
+
+    @Test("One leading byte order mark is accepted; the same file without it reads the same")
+    func leadingByteOrderMark() throws {
+        let plain = Self.scenario()
+        let withMark = try ScenarioParser.parse("\u{FEFF}" + plain).get()
+        #expect(withMark == (try ScenarioParser.parse(plain).get()))
+        let failure = try #require(Self.failure("\u{FEFF}" + Self.scenario(vars: "vars:\n  A: &a x\n")))
+        #expect(failure.diagnostics.first?.position == ScenarioSourcePosition(line: 4, column: 6))
+    }
+
+    @Test("A byte order mark after the start is refused at its position, whatever follows it")
+    func byteOrderMarkInTheMiddle() throws {
+        let source = "name: S\napp: a.b\nvars:\n  A: x\n\u{FEFF}  B: &a x\nsteps:\n  - go_home\n"
+        let failure = try #require(Self.failure(source))
+        #expect(failure.diagnostics.map(\.position) == [ScenarioSourcePosition(line: 5, column: 1)])
+        #expect(failure.diagnostics.first?.message.contains("U+FEFF") == true)
+        let twice = try #require(Self.failure("\u{FEFF}\u{FEFF}" + Self.scenario()))
+        #expect(twice.diagnostics.map(\.position) == [ScenarioSourcePosition(line: 1, column: 1)])
+    }
+
+    @Test("More asterisks than the limit are refused before Yams composes, whatever the scan reads")
+    func asteriskBudget() throws {
+        // A leading space: a `*` right after the quote starts nothing and is not counted.
+        func stars(_ count: Int) -> String { " " + Array(repeating: "*", count: count).joined(separator: " ") }
+        let failure = try #require(Self.failure(Self.scenario(vars: "vars:\n  A: \"\(stars(ScenarioLimits.asterisks + 1))\"\n")))
+        #expect(failure.diagnostics.map(\.position) == [ScenarioSourcePosition(line: 4, column: 8 + 2 * ScenarioLimits.asterisks)])
+        #expect(failure.diagnostics.first?.message.contains("\(ScenarioLimits.asterisks)") == true)
+        #expect(Self.failure(Self.scenario(vars: "vars:\n  A: \"\(stars(ScenarioLimits.asterisks))\"\n")) == nil)
+        // Inside a word an asterisk starts nothing, however many there are.
+        let words = String(repeating: "*b", count: 500)
+        #expect(Self.failure(Self.scenario(vars: "vars:\n  A: \"a\(words)\"\n")) == nil)
+    }
+
+    /// A tree that holds one node many times over, as Yams builds it for an alias: `levels` levels,
+    /// each a sequence of the level below twice, so a walk visits 2^levels nodes.
+    static func sharedTree(levels: Int) -> Node {
+        var node = Node.scalar(.init("x"))
+        for _ in 0..<levels { node = .sequence(.init([node, node])) }
+        return node
+    }
+
+    /// The same, with mappings: each level is a mapping of two keys that hold the level below.
+    static func sharedMappings(levels: Int) -> Node {
+        var node = Node.scalar(.init("x"))
+        for _ in 0..<levels { node = .mapping(.init([("a", node), ("b", node)])) }
+        return node
+    }
+
+    @Test("Every walk over the tree stops at the node budget, even for a tree the text scan never saw",
+          .timeLimit(.minutes(1)))
+    func nodeBudget() throws {
+        let root = Self.sharedTree(levels: 22)
+        var structure = ScenarioNodeReader()
+        structure.checkStructure(root, path: "")
+        #expect(structure.diagnostics.map(\.code) == [.invalidValue])
+        #expect(structure.diagnostics.first?.message.contains("\(ScenarioLimits.nodeVisits)") == true)
+
+        var scalars = ScenarioNodeReader()
+        _ = scalars.scalars(root)
+        #expect(scalars.diagnostics.map(\.code) == [.invalidValue])
+
+        var values = ScenarioNodeReader()
+        _ = values.value(root)
+        #expect(values.diagnostics.map(\.code) == [.invalidValue])
+
+        var references = ScenarioNodeReader()
+        references.checkNoElementReferences(Self.sharedMappings(levels: 22), path: "")
+        #expect(references.diagnostics.map(\.code) == [.invalidValue])
+    }
+
+    @Test("A tree within the budget is walked in full")
+    func nodeBudgetLeavesRealFilesAlone() throws {
+        var reader = ScenarioNodeReader()
+        reader.checkStructure(Self.sharedTree(levels: 10), path: "")
+        #expect(reader.diagnostics.isEmpty)
     }
 
     @Test("A very deep flow nesting is refused with a position, without overflowing the stack")
