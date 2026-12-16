@@ -129,6 +129,36 @@ struct DaemonVideoSpeechRecorderTests {
         #expect(device.written.withLock { $0 }.compactMap(\.speech?.text) == ["Long text", "Last"])
     }
 
+    @Test("a journal that starts over mid-video (its Runner was replaced) goes on being recorded")
+    func journalStartsOver() async {
+        let device = Device()
+        let recorder = device.recorder()
+        let before = Self.phrase("Before", mark: 40, asked: 1, started: 1, ended: 2, interrupted: false)
+        // Being said when the connection was lost: nobody tells its end any more.
+        let cut = Self.phrase("Lost", mark: 41, asked: 3, started: 3)
+        device.set([before, cut])
+        await recorder.take([before, cut])
+        let after = Self.phrase("After", mark: 1, asked: 9, started: 9, ended: 10, interrupted: false)
+        device.set([after])
+        await recorder.take([after])
+        #expect(device.written.withLock { $0 }.map(\.speech?.text) == ["Before", "Lost", "After"])
+        #expect(device.written.withLock { $0 }.map(\.t) == [1_000_000_000, 3_000_000_000, 9_000_000_000])
+        #expect(await recorder.finish() == 3)
+    }
+
+    @Test("a video closed while its device is away keeps what was said without reading the device")
+    func finishedWhileAway() async {
+        let device = Device()
+        let recorder = device.recorder()
+        let saying = Self.phrase("Saying", mark: 1, asked: 1, started: 1)
+        device.set([saying])
+        await recorder.take([saying])
+        // Only a read would find this one.
+        device.set([saying, Self.phrase("Unread", mark: 2, asked: 2, started: 2)])
+        #expect(await recorder.finish(deviceAway: true) == 1)
+        #expect(device.written.withLock { $0 }.map(\.speech?.text) == ["Saying"])
+    }
+
     @Test("a recorder stopped before it started following never follows")
     func finishedBeforeStart() async {
         let device = Device()

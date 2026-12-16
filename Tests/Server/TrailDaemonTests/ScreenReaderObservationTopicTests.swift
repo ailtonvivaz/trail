@@ -166,6 +166,20 @@ struct ScreenReaderObservationTopicTests {
         #expect(await iterator.next()?.map(\.text) == ["said at restart", "and another"])
     }
 
+    @Test("A restarted journal read past its end is read again from its beginning")
+    func followerReadsRestartedJournalFromItsBeginning() async throws {
+        let journal = try FakeSpeechJournal(kept: ["a", "b", "c"])
+        let follower = DaemonScreenReaderSpeechFollower(debounce: .zero, signals: { _ in journal.changes() }) { _, mark in
+            journal.read(since: mark)
+        }
+        let stream = await follower.utterances(deviceID: try Self.deviceID())
+        var iterator = stream.makeAsyncIterator()
+        try await journal.waitForReads(1)
+        // One signal for both: the read that finds the restart asks for what is past mark 3.
+        journal.restart(saying: "after restart")
+        #expect(await iterator.next()?.map(\.text) == ["after restart"])
+    }
+
     @Test("An unknown parameter refuses the screenReaderSpeech subscription")
     func speechRefusesUnknownParameter() async throws {
         let follower = DaemonScreenReaderSpeechFollower(signals: { _ in AsyncStream { _ in } }) { _, _ in
@@ -323,8 +337,14 @@ private final class FakeSpeechJournal: Sendable {
     }
 
     /// The helper or Runner restarted: an empty journal whose marks start again from 1.
-    func restart() {
-        state.withLock { $0 = State(reads: $0.reads, waiters: $0.waiters) }
+    func restart(saying texts: String...) {
+        state.withLock { state in
+            state = State(reads: state.reads, waiters: state.waiters)
+            for text in texts {
+                state.phrases.append((state.nextMark, text))
+                state.nextMark += 1
+            }
+        }
         signal.notifyAll()
     }
 

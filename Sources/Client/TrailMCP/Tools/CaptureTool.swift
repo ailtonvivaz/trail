@@ -398,6 +398,7 @@ enum CaptureTool {
                 "text": TrailMCPSchema.string(),
                 "startMilliseconds": TrailMCPSchema.integer(minimum: 0),
                 "endMilliseconds": TrailMCPSchema.integer(minimum: 0),
+                "wholeEndMilliseconds": TrailMCPSchema.integer(minimum: 0),
             ],
             required: ["text", "startMilliseconds", "endMilliseconds"]
         )

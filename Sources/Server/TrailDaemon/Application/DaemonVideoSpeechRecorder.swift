@@ -15,6 +15,9 @@ import TrailTools
 ///
 /// What the device says is read again from the oldest waiting phrase on every batch, so the
 /// timing arrives even when the follower only reports new phrases.
+///
+/// The video may outlive the device's connection: the journal then starts over in the next Session,
+/// with marks from the beginning, and the recording goes on from there.
 actor DaemonVideoSpeechRecorder {
     typealias Read = @Sendable (ScreenReaderSpeechMark?) async throws -> ScreenReaderSpeechResult
     typealias Write = @Sendable (ScreenVideoEvent) -> Void
@@ -59,21 +62,32 @@ actor DaemonVideoSpeechRecorder {
 
     /// Takes new phrases and writes those the device has settled.
     func take(_ batch: [ScreenReaderUtterance]) async {
-        for utterance in batch where highest.map({ utterance.mark > $0 }) ?? true {
+        for utterance in batch {
+            // The follower delivers each phrase once, in mark order: a mark already passed is a new
+            // journal's. The one before it has no more timing to tell.
+            if let highest, utterance.mark <= highest {
+                for lost in waiting { record(lost) }
+                waiting.removeAll()
+            }
             waiting.append(utterance)
-            highest = max(highest ?? utterance.mark, utterance.mark)
+            highest = utterance.mark
         }
         await refresh()
         writeSettled(final: false)
     }
 
     /// Stops following, reads the timing once more and writes every phrase still waiting. Returns how
-    /// many phrases went on the timeline.
+    /// many phrases went on the timeline. `deviceAway`: the device's connection is gone and is not read,
+    /// so closing the video never waits for it.
     @discardableResult
-    func finish() async -> Int {
+    func finish(deviceAway: Bool = false) async -> Int {
         finished = true
         relay?.cancel()
         relay = nil
+        guard !deviceAway else {
+            writeSettled(final: true)
+            return recorded
+        }
         // What the reader said just before the stop, not delivered yet.
         if let highest {
             do {

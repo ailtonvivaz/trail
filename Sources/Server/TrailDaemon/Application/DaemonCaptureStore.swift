@@ -940,7 +940,7 @@ actor DaemonVideoCaptureController {
             var spoke = false
             if let speech {
                 self.speech = nil
-                spoke = await speech.finish() > 0
+                spoke = await speech.finish(deviceAway: held != nil || loss != nil) > 0
             }
             let interrupted = ended || held != nil || loss != nil
             let media = if let held { await held.finish() } else { await recording.video.stop() }

@@ -108,11 +108,11 @@ public struct CaptureVideo: Codable, Hashable, Sendable {
     /// What the screen reader said during the recording, in order; empty when it said nothing. An
     /// export draws it on the picture and carries it as a subtitle track.
     public let captions: [CaptureCaption]
+    /// Stretches without pictures, in order, because the device was lost while recording; nil when none.
+    public let interruptions: [CaptureInterruption]?
 
     /// True when the screen reader spoke during the recording.
     public var speech: Bool { !captions.isEmpty }
-    /// Stretches without pictures, in order, because the device was lost while recording; nil when none.
-    public let interruptions: [CaptureInterruption]?
 
     public init(
         endedAt: Date?,
