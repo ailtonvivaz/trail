@@ -9,7 +9,7 @@ SCRIPT = Path(__file__).with_name("write-appcast.sh")
 SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 
 
-def run(notes: str | None, **extra):
+def run(notes, **extra):
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "appcast.xml"
         env = dict(os.environ, VERSION="0.3.1", REPOSITORY="owner/trail", MINIMUM_SYSTEM="26.3",
