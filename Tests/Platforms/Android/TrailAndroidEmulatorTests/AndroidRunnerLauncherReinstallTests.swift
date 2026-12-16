@@ -64,6 +64,22 @@ struct AndroidRunnerLauncherReinstallTests {
         #expect(fixture.script.startCount == 2)
     }
 
+    @Test("A Runner that is still another build after the update is a definite, non-retryable failure")
+    func stillWrongBuildIsDefinite() async throws {
+        let fixture = try LauncherFixture(attempts: [.wrongBuild, .wrongBuild, .healthy])
+
+        do {
+            _ = try await fixture.launch()
+            Issue.record("Expected the open to fail.")
+        } catch let failure as SessionSetupFailure {
+            #expect(failure.error.code == .runnerIncompatible)
+            #expect(!failure.error.retryable)
+            #expect(failure.error.message.contains("still another build"))
+        }
+
+        #expect(fixture.script.startCount == 2)
+    }
+
     @Test("A deadline or an unrelated failure is not retried")
     func unrelatedFailureIsNotRetried() async throws {
         let fixture = try LauncherFixture(attempts: [
