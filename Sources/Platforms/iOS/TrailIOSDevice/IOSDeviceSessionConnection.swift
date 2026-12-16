@@ -79,7 +79,7 @@ public final class IOSDeviceSessionConnection: DeviceLockChangeObserving, Sessio
     /// The mirror's live multi-finger gesture (2...5 fingers through the multi-contact report) and the contacts
     /// last sent, so a mismatched phase is refused and teardown lifts every finger still down.
     let multiFingerContact = Mutex<(gestureID: String, contacts: [IOSDeviceTouchContact])?>(nil)
-    /// Each live finger's report 0x09 contact identifier, new for every landing (`DigitizerContactIdentifiers`).
+    /// Each live finger's report 0x09 contact identifier (`DigitizerContactIdentifiers`).
     let contactIdentifiers = Mutex(DigitizerContactIdentifiers())
     /// Whether the interface draws sideways, as last read for how the device is held and the selected app: the
     /// screen geometry turns with it, and point input converts by it synchronously (`panelPoint(fromScreen:)`).

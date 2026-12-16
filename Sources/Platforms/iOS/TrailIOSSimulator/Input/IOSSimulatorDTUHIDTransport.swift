@@ -61,10 +61,10 @@ actor IOSSimulatorDTUHIDTransport: IOSSimulatorInputTransport {
     /// multi-finger gesture and closed with the transport.
     private var universalHID: IOSSimulatorXPCChannel?
     private var activeInteractivePointer: ActiveInteractivePointer?
-    /// Each finger's 0x09 contact identifier, new for every landing (a lifted finger's identifier
-    /// reused at once left that finger down in the guest).
+    /// Each finger's 0x09 contact identifier (a lifted finger's identifier reused at once left that
+    /// finger down in the guest).
     private var contactIdentifiers = DigitizerContactIdentifiers()
-    /// When each contact identifier still down landed, for `minimumContactDuration`.
+    /// When each finger still down landed, for `minimumContactDuration`.
     private var contactLandedAt: [UInt8: ContinuousClock.Instant] = [:]
     /// The guest dropped the lift of a contact that lasted only a report or two (8 and 24 ms in the
     /// a user-visible lift): the finger stayed down in the app. A lift that comes sooner waits.
@@ -268,7 +268,7 @@ actor IOSSimulatorDTUHIDTransport: IOSSimulatorInputTransport {
                 "Best-effort release after a failed pointer start failed for \(self.udid, privacy: .id); cause=\(error: error)"
             )
         }
-        contactIdentifiers.releaseAll()
+        contactIdentifiers.releaseAll(at: .now)
         contactLandedAt.removeAll()
     }
 
@@ -335,7 +335,7 @@ actor IOSSimulatorDTUHIDTransport: IOSSimulatorInputTransport {
             }
             activeInteractivePointer = nil
         }
-        contactIdentifiers.releaseAll()
+        contactIdentifiers.releaseAll(at: .now)
         contactLandedAt.removeAll()
         if let dtu {
             // `dtuhidd` resets its services the instant the peer leaves; let the last events land.
@@ -593,9 +593,9 @@ actor IOSSimulatorDTUHIDTransport: IOSSimulatorInputTransport {
                 }
             )
         } catch {
-            // A plan cut short may not have sent its lift: its fingers' identifiers go, so the next
-            // landing never reuses one the guest may still hold down.
-            contactIdentifiers.releaseAll()
+            // A plan cut short may not have sent its lift: its fingers' identifiers rest as if they had
+            // just lifted.
+            contactIdentifiers.releaseAll(at: .now)
             contactLandedAt.removeAll()
             if delivered { throw IOSSimulatorInputPlan.unknownOutcome(error) }
             throw error
@@ -612,23 +612,24 @@ actor IOSSimulatorDTUHIDTransport: IOSSimulatorInputTransport {
         target: UInt64
     ) async throws {
         let channel = try readyUniversalHID()
+        let lastLanding = contacts.filter { !$0.touching }.compactMap { contactLandedAt[$0.id] }.max()
+        if let lastLanding, ContinuousClock.now - lastLanding < Self.minimumContactDuration {
+            try await Task.sleep(until: lastLanding + Self.minimumContactDuration, clock: .continuous)
+        }
+        // After the wait, so a lifted identifier rests from the moment its lift is sent.
+        let now = ContinuousClock.now
         let report = contacts.map {
             IOSSimulatorTouchscreenWire.ReportContact(
-                id: contactIdentifiers.identifier(finger: $0.id, touching: $0.touching),
+                id: contactIdentifiers.identifier(finger: $0.id, touching: $0.touching, at: now),
                 point: IOSSimulatorInputPlan.digitizerPoint($0.point, display: display),
                 touching: $0.touching
             )
         }
-        let now = ContinuousClock.now
-        let lastLanding = report.filter { !$0.touching }.compactMap { contactLandedAt[$0.id] }.max()
-        if let lastLanding, now - lastLanding < Self.minimumContactDuration {
-            try await Task.sleep(until: lastLanding + Self.minimumContactDuration, clock: .continuous)
-        }
         var changed = false
-        for contact in report {
+        for contact in contacts {
             if contact.touching {
                 if contactLandedAt[contact.id] == nil {
-                    contactLandedAt[contact.id] = ContinuousClock.now
+                    contactLandedAt[contact.id] = now
                     changed = true
                 }
             } else {

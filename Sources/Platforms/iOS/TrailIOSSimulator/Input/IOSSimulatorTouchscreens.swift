@@ -80,8 +80,8 @@ enum IOSSimulatorTouchscreenWire {
     /// Layout (measured in MT0): `[0]=0x09 [1]=count [2]=0x05`; contact `i` at `3 + 5i` is
     /// `0xC0 | id` while it touches (the bare `id` on the report that lifts it) then x, y as u16 LE
     /// over `0...65535`; `[40 + i]` repeats `id`; a 6-byte LE timestamp at 44. `id` is the contact
-    /// identifier itself (`DigitizerContactIdentifiers`, `1...30`: ids above 30 were dropped by the
-    /// guest); a finger keeps its id for as long as it is down.
+    /// identifier itself (`DigitizerContactIdentifiers`, `1...10`: VoiceOver ignores ids above 18,
+    /// and the guest drops those above 30); a finger keeps its id for as long as it is down.
     static func contactsReportBytes(contacts: [ReportContact], timestamp: UInt64) -> [UInt8] {
         precondition((1 ... 5).contains(contacts.count), "A report carries 1...5 contacts.")
         var report = [UInt8](repeating: 0, count: 58)
