@@ -123,9 +123,9 @@ extension SynchronizationEngine {
                 return finish(.failed, at: clock.now(), failure: publicError)
             }
 
-            guard clock.now() < deadline else {
-                return finish(.timedOut, at: clock.now())
-            }
+            // A read that started in time and came back late still counts: on a loaded device one read
+            // can take longer than the rest of the wait, and it is the freshest answer there is. No
+            // other read starts after it (the loop's guard).
             observationCount += 1
             if let snapshot = current.snapshot { lastSnapshot = snapshot }
 
@@ -135,6 +135,11 @@ extension SynchronizationEngine {
                 condition: condition,
                 previousFrame: previousFrame
             )
+            if verdict.state == .moving, previousFrame == nil {
+                // One sighting has nothing to be compared with: the element is there, not yet proven
+                // steady, and nothing says it moves.
+                verdict = .init(state: .present, satisfied: false, needsCoverage: false, textMatchedBy: nil)
+            }
             previousFrame = sighting.element.flatMap { $0.onScreen ? $0.frameInScreenPoints : nil }
 
             var coveredBy: String?

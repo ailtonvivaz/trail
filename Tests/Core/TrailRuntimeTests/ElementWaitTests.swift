@@ -322,10 +322,53 @@ struct ElementWaitTests {
         )
         #expect(run.terminal == .satisfied)
         #expect(run.outcome?.state == .actionable)
-        // sliding → moving (no previous read); settled → moving (it moved since); settled →
+        // sliding → present (no previous read); settled → moving (it moved since); settled →
         // steady but covered; settled → actionable.
         #expect(run.observationCount == 4)
         #expect(probes.withLock { $0 } == 2)
+    }
+
+    @Test("A read that started in time and came back late still proves the element actionable")
+    func lateReadCounts() async throws {
+        let condition = try ElementWaitCondition(query: ElementQuery(value: "Next"), until: .actionable)
+        let snapshot = try ElementWaitFixture.snapshot([.button(label: "Next")])
+        let clock = ElementWaitClock()
+        let run = try await SynchronizationEngine.observeElement(
+            condition: condition,
+            policy: try InputCompletionPolicy(mode: .element, timeoutMilliseconds: 1_000, pollIntervalMilliseconds: 100),
+            deadline: 1_000_000_000,
+            clock: clock,
+            read: {
+                // 0 → 600 ms, then 700 → 1 300 ms.
+                try await clock.sleep(untilMonotonicNanoseconds: clock.now() + 600_000_000)
+                return .init(sighting: .perception(condition.query, in: snapshot), snapshot: snapshot)
+            },
+            probeCoverage: { _ in .clear }
+        )
+        #expect(run.terminal == .satisfied)
+        #expect(run.outcome?.state == .actionable)
+        #expect(run.observationCount == 2)
+    }
+
+    @Test("An element read once before the deadline is present, not moving")
+    func singleReadIsNotMovement() async throws {
+        let condition = try ElementWaitCondition(query: ElementQuery(value: "Next"), until: .actionable)
+        let snapshot = try ElementWaitFixture.snapshot([.button(label: "Next")])
+        let clock = ElementWaitClock()
+        let run = try await SynchronizationEngine.observeElement(
+            condition: condition,
+            policy: try InputCompletionPolicy(mode: .element, timeoutMilliseconds: 1_000, pollIntervalMilliseconds: 100),
+            deadline: 1_000_000_000,
+            clock: clock,
+            read: {
+                try await clock.sleep(untilMonotonicNanoseconds: clock.now() + 950_000_000)
+                return .init(sighting: .perception(condition.query, in: snapshot), snapshot: snapshot)
+            },
+            probeCoverage: { _ in .clear }
+        )
+        #expect(run.terminal == .timedOut)
+        #expect(run.outcome?.state == .present)
+        #expect(run.observationCount == 1)
     }
 
     @Test("A read made stale by a concurrent mutation is read again, not a failure")
