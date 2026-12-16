@@ -154,6 +154,35 @@ struct DaemonCaptureStoreTests {
         #expect(DaemonCaptureStatus(resting: manifest, directory: URL(fileURLWithPath: "/tmp")).phase == .ready)
     }
 
+    @Test("What a video lost is written in its manifest and told on the wire; one that lost nothing has no such field")
+    func interruptions() throws {
+        let root = try Self.temporaryDirectory()
+        defer { Self.remove(root) }
+        let store = DaemonCaptureStore(
+            directory: root.appendingPathComponent("captures", isDirectory: true),
+            exportsDirectory: root.appendingPathComponent("exports", isDirectory: true)
+        )
+        let (id, folder) = try store.makePackage(createdAt: Date(timeIntervalSince1970: 1_800_000_000))
+        var manifest = Self.manifest(id: id, kind: .video)
+        manifest.video = .init(timeline: "video/timeline.jsonl", endedAt: nil, durationNanoseconds: nil, segments: [])
+        try store.write(manifest)
+        let file = folder.appendingPathComponent("manifest.json")
+        #expect(try !String(contentsOf: file, encoding: .utf8).contains("interruptions"))
+        #expect(try store.manifest(id)?.video == manifest.video)
+
+        manifest.video?.interruptions = [
+            .init(startNanoseconds: 2_000_000_000, durationNanoseconds: 3_200_000_000, code: "runner_unavailable"),
+            .init(startNanoseconds: 10_000_000_000, durationNanoseconds: nil, code: "from_a_newer_trail"),
+        ]
+        try store.write(manifest)
+        #expect(try store.manifest(id)?.video == manifest.video)
+        let wire = try DaemonWireMapper.capture(DaemonCaptureStatus(resting: manifest, directory: folder))
+        #expect(wire.video?.interruptions == [
+            .init(startMilliseconds: 2_000, durationMilliseconds: 3_200, code: .runnerUnavailable),
+            .init(startMilliseconds: 10_000, code: ._internal),
+        ])
+    }
+
     @Test("The name a copy takes: title, else app and device, never a date and never a path")
     func displayName() {
         var manifest = Self.manifest(id: DaemonCaptureID.make(at: Date()))

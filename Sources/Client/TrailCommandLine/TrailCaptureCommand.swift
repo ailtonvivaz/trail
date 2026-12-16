@@ -31,6 +31,7 @@ struct CaptureCommand: AsyncParsableCommand {
             let bytes = video.segments.reduce(0) { $0 + $1.byteCount }
             lines.append("  \(duration)  \(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))")
             lines.append("  sound \(video.sound.summary)")
+            for interruption in video.interruptions ?? [] { lines.append("  \(interruption.summary)") }
             for segment in video.segments {
                 lines.append(
                     "  \(segment.file)  \(segment.width)x\(segment.height) \(segment.codec)  from \(segment.startMilliseconds) ms  \(segment.frames) frames"

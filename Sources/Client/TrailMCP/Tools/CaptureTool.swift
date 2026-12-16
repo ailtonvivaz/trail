@@ -129,8 +129,8 @@ enum CaptureTool {
                         let result = try await client.stopCapture(captureID: try required(decoded.captureID))
                         let notes = result.soundAdvice?.map { $0.text(for: .mcp) }
                         return try respond(
-                            text: (["Stopped \(result.capture.captureID) at \(result.capture.path)."
-                                + soundText(result.capture)] + (notes ?? [])).joined(separator: " "),
+                            text: ([stopText(result.capture)
+                                + soundText(result.capture) + interruptionText(result.capture)] + (notes ?? [])).joined(separator: " "),
                             output: Output(captures: [result.capture], notes: notes, metadata: result.metadata)
                         )
                     case .list:
@@ -206,6 +206,18 @@ enum CaptureTool {
     private static func soundText(_ capture: Capture) -> String {
         guard let sound = capture.video?.sound else { return "" }
         return " Sound: \(sound.summary)."
+    }
+
+    /// A video that ended early says so first: it is not the whole recording.
+    private static func stopText(_ capture: Capture) -> String {
+        capture.phase == .interrupted
+            ? "\(capture.captureID) ended before it was stopped; what it recorded is at \(capture.path)."
+            : "Stopped \(capture.captureID) at \(capture.path)."
+    }
+
+    private static func interruptionText(_ capture: Capture) -> String {
+        guard let interruptions = capture.video?.interruptions, !interruptions.isEmpty else { return "" }
+        return " Interrupted: \(interruptions.map(\.summary).joined(separator: "; "))."
     }
 
     /// Exactly one of `captureId` and `path`.
@@ -384,6 +396,14 @@ enum CaptureTool {
                 "timeline": TrailMCPSchema.string(),
                 "segments": TrailMCPSchema.array(items: segment),
                 "sound": sound,
+                "interruptions": TrailMCPSchema.array(items: TrailMCPSchema.object(
+                    properties: [
+                        "startMilliseconds": TrailMCPSchema.integer(minimum: 0),
+                        "durationMilliseconds": TrailMCPSchema.integer(minimum: 0),
+                        "code": TrailMCPSchema.string(),
+                    ],
+                    required: ["startMilliseconds", "code"]
+                )),
             ],
             required: ["timeline", "segments", "sound"]
         )

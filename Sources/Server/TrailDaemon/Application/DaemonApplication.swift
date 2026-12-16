@@ -378,11 +378,6 @@ private let deviceModelStore: DaemonDeviceModelStore
     /// The video being recorded on each device; at most one per device.
     private var videos: [DeviceID: DaemonVideoCaptureController] = [:]
     private var videoWatchers: [String: Task<Void, Never>] = [:]
-    /// Bounded recent mid-recording failures (`captureID` -> error) so `stopCapture` surfaces why
-    /// an interrupted recording ended instead of pretending it stopped cleanly.
-    private var failedVideos: [String: TrailError] = [:]
-    private var failedVideoOrder: [String] = []
-    private static let maximumRememberedVideoFailures = 32
     /// The last 3D view a client drew of each foldable device, for its next image.
     private var drawnViews: [DeviceID: DaemonCaptureView] = [:]
 
@@ -1932,9 +1927,8 @@ private let deviceModelStore: DaemonDeviceModelStore
         }
     }
 
-    /// Stops the video `captureID`; one already stopped is returned as it is. If the video ended
-    /// unexpectedly mid-recording (transport lost, screen taken by another app), throws that error
-    /// once so CLI/MCP callers see why recording failed.
+    /// Stops the video `captureID`; one already stopped, or that ended before anybody stopped it, is returned as
+    /// it is: its phase and `interruptions` say what happened.
     func stopCapture(captureID: String) async throws -> DaemonCaptureStatus {
         try requireAdmission()
         defer { capturesSignal.notifyAll() }
@@ -1945,9 +1939,6 @@ private let deviceModelStore: DaemonDeviceModelStore
             drawPreview(status.manifest)
             return status
         }
-        if let failure = takeFailedVideoError(captureID) {
-            throw failure
-        }
         return try captureStatus(captureID)
     }
 
@@ -1957,57 +1948,38 @@ private let deviceModelStore: DaemonDeviceModelStore
         let captureID = controller.captureID
         videoWatchers[captureID] = Task { [weak self] in
             while !Task.isCancelled, let termination = await controller.termination() {
-                if await controller.resume(after: termination) { continue }
+                if await controller.resume(after: termination) {
+                    await self?.videoChanged()
+                    continue
+                }
                 await self?.handleUnexpectedVideoTermination(
                     deviceID: deviceID,
                     captureID: captureID,
-                    controller: controller,
-                    error: termination.error
+                    controller: controller
                 )
                 return
             }
         }
     }
 
+    /// Clients see what a video still recording lost as soon as it goes on.
+    private func videoChanged() {
+        capturesSignal.notifyAll()
+    }
+
     private func handleUnexpectedVideoTermination(
         deviceID: DeviceID,
         captureID: String,
-        controller: DaemonVideoCaptureController,
-        error: TrailError
+        controller: DaemonVideoCaptureController
     ) async {
         videoWatchers.removeValue(forKey: captureID)
         guard videos[deviceID] === controller else { return }
         videos.removeValue(forKey: deviceID)
         let status = await controller.stop(interrupted: true)
-        rememberFailedVideoError(captureID: captureID, error: error)
         if !(status.manifest.video?.segments.isEmpty ?? true) {
             drawPreview(status.manifest)
         }
         capturesSignal.notifyAll()
-    }
-
-    private func rememberFailedVideoError(captureID: String, error: TrailError) {
-        var details = error.details
-        if !details.contains(where: { $0.key == "captureId" }) {
-            details.append(.init(key: "captureId", value: captureID))
-        }
-        failedVideos[captureID] = TrailError(
-            code: error.code,
-            message: error.message,
-            retryable: error.retryable,
-            details: details
-        )
-        failedVideoOrder.removeAll { $0 == captureID }
-        failedVideoOrder.append(captureID)
-        while failedVideoOrder.count > Self.maximumRememberedVideoFailures {
-            let evicted = failedVideoOrder.removeFirst()
-            failedVideos.removeValue(forKey: evicted)
-        }
-    }
-
-    private func takeFailedVideoError(_ captureID: String) -> TrailError? {
-        failedVideoOrder.removeAll { $0 == captureID }
-        return failedVideos.removeValue(forKey: captureID)
     }
 
     /// Keeps a client's last 3D view of the device for its next image, and puts the views on
@@ -2106,7 +2078,6 @@ private let deviceModelStore: DaemonDeviceModelStore
         var deleted: [String] = []
         for captureID in captureIDs {
             videoWatchers.removeValue(forKey: captureID)?.cancel()
-            _ = takeFailedVideoError(captureID)
             if let (deviceID, controller) = videos.first(where: { $0.value.captureID == captureID }) {
                 videos.removeValue(forKey: deviceID)
                 _ = await controller.stop()

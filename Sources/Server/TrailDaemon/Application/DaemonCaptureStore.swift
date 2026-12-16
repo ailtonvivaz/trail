@@ -160,29 +160,42 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
 
     struct Video: Codable, Sendable, Hashable {
         let timeline: String
+        /// A stretch without pictures: the device's connection or its screen stream was lost there.
+        struct Interruption: Codable, Sendable, Hashable {
+            let startNanoseconds: UInt64
+            /// Until the pictures came back; nil when they did not and the video ended there.
+            let durationNanoseconds: UInt64?
+            /// A `TrailErrorCode`.
+            let code: String
+        }
+
         /// Nil while recording, or when the video ended before it was stopped.
         var endedAt: Date?
         var durationNanoseconds: UInt64?
         var segments: [ScreenVideoSegment]
         /// The device's sound; a manifest without it is `.off`.
         var sound: ScreenVideoSound = .off
+        /// In order; nil when nothing was lost.
+        var interruptions: [Interruption]?
 
         init(
             timeline: String,
             endedAt: Date?,
             durationNanoseconds: UInt64?,
             segments: [ScreenVideoSegment],
-            sound: ScreenVideoSound = .off
+            sound: ScreenVideoSound = .off,
+            interruptions: [Interruption]? = nil
         ) {
             self.timeline = timeline
             self.endedAt = endedAt
             self.durationNanoseconds = durationNanoseconds
             self.segments = segments
             self.sound = sound
+            self.interruptions = interruptions
         }
 
         private enum CodingKeys: String, CodingKey {
-            case timeline, endedAt, durationNanoseconds, segments, sound
+            case timeline, endedAt, durationNanoseconds, segments, sound, interruptions
         }
 
         init(from decoder: any Decoder) throws {
@@ -192,6 +205,7 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
             durationNanoseconds = try container.decodeIfPresent(UInt64.self, forKey: .durationNanoseconds)
             segments = try container.decode([ScreenVideoSegment].self, forKey: .segments)
             sound = try container.decodeIfPresent(ScreenVideoSound.self, forKey: .sound) ?? .off
+            interruptions = try container.decodeIfPresent([Interruption].self, forKey: .interruptions)
         }
     }
 
@@ -225,7 +239,7 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
 }
 
 /// A Capture as clients see it: a video the daemon still records is `recording`; one with no end is
-/// `interrupted`: its device did not come back, or its daemon went away (its files
+/// `interrupted`: its device did not come back (`Video.interruptions` says so), or its daemon went away (its files
 /// are readable up to the last fragment and timeline line written).
 struct DaemonCaptureStatus: Sendable, Hashable {
     enum Phase: String, Sendable, Hashable {
@@ -792,15 +806,38 @@ actor DaemonVideoCaptureController {
         return true
     }
 
+    /// The video has a Session again: what it lost stays written, never hidden.
     private func goOn(with next: Recording, after continuation: any ScreenVideoContinuation) {
+        let lost = continuation.endNanoseconds
+        let gap = max(next.video.startNanoseconds, lost) - lost
+        interrupt(at: lost, for: gap)
         held = nil
-        loss = nil
         recording = next
-        let gap = max(next.video.startNanoseconds, continuation.endNanoseconds) - continuation.endNanoseconds
+        // Written now: a daemon that dies before the stop must not leave the stretch untold.
+        do {
+            try store.write(manifest)
+        } catch {
+            Self.logger.debug(
+                "Video manifest could not be written after an interruption",
+                ["capture": .id(captureID), "error.type": .type(of: error)]
+            )
+        }
         Self.logger.debug(
             "Video goes on",
             ["capture": .id(captureID), "gap.ms": .public(gap / 1_000_000)]
         )
+    }
+
+    private func interrupt(at start: UInt64, for duration: UInt64?) {
+        // Read before the write: one statement doing both accesses `manifest` twice at once, which traps.
+        var interruptions = manifest.video?.interruptions ?? []
+        interruptions.append(.init(
+            startNanoseconds: start,
+            durationNanoseconds: duration,
+            code: (loss ?? .hostTransportUnavailable).rawValue
+        ))
+        manifest.video?.interruptions = interruptions
+        loss = nil
     }
 
     private nonisolated func openNext(
@@ -871,6 +908,7 @@ actor DaemonVideoCaptureController {
         if stopped == nil {
             let interrupted = ended || held != nil || loss != nil
             let media = if let held { await held.finish() } else { await recording.video.stop() }
+            if interrupted { interrupt(at: media.durationNanoseconds, for: nil) }
             var final = manifest
             if !interrupted {
                 final.video?.endedAt = Date()

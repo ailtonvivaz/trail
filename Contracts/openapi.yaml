@@ -891,7 +891,7 @@ paths:
       operationId: stopCapture
       description: >-
         Stops a video Capture, closes its files and releases its Session lease. One already stopped
-        is returned as it is.
+        is returned as it is, and so is one that ended early (`interrupted`, with its `interruptions`).
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -9930,8 +9930,9 @@ components:
       type: string
       description: >-
         An image is `ready` once saved. A video is `recording` until stopped, then `ready`;
-        `interrupted` is a video a daemon left recording when it went away (its files are
-        readable up to the last fragment and timeline line written).
+        `interrupted` is a video that ended before it was stopped: its device did not give its
+        screen back (see the video's `interruptions`), or the daemon recording it went away (its
+        files are readable up to the last fragment and timeline line written).
       enum: [recording, ready, interrupted]
     CaptureStartRequest:
       type: object
@@ -10106,7 +10107,7 @@ components:
         endedAt:
           type: string
           format: date-time
-          description: Absent while recording, or when the daemon that recorded it went away first.
+          description: Absent while recording, or when the video ended before it was stopped.
         durationMilliseconds: { type: integer, minimum: 0 }
         timeline:
           type: string
@@ -10118,6 +10119,29 @@ components:
             $ref: "#/components/schemas/CaptureSegment"
         sound:
           $ref: "#/components/schemas/CaptureVideoSound"
+        interruptions:
+          type: array
+          minItems: 1
+          description: >-
+            Stretches without pictures, in order, because the device's connection or screen stream
+            was lost while recording. Absent when nothing was lost.
+          items:
+            $ref: "#/components/schemas/CaptureInterruption"
+    CaptureInterruption:
+      type: object
+      additionalProperties: false
+      required: [startMilliseconds, code]
+      properties:
+        startMilliseconds:
+          type: integer
+          minimum: 0
+          description: From the video's start to when the loss was noticed; the last picture is held until then.
+        durationMilliseconds:
+          type: integer
+          minimum: 0
+          description: Until the pictures came back; absent when they did not and the video ended there.
+        code:
+          $ref: "#/components/schemas/ErrorCode"
     CaptureFrameLayer:
       type: object
       additionalProperties: false

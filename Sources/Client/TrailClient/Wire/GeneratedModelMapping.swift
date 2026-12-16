@@ -1627,7 +1627,14 @@ extension GeneratedModelMapper {
                             byteCount: $0.byteCount
                         )
                     },
-                    sound: try captureVideoSound(video.sound)
+                    sound: try captureVideoSound(video.sound),
+                    interruptions: video.interruptions?.map {
+                        CaptureInterruption(
+                            startMilliseconds: $0.startMilliseconds,
+                            durationMilliseconds: $0.durationMilliseconds,
+                            code: $0.code.rawValue
+                        )
+                    }
                 )
             }
         )

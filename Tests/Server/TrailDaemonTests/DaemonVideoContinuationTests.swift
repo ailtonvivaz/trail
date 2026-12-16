@@ -17,6 +17,8 @@ struct DaemonVideoContinuationTests {
         let termination = try #require(await controller.termination())
         #expect(await controller.resume(after: termination))
         #expect(await controller.status().phase == .recording)
+        // Already on disk: a daemon that dies now does not hide the stretch.
+        #expect(try fixture.store.manifest(captureID)?.video?.interruptions?.count == 1)
 
         let status = await controller.stop()
         let video = try #require(status.manifest.video)
@@ -24,6 +26,11 @@ struct DaemonVideoContinuationTests {
         #expect(video.segments.map(\.file) == ["video/panel-0/1.mp4", "video/panel-0/2.mp4"])
         #expect(video.durationNanoseconds
             == 2 * FakeScreenVideoDevice.partNanoseconds + FakeScreenVideoDevice.gapNanoseconds)
+        #expect(video.interruptions == [.init(
+            startNanoseconds: FakeScreenVideoDevice.partNanoseconds,
+            durationNanoseconds: FakeScreenVideoDevice.gapNanoseconds,
+            code: "runner_unavailable"
+        )])
         #expect(try fixture.store.manifest(captureID)?.video?.segments == video.segments)
         await fixture.shutdown()
     }
@@ -64,6 +71,11 @@ struct DaemonVideoContinuationTests {
         #expect(status.phase == .interrupted)
         #expect(status.manifest.video?.segments.count == 1)
         #expect(status.manifest.video?.durationNanoseconds == FakeScreenVideoDevice.partNanoseconds)
+        #expect(status.manifest.video?.interruptions == [.init(
+            startNanoseconds: FakeScreenVideoDevice.partNanoseconds,
+            durationNanoseconds: nil,
+            code: "runner_unavailable"
+        )])
         await fixture.shutdown()
     }
 
@@ -104,6 +116,7 @@ struct DaemonVideoContinuationTests {
         let statuses = await [first, second]
         #expect(await resuming.value == false)
         #expect(statuses[0].manifest == statuses[1].manifest)
+        #expect(statuses[0].manifest.video?.interruptions?.count == 1)
         await fixture.shutdown()
     }
 
@@ -132,6 +145,11 @@ struct DaemonVideoContinuationTests {
         #expect(await controller.resume(after: termination) == false)
         let status = await controller.stop(interrupted: true)
         #expect(status.phase == .interrupted)
+        #expect(status.manifest.video?.interruptions == [.init(
+            startNanoseconds: FakeScreenVideoDevice.partNanoseconds,
+            durationNanoseconds: nil,
+            code: "runner_unavailable"
+        )])
         await fixture.shutdown()
     }
 
