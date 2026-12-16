@@ -132,6 +132,8 @@ public enum TrailSkill {
         "get_remote_access": "trail remote",
         "disable_remote_access": "trail remote",
         "remove_remote_client": "trail remote",
+        "get_network_sharing": "trail network-sharing status",
+        "disable_network_sharing": "trail network-sharing disable",
         "run_doctor": "trail doctor",
         "get_platform_setup": "trail setup status|catalog|license <platform> <id>|detect",
         "start_platform_setup": "trail setup start <platform> --confirm [--accept-license <id>…] [--component platform-tools]",

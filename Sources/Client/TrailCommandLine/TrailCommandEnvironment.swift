@@ -417,6 +417,10 @@ struct TrailCommandObservationEnvironment: Sendable {
     var toolsets: @Sendable () -> AsyncThrowingStream<TrailObserved<TrailToolsetSettings>, any Error> = {
         unavailableStream()
     }
+    /// Network sharing for physical devices (global).
+    var networkSharing: @Sendable () -> AsyncThrowingStream<TrailObserved<TrailNetworkSharingStatus>, any Error> = {
+        unavailableStream()
+    }
     /// The `trail` command link in the user's terminal folder (global).
     var commandLink: @Sendable () -> AsyncThrowingStream<TrailObserved<CommandLinkState>, any Error> = {
         unavailableStream()
@@ -587,6 +591,7 @@ struct TrailCommandObservationEnvironment: Sendable {
             platformSetup: { client.observe(TrailObservationTopic<TrailPlatformSetupSnapshot>.platformSetup) },
             hostReadiness: { client.observe(TrailObservationTopic<HostReadinessReport>.hostReadiness) },
             toolsets: { client.observe(TrailObservationTopic<TrailToolsetSettings>.toolsets) },
+            networkSharing: { client.observe(TrailObservationTopic<TrailNetworkSharingStatus>.networkSharing) },
             commandLink: { client.observe(TrailObservationTopic<CommandLinkState>.commandLink) },
             applications: {
                 client.observe(TrailObservationTopic<TrailObservedReading<ApplicationList>>.applications(deviceID: $0))
@@ -782,6 +787,9 @@ struct TrailCommandEnvironment: Sendable {
     let clearLocation: @Sendable (String) async throws -> LocationMutationResult
     let simulatorProfileCatalog: @Sendable () async throws -> TrailSimulatorProfileCatalog
     let remoteAccess: @Sendable (TrailRemoteAccessAction) async throws -> TrailRemoteAccessStatus
+    let networkSharing: @Sendable () async throws -> TrailNetworkSharingStatus
+    let changeNetworkSharing: @Sendable (TrailNetworkSharingChange) async throws -> TrailNetworkSharingStatus
+    let startNetworkSharingInvitation: @Sendable () async throws -> TrailNetworkSharingInvitation
     /// Device, then an installed app whose bundle should be read too.
     let simulatorProfile: @Sendable (String?, String?) async throws -> TrailSimulatorProfile
     let changeSimulatorProfile: @Sendable (
@@ -1227,6 +1235,16 @@ struct TrailCommandEnvironment: Sendable {
                 message: "No remote access operation was configured."
             )
         },
+        networkSharing: @escaping @Sendable () async throws -> TrailNetworkSharingStatus = {
+            throw TrailClientError(code: .internal, message: "No network sharing read was configured.")
+        },
+        changeNetworkSharing: @escaping @Sendable (TrailNetworkSharingChange) async throws
+            -> TrailNetworkSharingStatus = { _ in
+            throw TrailClientError(code: .internal, message: "No network sharing change was configured.")
+        },
+        startNetworkSharingInvitation: @escaping @Sendable () async throws -> TrailNetworkSharingInvitation = {
+            throw TrailClientError(code: .internal, message: "No network sharing invitation was configured.")
+        },
         simulatorProfileCatalog: @escaping @Sendable () async throws
             -> TrailSimulatorProfileCatalog = {
             throw TrailClientError(
@@ -1615,6 +1633,9 @@ struct TrailCommandEnvironment: Sendable {
         self.clearLocation = clearLocation
         self.simulatorProfileCatalog = simulatorProfileCatalog
         self.remoteAccess = remoteAccess
+        self.networkSharing = networkSharing
+        self.changeNetworkSharing = changeNetworkSharing
+        self.startNetworkSharingInvitation = startNetworkSharingInvitation
         self.simulatorProfile = simulatorProfile
         self.changeSimulatorProfile = changeSimulatorProfile
         self.measureSimulatorProfile = measureSimulatorProfile
@@ -1856,6 +1877,9 @@ struct TrailCommandEnvironment: Sendable {
                 // approval being shown, so the device may reveal its code.
                 await client.markingPendingRequestsShown(try await client.performRemoteAccess($0))
             },
+            networkSharing: { try await client.networkSharing() },
+            changeNetworkSharing: { try await client.changeNetworkSharing($0) },
+            startNetworkSharingInvitation: { try await client.startNetworkSharingInvitation() },
             simulatorProfileCatalog: { try await client.simulatorProfileCatalog() },
             simulatorProfile: { try await client.simulatorProfile(deviceID: $0, bundleID: $1) },
             changeSimulatorProfile: { change, deviceID in

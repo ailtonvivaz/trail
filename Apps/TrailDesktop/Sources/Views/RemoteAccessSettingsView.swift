@@ -292,7 +292,7 @@ struct RemoteAccessSettingsView: View {
     }
 
     @discardableResult
-    private static func copyConcealed(_ link: String) -> Int {
+    static func copyConcealed(_ link: String) -> Int {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(link, forType: .string)
@@ -341,7 +341,7 @@ private struct RemotePairingModalSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if let session = controller.qrSession, session.expiresAt > Date(),
-               let qrImage = Self.qrImage(session.pairingURL) {
+               let qrImage = PairingQRCode.image(session.pairingURL) {
                 Image(decorative: qrImage, scale: 1)
                     .interpolation(.none)
                     .resizable()
@@ -416,8 +416,11 @@ private struct RemotePairingModalSheet: View {
             }
         }
     }
+}
 
-    fileprivate static func qrImage(_ text: String) -> CGImage? {
+/// The QR code of a link, one pixel per module.
+enum PairingQRCode {
+    static func image(_ text: String) -> CGImage? {
         guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
         filter.setValue(Data(text.utf8), forKey: "inputMessage")
         filter.setValue("M", forKey: "inputCorrectionLevel")

@@ -36,6 +36,14 @@ actor FakeTrailMCPClient: TrailMCPClient {
         try await handlers.remoteAccess(action)
     }
 
+    func networkSharing() async throws -> TrailNetworkSharingStatus {
+        try await handlers.networkSharing()
+    }
+
+    func changeNetworkSharing(_ change: TrailNetworkSharingChange) async throws -> TrailNetworkSharingStatus {
+        try await handlers.changeNetworkSharing(change)
+    }
+
     func validateScenario(source: String, fileName: String) async throws -> TrailScenarioValidation {
         try await handlers.validateScenario(source, fileName)
     }
@@ -90,6 +98,11 @@ actor FakeTrailMCPClient: TrailMCPClient {
         var remoteAccess: @Sendable (TrailRemoteAccessAction) async throws -> TrailRemoteAccessStatus = { _ in
             throw FakeTrailMCPClientError.unimplemented
         }
+        var networkSharing: @Sendable () async throws -> TrailNetworkSharingStatus = {
+            throw FakeTrailMCPClientError.unimplemented
+        }
+        var changeNetworkSharing: @Sendable (TrailNetworkSharingChange) async throws
+            -> TrailNetworkSharingStatus = { _ in throw FakeTrailMCPClientError.unimplemented }
         var devices: @Sendable () async throws -> DeviceList = {
             throw FakeTrailMCPClientError.unimplemented
         }

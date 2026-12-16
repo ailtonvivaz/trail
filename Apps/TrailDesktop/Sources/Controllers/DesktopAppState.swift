@@ -24,6 +24,7 @@ final class DesktopAppState {
     let captures: CaptureLibrary
     /// Settings › Remote Access; nil for services without it (test doubles).
     let remoteAccess: RemoteAccessController?
+    let networkSharing: NetworkSharingController?
     let pairing: DevicePairingController
     let diagnostics: DesktopDiagnosticsExporter
     let settings: DesktopSettingsController
@@ -136,6 +137,7 @@ final class DesktopAppState {
         remoteAccess = (service as? any DesktopRemoteAccessServicing).map {
             RemoteAccessController(service: $0, notifier: remoteNotifier)
         }
+        networkSharing = (service as? any DesktopNetworkSharingServicing).map { NetworkSharingController(service: $0) }
         pairing = DevicePairingController(service: service as? any DesktopDevicePairingServicing)
         diagnostics = DesktopDiagnosticsExporter(service: service as? any DesktopDiagnosticsServicing)
         settings = DesktopSettingsController(
@@ -727,6 +729,7 @@ final class DesktopAppState {
             settings.startFollowingCaptureSettings()
             platformSetup.startFollowing()
             settings.toolsets.startFollowing()
+            networkSharing?.startFollowing()
             settings.startFollowingPhysicalPreferences()
             catalogRevision &+= 1
             // A daemon that answers health but times out listing devices is as stuck as one

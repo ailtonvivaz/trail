@@ -98,6 +98,8 @@ struct TrailMCPProtocolConformanceTests {
                 "get_remote_access",
                 "disable_remote_access",
                 "remove_remote_client",
+                "get_network_sharing",
+                "disable_network_sharing",
                 "run_doctor",
                 "export_diagnostics",
                 "get_quit_settings",

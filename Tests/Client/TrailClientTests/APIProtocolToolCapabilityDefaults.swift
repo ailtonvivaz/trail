@@ -1101,6 +1101,34 @@ extension APIProtocol {
         )
     }
 
+    func getNetworkSharing(
+        _ input: Operations.GetNetworkSharing.Input
+    ) async throws -> Operations.GetNetworkSharing.Output {
+        _ = input
+        throw TrailClientError(code: .internal, message: "The test API stub does not implement network sharing.")
+    }
+
+    func changeNetworkSharing(
+        _ input: Operations.ChangeNetworkSharing.Input
+    ) async throws -> Operations.ChangeNetworkSharing.Output {
+        _ = input
+        throw TrailClientError(code: .internal, message: "The test API stub does not implement network sharing.")
+    }
+
+    func startNetworkSharingInvitation(
+        _ input: Operations.StartNetworkSharingInvitation.Input
+    ) async throws -> Operations.StartNetworkSharingInvitation.Output {
+        _ = input
+        throw TrailClientError(code: .internal, message: "The test API stub does not implement network sharing.")
+    }
+
+    func endNetworkSharingInvitations(
+        _ input: Operations.EndNetworkSharingInvitations.Input
+    ) async throws -> Operations.EndNetworkSharingInvitations.Output {
+        _ = input
+        throw TrailClientError(code: .internal, message: "The test API stub does not implement network sharing.")
+    }
+
     func getRemoteAccess(
         _ input: Operations.GetRemoteAccess.Input
     ) async throws -> Operations.GetRemoteAccess.Output {

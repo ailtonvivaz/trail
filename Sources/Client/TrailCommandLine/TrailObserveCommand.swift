@@ -8,12 +8,12 @@ import TrailClient
 struct ObserveCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "observe",
-        abstract: "Follow a daemon state or event topic: devices, sessions, applicationContext, permissions, camera, locationTrip, locationTripPath, deviceDrivers, screenReader, screenReaderCursor, screenReaderSpeech, networkCondition, hostCameras, screenGeometry, location, locationPlaces, deepLinks, appDataSources, appDataContent, appDataTable, perception, accessibilityTree, screenGate, fold, performance, simulatorServices, accessibilitySettings, reactNative, networkTraffic, biometricEnrollment, captures, deviceArt, quitSettings, platformSetup, hostReadiness, toolsets, commandLink, applications, regional, rotationLock, devicePairings or crashes.",
+        abstract: "Follow a daemon state or event topic: devices, sessions, applicationContext, permissions, camera, locationTrip, locationTripPath, deviceDrivers, screenReader, screenReaderCursor, screenReaderSpeech, networkCondition, hostCameras, screenGeometry, location, locationPlaces, deepLinks, appDataSources, appDataContent, appDataTable, perception, accessibilityTree, screenGate, fold, performance, simulatorServices, accessibilitySettings, reactNative, networkTraffic, biometricEnrollment, captures, deviceArt, quitSettings, platformSetup, hostReadiness, toolsets, networkSharing, commandLink, applications, regional, rotationLock, devicePairings or crashes.",
         discussion: """
         State topics (every topic but crashes and screenReaderSpeech) print the current value first and then \
         one line per change; --once prints that first value and exits. crashes and screenReaderSpeech are event topics: \
         one line per crash created or updated, or per phrase the screen reader says, from now on. \
-        Every topic but devices, sessions, crashes, locationPlaces, deepLinks, captures, deviceArt, devicePairings, quitSettings, platformSetup, hostReadiness, toolsets and commandLink takes --device like the other device commands; \
+        Every topic but devices, sessions, crashes, locationPlaces, deepLinks, captures, deviceArt, devicePairings, quitSettings, platformSetup, hostReadiness, toolsets, networkSharing and commandLink takes --device like the other device commands; \
         permissions also needs --app (the application bundle identifier) and prints a reading: the permissions, or why there are none right now. \
         camera prints a reading of the Camera replacement state (as trail camera health reports it) each time any client changes it; \
         locationTrip prints the Location trip at every step; locationTripPath prints the trip's road once per trip (its revision, point count and destination). \
@@ -42,13 +42,14 @@ struct ObserveCommand: AsyncParsableCommand {
         hostReadiness prints the Doctor's host readiness (no --device; as trail doctor) on every change of the device catalog, platform setup, the adb local-network evidence or a device frame repair. \
         quitSettings prints what quitting does (no --device; as trail quit-settings) on every change from the Desktop, the CLI or the MCP. \
         toolsets prints the enabled MCP toolsets (no --device; as trail toolsets) on every change from the Desktop, the CLI or the MCP. \
+        networkSharing prints this Mac's network for physical devices (no --device; as trail network-sharing) on every change. \
         commandLink prints where the terminal command link points (as trail cli status reports it, without the PATH fields; no --device) on every change in its folder. \
         With --json every message is one NDJSON object (type value, event, dropped, resynchronized, \
         stale or current). A stale line means the connection dropped and is being re-established.
         """
     )
 
-    @Argument(help: "Topic: devices, sessions, applicationContext, permissions, camera, locationTrip, locationTripPath, deviceDrivers, screenReader, screenReaderCursor, screenReaderSpeech, networkCondition, hostCameras, screenGeometry, location, locationPlaces, deepLinks, appDataSources, appDataContent, appDataTable, perception, accessibilityTree, screenGate, fold, performance, simulatorServices, accessibilitySettings, reactNative, networkTraffic, biometricEnrollment, captures, deviceArt, quitSettings, platformSetup, hostReadiness, toolsets, commandLink, applications, regional, rotationLock, devicePairings or crashes.")
+    @Argument(help: "Topic: devices, sessions, applicationContext, permissions, camera, locationTrip, locationTripPath, deviceDrivers, screenReader, screenReaderCursor, screenReaderSpeech, networkCondition, hostCameras, screenGeometry, location, locationPlaces, deepLinks, appDataSources, appDataContent, appDataTable, perception, accessibilityTree, screenGate, fold, performance, simulatorServices, accessibilitySettings, reactNative, networkTraffic, biometricEnrollment, captures, deviceArt, quitSettings, platformSetup, hostReadiness, toolsets, networkSharing, commandLink, applications, regional, rotationLock, devicePairings or crashes.")
     var topic: ObserveTopicArgument
 
     @Option(name: .long, help: TrailCLIHelp.device)
@@ -444,6 +445,15 @@ struct ObserveCommand: AsyncParsableCommand {
                     encode: observeEncode,
                     describe: observeToolsetsLine
                 )
+            case .networkSharing:
+                try await runObserve(
+                    stream: environment.observe.networkSharing(),
+                    once: once,
+                    json: json,
+                    environment: environment,
+                    encode: observeEncode,
+                    describe: observeNetworkSharingLine
+                )
             case .deviceArt:
                 try await runObserve(
                     stream: environment.observe.deviceArt(),
@@ -548,6 +558,7 @@ enum ObserveTopicArgument: String, ExpressibleByArgument, CaseIterable {
     case platformSetup
     case hostReadiness
     case toolsets
+    case networkSharing
     case commandLink
     case applications
     case regional
@@ -563,12 +574,12 @@ private func validateObserveInput(
     once: Bool
 ) throws {
     let globalTopics: Set<ObserveTopicArgument> = [
-        .devices, .sessions, .crashes, .locationPlaces, .deepLinks, .captures, .deviceArt, .devicePairings, .quitSettings, .platformSetup, .hostReadiness, .toolsets, .commandLink,
+        .devices, .sessions, .crashes, .locationPlaces, .deepLinks, .captures, .deviceArt, .devicePairings, .quitSettings, .platformSetup, .hostReadiness, .toolsets, .networkSharing, .commandLink,
     ]
     if globalTopics.contains(topic), device != nil {
         throw TrailClientError(
             code: .invalidArgument,
-            message: "--device does not apply to the devices, sessions, crashes, locationPlaces, deepLinks, captures, deviceArt, devicePairings, quitSettings, platformSetup, hostReadiness, toolsets and commandLink topics.",
+            message: "--device does not apply to the devices, sessions, crashes, locationPlaces, deepLinks, captures, deviceArt, devicePairings, quitSettings, platformSetup, hostReadiness, toolsets, networkSharing and commandLink topics.",
             details: [.init(key: "field", value: "device")]
         )
     }
@@ -1435,6 +1446,12 @@ private func observeHostReadinessLine(_ report: HostReadinessReport, mark: Obser
 private func observeToolsetsLine(_ settings: TrailToolsetSettings, mark: ObserveMark) -> String {
     let enabled = TrailToolset.allCases.filter { settings.enabled.contains($0) }.map(\.rawValue)
     return observePrefix("toolsets", mark) + " enabled=" + enabled.joined(separator: ",")
+}
+
+private func observeNetworkSharingLine(_ status: TrailNetworkSharingStatus, mark: ObserveMark) -> String {
+    observePrefix("networkSharing", mark) + " enabled=\(status.enabled) listening=\(status.listening)"
+        + " domains=" + status.domains.joined(separator: ",")
+        + " devices=\(status.devices.count) inUse=\(status.devices.count { $0.inUse })"
 }
 
 private func observeDeviceArtLine(_ art: DeviceArtState, mark: ObserveMark) -> String {

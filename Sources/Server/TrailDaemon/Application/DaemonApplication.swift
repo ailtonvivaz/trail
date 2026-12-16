@@ -37,6 +37,8 @@ private let deviceModelStore: DaemonDeviceModelStore
     nonisolated let platformSetup: PlatformSetupService
     /// Which toolsets are enabled (`toolsets.json`), identically from every surface.
     nonisolated let toolsets: DaemonToolsetsStore
+    /// This Mac's network for physical devices on the same Wi-Fi; off until the person turns it on.
+    nonisolated let networkSharing: NetworkSharingService
     /// Accessibility settings changed through the daemon (apply, restore), per device.
     private let accessibilitySettingsSignal = ChangeSignal<DeviceID>()
     /// Trail's own biometric enrollment changes, for the `biometricEnrollment` topic.
@@ -481,6 +483,12 @@ private let deviceModelStore: DaemonDeviceModelStore
             store: PlatformSetupJobStore(dataDirectory: self.productDataDirectory)
         )
         self.toolsets = DaemonToolsetsStore(dataDirectory: self.productDataDirectory)
+        self.networkSharing = NetworkSharingService(
+            directory: self.productDataDirectory
+                .appendingPathComponent("runtime", isDirectory: true)
+                .appendingPathComponent("network-sharing", isDirectory: true),
+            listener: NetworkSharingListener()
+        )
         self.commandLink = commandLink
         self.networkTrafficController = DaemonNetworkTrafficController(
             runtimeService: runtimeService,

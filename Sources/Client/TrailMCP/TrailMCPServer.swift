@@ -178,6 +178,7 @@ enum TrailMCPToolCatalog {
         )
             + DaemonTool.definitions(client: client)
             + RemoteAccessTool.definitions(client: client)
+            + NetworkSharingTool.definitions(client: client)
             + DoctorTool.definitions(client: client)
             + DiagnosticsTool.definitions(client: client)
             + QuitSettingsTool.definitions(client: client)
