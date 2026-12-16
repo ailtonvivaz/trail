@@ -44,6 +44,8 @@ final class ScenarioController {
     var pendingErase: PendingRun?
     var presentedError: PresentationError?
 
+    /// Set by its window: a Run the person asked for here started on this device.
+    @ObservationIgnored var started: (String) -> Void = { _ in }
     @ObservationIgnored private let state: DesktopAppState
     @ObservationIgnored private var source = ""
     @ObservationIgnored private var digest: String?
@@ -295,7 +297,7 @@ final class ScenarioController {
         isStarting = true
         Task { [weak self, service] in
             do {
-                let started = try await DeviceEffectConfirmation.run(confirmed: confirmed) {
+                let result = try await DeviceEffectConfirmation.run(confirmed: confirmed) {
                     try await service.startScenarioRun(
                         deviceID: pending.deviceID,
                         source: pending.source,
@@ -305,7 +307,8 @@ final class ScenarioController {
                 }
                 guard let self else { return }
                 isStarting = false
-                if let run = started.run, self.run?.id != run.id { self.run = run }
+                if let run = result.run, self.run?.id != run.id { self.run = run }
+                started(pending.deviceID)
             } catch {
                 guard let self else { return }
                 isStarting = false

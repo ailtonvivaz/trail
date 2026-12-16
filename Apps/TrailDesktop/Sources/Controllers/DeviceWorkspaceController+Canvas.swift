@@ -24,7 +24,8 @@ extension DeviceWorkspaceController: DeviceCanvasModel {
             id: "scenario-\(run.id)",
             leading: .symbol(symbol),
             title: title,
-            lifetime: .seconds(6),
+            // A failure waits to be read: its Scenario's window is hidden while it runs.
+            lifetime: run.verdict == "failed" ? nil : .seconds(6),
             button: (title: "scenario.toast.view", perform: { [weak self] in
                 self?.presence.dismissFinishedScenario()
                 self?.openScenarioRun(run)

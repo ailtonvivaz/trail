@@ -12,7 +12,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     let onboarding = OnboardingController()
     lazy var onboardingWindow = OnboardingWindowController(controller: onboarding, state: state)
     lazy var captureWindows = CaptureWindows(library: state.captures)
-    lazy var scenarioWindows = ScenarioWindows(state: state)
+    lazy var scenarioWindows = ScenarioWindows(state: state, deviceWindows: detachedWindows)
     /// Devices in their own windows; going back selects the device in the main window.
     lazy var detachedWindows = DetachedDeviceWindows(state: state) { [weak self] in
         self?.showMainWindow()
