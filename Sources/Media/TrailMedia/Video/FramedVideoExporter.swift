@@ -27,6 +27,19 @@ public enum FramedVideoExporter {
         to url: URL,
         progress: @escaping @Sendable (Double) -> Void
     ) async throws {
+        try await VideoExportQueue.run {
+            try await write(video: video, art: art, style: style, codec: codec, to: url, progress: progress)
+        }
+    }
+
+    private static func write(
+        video: VideoSource,
+        art: DeviceShellArt,
+        style: CaptureStyle,
+        codec: VideoCodec,
+        to url: URL,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws {
         let timeline = VideoTimeline.read(video.timelineURL)
         guard !timeline.foldable, Set(video.segments.map(\.panel)).count <= 1 else { throw Failure.foldable }
         guard !video.segments.isEmpty, let durationMilliseconds = video.durationMilliseconds else { throw Failure.noMedia }

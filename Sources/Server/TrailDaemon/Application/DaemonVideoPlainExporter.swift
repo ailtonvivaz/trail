@@ -100,6 +100,26 @@ enum DaemonVideoPlainExporter {
         rotateByHeldOrientation: Bool = false,
         to file: URL
     ) async throws -> DaemonVideoExport {
+        try await VideoExportQueue.run {
+            try await write(
+                captureID: captureID,
+                video: video,
+                directory: directory,
+                codec: codec,
+                rotateByHeldOrientation: rotateByHeldOrientation,
+                to: file
+            )
+        }
+    }
+
+    private static func write(
+        captureID: String,
+        video: DaemonCaptureManifest.Video,
+        directory: URL,
+        codec: DaemonVideoCodec,
+        rotateByHeldOrientation: Bool,
+        to file: URL
+    ) async throws -> DaemonVideoExport {
         let timeline = DaemonVideoTimelineReading.read(
             directory.appendingPathComponent(video.timeline),
             rotateByHeldOrientation: rotateByHeldOrientation
