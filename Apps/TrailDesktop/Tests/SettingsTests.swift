@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import TrailClient
+import TrailMCP
 @testable import TrailDesktop
 
 @Suite("Desktop Settings")
@@ -373,6 +374,66 @@ struct SettingsTests {
         #expect(claude.isDetected)
     }
 
+    @Test("Replacing a foreign skill goes through the service and the row shows the installed state")
+    @MainActor
+    func replaceForeignSkill() async throws {
+        let agentService = FakeAgentIntegrationService()
+        agentService.setSnapshot(
+            DesktopAgentIntegrationSnapshot(agent: .codex, mcpState: .registered, skillState: .foreign("a folder"))
+        )
+        let controller = DesktopSettingsController(
+            launchAtLoginService: FakeLaunchAtLoginService(currentStatus: .disabled),
+            simulatorProfileService: nil,
+            agentService: agentService
+        )
+        controller.refreshAgents()
+        #expect(controller.agentSnapshots.first { $0.agent == .codex }?.foreignSkillReason != nil)
+
+        controller.replaceSkill(for: .codex)
+        try await waitUntil { !controller.busyAgentActions.contains(.codex) }
+        #expect(agentService.events == ["replaceSkill codex"])
+        #expect(controller.agentSnapshots.first { $0.agent == .codex }?.skillState == .installed)
+    }
+
+    @Test("At launch the service updates outdated skills of an agent connected to this Trail and nothing else")
+    func updatesOutdatedSkillsAtLaunch() async throws {
+        let manager = FileManager.default
+        let home = manager.temporaryDirectory.appendingPathComponent("trail-launch-\(UUID().uuidString)")
+        let claudeFolder = home.appendingPathComponent("claude-config")
+        let codexFolder = home.appendingPathComponent("codex-home")
+        try manager.createDirectory(at: claudeFolder, withIntermediateDirectories: true)
+        try manager.createDirectory(at: codexFolder, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: home) }
+        let executable = "/Applications/Trail.app/Contents/MacOS/trail"
+        let environment = ["CLAUDE_CONFIG_DIR": claudeFolder.path, "CODEX_HOME": codexFolder.path, "PATH": ""]
+        let service = TrailDesktopAgentIntegrationService(
+            home: home, environment: environment, trailExecutablePath: executable, runner: { _, _ in (0, "") }
+        )
+        // Claude Code: connected to this Trail, with the skill of an older version.
+        try Data(#"{"mcpServers":{"trail":{"command":"\#(executable)"}}}"#.utf8)
+            .write(to: home.appendingPathComponent(".claude.json"))
+        let claudeSkill = TrailSkillInstallation.directory(for: .claudeCode, home: home, environment: environment)
+        try manager.createDirectory(at: claudeSkill, withIntermediateDirectories: true)
+        try Data("Written by Trail; `trail integrations install-skill` replaces it.\n".utf8)
+            .write(to: claudeSkill.appendingPathComponent(".trail-skill"))
+        try Data("old".utf8).write(to: claudeSkill.appendingPathComponent("SKILL.md"))
+        // Codex: connected to another Trail, with an outdated skill.
+        try Data("[mcp_servers.trail]\ncommand = \"/other/trail\"\n".utf8)
+            .write(to: codexFolder.appendingPathComponent("config.toml"))
+        try TrailSkillInstallation.install(for: .codex, home: home, environment: environment)
+        let codexSkill = TrailSkillInstallation.directory(for: .codex, home: home, environment: environment)
+        try Data("old".utf8).write(to: codexSkill.appendingPathComponent("SKILL.md"))
+
+        await service.updateOutdatedSkills()
+        #expect(TrailSkillInstallation.state(for: .claudeCode, home: home, environment: environment) == .installed)
+        #expect(TrailSkillInstallation.state(for: .codex, home: home, environment: environment) == .outdated)
+
+        // No skills, no install.
+        try manager.removeItem(at: claudeSkill.deletingLastPathComponent())
+        await service.updateOutdatedSkills()
+        #expect(TrailSkillInstallation.state(for: .claudeCode, home: home, environment: environment) == .notInstalled)
+    }
+
     @Test("Device frame repair updates busy set, triggers completion and surfaces errors")
     @MainActor
     func deviceFrameRepairLifecycle() async throws {
@@ -594,6 +655,15 @@ private final class FakeAgentIntegrationService: DesktopAgentIntegrationServicin
             return next
         }
         return updated
+    }
+
+    func replaceSkill(_ agent: DesktopAgentKind) async throws -> DesktopAgentIntegrationSnapshot {
+        lock.withLock { recorded.append("replaceSkill \(agent.rawValue)") }
+        return try await updateSkill(agent)
+    }
+
+    func updateOutdatedSkills() async {
+        lock.withLock { recorded.append("updateOutdatedSkills") }
     }
 
     func observeChanges() -> AsyncStream<Void> {

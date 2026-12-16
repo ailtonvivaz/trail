@@ -59,6 +59,8 @@ trail integrations install-skill claude-code
 
 Troque `claude-code` por `codex` para usar o Codex. Para outros clientes MCP, registre `trail mcp` como servidor local via stdio.
 
+O Trail mantém essas skills atualizadas e substitui qualquer edição; para personalizar, crie a sua própria skill ao lado delas.
+
 ## Como usar
 
 ```sh

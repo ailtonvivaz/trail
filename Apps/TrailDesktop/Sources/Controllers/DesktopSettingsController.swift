@@ -408,6 +408,27 @@ final class DesktopSettingsController {
         }
     }
 
+    func replaceSkill(for kind: DesktopAgentKind) {
+        guard !busyAgentActions.contains(kind), pendingAgentToggles[kind] == nil else { return }
+        busyAgentActions.insert(kind)
+        agentActionError = nil
+        Task {
+            defer { busyAgentActions.remove(kind) }
+            do {
+                let updated = try await agentService.replaceSkill(kind)
+                applyAgentSnapshot(updated)
+            } catch is CancellationError {
+                DesktopLog.application.debug("Agent skill replace cancelled agent=\(kind.rawValue, privacy: .private)")
+            } catch {
+                DesktopLog.application.debug(
+                    "Agent skill replace failed agent=\(kind.rawValue, privacy: .private) error=\(error.localizedDescription, privacy: .private)"
+                )
+                agentActionError = error.localizedDescription
+                refreshAgents()
+            }
+        }
+    }
+
     func repointMCP(for kind: DesktopAgentKind) {
         guard !busyAgentActions.contains(kind), pendingAgentToggles[kind] == nil else { return }
         busyAgentActions.insert(kind)

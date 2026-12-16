@@ -245,7 +245,6 @@ struct TrailMCPSecurityTests {
                 try importedModules(in: String(contentsOf: file, encoding: .utf8))
             })
         let expectedImports: Set<String> = [
-            "Crypto",
             "Foundation",
             "Logging",
             "MCP",
@@ -259,7 +258,6 @@ struct TrailMCPSecurityTests {
             in: repository.read("Package.swift"),
         )
         let expectedDependencies: Set<String> = [
-            "Crypto",
             "TrailClient",
             "TrailInstallation",
             "TrailLogging",
