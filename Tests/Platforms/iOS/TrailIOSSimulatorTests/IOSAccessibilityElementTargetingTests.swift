@@ -442,6 +442,49 @@ struct IOSAccessibilityElementTargetingTests {
         #expect(home.nodes.count == 4)
     }
 
+    @Test("The tree of the app that just left the front is refused, not read as the requested app's")
+    func anotherApplicationsTree() throws {
+        let tree = IOSAccessibilityTree(
+            geometry: try Self.geometry(),
+            nodes: [
+                try Self.node(0, parent: nil, role: "AXApplication", label: "Previous"),
+                try Self.node(1, parent: 0, role: "AXButton", label: "Pay"),
+            ],
+            rootProcessID: 10,
+            truncationReason: nil
+        ).attributed(resolving: { _ in "com.example.previous" }, isViewService: { _ in false })
+        #expect {
+            try IOSAccessibilityPerceptionMapper.observation(tree, applicationID: "com.example.requested")
+        } throws: { error in
+            guard let error = error as? TrailError else { return false }
+            return error.code == .applicationNotForeground && error.retryable
+        }
+        let previous = try IOSAccessibilityPerceptionMapper.observation(tree, applicationID: "com.example.previous")
+        #expect(previous.nodes.map(\.label) == ["Previous", "Pay"])
+    }
+
+    @Test("A system view service in front is read as the app it draws in")
+    func viewServiceTree() throws {
+        let tree = IOSAccessibilityTree(
+            geometry: try Self.geometry(),
+            nodes: [
+                try Self.node(0, parent: nil, role: "AXApplication", label: "Service"),
+                try Self.node(1, parent: 0, role: "AXButton", label: "Done"),
+            ],
+            rootProcessID: 10,
+            truncationReason: nil
+        ).attributed(resolving: { _ in "com.example.viewservice" }, isViewService: { _ in true })
+        let observation = try IOSAccessibilityPerceptionMapper.observation(tree, applicationID: "com.example.requested")
+        #expect(observation.nodes.map(\.label) == ["Service", "Done"])
+    }
+
+    @Test("Only an app bundle tagged hidden is a view service", arguments: [
+        (["hidden"], true), (["watch-companion"], false), ([], false),
+    ])
+    func viewServiceTag(tags: [String], expected: Bool) {
+        #expect(IOSSimulatorProcessIdentity.isViewService(infoDictionary: ["SBAppTags": tags]) == expected)
+    }
+
     @Test("A scroll area says it scrolls, never whether it can move further (J3)")
     func scrollAreaIsScrollable() throws {
         let tree = IOSAccessibilityTree(
