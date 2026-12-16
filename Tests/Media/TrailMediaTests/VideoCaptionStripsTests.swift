@@ -95,6 +95,25 @@ struct VideoCaptionStripsTests {
         #expect(instruction.canvas == canvas)
     }
 
+    @Test("a stretch in the other orientation is shown whole, letterboxed, in the raw screen's composition")
+    func rawScreenTurned() throws {
+        let canvas = CGSize(width: 200, height: 400)
+        let strips = try #require(VideoCaptionStrips(captions: Self.captions, canvas: canvas))
+        let instruction = VideoCompositionInstruction(
+            trackID: 1,
+            timeRange: CMTimeRange(start: .zero, duration: CMTime(value: 5, timescale: 1)),
+            captions: strips
+        )
+        // A 400 × 200 landscape screen fits as 200 × 100, 150 from the bottom.
+        let screen = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 400, height: 200))
+        let image = instruction.image(screen: screen, at: 2_200_000_000)
+        #expect(image.extent == CGRect(origin: .zero, size: canvas))
+        #expect(Self.green(image, at: CGPoint(x: 5, y: 200)) == 255)
+        #expect(Self.green(image, at: CGPoint(x: 195, y: 200)) == 255)
+        #expect(Self.green(image, at: CGPoint(x: 100, y: 100)) == 0)
+        #expect(Self.green(image, at: CGPoint(x: 100, y: 300)) == 0)
+    }
+
     // MARK: Helpers
 
     private static func white(_ size: CGSize) throws -> CVPixelBuffer {

@@ -177,9 +177,24 @@ public final class VideoCompositionInstruction: NSObject, AVVideoCompositionInst
     func image(screen: CIImage?, at t: UInt64) -> CIImage {
         if let renderer { return renderer.image(screen: screen, at: t) }
         let bounds = CGRect(origin: .zero, size: canvas)
-        let picture = (screen.map { $0.transformed(by: CGAffineTransform(translationX: -$0.extent.minX, y: -$0.extent.minY)) }
-            ?? CIImage(color: .black)).cropped(to: bounds)
+        let black = CIImage(color: .black).cropped(to: bounds)
+        let picture = screen.map { Self.fitted($0, in: canvas).composited(over: black).cropped(to: bounds) } ?? black
         return captions?.composite(at: Double(t) / 1e9, over: picture) ?? picture
+    }
+
+    /// `screen` whole and centered in `canvas`: a stretch recorded in the other orientation has
+    /// another size and is letterboxed, as the export does.
+    private static func fitted(_ screen: CIImage, in canvas: CGSize) -> CIImage {
+        let extent = screen.extent
+        guard extent.width > 0, extent.height > 0 else { return screen }
+        let scale = min(canvas.width / extent.width, canvas.height / extent.height)
+        return screen
+            .transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+            .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            .transformed(by: CGAffineTransform(
+                translationX: (canvas.width - extent.width * scale) / 2,
+                y: (canvas.height - extent.height * scale) / 2
+            ))
     }
 }
 
