@@ -85,6 +85,8 @@ public final class IOSDeviceAdapter: SessionAdapter, Sendable {
     private let live = Mutex<[DeviceID: LiveGeneration]>([:])
     /// Consecutive timeouts, with the tunnel alive, after which a device reports `slow_link`.
     private let slowLinkThreshold: Int
+    /// Installs through the host's CoreDevice tooling when it is there (nil: always through the device services).
+    private let hostInstaller: (any IOSDeviceHostInstalling)?
     /// A Session generation opened, closed or lost its tunnel.
     private let sessionChanges = IOSSignalBroadcast()
 
@@ -99,9 +101,11 @@ public final class IOSDeviceAdapter: SessionAdapter, Sendable {
         presence: IOSDevicePresenceMonitor = IOSDevicePresenceMonitor(),
         clock: any RuntimeClock = ContinuousRuntimeClock(),
         mediaMarkerDirectory: URL? = nil,
-        slowLinkThreshold: Int = IOSDeviceSlowLinkTracker.defaultThreshold
+        slowLinkThreshold: Int = IOSDeviceSlowLinkTracker.defaultThreshold,
+        hostInstaller: (any IOSDeviceHostInstalling)? = nil
     ) {
         self.slowLinkThreshold = slowLinkThreshold
+        self.hostInstaller = hostInstaller
         self.mediaMarkerDirectory = mediaMarkerDirectory
         self.lockdown = lockdown
         self.generations = generations
@@ -500,7 +504,8 @@ public final class IOSDeviceAdapter: SessionAdapter, Sendable {
             deviceFrameResolver: deviceFrameResolver,
             slowLink: slowLink,
             supportsCommandRotation: !usesCMIOStream,
-            voiceOverReadsHostTouch: osMajorVersion.map { $0 >= PhysicalDeviceVoiceOver.firstHostTouchMajorVersion } ?? true
+            voiceOverReadsHostTouch: osMajorVersion.map { $0 >= PhysicalDeviceVoiceOver.firstHostTouchMajorVersion } ?? true,
+            hostInstaller: hostInstaller
         )
     }
 

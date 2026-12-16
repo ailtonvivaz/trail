@@ -98,30 +98,37 @@ actor IOSDevicectlDeviceSource {
 #if canImport(TrailIOSSimulator)
 import TrailIOSSimulator
 
-/// `xcrun --find devicectl`, then `xcrun devicectl list devices --json-output <temp file> -q`, through the
-/// repo's subprocess executor, each bounded by a timeout.
-struct XcrunDevicectlLister: DevicectlDeviceListing {
-    private let executor: any SimulatorCommandExecuting
-    private let timeoutSeconds: Double
-    private let logger = TrailLogger(.daemon, "devicectl-devices")
-
-    /// devicectl refuses a `--timeout` under 5 s (exit 64, measured), so its own bound is 5 s and the
-    /// hard bound of each process a little more.
-    static let devicectlTimeoutSeconds = 5
-
-    init(executor: any SimulatorCommandExecuting = SubprocessCommandExecutor(), timeoutSeconds: Double = 8) {
-        self.executor = executor
-        self.timeoutSeconds = timeoutSeconds
+/// Finds and runs Xcode's `devicectl` (`xcrun --find devicectl`, then `xcrun devicectl <arguments> --json-output
+/// <temp file>`) through the repo's subprocess executor. The one place that knows how; the device list and the app
+/// install both use it.
+struct XcrunDevicectl: Sendable {
+    /// How a `devicectl` command ended and what it wrote.
+    struct Output: Sendable {
+        let termination: SimulatorCommandTermination
+        /// The `--json-output` file, when the command wrote one (a failure may write it too).
+        let json: Data?
+        let standardError: String
     }
 
-    func listDevicesJSON() async throws -> Data? {
-        let nanoseconds = UInt64(timeoutSeconds * 1_000_000_000)
+    private let executor: any SimulatorCommandExecuting
+    private let logger = TrailLogger(.daemon, "devicectl")
+
+    init(executor: any SimulatorCommandExecuting = SubprocessCommandExecutor()) {
+        self.executor = executor
+    }
+
+    /// Whether `devicectl` is there (Xcode installed), bounded by `timeoutSeconds`.
+    func isAvailable(timeoutSeconds: Double) async throws -> Bool {
         let find = try await executor.run(
             SimulatorCommand(executable: "/usr/bin/xcrun", arguments: ["--find", "devicectl"]),
-            timeoutNanoseconds: nanoseconds
+            timeoutNanoseconds: Self.nanoseconds(timeoutSeconds)
         )
-        guard case .exited(0) = find.termination else { return nil }
+        return find.termination.succeeded
+    }
 
+    /// Runs `devicectl <arguments> --json-output <temp file>`, no shell, and removes the file whatever happens.
+    /// `timeoutSeconds` is the hard bound of the process.
+    func run(_ arguments: [String], timeoutSeconds: Double) async throws -> Output {
         let output = FileManager.default.temporaryDirectory
             .appendingPathComponent("trail-devicectl-\(UUID().uuidString).json", isDirectory: false)
         defer {
@@ -133,25 +140,63 @@ struct XcrunDevicectlLister: DevicectlDeviceListing {
                 logger.debug("devicectl output file could not be removed", ["reason": .error(error)])
             }
         }
-        // `--timeout` is devicectl's own discovery wait; the executor timeout is the hard bound.
         let run = try await executor.run(
             SimulatorCommand(
                 executable: "/usr/bin/xcrun",
-                arguments: [
-                    "devicectl", "list", "devices", "--json-output", output.path, "-q",
-                    "--timeout", String(Self.devicectlTimeoutSeconds),
-                ]
+                arguments: ["devicectl"] + arguments + ["--json-output", output.path]
             ),
-            timeoutNanoseconds: nanoseconds
+            timeoutNanoseconds: Self.nanoseconds(timeoutSeconds)
         )
-        guard case .exited(0) = run.termination else {
+        var json: Data?
+        if FileManager.default.fileExists(atPath: output.path) {
+            do {
+                json = try Data(contentsOf: output)
+            } catch {
+                logger.debug("devicectl output file could not be read", ["reason": .error(error)])
+            }
+        }
+        return Output(termination: run.termination, json: json, standardError: run.standardError)
+    }
+
+    private static func nanoseconds(_ seconds: Double) -> UInt64 {
+        UInt64(seconds * 1_000_000_000)
+    }
+}
+
+/// `devicectl list devices`, bounded by a timeout.
+struct XcrunDevicectlLister: DevicectlDeviceListing {
+    private let devicectl: XcrunDevicectl
+    private let timeoutSeconds: Double
+    private let logger = TrailLogger(.daemon, "devicectl-devices")
+
+    /// devicectl refuses a `--timeout` under 5 s (exit 64, measured), so its own bound is 5 s and the
+    /// hard bound of each process a little more.
+    static let devicectlTimeoutSeconds = 5
+
+    init(executor: any SimulatorCommandExecuting = SubprocessCommandExecutor(), timeoutSeconds: Double = 8) {
+        devicectl = XcrunDevicectl(executor: executor)
+        self.timeoutSeconds = timeoutSeconds
+    }
+
+    func listDevicesJSON() async throws -> Data? {
+        guard try await devicectl.isAvailable(timeoutSeconds: timeoutSeconds) else { return nil }
+        // `--timeout` is devicectl's own discovery wait; the executor timeout is the hard bound.
+        let run = try await devicectl.run(
+            ["list", "devices", "-q", "--timeout", String(Self.devicectlTimeoutSeconds)],
+            timeoutSeconds: timeoutSeconds
+        )
+        guard run.termination.succeeded else {
             logger.debug(
                 "devicectl list devices exited with an error",
                 ["termination": .private(String(describing: run.termination)), "stderr": .private(run.standardError)]
             )
             return nil
         }
-        return try Data(contentsOf: output)
+        guard let json = run.json else {
+            logger.debug("devicectl list devices wrote no output file")
+            return nil
+        }
+        return json
     }
 }
 #endif

@@ -12,8 +12,11 @@ import TrailRuntime
 ///   through Trail).
 /// - reset reinstalls the artifact Trail installed and remembered; without one, `requires_local_artifact`.
 /// - clear data and export have no channel on a physical iPhone (`physical_unsupported`).
-/// - Install checks the artifact on the Mac first (`ProvisioningPrecheck`); the device's own refusal is mapped by
-///   `IOSDeviceFailureMapper`.
+/// - Install checks the artifact on the Mac first (`ProvisioningPrecheck`). With Xcode on the Mac it installs through
+///   CoreDevice (`IOSDeviceHostInstalling`, `devicectl`) from the first attempt; without it, through the device
+///   services. The route is never switched after a failure: the first one may have reached the device. The
+///   device's own refusal is mapped by `IOSDeviceFailureMapper`, the host tool's by
+///   `IOSDeviceHostInstallFailureMapper`.
 /// Nothing here unlocks the device or signs anything.
 public final class IOSDeviceApplicationProvider: Sendable {
     static let logger = TrailLogger(.ios, "device-applications")
@@ -24,6 +27,7 @@ public final class IOSDeviceApplicationProvider: Sendable {
     static let terminationChecks = 4
 
     private let services: any IOSDeviceServices
+    private let hostInstaller: (any IOSDeviceHostInstalling)?
     private let deviceID: DeviceID
     private let udid: String
     private let precheck: ProvisioningPrecheck
@@ -44,9 +48,11 @@ public final class IOSDeviceApplicationProvider: Sendable {
         pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         readArtifact: @escaping @Sendable (URL) throws -> IOSDeviceArtifactInfo = IOSDeviceArtifactReader.read(at:),
         slowLink: IOSDeviceSlowLinkTracker? = nil,
-        generationAlive: @escaping @Sendable () -> Bool = { true }
+        generationAlive: @escaping @Sendable () -> Bool = { true },
+        hostInstaller: (any IOSDeviceHostInstalling)? = nil
     ) {
         self.services = services
+        self.hostInstaller = hostInstaller
         self.deviceID = deviceID
         self.udid = udid
         self.policy = policy
@@ -195,11 +201,79 @@ public final class IOSDeviceApplicationProvider: Sendable {
                 )
             }
         }
-        try await call(.install) { try await self.services.installApp(at: bundleURL) }
+        try await install(bundleURL)
         if let bundleIdentifier = info.bundleIdentifier {
             book.remember(bundleIdentifier, url: bundleURL, sha256: info.sha256)
         }
         return info.bundleIdentifier
+    }
+
+    /// The one step that puts the artifact on the device: CoreDevice through the host's `devicectl` when it is there,
+    /// the device services otherwise. A failure ends the install; the other route is never tried after it.
+    private func install(_ bundleURL: URL) async throws {
+        if let hostInstaller {
+            let result: IOSDeviceHostInstallResult
+            do {
+                result = try await hostInstaller.install(at: bundleURL, deviceUDID: udid)
+            } catch let interruption as IOSDeviceHostInstallInterruption {
+                Self.logger.debug(
+                    "physical device host install interrupted",
+                    ["device": .id(udid), "interruption": .private(String(describing: interruption))]
+                )
+                throw IOSDeviceHostInstallFailureMapper.interruption(interruption, deviceID: deviceID)
+            } catch is CancellationError {
+                // Cancelled before the command started: nothing reached the device.
+                throw CancellationError()
+            } catch {
+                Self.logger.debug(
+                    "physical device host install could not run",
+                    ["device": .id(udid), "error.type": .type(of: error), "error": .error(error)]
+                )
+                throw IOSDeviceFailureContainment.map(error, kind: .install, deviceID: deviceID)
+            }
+            switch result {
+            case .installed:
+                slowLink?.recordSuccess()
+                return
+            case let .failed(failure):
+                let error = IOSDeviceHostInstallFailureMapper.trailError(failure, deviceID: deviceID)
+                Self.logger.debug(
+                    "physical device host install failed",
+                    [
+                        "device": .id(udid),
+                        "termination": .private(failure.termination),
+                        "reason": .private(error.details.first { $0.key == "reason" }?.value ?? ""),
+                        "stderr": .private(failure.standardError),
+                    ]
+                )
+                throw error
+            case .unavailable:
+                break
+            }
+        }
+        do {
+            try await call(.install) { try await self.services.installApp(at: bundleURL) }
+        } catch let error as TrailError {
+            throw Self.suggestingXcode(error)
+        }
+    }
+
+    /// A failure of the device-services install says that Xcode on the Mac makes Trail install through CoreDevice.
+    /// Only the generic failures get it: a signature or profile diagnostic has its own fix.
+    static func suggestingXcode(_ error: TrailError) -> TrailError {
+        let reason = error.details.first { $0.key == "reason" }?.value
+        let generic = reason == IOSDeviceFailureContainment.serviceLinkLostReason
+            || reason == IOSDeviceFailureContainment.deviceRefusedReason
+        guard generic else { return error }
+        let hint = " Installing through the device's own services can fail where Xcode's installer works: with "
+            + "Xcode installed on this Mac, Trail installs through it. Install Xcode and retry."
+        return TrailError(
+            code: error.code,
+            message: error.message + hint,
+            retryable: error.retryable,
+            details: error.details,
+            causes: error.causes
+        )
     }
 
     /// Confirmation and app-under-test rules.

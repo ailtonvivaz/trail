@@ -508,7 +508,8 @@ public enum TrailDaemonBootstrap {
             },
             wirelessOnPlug: wirelessOnPlug,
             presence: IOSDevicePresenceMonitor(discovery: networkDiscovery, localNetwork: localNetwork),
-            mediaMarkerDirectory: configuration.dataDirectory.appendingPathComponent("ios-device-media", isDirectory: true)
+            mediaMarkerDirectory: configuration.dataDirectory.appendingPathComponent("ios-device-media", isDirectory: true),
+            hostInstaller: XcrunDevicectlInstaller(executor: commandExecutor)
         )
         adapters.append(physicalIOSAdapter)
         deviceChangeSources.append(DaemonDeviceCatalogChanges { physicalIOSAdapter.catalogChanges() })

@@ -24,6 +24,9 @@ know which platform answered.
 - Coordinates arrive normalized (`0.0...1.0`); the provider converts to the device's points or pixels.
 - iOS work uses host paths (simulator HID, accessibility, CoreDevice, idevice services). There is no XCUITest runner
   on iOS; don't add one as a fallback.
+- A physical iPhone installs an app through CoreDevice (`devicectl`, injected into `TrailIOSDevice` by the daemon as
+  `IOSDeviceHostInstalling`) when Xcode is on the Mac, and through the device services otherwise. Never try the other
+  route after a failure: the first may have reached the device.
 - Never automate the Simulator app's GUI (AppleScript, UI scripting, menus): every simulator operation is headless.
 - `TrailAndroidADB` uses the user's adb server and never starts a private one (it would take USB devices away from
   other tools). Never kill or restart the user's adb server.
