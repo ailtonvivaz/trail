@@ -1,6 +1,30 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "NSAudioCaptureUsageDescription" : {
+      "comment" : "Why Trail asks for System Audio Recording (the sound of an iOS Simulator in a video).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trail records the sound of iOS Simulators when you record a video with sound."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Trail grava o som de simuladores iOS quando você grava um vídeo com som."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当你录制带声音的视频时，Trail会录制iOS模拟器的声音。"
+          }
+        }
+      }
+    },
     "NSCameraUsageDescription" : {
       "comment" : "Why Trail asks for macOS Camera access (simulator/emulator webcam and iOS 26 USB mirroring).",
       "extractionState" : "manual",

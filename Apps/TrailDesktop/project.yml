@@ -126,6 +126,10 @@ targets:
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         NSHighResolutionCapable: true
         NSPrincipalClass: NSApplication
+        # The sound of an iOS Simulator in a video comes from a Core Audio process tap. Without this key
+        # macOS refuses System Audio Recording with no prompt and the tap delivers only zeros.
+        # Translations: Resources/InfoPlist.xcstrings.
+        NSAudioCaptureUsageDescription: Trail records the sound of iOS Simulators when you record a video with sound.
         # The daemon (iOS webcam source, iOS 26 USB CoreMediaIO mirroring) and the Android Emulator
         # it starts read macOS capture devices as Trail's children, so Trail carries the grant.
         # Translations: Resources/InfoPlist.xcstrings.
