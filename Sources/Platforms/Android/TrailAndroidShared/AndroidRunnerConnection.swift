@@ -961,17 +961,26 @@ actor AndroidRunnerConnection: AndroidRunnerSessionCapabilityConnection,
                         }
                     }
                 } catch {
-                    let mapped = Self.mapError(
-                        error,
-                        operation: "android-runner-graceful-shutdown",
-                    )
-                    failures.append(
-                        CleanupFailure(
-                            resource: "android-runner-private-channel",
-                            code: mapped.code,
-                            message: mapped.message,
-                        ),
-                    )
+                    if Self.runnerAlreadyGone(error) {
+                        // Nobody is left to ask: the transport close below frees the host side and
+                        // proves it, which is what a device stop needs.
+                        AndroidLog.runner.debug(
+                            "Android Runner already gone before its graceful shutdown",
+                            ["error": .error(error)]
+                        )
+                    } else {
+                        let mapped = Self.mapError(
+                            error,
+                            operation: "android-runner-graceful-shutdown",
+                        )
+                        failures.append(
+                            CleanupFailure(
+                                resource: "android-runner-private-channel",
+                                code: mapped.code,
+                                message: mapped.message,
+                            ),
+                        )
+                    }
                 }
             }
 
@@ -983,6 +992,19 @@ actor AndroidRunnerConnection: AndroidRunnerSessionCapabilityConnection,
         }
         shutdownTask = task
         return await task.value
+    }
+
+    /// The Runner cannot be asked to shut down because its channel is already closed or fenced
+    /// (the process was killed, or an earlier exchange lost the channel). A slow or refusing
+    /// Runner is not this case: it still reports its failure.
+    private static func runnerAlreadyGone(_ error: any Error) -> Bool {
+        if let transport = error as? AndroidRunnerTransportError {
+            return transport == .connectionClosed || transport == .connectionFailed
+        }
+        if let gate = error as? AndroidRunnerRequestGateError {
+            if case .invalidated = gate { return true }
+        }
+        return false
     }
 
     func recoverAbsence() async -> SessionTeardownReport {
