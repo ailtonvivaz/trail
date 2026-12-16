@@ -186,6 +186,8 @@ enum DaemonVideoPlainExporter {
         }
         // What the screen reader said, drawn on the picture and as a subtitle track the player offers.
         let strips = VideoCaptionStrips(captions: captions, canvas: CGSize(width: canvas.width, height: canvas.height))
+        let changes = changeTimes(strips)
+        var nextChange = 0
         let subtitles = VideoCaptionTrackWriter.attach(captions, duration: Double(duration) / 1e9, to: writer)
         guard writer.startWriting() else {
             audio?.cancel()
@@ -227,10 +229,11 @@ enum DaemonVideoPlainExporter {
                         pool: pool
                     )
                     let ahead = time + CMTime(seconds: 1, preferredTimescale: 600)
-                    if let strips, let lastPicture, lastTime.isValid {
-                        for change in strips.changes {
-                            let at = CMTime(value: CMTimeValue((change * 1_000).rounded()), timescale: 1_000)
-                            guard at > lastTime, at < time else { continue }
+                    if let lastPicture, lastTime.isValid {
+                        while nextChange < changes.count, changes[nextChange] < time {
+                            let at = changes[nextChange]
+                            nextChange += 1
+                            guard at > lastTime else { continue }
                             while !input.isReadyForMoreMediaData {
                                 audio?.pump(upTo: ahead)
                                 subtitles?.pump()
@@ -271,9 +274,7 @@ enum DaemonVideoPlainExporter {
                     throw writer.error ?? TrailError(code: .internal, message: "The export writer has no pixel pool.")
                 }
                 // A caption that comes or goes after the screen's last change, then the closing picture.
-                let times = (strips?.changes ?? [])
-                    .map { CMTime(value: CMTimeValue(($0 * 1_000).rounded()), timescale: 1_000) }
-                    .filter { $0 > lastTime && $0 < closing } + [closing]
+                let times = changes.filter { $0 > lastTime && $0 < closing } + [closing]
                 for at in times {
                     while !input.isReadyForMoreMediaData {
                         audio?.pump(upTo: end)
@@ -319,6 +320,13 @@ enum DaemonVideoPlainExporter {
             frames: frames,
             byteCount: size?.uint64Value ?? 0
         )
+    }
+
+    /// When the drawn caption changes, in whole milliseconds and in order. Rounded up, so the picture
+    /// written at each one is past the change and shows what comes after it, never what came before.
+    private static func changeTimes(_ strips: VideoCaptionStrips?) -> [CMTime] {
+        let milliseconds = Set((strips?.changes ?? []).map { CMTimeValue(($0 * 1_000).rounded(.up)) })
+        return milliseconds.sorted().map { CMTime(value: $0, timescale: 1_000) }
     }
 
     /// `picture` with the caption said at `time` drawn on a copy, so `picture` stays as the screen

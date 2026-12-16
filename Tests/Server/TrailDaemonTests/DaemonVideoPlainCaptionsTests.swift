@@ -12,8 +12,13 @@ import TrailRuntime
 /// again where a caption comes or goes.
 @Suite("Daemon unframed video captions")
 struct DaemonVideoPlainCaptionsTests {
-    @Test("a caption said on a still screen appears and goes at its own times", .timeLimit(.minutes(1)))
-    func captionOnStillScreen() async throws {
+    /// The second case has times between milliseconds, as the recording's nanoseconds give.
+    @Test(
+        "a caption said on a still screen appears and goes at its own times",
+        .timeLimit(.minutes(1)),
+        arguments: [(1.0, 2.0), (1.2344, 2.3454)]
+    )
+    func captionOnStillScreen(start: Double, end: Double) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("plain-captions-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -41,23 +46,25 @@ struct DaemonVideoPlainCaptionsTests {
             video: video,
             directory: folder,
             codec: .h264,
-            captions: [VideoCaption(text: "OK, Botão", start: 1, end: 2)],
+            captions: [VideoCaption(text: "OK, Botão", start: start, end: end)],
             to: file
         )
 
         let pictures = try await Self.pictures(file)
-        let times = pictures.map { ($0.time * 1_000).rounded() / 1_000 }
-        #expect(times.contains(1) && times.contains(2), "\(times)")
+        let times = pictures.map(\.time)
+        for change in [start, end] {
+            #expect(times.contains { $0 >= change && $0 < change + 0.003 }, "\(change) in \(times)")
+        }
         // Halfway up the strip, in its side padding: dark while said, white before and after.
         let strips = try #require(VideoCaptionStrips(
-            captions: [VideoCaption(text: "OK, Botão", start: 1, end: 2)],
+            captions: [VideoCaption(text: "OK, Botão", start: start, end: end)],
             canvas: CGSize(width: 160, height: 320)
         ))
-        let strip = try #require(strips.strip(at: 1))
+        let strip = try #require(strips.strip(at: start))
         let probe = (x: Int(strip.frame.minX) + 3, y: 320 - Int(strip.frame.midY))
         for picture in pictures {
             let green = Self.green(picture.buffer, x: probe.x, y: probe.y)
-            if picture.time >= 1, picture.time < 2 {
+            if picture.time >= start, picture.time < end {
                 #expect(green < 110, "at \(picture.time)")
             } else {
                 #expect(green > 200, "at \(picture.time)")
@@ -72,7 +79,7 @@ struct DaemonVideoPlainCaptionsTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         try await Self.writeSegment(to: folder.appendingPathComponent("segment.mp4"), times: [0, 11], seconds: 12)
         try Data().write(to: folder.appendingPathComponent("timeline.jsonl"))
-        let byteCount = try Self.writeSilence(to: folder.appendingPathComponent("audio.m4a"), seconds: 12)
+        let byteCount = try Self.writeNoise(to: folder.appendingPathComponent("audio.m4a"), seconds: 12)
         var video = DaemonCaptureManifest.Video(
             timeline: "timeline.jsonl",
             endedAt: Date(),
@@ -112,16 +119,26 @@ struct DaemonVideoPlainCaptionsTests {
         #expect(Set(tracks.map(\.mediaType)) == [.audio, .subtitle, .video])
     }
 
-    /// Writes `seconds` of AAC silence, as the device's sound is recorded, and returns its size.
-    private static func writeSilence(to url: URL, seconds: Int) throws -> UInt64 {
+    /// Writes `seconds` of AAC noise, as the device's sound is recorded, and returns its size. Noise
+    /// and not silence: silence compresses to almost nothing, so the writer never has to wait for it.
+    private static func writeNoise(to url: URL, seconds: Int) throws -> UInt64 {
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
         do {
             let file = try AVAudioFile(forWriting: url, settings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,
             ])
-            let silence = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(48_000 * seconds)))
-            silence.frameLength = silence.frameCapacity
-            try file.write(from: silence)
+            let noise = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(48_000 * seconds)))
+            noise.frameLength = noise.frameCapacity
+            let channels = try #require(noise.floatChannelData)
+            // A fixed sequence, so every run writes the same sound.
+            var state: UInt32 = 1
+            for frame in 0..<Int(noise.frameLength) {
+                for channel in 0..<2 {
+                    state = state &* 1_664_525 &+ 1_013_904_223
+                    channels[channel][frame] = Float(state) / Float(UInt32.max) - 0.5
+                }
+            }
+            try file.write(from: noise)
         }
         return try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64 ?? 0
     }
