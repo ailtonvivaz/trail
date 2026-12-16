@@ -61,7 +61,7 @@ final class AndroidEmulatorAudioSource: Sendable {
             state.sink = sink
             return state.failed || state.stopped
         }
-        if alreadyFailed { sink.abandon(reason: .captureFailed) }
+        if alreadyFailed { sink.markInterrupted() }
     }
 
     /// Ends the stream (cancelling the iteration cancels the gRPC call) and waits for the read to finish.

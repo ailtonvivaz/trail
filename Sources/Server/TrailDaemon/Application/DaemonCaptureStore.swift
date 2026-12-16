@@ -160,29 +160,42 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
 
     struct Video: Codable, Sendable, Hashable {
         let timeline: String
-        /// Nil while recording, or when the daemon that recorded it went away first.
+        /// A stretch without pictures: the device's connection or its screen stream was lost there.
+        struct Interruption: Codable, Sendable, Hashable {
+            let startNanoseconds: UInt64
+            /// Until the pictures came back; nil when they did not and the video ended there.
+            let durationNanoseconds: UInt64?
+            /// A `TrailErrorCode`.
+            let code: String
+        }
+
+        /// Nil while recording, or when the video ended before it was stopped.
         var endedAt: Date?
         var durationNanoseconds: UInt64?
         var segments: [ScreenVideoSegment]
         /// The device's sound; a manifest without it is `.off`.
         var sound: ScreenVideoSound = .off
+        /// In order; nil when nothing was lost.
+        var interruptions: [Interruption]?
 
         init(
             timeline: String,
             endedAt: Date?,
             durationNanoseconds: UInt64?,
             segments: [ScreenVideoSegment],
-            sound: ScreenVideoSound = .off
+            sound: ScreenVideoSound = .off,
+            interruptions: [Interruption]? = nil
         ) {
             self.timeline = timeline
             self.endedAt = endedAt
             self.durationNanoseconds = durationNanoseconds
             self.segments = segments
             self.sound = sound
+            self.interruptions = interruptions
         }
 
         private enum CodingKeys: String, CodingKey {
-            case timeline, endedAt, durationNanoseconds, segments, sound
+            case timeline, endedAt, durationNanoseconds, segments, sound, interruptions
         }
 
         init(from decoder: any Decoder) throws {
@@ -192,6 +205,7 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
             durationNanoseconds = try container.decodeIfPresent(UInt64.self, forKey: .durationNanoseconds)
             segments = try container.decode([ScreenVideoSegment].self, forKey: .segments)
             sound = try container.decodeIfPresent(ScreenVideoSound.self, forKey: .sound) ?? .off
+            interruptions = try container.decodeIfPresent([Interruption].self, forKey: .interruptions)
         }
     }
 
@@ -224,9 +238,9 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
     }
 }
 
-/// A Capture as clients see it: a video the daemon still records is `recording`; one with no end,
-/// left by a daemon that went away, is `interrupted` (its files are readable up to the last
-/// fragment and timeline line written).
+/// A Capture as clients see it: a video the daemon still records is `recording`; one with no end is
+/// `interrupted`: its device did not come back (`Video.interruptions` says so), or its daemon went away (its files
+/// are readable up to the last fragment and timeline line written).
 struct DaemonCaptureStatus: Sendable, Hashable {
     enum Phase: String, Sendable, Hashable {
         case recording
@@ -585,30 +599,86 @@ struct DaemonTimedCaptureView: Sendable, Hashable {
 
 /// Owns the Session lease for one video being recorded. The lease stays until the video stops
 /// (its owner asks, the device stops or the daemon shuts down); stopping always closes the files.
+///
+/// A Session that ends under the video is not the video's end: where the device's provider can, the same video goes
+/// on in the next Session (`resume(after:)`), and only a device that does not come back in time interrupts it.
 actor DaemonVideoCaptureController {
     private static let logger = TrailLogger(.daemon, "captures")
+    /// How long a device has to give its screen back before the video is interrupted, and the pause between tries.
+    static let resumeWindow: Duration = .seconds(30)
+    static let resumePause: Duration = .seconds(1)
+    /// A part this long proves the screen is back: the next loss gets a whole window again. Shorter ones share it,
+    /// so a screen that ends as soon as it opens does not keep the video trying forever.
+    static let provenPart: Duration = .seconds(5)
 
     let captureID: String
     let deviceID: DeviceID
     let directory: URL
 
     private let store: DaemonCaptureStore
-    private let session: DaemonRuntimeService.OpenedSession
-    private let video: ScreenVideo
+    private let runtimeService: DaemonRuntimeService
+    private let owner: SessionOwnerRequest
+    private let sound: Bool
+    private let clock: any RuntimeClock
+    private var recording: Recording
+    /// The video without a Session: held open while `resuming` looks for the next one.
+    private var held: (any ScreenVideoContinuation)?
+    /// Why it has none, until the video goes on or ends.
+    private var loss: TrailErrorCode?
+    private var resuming: Task<Recording?, Never>?
+    private var resumeDeadline: UInt64?
+    private var stopRequested = false
+    private var stopping: Task<DaemonCaptureStatus, Never>?
     private var manifest: DaemonCaptureManifest
     private var stopped: DaemonCaptureManifest?
 
+    /// The video on one Session, and the lease that keeps it.
+    private struct Recording: Sendable {
+        let session: DaemonRuntimeService.OpenedSession
+        let video: ScreenVideo
+
+        static func open(
+            runtimeService: DaemonRuntimeService,
+            deviceID: DeviceID,
+            owner: SessionOwnerRequest,
+            directory: URL,
+            sound: Bool,
+            continuing: (any ScreenVideoContinuation)? = nil
+        ) async throws -> Recording {
+            let session = try await runtimeService.openSession(deviceID: deviceID, owner: owner)
+            do {
+                return Recording(
+                    session: session,
+                    video: try await session.handle.access.startScreenVideo(
+                        directory: directory,
+                        sound: sound,
+                        continuing: continuing
+                    )
+                )
+            } catch {
+                await session.handle.close()
+                throw error
+            }
+        }
+    }
+
     private init(
         store: DaemonCaptureStore,
-        session: DaemonRuntimeService.OpenedSession,
-        video: ScreenVideo,
+        runtimeService: DaemonRuntimeService,
+        owner: SessionOwnerRequest,
+        sound: Bool,
+        clock: any RuntimeClock,
+        recording: Recording,
         manifest: DaemonCaptureManifest,
         deviceID: DeviceID,
         directory: URL
     ) {
         self.store = store
-        self.session = session
-        self.video = video
+        self.runtimeService = runtimeService
+        self.owner = owner
+        self.sound = sound
+        self.clock = clock
+        self.recording = recording
         self.manifest = manifest
         self.directory = directory
         self.deviceID = deviceID
@@ -622,21 +692,21 @@ actor DaemonVideoCaptureController {
         owner: SessionOwnerRequest,
         deviceID: DeviceID,
         manifest base: DaemonCaptureManifest,
-        sound: Bool
+        sound: Bool,
+        clock: any RuntimeClock = ContinuousRuntimeClock()
     ) async throws -> DaemonVideoCaptureController {
         let directory = store.folder(base.id)
         // The recorder owns `video/`: its timeline and one folder of segments per panel, named
         // from there (the manifest names them from the package).
-        let videoFolder = directory.appendingPathComponent(DaemonCaptureFormat.videoFolder, isDirectory: true)
+        let videoFolder = videoFolder(in: directory)
         try FileManager.default.createDirectory(at: videoFolder, withIntermediateDirectories: true)
-        let session = try await runtimeService.openSession(deviceID: deviceID, owner: owner)
-        let video: ScreenVideo
-        do {
-            video = try await session.handle.access.startScreenVideo(directory: videoFolder, sound: sound)
-        } catch {
-            await session.handle.close()
-            throw error
-        }
+        let recording = try await Recording.open(
+            runtimeService: runtimeService,
+            deviceID: deviceID,
+            owner: owner,
+            directory: videoFolder,
+            sound: sound
+        )
         var manifest = base
         manifest.video = .init(
             timeline: "\(DaemonCaptureFormat.videoFolder)/\(ScreenVideoRequest.timelineFilename)",
@@ -646,8 +716,11 @@ actor DaemonVideoCaptureController {
         )
         let controller = DaemonVideoCaptureController(
             store: store,
-            session: session,
-            video: video,
+            runtimeService: runtimeService,
+            owner: owner,
+            sound: sound,
+            clock: clock,
+            recording: recording,
             manifest: manifest,
             deviceID: deviceID,
             directory: directory
@@ -669,7 +742,7 @@ actor DaemonVideoCaptureController {
     /// its age). Nothing once stopped; returns how many were written.
     func append(_ views: [DaemonTimedCaptureView]) -> Int {
         guard stopped == nil else { return 0 }
-        let timeline = video.timeline
+        let timeline = recording.video.timeline
         let now = timeline.offset(ContinuousRuntimeClock().now())
         for timed in views {
             timeline.append(ScreenVideoEvent(
@@ -683,8 +756,120 @@ actor DaemonVideoCaptureController {
         return views.count
     }
 
-    nonisolated var unexpectedTermination: (@Sendable () async -> TrailError?)? {
-        video.unexpectedTermination
+    private static func videoFolder(in directory: URL) -> URL {
+        directory.appendingPathComponent(DaemonCaptureFormat.videoFolder, isDirectory: true)
+    }
+
+    /// Waits until the Session or the screen stream ends under the video; nil once the video is stopped.
+    func termination() async -> ScreenVideoTermination? {
+        guard stopped == nil, !stopRequested else { return nil }
+        return await recording.video.termination()
+    }
+
+    /// Goes on with the video in the device's next Session, from a new segment of the same package. False when this
+    /// device's recordings cannot continue or it did not give its screen back in time: the video is then over, and
+    /// its owner calls `stop(interrupted: true)`.
+    func resume(after termination: ScreenVideoTermination) async -> Bool {
+        guard stopped == nil, !stopRequested else { return false }
+        loss = termination.error.code
+        guard let continuation = termination.continuation else { return false }
+        let now = clock.now()
+        let lived = continuation.endNanoseconds - min(continuation.endNanoseconds, recording.video.startNanoseconds)
+        let deadline: UInt64
+        if let resumeDeadline, lived < monotonicDeadline(after: Self.provenPart, from: 0) {
+            deadline = resumeDeadline
+        } else {
+            deadline = monotonicDeadline(after: Self.resumeWindow, from: now)
+        }
+        resumeDeadline = deadline
+        Self.logger.debug(
+            "Video lost its Session; going on in the next one",
+            [
+                "capture": .id(captureID),
+                "error.code": .public(termination.error.code),
+                "recorded.ms": .public(continuation.endNanoseconds / 1_000_000),
+            ]
+        )
+        let lost = recording.session
+        let task = Task { [self] in
+            await lost.handle.close()
+            return await openNext(continuing: continuation, deadline: deadline)
+        }
+        held = continuation
+        resuming = task
+        let next = await task.value
+        // A stop that came meanwhile waits for the same task and closes whatever it left.
+        guard !stopRequested else { return false }
+        resuming = nil
+        guard let next else { return false }
+        goOn(with: next, after: continuation)
+        return true
+    }
+
+    /// The video has a Session again: what it lost stays written, never hidden.
+    private func goOn(with next: Recording, after continuation: any ScreenVideoContinuation) {
+        let lost = continuation.endNanoseconds
+        let gap = max(next.video.startNanoseconds, lost) - lost
+        interrupt(at: lost, for: gap)
+        held = nil
+        recording = next
+        // Written now: a daemon that dies before the stop must not leave the stretch untold.
+        do {
+            try store.write(manifest)
+        } catch {
+            Self.logger.debug(
+                "Video manifest could not be written after an interruption",
+                ["capture": .id(captureID), "error.type": .type(of: error)]
+            )
+        }
+        Self.logger.debug(
+            "Video goes on",
+            ["capture": .id(captureID), "gap.ms": .public(gap / 1_000_000)]
+        )
+    }
+
+    private func interrupt(at start: UInt64, for duration: UInt64?) {
+        // Read before the write: one statement doing both accesses `manifest` twice at once, which traps.
+        var interruptions = manifest.video?.interruptions ?? []
+        interruptions.append(.init(
+            startNanoseconds: start,
+            durationNanoseconds: duration,
+            code: (loss ?? .hostTransportUnavailable).rawValue
+        ))
+        manifest.video?.interruptions = interruptions
+        loss = nil
+    }
+
+    private nonisolated func openNext(
+        continuing continuation: any ScreenVideoContinuation,
+        deadline: UInt64
+    ) async -> Recording? {
+        while !Task.isCancelled {
+            do {
+                return try await Recording.open(
+                    runtimeService: runtimeService,
+                    deviceID: deviceID,
+                    owner: owner,
+                    directory: Self.videoFolder(in: directory),
+                    sound: sound,
+                    continuing: continuation
+                )
+            } catch {
+                Self.logger.debug(
+                    "The video's device did not give its screen back yet",
+                    ["capture": .id(captureID), "error.type": .type(of: error), "error": .error(error)]
+                )
+            }
+            do {
+                let next = monotonicDeadline(after: Self.resumePause, from: clock.now())
+                guard next < deadline else { return nil }
+                try await clock.sleep(untilMonotonicNanoseconds: next)
+            } catch {
+                Self.logger.debug("Video stopped before its device came back", ["capture": .id(captureID)])
+                return nil
+            }
+        }
+        return nil
     }
 
     func status() -> DaemonCaptureStatus {
@@ -701,10 +886,29 @@ actor DaemonVideoCaptureController {
     /// Stops recording, closes the files, writes the final manifest and releases the Session.
     /// When `interrupted` is true (stream lost or taken mid-recording), `endedAt` stays nil so
     /// the Capture rests as `.interrupted` while keeping any finalized segments readable.
-    /// Idempotent.
+    /// So it does when the video is stopped while its device is away. Idempotent: the first call decides, and the
+    /// ones that come while it closes the files wait for it.
     func stop(interrupted: Bool = false) async -> DaemonCaptureStatus {
+        if let stopping { return await stopping.value }
+        stopRequested = true
+        let task = Task { await finish(interrupted: interrupted) }
+        stopping = task
+        return await task.value
+    }
+
+    private func finish(interrupted ended: Bool) async -> DaemonCaptureStatus {
+        if let resuming {
+            resuming.cancel()
+            let next = await resuming.value
+            if self.resuming != nil {
+                self.resuming = nil
+                if let next, let held { goOn(with: next, after: held) }
+            }
+        }
         if stopped == nil {
-            let media = await video.stop()
+            let interrupted = ended || held != nil || loss != nil
+            let media = if let held { await held.finish() } else { await recording.video.stop() }
+            if interrupted { interrupt(at: media.durationNanoseconds, for: nil) }
             var final = manifest
             if !interrupted {
                 final.video?.endedAt = Date()
@@ -748,7 +952,7 @@ actor DaemonVideoCaptureController {
                     ]
                 )
             }
-            await session.handle.close()
+            await recording.session.handle.close()
             Self.logger.debug(
                 interrupted ? "Video interrupted" : "Video stopped",
                 [

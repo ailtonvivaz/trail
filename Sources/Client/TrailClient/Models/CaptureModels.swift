@@ -7,8 +7,9 @@ public enum CaptureKind: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 /// An image is `ready` once saved; a video is `recording` until stopped, then `ready`;
-/// `interrupted` is a video a daemon left recording when it went away (its files are readable up
-/// to the last fragment written).
+/// `interrupted` is a video that ended before it was stopped: its device did not give its screen back
+/// (`CaptureVideo.interruptions`), or its daemon went away (its files are readable up to the last
+/// fragment written).
 public enum CapturePhase: String, Codable, Hashable, Sendable, CaseIterable {
     case recording
     case ready
@@ -96,7 +97,7 @@ public struct CaptureSegment: Codable, Hashable, Sendable {
 
 /// A video's panels as their native buffers lie plus its timeline of geometry and actions.
 public struct CaptureVideo: Codable, Hashable, Sendable {
-    /// Nil while recording, or when the daemon that recorded it went away first.
+    /// Nil while recording, or when the video ended before it was stopped.
     public let endedAt: Date?
     public let durationMilliseconds: Int?
     /// The timeline file inside the package (JSON Lines).
@@ -104,19 +105,46 @@ public struct CaptureVideo: Codable, Hashable, Sendable {
     public let segments: [CaptureSegment]
     /// The device's sound: recorded, not asked for, or asked for and unavailable.
     public let sound: CaptureVideoSound
+    /// Stretches without pictures, in order, because the device was lost while recording; nil when none.
+    public let interruptions: [CaptureInterruption]?
 
     public init(
         endedAt: Date?,
         durationMilliseconds: Int?,
         timeline: String,
         segments: [CaptureSegment],
-        sound: CaptureVideoSound = .off
+        sound: CaptureVideoSound = .off,
+        interruptions: [CaptureInterruption]? = nil
     ) {
         self.endedAt = endedAt
         self.durationMilliseconds = durationMilliseconds
         self.timeline = timeline
         self.segments = segments
         self.sound = sound
+        self.interruptions = interruptions
+    }
+}
+
+/// A stretch of a video without pictures: the device's connection or its screen stream was lost there.
+public struct CaptureInterruption: Codable, Hashable, Sendable {
+    /// From the video's start to when the loss was noticed.
+    public let startMilliseconds: Int
+    /// Until the pictures came back; nil when they did not and the video ended there.
+    public let durationMilliseconds: Int?
+    /// The error code of what was lost (`runner_unavailable`, `device_changed`, …).
+    public let code: String
+
+    public init(startMilliseconds: Int, durationMilliseconds: Int?, code: String) {
+        self.startMilliseconds = startMilliseconds
+        self.durationMilliseconds = durationMilliseconds
+        self.code = code
+    }
+
+    /// How a person reads it: "no picture for 3.2 s at 24.2 s (runner_unavailable)".
+    public var summary: String {
+        let start = String(format: "%.1f s", Double(startMilliseconds) / 1000)
+        guard let durationMilliseconds else { return "ended early at \(start) (\(code))" }
+        return "no picture for \(String(format: "%.1f s", Double(durationMilliseconds) / 1000)) at \(start) (\(code))"
     }
 }
 

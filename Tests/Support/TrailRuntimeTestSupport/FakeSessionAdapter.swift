@@ -27,19 +27,23 @@ public struct FakeOutputFixture: Sendable {
     public let perceptionByApplicationID: [String: PlatformPerceptionObservation]
     public let screenStreamSubscription: (any PlatformScreenStreamSubscription)?
     public let visualObservationSubscription: (any PlatformVisualObservationSubscription)?
+    /// What records the fake's screen; nil is a device whose screen cannot be recorded.
+    public let screenVideo: FakeScreenVideoDevice?
 
     public init(
         screen: ScreenGeometry,
         screenshot: PlatformScreenshot,
         perceptionByApplicationID: [String: PlatformPerceptionObservation],
         screenStreamSubscription: (any PlatformScreenStreamSubscription)? = nil,
-        visualObservationSubscription: (any PlatformVisualObservationSubscription)? = nil
+        visualObservationSubscription: (any PlatformVisualObservationSubscription)? = nil,
+        screenVideo: FakeScreenVideoDevice? = nil
     ) {
         self.screen = screen
         self.screenshot = screenshot
         self.perceptionByApplicationID = perceptionByApplicationID
         self.screenStreamSubscription = screenStreamSubscription
         self.visualObservationSubscription = visualObservationSubscription
+        self.screenVideo = screenVideo
     }
 }
 
@@ -743,7 +747,7 @@ private struct FakeRestartingDeviceSessionConnection: DeviceRestartInSessionConn
     }
 }
 
-private struct FakeOutputDeviceSessionConnection: ScreenOutputConnection,
+private struct FakeOutputDeviceSessionConnection: ScreenOutputConnection, ScreenVideoConnection,
     PerceptionOutputConnection, ScreenStreamOutputConnection, VisualOutputConnection
 {
     let lifecycle: FakeConnectionLifecycle
@@ -831,6 +835,13 @@ private struct FakeOutputDeviceSessionConnection: ScreenOutputConnection,
             )
         }
         return subscription
+    }
+
+    func startScreenVideo(_ request: ScreenVideoRequest) async throws -> any PlatformScreenVideoRecording {
+        guard let screenVideo = fixture.screenVideo else {
+            throw TrailError(code: .capabilityUnavailable, message: "The fake screen cannot be recorded.")
+        }
+        return try screenVideo.start(request)
     }
 
     func openVisualObservation() async throws -> any PlatformVisualObservationSubscription {
@@ -931,7 +942,7 @@ private struct FakeInputDeviceSessionConnection: InputConnection, ScreenReaderSt
     }
 }
 
-private struct FakeOutputInputDeviceSessionConnection: ScreenOutputConnection,
+private struct FakeOutputInputDeviceSessionConnection: ScreenOutputConnection, ScreenVideoConnection,
     PerceptionOutputConnection,
     InputConnection, ScreenStreamOutputConnection, VisualOutputConnection, ScreenReaderStateConnection
 {
@@ -992,6 +1003,15 @@ private struct FakeOutputInputDeviceSessionConnection: ScreenOutputConnection,
             state: state,
             fixture: outputFixture
         ).openScreenStream()
+    }
+
+    func startScreenVideo(_ request: ScreenVideoRequest) async throws -> any PlatformScreenVideoRecording {
+        try await FakeOutputDeviceSessionConnection(
+            lifecycle: lifecycle,
+            token: token,
+            state: state,
+            fixture: outputFixture
+        ).startScreenVideo(request)
     }
 
     func openVisualObservation() async throws -> any PlatformVisualObservationSubscription {

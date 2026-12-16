@@ -60,6 +60,15 @@ struct VideoDetail: View {
                         if let duration = capture.capture.video?.durationMilliseconds {
                             LabeledContent("captures.info.duration", value: Duration.milliseconds(duration).formatted(.time(pattern: .minuteSecond(padMinuteToLength: 1, fractionalSecondsLength: 1))))
                         }
+                        if let interruptions = capture.capture.video?.interruptions {
+                            LabeledContent("captures.info.interrupted") {
+                                VStack(alignment: .trailing) {
+                                    ForEach(interruptions, id: \.self) { interruption in
+                                        Text(interruption.localizedStretch)
+                                    }
+                                }
+                            }
+                        }
                         LabeledContent("captures.info.size", value: ByteCountFormatter.string(
                             fromByteCount: Int64(capture.capture.video?.segments.reduce(0) { $0 + $1.byteCount } ?? 0),
                             countStyle: .file
@@ -651,6 +660,18 @@ extension CaptureStyle.Aspect {
 private struct FoldArtKey: Hashable {
     let model: FoldDeviceModel?
     let art: Set<String>
+}
+
+extension CaptureInterruption {
+    /// The stretch without pictures as the inspector's Info shows it: how long and where, or where the video ended.
+    var localizedStretch: LocalizedStringResource {
+        let start = Duration.milliseconds(startMilliseconds).formatted(.time(pattern: .minuteSecond))
+        guard let durationMilliseconds else { return "captures.info.interrupted.ended \(start)" }
+        let length = Duration.milliseconds(durationMilliseconds).formatted(
+            .units(allowed: [.seconds], width: .narrow, fractionalPart: .show(length: 1))
+        )
+        return "captures.info.interrupted.gap \(length) \(start)"
+    }
 }
 
 extension CaptureVideoSound {

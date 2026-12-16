@@ -21,10 +21,28 @@ public struct ScreenVideoRequest: Sendable {
     /// resolved from the setting and the per-recording override.
     public let sound: Bool
 
-    public init(directory: URL, sound: Bool = false) {
+    /// The recording this one goes on from, when its Session ended before it was stopped: same folder, same
+    /// timeline, same clock. Nil starts a new video.
+    public let continuing: (any ScreenVideoContinuation)?
+
+    public init(directory: URL, sound: Bool = false, continuing: (any ScreenVideoContinuation)? = nil) {
         self.directory = directory
         self.sound = sound
+        self.continuing = continuing
     }
+}
+
+/// A recording that lost its Session, held open for the one that follows on the next Session: its pictures so
+/// far are closed and readable, its timeline (and sound file) still take what comes. The provider that handed it
+/// over takes it back in `ScreenVideoRequest.continuing`.
+public protocol ScreenVideoContinuation: Sendable {
+    var timeline: ScreenVideoTimeline { get }
+
+    /// Where the pictures recorded so far end, in nanoseconds from the video's start.
+    var endNanoseconds: UInt64 { get }
+
+    /// No recording follows: closes what was held open and returns everything recorded. Idempotent.
+    func finish() async -> ScreenVideoMedia
 }
 
 public protocol PlatformScreenVideoRecording: Sendable {
@@ -36,6 +54,15 @@ public protocol PlatformScreenVideoRecording: Sendable {
     /// mid-recording termination.
     var unexpectedTermination: (@Sendable () async -> TrailError?)? { get }
 
+    /// Nanoseconds from the video's start to this recording's first picture: zero, unless it continues another.
+    var startNanoseconds: UInt64 { get }
+
+    /// The Session is going away, or the stream already went: lets go of the device and holds the video open for
+    /// the recording that continues it. The recording stops taking pictures before this returns, so the teardown
+    /// that follows never reads as a failure of its own. The task gives nil when the provider cannot continue a
+    /// recording; it is then stopped, with its files closed.
+    func suspend() -> Task<(any ScreenVideoContinuation)?, Never>
+
     /// Stops recording, closes every file and returns what was written. Idempotent: a second call
     /// returns the same media.
     func stop() async -> ScreenVideoMedia
@@ -43,6 +70,60 @@ public protocol PlatformScreenVideoRecording: Sendable {
 
 public extension PlatformScreenVideoRecording {
     var unexpectedTermination: (@Sendable () async -> TrailError?)? { nil }
+
+    var startNanoseconds: UInt64 { 0 }
+
+    func suspend() -> Task<(any ScreenVideoContinuation)?, Never> {
+        Task {
+            _ = await stop()
+            return nil
+        }
+    }
+}
+
+/// Why a video ended before anybody stopped it.
+public struct ScreenVideoTermination: Sendable {
+    public let error: TrailError
+    /// What the next Session needs to go on recording the same video; nil when it ended for good.
+    public let continuation: (any ScreenVideoContinuation)?
+
+    public init(error: TrailError, continuation: (any ScreenVideoContinuation)? = nil) {
+        self.error = error
+        self.continuation = continuation
+    }
+}
+
+/// How a video ended, told once to everyone who asks: the first answer stays.
+final class ScreenVideoEnding: Sendable {
+    private struct State {
+        var resolved = false
+        var termination: ScreenVideoTermination?
+        var waiters: [CheckedContinuation<ScreenVideoTermination?, Never>] = []
+    }
+
+    private let state = Mutex(State())
+
+    /// `nil`: the video was stopped by who recorded it.
+    func resolve(_ termination: ScreenVideoTermination?) {
+        let waiters = state.withLock { state -> [CheckedContinuation<ScreenVideoTermination?, Never>] in
+            guard !state.resolved else { return [] }
+            state.resolved = true
+            state.termination = termination
+            defer { state.waiters.removeAll() }
+            return state.waiters
+        }
+        for waiter in waiters { waiter.resume(returning: termination) }
+    }
+
+    func value() async -> ScreenVideoTermination? {
+        await withCheckedContinuation { continuation in
+            let resolved = state.withLock { state -> Bool in
+                if !state.resolved { state.waiters.append(continuation) }
+                return state.resolved
+            }
+            if resolved { continuation.resume(returning: state.withLock { $0.termination }) }
+        }
+    }
 }
 
 /// The media of a stopped video: one segment per panel and buffer shape (a panel whose buffer
@@ -385,18 +466,19 @@ public struct ScreenVideo: Sendable {
     public let sessionID: String
     public let generation: UInt64
     public let timeline: ScreenVideoTimeline
-    /// Resolves with an error if the recording ends unexpectedly (stream lost, screen taken by
-    /// another app, writer failure) before `stop()`, or `nil` on a normal stop.
-    public let unexpectedTermination: (@Sendable () async -> TrailError?)?
+    /// Nanoseconds from the video's start to the first picture of this recording: zero, unless it continues one.
+    public let startNanoseconds: UInt64
+    private let ending: ScreenVideoEnding
     private let stopOperation: @Sendable () async -> ScreenVideoMedia
 
-    package init(
+    init(
         clipID: String,
         deviceID: DeviceID,
         sessionID: String,
         generation: UInt64,
         timeline: ScreenVideoTimeline,
-        unexpectedTermination: (@Sendable () async -> TrailError?)? = nil,
+        startNanoseconds: UInt64,
+        ending: ScreenVideoEnding,
         stop: @escaping @Sendable () async -> ScreenVideoMedia
     ) {
         self.clipID = clipID
@@ -404,8 +486,15 @@ public struct ScreenVideo: Sendable {
         self.sessionID = sessionID
         self.generation = generation
         self.timeline = timeline
-        self.unexpectedTermination = unexpectedTermination
+        self.startNanoseconds = startNanoseconds
+        self.ending = ending
         stopOperation = stop
+    }
+
+    /// Waits until the video ends: why, if it ended before `stop()` (its Session was retired, the stream was lost,
+    /// the screen was taken, a file could not be written), or nil when it was stopped.
+    public func termination() async -> ScreenVideoTermination? {
+        await ending.value()
     }
 
     public func stop() async -> ScreenVideoMedia {

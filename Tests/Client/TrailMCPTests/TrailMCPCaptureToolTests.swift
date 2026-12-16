@@ -47,7 +47,7 @@ struct TrailMCPCaptureToolTests {
         name: "Example – iPhone 17 Pro",
         deviceID: deviceID,
         applicationID: "app.example",
-        phase: .ready,
+        phase: .interrupted,
         createdAt: Date(timeIntervalSince1970: 1_800_000_060),
         path: "/tmp/does-not-exist/01JBX3M0000000000000000000.trailcapture",
         foldable: false,
@@ -80,7 +80,11 @@ struct TrailMCPCaptureToolTests {
                 frames: 300,
                 skippedFrames: 0,
                 byteCount: 1_000_000
-            )]
+            )],
+            interruptions: [
+                CaptureInterruption(startMilliseconds: 2_000, durationMilliseconds: 3_200, code: "runner_unavailable"),
+                CaptureInterruption(startMilliseconds: 10_000, durationMilliseconds: nil, code: "device_changed"),
+            ]
         )
     )
 
@@ -235,6 +239,28 @@ struct TrailMCPCaptureToolTests {
         ])
         let output = try #require(result.structuredContent)
         #expect(TrailMCPSchemaConformance.violations(of: output, against: try #require(definition.tool.outputSchema)) == [])
+    }
+
+    @Test("stopping a video that lost its device says where and why, and conforms")
+    func stopTellsInterruptions() async throws {
+        var handlers = FakeTrailMCPClient.Handlers()
+        handlers.stopCapture = { _ in
+            CaptureResult(capture: Self.fullVideo, metadata: TrailMCPConformanceFixtures.metadata)
+        }
+        let definition = try definition(handlers)
+        let result = try await definition.handler([
+            "action": "stop_video", "captureId": .string(Self.fullVideo.captureID),
+        ])
+        let output = try #require(result.structuredContent)
+        #expect(TrailMCPSchemaConformance.violations(of: output, against: try #require(definition.tool.outputSchema)) == [])
+        let text = result.content.compactMap { content -> String? in
+            if case let .text(text, _, _) = content { return text }
+            return nil
+        }.joined()
+        #expect(text.hasPrefix("\(Self.fullVideo.captureID) ended before it was stopped"))
+        #expect(text.contains(
+            "Interrupted: no picture for 3.2 s at 2.0 s (runner_unavailable); ended early at 10.0 s (device_changed)."
+        ))
     }
 
     @Test("an image capture saves through the daemon and conforms")

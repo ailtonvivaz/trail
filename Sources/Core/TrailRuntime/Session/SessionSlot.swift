@@ -60,6 +60,8 @@ actor SessionSlot {
         let operationID: String
         let leaseID: String
         let cancel: @Sendable () -> Void
+        /// The Session is retired under the operation; without it the operation is only cancelled.
+        var retire: (@Sendable (TrailError, RuntimeLifecycleTerminalReason) -> Void)?
     }
 
     private struct ReadyContext: Sendable {
@@ -1535,9 +1537,10 @@ actor SessionSlot {
     }
 
     /// Starts recording the Session's screen into `directory` (an empty folder the video owns).
-    /// The video is a long operation of the lease: releasing the lease or retiring the Session
-    /// stops it and still closes its files.
-    func startScreenVideo(directory: URL, sound: Bool, lease: LeaseIdentity) async throws -> ScreenVideo {
+    /// The video is a long operation of the lease: releasing the lease stops it and closes its files. Retiring the
+    /// Session ends it with the reason and, where the provider can, holds it open for the next Session
+    /// (`ScreenVideo.termination()`).
+    func startScreenVideo(_ request: ScreenVideoRequest, lease: LeaseIdentity) async throws -> ScreenVideo {
         guard phase == .ready,
               let context = ready,
               context.token == lease.token,
@@ -1554,24 +1557,30 @@ actor SessionSlot {
         }
         let recording: any PlatformScreenVideoRecording
         do {
-            recording = try await clipping.startScreenVideo(ScreenVideoRequest(directory: directory, sound: sound))
+            recording = try await clipping.startScreenVideo(request)
         } catch {
             throw await handleStreamFailure(error, token: context.token, owner: owner)
         }
         let timeline = recording.timeline
-        videoTimelines.append(timeline)
+        // A video that continues keeps its timeline, which this device may still be writing to.
+        if !videoTimelines.contains(where: { $0 === timeline }) { videoTimelines.append(timeline) }
 
         guard phase == .ready,
               var current = ready,
               current.token == context.token,
               current.leases[lease.leaseID] != nil
         else {
-            _ = await recording.stop()
-            timeline.close()
+            // The video it continues stays open for another try; a new one has nobody to go on with it.
+            let continuation = request.continuing == nil ? nil : await recording.suspend().value
+            if continuation == nil {
+                _ = await recording.stop()
+                timeline.close()
+            }
             throw staleSessionError()
         }
 
         let operationID = idGenerator.makeID(prefix: "video")
+        let ending = ScreenVideoEnding()
         current.longOperations[operationID] = LongOperationRecord(
             operationID: operationID,
             leaseID: lease.leaseID,
@@ -1580,21 +1589,45 @@ actor SessionSlot {
                 Task {
                     _ = await recording.stop()
                     timeline.close()
+                    ending.resolve(nil)
+                }
+            },
+            retire: { reason, terminalReason in
+                // Before the teardown starts: the stream it takes down is then no longer this recording's.
+                let suspension = terminalReason.leavesDeviceToContinue ? recording.suspend() : nil
+                Task {
+                    let continuation = await suspension?.value
+                    if continuation == nil {
+                        _ = await recording.stop()
+                        timeline.close()
+                    }
+                    ending.resolve(ScreenVideoTermination(error: reason, continuation: continuation))
                 }
             },
         )
         ready = current
+        if let unexpectedTermination = recording.unexpectedTermination {
+            Task {
+                guard let error = await unexpectedTermination() else { return }
+                let continuation = await recording.suspend().value
+                // Whoever goes on with the video releases this lease, and that must not close the video.
+                self.forgetLongOperation(operationID, lease: lease)
+                ending.resolve(ScreenVideoTermination(error: error, continuation: continuation))
+            }
+        }
         return ScreenVideo(
             clipID: operationID,
             deviceID: deviceID,
             sessionID: context.token.sessionID,
             generation: context.token.ordinal,
             timeline: timeline,
-            unexpectedTermination: recording.unexpectedTermination,
+            startNanoseconds: recording.startNanoseconds,
+            ending: ending,
             stop: {
                 await self.forgetLongOperation(operationID, lease: lease)
                 let media = await recording.stop()
                 timeline.close()
+                ending.resolve(nil)
                 return media
             },
         )
@@ -4406,7 +4439,7 @@ actor SessionSlot {
         cancelAllMutations(with: staleSessionError())
         resumeOwnerDrainWaiters()
         for operation in context.longOperations.values {
-            operation.cancel()
+            if let retire = operation.retire { retire(reason, terminalReason) } else { operation.cancel() }
         }
         for (leaseID, record) in context.leases {
             retiredLeases[LeaseIdentity(selection: .init(record.owner), token: context.token, leaseID: leaseID)] = record

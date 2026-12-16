@@ -1727,6 +1727,7 @@ extension AndroidEmulatorSessionConnection: ScreenVideoConnection {
                 subscription: subscription,
                 clock: clock,
                 sound: request.sound,
+                continuing: request.continuing,
                 // Normal stop, unexpected end or failed start: the audio stream goes with the video.
                 onDetach: { await source?.stop() }
             )
@@ -1740,7 +1741,8 @@ extension AndroidEmulatorSessionConnection: ScreenVideoConnection {
                 source.attach(sink)
             } else {
                 // Asked for, and the Session has no Emulator endpoint to take it from.
-                sink.abandon(reason: .captureFailed)
+                // A video that continues keeps the sound it already has.
+                sink.markInterrupted()
             }
         }
         return recorder

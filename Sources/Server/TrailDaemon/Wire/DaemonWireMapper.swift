@@ -3447,6 +3447,22 @@ enum DaemonWireMapper {
         )
     }
 
+    /// Absent on the wire when nothing was lost.
+    private static func captureInterruptions(
+        _ source: [DaemonCaptureManifest.Video.Interruption]?
+    ) throws -> [Components.Schemas.CaptureInterruption]? {
+        guard let source, !source.isEmpty else { return nil }
+        return try source.map { interruption in
+            let start = try exactInt(interruption.startNanoseconds / 1_000_000, field: "interruptions.startMilliseconds")
+            let duration = try interruption.durationNanoseconds.map {
+                try exactInt($0 / 1_000_000, field: "interruptions.durationMilliseconds")
+            }
+            // A package written by a newer Trail may name a code this one does not know.
+            let code = TrailErrorCode(rawValue: interruption.code).map { errorCode($0) } ?? ._internal
+            return .init(startMilliseconds: start, durationMilliseconds: duration, code: code)
+        }
+    }
+
     static func capture(_ source: DaemonCaptureStatus) throws -> Components.Schemas.Capture {
         let manifest = source.manifest
         let phase: Components.Schemas.CapturePhase = switch source.phase {
@@ -3536,7 +3552,8 @@ enum DaemonWireMapper {
                             byteCount: exactInt(segment.byteCount, field: "byteCount")
                         )
                     },
-                    sound: captureVideoSound(video.sound)
+                    sound: captureVideoSound(video.sound),
+                    interruptions: captureInterruptions(video.interruptions)
                 )
             }
         )

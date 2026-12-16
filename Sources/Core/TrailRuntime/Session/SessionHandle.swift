@@ -323,8 +323,16 @@ public struct DeviceSessionAccess: Sendable {
 
     /// Records the screen into `directory`, an empty folder the video owns, until stopped.
     /// `sound`: the effective request (setting and per-recording override already resolved).
-    public func startScreenVideo(directory: URL, sound: Bool = false) async throws -> ScreenVideo {
-        try await slot.startScreenVideo(directory: directory, sound: sound, lease: lease)
+    /// `continuing`: the video to go on with, from the termination of a recording on an earlier Session.
+    public func startScreenVideo(
+        directory: URL,
+        sound: Bool = false,
+        continuing: (any ScreenVideoContinuation)? = nil
+    ) async throws -> ScreenVideo {
+        try await slot.startScreenVideo(
+            ScreenVideoRequest(directory: directory, sound: sound, continuing: continuing),
+            lease: lease
+        )
     }
 
     public func listApplications() async throws -> ApplicationList {

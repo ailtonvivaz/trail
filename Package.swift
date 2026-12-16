@@ -760,7 +760,7 @@ var targets: [Target] = [
     targets.append(
         .testTarget(
             name: "TrailH264EncodingTests",
-            dependencies: ["TrailH264Encoding", "TrailScreenRecording", "TrailRuntime"],
+            dependencies: ["TrailH264Encoding", "TrailScreenRecording", "TrailMedia", "TrailRuntime"],
             path: "Tests/Media/TrailH264EncodingTests",
         ),
     )
