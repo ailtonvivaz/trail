@@ -200,6 +200,62 @@ struct ScrollEngineTests {
         #expect(none.outcome.reachedEnd)
     }
 
+    @Test("iOS: a page up at the top moves nothing and is the end, not a failure")
+    func pageScrollAtTheTopOnIOS() async throws {
+        let top = ScrollingList(rows: 40, mode: .iOS)
+        let result = try await ScrollEngine.run(
+            try ScrollRequest(direction: .up),
+            applicationID: ScrollingList.applicationID,
+            deadline: 10_000_000_000,
+            clock: ScrollTestClock(),
+            read: { try await top.snapshot() },
+            swipe: { try await top.swipe($0) },
+            probeCoverage: { _ in nil }
+        )
+        #expect(result.outcome.reachedEnd)
+        #expect(result.outcome.swipes == 1)
+        // iOS has no scroll flags: the end is proven by one swipe and a second one through the
+        // central band.
+        #expect(await top.idleSwipes == 2)
+    }
+
+    @Test(
+        "A target in a section scrolled off the screen: what scrolls is the screen, not the section",
+        arguments: [PerceptionRole.other, .scrollView]
+    )
+    func offscreenSectionIsNotTheContainer(sectionRole: PerceptionRole) throws {
+        let geometry = try ScreenGeometry(viewportInScreenPoints: ScreenRect(x: 0, y: 0, width: 100, height: 200), scale: 2)
+        func node(_ index: Int, parent: Int?, _ role: PerceptionRole, label: String? = nil, y: Double, height: Double) throws -> PlatformPerceptionNode {
+            PlatformPerceptionNode(
+                index: index, parentIndex: parent, role: role, platformRole: "AX", label: label,
+                frameInScreenPoints: try ScreenRect(x: 0, y: y, width: 100, height: height), enabled: true
+            )
+        }
+        let nodes = [
+            try node(0, parent: nil, .application, y: 0, height: 200),
+            // The first section of the form, wholly above the screen.
+            try node(1, parent: 0, sectionRole, y: -150, height: 100),
+            try node(2, parent: 1, .textField, label: "Birthday", y: -150, height: 40),
+            try node(3, parent: 1, .button, label: "Country", y: -100, height: 40),
+            try node(4, parent: 0, .button, label: "Phone", y: 20, height: 40),
+            try node(5, parent: 0, .button, label: "Continue", y: 150, height: 40),
+        ]
+        let snapshot = try PerceptionSnapshotBuilder.build(
+            observation: PlatformPerceptionObservation(applicationID: "app.fixture", geometry: geometry, nodes: nodes),
+            request: PerceptionRequest(applicationID: "app.fixture"),
+            snapshotID: "sections",
+            deviceID: DeviceID(namespace: .iOSSimulator, nativeIdentifier: "device"),
+            sessionID: "session",
+            generation: 1,
+            mutationSequence: 0,
+            capturedAtMonotonicNanoseconds: 1
+        )
+        let target = try #require(snapshot.elements.first { $0.label == "Birthday" })
+        var state = ScrollEngine.RunState(request: try ScrollRequest(direction: .up))
+        let container = try state.container(in: snapshot, target: target)
+        #expect(container?.elementID == "node-0")
+    }
+
     @Test("A ScrollView the platform says does not scroll is never the container")
     func explicitNotScrollableLoses() throws {
         let geometry = try ScreenGeometry(viewportInScreenPoints: ScreenRect(x: 0, y: 0, width: 100, height: 200), scale: 2)
