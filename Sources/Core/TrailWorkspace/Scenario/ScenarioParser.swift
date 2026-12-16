@@ -14,6 +14,9 @@ import Yams
 /// validates is a list of calls a batch would accept — no second set of rules.
 public enum ScenarioParser {
     public static func parse(_ source: String) -> Result<Scenario, ScenarioValidationFailure> {
+        if let problem = ScenarioSourceGuard.firstProblem(in: source) {
+            return .failure(.init(diagnostics: [problem]))
+        }
         let root: Node
         do {
             guard let node = try Yams.compose(yaml: source) else {
@@ -26,6 +29,7 @@ public enum ScenarioParser {
             return .failure(.init(diagnostics: [syntaxDiagnostic(error)]))
         }
         var reader = ScenarioNodeReader()
+        reader.checkStructure(root, path: "")
         let scenario = reader.scenario(root)
         if reader.diagnostics.isEmpty, let scenario {
             return .success(scenario)
@@ -108,7 +112,10 @@ private struct ScenarioNodeReader {
                 if sequence.isEmpty {
                     fail(node.value, "steps", .missingKey, "A scenario needs at least one step.")
                 }
-                for (index, stepNode) in sequence.enumerated() {
+                if sequence.count > ScenarioLimits.steps {
+                    fail(sequence[ScenarioLimits.steps], "steps[\(ScenarioLimits.steps)]", .invalidValue, "A scenario has at most \(ScenarioLimits.steps) steps.")
+                }
+                for (index, stepNode) in sequence.enumerated().prefix(ScenarioLimits.steps) {
                     if let step = step(stepNode, index: index, app: app) {
                         steps.append(step)
                     }
@@ -133,8 +140,15 @@ private struct ScenarioNodeReader {
     mutating func variables(_ node: Node) -> [ScenarioVariable] {
         guard let pairs = mapping(node, path: "vars", what: "`vars`") else { return [] }
         var variables: [ScenarioVariable] = []
+        var seen: Set<String> = []
         for pair in pairs {
             let path = "vars.\(pair.key)"
+            // A repeated name is reported by `checkStructure`; the first declaration stands.
+            guard seen.insert(pair.key).inserted else { continue }
+            if seen.count > ScenarioLimits.variables {
+                fail(pair.keyNode, "vars", .invalidValue, "A scenario declares at most \(ScenarioLimits.variables) variables.")
+                break
+            }
             guard ToolCallVariables.isName(pair.key) else {
                 fail(pair.keyNode, path, .invalidValue, "A variable name is UPPER_SNAKE_CASE, like EMAIL or API_TOKEN.")
                 continue
@@ -223,7 +237,7 @@ private struct ScenarioNodeReader {
         let path = "steps[\(index)]"
         let toolPath = "\(path).\(tool)"
         let draft = ScenarioStep(tool: tool, title: nil, summary: tool, position: position(node), call: call)
-        let probe = Dictionary(uniqueKeysWithValues: declared.map { ($0.name, $0.defaultValue ?? Self.probeValue) })
+        let probe = Dictionary(declared.map { ($0.name, $0.defaultValue ?? Self.probeValue) }, uniquingKeysWith: { first, _ in first })
         let decoded: ToolCallStep
         do {
             decoded = try ToolCallDecoder.decode(draft.callWithDefaults(app: app ?? "com.example.app"), index: index, values: probe)
@@ -275,6 +289,42 @@ private struct ScenarioNodeReader {
             current = current?.mapping?.first { $0.key.string == String(part) }?.value
         }
         return current
+    }
+
+    // MARK: Structure
+
+    /// Mappings read by key text, in one pass over the tree: Yams tells `TRUE` from `"TRUE"` (two
+    /// tags), the file means one key, so a repeat is refused at the second key. Also refuses a
+    /// scalar longer than the limit.
+    mutating func checkStructure(_ node: Node, path: String) {
+        switch node {
+        case let .scalar(scalar):
+            if scalar.string.utf8.count > ScenarioLimits.scalarBytes {
+                fail(node, path, .invalidValue, "Text longer than \(ScenarioLimits.scalarBytes) bytes.")
+            }
+        case let .mapping(mapping):
+            var seen: Set<String> = []
+            for pair in mapping {
+                guard let key = pair.key.scalar?.string else {
+                    // Reported where the keys are read; the value is still checked.
+                    checkStructure(pair.value, path: path)
+                    continue
+                }
+                let at = path.isEmpty ? key : "\(path).\(key)"
+                checkStructure(pair.key, path: at)
+                if !seen.insert(key).inserted {
+                    fail(pair.key, at, .duplicateKey, "Duplicated key \"\(key)\".")
+                    continue
+                }
+                checkStructure(pair.value, path: at)
+            }
+        case let .sequence(sequence):
+            for (index, element) in sequence.enumerated() {
+                checkStructure(element, path: "\(path)[\(index)]")
+            }
+        case .alias:
+            break
+        }
     }
 
     // MARK: Values

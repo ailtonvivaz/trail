@@ -218,11 +218,11 @@ struct ScenarioValidationOutput: Encodable {
 func readScenarioFile(_ path: String, environment: TrailCommandEnvironment) throws -> String {
     let url = URL(fileURLWithPath: path, relativeTo: environment.currentDirectory)
     do {
-        return try String(contentsOf: url, encoding: .utf8)
-    } catch {
+        return try TrailTextFile.read(url, label: path)
+    } catch let failure as TrailTextFile.Failure {
         throw TrailClientError(
             code: .invalidArgument,
-            message: "Cannot read \(path) as UTF-8 text.",
+            message: failure.message,
             details: [.init(key: "path", value: url.path)]
         )
     }

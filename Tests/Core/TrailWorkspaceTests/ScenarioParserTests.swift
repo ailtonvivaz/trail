@@ -129,4 +129,192 @@ struct ScenarioParserTests {
         #expect(decoded[0].variables == ["NAME"])
         #expect(decoded[0].summary == #"fill "Name""#)
     }
+
+    // MARK: Hostile files
+
+    static func failure(_ source: String) -> ScenarioValidationFailure? {
+        if case let .failure(failure) = ScenarioParser.parse(source) { return failure }
+        return nil
+    }
+
+    static func scenario(vars: String = "", steps: String = "  - go_home") -> String {
+        "name: S\napp: a.b\n\(vars)steps:\n\(steps)\n"
+    }
+
+    @Test("Two variable names that Yams tags apart but the file means as one are a duplicate key", arguments: [
+        ("TRUE", #""TRUE""#), ("YES", #""YES""#), ("NO", #""NO""#), ("ON", #""ON""#), ("OFF", #""OFF""#), ("NULL", #""NULL""#),
+    ])
+    func duplicateVariableAcrossTags(first: String, second: String) throws {
+        let source = Self.scenario(vars: "vars:\n  \(first): a\n  \(second): b\n")
+        let failure = try #require(Self.failure(source))
+        #expect(failure.diagnostics.contains {
+            $0.code == .duplicateKey && $0.position == ScenarioSourcePosition(line: 5, column: 3)
+        })
+    }
+
+    @Test("A repeated key in a step's arguments is reported at the second one")
+    func duplicateArgument() throws {
+        let source = Self.scenario(steps: "  - tap: { query: a, !!str query: b }")
+        let failure = try #require(Self.failure(source))
+        #expect(failure.diagnostics.contains { $0.code == .duplicateKey })
+    }
+
+    @Test("Anchors and aliases are refused at their line and column, before the tree is built")
+    func anchorsAndAliases() throws {
+        let anchor = try #require(Self.failure(Self.scenario(vars: "vars:\n  A: &a x\n")))
+        #expect(anchor.diagnostics.first?.position == ScenarioSourcePosition(line: 4, column: 6))
+        #expect(anchor.diagnostics.first?.message.contains("anchors") == true)
+        let alias = try #require(Self.failure(Self.scenario(vars: "vars:\n  A: x\n  B: *a\n")))
+        #expect(alias.diagnostics.first?.position == ScenarioSourcePosition(line: 5, column: 6))
+        #expect(alias.diagnostics.first?.message.contains("aliases") == true)
+    }
+
+    @Test("Nested aliases cannot grow the tree: the file is refused as text")
+    func nestedAliases() throws {
+        var lines = ["name: S", "app: a.b", "vars:", "  L0: &l0 [x, x, x, x, x, x, x, x, x, x]"]
+        for level in 1...12 {
+            lines.append("  L\(level): &l\(level) [\((0..<10).map { _ in "*l\(level - 1)" }.joined(separator: ", "))]")
+        }
+        lines += ["steps:", "  - go_home"]
+        let failure = try #require(Self.failure(lines.joined(separator: "\n")))
+        #expect(failure.diagnostics.count == 1)
+        #expect(failure.diagnostics[0].position == ScenarioSourcePosition(line: 4, column: 7))
+    }
+
+    @Test("An alias used as a mapping key cannot make the key check explode")
+    func aliasAsKey() throws {
+        let failure = try #require(Self.failure("name: S\napp: a.b\nsteps:\n  - ? *x\n    : 1\n"))
+        #expect(failure.diagnostics.first?.message.contains("aliases") == true)
+    }
+
+    @Test("& and * that are text stay valid: quoted, inside a word, in a block scalar, in a comment")
+    func ampersandAndStarAsText() throws {
+        let source = """
+        name: Fish & *chips*
+        description: |
+          Use *bold* and &anchor-looking text here.
+            - not a list
+        app: a.b
+        vars:
+          Q: "*star"
+          R: 'it''s &here'
+        steps:
+          - tap: { query: "&x" } # *comment
+          - tap: { query: a*b }
+          - tap: { query: 'say "*"' }
+        """
+        let scenario = try ScenarioParser.parse(source).get()
+        #expect(scenario.steps.count == 3)
+        #expect(scenario.description == "Use *bold* and &anchor-looking text here.\n  - not a list\n")
+    }
+
+    @Test("A very deep flow nesting is refused with a position, without overflowing the stack")
+    func deepFlowNesting() throws {
+        let deep = String(repeating: "[", count: 100_000)
+        let failure = try #require(Self.failure(Self.scenario(steps: "  - tap: { query: \(deep) }")))
+        #expect(failure.diagnostics.count == 1)
+        #expect(failure.diagnostics[0].message.contains("\(ScenarioLimits.depth)"))
+        #expect(failure.diagnostics[0].position.line == 4)
+    }
+
+    @Test("A very deep block nesting is refused with a position")
+    func deepBlockNesting() throws {
+        var lines = ["name: S", "app: a.b", "steps:"]
+        for level in 0..<500 { lines.append(String(repeating: " ", count: level * 2) + "- ") }
+        let failure = try #require(Self.failure(lines.joined(separator: "\n")))
+        #expect(failure.diagnostics.contains { $0.message.contains("deeper than \(ScenarioLimits.depth)") })
+    }
+
+    @Test("A file over the size limit is refused at 1:1 without being parsed")
+    func oversizedFile() throws {
+        let source = Self.scenario(steps: "  - tap: { query: " + String(repeating: "a", count: ScenarioLimits.sourceBytes) + " }")
+        let failure = try #require(Self.failure(source))
+        #expect(failure.diagnostics.map(\.position) == [ScenarioSourcePosition(line: 1, column: 1)])
+        #expect(failure.diagnostics[0].message.contains("\(ScenarioLimits.sourceBytes)"))
+    }
+
+    @Test("A scalar over the limit is refused at its own position")
+    func longScalar() throws {
+        let source = Self.scenario(steps: "  - type_text: { text: " + String(repeating: "a", count: ScenarioLimits.scalarBytes + 1) + " }")
+        let failure = try #require(Self.failure(source))
+        #expect(failure.diagnostics.first { $0.message.contains("\(ScenarioLimits.scalarBytes)") }?.position.line == 4)
+    }
+
+    @Test("More steps or variables than the limits are refused at the first one over")
+    func countLimits() throws {
+        let steps = (0...ScenarioLimits.steps).map { _ in "  - go_home" }.joined(separator: "\n")
+        let tooManySteps = try #require(Self.failure(Self.scenario(steps: steps)))
+        #expect(tooManySteps.diagnostics.map(\.position) == [ScenarioSourcePosition(line: 4 + ScenarioLimits.steps, column: 5)])
+        let vars = "vars:\n" + (0...ScenarioLimits.variables).map { "  V\($0): x\n" }.joined()
+        let tooManyVars = try #require(Self.failure(Self.scenario(vars: vars)))
+        #expect(tooManyVars.diagnostics.contains { $0.path == "vars" && $0.message.contains("\(ScenarioLimits.variables)") })
+    }
+
+    @Test("An empty or blank file says so at 1:1")
+    func emptyFile() throws {
+        for source in ["", "   \n\n", "# only a comment\n"] {
+            let failure = try #require(Self.failure(source))
+            #expect(failure.diagnostics.map(\.position) == [ScenarioSourcePosition(line: 1, column: 1)])
+        }
+    }
+
+    @Test("A plain scalar that continues on the next line is text, even when the line starts with * or a quote")
+    func plainScalarContinuation() throws {
+        let source = """
+        name: S
+        description: Compare apples
+          *and* oranges
+          'tis fine
+          &also text
+        app: a.b
+        steps:
+          - tap: { query: Save }
+        """
+        let scenario = try ScenarioParser.parse(source).get()
+        #expect(scenario.description == "Compare apples *and* oranges 'tis fine &also text")
+    }
+
+    @Test("A stray quote in a continuation line cannot hide an alias that follows")
+    func quoteInContinuationDoesNotHideAlias() throws {
+        let source = """
+        name: S
+        description: foo
+          'tis
+        app: a.b
+        vars:
+          A: &a x
+        steps:
+          - go_home
+        """
+        let failure = try #require(Self.failure(source))
+        #expect(failure.diagnostics.first?.position == ScenarioSourcePosition(line: 6, column: 6))
+    }
+
+    @Test("A line break escaped in a double-quoted scalar keeps later positions right")
+    func escapedLineBreakKeepsPositions() throws {
+        let source = "name: \"abc \\\n  def\"\napp: a.b\nvars:\n  A: &a x\nsteps:\n  - go_home\n"
+        let failure = try #require(Self.failure(source))
+        #expect(failure.diagnostics.first?.position == ScenarioSourcePosition(line: 5, column: 6))
+    }
+
+    @Test("An alias cannot hide behind a flow indicator the scan could misread", arguments: [
+        "  - tap: { query: a, ? *x : b }",
+        #"  - tap: { "query":*x }"#,
+        "  - tap: { [a]:*x }",
+        "  - tap: [!t,*x]",
+        "  - tap: [!<tag:yaml.org,2002:str>,*x]",
+    ])
+    func aliasBehindFlowIndicators(step: String) throws {
+        let failure = try #require(Self.failure(Self.scenario(steps: step)))
+        #expect(failure.diagnostics.contains { $0.message.contains("aliases") })
+    }
+
+    @Test("A Unicode line separator is refused at its position, since the scan and libyaml would disagree on lines")
+    func unicodeLineSeparators() throws {
+        for separator in ["\u{85}", "\u{2028}", "\u{2029}"] {
+            let source = "name: S # note\(separator)*a\napp: a.b\nsteps:\n  - go_home\n"
+            let failure = try #require(Self.failure(source))
+            #expect(failure.diagnostics.map(\.position) == [ScenarioSourcePosition(line: 1, column: 15)])
+        }
+    }
 }

@@ -219,24 +219,17 @@ enum ScenarioTool {
     }
 
     static let readableExtensions: Set<String> = ["trail"]
-    static let maximumFileBytes = 1_024 * 1_024
 
-    /// A Scenario file only: its extension (after symlinks), a regular file, at most 1 MiB. The tool
-    /// never reads other files on the machine, whose text could come back in diagnostics.
+    /// A Scenario file only: its extension (after symlinks), then the shared small-text-file checks.
+    /// The tool never reads other files on the machine, whose text could come back in diagnostics.
     private static func readScenarioFile(_ url: URL, requested: String) throws -> String {
         guard readableExtensions.contains(url.pathExtension.lowercased()) else {
             throw TrailMCPArgumentError(message: "path must be a .trail Scenario file; pass JSON text as source.")
         }
-        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-        guard attributes?[.type] as? FileAttributeType == .typeRegular,
-              let size = attributes?[.size] as? Int, size <= maximumFileBytes
-        else {
-            throw TrailMCPArgumentError(message: "\(requested) is not a readable Scenario file of at most 1 MiB.")
-        }
         do {
-            return try String(contentsOf: url, encoding: .utf8)
-        } catch {
-            throw TrailMCPArgumentError(message: "Cannot read \(requested) as UTF-8 text.")
+            return try TrailTextFile.read(url, label: requested)
+        } catch let failure as TrailTextFile.Failure {
+            throw TrailMCPArgumentError(message: failure.message)
         }
     }
 
