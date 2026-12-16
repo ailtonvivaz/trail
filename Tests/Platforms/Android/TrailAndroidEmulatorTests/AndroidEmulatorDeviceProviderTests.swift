@@ -373,7 +373,8 @@ struct AndroidEmulatorDeviceProviderTests {
     private func stopWith(
         kills: [StopProviderCommandExecutor.Kill]
     ) async throws -> (DeviceStopResult, Int) {
-        let executor = StopProviderCommandExecutor(bootComplete: false, kills: kills)
+        // A guest that finished booting reads as started, not as changing: a kill that keeps failing is then reported.
+        let executor = StopProviderCommandExecutor(bootComplete: true, kills: kills)
         let root = URL(fileURLWithPath: "/tmp/trail-android-stop-retry-test")
         let provider = AndroidEmulatorAdapter(
             tools: Self.tools,
