@@ -104,6 +104,12 @@ jobs:
             echo "Releasing $VERSION but $TRAIL_ROOT/VERSION says $FILE_VERSION. Bump VERSION first: the app takes its version from it." >&2
             exit 1
           fi
+          # The notes are written before the release: the appcast shows them in Sparkle's update window and
+          # the GitHub release uses the same text.
+          if [[ ! -s "docs/release-notes/$VERSION.md" ]]; then
+            echo "Missing docs/release-notes/$VERSION.md: write the release notes (Markdown) and commit them first." >&2
+            exit 1
+          fi
           # Publishing creates the v<version> tag, which only the public repository may create.
           # GitHub keeps the case the repository was created with, so compare lowercased.
           if [[ "$PUBLISH" == "true" && "${REPOSITORY,,}" != "ailtonvivaz/trail" ]]; then
@@ -296,25 +302,9 @@ jobs:
           }
           minimum="$(sed -n 's/.*\.macOS("\([0-9.]*\)").*/\1/p' "$TRAIL_ROOT/Package.swift" | head -1)"
           [[ -n "$minimum" ]] || { echo "no .macOS(...) platform in Package.swift" >&2; exit 1; }
-          url="https://github.com/$REPOSITORY/releases/download/v$VERSION/Trail-$VERSION.dmg"
-          cat >dist/appcast.xml <<EOF
-          <?xml version="1.0" encoding="utf-8"?>
-          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
-            <channel>
-              <title>Trail</title>
-              <item>
-                <title>Trail $VERSION</title>
-                <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
-                <sparkle:version>$VERSION</sparkle:version>
-                <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
-                <sparkle:minimumSystemVersion>$minimum</sparkle:minimumSystemVersion>
-                <link>https://github.com/$REPOSITORY/releases/tag/v$VERSION</link>
-                <enclosure url="$url" type="application/octet-stream" $attributes />
-              </item>
-            </channel>
-          </rss>
-          EOF
-          xmllint --noout dist/appcast.xml
+          cp "$TRAIL_ROOT/docs/release-notes/$VERSION.md" dist/release-notes.md
+          MINIMUM_SYSTEM="$minimum" ATTRIBUTES="$attributes" NOTES_FILE=dist/release-notes.md \
+            "$TRAIL_ROOT/scripts/write-appcast.sh" dist/appcast.xml
           cat dist/appcast.xml
 
       - name: Clean up the credentials
@@ -355,7 +345,7 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           (cd dist && shasum -a 256 -c "Trail-$VERSION.dmg.sha256")
-          flags=(--repo "$REPOSITORY" --title "Trail $VERSION" --generate-notes --target "$SHA")
+          flags=(--repo "$REPOSITORY" --title "Trail $VERSION" --notes-file dist/release-notes.md --target "$SHA")
           # A draft keeps the tag out of the repository and the DMG URL private: the dry run.
           [[ "$PUBLISH" == "true" ]] || flags+=(--draft)
           # Trail.dmg: the same DMG under a fixed name, so the site's download link

@@ -1,4 +1,5 @@
 import AppKit
+import TrailAppUI
 
 @MainActor
 final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
@@ -205,35 +206,40 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     /// daemon's quit settings, on by default). On: they close Trail Desktop only; the windows go,
     /// the app leaves the Dock (`.accessory`) and the process, the menu bar item and the daemon keep
     /// running. Off: they take the menu bar's Quit Trail Completely path (alert and devices policy).
-    /// The process ends only once that path allows it (`DesktopQuitIntent`) or when the system ends
-    /// the session (logout, restart, shutdown).
+    /// The process ends only once that path allows it (`DesktopQuitIntent`), when the system ends
+    /// the session (logout, restart, shutdown) or when an accepted update quits Trail to replace it
+    /// (`AppUpdater.isRelaunchingForUpdate`). Rules and their order: `AppTerminationPolicy`.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if DesktopQuitIntent.consume() {
-            DesktopLog.runtime.debug("Terminate allowed: Quit Trail from the menu bar")
+        let decision = AppTerminationPolicy.decide(.init(
+            quitIntentAllowed: DesktopQuitIntent.consume(),
+            systemSessionEnding: DesktopQuitIntent.isSystemSessionEnding(),
+            updateRelaunching: AppUpdater.shared.isRelaunchingForUpdate,
+            onboardingQuitEndsApp: onboarding.quitEndsApp,
+            keepInMenuBar: state.settings.quitSettings.keepInMenuBar,
+            hasMenuBar: menuBar != nil
+        ))
+        switch decision {
+        case .terminateNow:
+            DesktopLog.runtime.debug("Terminate allowed: quit path, system session ending or update relaunch")
             return .terminateNow
-        }
-        if DesktopQuitIntent.isSystemSessionEnding() {
-            DesktopLog.runtime.debug("Terminate allowed: system session ending (logout, restart or shutdown)")
-            return .terminateNow
-        }
-        if onboarding.quitEndsApp {
+        case .quitDuringOnboarding:
             // ⌘Q before concluding the setup quits for real, whatever "Keep Trail in the menu bar" says,
             // and stops the daemon first; the quit itself comes back through `DesktopQuitIntent`.
             DesktopLog.runtime.debug("Terminate requested before the onboarding was concluded: stopping the daemon first")
             quitDuringOnboarding()
             return .terminateCancel
-        }
-        if !state.settings.quitSettings.keepInMenuBar, let menuBar {
+        case .quitCompletely:
             DesktopLog.runtime.debug("Terminate requested by the user: quitting Trail completely (keep in menu bar is off)")
             // After this terminate request unwinds: the alert runs its own modal loop.
-            DispatchQueue.main.async { menuBar.quitTrail() }
+            DispatchQueue.main.async { [menuBar] in menuBar?.quitTrail() }
+            return .terminateCancel
+        case .closeWindows:
+            DesktopLog.runtime.debug("Terminate requested by the user: closing the windows only")
+            for window in NSApp.windows where window.canBecomeMain && (window.isVisible || window.isMiniaturized) {
+                window.close()
+            }
             return .terminateCancel
         }
-        DesktopLog.runtime.debug("Terminate requested by the user: closing the windows only")
-        for window in NSApp.windows where window.canBecomeMain && (window.isVisible || window.isMiniaturized) {
-            window.close()
-        }
-        return .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) {
