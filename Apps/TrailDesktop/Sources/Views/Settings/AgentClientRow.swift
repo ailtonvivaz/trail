@@ -6,6 +6,7 @@ import SwiftUI
 struct AgentClientRow: View {
     let settings: DesktopSettingsController
     let snapshot: DesktopAgentIntegrationSnapshot
+    @State private var confirmsReplacingSkill = false
 
     var body: some View {
         let kind = snapshot.agent
@@ -26,6 +27,8 @@ struct AgentClientRow: View {
                         Button("settings.agents.use_this_trail") { settings.repointMCP(for: kind) }
                     } else if snapshot.needsSkillUpdate {
                         Button("settings.agents.update_skill") { settings.updateSkill(for: kind) }
+                    } else if snapshot.foreignSkillReason != nil {
+                        Button("settings.agents.replace_skill") { confirmsReplacingSkill = true }
                     }
                 }
                 PendingSwitch(
@@ -35,6 +38,14 @@ struct AgentClientRow: View {
                     accessibilityLabel: kind.displayName
                 ) { settings.toggleAgent(kind, to: $0) }
             }
+        }
+        .confirmationDialog(
+            Text("settings.agents.replace_skill_title"),
+            isPresented: $confirmsReplacingSkill
+        ) {
+            Button("settings.agents.replace_skill", role: .destructive) { settings.replaceSkill(for: kind) }
+        } message: {
+            Text("settings.agents.replace_skill_message")
         }
     }
 

@@ -59,6 +59,8 @@ trail integrations install-skill claude-code
 
 使用 Codex 时，将 `claude-code` 替换为 `codex`。其他 MCP 客户端可将 `trail mcp` 注册为本地 stdio 服务器。
 
+Trail 会让这些技能保持最新，并覆盖任何修改；如需自定义，请在它们旁边创建你自己的技能。
+
 ## 使用
 
 ```sh

@@ -43,6 +43,11 @@ protocol DesktopAgentIntegrationServicing: Sendable {
     func connect(_ agent: DesktopAgentKind) async throws -> DesktopAgentIntegrationSnapshot
     func disconnect(_ agent: DesktopAgentKind) async throws -> DesktopAgentIntegrationSnapshot
     func updateSkill(_ agent: DesktopAgentKind) async throws -> DesktopAgentIntegrationSnapshot
+    /// Deletes the folder or link in the way, with no backup, and installs the Trail skills.
+    func replaceSkill(_ agent: DesktopAgentKind) async throws -> DesktopAgentIntegrationSnapshot
+    /// At launch: installs the current skills for each agent connected to this Trail whose skills are
+    /// outdated. A failure is logged; the Update Skill button stays.
+    func updateOutdatedSkills() async
     /// Emits whenever any watched agent config or skill folder changes on disk (CLI, agent or manual edit).
     func observeChanges() -> AsyncStream<Void>
 }
@@ -174,6 +179,42 @@ struct TrailDesktopAgentIntegrationService: DesktopAgentIntegrationServicing {
                 environment: environment,
                 trailExecutable: trailExecutablePath
             )
+        }.value
+    }
+
+    func replaceSkill(_ agent: DesktopAgentKind) async throws -> DesktopAgentIntegrationSnapshot {
+        try await Task.detached(priority: .userInitiated) { [home, environment, trailExecutablePath] in
+            _ = try TrailSkillInstallation.install(
+                for: agent.trailAgent,
+                home: home,
+                environment: environment,
+                replacingForeign: true
+            )
+            return Self.readSnapshot(
+                for: agent,
+                home: home,
+                environment: environment,
+                trailExecutable: trailExecutablePath
+            )
+        }.value
+    }
+
+    func updateOutdatedSkills() async {
+        await Task.detached(priority: .utility) { [home, environment, trailExecutablePath] in
+            for agent in DesktopAgentKind.allCases {
+                do {
+                    try TrailSkillInstallation.updateIfOutdated(
+                        for: agent.trailAgent,
+                        home: home,
+                        environment: environment,
+                        trailExecutable: trailExecutablePath
+                    )
+                } catch {
+                    DesktopLog.application.debug(
+                        "Skill update at launch failed agent=\(agent.rawValue, privacy: .private) error=\(error.localizedDescription, privacy: .private)"
+                    )
+                }
+            }
         }.value
     }
 

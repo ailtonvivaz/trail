@@ -44,6 +44,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
             watchPendingPresentations()
             watchPlatformJobs()
             watchAgentDetection()
+            Task { await TrailDesktopAgentIntegrationService().updateOutdatedSkills() }
             presence.start()
             RemotePairingNotifier.shared.install(
                 forget: { [state] clientID in await state.remoteAccess?.revoke(clientID: clientID) ?? false },

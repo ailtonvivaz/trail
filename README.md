@@ -68,9 +68,10 @@ Read the same guides with `trail guide` or open `skill://trail/SKILL.md` in an M
 
 Run `trail integrations status` to check the installation. Repeat `install-skill` to update the set.
 For example, `trail integrations install-skill codex --remove` removes the set from Codex.
-Local edits, extra files and links block automatic updates and removal. Review conflicts before using
-`--force` to install. Trail saves the displaced folders in `.trail-backup-<id>` beside the agent’s
-`skills` folder. Installing skills leaves MCP toolsets unchanged.
+The Trail skills belong to Trail: `install-skill` and Trail Desktop replace them with this version, edits
+included, and Trail Desktop updates them by itself for an agent connected to it. To add your own, make a skill
+beside them. A folder or link Trail didn’t create at one of their names is never touched; `--force` deletes it
+and installs, with no backup. Installing skills leaves MCP toolsets unchanged.
 
 ## Use it
 

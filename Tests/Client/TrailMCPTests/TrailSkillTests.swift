@@ -319,31 +319,43 @@ struct TrailSkillInstallationTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: parent.path) == [])
     }
 
-    @Test("Edits, extra files and forged legacy markers survive both update and removal",
+    @Test("An edited Trail skill, extra files and a replaced marker are outdated, and an update restores them",
           arguments: ["SKILL.md", "references/workflow.md", ".hidden", ".trail-skill"])
     func edited(path: String) throws {
         let home = try temporaryHome()
         defer { try? FileManager.default.removeItem(at: home) }
         let directory = TrailSkillInstallation.directory(for: .codex, home: home)
         try TrailSkillInstallation.install(for: .codex, home: home)
-        let url = directory.appendingPathComponent(path)
-        let content = Data((path == ".trail-skill"
-            ? "Written by Trail; `trail integrations install-skill` replaces it.\n" : "mine").utf8)
-        try content.write(to: url)
-        guard case .foreign = TrailSkillInstallation.state(for: .codex, home: home) else {
-            Issue.record("Expected a conflict at \(path)")
-            return
-        }
-        #expect(throws: TrailSkillInstallation.Error.self) {
-            try TrailSkillInstallation.install(for: .codex, home: home)
-        }
-        #expect(throws: TrailSkillInstallation.Error.self) {
-            try TrailSkillInstallation.remove(for: .codex, home: home)
-        }
-        #expect(try Data(contentsOf: url) == content)
+        try Data("mine".utf8).write(to: directory.appendingPathComponent(path))
+        #expect(TrailSkillInstallation.state(for: .codex, home: home) == .outdated)
+        try TrailSkillInstallation.install(for: .codex, home: home)
+        #expect(TrailSkillInstallation.state(for: .codex, home: home) == .installed)
+        #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent(".hidden").path))
+        try assertNothingLeftBeside(directory.deletingLastPathComponent())
     }
 
-    @Test("A specialist conflict blocks the entire update and explicit replacement keeps a backup")
+    @Test("A folder written by Trail 0.1.0 is outdated, never foreign, and is updated and removed")
+    func legacyFolder() throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let manager = FileManager.default
+        let directory = TrailSkillInstallation.directory(for: .claudeCode, home: home)
+        try manager.createDirectory(at: directory.appendingPathComponent("references"), withIntermediateDirectories: true)
+        try Data("Written by Trail; `trail integrations install-skill` replaces it.\n".utf8).write(to: directory.appendingPathComponent(".trail-skill"))
+        try Data("old skill".utf8).write(to: directory.appendingPathComponent("SKILL.md"))
+        try Data("old reference".utf8).write(to: directory.appendingPathComponent("references/old.md"))
+
+        #expect(TrailSkillInstallation.state(for: .claudeCode, home: home) == .outdated)
+        try TrailSkillInstallation.install(for: .claudeCode, home: home)
+        #expect(TrailSkillInstallation.state(for: .claudeCode, home: home) == .installed)
+        #expect(!manager.fileExists(atPath: directory.appendingPathComponent("references/old.md").path))
+
+        try Data("Written by Trail; `trail integrations install-skill` replaces it.\n".utf8).write(to: directory.appendingPathComponent(".trail-skill"))
+        try TrailSkillInstallation.remove(for: .claudeCode, home: home)
+        #expect(TrailSkillInstallation.state(for: .claudeCode, home: home) == .notInstalled)
+    }
+
+    @Test("A folder without Trail's marker blocks the update and only a forced install deletes it, with no backup")
     func specialistConflict() throws {
         let home = try temporaryHome()
         defer { try? FileManager.default.removeItem(at: home) }
@@ -353,16 +365,21 @@ struct TrailSkillInstallationTests {
         let foreign = parent.appendingPathComponent("trail-simulation")
         try manager.createDirectory(at: foreign, withIntermediateDirectories: true)
         try Data("mine".utf8).write(to: foreign.appendingPathComponent("notes"))
+        guard case .foreign = TrailSkillInstallation.state(for: .codex, home: home) else {
+            Issue.record("expected foreign")
+            return
+        }
         #expect(throws: TrailSkillInstallation.Error.self) {
             try TrailSkillInstallation.install(for: .codex, home: home)
         }
+        #expect(throws: TrailSkillInstallation.Error.self) {
+            try TrailSkillInstallation.remove(for: .codex, home: home)
+        }
         #expect(try manager.contentsOfDirectory(atPath: parent.path) == ["trail-simulation"])
         try TrailSkillInstallation.install(for: .codex, home: home, replacingForeign: true)
-        let names = try manager.contentsOfDirectory(atPath: config.path)
-        let backup = try #require(names.first { $0.hasPrefix(".trail-backup-") })
-        let notes = config.appendingPathComponent("\(backup)/trail-simulation/notes")
-        #expect(try Data(contentsOf: notes) == Data("mine".utf8))
         #expect(TrailSkillInstallation.state(for: .codex, home: home) == .installed)
+        #expect(!manager.fileExists(atPath: foreign.appendingPathComponent("notes").path))
+        try assertNothingLeftBeside(parent)
     }
 
     @Test("A linked skills parent is never followed even on explicit replacement")
@@ -393,66 +410,115 @@ struct TrailSkillInstallationTests {
         #expect(TrailSkillInstallation.state(for: .codex, home: home) == .installed)
     }
 
-    @Test("A link in references cannot direct writes outside the skill")
-    func linkedReference() throws {
-        let home = try temporaryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let manager = FileManager.default
-        try TrailSkillInstallation.install(for: .codex, home: home)
-        let directory = TrailSkillInstallation.directory(for: .codex, home: home)
-        let reference = directory.appendingPathComponent("references/workflow.md")
-        let outside = home.appendingPathComponent("original")
-        try manager.moveItem(at: reference, to: outside)
-        try manager.createSymbolicLink(at: reference, withDestinationURL: outside)
-        #expect(throws: TrailSkillInstallation.Error.self) {
-            try TrailSkillInstallation.remove(for: .codex, home: home)
-        }
-        try TrailSkillInstallation.install(for: .codex, home: home, replacingForeign: true)
-        #expect(try String(contentsOf: outside, encoding: .utf8) == TrailSkill.markdown(topic: "workflow"))
-    }
-
-    @Test("leaves what Trail did not write unless forced")
-    func foreign() throws {
+    @Test("A failed write keeps the old skill and leaves nothing behind")
+    func failedWriteKeepsTheOldSkill() throws {
         let home = try temporaryHome()
         defer { try? FileManager.default.removeItem(at: home) }
         let directory = TrailSkillInstallation.directory(for: .claudeCode, home: home)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try Data("mine".utf8).write(to: directory.appendingPathComponent("SKILL.md"))
+        try TrailSkillInstallation.install(for: .claudeCode, home: home, files: files)
+        try Data("edited".utf8).write(to: directory.appendingPathComponent("SKILL.md"))
+        let broken = files + [TrailSkill.File(path: String(repeating: "a", count: 300) + ".md", markdown: "x")]
 
-        guard case .foreign = TrailSkillInstallation.state(for: .claudeCode, home: home, files: files) else {
+        #expect(throws: (any Error).self) {
+            try TrailSkillInstallation.install(for: .claudeCode, home: home, files: broken)
+        }
+        #expect(try String(contentsOf: directory.appendingPathComponent("SKILL.md"), encoding: .utf8) == "edited")
+        try assertNothingLeftBeside(directory.deletingLastPathComponent())
+    }
+
+    @Test("A link into a Trail.app bundle is Trail's even when broken: the link is replaced, never its destination")
+    func linkIntoTrailApp() throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let manager = FileManager.default
+        let directory = TrailSkillInstallation.directory(for: .codex, home: home)
+        try manager.createDirectory(at: directory.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try manager.createSymbolicLink(
+            atPath: directory.path,
+            withDestinationPath: "/Applications/Trail.app/Contents/Resources/runtime/skills/trail"
+        )
+        #expect(TrailSkillInstallation.state(for: .codex, home: home, files: files) == .outdated)
+        try TrailSkillInstallation.install(for: .codex, home: home, files: files)
+        #expect(TrailSkillInstallation.state(for: .codex, home: home, files: files) == .installed)
+        #expect(try manager.attributesOfItem(atPath: directory.path)[.type] as? FileAttributeType == .typeDirectory)
+
+        // A link that resolves keeps its destination untouched, on update and on removal.
+        let app = home.appendingPathComponent("Trail.app/Contents/skills/trail")
+        try manager.createDirectory(at: app, withIntermediateDirectories: true)
+        try Data("bundle".utf8).write(to: app.appendingPathComponent("SKILL.md"))
+        try manager.removeItem(at: directory)
+        try manager.createSymbolicLink(at: directory, withDestinationURL: app)
+        #expect(TrailSkillInstallation.state(for: .codex, home: home, files: files) == .outdated)
+        try TrailSkillInstallation.install(for: .codex, home: home, files: files)
+        #expect(TrailSkillInstallation.state(for: .codex, home: home, files: files) == .installed)
+        try TrailSkillInstallation.remove(for: .codex, home: home)
+        #expect(try String(contentsOf: app.appendingPathComponent("SKILL.md"), encoding: .utf8) == "bundle")
+    }
+
+    @Test("A link anywhere else is foreign: only a forced install replaces the link, never its destination")
+    func linkElsewhere() throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let manager = FileManager.default
+        let directory = TrailSkillInstallation.directory(for: .codex, home: home)
+        let mine = home.appendingPathComponent("my-skill")
+        try manager.createDirectory(at: mine, withIntermediateDirectories: true)
+        try Data("mine".utf8).write(to: mine.appendingPathComponent("SKILL.md"))
+        try manager.createDirectory(at: directory.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try manager.createSymbolicLink(at: directory, withDestinationURL: mine)
+
+        guard case .foreign = TrailSkillInstallation.state(for: .codex, home: home, files: files) else {
             Issue.record("expected foreign")
             return
         }
         #expect(throws: TrailSkillInstallation.Error.self) {
-            try TrailSkillInstallation.install(for: .claudeCode, home: home, files: files)
+            try TrailSkillInstallation.install(for: .codex, home: home, files: files)
         }
-        #expect(throws: TrailSkillInstallation.Error.self) {
-            try TrailSkillInstallation.remove(for: .claudeCode, home: home)
-        }
-        #expect(try String(contentsOf: directory.appendingPathComponent("SKILL.md"), encoding: .utf8) == "mine")
-
-        try TrailSkillInstallation.install(for: .claudeCode, home: home, replacingForeign: true, files: files)
-        #expect(TrailSkillInstallation.state(for: .claudeCode, home: home, files: files) == .installed)
-    }
-
-    @Test("a link left by an earlier Trail app is foreign")
-    func link() throws {
-        let home = try temporaryHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let directory = TrailSkillInstallation.directory(for: .codex, home: home)
-        try FileManager.default.createDirectory(
-            at: directory.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        try FileManager.default.createSymbolicLink(
-            atPath: directory.path,
-            withDestinationPath: "/Applications/Trail.app/Contents/Resources/runtime/skills/trail"
-        )
-        #expect(
-            TrailSkillInstallation.state(for: .codex, home: home, files: files)
-                == .foreign("trail is a file or link"))
         try TrailSkillInstallation.install(for: .codex, home: home, replacingForeign: true, files: files)
         #expect(TrailSkillInstallation.state(for: .codex, home: home, files: files) == .installed)
+        #expect(try String(contentsOf: mine.appendingPathComponent("SKILL.md"), encoding: .utf8) == "mine")
+    }
+
+    @Test("At start-up only outdated skills of an agent registered to this Trail are updated")
+    func updatesOutdatedAtStartUp() throws {
+        let home = try temporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let directory = TrailSkillInstallation.directory(for: .claudeCode, home: home)
+        func registered(_ command: String) throws {
+            try Data(#"{"mcpServers":{"trail":{"command":"\#(command)","args":["mcp"]}}}"#.utf8)
+                .write(to: home.appendingPathComponent(".claude.json"))
+        }
+        func update() throws -> Bool {
+            try TrailSkillInstallation.updateIfOutdated(for: .claudeCode, home: home, trailExecutable: "/t/trail")
+        }
+
+        try registered("/t/trail")
+        #expect(try !update())
+        #expect(TrailSkillInstallation.state(for: .claudeCode, home: home) == .notInstalled)
+
+        try TrailSkillInstallation.install(for: .claudeCode, home: home)
+        try Data("old".utf8).write(to: directory.appendingPathComponent("SKILL.md"))
+        try registered("/other/trail")
+        #expect(try !update())
+        #expect(TrailSkillInstallation.state(for: .claudeCode, home: home) == .outdated)
+
+        try registered("/t/trail")
+        #expect(try update())
+        #expect(TrailSkillInstallation.state(for: .claudeCode, home: home) == .installed)
+        #expect(try !update())
+
+        try FileManager.default.removeItem(at: directory.appendingPathComponent(".trail-skill"))
+        #expect(try !update())
+        #expect(try String(contentsOf: directory.appendingPathComponent("SKILL.md"), encoding: .utf8)
+            == TrailSkill.files().first { $0.path == "SKILL.md" && $0.package == TrailSkill.name }?.markdown)
+    }
+
+    /// Nothing of the staging folder stays beside the skills, and no backup is kept.
+    private func assertNothingLeftBeside(_ parent: URL) throws {
+        for folder in [parent, parent.deletingLastPathComponent()] {
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            #expect(!names.contains { $0.hasPrefix(".trail-") && $0 != ".trail-skill" }, "\(names)")
+        }
     }
 
     private func temporaryHome() throws -> URL {

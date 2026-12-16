@@ -1460,8 +1460,18 @@
     "remote.ios_app.help" : {
       "extractionState" : "manual",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pair an iPhone or iPad. If it doesn’t have Trail yet, the QR code takes it to the install page." } },
-        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Emparelhe um iPhone ou iPad. Se ele ainda não tem o Trail, o QR code leva à página de instalação." } },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair an iPhone or iPad. If it doesn’t have Trail yet, the QR code takes it to the install page."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emparelhe um iPhone ou iPad. Se ele ainda não tem o Trail, o QR code leva à página de instalação."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -40678,25 +40688,94 @@
         }
       }
     },
+    "settings.agents.replace_skill" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace Skill"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Substituir Skill"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替换Skill"
+          }
+        }
+      }
+    },
+    "settings.agents.replace_skill_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace the Trail Skills?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Substituir as Skills do Trail?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要替换Trail的Skill吗？"
+          }
+        }
+      }
+    },
+    "settings.agents.replace_skill_message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The folder or link with the name of a Trail skill is deleted, with no backup, and Trail installs its own."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A pasta ou o link com o nome de uma skill do Trail será apagado, sem backup, e o Trail instala as suas."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与Trail的Skill同名的文件夹或链接将被删除且不会备份，然后由Trail安装自己的Skill。"
+          }
+        }
+      }
+    },
     "settings.agents.foreign_skill" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A skill folder Trail didn’t create is already present."
+            "value" : "A skill folder or link Trail didn’t create is in the way."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Já existe uma pasta de skill que o Trail não criou."
+            "value" : "Há uma pasta ou link de skill que o Trail não criou no caminho."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已存在一个不是由Trail创建的Skill文件夹。"
+            "value" : "有一个不是由Trail创建的Skill文件夹或链接挡住了安装。"
           }
         }
       }

@@ -55,7 +55,7 @@ struct IntegrationsCommand: ParsableCommand {
         switch state {
         case .notInstalled: "not installed"
         case .installed: "installed"
-        case .outdated: "incomplete or outdated (run install-skill to update)"
+        case .outdated: "outdated (run install-skill to update)"
         case .foreign(let what): "conflict (\(what))"
         }
     }
@@ -98,12 +98,12 @@ struct IntegrationsStatusCommand: ParsableCommand {
 struct IntegrationsInstallSkillCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "install-skill",
-        abstract: "Install or update Trail skills for Claude Code, Codex, or both."
+        abstract: "Install or update Trail skills for Claude Code, Codex, or both. Trail's own skills are replaced in place."
     )
 
     @Argument(help: "claude-code, codex, or all.") var agent: String
-    @Flag(name: .long, help: "Remove the unmodified Trail skills.") var remove = false
-    @Flag(name: .long, help: "Move conflicts to .trail-backup-<id> beside the skills folder before installing.") var force = false
+    @Flag(name: .long, help: "Remove the Trail skills.") var remove = false
+    @Flag(name: .long, help: "Replace a skill folder or link Trail didn't create. It is deleted, with no backup.") var force = false
 
     mutating func run() throws {
         for agent in try IntegrationsCommand.agents(agent) {
