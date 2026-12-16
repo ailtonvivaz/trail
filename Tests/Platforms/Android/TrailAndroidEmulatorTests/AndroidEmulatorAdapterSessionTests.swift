@@ -664,7 +664,7 @@ private final class AdapterRunningProcess: AndroidRunnerRunningProcess, @uncheck
     }
 }
 
-private actor FakeRecoverableConnection: AndroidRunnerSessionCapabilityConnection {
+actor FakeRecoverableConnection: AndroidRunnerSessionCapabilityConnection {
     private let shutdownReport: SessionTeardownReport
     private let recoveryReport: SessionTeardownReport
     private(set) var pingCount = 0

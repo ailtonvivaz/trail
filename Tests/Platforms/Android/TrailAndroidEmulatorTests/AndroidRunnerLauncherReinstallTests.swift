@@ -1,0 +1,320 @@
+import Foundation
+import Testing
+import TrailRuntime
+
+@testable import TrailAndroidShared
+
+@Suite("Android Runner launcher reinstall")
+struct AndroidRunnerLauncherReinstallTests {
+    @Test("A healthy open probes once and a repeated open probes nothing")
+    func healthyPathAddsNoProbe() async throws {
+        let fixture = try LauncherFixture(attempts: [.healthy, .healthy])
+
+        _ = try await fixture.launch()
+        let firstProbes = await fixture.device.probeCount
+        _ = try await fixture.launch()
+
+        #expect(firstProbes == 1)
+        #expect(await fixture.device.probeCount == 1)
+        #expect(await fixture.device.installCount == 0)
+        #expect(fixture.script.startCount == 2)
+    }
+
+    @Test("A Runner removed after a good open is installed again inside the next open")
+    func removedRunnerIsReinstalled() async throws {
+        let fixture = try LauncherFixture(attempts: [.healthy, .runnerMissing, .healthy])
+        _ = try await fixture.launch()
+        await fixture.device.uninstall()
+
+        _ = try await fixture.launch()
+
+        #expect(await fixture.device.installCount == 1)
+        #expect(await fixture.device.probeCount == 2)
+        #expect(fixture.script.startCount == 3)
+    }
+
+    @Test("A Runner replaced by another build is updated inside the same open")
+    func replacedRunnerIsUpdated() async throws {
+        let fixture = try LauncherFixture(attempts: [.healthy, .wrongBuild, .healthy])
+        _ = try await fixture.launch()
+        await fixture.device.replaceWithOtherBuild()
+
+        _ = try await fixture.launch()
+
+        #expect(await fixture.device.installCount == 1)
+        #expect(await fixture.device.installedDigest == LauncherFixture.digest)
+        #expect(fixture.script.startCount == 3)
+    }
+
+    @Test("A second failure says what happened and what to do, and there is no third try")
+    func secondFailureIsReportedOnce() async throws {
+        let fixture = try LauncherFixture(attempts: [.runnerMissing, .runnerMissing, .healthy])
+
+        do {
+            _ = try await fixture.launch()
+            Issue.record("Expected the open to fail.")
+        } catch let error as TrailError {
+            #expect(error.code == .runnerUnavailable)
+            #expect(error.message.contains("installed it again"))
+            #expect(error.message.contains("app.vivaz.trail.runner"))
+            #expect(error.details.contains { $0.key == "reinstallAttempted" })
+            #expect(!error.retryable)
+        }
+
+        #expect(fixture.script.startCount == 2)
+    }
+
+    @Test("A deadline or an unrelated failure is not retried")
+    func unrelatedFailureIsNotRetried() async throws {
+        let fixture = try LauncherFixture(attempts: [
+            .failure(TrailError(code: .timeout, message: "slow", retryable: true)),
+            .healthy,
+        ])
+
+        do {
+            _ = try await fixture.launch()
+            Issue.record("Expected the open to fail.")
+        } catch let error as TrailError {
+            #expect(error.code == .timeout)
+        }
+
+        #expect(fixture.script.startCount == 1)
+        #expect(await fixture.device.installCount == 0)
+    }
+
+    @Test("Cancelling during the retry stops the open without another try")
+    func cancellationDuringRetry() async throws {
+        let fixture = try LauncherFixture(attempts: [.runnerMissing, .hangs, .healthy])
+
+        let task = Task { try await fixture.launch() }
+        while fixture.script.startCount < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        task.cancel()
+
+        do {
+            _ = try await task.value
+            Issue.record("Expected the open to be cancelled.")
+        } catch is CancellationError {
+        } catch let error as TrailError {
+            #expect(error.code == .cancelled)
+        }
+        #expect(fixture.script.startCount == 2)
+    }
+}
+
+// MARK: - Fixture
+
+private enum LauncherAttempt: @unchecked Sendable {
+    case healthy
+    case runnerMissing
+    case wrongBuild
+    case hangs
+    case failure(any Error)
+}
+
+private final class LauncherScript: @unchecked Sendable {
+    private let lock = NSLock()
+    private let attempts: [LauncherAttempt]
+    private var started = 0
+
+    init(attempts: [LauncherAttempt]) { self.attempts = attempts }
+
+    var startCount: Int { lock.withLock { started } }
+
+    func begin() -> LauncherAttempt {
+        lock.withLock {
+            let attempt = attempts[min(started, attempts.count - 1)]
+            started += 1
+            return attempt
+        }
+    }
+
+    var current: LauncherAttempt {
+        lock.withLock { attempts[min(max(started - 1, 0), attempts.count - 1)] }
+    }
+}
+
+private struct LauncherFixture: Sendable {
+    static let digest = String(repeating: "a", count: 64)
+
+    let script: LauncherScript
+    let device = LauncherDevice()
+    let launcher: AndroidRunnerLauncher
+    let context: AndroidRunnerLaunchContext
+
+    init(attempts: [LauncherAttempt]) throws {
+        script = LauncherScript(attempts: attempts)
+        let executor = device
+        let supervisor = AndroidRunnerProcessSupervisor(
+            processExecutor: LauncherProcessExecutor(script: script),
+            commandExecutor: executor
+        )
+        launcher = AndroidRunnerLauncher(
+            artifactMaterializer: LauncherMaterializer(),
+            artifactInputs: AndroidRunnerArtifactInputs(
+                cacheDirectory: FileManager.default.temporaryDirectory, sources: []
+            ),
+            installer: AndroidRunnerInstaller(commandExecutor: executor),
+            processSupervisor: supervisor,
+            sessionOpener: LauncherOpener(script: script),
+            commandExecutor: executor,
+            guestPort: 8765,
+            confirmTarget: { $0.initialSerial }
+        )
+        let deviceID = try DeviceID(namespace: .androidEmulator, nativeIdentifier: "Pixel_API_36")
+        let token = GenerationToken(
+            daemonBootID: "daemon-1",
+            deviceID: deviceID,
+            bootIdentity: "boot-1",
+            ordinal: 1,
+            sessionID: "session-1"
+        )
+        context = AndroidRunnerLaunchContext(
+            deviceID: deviceID,
+            token: token,
+            bootIdentity: "boot-1",
+            policy: RuntimePolicy(),
+            adbPath: "adb",
+            initialSerial: "emulator-5554",
+            cleanup: AndroidRunnerSessionCleanup(
+                adbPath: "adb",
+                serial: "emulator-5554",
+                token: token,
+                processSupervisor: supervisor,
+                state: AndroidRunnerGenerationState(deviceKind: "Android Emulator"),
+                timeoutNanoseconds: 1_000_000_000
+            )
+        )
+    }
+
+    func launch() async throws -> any AndroidRunnerSessionCapabilityConnection {
+        try await launcher.launch(context)
+    }
+}
+
+/// The device as adb sees it: the Runner package, its APK digest and the commands that change them.
+private actor LauncherDevice: AndroidCommandExecuting {
+    private(set) var installedDigest: String? = LauncherFixture.digest
+    private(set) var probeCount = 0
+    private(set) var installCount = 0
+    private var installed = true
+
+    func uninstall() {
+        installed = false
+        installedDigest = nil
+    }
+
+    func replaceWithOtherBuild() { installedDigest = String(repeating: "b", count: 64) }
+
+    func run(_ command: AndroidCommand, timeoutNanoseconds _: UInt64) async throws -> AndroidCommandResult {
+        let arguments = command.arguments
+        if arguments.suffix(2) == ["am", "get-current-user"] { return ok("0\n") }
+        if arguments.contains("--show-versioncode") {
+            probeCount += 1
+            return ok(installed ? "package:app.vivaz.trail.runner versionCode:1\n" : "")
+        }
+        if arguments.contains(where: { $0.contains("sha256sum") }) {
+            guard let installedDigest else { return AndroidCommandResult(termination: .exited(1), standardOutput: "", standardError: "") }
+            return ok("\(installedDigest)  /data/app/base.apk\n")
+        }
+        if arguments.contains("install") {
+            installCount += 1
+            installed = true
+            installedDigest = LauncherFixture.digest
+            return ok("Success\n")
+        }
+        if arguments.contains("force-stop") { return ok("") }
+        if arguments.contains("pidof") {
+            return AndroidCommandResult(termination: .exited(1), standardOutput: "", standardError: "")
+        }
+        throw TrailError(code: .internal, message: "Unexpected command \(arguments.joined(separator: " "))")
+    }
+
+    private func ok(_ output: String) -> AndroidCommandResult {
+        AndroidCommandResult(termination: .exited(0), standardOutput: output, standardError: "")
+    }
+}
+
+private struct LauncherMaterializer: AndroidRunnerArtifactMaterializing {
+    func materialize(inputs: AndroidRunnerArtifactInputs) async throws -> AndroidRunnerArtifact {
+        let identities = AndroidRunnerArtifactIdentities.approved
+        return AndroidRunnerArtifact(
+            rootDirectory: inputs.cacheDirectory,
+            manifest: AndroidRunnerArtifactManifest(
+                artifactGeneration: "artifact-1",
+                buildIdentity: "build-1",
+                applicationID: identities.applicationID,
+                instrumentationRunner: identities.instrumentationRunner,
+                metadataProviderAuthority: identities.metadataProviderAuthority,
+                protocolMajor: identities.protocolMajor,
+                protocolMinor: identities.protocolMinor,
+                versionCode: 1,
+                versionName: "1.0",
+                apk: "runner.apk",
+                apkSHA256: LauncherFixture.digest
+            ),
+            cacheIdentity: "cache-1"
+        )
+    }
+}
+
+private struct LauncherProcessExecutor: AndroidRunnerProcessExecuting {
+    let script: LauncherScript
+
+    func start(_: AndroidCommand) -> any AndroidRunnerRunningProcess {
+        switch script.begin() {
+        case .runnerMissing: LauncherProcess(exitsAtOnce: true)
+        default: LauncherProcess(exitsAtOnce: false)
+        }
+    }
+}
+
+private final class LauncherProcess: AndroidRunnerRunningProcess, @unchecked Sendable {
+    nonisolated let identity = UUID()
+    private let lock = NSLock()
+    private var terminated: Bool
+    private static let result = AndroidCommandResult(
+        termination: .exited(1), standardOutput: "", standardError: ""
+    )
+
+    init(exitsAtOnce: Bool) { terminated = exitsAtOnce }
+
+    func wait() async throws -> AndroidCommandResult {
+        while !lock.withLock({ terminated }) { try await Task.sleep(for: .milliseconds(2)) }
+        return Self.result
+    }
+
+    func waitUntilTerminal() async { _ = try? await wait() }
+
+    func terminate() async -> AndroidCommandResult? {
+        lock.withLock { terminated = true }
+        return Self.result
+    }
+}
+
+private struct LauncherOpener: AndroidRunnerSessionOpening {
+    let script: LauncherScript
+
+    func open(
+        adbPath _: String,
+        executor _: any AndroidCommandExecuting,
+        serial _: String,
+        guestPort _: UInt16,
+        expectation _: AndroidRunnerHandshakeExpectation,
+        secret _: Data,
+        policy _: RuntimePolicy
+    ) async throws -> any AndroidRunnerSessionCapabilityConnection {
+        switch script.current {
+        case .healthy:
+            return FakeRecoverableConnection()
+        case .wrongBuild:
+            throw SessionSetupFailure(
+                error: TrailError(code: .runnerIncompatible, message: "The handshake does not match buildIdentity."),
+                resourceAbsenceProven: true
+            )
+        case let .failure(error):
+            throw error
+        case .runnerMissing, .hangs:
+            while true { try await Task.sleep(for: .milliseconds(5)) }
+        }
+    }
+}

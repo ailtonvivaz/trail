@@ -75,7 +75,114 @@ package struct AndroidRunnerLauncher: Sendable {
 
     /// Installs, starts and authenticates the generation's Runner and attaches it to the
     /// generation's cleanup. A Runner the cleanup no longer accepts is shut down here.
+    ///
+    /// The installer remembers a healthy install, so a Runner removed or replaced from outside
+    /// (another Trail, an uninstall) is not noticed up front: the normal path stays free of
+    /// probes. When the Runner does not start, or starts with another build's identity, the
+    /// record is dropped and the whole setup runs once more, which probes, installs or updates
+    /// and starts again. Exactly one retry: a second failure is reported with what to do.
     package func launch(
+        _ context: AndroidRunnerLaunchContext
+    ) async throws -> any AndroidRunnerSessionCapabilityConnection {
+        do {
+            return try await launchOnce(context)
+        } catch {
+            guard Self.runnerNeedsReinstall(error) else { throw error }
+            try Task.checkCancellation()
+            AndroidLog.runner.debug(
+                "android_runner_reinstall_retry serial=\(context.initialSerial, privacy: .private) error=\(error: error)"
+            )
+            await installer.invalidate(serial: context.initialSerial)
+            do {
+                return try await launchOnce(context)
+            } catch {
+                throw Self.reinstallFailure(error)
+            }
+        }
+    }
+
+    /// A Runner that exited before its channel opened (absent, replaced or crashing) or that
+    /// answered with another build's identity. Anything else (cancellation, a deadline, an
+    /// authentication failure, a transport error) is not fixed by installing again.
+    private static func runnerNeedsReinstall(_ error: any Error) -> Bool {
+        if error is CancellationError { return false }
+        if error is RunnerExitedBeforeReady { return true }
+        if let failure = error as? SessionSetupFailure {
+            return failure.error.code == .runnerIncompatible
+        }
+        if let trailError = error as? TrailError {
+            return trailError.code == .runnerIncompatible
+        }
+        if let protocolError = error as? AndroidRunnerPrivateProtocolError {
+            return protocolError.trailError.code == .runnerIncompatible
+        }
+        return false
+    }
+
+    /// The error of the second try, naming the cause and the way out. Installing again already
+    /// failed to fix it, so a definite cause (the Runner still does not start, still has another
+    /// identity, or the install was refused) is not retryable: the device usage settles as failed
+    /// with this message instead of repeating. A cancellation or a transient error keeps its shape.
+    private static func reinstallFailure(_ error: any Error) -> any Error {
+        if error is CancellationError { return error }
+        let underlying: TrailError
+        let message: String
+        switch error {
+        case let exited as RunnerExitedBeforeReady:
+            underlying = exited.error
+            message = "The Android Runner did not start even after Trail installed it again. "
+                + "Another Trail or a person may be replacing or removing it on this device. "
+                + "Close the other Trail that uses this device, or uninstall "
+                + "\(AndroidRunnerLaunchRequest.runnerApplicationID) from the device, then open it again."
+        case let failure as SessionSetupFailure where failure.error.code == .runnerIncompatible:
+            underlying = failure.error
+            message = Self.stillIncompatibleMessage
+        case let trailError as TrailError where trailError.code == .runnerIncompatible:
+            underlying = trailError
+            message = Self.stillIncompatibleMessage
+        case let installer as AndroidRunnerInstallerError
+            where installer.diagnostic.code == "android_runner_install_failed"
+                || installer.diagnostic.code == "android_runner_uninstall_failed":
+            let diagnostic = installer.diagnostic
+            let mapped = TrailError(
+                code: .runnerInstallFailed,
+                message: "The Android Runner could not be installed again on this device. "
+                    + "Check the device allows installs over USB or adb, free its storage, or uninstall "
+                    + "\(AndroidRunnerLaunchRequest.runnerApplicationID) from the device, then open it again.",
+                retryable: false,
+                details: diagnostic.fields.map { TrailErrorDetail(key: $0.key, value: $0.value) }
+                    + [.init(key: "reinstallAttempted", value: "true")]
+            )
+            return mapped
+        default:
+            return error
+        }
+        let mapped = TrailError(
+            code: underlying.code,
+            message: message,
+            retryable: false,
+            details: underlying.details + [
+                .init(key: "reinstallAttempted", value: "true"),
+                .init(key: "cause", value: underlying.message),
+            ]
+        )
+        if let failure = error as? SessionSetupFailure {
+            return SessionSetupFailure(error: mapped, resourceAbsenceProven: failure.resourceAbsenceProven)
+        }
+        return mapped
+    }
+
+    private static let stillIncompatibleMessage =
+        "The Android Runner on this device is still another build after Trail installed it again. "
+        + "Another Trail may be installing its own Runner on this device. Close it, or uninstall "
+        + "\(AndroidRunnerLaunchRequest.runnerApplicationID) from the device, then open it again."
+
+    /// The Runner's process ended before its private channel was ready.
+    private struct RunnerExitedBeforeReady: Error {
+        let error: TrailError
+    }
+
+    private func launchOnce(
         _ context: AndroidRunnerLaunchContext
     ) async throws -> any AndroidRunnerSessionCapabilityConnection {
         let artifact = try await artifactMaterializer.materialize(inputs: artifactInputs)
@@ -176,14 +283,14 @@ package struct AndroidRunnerLauncher: Sendable {
             }
             group.addTask {
                 let result = try await process.wait()
-                throw TrailError(
+                throw RunnerExitedBeforeReady(error: TrailError(
                     code: .runnerUnavailable,
                     message: "The Android Runner process exited before its private channel was ready.",
                     retryable: true,
                     details: [
                         .init(key: "termination", value: String(describing: result.termination))
                     ]
-                )
+                ))
             }
             defer { group.cancelAll() }
             guard let connection = try await group.next() else {
@@ -199,6 +306,7 @@ package struct AndroidRunnerLauncher: Sendable {
     /// One Trail error for whatever a Runner setup threw.
     package static func mapSetupError(_ error: any Error) -> TrailError {
         if let trailError = error as? TrailError { return trailError }
+        if let exited = error as? RunnerExitedBeforeReady { return exited.error }
         if let protocolError = error as? AndroidRunnerPrivateProtocolError {
             return protocolError.trailError
         }
