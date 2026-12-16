@@ -198,12 +198,13 @@ struct RemoteListenerHardeningTests {
         #expect(snapshot.listening == false)
     }
 
-    @Test("Connections beyond one source's ceiling are closed; silent ones leave at the handshake deadline")
-    func capsAndHandshakeDeadline() async throws {
+    @Test("Connections beyond one source's ceiling are closed, and a place comes back when one closes")
+    func capsPerSource() async throws {
         let port = RemoteAccessTestSupport.listenPort()
         var limits = RemoteConnectionLimits()
         limits.maximumConnectionsPerSource = 2
-        limits.handshakeDeadline = .milliseconds(600)
+        // Far longer than the test: on a busy Mac the two below must not leave by themselves.
+        limits.handshakeDeadline = .minutes(5)
         let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port, limits: limits)
         defer { await fixture.shutDown() }
         let listener = try #require(fixture.listener)
@@ -218,13 +219,12 @@ struct RemoteListenerHardeningTests {
         try await third.closeFuture.get()
         #expect(await listener.openConnectionCount == 2)
 
-        // Neither finished a handshake: both are closed and their places come back.
-        try await first.closeFuture.get()
-        try await second.closeFuture.get()
-        #expect(await Self.eventually { await listener.openConnectionCount == 0 })
-        let fourth = try await Self.open(port: port)
+        // One leaves and its place comes back.
+        try await first.close()
         #expect(await Self.eventually { await listener.openConnectionCount == 1 })
-        try await fourth.close()
+        let fourth = try await Self.open(port: port)
+        #expect(await Self.eventually { await listener.openConnectionCount == 2 })
+        for channel in [second, fourth] { try await channel.close() }
     }
 
     @Test("A real TLS connection that sent a whole request outlives the first-request deadline")
@@ -511,5 +511,22 @@ struct RemoteClientCertificateRenewalTests {
         #expect(TrailRemoteCertificateRenewal.isDue(renewedAt: now.addingTimeInterval(-7 * 24 * 3_600), now: now))
         // The clock was set back: renew rather than wait for it to catch up.
         #expect(TrailRemoteCertificateRenewal.isDue(renewedAt: now.addingTimeInterval(3_600), now: now))
+    }
+}
+
+extension RemoteListenerHardeningTests {
+    @Test("A connection that stays silent is closed at the handshake deadline and gives its place back")
+    func silentConnectionLeaves() async throws {
+        let port = RemoteAccessTestSupport.listenPort()
+        var limits = RemoteConnectionLimits()
+        limits.handshakeDeadline = .milliseconds(100)
+        let fixture = try await RemoteAccessTestSupport.Fixture.make(port: port, limits: limits)
+        defer { await fixture.shutDown() }
+        let listener = try #require(fixture.listener)
+        _ = try await fixture.service.setEnabled(true)
+
+        let silent = try await Self.open(port: port)
+        try await silent.closeFuture.get()
+        #expect(await Self.eventually { await listener.openConnectionCount == 0 })
     }
 }
