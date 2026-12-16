@@ -65,6 +65,13 @@ struct VideoCaptionPartsTests {
         }
     }
 
+    @Test("an announcement of any length is split without holding the export", .timeLimit(.minutes(1)))
+    func veryLong() {
+        let text = String(repeating: "palavra curta, ", count: 20_000)
+        let texts = VideoCaptionParts.split(text, layout: Self.layout)
+        #expect(texts.flatMap { $0.split(separator: " ") } == text.split(separator: " "))
+    }
+
     @Test("a phrase said to its end shares its time by length, and the last part ends with the voice")
     func timesSharedByLength() throws {
         let parts = Self.parts(Self.account, start: 2, end: 10)

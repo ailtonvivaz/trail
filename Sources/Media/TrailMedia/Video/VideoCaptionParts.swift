@@ -50,15 +50,9 @@ enum VideoCaptionParts {
             .filter { !$0.isEmpty }
             .joined(separator: " ")
         let string = text as NSString
-        let typesetter = layout.typesetter(text)
+        var measure = LineMeasure(string: string, layout: layout)
         /// Where the lines of a part that starts at `start` end.
-        func reach(_ start: Int) -> Int {
-            var end = start
-            for _ in 0..<VideoCaptionStrips.maximumLines where end < string.length {
-                end += max(1, CTTypesetterSuggestLineBreak(typesetter, end, layout.width))
-            }
-            return min(end, string.length)
-        }
+        func reach(_ start: Int) -> Int { measure.end(from: start) }
         guard string.length > 0, reach(0) < string.length else { return [text] }
 
         // Where a part may begin: between words, and inside one only when it fills a part by itself.
@@ -67,46 +61,81 @@ enum VideoCaptionParts {
             while let last = breaks.last, reach(last) < end { breaks.append(reach(last)) }
             if let last = breaks.last, end > last { breaks.append(end) }
         }
-        let reaches = breaks.map(reach)
+        // Each break with those a part that starts there may end at: only the few within two lines, so
+        // a text of any length is split in time proportional to it.
+        let ends = breaks.indices.map { from in
+            let furthest = reach(breaks[from])
+            return breaks[(from + 1)...].prefix { $0 <= furthest }.indices
+        }
         // The fewest parts that take the text up to each break.
         var fewest = [0] + Array(repeating: Int.max, count: breaks.count - 1)
-        for from in breaks.indices.dropLast() where fewest[from] < Int.max {
-            for to in (from + 1)..<breaks.count where breaks[to] <= reaches[from] {
-                fewest[to] = min(fewest[to], fewest[from] + 1)
-            }
+        for from in breaks.indices where fewest[from] < Int.max {
+            for to in ends[from] { fewest[to] = min(fewest[to], fewest[from] + 1) }
         }
         guard let count = fewest.last, count > 1, count < Int.max else { return [text] }
 
-        // Among the ways to make that many parts, the most even one that breaks at pauses.
+        // Among the ways to make that many parts, the most even one that breaks at pauses. Every part
+        // of such a way ends at a break reached in the fewest parts, so only those steps count.
         let even = Double(string.length) / Double(count)
-        let penalties = breaks.map { penalty(before: $0, in: string) }
         var costs = [0.0] + Array(repeating: Double.infinity, count: breaks.count - 1)
-        var origins: [[Int]] = []
-        for _ in 0..<count {
-            var next = Array(repeating: Double.infinity, count: breaks.count)
-            var origin = Array(repeating: 0, count: breaks.count)
-            for from in breaks.indices.dropLast() where costs[from] < .infinity {
-                for to in (from + 1)..<breaks.count where breaks[to] <= reaches[from] {
-                    let uneven = (Double(breaks[to] - breaks[from]) - even) / even
-                    let cost = costs[from] + uneven * uneven + penalties[to]
-                    if cost < next[to] {
-                        next[to] = cost
-                        origin[to] = from
-                    }
+        var origins = Array(repeating: 0, count: breaks.count)
+        for from in breaks.indices where costs[from] < .infinity {
+            for to in ends[from] where fewest[to] == fewest[from] + 1 {
+                let uneven = (Double(breaks[to] - breaks[from]) - even) / even
+                let cost = costs[from] + uneven * uneven + penalty(before: breaks[to], in: string)
+                if cost < costs[to] {
+                    costs[to] = cost
+                    origins[to] = from
                 }
             }
-            costs = next
-            origins.append(origin)
         }
         var parts: [String] = []
         var to = breaks.count - 1
-        for origin in origins.reversed() {
-            let from = origin[to]
+        while to > 0 {
+            let from = origins[to]
             let piece = string.substring(with: NSRange(location: breaks[from], length: breaks[to] - breaks[from]))
             parts.append(piece.trimmingCharacters(in: .whitespaces))
             to = from
         }
         return parts.reversed().filter { !$0.isEmpty }
+    }
+
+    /// Measures lines anywhere in a text at the same cost: a typesetter walks its text from the
+    /// beginning to suggest a break, so it is given a short stretch from near the line instead.
+    private struct LineMeasure {
+        let string: NSString
+        let layout: VideoCaptionStrips.Layout
+        private var base = 0
+        private var length = 0
+        private var typesetter: CTTypesetter?
+
+        private static let stretch = 1_000
+
+        init(string: NSString, layout: VideoCaptionStrips.Layout) {
+            self.string = string
+            self.layout = layout
+        }
+
+        /// Where `maximumLines` lines that start at `start` end.
+        mutating func end(from start: Int) -> Int {
+            if typesetter == nil || start < base || start >= base + Self.stretch / 2 { load(from: start, length: Self.stretch) }
+            while let typesetter {
+                var end = start
+                for _ in 0..<VideoCaptionStrips.maximumLines where end < base + length {
+                    end += max(1, CTTypesetterSuggestLineBreak(typesetter, end - base, layout.width))
+                }
+                // A line that ends with the stretch may go on past it.
+                guard end >= base + length, base + length < string.length else { return min(end, string.length) }
+                load(from: start, length: 2 * length)
+            }
+            return string.length
+        }
+
+        private mutating func load(from start: Int, length wanted: Int) {
+            base = start
+            length = min(wanted, string.length - start)
+            typesetter = layout.typesetter(string.substring(with: NSRange(location: base, length: length)))
+        }
     }
 
     /// The end of each stretch that stays on one line, by the language's own rules (Chinese has no
@@ -129,7 +158,9 @@ enum VideoCaptionParts {
     /// little at another pause, more between any two words.
     private static func penalty(before index: Int, in string: NSString) -> Double {
         guard index < string.length else { return 0 }
-        switch string.substring(to: index).last(where: { !$0.isWhitespace }) {
+        var last = index - 1
+        while last > 0, string.character(at: last) == 0x20 { last -= 1 }
+        switch UnicodeScalar(string.character(at: last)).map(Character.init) {
         case ".", "!", "?", "…", "。", "！", "？": return 0
         case ",", ";", ":", "、", "，", "；", "：": return 0.05
         default: return 0.25
