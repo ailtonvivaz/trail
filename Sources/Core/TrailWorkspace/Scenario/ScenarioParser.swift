@@ -327,7 +327,7 @@ struct ScenarioNodeReader {
             if ["query", "within", "elementId"].contains(pair.key), let text = pair.value.scalar?.string,
                ToolCallVariables.isElementReference(text) || (pair.key == "elementId")
             {
-                fail(pair.value, "\(path).\(pair.key)", .invalidValue, "\(text) names an element of one screen read; a scenario names it by label, accessibilityIdentifier or role.")
+                fail(pair.value, "\(path).\(pair.key)", .invalidValue, "\(text) names an element of one screen read; a scenario names it by accessibilityIdentifier, else by label or role.")
             } else {
                 checkNoElementReferences(pair.value, path: "\(path).\(pair.key)")
             }

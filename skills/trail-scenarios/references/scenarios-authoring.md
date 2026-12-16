@@ -4,7 +4,7 @@ Check the installed schema and observe the flow first. Write the smallest repeat
 
 ## Choose a query
 
-- Read the current automation snapshot. Prefer a stable `accessibilityIdentifier` with a `role` when useful. Use text (`query: Save`) or `label` for a unique target. Recheck the entity before relying on a zero-based `index`. Never write an `@eN` reference: it names an element of one screen read.
+- Read the current automation snapshot. Always use the element’s `accessibilityIdentifier` when it has one, with a `role` when useful: text changes with the language and the copy. Only without an identifier use `label` or text (`query: Save`) for a unique target, and tell the user which elements lack one. Recheck the entity before relying on a zero-based `index`. Never write an `@eN` reference: it names an element of one screen read.
 - The accessibility tree has additional roles, including `checkbox` and `cell`. Only the role from the automation vocabulary belongs in a query. `heading` is a trait.
 - A step's `title`, beside the tool, names it in the Run and the evidence. Declare synthetic inputs under `vars` and use them as `${NAME}`. A variable without a default needs a value at run time (`--env NAME=value`). Mark passwords `{ secret: true }`; Trail keeps their values out of its own text. Keep secrets out of files, command history and reports.
 
