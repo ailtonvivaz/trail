@@ -30,14 +30,18 @@ struct ScenarioView: View {
         .onChange(of: failedStep) { _, step in if let step { expanded.insert(step) } }
         .errorAlert(error: controller.presentedError) { controller.presentedError = nil }
         .confirmationDialog(
-            Text("scenario.erase.title \(controller.device?.name ?? "")"),
-            isPresented: $controller.confirmsErase,
-            titleVisibility: .visible
-        ) {
-            Button("scenario.erase.confirm", role: .destructive) { controller.start(confirmed: true) }
+            Text("scenario.erase.title \(controller.pendingErase?.deviceName ?? "")"),
+            isPresented: Binding(
+                get: { controller.pendingErase != nil },
+                set: { if !$0 { controller.pendingErase = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: controller.pendingErase
+        ) { pending in
+            Button("scenario.erase.confirm", role: .destructive) { controller.confirmErase(pending) }
             Button("action.cancel", role: .cancel) {}
-        } message: {
-            Text("scenario.erase.message \((controller.summary?.erasesDataFor ?? []).formatted(.list(type: .and)))")
+        } message: { pending in
+            Text("scenario.erase.message \(pending.erasesDataFor.formatted(.list(type: .and)))")
         }
     }
 

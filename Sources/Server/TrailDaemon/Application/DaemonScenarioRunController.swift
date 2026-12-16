@@ -16,10 +16,24 @@ actor DaemonScenarioRunController {
         let task: Task<ScenarioRun, Never>
     }
 
+    /// A Run whose Session is still opening (seconds on a cold device).
+    private struct Starting {
+        let cancel: @Sendable () -> Void
+        let opened: @Sendable () async -> Void
+        /// Cancelled before its first step: `start` gives up instead of running.
+        var withdrawn = false
+    }
+
+    private static let withdrawnError = TrailError(
+        code: .cancelled,
+        message: "The Scenario was cancelled before its first step."
+    )
+
     nonisolated let states: DaemonDeviceStateBoard<ScenarioRun>
     nonisolated let store: ScenarioRunStore
     private let runtimeService: DaemonRuntimeService
     private var active: [String: Active] = [:]
+    private var starting: [String: Starting] = [:]
     private var runningByDevice: [DeviceID: String] = [:]
     /// Set by `shutdown`: a start still opening its Session gives up instead of running.
     private var closed = false
@@ -57,31 +71,41 @@ actor DaemonScenarioRunController {
         // the same device must see it busy.
         let runID = UUID().uuidString.lowercased()
         runningByDevice[deviceID] = runID
-        let session: DaemonRuntimeService.OpenedSession
-        let descriptor: DeviceDescriptor
-        do {
+        let runtimeService = runtimeService
+        let opening = Task {
             guard let known = await runtimeService.knownDevice(deviceID) else {
                 throw TrailError(code: .deviceNotFound, message: "The device is not known to Trail.")
             }
-            descriptor = known
             try plan.requireErasureConfirmation(on: known, subject: "Scenario", selectedApplication: scenario.app)
-            session = try await runtimeService.openSession(deviceID: deviceID, owner: owner)
-        } catch {
-            runningByDevice[deviceID] = nil
-            throw error
+            let session = try await runtimeService.openSession(deviceID: deviceID, owner: owner)
+            do {
+                // Released with the Session's lease.
+                _ = try await session.handle.acquireClaim(.scenarioRun)
+            } catch {
+                await session.handle.close()
+                throw error
+            }
+            return (descriptor: known, session: session)
         }
-        do {
-            // Released with the Session's lease.
-            _ = try await session.handle.acquireClaim(.scenarioRun)
-        } catch {
+        starting[runID] = Starting(cancel: { opening.cancel() }, opened: { _ = await opening.result })
+        let opened = await withTaskCancellationHandler { await opening.result } onCancel: { opening.cancel() }
+        // No suspension from here to `active`: a cancel finds the Run either starting or running.
+        let withdrawn = starting.removeValue(forKey: runID)?.withdrawn ?? false
+        let descriptor: DeviceDescriptor
+        let session: DaemonRuntimeService.OpenedSession
+        switch opened {
+        case let .success(value):
+            (descriptor, session) = value
+            guard !closed, !withdrawn else {
+                runningByDevice[deviceID] = nil
+                await session.handle.close()
+                throw closed
+                    ? TrailError(code: .daemonUnavailable, message: "The daemon is shutting down.")
+                    : Self.withdrawnError
+            }
+        case let .failure(error):
             runningByDevice[deviceID] = nil
-            await session.handle.close()
-            throw error
-        }
-        guard !closed else {
-            runningByDevice[deviceID] = nil
-            await session.handle.close()
-            throw TrailError(code: .daemonUnavailable, message: "The daemon is shutting down.")
+            throw withdrawn ? Self.withdrawnError : error
         }
         let runner = ScenarioRunner(store: store)
         let request = ScenarioRunner.Request(
@@ -153,14 +177,27 @@ actor DaemonScenarioRunController {
     /// Cancels the Run on a device; without one running, the last one is returned as is.
     func cancel(deviceID: DeviceID) async throws -> ScenarioRun {
         guard let runID = runningByDevice[deviceID] else { return try read(deviceID: deviceID) }
+        if await withdrawStart(runID) { return try read(deviceID: deviceID) }
         return try await cancel(runID: runID)
     }
 
     /// The person takes the device back: a Run on it ends first.
     func yield(deviceID: DeviceID) async {
-        guard let runID = runningByDevice[deviceID], let running = active[runID] else { return }
+        guard let runID = runningByDevice[deviceID] else { return }
+        if await withdrawStart(runID) { return }
+        guard let running = active[runID] else { return }
         running.task.cancel()
         _ = await running.task.value
+    }
+
+    /// Keeps a Run still opening its Session from ever starting. Waits for the opening to end, so
+    /// nothing it took is taken after this returns. False when the Run is not in that phase.
+    private func withdrawStart(_ runID: String) async -> Bool {
+        guard let start = starting[runID] else { return false }
+        starting[runID]?.withdrawn = true
+        start.cancel()
+        await start.opened()
+        return true
     }
 
     /// Cancels a running Run and waits for its verdict; a finished one is returned as is.

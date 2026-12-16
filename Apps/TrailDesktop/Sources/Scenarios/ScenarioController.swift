@@ -40,7 +40,8 @@ final class ScenarioController {
     private(set) var deviceID: String?
     /// What the person typed, by variable.
     var values: [String: String] = [:]
-    var confirmsErase = false
+    /// The Run waiting for the person's yes to erase app data.
+    var pendingErase: PendingRun?
     var presentedError: PresentationError?
 
     @ObservationIgnored private let state: DesktopAppState
@@ -251,28 +252,55 @@ final class ScenarioController {
             && !missesValue && device?.isStarted == true
     }
 
-    /// A physical device's data cannot come back: asked before the Run starts.
-    var erasesPersonalData: Bool {
-        device?.isPhysical == true && !(summary?.erasesDataFor ?? []).isEmpty
+    /// What one Run is made of, taken when it was asked for: what the person confirms is what runs,
+    /// even if the file, the values or the device change under the question.
+    struct PendingRun {
+        let deviceID: String
+        let deviceName: String
+        let source: String
+        let fileName: String
+        let environment: [String: String]
+        let erasesDataFor: [String]
     }
 
     func requestRun() {
-        guard canRun else { return }
-        if erasesPersonalData { confirmsErase = true } else { start(confirmed: false) }
+        guard let url, canRun, let device else { return }
+        let pending = PendingRun(
+            deviceID: device.id,
+            deviceName: device.name,
+            source: source,
+            fileName: url.lastPathComponent,
+            environment: values.filter { name, value in
+                !value.isEmpty && variables.contains { $0.name == name }
+            },
+            erasesDataFor: summary?.erasesDataFor ?? []
+        )
+        // A physical device's data cannot come back: asked before the Run starts.
+        if device.isPhysical, !pending.erasesDataFor.isEmpty {
+            pendingErase = pending
+        } else {
+            start(pending, confirmed: false)
+        }
     }
 
-    func start(confirmed: Bool) {
-        guard let url, canRun, let deviceID else { return }
+    /// The person's yes to `pending`, as the question described it.
+    func confirmErase(_ pending: PendingRun) {
+        pendingErase = nil
+        guard !isRunning, !isStarting else { return }
+        if deviceID != pending.deviceID { select(pending.deviceID) }
+        start(pending, confirmed: true)
+    }
+
+    private func start(_ pending: PendingRun, confirmed: Bool) {
         isStarting = true
-        let environment = values.filter { name, value in
-            !value.isEmpty && variables.contains { $0.name == name }
-        }
-        let source = source
         Task { [weak self, service] in
             do {
                 let started = try await DeviceEffectConfirmation.run(confirmed: confirmed) {
                     try await service.startScenarioRun(
-                        deviceID: deviceID, source: source, fileName: url.lastPathComponent, environment: environment
+                        deviceID: pending.deviceID,
+                        source: pending.source,
+                        fileName: pending.fileName,
+                        environment: pending.environment
                     )
                 }
                 guard let self else { return }
@@ -282,7 +310,7 @@ final class ScenarioController {
                 guard let self else { return }
                 isStarting = false
                 if DeviceEffectConfirmation.effect(in: error) != nil, !confirmed {
-                    confirmsErase = true
+                    pendingErase = pending
                     return
                 }
                 DesktopLog.runtime.error("Scenario not started code=\(error: error)")
