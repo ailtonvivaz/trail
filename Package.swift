@@ -169,7 +169,11 @@ var daemonDependencies: [Target.Dependency] = [
     ])
 #endif
 
+// Modules the daemon tests import for the host-tooling adapters (`XcrunDevicectlInstaller`).
+var daemonTestPlatformDependencies: [Target.Dependency] = []
+
 #if os(macOS)
+    daemonTestPlatformDependencies.append(contentsOf: ["TrailIOSDevice", "TrailIOSSimulator"])
     daemonDependencies.append(contentsOf: [
         "TrailIOSSimulator", "TrailIOSSimulatorTools", "TrailMedia", "TrailIOSDevice", "TrailIOSDeviceTools",
         "TrailLocationMapKit",
@@ -609,7 +613,7 @@ var targets: [Target] = [
             .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
             .product(name: "Crypto", package: "swift-crypto"),
             .product(name: "X509", package: "swift-certificates"),
-        ],
+        ] + daemonTestPlatformDependencies,
         path: "Tests/Server/TrailDaemonTests",
     ),
     .testTarget(

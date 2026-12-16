@@ -103,7 +103,8 @@ public final class IOSDeviceSessionConnection: DeviceLockChangeObserving, Sessio
         slowLink: IOSDeviceSlowLinkTracker? = nil,
         remoteAXTimeouts: (request: Duration, probe: Duration)? = nil,
         supportsCommandRotation: Bool = true,
-        voiceOverReadsHostTouch: Bool = true
+        voiceOverReadsHostTouch: Bool = true,
+        hostInstaller: (any IOSDeviceHostInstalling)? = nil
     ) {
         self.clock = clock
         self.deviceID = deviceID
@@ -131,7 +132,8 @@ public final class IOSDeviceSessionConnection: DeviceLockChangeObserving, Sessio
                 udid: udid,
                 policy: policy,
                 slowLink: slowLink,
-                generationAlive: { generation.isAlive }
+                generationAlive: { generation.isAlive },
+                hostInstaller: hostInstaller
             )
         }
         let activity = IOSDeviceActivitySignal()
