@@ -332,7 +332,7 @@ struct InputDragCommand: AsyncParsableCommand {
 struct InputTypeCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "type")
 
-    @Argument(help: "Text to type. Use --stdin for standard input.") var value: String?
+    @Argument(help: "Text to type. With --stdin, leave it out: the argument is then the element.") var value: String?
     @Argument(help: "Exact accessibility ID, visible text, or @eN (a snapshot reference).") var element: String?
     @OptionGroup var leaf: InputLeafOptions
     @Flag(name: .long, help: "Read the complete UTF-8 value from standard input.") var stdin = false
@@ -341,10 +341,17 @@ struct InputTypeCommand: AsyncParsableCommand {
 
     mutating func run() async throws {
         try await runCommand(command: "type", json: leaf.json) { environment, output in
-            let text = try inputText(argument: value, useStandardInput: stdin, environment: environment)
+            let (text, target) = try inputTextAndElement(
+                command: "type",
+                value: value,
+                element: element,
+                selector: selector,
+                useStandardInput: stdin,
+                environment: environment
+            )
             let action: InputAction
             if focused {
-                guard element == nil, selector.isEmpty else {
+                guard target == nil, selector.isEmpty else {
                     throw invalidArgument(
                         "--focused cannot be combined with element selectors.",
                         field: "focused"
@@ -352,7 +359,7 @@ struct InputTypeCommand: AsyncParsableCommand {
                 }
                 action = .physical(.typeFocused(text: text))
             } else {
-                guard element != nil || !selector.isEmpty else {
+                guard target != nil || !selector.isEmpty else {
                     throw invalidArgument(
                         "type needs an element to type into, or --focused for the element that has focus.",
                         field: "element"
@@ -360,7 +367,7 @@ struct InputTypeCommand: AsyncParsableCommand {
                 }
                 action = .element(.type(
                     application: try applicationTarget(leaf.app),
-                    query: try selector.query(value: element),
+                    query: try selector.query(value: target),
                     text: text
                 ))
             }
@@ -387,7 +394,7 @@ struct InputFillCommand: AsyncParsableCommand {
         """
     )
 
-    @Argument(help: "Text to fill. Use --stdin for standard input; an empty value clears.") var value: String?
+    @Argument(help: "Text to fill; an empty value clears. With --stdin, leave it out: the argument is then the element.") var value: String?
     @Argument(help: "Exact accessibility ID, visible text, or @eN (a snapshot reference).") var element: String?
     @OptionGroup var leaf: InputLeafOptions
     @Flag(name: .long, help: "Read the complete UTF-8 value from standard input.") var stdin = false
@@ -395,8 +402,11 @@ struct InputFillCommand: AsyncParsableCommand {
 
     mutating func run() async throws {
         try await runCommand(command: "fill", json: leaf.json) { environment, output in
-            let text = try inputText(
-                argument: value,
+            let (text, target) = try inputTextAndElement(
+                command: "fill",
+                value: value,
+                element: element,
+                selector: selector,
                 useStandardInput: stdin,
                 environment: environment
             )
@@ -405,7 +415,7 @@ struct InputFillCommand: AsyncParsableCommand {
                 leaf: leaf,
                 action: .element(.fill(
                     application: try applicationTarget(leaf.app),
-                    query: try selector.query(value: element),
+                    query: try selector.query(value: target),
                     text: text
                 )),
                 environment: environment,
@@ -737,15 +747,35 @@ private func parseDuration(_ value: Int, field: String) throws -> InputDuration 
     return try InputDuration(milliseconds: milliseconds)
 }
 
-private func inputText(
-    argument: String?,
+/// The text and the element of `type` and `fill`. With `--stdin` the text is never an argument, so
+/// a lone argument can only name the element; beside `--id` or `--label`, which already name it, the
+/// argument is a text given twice.
+private func inputTextAndElement(
+    command: String,
+    value: String?,
+    element: String?,
+    selector: ElementSelectorOptions,
     useStandardInput: Bool,
     environment: TrailCommandEnvironment
-) throws -> String {
-    guard (argument != nil) != useStandardInput else {
-        throw invalidArgument("Provide text as an argument or with --stdin, but not both.", field: "text")
+) throws -> (text: String, element: String?) {
+    guard useStandardInput else {
+        guard let value else {
+            throw invalidArgument("Provide the text as an argument or with --stdin.", field: "text")
+        }
+        return (value, element)
     }
-    if let argument { return argument }
+    let isNamedByOption = selector.accessibilityIdentifier != nil || selector.label != nil
+    guard element == nil, value == nil || !isNamedByOption else {
+        throw invalidArgument(
+            "With --stdin the text comes from standard input, so pass only the element: "
+                + "trail \(command) --stdin <element>.",
+            field: "text"
+        )
+    }
+    return (try standardInputText(environment: environment), value)
+}
+
+private func standardInputText(environment: TrailCommandEnvironment) throws -> String {
     let data = try environment.readStandardInput()
     guard data.count <= InputLimits.maximumTextBytes,
           let value = String(data: data, encoding: .utf8)

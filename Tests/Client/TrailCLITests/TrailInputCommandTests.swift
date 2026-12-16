@@ -171,6 +171,35 @@ struct TrailInputCommandTests {
         #expect(verification["outcome"] as? String == "matched")
     }
 
+    @Test("With --stdin the only argument names the element", arguments: ["type", "fill"])
+    func standardInputWithElementArgument(command: String) async throws {
+        let backend = InputCommandBackend(stdin: Data("ada@example.com".utf8))
+        try await TrailCommand.execute(
+            arguments: [command, "--stdin", "Email", "--role", "textField"],
+            environment: backend.environment(capture: InputCommandCapture())
+        )
+        let query = try ElementQuery(value: "Email", role: .textField)
+        let expected: InputAction = command == "type"
+            ? .element(.type(application: .foreground, query: query, text: "ada@example.com"))
+            : .element(.fill(application: .foreground, query: query, text: "ada@example.com"))
+        #expect(backend.action == expected)
+    }
+
+    @Test(
+        "With --stdin a text argument beside the element is refused with the right form",
+        arguments: ["type", "fill"], [["Email"], ["--id", "email"], ["--label", "Email"]]
+    )
+    func standardInputWithTextAndElement(command: String, element: [String]) async {
+        let capture = InputCommandCapture()
+        let backend = InputCommandBackend(stdin: Data("ada@example.com".utf8))
+        await expectInputFailure(
+            arguments: [command, "ada@example.com"] + element + ["--stdin"],
+            environment: backend.environment(capture: capture)
+        )
+        #expect(backend.calls.isEmpty)
+        #expect(capture.stderr.contains("trail \(command) --stdin <element>"))
+    }
+
     @Test("Type rejects mixed or oversized sources before discovering a device")
     func typeSourceValidation() async {
         let mixedCapture = InputCommandCapture()
