@@ -97,6 +97,44 @@ struct MicrophoneControllerTests {
         await controller.stop()
     }
 
+    @Test("After an install that restarts the simulator, the switch turns on once its sources arrive")
+    func turnsOnAfterRestart() async throws {
+        let service = FakeMicrophoneService()
+        let controller = MicrophoneController(deviceID: "device", service: service)
+        await controller.activate(applicationID: Self.app)
+        service.send(state(sources: [], unsupportedReason: "driverRequired"))
+        try await waitUntil { controller.needsDriver }
+
+        var sent = service.setEvents.makeAsyncIterator()
+        controller.installDriverAndSimulate(restartSimulators: true)
+        try await waitUntil { !controller.isInstallingDriver }
+        #expect(controller.pendingSimulating == true, "The switch keeps its intent while the simulator boots.")
+
+        service.send(state(sources: ["file", "speech", "silence"]))
+        #expect(await sent.next()?.source == "silence")
+        await controller.stop()
+    }
+
+    @Test("After an install that leaves the simulator without sound, the switch goes back off at once")
+    func staysOffWithoutSound() async throws {
+        let service = FakeMicrophoneService()
+        service.driverAfterChange = MicrophoneDriverState(
+            status: .installed,
+            simulatorsWithoutSound: [.init(deviceID: "device", name: "iPhone")]
+        )
+        let controller = MicrophoneController(deviceID: "device", service: service)
+        await controller.activate(applicationID: Self.app)
+        service.send(state(sources: [], unsupportedReason: "driverRequired"))
+        try await waitUntil { controller.needsDriver }
+
+        controller.installDriverAndSimulate(restartSimulators: false)
+        try await waitUntil { !controller.isInstallingDriver }
+        #expect(controller.pendingSimulating == nil)
+        #expect(controller.presentedError == nil)
+        #expect(service.sets.isEmpty)
+        await controller.stop()
+    }
+
     @Test("A source chosen elsewhere shows in the picker once, without being sent again")
     func adoptsChoiceFromElsewhere() async throws {
         let service = FakeMicrophoneService()
@@ -198,6 +236,16 @@ private final class FakeMicrophoneService: DesktopMicrophoneServicing, @unchecke
         applicationID: String
     ) async -> AsyncThrowingStream<DesktopObserved<MicrophonePresetCollection>, any Error> {
         AsyncThrowingStream { $0.yield(.value(MicrophonePresetCollection(applicationID: applicationID, presets: []))) }
+    }
+
+    /// What a driver change answers; set it before the change.
+    var driverAfterChange = MicrophoneDriverState(status: .installed)
+
+    func changeMicrophoneDriver(
+        _ action: MicrophoneDriverAction,
+        restartSimulators: Bool
+    ) async throws -> MicrophoneDriverState {
+        driverAfterChange
     }
 
     private let lock = NSLock()

@@ -1,7 +1,7 @@
 import SwiftUI
 import TrailClient
 
-/// Settings › Platforms › iOS: Trail Microphone's state and the one action it needs. Changing it
+/// Settings › Platforms › iOS: Trail Microphone's state and the actions it offers. Changing it
 /// goes through the shared confirmation, which names the open simulators.
 struct MicrophoneDriverRow: View {
     @Bindable var controller: MicrophoneDriverController
@@ -32,10 +32,15 @@ struct MicrophoneDriverRow: View {
     private var trailing: some View {
         if controller.isWorking {
             ProgressView().controlSize(.small)
-        } else if !controller.simulatorsWithoutSound.isEmpty {
-            Button("settings.platforms.ios.microphone.restart") { controller.restartSimulatorsWithoutSound() }
-        } else if let change = controller.offeredChange {
-            Button(buttonTitle(for: change)) { controller.confirmChange() }
+        } else {
+            HStack {
+                if !controller.simulatorsWithoutSound.isEmpty {
+                    Button("settings.platforms.ios.microphone.restart") { controller.restartSimulatorsWithoutSound() }
+                }
+                if let change = controller.offeredChange {
+                    Button(buttonTitle(for: change)) { controller.confirmChange() }
+                }
+            }
         }
     }
 

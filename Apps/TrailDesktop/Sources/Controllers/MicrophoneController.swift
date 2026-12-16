@@ -116,6 +116,8 @@ final class MicrophoneController {
     private(set) var driverNotLoaded = false
     /// The switch turns on once the installed driver shows up in the state.
     private var simulateWhenDriverLoads = false
+    /// The open simulators are being read for the install confirmation; another turn of the switch waits.
+    private var isReadingDriver = false
     private var applyAgain = false
     /// The draft as taken from a source chosen elsewhere; applying it again would only repeat it.
     private var adoptedDraft: DesktopMicrophoneDraft?
@@ -393,6 +395,8 @@ final class MicrophoneController {
 
     /// Reads the open simulators just before asking, so the confirmation names the ones that lose sound.
     private func confirmDriverInstall() {
+        guard !isReadingDriver else { return }
+        isReadingDriver = true
         presentedError = nil
         let service = self.service
         Task { [weak self] in
@@ -406,6 +410,7 @@ final class MicrophoneController {
                 DesktopLog.application.error("Microphone driver read failed code=\(error: error)")
                 self?.presentedError = PresentationError.map(error)
             }
+            self?.isReadingDriver = false
         }
     }
 
@@ -427,6 +432,12 @@ final class MicrophoneController {
                 isInstallingDriver = false
                 guard status.status == .installed else {
                     driverNotLoaded = status.status == .notLoaded
+                    pendingSimulating = nil
+                    return
+                }
+                guard !status.simulatorsWithoutSound.contains(where: { $0.deviceID == self.deviceID }) else {
+                    // Kept open, or its restart failed: it offers no source until it restarts, as the footer says.
+                    DesktopLog.application.debug("Microphone stays off: the simulator has no sound until it restarts")
                     pendingSimulating = nil
                     return
                 }
