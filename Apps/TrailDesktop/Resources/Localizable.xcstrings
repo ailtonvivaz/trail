@@ -1460,8 +1460,18 @@
     "remote.ios_app.help" : {
       "extractionState" : "manual",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pair an iPhone or iPad. If it doesn’t have Trail yet, the QR code takes it to the install page." } },
-        "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Emparelhe um iPhone ou iPad. Se ele ainda não tem o Trail, o QR code leva à página de instalação." } },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair an iPhone or iPad. If it doesn’t have Trail yet, the QR code takes it to the install page."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emparelhe um iPhone ou iPad. Se ele ainda não tem o Trail, o QR code leva à página de instalação."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -52780,6 +52790,98 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择折叠姿态"
+          }
+        }
+      }
+    },
+    "menubar.quit_failed.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t Shut Down Every Device"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível desligar todos os dispositivos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法关闭所有设备"
+          }
+        }
+      }
+    },
+    "menubar.quit_failed.message.one %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is still on. You can quit Trail anyway or go back."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ continua ligado. Você pode encerrar o Trail mesmo assim ou voltar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 仍在运行。你可以仍然退出 Trail，或返回。"
+          }
+        }
+      }
+    },
+    "menubar.quit_failed.message.many %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ are still on. You can quit Trail anyway or go back."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ continuam ligados. Você pode encerrar o Trail mesmo assim ou voltar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 仍在运行。你可以仍然退出 Trail，或返回。"
+          }
+        }
+      }
+    },
+    "menubar.quit_failed.confirm" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit Anyway"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encerrar Mesmo Assim"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍然退出"
           }
         }
       }
