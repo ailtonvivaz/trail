@@ -4607,6 +4607,14 @@ struct DaemonOpenAPIHandler: APIProtocol {
     private func scenarioRunSelector(
         _ request: Components.Schemas.ScenarioRunQueryRequest
     ) async throws -> ScenarioRunSelector {
+        // A paired device acts on the device it mirrors: by its id, a Run of any time would answer.
+        if DaemonRemoteRequest.caller != nil, request.runId != nil {
+            throw TrailError(
+                code: .forbidden,
+                message: "The request is not allowed.",
+                details: [.init(key: "reason", value: "remote_run_id_forbidden")]
+            )
+        }
         switch (request.runId, request.deviceId) {
         case let (runID?, nil):
             return .run(runID)

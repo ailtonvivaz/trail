@@ -108,7 +108,7 @@ public struct ScenarioRunner: Sendable {
             _ = try store.prepare(runID: run.id)
         } catch {
             Self.logger.error("Run folder could not be created", ["run": .id(run.id), "error": .error(error)])
-            return await refuse(run, code: TrailErrorCode.internal.rawValue, message: "Could not create the Run folder: \(error)", observe)
+            return await refuse(run, code: TrailErrorCode.internal.rawValue, message: "Could not create the Run folder (\(ActionPlanExecutor.message(error))).", observe)
         }
         await publish(run, observe)
 
@@ -211,7 +211,7 @@ public struct ScenarioRunner: Sendable {
             evidence.screenshot = try store.writeEvidence(capture.png, runID: runID, name: "\(prefix)-screenshot.png")
         } catch {
             Self.logger.debug("Step screenshot not captured", ["run": .id(runID), "step": .public(index), "error": .error(error)])
-            problems.append("screenshot: \(Self.message(error))")
+            problems.append("screenshot: \(ActionPlanExecutor.message(error))")
         }
         do {
             let snapshot = try await access.capturePerceptionSnapshot(PerceptionRequest(applicationID: app))
@@ -222,7 +222,7 @@ public struct ScenarioRunner: Sendable {
             )
         } catch {
             Self.logger.debug("Step snapshot not captured", ["run": .id(runID), "step": .public(index), "error": .error(error)])
-            problems.append("snapshot: \(Self.message(error))")
+            problems.append("snapshot: \(ActionPlanExecutor.message(error))")
         }
         evidence.error = problems.isEmpty ? nil : problems.joined(separator: "; ")
         return evidence
@@ -237,10 +237,6 @@ public struct ScenarioRunner: Sendable {
             Self.logger.error("run.json not written", ["run": .id(run.id), "error": .error(error)])
         }
         await observe(run)
-    }
-
-    static func message(_ error: any Error) -> String {
-        (error as? TrailError)?.message ?? "\(error)"
     }
 
     static func sha256(_ text: String) -> String {

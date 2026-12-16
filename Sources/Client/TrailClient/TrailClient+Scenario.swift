@@ -72,7 +72,9 @@ extension TrailClient {
                 var current = initial
                 for try await observed in client.observe(.scenarioRun(deviceID: deviceID)) {
                     switch observed {
-                    case let .value(result, _):
+                    case let .value(observed, _):
+                        // The topic leaves out where the Run is written; the answer to the read has it.
+                        let result = TrailScenarioRunResult(run: observed.run, runDirectory: initial.runDirectory)
                         if result.run.id != runID {
                             // Another Run took the device's topic: ours may have ended unseen.
                             let stored = try await client.readScenarioRun(.run(runID))

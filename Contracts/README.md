@@ -401,7 +401,7 @@ Protocol:
   listener (Trail Remote) allows `getScreenInfo`, `resolveDeviceModel` and `readDeviceModelAsset`. On the remote listener `/v0/observations` only advertises and accepts the topics `devices`, `fold`, `rotationLock`,
   `deviceArt`, `deviceDrivers`, `physicalDevicePreferences` and `scenarioRun`, and the client is always `remote`. A paired
   device follows a Scenario's Run and ends it (`cancelScenarioRun`); it never starts one, reads a file or learns where the
-  Run is written (`runDirectory`);
+  Run is written (`runDirectory`), and it names the Run by `deviceId` only (`runId` is `forbidden`);
 - remote access client certificate renewal:
   `/v0/remote-client-certificate-renewals` (`renewRemoteClientCertificate`), only on the remote listener and only
   for a paired client, no body: returns a new certificate (base64 DER + `expiresAt`) for the same

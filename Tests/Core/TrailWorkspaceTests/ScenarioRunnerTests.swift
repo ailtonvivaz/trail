@@ -14,6 +14,14 @@ import TrailRuntimeTestSupport
 struct ScenarioRunnerTests {
     static let applicationID = "app.trail.fixture"
 
+    @Test("A system error reaches the Run by domain and code, never with a path on this Mac")
+    func errorTextHasNoPath() {
+        let missing = URL(filePath: "/private/secret-folder/run.json")
+        let error = #expect(throws: (any Error).self) { try Data(contentsOf: missing) }
+        #expect(error.map { ActionPlanExecutor.message($0) } == "NSCocoaErrorDomain 260")
+        #expect(ActionPlanExecutor.message(TrailError(code: .deviceChanged, message: "The device changed.")) == "The device changed.")
+    }
+
     @Test("Steps run in order, the first failure skips the rest, and each step that ran leaves evidence")
     func firstFailureStops() async throws {
         let fixture = try Self.makeFixture()
