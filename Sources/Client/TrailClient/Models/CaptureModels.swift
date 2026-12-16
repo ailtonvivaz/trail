@@ -162,11 +162,14 @@ public struct CaptureCaption: Codable, Hashable, Sendable {
     public let text: String
     public let startMilliseconds: Int
     public let endMilliseconds: Int
+    /// When the voice would have said the whole text, when it was cut short; else nil.
+    public let wholeEndMilliseconds: Int?
 
-    public init(text: String, startMilliseconds: Int, endMilliseconds: Int) {
+    public init(text: String, startMilliseconds: Int, endMilliseconds: Int, wholeEndMilliseconds: Int? = nil) {
         self.text = text
         self.startMilliseconds = startMilliseconds
         self.endMilliseconds = endMilliseconds
+        self.wholeEndMilliseconds = wholeEndMilliseconds
     }
 }
 

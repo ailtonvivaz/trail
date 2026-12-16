@@ -90,7 +90,7 @@ public enum FramedVideoExporter {
             audio = nil
         }
         // What the screen reader said, drawn on the picture above and as a subtitle track the player offers.
-        let subtitles = VideoCaptionTrackWriter.attach(video.captions, duration: composition.duration.seconds, to: writer)
+        let subtitles = VideoCaptionTrackWriter.attach(renderer.captionParts, duration: composition.duration.seconds, to: writer)
         guard reader.startReading() else {
             audio?.cancel()
             throw Failure.writer(String(describing: reader.error))

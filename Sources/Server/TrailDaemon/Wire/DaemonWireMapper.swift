@@ -3563,7 +3563,8 @@ enum DaemonWireMapper {
                             try .init(
                                 text: $0.text,
                                 startMilliseconds: exactInt($0.start / 1_000_000, field: "startMilliseconds"),
-                                endMilliseconds: exactInt($0.end / 1_000_000, field: "endMilliseconds")
+                                endMilliseconds: exactInt($0.end / 1_000_000, field: "endMilliseconds"),
+                                wholeEndMilliseconds: $0.wholeEnd.map { try exactInt($0 / 1_000_000, field: "wholeEndMilliseconds") }
                             )
                         }
                     },

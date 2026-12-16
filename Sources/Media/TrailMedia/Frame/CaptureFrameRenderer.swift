@@ -22,6 +22,8 @@ public struct CaptureFrameRenderer: Sendable {
     private let timeline: VideoTimeline
     private let style: CaptureStyle
     private let captions: VideoCaptionStrips?
+    /// The captions as drawn, a long one in several parts, for the subtitle track to say the same.
+    var captionParts: [VideoCaption] { captions?.captions ?? [] }
 
     /// `captions`: what the screen reader said, drawn over the picture; empty draws none.
     public init(

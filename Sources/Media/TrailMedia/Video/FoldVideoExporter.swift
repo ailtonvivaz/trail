@@ -90,7 +90,7 @@ public enum FoldVideoExporter {
             audio = nil
         }
         // What the screen reader said, drawn on each picture and as a subtitle track the player offers.
-        let subtitles = VideoCaptionTrackWriter.attach(video.captions, duration: Double(duration) / 1e9, to: writer)
+        let subtitles = VideoCaptionTrackWriter.attach(captions?.captions ?? [], duration: Double(duration) / 1e9, to: writer)
         guard writer.startWriting() else {
             audio?.cancel()
             throw FramedVideoExporter.Failure.writer(String(describing: writer.error))

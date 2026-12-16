@@ -24,7 +24,8 @@ extension VideoSource {
                 VideoCaption(
                     text: $0.text,
                     start: Double($0.startMilliseconds) / 1_000,
-                    end: Double($0.endMilliseconds) / 1_000
+                    end: Double($0.endMilliseconds) / 1_000,
+                    wholeEnd: $0.wholeEndMilliseconds.map { Double($0) / 1_000 }
                 )
             } : []
         )

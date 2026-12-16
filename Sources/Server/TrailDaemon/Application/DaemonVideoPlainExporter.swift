@@ -188,7 +188,7 @@ enum DaemonVideoPlainExporter {
         let strips = VideoCaptionStrips(captions: captions, canvas: CGSize(width: canvas.width, height: canvas.height))
         let changes = changeTimes(strips)
         var nextChange = 0
-        let subtitles = VideoCaptionTrackWriter.attach(captions, duration: Double(duration) / 1e9, to: writer)
+        let subtitles = VideoCaptionTrackWriter.attach(strips?.captions ?? [], duration: Double(duration) / 1e9, to: writer)
         guard writer.startWriting() else {
             audio?.cancel()
             throw writer.error ?? TrailError(code: .internal, message: "The export file could not be opened.")

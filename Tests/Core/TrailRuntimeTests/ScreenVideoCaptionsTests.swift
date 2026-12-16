@@ -9,9 +9,10 @@ struct ScreenVideoCaptionsTests {
         _ text: String,
         at t: UInt64,
         until end: UInt64? = nil,
+        cut: Bool? = nil,
         group: String? = nil
     ) -> ScreenVideoEvent {
-        ScreenVideoEvent(t: t, kind: .speech, speech: ScreenVideoSpeech(text: text, endT: end, group: group))
+        ScreenVideoEvent(t: t, kind: .speech, speech: ScreenVideoSpeech(text: text, endT: end, interrupted: cut, group: group))
     }
 
     private static func captions(_ events: [ScreenVideoEvent], duration: UInt64 = 60 * second) -> [ScreenVideoCaption] {
@@ -46,7 +47,10 @@ struct ScreenVideoCaptionsTests {
             Self.said("Hi", at: 10 * Self.second),
         ])
         #expect(captions == [
-            ScreenVideoCaption(text: "A long sentence that takes a while to say", start: 0, end: Self.second),
+            ScreenVideoCaption(
+                text: "A long sentence that takes a while to say", start: 0, end: Self.second,
+                wholeEnd: 41 * ScreenVideoCaptions.estimatedNanosecondsPerCharacter
+            ),
             ScreenVideoCaption(text: "Next", start: Self.second, end: 2 * Self.second),
             ScreenVideoCaption(text: "Hi", start: 10 * Self.second, end: 11 * Self.second),
         ])
@@ -63,9 +67,52 @@ struct ScreenVideoCaptionsTests {
             duration: 5 * Self.second
         )
         #expect(captions == [
-            ScreenVideoCaption(text: "First", start: 0, end: 2 * Self.second),
-            ScreenVideoCaption(text: "Second", start: 2 * Self.second, end: 5 * Self.second),
+            ScreenVideoCaption(text: "First", start: 0, end: 2 * Self.second, wholeEnd: 3 * Self.second),
+            ScreenVideoCaption(text: "Second", start: 2 * Self.second, end: 5 * Self.second, wholeEnd: 6 * Self.second),
         ])
+    }
+
+    @Test("a phrase that ends in a pause is followed by a space, not by another comma")
+    func joinedAfterPause() {
+        let captions = Self.captions([
+            Self.said("Sign in to see more.", at: 0, until: Self.second, group: "r1"),
+            Self.said("Button", at: 0, until: Self.second, group: "r1"),
+        ])
+        #expect(captions.map(\.text) == ["Sign in to see more. Button"])
+    }
+
+    @Test("a phrase cut short ends at the cut and tells its whole length, at the pace of those said to the end")
+    func cutShort() {
+        let captions = Self.captions([
+            // 10 characters in one second, timed together.
+            Self.said("12345", at: 0, until: Self.second, cut: false, group: "r1"),
+            Self.said("67890", at: 0, until: Self.second, cut: false, group: "r1"),
+            // Cut: its own pace is not counted.
+            Self.said("12345678901234567890", at: 2 * Self.second, until: 3 * Self.second, cut: true, group: "r2"),
+        ])
+        #expect(captions == [
+            ScreenVideoCaption(text: "12345, 67890", start: 0, end: Self.second),
+            ScreenVideoCaption(text: "12345678901234567890", start: 2 * Self.second, end: 3 * Self.second, wholeEnd: 4 * Self.second),
+        ])
+    }
+
+    @Test("a cut in the last of several phrases timed apart measures only that one")
+    func cutInLastPhrase() {
+        let captions = Self.captions([
+            Self.said("1234567890", at: 0, until: Self.second, cut: false, group: "r1"),
+            Self.said("1234567890", at: 2 * Self.second, until: 2 * Self.second + 500_000_000, cut: true, group: "r1"),
+        ])
+        #expect(captions == [ScreenVideoCaption(
+            text: "1234567890, 1234567890", start: 0, end: 2 * Self.second + 500_000_000, wholeEnd: 3 * Self.second
+        )])
+    }
+
+    @Test("with nothing said to its end, a cut phrase takes the estimated pace")
+    func cutShortEstimated() {
+        let captions = Self.captions([
+            Self.said("12345678901234567890", at: 0, until: Self.second, cut: true),
+        ])
+        #expect(captions.map(\.wholeEnd) == [20 * ScreenVideoCaptions.estimatedNanosecondsPerCharacter])
     }
 
     @Test("blank phrases and events that are not speech make no caption")

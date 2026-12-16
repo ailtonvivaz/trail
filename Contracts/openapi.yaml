@@ -10127,8 +10127,9 @@ components:
         captions:
           type: array
           description: >-
-            What the screen reader said during the recording, one caption at a time, in order. An export
-            draws them on the picture and carries them as a subtitle track. Absent when it said nothing.
+            What the screen reader said during the recording, one piece of feedback at a time, in order.
+            An export draws them on the picture and carries them as a subtitle track, a long one as
+            several captions in a row. Absent when it said nothing.
           items:
             $ref: "#/components/schemas/CaptureCaption"
         interruptions:
@@ -10162,6 +10163,12 @@ components:
         text: { type: string, minLength: 1 }
         startMilliseconds: { type: integer, minimum: 0 }
         endMilliseconds: { type: integer, minimum: 0 }
+        wholeEndMilliseconds:
+          type: integer
+          minimum: 0
+          description: >-
+            When the voice would have said the whole text, past `endMilliseconds`: the speech was cut
+            short. Absent when the whole text was said.
     CaptureFrameLayer:
       type: object
       additionalProperties: false

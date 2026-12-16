@@ -9,8 +9,8 @@ import Foundation
 /// through it, so the strip looks the same everywhere.
 ///
 /// Sizes follow the canvas, so a phone's screen and a framed 4K canvas read alike. A caption takes
-/// at most `maximumLines` lines; a longer one is cut with an ellipsis (the subtitle track keeps the
-/// whole text). Each caption is laid out once and kept.
+/// at most `maximumLines` lines; what does not fit is said in several captions in a row
+/// (`VideoCaptionParts`), never cut or drawn smaller. Each one is laid out once and kept.
 public final class VideoCaptionStrips: @unchecked Sendable {
     /// One caption drawn: its picture and where it goes on the canvas (pixels, y up).
     public struct Strip: @unchecked Sendable {
@@ -27,6 +27,7 @@ public final class VideoCaptionStrips: @unchecked Sendable {
     static let bottomShare = 0.04
     static let minimumTextSize = 12.0
 
+    /// The captions as drawn, in order: a long one is several. The subtitle track carries the same.
     public let captions: [VideoCaption]
     public let canvas: CGSize
     private let lock = NSLock()
@@ -38,7 +39,8 @@ public final class VideoCaptionStrips: @unchecked Sendable {
             .filter { $0.end > $0.start && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .sorted { $0.start < $1.start }
         guard !shown.isEmpty, canvas.width >= 1, canvas.height >= 1 else { return nil }
-        self.captions = shown
+        let layout = Layout(canvas: canvas)
+        self.captions = shown.flatMap { VideoCaptionParts.parts(of: $0, layout: layout) }
         self.canvas = canvas
     }
 
@@ -110,27 +112,59 @@ public final class VideoCaptionStrips: @unchecked Sendable {
 
     // MARK: Layout
 
+    /// The text's size and room on a canvas, shared by drawing and by splitting a long caption.
+    struct Layout {
+        let size: Double
+        let font: CTFont
+        let horizontal: Double
+        let vertical: Double
+        /// The widest line.
+        let width: Double
+
+        init(canvas: CGSize) {
+            size = max(minimumTextSize, min(canvas.width, canvas.height) * textShare)
+            font = VideoCaptionStrips.font(size: size)
+            horizontal = (size * 0.6).rounded()
+            vertical = (size * 0.35).rounded()
+            width = canvas.width * widthShare - 2 * horizontal
+        }
+
+        /// False on a canvas too narrow for text: nothing is drawn there.
+        var hasRoom: Bool { width > size }
+
+        func typesetter(_ text: String) -> CTTypesetter {
+            CTTypesetterCreateWithAttributedString(NSAttributedString(string: text, attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): font,
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1),
+            ]))
+        }
+
+        /// The text broken into lines of `width`.
+        func lines(_ text: String) -> [CTLine] {
+            let typesetter = typesetter(text)
+            let length = text.utf16.count
+            var lines: [CTLine] = []
+            var start = 0
+            while start < length {
+                let count = CTTypesetterSuggestLineBreak(typesetter, start, width)
+                guard count > 0 else { break }
+                lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count)))
+                start += count
+            }
+            return lines
+        }
+    }
+
     static func strip(_ text: String, canvas: CGSize) -> Strip? {
-        let size = max(minimumTextSize, min(canvas.width, canvas.height) * textShare)
-        let font = Self.font(size: size)
-        let attributes: [NSAttributedString.Key: Any] = [
-            NSAttributedString.Key(kCTFontAttributeName as String): font,
-            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1),
-        ]
-        let horizontal = (size * 0.6).rounded()
-        let vertical = (size * 0.35).rounded()
-        let widest = canvas.width * widthShare - 2 * horizontal
-        guard widest > size else { return nil }
-        let lines = lines(
-            NSAttributedString(string: text.trimmingCharacters(in: .whitespacesAndNewlines), attributes: attributes),
-            ellipsis: NSAttributedString(string: "…", attributes: attributes),
-            width: widest
-        )
+        let layout = Layout(canvas: canvas)
+        guard layout.hasRoom else { return nil }
+        let (size, font, horizontal, vertical) = (layout.size, layout.font, layout.horizontal, layout.vertical)
+        let lines = layout.lines(text.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !lines.isEmpty else { return nil }
         let ascent = CTFontGetAscent(font)
         let descent = CTFontGetDescent(font)
         let lineHeight = (ascent + descent + CTFontGetLeading(font)).rounded(.up)
-        let widths = lines.map { min(widest, CTLineGetTypographicBounds($0, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth($0)) }
+        let widths = lines.map { min(layout.width, CTLineGetTypographicBounds($0, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth($0)) }
         let width = Int(((widths.max() ?? 0) + 2 * horizontal).rounded(.up))
         let height = Int((Double(lines.count) * lineHeight + 2 * vertical).rounded(.up))
         guard width > 0, height > 0,
@@ -162,33 +196,6 @@ public final class VideoCaptionStrips: @unchecked Sendable {
             height: Double(height)
         )
         return Strip(image: image, frame: frame)
-    }
-
-    /// The text broken into at most `maximumLines` lines of `width`; the last one ends in an
-    /// ellipsis when text is left over.
-    static func lines(_ text: NSAttributedString, ellipsis: NSAttributedString, width: Double) -> [CTLine] {
-        let typesetter = CTTypesetterCreateWithAttributedString(text)
-        let length = text.length
-        var lines: [CTLine] = []
-        var start = 0
-        while start < length, lines.count < maximumLines {
-            let count = CTTypesetterSuggestLineBreak(typesetter, start, width)
-            guard count > 0 else { break }
-            if lines.count == maximumLines - 1, start + count < length {
-                let rest = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: length - start))
-                let token = CTLineCreateWithAttributedString(ellipsis)
-                // Core Text may let the ellipsis run a little past the width it is given.
-                let room = width - CTLineGetTypographicBounds(token, nil, nil, nil)
-                lines.append(
-                    CTLineCreateTruncatedLine(rest, room, .end, token)
-                        ?? CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count))
-                )
-                break
-            }
-            lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count)))
-            start += count
-        }
-        return lines
     }
 
     private static func font(size: Double) -> CTFont {

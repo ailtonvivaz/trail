@@ -47,7 +47,8 @@ public struct VideoSource: Sendable, Hashable {
     public let foldModel: FoldDeviceModel?
     /// Nil when the video has no recorded sound.
     public let audio: Audio?
-    /// What the screen reader said, written as a subtitle track; empty when it said nothing.
+    /// What the screen reader said, drawn on the picture and written as a subtitle track; empty when
+    /// it said nothing.
     public let captions: [VideoCaption]
 
     public init(

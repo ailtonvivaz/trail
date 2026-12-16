@@ -41,15 +41,19 @@ struct DaemonCaptureCaptionsWireTests {
             app: nil, screen: nil, image: nil, video: nil, fold: nil, view: nil, frame: nil, preview: nil
         )
         manifest.video = .init(timeline: "video/timeline.jsonl", endedAt: Date(), durationNanoseconds: 4_000_000_000, segments: [])
-        manifest.video?.captions = [ScreenVideoCaption(text: "OK, Botão", start: 1_000_000_000, end: 2_500_000_000)]
+        manifest.video?.captions = [
+            ScreenVideoCaption(text: "OK, Botão", start: 1_000_000_000, end: 2_500_000_000),
+            ScreenVideoCaption(text: "Ajustes, Título", start: 3_000_000_000, end: 3_500_000_000, wholeEnd: 4_200_000_000),
+        ]
         let stored = try JSONDecoder().decode(DaemonCaptureManifest.self, from: JSONEncoder().encode(manifest))
         #expect(stored.video?.captions == manifest.video?.captions)
 
         let wire = try DaemonWireMapper.capture(DaemonCaptureStatus(resting: stored, directory: URL(fileURLWithPath: "/tmp")))
         let captions = try #require(wire.video?.captions)
-        #expect(captions.map(\.text) == ["OK, Botão"])
-        #expect(captions.map(\.startMilliseconds) == [1_000])
-        #expect(captions.map(\.endMilliseconds) == [2_500])
+        #expect(captions.map(\.text) == ["OK, Botão", "Ajustes, Título"])
+        #expect(captions.map(\.startMilliseconds) == [1_000, 3_000])
+        #expect(captions.map(\.endMilliseconds) == [2_500, 3_500])
+        #expect(captions.map(\.wholeEndMilliseconds) == [nil, 4_200])
 
         manifest.video?.captions = nil
         #expect(try DaemonWireMapper.capture(DaemonCaptureStatus(resting: manifest, directory: URL(fileURLWithPath: "/tmp"))).video?.captions == nil)

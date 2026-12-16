@@ -7,11 +7,14 @@ public struct VideoCaption: Sendable, Hashable {
     public let text: String
     public let start: Double
     public let end: Double
+    /// When the voice would have said the whole text, when it was cut short before; else nil.
+    public let wholeEnd: Double?
 
-    public init(text: String, start: Double, end: Double) {
+    public init(text: String, start: Double, end: Double, wholeEnd: Double? = nil) {
         self.text = text
         self.start = start
         self.end = end
+        self.wholeEnd = wholeEnd
     }
 }
 
@@ -46,16 +49,21 @@ public final class VideoCaptionTrackWriter {
             input.expectsMediaDataInRealTime = false
             guard writer.canAdd(input) else { throw CaptionTrackError.input }
             var samples: [CMSampleBuffer] = []
-            var cursor = 0.0
-            for caption in captions where caption.end > max(caption.start, cursor) {
-                if caption.start > cursor {
-                    samples.append(try sample("", from: cursor, to: caption.start, format: format))
+            // In whole milliseconds, so captions in a row share the instant between them.
+            var cursor: Int64 = 0
+            for caption in captions {
+                let start = max(milliseconds(caption.start), cursor)
+                let end = milliseconds(caption.end)
+                guard end > start else { continue }
+                if start > cursor {
+                    samples.append(try sample("", from: cursor, to: start, format: format))
                 }
-                samples.append(try sample(caption.text, from: max(caption.start, cursor), to: caption.end, format: format))
-                cursor = caption.end
+                samples.append(try sample(caption.text, from: start, to: end, format: format))
+                cursor = end
             }
-            if duration > cursor {
-                samples.append(try sample("", from: cursor, to: duration, format: format))
+            let last = milliseconds(duration)
+            if last > cursor {
+                samples.append(try sample("", from: cursor, to: last, format: format))
             }
             writer.add(input)
             return VideoCaptionTrackWriter(writer: writer, input: input, samples: samples)
@@ -143,11 +151,13 @@ public final class VideoCaptionTrackWriter {
         return format
     }
 
+    private static func milliseconds(_ seconds: Double) -> Int64 { Int64((seconds * 1_000).rounded()) }
+
     /// A `tx3g` sample: a big-endian 16-bit length, then the UTF-8 text.
     private static func sample(
         _ text: String,
-        from start: Double,
-        to end: Double,
+        from start: Int64,
+        to end: Int64,
         format: CMFormatDescription
     ) throws -> CMSampleBuffer {
         // At most what the 16-bit length holds, cut between characters.
@@ -166,8 +176,8 @@ public final class VideoCaptionTrackWriter {
         )
         guard status == noErr else { throw CaptionTrackError.sample(status) }
         var timing = CMSampleTimingInfo(
-            duration: CMTime(seconds: end - start, preferredTimescale: 1000),
-            presentationTimeStamp: CMTime(seconds: start, preferredTimescale: 1000),
+            duration: CMTime(value: end - start, timescale: 1_000),
+            presentationTimeStamp: CMTime(value: start, timescale: 1_000),
             decodeTimeStamp: .invalid
         )
         var size = bytes.count

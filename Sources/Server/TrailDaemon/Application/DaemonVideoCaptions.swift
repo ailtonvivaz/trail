@@ -34,7 +34,12 @@ import TrailMedia
 extension DaemonVideoCaptions {
     static func media(_ captions: [ScreenVideoCaption]) -> [VideoCaption] {
         captions.map {
-            VideoCaption(text: $0.text, start: Double($0.start) / 1e9, end: Double($0.end) / 1e9)
+            VideoCaption(
+                text: $0.text,
+                start: Double($0.start) / 1e9,
+                end: Double($0.end) / 1e9,
+                wholeEnd: $0.wholeEnd.map { Double($0) / 1e9 }
+            )
         }
     }
 }

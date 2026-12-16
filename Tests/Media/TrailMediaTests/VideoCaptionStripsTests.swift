@@ -1,6 +1,5 @@
 import AVFoundation
 import CoreImage
-import CoreText
 import CoreVideo
 import Foundation
 import Testing
@@ -44,20 +43,19 @@ struct VideoCaptionStripsTests {
         #expect(strip.frame.height < canvas.height / 4)
     }
 
-    @Test("a long caption takes at most two lines, each within the width")
-    func longCaption() {
-        let text = String(repeating: "Toque duas vezes para abrir o cartão de embarque. ", count: 12)
-        let font = CTFontCreateWithName("Helvetica" as CFString, 20, nil)
-        let attributes = [NSAttributedString.Key(kCTFontAttributeName as String): font]
-        let lines = VideoCaptionStrips.lines(
-            NSAttributedString(string: text, attributes: attributes),
-            ellipsis: NSAttributedString(string: "…", attributes: attributes),
-            width: 300
-        )
-        #expect(lines.count == VideoCaptionStrips.maximumLines)
-        for line in lines {
-            let width = CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line)
-            #expect(width <= 300.5)
+    @Test("a caption that does not fit is drawn in several, one after the other, with no gap between them")
+    func longCaption() throws {
+        let canvas = CGSize(width: 1_206, height: 2_622)
+        let strips = try #require(VideoCaptionStrips(
+            captions: [VideoCaption(text: VideoCaptionPartsTests.account, start: 1, end: 9)], canvas: canvas
+        ))
+        #expect(strips.captions.count > 1)
+        #expect(strips.changes.count == strips.captions.count + 1)
+        let twoLines = try #require(VideoCaptionStrips.strip("Um\nDois", canvas: canvas)).frame.height
+        for caption in strips.captions {
+            let strip = try #require(strips.strip(at: caption.start))
+            #expect(strip.frame.height <= twoLines)
+            #expect(strip.frame.width <= canvas.width * VideoCaptionStrips.widthShare + 1)
         }
     }
 
