@@ -929,14 +929,16 @@ package actor AndroidApplicationProvider {
         return result
     }
 
+    /// `result` already ended well and names no failure (`successfulADB`); the package manager must also
+    /// say "Success" on a line of its own. Not always the last one: for an APK with its `.idsig`
+    /// beside it, adb installs incrementally and reports the time after it.
     private func requireConfirmedSuccess(
         _ result: AndroidCommandResult,
         operation: String
     ) throws {
         let lines = result.standardOutput.components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        guard lines.last == "Success"
+        guard lines.contains("Success")
         else {
             throw nativeOperationError(result: result, operation: operation)
         }

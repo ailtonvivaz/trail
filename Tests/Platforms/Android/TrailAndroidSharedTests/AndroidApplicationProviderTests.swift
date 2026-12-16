@@ -858,6 +858,40 @@ struct AndroidApplicationProviderTests {
         #expect(nativeError?.contains("Status: ok") == true)
     }
 
+    @Test("An incremental install, which adb ends with its time and not with Success, is confirmed")
+    func installAcceptsIncrementalConfirmation() async throws {
+        // What adb prints for an APK with its `.idsig` beside it.
+        let stdout = "Serving...\nPerforming Incremental Install\nSuccess\nInstall command complete in 746 ms\n"
+        let stderr = "All files should be loaded. Notifying the device.\n"
+        let fixture = try TemporaryApplicationArtifact(extension: "apk", kind: .file)
+        defer { fixture.remove() }
+        let arguments = Self.adb(["install", "--user", "0", "-r", fixture.url.path])
+        let executor = ApplicationCommandExecutor(stubs: [
+            .success(arguments: arguments, stdout: stdout, stderr: stderr),
+        ])
+
+        try await makeProvider(executor).installApplication(at: fixture.url)
+
+        #expect(await executor.arguments() == [arguments])
+    }
+
+    @Test("Install reports a failure even when adb exits well and prints more after it", arguments: [
+        "Serving...\nPerforming Incremental Install\nFailure [INSTALL_FAILED_INSUFFICIENT_STORAGE]\nInstall command complete in 90 ms\n",
+        "Performing Incremental Install\nInstall command complete in 90 ms\n",
+    ])
+    func installReportsIncrementalFailure(stdout: String) async throws {
+        let fixture = try TemporaryApplicationArtifact(extension: "apk", kind: .file)
+        defer { fixture.remove() }
+        let arguments = Self.adb(["install", "--user", "0", "-r", fixture.url.path])
+        let executor = ApplicationCommandExecutor(stubs: [.success(arguments: arguments, stdout: stdout)])
+
+        let error = await captureTrailError {
+            try await makeProvider(executor).installApplication(at: fixture.url)
+        }
+
+        #expect(error?.code == .capabilityUnavailable)
+    }
+
     @Test("Install rejects success-like text that is not the exact native confirmation")
     func installRejectsFalsePositiveSuccess() async throws {
         let fixture = try TemporaryApplicationArtifact(extension: "apk", kind: .file)
