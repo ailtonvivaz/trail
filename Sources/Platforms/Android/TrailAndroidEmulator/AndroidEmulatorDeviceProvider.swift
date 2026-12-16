@@ -532,7 +532,9 @@ public final class AndroidEmulatorAdapter: SessionAdapter, Sendable {
             if refreshed.observedState == .stopped {
                 return DeviceStopResult(device: refreshed, alreadyStopped: false)
             }
-            if refreshed.observedState == .transitioning { break }
+            // Still refused after a retry while the state is changing: the Emulator is on its way
+            // down, and the wait below says whether it got there.
+            if refreshed.observedState == .transitioning, attempt >= 2 { break }
             guard attempt < 2 else {
                 throw TrailError(
                     code: .hostTransportUnavailable,

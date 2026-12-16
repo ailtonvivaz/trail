@@ -36,6 +36,7 @@ extension TrailClient {
             $0.observedState == .started && $0.environment != .physical
         }
         let failures = await shutDown(started, onProgress: onProgress)
+        try Task.checkCancellation()
         guard failures.isEmpty else { throw Self.devicesShutdownError(failures) }
         return try await shutdownDaemon()
     }

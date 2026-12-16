@@ -609,7 +609,11 @@ final class DesktopAppState {
         }
         do {
             try await service.shutdownDaemon(shuttingDownDevices: shuttingDownDevices) { [weak self] names in
-                Task { @MainActor in self?.devicesShuttingDownToQuit = names }
+                Task { @MainActor in
+                    // A late update must not outlive the shutdown that sent it.
+                    guard let self, self.isShuttingDownDevicesToQuit else { return }
+                    self.devicesShuttingDownToQuit = names
+                }
             }
         } catch {
             let mapped = PresentationError.map(error)
