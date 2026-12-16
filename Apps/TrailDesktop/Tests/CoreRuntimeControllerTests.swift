@@ -59,6 +59,34 @@ struct CoreRuntimeControllerTests {
     }
 
     @MainActor
+    @Test("A device that fails to shut down keeps the app, names the device and can quit without shutting devices")
+    func quitTrailFailureNamesTheDevice() async throws {
+        let service = CoreRuntimeServiceSpy()
+        let failure = TrailClientError(
+            code: .hostTransportUnavailable,
+            message: "These devices did not shut down.",
+            details: [.init(key: "failedDevice", value: "Pixel 9"), .init(key: "failedDeviceId", value: "android:pixel9")]
+        )
+        await service.failShutdown(with: failure, afterReporting: ["Pixel 9"])
+        let state = DesktopAppState(
+            service: service,
+            bootstrapRetryPolicy: DesktopBootstrapRetryPolicy(delays: [.zero])
+        )
+        state.start()
+        #expect(await eventually { state.catalogState == .loaded })
+
+        do {
+            try await state.quitTrail(shuttingDownDevices: true)
+            Issue.record("The shutdown failure must reach the caller")
+        } catch {
+            #expect(TrailMenuBar.failedDeviceNames(error) == ["Pixel 9"])
+        }
+        #expect(!state.isQuittingTrail)
+        #expect(state.devicesShuttingDownToQuit.isEmpty)
+        state.stop()
+    }
+
+    @MainActor
     @Test("A daemon that answers health but times out listing devices is retried, not reported")
     func catalogTimeoutDuringBootstrapRetries() async {
         let service = CoreRuntimeServiceSpy()
@@ -1791,6 +1819,13 @@ private actor CoreRuntimeServiceSpy: DesktopServicing {
     private var daemonBootID = "desktop-tests"
     private var ensureDaemonCalls = 0
     private var shutdownDaemonRequests: [Bool] = []
+    private var shutdownProgress: [String] = []
+    private var shutdownFailure: (any Error)?
+
+    func failShutdown(with error: any Error, afterReporting names: [String] = []) {
+        shutdownFailure = error
+        shutdownProgress = names
+    }
     private var ensureFailures: [TrailClientError] = []
     private var screenshotCalls = 0
     private var screenInfoCalls = 0
@@ -2251,8 +2286,13 @@ private actor CoreRuntimeServiceSpy: DesktopServicing {
         ensureFailures = Array(repeating: error, count: count)
     }
 
-    func shutdownDaemon(shuttingDownDevices: Bool) async throws {
+    func shutdownDaemon(
+        shuttingDownDevices: Bool,
+        onProgress: @escaping @Sendable ([String]) -> Void
+    ) async throws {
         shutdownDaemonRequests.append(shuttingDownDevices)
+        if shuttingDownDevices { onProgress(shutdownProgress) }
+        if let shutdownFailure { throw shutdownFailure }
     }
 
     func ensureDaemon() async throws -> DesktopDaemonIdentity {

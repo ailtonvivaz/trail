@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import SwiftUI
+import TrailClient
 
 /// Trail's item in the macOS menu bar. The menu is the system's
 /// NSMenu, built from SwiftUI (`NSHostingMenu`), the same one `MenuBarExtra(.menu)` draws; the item
@@ -41,6 +42,7 @@ final class TrailMenuBar {
             phase: state.operability.phase,
             quitting: state.isQuittingTrail,
             shuttingDownDevices: state.isShuttingDownDevicesToQuit,
+            shuttingDownDeviceNames: state.devicesShuttingDownToQuit,
             devices: state.devices,
             detachedDeviceIDs: Set(state.detachedDeviceIDs),
             onboardingCompleted: onboarding.isCompleted
@@ -199,6 +201,44 @@ final class TrailMenuBar {
                 DesktopQuitIntent.allowTerminate()
                 NSApp.terminate(nil)
             } catch {
+                openMain()
+                let failed = Self.failedDeviceNames(error)
+                if failed.isEmpty {
+                    state.presentedError = PresentationError.map(error)
+                } else {
+                    offerQuitAnyway(failedDevices: failed)
+                }
+            }
+        }
+    }
+
+    /// The devices a failed shutdown names (`failedDevice` details), empty for any other error.
+    static func failedDeviceNames(_ error: any Error) -> [String] {
+        guard let error = error as? TrailClientError else { return [] }
+        return error.details.filter { $0.key == "failedDevice" }.map(\.value)
+    }
+
+    /// Some devices stayed on and the daemon is still up: say which, and let the person quit anyway
+    /// (the devices keep running) or stay in Trail.
+    private func offerQuitAnyway(failedDevices: [String]) {
+        let names = failedDevices.formatted(.list(type: .and, width: .standard))
+        let alert = NSAlert()
+        alert.messageText = String(localized: "menubar.quit_failed.title")
+        alert.informativeText = failedDevices.count == 1
+            ? String(localized: "menubar.quit_failed.message.one \(names)")
+            : String(localized: "menubar.quit_failed.message.many \(names)")
+        alert.addButton(withTitle: String(localized: "menubar.quit_failed.confirm"))
+        alert.addButton(withTitle: String(localized: "action.cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        for window in NSApp.windows where window.canBecomeMain && (window.isVisible || window.isMiniaturized) {
+            window.close()
+        }
+        Task {
+            do {
+                try await state.quitTrail(shuttingDownDevices: false)
+                DesktopQuitIntent.allowTerminate()
+                NSApp.terminate(nil)
+            } catch {
                 state.presentedError = PresentationError.map(error)
                 openMain()
             }
@@ -329,6 +369,9 @@ struct TrailMenuBarMenu: View {
     private func statusHeader(_ presentation: MenuBarPresentation) -> some View {
         if let status = presentation.status {
             Text(verbatim: Self.localized(status))
+            if !presentation.shuttingDownDeviceNames.isEmpty {
+                Text(verbatim: presentation.shuttingDownDeviceNames.formatted(.list(type: .and, width: .narrow)))
+            }
             if let newer = presentation.newerTrail {
                 Text(verbatim: newer.runningLine)
             }

@@ -92,6 +92,13 @@ struct MenuBarPresentationTests {
             devices: [], detachedDeviceIDs: []
         )
         #expect(devices.status?.key == "menubar.quitting.devices")
+
+        let waiting = MenuBarPresentation(
+            daemon: .running(Self.identity), phase: .ready, quitting: true, shuttingDownDevices: true,
+            shuttingDownDeviceNames: ["Pixel 9", "iPhone 16"], devices: [], detachedDeviceIDs: []
+        )
+        #expect(waiting.shuttingDownDeviceNames == ["Pixel 9", "iPhone 16"])
+        #expect(presentation.shuttingDownDeviceNames.isEmpty)
     }
 
     @Test("Dock only while a content window is open; a minimized one counts, a closing one does not, a hidden app keeps it")

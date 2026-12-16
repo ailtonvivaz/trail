@@ -503,16 +503,37 @@ public final class AndroidEmulatorAdapter: SessionAdapter, Sendable {
         if initial.observedState == .started, initial.sessionReadiness == .ready {
             _ = await saveQuickbootSnapshot(deviceID)
         }
-        let command = try await commandExecutor.run(
-            AndroidCommand(
-                executable: tools.adb.executablePath,
-                arguments: ["-s", serial, "emu", "kill"]
-            ),
-            timeoutNanoseconds: configuration.stopTimeoutNanoseconds
-        )
-        if !command.termination.succeeded {
+        // A refused kill is not a failed stop when the Emulator is already off or on its way
+        // down (a second quit, a guest that powered itself off): the wait below confirms it. Any
+        // other refusal is retried once, then reported with adb's own status and output.
+        var attempt = 0
+        while true {
+            attempt += 1
+            let command = try await commandExecutor.run(
+                AndroidCommand(
+                    executable: tools.adb.executablePath,
+                    arguments: ["-s", serial, "emu", "kill"]
+                ),
+                timeoutNanoseconds: configuration.stopTimeoutNanoseconds
+            )
+            if command.termination.succeeded { break }
+            let status = Self.describe(command.termination)
+            AndroidLog.device.warning(
+                "Android Emulator shutdown command failed",
+                [
+                    "device": .public(deviceID),
+                    "attempt": .public(attempt),
+                    "status": .public(status),
+                    "stdout": .private(command.standardOutput),
+                    "stderr": .private(command.standardError),
+                ]
+            )
             let refreshed = try await resolveDevice(deviceID)
-            guard refreshed.observedState == .stopped else {
+            if refreshed.observedState == .stopped {
+                return DeviceStopResult(device: refreshed, alreadyStopped: false)
+            }
+            if refreshed.observedState == .transitioning { break }
+            guard attempt < 2 else {
                 throw TrailError(
                     code: .hostTransportUnavailable,
                     message: "The Android Emulator shutdown command failed.",
@@ -520,10 +541,11 @@ public final class AndroidEmulatorAdapter: SessionAdapter, Sendable {
                     details: [
                         .init(key: "deviceId", value: deviceID.rawValue),
                         .init(key: "serial", value: serial),
+                        .init(key: "adbStatus", value: status),
                     ]
                 )
             }
-            return DeviceStopResult(device: refreshed, alreadyStopped: false)
+            try await Task.sleep(nanoseconds: configuration.stopPollIntervalNanoseconds)
         }
 
         let deadlineResult = clock.now().addingReportingOverflow(
@@ -559,6 +581,13 @@ public final class AndroidEmulatorAdapter: SessionAdapter, Sendable {
                 .init(key: "serial", value: serial),
             ]
         )
+    }
+
+    private static func describe(_ termination: AndroidCommandTermination) -> String {
+        switch termination {
+        case let .exited(code): "exited \(code)"
+        case let .signaled(signal): "signaled \(signal)"
+        }
     }
 
     /// Deletes the AVD: its folder and its `<name>.ini` pointer, under the AVD home the discovery

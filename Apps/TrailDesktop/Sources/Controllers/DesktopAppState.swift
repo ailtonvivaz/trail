@@ -19,6 +19,8 @@ final class DesktopAppState {
     private(set) var isQuittingTrail = false
     /// While Quit Trail runs: the started devices are shutting down (the menu bar says so).
     private(set) var isShuttingDownDevicesToQuit = false
+    /// The names of the devices Quit Trail is waiting for, while it shuts them down.
+    private(set) var devicesShuttingDownToQuit: [String] = []
     let operability: DesktopRuntimeOperabilityController
     /// The daemon's gallery: every image and video, across devices.
     let captures: CaptureLibrary
@@ -601,9 +603,14 @@ final class DesktopAppState {
         DesktopLog.runtime.info("Quitting Trail (asked by the person) shutdownDevices=\(shuttingDownDevices, privacy: .public)")
         await stop().value
         isShuttingDownDevicesToQuit = shuttingDownDevices
-        defer { isShuttingDownDevicesToQuit = false }
+        defer {
+            isShuttingDownDevicesToQuit = false
+            devicesShuttingDownToQuit = []
+        }
         do {
-            try await service.shutdownDaemon(shuttingDownDevices: shuttingDownDevices)
+            try await service.shutdownDaemon(shuttingDownDevices: shuttingDownDevices) { [weak self] names in
+                Task { @MainActor in self?.devicesShuttingDownToQuit = names }
+            }
         } catch {
             let mapped = PresentationError.map(error)
             DesktopLog.runtime.error("Daemon shutdown failed code=\(error: error)")
