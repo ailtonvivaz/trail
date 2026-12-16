@@ -110,6 +110,15 @@ struct ScreenVideoCaptionsTests {
         )])
     }
 
+    @Test("a last phrase whose end nobody told keeps the caption on while it is said")
+    func lastPhraseUntold() {
+        let captions = Self.captions([
+            Self.said("Network", at: 0, until: Self.second, cut: false, group: "r1"),
+            Self.said("4 of 26", at: 2 * Self.second, group: "r1"),
+        ])
+        #expect(captions == [ScreenVideoCaption(text: "Network, 4 of 26", start: 0, end: 3 * Self.second)])
+    }
+
     @Test("with nothing said to its end, a cut phrase takes the estimated pace")
     func cutShortEstimated() {
         let captions = Self.captions([

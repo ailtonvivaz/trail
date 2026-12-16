@@ -85,7 +85,9 @@ public enum ScreenVideoCaptions {
         var captions: [ScreenVideoCaption] = []
         for (index, piece) in pieces.enumerated() {
             let next = index + 1 < pieces.count ? pieces[index + 1].start : nil
-            let told = piece.end ?? estimatedEnd(start: piece.start, characters: piece.text.count)
+            // An end before the last phrase began is an earlier phrase's: the last one's was not told.
+            let told = piece.end.flatMap { $0 >= piece.run.start ? $0 : nil }
+                ?? estimatedEnd(start: piece.run.start, characters: piece.run.characters)
             let whole = piece.run.interrupted == true ? max(told, piece.run.start + pace.length(of: piece.run.characters)) : told
             let end = min(told, next ?? told, duration)
             guard end > piece.start else { continue }

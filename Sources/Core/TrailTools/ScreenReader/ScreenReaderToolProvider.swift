@@ -375,7 +375,9 @@ public extension TrailToolbox {
     }
 
     /// Marks must strictly increase, come after `since`, and never pass `next`: reading again
-    /// after `next` must never return the same phrase twice.
+    /// after `next` must never return the same phrase twice. With no mark returned, a `next` before
+    /// `since` is a journal that started over (the Runner or the helper was replaced): that is where
+    /// to read from now on.
     private static func validateSpeechMarks(
         _ marks: [ScreenReaderSpeechMark],
         since: ScreenReaderSpeechMark?,
@@ -388,9 +390,9 @@ public extension TrailToolbox {
             }
             previous = mark
         }
-        guard let next, let previous else { return }
-        // `next` is read "after": it is the last returned mark, or at least `since` when nothing came.
-        if next < previous {
+        guard let next, let last = marks.last else { return }
+        // `next` is read "after": it is at least the last returned mark.
+        if next < last {
             throw incoherentSpeech("The next screen reader speech mark must follow every returned mark.")
         }
     }
