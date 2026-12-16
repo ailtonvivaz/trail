@@ -335,6 +335,67 @@ struct ApplicationContextTeardownTests {
         }
     }
 
+    @Test("A launch returns once a read answers for the app, not while the Home screen still does", .timeLimit(.minutes(1)))
+    func launchWaitsForReadableScreen() async throws {
+        let clock = FakeRuntimeClock()
+        try await withAgent(clock: clock, perceptionScope: .foregroundSurface) { access, connection in
+            await connection.failNextReads(with: [Self.homeScreenRead, Self.homeScreenRead])
+            let launch = Task { try await access.launchApplication("app.vivaz.target") }
+            await clock.advance(toSleepUntil: LaunchReadiness.readPollNanoseconds)
+            await clock.advance(toSleepUntil: 2 * LaunchReadiness.readPollNanoseconds)
+            let selected = try await launch.value.selectedApplicationID
+            #expect(selected == "app.vivaz.target")
+            #expect(await connection.reads.arrivals == 3)
+        }
+    }
+
+    @Test("A launched app that ends before it can be read stops the wait, and the next read says it", .timeLimit(.minutes(1)))
+    func launchedApplicationEnds() async throws {
+        let clock = FakeRuntimeClock()
+        try await withAgent(clock: clock, perceptionScope: .foregroundSurface) { access, connection in
+            let updates = try await access.observeApplicationContext()
+            await connection.failNextReads(with: [Self.homeScreenRead])
+            await connection.reads.close()
+            let launch = Task { try await access.launchApplication("app.vivaz.target") }
+            await connection.reads.waitForArrivals(1)
+            await connection.emit(try ApplicationContextObservation(
+                surface: .home,
+                runState: ApplicationRunState(running: [], ended: ["app.vivaz.target"], complete: true),
+                generation: 1, sequence: 2, observedAtMonotonicNanoseconds: 2
+            ))
+            for await update in updates where update.sequence == 2 { break }
+            await connection.reads.open()
+            // The context is asked again for 1.5 s, in case it trails the relaunch.
+            for tick in 1 ... 15 { await clock.advance(toSleepUntil: UInt64(tick) * 100_000_000) }
+            _ = try await launch.value
+            #expect(await connection.reads.arrivals == 1)
+            do {
+                _ = try await access.capturePerceptionSnapshot(PerceptionRequest(applicationID: "app.vivaz.target"))
+                Issue.record("Read an app that ended")
+            } catch let error as TrailError {
+                #expect(error.code == .applicationNotRunning)
+            }
+        }
+    }
+
+    @Test("A read failure waiting does not cure leaves the launch done", .timeLimit(.minutes(1)))
+    func launchIgnoresPermanentReadFailure() async throws {
+        try await withAgent(perceptionScope: .foregroundSurface) { access, connection in
+            await connection.failNextReads(with: [TrailError(code: .capabilityUnavailable, message: "No reader.")])
+            let selected = try await access.launchApplication("app.vivaz.target").selectedApplicationID
+            #expect(selected == "app.vivaz.target")
+            #expect(await connection.reads.arrivals == 1)
+        }
+    }
+
+    @Test("A platform that reads the app's own tree pays no read in a launch")
+    func launchWithoutReadOnApplicationScope() async throws {
+        try await withAgent { access, connection in
+            _ = try await access.launchApplication("app.vivaz.target")
+            #expect(await connection.reads.arrivals == 0)
+        }
+    }
+
     @Test("An element reference cannot cross a native generation")
     func staleReference() async throws {
         try await withAgent { access, connection in
@@ -365,11 +426,21 @@ struct ApplicationContextTeardownTests {
         }
     }
 
+    /// What a read of the frontmost tree answers while SpringBoard still owns it.
+    private static let homeScreenRead = TrailError(
+        code: .applicationNotForeground,
+        message: "The Home screen is in front of the requested application.",
+        retryable: true
+    )
+
     private func withAgent(
         clock: FakeRuntimeClock = FakeRuntimeClock(),
+        perceptionScope: PerceptionScope = .application,
         _ operation: @Sendable (DeviceSessionAccess, TeardownApplicationContextConnection) async throws -> Void
     ) async throws {
-        let fixture = try makeFixture(idleRetentionNanoseconds: 100, clock: clock)
+        let fixture = try makeFixture(
+            idleRetentionNanoseconds: 100, clock: clock, perceptionScope: perceptionScope
+        )
         do {
             try await fixture.runtime.withSession(
                 deviceID: fixture.device.deviceID,
@@ -402,7 +473,11 @@ struct ApplicationContextTeardownTests {
         let runtime: RuntimeCoordinator
     }
 
-    private func makeFixture(idleRetentionNanoseconds: UInt64, clock: FakeRuntimeClock = FakeRuntimeClock()) throws -> Fixture {
+    private func makeFixture(
+        idleRetentionNanoseconds: UInt64,
+        clock: FakeRuntimeClock = FakeRuntimeClock(),
+        perceptionScope: PerceptionScope = .application
+    ) throws -> Fixture {
         let device = try DeviceDescriptor(
             deviceID: DeviceID(namespace: .iOSSimulator, nativeIdentifier: "context-teardown"),
             platform: .iOS,
@@ -419,7 +494,7 @@ struct ApplicationContextTeardownTests {
             sequence: 1,
             observedAtMonotonicNanoseconds: 1
         )
-        let connection = TeardownApplicationContextConnection(initial: initial)
+        let connection = TeardownApplicationContextConnection(initial: initial, perceptionScope: perceptionScope)
         let adapter = TeardownApplicationContextAdapter(device: device, connection: connection)
         let runtime = try RuntimeCoordinator(
             daemonBootID: "daemon-context-teardown",
@@ -469,7 +544,11 @@ private actor TeardownApplicationContextConnection: ApplicationContextConnection
     private var heldReconciles: [CheckedContinuation<Void, Never>] = []
     private var reconcileArrived = false
 
-    init(initial: ApplicationContextObservation) {
+    nonisolated let perceptionScope: PerceptionScope
+    private var readFailures: [TrailError] = []
+
+    init(initial: ApplicationContextObservation, perceptionScope: PerceptionScope) {
+        self.perceptionScope = perceptionScope
         let pair = ApplicationContextObservationStream.makeStream()
         let terminationProbe = TeardownTerminationProbe()
         self.initial = initial
@@ -589,12 +668,15 @@ private actor TeardownApplicationContextConnection: ApplicationContextConnection
 
     nonisolated let reads = FakeStageBarrier()
 
+    func failNextReads(with failures: [TrailError]) { readFailures = failures }
+
     func emit(_ observation: ApplicationContextObservation) {
         continuation.yield(observation)
     }
 
     func capturePerception(_ request: PerceptionRequest) async throws -> PlatformPerceptionObservation {
         await reads.arriveAndWait()
+        if !readFailures.isEmpty { throw readFailures.removeFirst() }
         let frame = try ScreenRect(x: 0, y: 0, width: 320, height: 600)
         return try PlatformPerceptionObservation(
             applicationID: request.applicationID,

@@ -3,7 +3,7 @@ import Foundation
 import Synchronization
 
 actor SessionSlot {
-    /// How long a launch, activation or reset waits for its app to be observed in front.
+    /// How long a launch, activation or reset waits for its app to be in front and readable.
     static let foregroundConfirmationTimeoutNanoseconds: UInt64 = 5_000_000_000
 
     private enum VisualSampleDeadlineOutcome: Sendable {
@@ -1244,6 +1244,7 @@ actor SessionSlot {
         let applicationCapability = try applicationConnection(lease: lease)
         let connection = applicationCapability.2
         let applicationContext = applicationCapability.0.applicationContext
+        let clock = clock
         let completion = try await enqueueMutation(
             lease: lease,
             label: "application.launch",
@@ -1251,9 +1252,12 @@ actor SessionSlot {
         ) { _, _ in
             try await connection.launchApplication(applicationID, options: options)
             if let applicationContext {
-                _ = try await applicationContext.awaitForeground(
-                    applicationID,
-                    timeoutNanoseconds: Self.foregroundConfirmationTimeoutNanoseconds
+                try await LaunchReadiness.wait(
+                    for: applicationID,
+                    connection: connection,
+                    applicationContext: applicationContext,
+                    timeoutNanoseconds: Self.foregroundConfirmationTimeoutNanoseconds,
+                    clock: clock
                 )
                 _ = try await applicationContext.select(.identifier(applicationID), for: lease.selection)
                 if lease.selection != .shared {
@@ -1278,6 +1282,7 @@ actor SessionSlot {
         let applicationCapability = try applicationConnection(lease: lease)
         let connection = applicationCapability.2
         let applicationContext = applicationCapability.0.applicationContext
+        let clock = clock
         let completion = try await enqueueMutation(
             lease: lease,
             label: "application.activate",
@@ -1285,9 +1290,12 @@ actor SessionSlot {
         ) { _, _ in
             try await connection.activateApplication(applicationID)
             if let applicationContext {
-                _ = try await applicationContext.awaitForeground(
-                    applicationID,
-                    timeoutNanoseconds: Self.foregroundConfirmationTimeoutNanoseconds
+                try await LaunchReadiness.wait(
+                    for: applicationID,
+                    connection: connection,
+                    applicationContext: applicationContext,
+                    timeoutNanoseconds: Self.foregroundConfirmationTimeoutNanoseconds,
+                    clock: clock
                 )
                 _ = try await applicationContext.select(.identifier(applicationID), for: lease.selection)
             }
@@ -1387,6 +1395,7 @@ actor SessionSlot {
         let applicationCapability = try applicationConnection(lease: lease)
         let connection = applicationCapability.2
         let applicationContext = applicationCapability.0.applicationContext
+        let clock = clock
         let completion = try await enqueueMutation(
             lease: lease,
             label: "application.reset",
@@ -1394,9 +1403,12 @@ actor SessionSlot {
         ) { _, _ in
             try await connection.resetApplication(applicationID)
             if let applicationContext {
-                _ = try await applicationContext.awaitForeground(
-                    applicationID,
-                    timeoutNanoseconds: Self.foregroundConfirmationTimeoutNanoseconds
+                try await LaunchReadiness.wait(
+                    for: applicationID,
+                    connection: connection,
+                    applicationContext: applicationContext,
+                    timeoutNanoseconds: Self.foregroundConfirmationTimeoutNanoseconds,
+                    clock: clock
                 )
                 _ = try await applicationContext.select(.identifier(applicationID), for: lease.selection)
             }
