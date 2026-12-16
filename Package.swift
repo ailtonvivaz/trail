@@ -554,7 +554,6 @@ var targets: [Target] = [
     .target(
         name: "TrailMCP",
         dependencies: [
-            .product(name: "Crypto", package: "swift-crypto"),
             "TrailLogging",
             "TrailClient",
             "TrailToolCalls",
