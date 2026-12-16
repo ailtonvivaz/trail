@@ -12,8 +12,8 @@ public enum SystemAudioPermission: String, Codable, Sendable, Hashable {
 /// tap (which makes macOS ask for System Audio Recording). The single gate every tap-creating code path asks
 /// first (a system permission is never asked by Trail on its own).
 ///
-/// Only the gesture "turn the device-sound setting on" runs `grant()`: it creates and destroys an empty private
-/// tap so the prompt appears right then, and reads the outcome. Opening the app, starting the daemon or
+/// Only the gesture "turn the device-sound setting on" runs `grant()`: it runs an empty private tap for a moment
+/// so the prompt appears right then, and reads the outcome. Opening the app, starting the daemon or
 /// recording with the setting off never create a tap. At startup `restore` only re-opens the gate for a user
 /// whose setting is already on; it does not probe, so no prompt can appear without a gesture.
 public final class SystemAudioRecordingIntent: Sendable {
@@ -26,7 +26,7 @@ public final class SystemAudioRecordingIntent: Sendable {
     private let signal = SystemAudioChangeFanout()
     private let probe: @Sendable () -> SystemAudioPermission
 
-    /// `probe` creates and destroys an empty tap to trigger the macOS prompt and reports the outcome; the
+    /// `probe` runs an empty tap to trigger the macOS prompt and reports what macOS has on record; the
     /// platform provider that owns Core Audio supplies it (`SystemAudioTapProbe.run`).
     public init(
         isAllowed: Bool = false,
@@ -54,7 +54,7 @@ public final class SystemAudioRecordingIntent: Sendable {
         }
     }
 
-    /// The user's gesture: opens the gate and creates an empty tap to trigger the macOS prompt now.
+    /// The user's gesture: opens the gate and runs an empty tap to trigger the macOS prompt now.
     /// Returns the outcome (also kept in `permission`).
     @discardableResult
     public func grant() async -> SystemAudioPermission {
@@ -79,7 +79,7 @@ public final class SystemAudioRecordingIntent: Sendable {
         if isAllowed { setAllowed(true) }
     }
 
-    /// A recording that created a tap tells what it saw (a tap that failed for permission is `denied`).
+    /// A recording that used a tap tells what it proved about the permission.
     public func report(_ outcome: SystemAudioPermission) {
         let changed = state.withLock { state -> Bool in
             guard state.permission != outcome else { return false }

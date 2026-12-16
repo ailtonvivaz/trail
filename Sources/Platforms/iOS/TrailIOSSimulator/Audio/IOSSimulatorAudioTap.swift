@@ -1,6 +1,7 @@
 import CoreAudio
 import Darwin
 import Foundation
+import Synchronization
 import TrailRuntime
 import TrailScreenRecording
 
@@ -30,7 +31,9 @@ import TrailScreenRecording
 /// Permission: `start` asks `SystemAudioRecordingEnvironment.assertAllowed()` before any tap exists; refused means
 /// the setting is off (the video asked for sound anyway), the sink is abandoned as `.soundSettingOff` and nothing
 /// is created. A tap macOS refuses (`SystemAudioTapStatus`) reports `.denied` to the intent and abandons as
-/// `.permissionDenied`; any other failure abandons as `.captureFailed` with the status in the error log.
+/// `.permissionDenied`; any other failure abandons as `.captureFailed` with the status in the error log. Usually
+/// macOS does not refuse: without the permission the tap runs and delivers zeros. So `stop` reads the permission
+/// (`SystemAudioTapEvidence`), and a track of zeros without it is abandoned as `.permissionDenied` too.
 final class IOSSimulatorAudioTap: @unchecked Sendable {
     private let control = DispatchQueue(label: "dev.trail.ios-simulator.audio-tap.control")
     private let io = DispatchQueue(label: "dev.trail.ios-simulator.audio-tap.io", qos: .userInteractive)
@@ -53,6 +56,11 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
     private var followed: Set<AudioObjectID> = []
     private var started = false
     private var stopped = false
+    /// The running chain was set up and its device started: what it heard says something about the permission.
+    private var listened = false
+
+    /// Set on `io`, read on `control` after the IOProc stopped.
+    private let heardSound = Atomic<Bool>(false)
 
     init() {}
 
@@ -92,11 +100,27 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
     func stop() async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             control.async { [self] in
+                let firstStop = !stopped
                 stopped = true
                 teardown()
+                if firstStop { settlePermission() }
                 continuation.resume()
             }
         }
+    }
+
+    /// After the last block: reports what the recording proved about the permission, and drops a track that is
+    /// macOS's zeros instead of the simulator's silence.
+    private func settlePermission() {
+        guard listened, let sink else { return }
+        let heard = heardSound.load(ordering: .acquiring)
+        let onRecord = SystemAudioPermissionReader.read()
+        if let proved = SystemAudioTapEvidence.permission(heardSound: heard, onRecord: onRecord) {
+            SystemAudioRecordingEnvironment.current?.report(proved)
+        }
+        guard SystemAudioTapEvidence.isRefusal(heardSound: heard, onRecord: onRecord) else { return }
+        IOSSimulatorLog.runtime.error("Simulator sound is only zeros: macOS has not granted System Audio Recording")
+        sink.abandon(reason: .permissionDenied)
     }
 
     // MARK: - Setup
@@ -119,20 +143,16 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
         guard status == noErr else { throw TapFailure(step: "add-listener", status: status) }
         listener = block
 
-        chain = try Self.makeChain(processes: objects, udid: udid, io: io, sink: sink)
+        chain = try makeChain(processes: objects, sink: sink)
         let startStatus = AudioDeviceStart(chain.deviceID, chain.procID)
         guard startStatus == noErr else { throw TapFailure(step: "device-start", status: startStatus) }
+        listened = true
         IOSSimulatorLog.runtime.debug("Simulator sound tap started processes=\(objects.count, privacy: .public)")
     }
 
     /// Creates a tap on `processes`, a private aggregate with only that tap and an IOProc feeding `sink`; the
     /// device is not started. On failure whatever it created is destroyed before it throws.
-    private static func makeChain(
-        processes: [AudioObjectID],
-        udid: String,
-        io: DispatchQueue,
-        sink: ScreenAudioWriter
-    ) throws -> Chain {
+    private func makeChain(processes: [AudioObjectID], sink: ScreenAudioWriter) throws -> Chain {
         var chain = Chain()
         do {
             let description = CATapDescription(stereoMixdownOfProcesses: processes)
@@ -149,12 +169,12 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
             }
             chain.tapID = tap
 
-            var formatAddress = address(kAudioTapPropertyFormat)
+            var formatAddress = Self.address(kAudioTapPropertyFormat)
             var asbd = AudioStreamBasicDescription()
             var size = UInt32(MemoryLayout.size(ofValue: asbd))
             status = AudioObjectGetPropertyData(tap, &formatAddress, 0, nil, &size, &asbd)
             guard status == noErr else { throw TapFailure(step: "tap-format", status: status) }
-            guard let format = sampleFormat(of: asbd) else {
+            guard let format = Self.sampleFormat(of: asbd) else {
                 throw TapFailure(step: "tap-format-unsupported", status: OSStatus(kAudioHardwareUnsupportedOperationError))
             }
             let sampleRate = Int(asbd.mSampleRate.rounded())
@@ -180,7 +200,7 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
             chain.deviceID = device
 
             var proc: AudioDeviceIOProcID?
-            status = AudioDeviceCreateIOProcIDWithBlock(&proc, device, io) { _, inputData, inputTime, _, _ in
+            status = AudioDeviceCreateIOProcIDWithBlock(&proc, device, io) { [self] _, inputData, inputTime, _, _ in
                 deliver(
                     inputData,
                     time: inputTime.pointee,
@@ -195,7 +215,7 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
             chain.procID = proc
             return chain
         } catch {
-            destroy(chain)
+            Self.destroy(chain)
             throw error
         }
     }
@@ -277,7 +297,7 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
     private func rebuild(processes: [AudioObjectID], sink: ScreenAudioWriter) {
         let next: Chain
         do {
-            next = try Self.makeChain(processes: processes, udid: udid, io: io, sink: sink)
+            next = try makeChain(processes: processes, sink: sink)
         } catch let failure as TapFailure {
             endTrack(step: failure.step, status: failure.status, sink: sink)
             return
@@ -317,7 +337,7 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
 
     // MARK: - IOProc (io queue)
 
-    private static func deliver(
+    private func deliver(
         _ inputData: UnsafePointer<AudioBufferList>,
         time: AudioTimeStamp,
         format: ScreenAudioPCMBlock.SampleFormat,
@@ -349,6 +369,9 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
                     }
                 }
             }
+        }
+        if !heardSound.load(ordering: .relaxed), SystemAudioTapEvidence.hasSound(samples, format: format) {
+            heardSound.store(true, ordering: .releasing)
         }
         sink.appendPCM(ScreenAudioPCMBlock(
             samples: samples,
