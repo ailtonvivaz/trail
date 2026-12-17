@@ -50,6 +50,13 @@ struct DeviceSurfaceTests {
         #expect(resolve(.failed(failure), paused: true) == .workspaceFailed(failure))
     }
 
+    @Test func failedUseCarriesItsCodeAndReason() {
+        let usage = DeviceSurfaceUsage(state: .failed, failureCode: "runner_unavailable", failureReason: "runner_not_starting")
+        #expect(resolve(.notInUse(usage)) == .usageFailed(code: "runner_unavailable", reason: "runner_not_starting"))
+        let plain = DeviceSurfaceUsage(state: .failed, failureCode: "device_not_ready")
+        #expect(resolve(.notInUse(plain)) == .usageFailed(code: "device_not_ready", reason: nil))
+    }
+
     @Test func mirrorOnlyShowsOncePaused() {
         #expect(resolve(mirror: .reconnecting(attempt: 2)) == nil)
         #expect(resolve(mirror: .reconnecting(attempt: 2), paused: true) == .reconnecting(attempt: 2))

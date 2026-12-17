@@ -225,6 +225,7 @@ struct DesktopDeviceCatalog: Hashable, Sendable {
                     requested: usage.requested,
                     activeOperations: 0,
                     failureCode: usage.failureCode,
+                    failureReason: usage.failureReason,
                     // The probe's own operation shows as a client (CLI/MCP ones come and go the
                     // same way): who runs something on the device is not what the probe reads.
                     clients: []

@@ -114,10 +114,10 @@ public enum DeviceSurfaceWording {
         case .usageStopping: return DeviceSurfaceText(title: "surface.usage.stopping")
         case .usageReconnecting:
             return DeviceSurfaceText(title: "surface.usage.reconnecting", detail: "surface.usage.reconnecting.detail")
-        case let .usageFailed(code):
+        case let .usageFailed(code, reason):
             return DeviceSurfaceText(
                 title: "surface.usage.failed",
-                detail: "surface.usage.failed.detail",
+                detail: reason.flatMap(usageFailureDetail) ?? "surface.usage.failed.detail",
                 help: Text(verbatim: code ?? "")
             )
         case .connecting: return DeviceSurfaceText(title: "surface.mirror.connecting")
@@ -142,6 +142,11 @@ public enum DeviceSurfaceWording {
         case .inputUnavailable:
             return DeviceSurfaceText(title: "workspace.input_unavailable", detail: context.failureDetail)
         }
+    }
+
+    /// What to do when the device use failed for a reason trying again alone does not fix.
+    static func usageFailureDetail(_ reason: String) -> LocalizedStringResource? {
+        TrailErrorWording.runnerReasonKey(reason)
     }
 
     private static func failureTitle(_ action: DeviceSurfaceContext.PowerAction?) -> LocalizedStringResource {
