@@ -456,7 +456,15 @@ actor SessionSlot {
         }
     }
 
+    /// Grants a lease on the ready generation, creating one when there is none.
+    ///
+    /// A ready generation whose lease fence finds its Runner gone (killed, uninstalled or replaced
+    /// from outside since the last command) is retired, and the open goes on to create the next
+    /// generation, which verifies and installs the Runner again. Nothing of the caller's operation
+    /// ran yet, so this holds for reads and actions alike. Once per open: a fence that fails on the
+    /// new generation too is the caller's error.
     func open(owner: SessionOwnerRequest) async throws -> LeaseGrant {
+        var reopenedAfterRunnerLoss = false
         while true {
             try Task.checkCancellation()
             guard !shutdownRequested else {
@@ -479,7 +487,16 @@ actor SessionSlot {
                 }
                 try await waitForTransition(correlationID: owner.correlationID)
             case .ready:
-                return try await acquireReady(owner: owner)
+                do {
+                    return try await acquireReady(owner: owner)
+                } catch let retired as LeaseFenceRetiredGeneration {
+                    guard !reopenedAfterRunnerLoss else { throw retired.failure }
+                    reopenedAfterRunnerLoss = true
+                    RuntimeLog.session.notice("Session reopens after its Runner was lost", [
+                        "device": .public(deviceID),
+                        "error.code": .public(retired.failure.code),
+                    ])
+                }
             case .retiring, .quarantined:
                 try await waitForTransition(correlationID: owner.correlationID)
             case .closed:
@@ -4381,6 +4398,9 @@ actor SessionSlot {
                     terminalReason: .runnerUnavailable,
                     triggeringOwner: lifecycleOwner,
                 )
+                if Self.newGenerationMayRecover(failure) {
+                    throw LeaseFenceRetiredGeneration(failure: failure)
+                }
             }
             throw failure
         }
@@ -6070,6 +6090,20 @@ actor SessionSlot {
         )
     }
 
+    /// Whether a generation retired for `failure` can be replaced by a working one: its Runner is
+    /// gone, answers another build or broke its channel, and the next generation installs and
+    /// starts it again. A device that went away, or a fence that ran out of time, is not fixed by
+    /// opening once more, and the caller hears about it at once.
+    static func newGenerationMayRecover(_ failure: TrailError) -> Bool {
+        guard !failure.isDeviceDisconnection else { return false }
+        switch failure.code {
+        case .runnerUnavailable, .runnerIncompatible, .protocolMismatch, .unauthenticated:
+            return true
+        default:
+            return false
+        }
+    }
+
     private static func isContained(_ error: any Error) -> Bool {
         (error as? TrailError)?.sparesSession == true
     }
@@ -6194,4 +6228,11 @@ private extension TrailError {
             causes: causes
         )
     }
+}
+
+/// The lease fence of a ready generation failed and retired it for a cause the next generation may
+/// fix (`SessionSlot.newGenerationMayRecover`). Internal to `SessionSlot.open`, which creates that
+/// generation once instead of failing the caller.
+private struct LeaseFenceRetiredGeneration: Error {
+    let failure: TrailError
 }
