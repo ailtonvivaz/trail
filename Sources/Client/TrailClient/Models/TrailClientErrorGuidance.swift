@@ -252,16 +252,16 @@ extension TrailClientErrorGuidance {
         let named = reason == "use_failed" ? error.details.first { $0.key == "failureReason" }?.value : reason
         switch named {
         case "runner_not_starting":
-            return "Trail installed its Android helper again and it still does not start. Another Trail or a "
-                + "person may be replacing it: close the other Trail using this device, or uninstall "
-                + "app.vivaz.trail.runner from it, then retry \(surface.call)."
+            return "Trail Helper (app.vivaz.trail.runner) still does not start after Trail installed it again. "
+                + "Another Trail or a person may be replacing it: close the other Trail using this device, or "
+                + "uninstall Trail Helper from it, then retry \(surface.call)."
         case "runner_still_incompatible":
-            return "The Android helper on this device is still another Trail's build after Trail installed its "
-                + "own. Close the other Trail using this device, or uninstall app.vivaz.trail.runner from it, "
-                + "then retry \(surface.call)."
+            return "Trail Helper (app.vivaz.trail.runner) on this device is still another Trail's build after "
+                + "Trail installed its own. Close the other Trail using this device, or uninstall Trail Helper "
+                + "from it, then retry \(surface.call)."
         case "runner_install_refused":
-            return "The device refused to install Trail's Android helper. Allow installs over USB or adb, free "
-                + "some storage, or uninstall app.vivaz.trail.runner from it, then retry \(surface.call)."
+            return "The device refused to install Trail Helper (app.vivaz.trail.runner). Allow installs over USB "
+                + "or adb, free some storage, or uninstall Trail Helper from it, then retry \(surface.call)."
         default:
             return nil
         }

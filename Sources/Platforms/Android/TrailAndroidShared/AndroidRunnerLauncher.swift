@@ -134,7 +134,7 @@ package struct AndroidRunnerLauncher: Sendable {
         case let exited as RunnerExitedBeforeReady:
             underlying = exited.error
             reason = .runnerNotStarting
-            message = "The Android Runner did not start even after Trail installed it again. "
+            message = "The Android Runner (Trail Helper) did not start even after Trail installed it again. "
                 + "Another Trail or a person may be replacing or removing it on this device. "
                 + "Close the other Trail that uses this device, or uninstall "
                 + "\(AndroidRunnerLaunchRequest.runnerApplicationID) from the device, then open it again."
@@ -152,7 +152,7 @@ package struct AndroidRunnerLauncher: Sendable {
             let diagnostic = installer.diagnostic
             let mapped = TrailError(
                 code: .runnerInstallFailed,
-                message: "The Android Runner could not be installed again on this device. "
+                message: "The Android Runner (Trail Helper) could not be installed again on this device. "
                     + "Check the device allows installs over USB or adb, free its storage, or uninstall "
                     + "\(AndroidRunnerLaunchRequest.runnerApplicationID) from the device, then open it again.",
                 retryable: false,
@@ -198,7 +198,7 @@ package struct AndroidRunnerLauncher: Sendable {
     }
 
     private static let stillIncompatibleMessage =
-        "The Android Runner on this device is still another build after Trail installed it again. "
+        "The Android Runner (Trail Helper) on this device is still another build after Trail installed it again. "
         + "Another Trail may be installing its own Runner on this device. Close it, or uninstall "
         + "\(AndroidRunnerLaunchRequest.runnerApplicationID) from the device, then open it again."
 

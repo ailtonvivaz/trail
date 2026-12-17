@@ -41,7 +41,7 @@ struct TrailClientErrorGuidanceTests {
     @Test("a Runner that still fails after its reinstall says what to do, not the loop's generic text", arguments: [
         (TrailClientErrorCode.runnerUnavailable, "runner_not_starting", "still does not start"),
         (TrailClientErrorCode.runnerIncompatible, "runner_still_incompatible", "another Trail's build"),
-        (TrailClientErrorCode.runnerInstallFailed, "runner_install_refused", "refused to install"),
+        (TrailClientErrorCode.runnerInstallFailed, "runner_install_refused", "refused to install Trail Helper"),
     ])
     func runnerReasons(code: TrailClientErrorCode, reason: String, says: String) {
         let direct = TrailClientError(code: code, message: "Daemon text.", details: [.init(key: "reason", value: reason)])

@@ -9431,19 +9431,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The device didn’t allow Trail’s helper app to be installed. Allow installs over USB and free up storage, then try again."
+            "value": "The device didn’t allow Trail Helper to be installed. Allow installs over USB and free up storage, then try again."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O dispositivo não permitiu instalar o app auxiliar do Trail. Permita instalações por USB e libere espaço, depois tente novamente."
+            "value": "O dispositivo não permitiu instalar o Trail Helper. Permita instalações por USB e libere espaço, depois tente novamente."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "设备不允许安装Trail辅助App。请允许通过USB安装并释放储存空间，然后重试。"
+            "value": "设备不允许安装Trail Helper。请允许通过USB安装并释放储存空间，然后重试。"
           }
         }
       }
@@ -9454,19 +9454,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trail’s helper app on this device still doesn’t start after being reinstalled. Quit any other Trail that uses this device, then try again."
+            "value": "Trail Helper still doesn’t start on this device after being reinstalled. Quit any other Trail that uses this device, then try again."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O app auxiliar do Trail neste dispositivo continua sem abrir depois de reinstalado. Feche qualquer outro Trail que use este dispositivo e tente novamente."
+            "value": "O Trail Helper continua sem abrir neste dispositivo depois de reinstalado. Feche qualquer outro Trail que use este dispositivo e tente novamente."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此设备上的Trail辅助App重新安装后仍无法启动。请退出使用此设备的其他Trail，然后重试。"
+            "value": "Trail Helper重新安装后仍无法在此设备上启动。请退出使用此设备的其他Trail，然后重试。"
           }
         }
       }
@@ -9477,19 +9477,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Another Trail keeps replacing Trail’s helper app on this device. Quit the other Trail, then try again."
+            "value": "Another Trail keeps replacing Trail Helper on this device. Quit the other Trail, then try again."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Outro Trail continua substituindo o app auxiliar do Trail neste dispositivo. Feche o outro Trail e tente novamente."
+            "value": "Outro Trail continua substituindo o Trail Helper neste dispositivo. Feche o outro Trail e tente novamente."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "另一个Trail不断替换此设备上的Trail辅助App。请退出另一个Trail，然后重试。"
+            "value": "另一个Trail不断替换此设备上的Trail Helper。请退出另一个Trail，然后重试。"
           }
         }
       }
