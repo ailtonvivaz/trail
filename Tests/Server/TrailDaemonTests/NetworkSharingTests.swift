@@ -320,15 +320,13 @@ struct NetworkSharingServiceTests {
         #expect(try await fixture.text("/\(code)", from: Self.phone, mac: "evil.test").contains("PROXY \(Self.mac):"))
     }
 
-    @Test("A device is in use while it has a relay open, and each change is announced", .timeLimit(.minutes(1)))
+    @Test("A device is in use only while it has a relay open, not on a proxy file fetch, and each change is announced", .timeLimit(.minutes(1)))
     func announcesUse() async throws {
         let fixture = try await Fixture.sharing()
         let code = try await fixture.addDevice(from: Self.phone)
-        let stream = fixture.service.changes()
         _ = try await fixture.text("/\(code)", from: Self.phone)
+        #expect(try await fixture.service.snapshot().devices.first?.inUse == false)
         let id = try #require(await fixture.connect("example.com", from: Self.phone))
-        // In use when it fetched its file, until the grace ends.
-        for await _ in stream where try await fixture.service.snapshot().devices.first?.inUse == false { break }
 
         var changes = fixture.service.changes().makeAsyncIterator()
         #expect(await fixture.service.relayOpened(deviceID: id, host: "example.com"))
@@ -340,7 +338,7 @@ struct NetworkSharingServiceTests {
         #expect(await !fixture.service.relayOpened(deviceID: id, host: "other.test"))
     }
 
-    @Test("A device is in use once its Wi-Fi settings have the address, and stays so between connections")
+    @Test("A proxy file fetch marks the device ready without marking it in use, while a relay holds in use through grace")
     func staysInUse() async throws {
         let fixture = try Fixture(useGrace: .seconds(600))
         _ = try await fixture.service.addDomain("example.com")
@@ -348,12 +346,307 @@ struct NetworkSharingServiceTests {
         let code = try await fixture.addDevice(from: Self.phone)
         #expect(try await fixture.service.snapshot().devices.first?.inUse == false)
         _ = try await fixture.text("/\(code)", from: Self.phone)
-        #expect(try await fixture.service.snapshot().devices.first?.inUse == true)
+        #expect(try await fixture.service.snapshot().devices.first?.inUse == false)
+        #expect(try await fixture.service.snapshot().devices.first?.device.lastUsedAt != nil)
+        #expect(try await fixture.text("/setup/\(code)/status", from: Self.phone).contains(#"{"ready":true}"#))
         let id = try #require(await fixture.connect("example.com", from: Self.phone))
         #expect(await fixture.service.relayOpened(deviceID: id, host: "example.com"))
+        #expect(try await fixture.service.snapshot().devices.first?.inUse == true)
         await fixture.service.relayClosed(deviceID: id)
         #expect(try await fixture.service.snapshot().devices.first?.inUse == true)
         #expect(try await fixture.service.setEnabled(false).devices.first?.inUse == false)
+    }
+}
+
+@Suite("Network sharing DNS and errno")
+struct NetworkDirectDNSTests {
+    @Test("Encodes a standard recursive A query and rejects invalid host names")
+    func encodesAQuery() throws {
+        let packet = try #require(NetworkDirectDNS.encodeAQuery(host: "API.Example.com.", transactionID: 0x1A2B))
+        let expected: [UInt8] = [
+            0x1A, 0x2B, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            3, 0x61, 0x70, 0x69, 7, 0x65, 0x78, 0x61, 0x6D, 0x70, 0x6C, 0x65, 3, 0x63, 0x6F, 0x6D, 0x00,
+            0x00, 0x01, 0x00, 0x01,
+        ]
+        #expect(packet == expected)
+        #expect(NetworkDirectDNS.encodeAQuery(host: "", transactionID: 1) == nil)
+        #expect(NetworkDirectDNS.encodeAQuery(host: "a..b", transactionID: 1) == nil)
+        #expect(NetworkDirectDNS.encodeAQuery(host: String(repeating: "a", count: 64) + ".com", transactionID: 1) == nil)
+    }
+
+    @Test("Decodes direct A records and CNAME chains with compression pointers")
+    func decodesDirectAndCNAMEChain() throws {
+        let direct = Self.makeResponse(
+            transactionID: 0x4242,
+            questionHost: "api.example.com",
+            answers: [
+                .a(ownerOffset: 12, ip: (100, 64, 0, 10)),
+                .a(ownerOffset: 12, ip: (100, 64, 0, 11)),
+            ]
+        )
+        #expect(
+            try NetworkDirectDNS.decodeAResponse(direct, expectedTransactionID: 0x4242, queriedHost: "api.example.com")
+                == ["100.64.0.10", "100.64.0.11"]
+        )
+
+        // api.example.com -> CNAME edge.example.net -> A 100.64.0.58 (using compression pointers)
+        let chained = Self.makeCNAMEChainResponse(
+            transactionID: 0x5555,
+            questionHost: "api.example.com",
+            cnameTarget: "edge.example.net",
+            ip: (100, 64, 0, 58)
+        )
+        #expect(
+            try NetworkDirectDNS.decodeAResponse(chained, expectedTransactionID: 0x5555, queriedHost: "api.example.com")
+                == ["100.64.0.58"]
+        )
+    }
+
+    @Test("Rejects mismatched transaction IDs, non-responses, error RCODEs and truncated packets")
+    func rejectsInvalidHeaderResponses() {
+        let valid = Self.makeResponse(
+            transactionID: 0x1111, questionHost: "api.example.com", answers: [.a(ownerOffset: 12, ip: (100, 64, 0, 1))]
+        )
+        #expect(throws: NetworkDirectDNS.DecodeError.mismatchedTransactionID) {
+            try NetworkDirectDNS.decodeAResponse(valid, expectedTransactionID: 0x2222)
+        }
+
+        var notResponse = valid
+        notResponse[2] = 0x01 // QR = 0
+        #expect(throws: NetworkDirectDNS.DecodeError.notAResponse) {
+            try NetworkDirectDNS.decodeAResponse(notResponse, expectedTransactionID: 0x1111)
+        }
+
+        var nxdomain = valid
+        nxdomain[3] = 0x83 // RCODE = 3 (NXDOMAIN)
+        #expect(throws: NetworkDirectDNS.DecodeError.errorResponse(rcode: 3)) {
+            try NetworkDirectDNS.decodeAResponse(nxdomain, expectedTransactionID: 0x1111)
+        }
+
+        var truncatedFlag = valid
+        truncatedFlag[2] = 0x83 // QR=1, TC=1, RD=1
+        #expect(throws: NetworkDirectDNS.DecodeError.truncatedMessage) {
+            try NetworkDirectDNS.decodeAResponse(truncatedFlag, expectedTransactionID: 0x1111)
+        }
+
+        #expect(throws: NetworkDirectDNS.DecodeError.truncated) {
+            try NetworkDirectDNS.decodeAResponse([0x11, 0x11, 0x81], expectedTransactionID: 0x1111)
+        }
+    }
+
+    @Test("Rejects out-of-bounds and looping compression pointers")
+    func rejectsMalformedPointers() {
+        // Out-of-bounds pointer in question section (offset 12 -> 0x3FF)
+        let oob: [UInt8] = [
+            0x00, 0x01, 0x81, 0x80, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0xC3, 0xFF, 0x00, 0x01, 0x00, 0x01,
+        ]
+        #expect(throws: NetworkDirectDNS.DecodeError.invalidPointer) {
+            try NetworkDirectDNS.decodeAResponse(oob, expectedTransactionID: 1)
+        }
+
+        // Self-looping pointer at offset 12 -> offset 12
+        let selfLoop: [UInt8] = [
+            0x00, 0x01, 0x81, 0x80, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0xC0, 0x0C, 0x00, 0x01, 0x00, 0x01,
+        ]
+        #expect(throws: NetworkDirectDNS.DecodeError.pointerLoop) {
+            try NetworkDirectDNS.decodeAResponse(selfLoop, expectedTransactionID: 1)
+        }
+
+        // Two-hop pointer cycle: offset 12 -> offset 14 -> offset 12
+        let twoHopLoop: [UInt8] = [
+            0x00, 0x01, 0x81, 0x80, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0xC0, 0x0E, 0xC0, 0x0C, 0x00, 0x01, 0x00, 0x01,
+        ]
+        #expect(throws: NetworkDirectDNS.DecodeError.pointerLoop) {
+            try NetworkDirectDNS.decodeAResponse(twoHopLoop, expectedTransactionID: 1)
+        }
+    }
+
+    @Test("Parses IPv4 nameservers from resolv.conf in order, skipping comments, IPv6 and duplicates")
+    func parsesResolvConf() {
+        let text = """
+        # Generated by system
+        search example.com
+        nameserver 192.0.2.53 # inline comment
+        nameserver 2001:db8::53
+        nameserver\t198.51.100.53 ; semicolon comment
+        nameserver 192.0.2.53
+        nameserver not-an-ip
+        ; nameserver 203.0.113.1
+        nameserver 203.0.113.53
+        """
+        #expect(NetworkDirectDNS.parseResolvConf(text) == [
+            .init(host: "192.0.2.53"),
+            .init(host: "198.51.100.53"),
+            .init(host: "203.0.113.53"),
+        ])
+    }
+
+    @Test("Classifies private, CGNAT, local and public IP addresses accurately", arguments: [
+        ("10.0.0.1", NetworkDirectDNS.AddressClassification.private),
+        ("172.15.255.255", .public),
+        ("172.16.0.1", .private),
+        ("172.31.255.254", .private),
+        ("172.32.0.1", .public),
+        ("192.168.1.1", .private),
+        ("100.63.255.255", .public),
+        ("100.64.0.1", .private),
+        ("100.127.255.254", .private),
+        ("100.128.0.1", .public),
+        ("127.0.0.1", .local),
+        ("169.254.1.1", .local),
+        ("192.0.2.10", .public),
+        ("198.51.100.20", .public),
+        ("::ffff:100.64.0.5", .private),
+        ("fc00::1", .private),
+        ("2001:db8::1", .public),
+    ] as [(String, NetworkDirectDNS.AddressClassification)])
+    func classifiesAddresses(address: String, expected: NetworkDirectDNS.AddressClassification) {
+        #expect(NetworkDirectDNS.classify(address: address) == expected)
+    }
+
+    @Test("Public-only detection requires every resolved address to be public")
+    func detectsPublicOnly() {
+        #expect(NetworkDirectDNS.isPublicOnly(["192.0.2.10", "198.51.100.20"]))
+        #expect(!NetworkDirectDNS.isPublicOnly(["100.64.0.10", "192.0.2.10"]))
+        #expect(!NetworkDirectDNS.isPublicOnly(["10.0.0.5"]))
+        #expect(!NetworkDirectDNS.isPublicOnly(["127.0.0.1"]))
+        #expect(!NetworkDirectDNS.isPublicOnly([]))
+    }
+
+    @Test("Identifies IP literals and local-only host names that should stay on the system resolver", arguments: [
+        ("127.0.0.1", true), ("192.0.2.1", true), ("::1", true), ("[::1]", true),
+        ("localhost", true), ("LOCALHOST.", true), ("api.localhost", true), ("ada-mac.local", true),
+        ("api.example.com", false), ("local.example.com", false),
+    ] as [(String, Bool)])
+    func identifiesLocalOrLiteral(host: String, expected: Bool) {
+        #expect(NetworkDirectDNS.isLocalOrLiteral(host) == expected)
+    }
+
+    @Test("Absorbs initial and identical network path snapshots and emits only real changes")
+    func filtersRedundantNetworkPathSnapshots() {
+        let base = RemoteListenAddresses.PathSignature(
+            status: "satisfied",
+            interfaces: ["en0:wifi"],
+            gateways: ["192.0.2.1:0"],
+            supportsDNS: true,
+            supportsIPv4: true,
+            supportsIPv6: false,
+            localAddresses: [RemoteListenAddress(address: "192.0.2.10")],
+            nameservers: ["192.0.2.53"]
+        )
+        #expect(!RemoteListenAddresses.shouldEmitChange(previous: nil, current: base))
+        #expect(!RemoteListenAddresses.shouldEmitChange(previous: base, current: base))
+
+        let vpnChanged = RemoteListenAddresses.PathSignature(
+            status: "satisfied",
+            interfaces: ["en0:wifi", "utun4:other"],
+            gateways: ["192.0.2.1:0"],
+            supportsDNS: true,
+            supportsIPv4: true,
+            supportsIPv6: false,
+            localAddresses: [RemoteListenAddress(address: "192.0.2.10")],
+            nameservers: ["192.0.2.53"]
+        )
+        #expect(RemoteListenAddresses.shouldEmitChange(previous: base, current: vpnChanged))
+
+        let dnsChanged = RemoteListenAddresses.PathSignature(
+            status: "satisfied",
+            interfaces: ["en0:wifi"],
+            gateways: ["192.0.2.1:0"],
+            supportsDNS: true,
+            supportsIPv4: true,
+            supportsIPv6: false,
+            localAddresses: [RemoteListenAddress(address: "192.0.2.10")],
+            nameservers: ["198.51.100.53"]
+        )
+        #expect(RemoteListenAddresses.shouldEmitChange(previous: base, current: dnsChanged))
+    }
+
+    @Test("Extracts POSIX errno codes from NIO, POSIX and Foundation errors")
+    func extractsPOSIXErrno() async throws {
+        #expect(NetworkPOSIXErrno.code(from: IOError(errnoCode: ECONNRESET, reason: "reset")) == ECONNRESET)
+        #expect(NetworkPOSIXErrno.code(from: POSIXError(.EADDRINUSE)) == EADDRINUSE)
+        #expect(NetworkPOSIXErrno.code(from: NSError(domain: NSPOSIXErrorDomain, code: Int(ETIMEDOUT))) == ETIMEDOUT)
+        #expect(NetworkPOSIXErrno.code(from: NetworkDirectDNS.QueryError.timedOut) == nil)
+
+        // Obtain a real NIOConnectionError by dialing a closed loopback port (ECONNREFUSED).
+        let probe = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+            .bind(host: "127.0.0.1", port: 0).get()
+        let closedPort = try #require(probe.localAddress?.port)
+        try await probe.close()
+        do {
+            let channel = try await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+                .connect(host: "127.0.0.1", port: closedPort).get()
+            try await channel.close()
+            Issue.record("Expected connecting to a closed port to fail")
+        } catch {
+            #expect(NetworkPOSIXErrno.code(from: error) == ECONNREFUSED)
+        }
+    }
+
+    private enum AnswerSpec {
+        case a(ownerOffset: UInt16, ip: (UInt8, UInt8, UInt8, UInt8))
+    }
+
+    private static func makeResponse(
+        transactionID: UInt16,
+        questionHost: String,
+        answers: [AnswerSpec]
+    ) -> [UInt8] {
+        var packet = NetworkDirectDNS.encodeAQuery(host: questionHost, transactionID: transactionID)!
+        packet[2] = 0x81 // QR=1, RD=1
+        packet[3] = 0x80 // RA=1, RCODE=0
+        packet[6] = UInt8(answers.count >> 8)
+        packet[7] = UInt8(answers.count & 0xFF)
+        for answer in answers {
+            switch answer {
+            case let .a(ownerOffset, ip):
+                packet.append(0xC0 | UInt8((ownerOffset >> 8) & 0x3F))
+                packet.append(UInt8(ownerOffset & 0xFF))
+                packet.append(contentsOf: [0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3C, 0x00, 0x04])
+                packet.append(contentsOf: [ip.0, ip.1, ip.2, ip.3])
+            }
+        }
+        return packet
+    }
+
+    static func makeCNAMEChainResponse(
+        transactionID: UInt16,
+        questionHost: String,
+        cnameTarget: String,
+        ip: (UInt8, UInt8, UInt8, UInt8)
+    ) -> [UInt8] {
+        var packet = NetworkDirectDNS.encodeAQuery(host: questionHost, transactionID: transactionID)!
+        packet[2] = 0x81
+        packet[3] = 0x80
+        packet[6] = 0x00
+        packet[7] = 0x02 // 2 answers: CNAME + A
+
+        // Answer 1: pointer to question name (offset 12) -> CNAME cnameTarget
+        var targetWire: [UInt8] = []
+        for label in cnameTarget.split(separator: ".") {
+            let bytes = Array(label.utf8)
+            targetWire.append(UInt8(bytes.count))
+            targetWire.append(contentsOf: bytes)
+        }
+        targetWire.append(0x00)
+
+        packet.append(contentsOf: [0xC0, 0x0C])
+        packet.append(contentsOf: [0x00, 0x05, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3C])
+        packet.append(UInt8(targetWire.count >> 8))
+        packet.append(UInt8(targetWire.count & 0xFF))
+        let cnameOffset = UInt16(packet.count)
+        packet.append(contentsOf: targetWire)
+
+        // Answer 2: pointer to CNAME target -> A ip
+        packet.append(0xC0 | UInt8((cnameOffset >> 8) & 0x3F))
+        packet.append(UInt8(cnameOffset & 0xFF))
+        packet.append(contentsOf: [0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3C, 0x00, 0x04])
+        packet.append(contentsOf: [ip.0, ip.1, ip.2, ip.3])
+        return packet
     }
 }
 
@@ -399,13 +692,141 @@ struct NetworkSharingListenerTests {
         await service.stopListening()
     }
 
-    @Test("A TLS hello is closed at once, so iOS goes on to http without waiting")
+    @Test("A TLS hello is closed at once across partial reads and repeated attempts before a PAC fetch")
     func closesTLS() async throws {
         let sharing = try await LoopbackSharing()
-        let client = try await sharing.client()
-        try await client.send("\u{16}\u{03}\u{01}")
-        #expect(await client.receive(until: nil).isEmpty)
+        // Partial first byte (0x16 alone), then second ClientHello, mirroring iOS before each PAC fetch.
+        let first = try await sharing.client()
+        try await first.send("\u{16}")
+        #expect(await first.receive(until: nil).isEmpty)
+
+        let second = try await sharing.client()
+        try await second.send("\u{16}\u{03}\u{01}\u{00}\u{05}hello")
+        #expect(await second.receive(until: nil).isEmpty)
+
+        let pacClient = try await sharing.client()
+        try await pacClient.send("GET /code HTTP/1.1\r\nHost: 127.0.0.1:\(sharing.port)\r\n\r\n")
+        let pacResponse = await pacClient.receive(until: nil)
+        #expect(pacResponse.contains("200 OK"))
+        #expect(pacResponse.contains("FindProxyForURL"))
         await sharing.service.stopListening()
+    }
+
+    @Test("Shared domains resolve through direct UDP DNS instead of system getaddrinfo", .timeLimit(.minutes(1)))
+    func resolvesViaDirectUDP() async throws {
+        let echo = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+            .childChannelInitializer { channel in
+                channel.eventLoop.makeCompletedFuture { try channel.pipeline.syncOperations.addHandler(EchoHandler()) }
+            }
+            .bind(host: "127.0.0.1", port: 0).get()
+        let echoPort = try #require(echo.localAddress?.port)
+
+        let dnsServer = try await LocalDNSServer(ip: (127, 0, 0, 1))
+        let sharing = try await LoopbackSharing(
+            domains: ["example.invalid"],
+            directDNSNameservers: [.init(host: "127.0.0.1", port: dnsServer.port)]
+        )
+
+        let client = try await sharing.client()
+        try await client.send("CONNECT api.example.invalid:\(echoPort) HTTP/1.1\r\n\r\nping")
+        #expect(await client.receive(until: "ping") == "HTTP/1.1 200 Connection Established\r\n\r\nping")
+        #expect(dnsServer.queriedNames == ["api.example.invalid"])
+
+        await sharing.service.stopListening()
+        try await dnsServer.close()
+        try await echo.close()
+    }
+
+    @Test("Direct UDP DNS results still enforce admitsServer before connecting", .timeLimit(.minutes(1)))
+    func refusesLoopbackFromDirectUDP() async throws {
+        let echo = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+            .childChannelInitializer { channel in
+                channel.eventLoop.makeCompletedFuture { try channel.pipeline.syncOperations.addHandler(EchoHandler()) }
+            }
+            .bind(host: "127.0.0.1", port: 0).get()
+        let echoPort = try #require(echo.localAddress?.port)
+
+        let dnsServer = try await LocalDNSServer(ip: (127, 0, 0, 1))
+        let sharing = try await LoopbackSharing(
+            domains: ["example.invalid"],
+            admitsServer: { !NetworkSharingConnectionHandler.isThisMacOnly($0) },
+            directDNSNameservers: [.init(host: "127.0.0.1", port: dnsServer.port)]
+        )
+
+        let client = try await sharing.client()
+        try await client.send("CONNECT api.example.invalid:\(echoPort) HTTP/1.1\r\n\r\n")
+        #expect(await client.receive(until: nil).contains("403 Forbidden"))
+        #expect(dnsServer.queriedNames == ["api.example.invalid"])
+
+        await sharing.service.stopListening()
+        try await dnsServer.close()
+        try await echo.close()
+    }
+
+    @Test("A network change closes active relays immediately", .timeLimit(.minutes(1)))
+    func closesRelaysOnNetworkChange() async throws {
+        let echo = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+            .childChannelInitializer { channel in
+                channel.eventLoop.makeCompletedFuture { try channel.pipeline.syncOperations.addHandler(EchoHandler()) }
+            }
+            .bind(host: "127.0.0.1", port: 0).get()
+        let echoPort = try #require(echo.localAddress?.port)
+
+        let (changesStream, changesContinuation) = AsyncStream<Void>.makeStream()
+        let sharing = try await LoopbackSharing(networkChanges: { changesStream })
+
+        let client = try await sharing.client()
+        try await client.send("CONNECT 127.0.0.1:\(echoPort) HTTP/1.1\r\n\r\nready")
+        #expect(await client.receive(until: "ready") == "HTTP/1.1 200 Connection Established\r\n\r\nready")
+
+        changesContinuation.yield()
+        #expect(await client.receive(until: nil).isEmpty)
+
+        changesContinuation.finish()
+        await sharing.service.stopListening()
+        try await echo.close()
+    }
+
+    @Test("Capture traffic proxy also resolves upstream domains through direct UDP DNS", .timeLimit(.minutes(1)))
+    func captureProxyResolvesViaDirectUDP() async throws {
+        let upstream = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+            .childChannelInitializer { channel in
+                channel.eventLoop.makeCompletedFuture {
+                    try channel.pipeline.syncOperations.addHandler(StaticHTTPResponseHandler())
+                }
+            }
+            .bind(host: "127.0.0.1", port: 0).get()
+        let upstreamPort = try #require(upstream.localAddress?.port)
+
+        let dnsServer = try await LocalDNSServer(ip: (127, 0, 0, 1))
+        let proxy = try NetworkProxyServer(
+            directDNSNameservers: { [.init(host: "127.0.0.1", port: dnsServer.port)] },
+            eventSink: { _ in }
+        )
+        let endpoint = try await proxy.start()
+
+        let (stream, continuation) = AsyncStream<String>.makeStream()
+        let clientChannel = try await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+            .channelInitializer { channel in
+                channel.eventLoop.makeCompletedFuture {
+                    try channel.pipeline.syncOperations.addHandler(CollectHandler(continuation: continuation))
+                }
+            }
+            .connect(host: endpoint.host, port: endpoint.port).get()
+        let client = TextClient(channel: clientChannel, stream: stream)
+
+        try await client.send(
+            "GET http://api.example.invalid:\(upstreamPort)/ping HTTP/1.1\r\nHost: api.example.invalid:\(upstreamPort)\r\nConnection: close\r\n\r\n"
+        )
+        let response = await client.receive(until: "pong")
+        #expect(response.contains("200 OK"))
+        #expect(response.hasSuffix("pong"))
+        #expect(dnsServer.queriedNames == ["api.example.invalid"])
+
+        try? await clientChannel.close()
+        await proxy.stop()
+        try await dnsServer.close()
+        try await upstream.close()
     }
 
     @Test("A name that leads to this Mac itself is refused", arguments: [
@@ -497,7 +918,7 @@ private struct Fixture {
         _ path: String, from source: String, browser: Bool = false, userAgent: String = "Mozilla/5.0 (iPhone)",
         language: String = "en", mac: String = "192.0.2.1", cookie: String? = nil
     ) async throws -> String {
-        let head = "GET \(path) HTTP/1.1\r\nHost: \(mac):7341\r\nUser-Agent: \(userAgent)\r\n"
+        let head = "GET \(path) HTTP/1.1\r\nHost: \(mac):7412\r\nUser-Agent: \(userAgent)\r\n"
             + "Accept: \(browser ? "text/html" : "*/*")\r\nAccept-Language: \(language)"
             + (cookie.map { "\r\nCookie: a=b; \(NetworkSharingRequest.deviceCookie)=\($0)" } ?? "")
         let request = try #require(NetworkSharingRequest(head: Array(head.utf8)))
@@ -537,18 +958,31 @@ private struct LoopbackSharing {
             .appendingPathComponent("network-sharing-\(UUID().uuidString)", isDirectory: true)
     }
 
-    static func service(directory: URL) -> NetworkSharingService {
+    static func service(
+        directory: URL,
+        networkChanges: @escaping @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } },
+        admitsServer: @escaping @Sendable (String) -> Bool = { _ in true },
+        directDNSNameservers: [NetworkDirectDNS.Nameserver] = []
+    ) -> NetworkSharingService {
         NetworkSharingService(
             directory: directory,
             listener: NetworkSharingListener(
                 listenAddresses: { [RemoteListenAddress(address: "127.0.0.1")] },
-                networkChanges: { AsyncStream { $0.finish() } },
-                admitsServer: { _ in true }, retryDelay: .milliseconds(10)
+                networkChanges: networkChanges,
+                admitsServer: admitsServer,
+                retryDelay: .milliseconds(10),
+                changeDebounce: .zero,
+                directDNSNameservers: { directDNSNameservers }
             )
         )
     }
 
-    init() async throws {
+    init(
+        domains: [String] = ["127.0.0.1"],
+        networkChanges: @escaping @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } },
+        admitsServer: @escaping @Sendable (String) -> Bool = { _ in true },
+        directDNSNameservers: [NetworkDirectDNS.Nameserver] = []
+    ) async throws {
         let directory = Self.directory()
         // A port the system says is free now; the service takes the next one if that changed.
         let probe = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
@@ -556,13 +990,18 @@ private struct LoopbackSharing {
         let free = try #require(probe.localAddress?.port)
         try await probe.close()
         try NetworkSharingStore(directory: directory).save(.init(
-            port: free, domains: ["127.0.0.1"],
+            port: free, domains: domains,
             devices: [.init(
                 id: Self.deviceID, code: "code", kind: .iphone, addedAt: Date(), host: "127.0.0.1", port: free,
                 ipAddress: "127.0.0.1", lastUsedAt: Date()
             )]
         ))
-        service = Self.service(directory: directory)
+        service = Self.service(
+            directory: directory,
+            networkChanges: networkChanges,
+            admitsServer: admitsServer,
+            directDNSNameservers: directDNSNameservers
+        )
         port = try await service.setEnabled(true).port
     }
 
@@ -611,5 +1050,88 @@ private final class EchoHandler: ChannelInboundHandler {
     typealias InboundIn = ByteBuffer
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         context.writeAndFlush(data, promise: nil)
+    }
+}
+
+private final class StaticHTTPResponseHandler: ChannelInboundHandler {
+    typealias InboundIn = ByteBuffer
+    typealias OutboundOut = ByteBuffer
+    func channelRead(context: ChannelHandlerContext, data _: NIOAny) {
+        let reply = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\npong"
+        context.writeAndFlush(wrapOutboundOut(ByteBuffer(string: reply))).whenComplete { _ in
+            context.close(promise: nil)
+        }
+    }
+}
+
+/// Minimal local UDP DNS server returning a CNAME + A answer for every query it receives.
+private final class LocalDNSServer: Sendable {
+    let channel: any Channel
+    let port: Int
+    private let log: QueryLog
+
+    var queriedNames: [String] { log.names }
+
+    init(ip: (UInt8, UInt8, UInt8, UInt8)) async throws {
+        let storage = QueryLog()
+        let channel = try await DatagramBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+            .channelInitializer { channel in
+                channel.eventLoop.makeCompletedFuture {
+                    try channel.pipeline.syncOperations.addHandler(Handler(ip: ip, log: storage))
+                }
+            }
+            .bind(host: "127.0.0.1", port: 0)
+            .get()
+        self.channel = channel
+        guard let port = channel.localAddress?.port else {
+            try await channel.close()
+            throw NetworkDirectDNS.QueryError.channelClosed
+        }
+        self.port = port
+        self.log = storage
+    }
+
+    func close() async throws {
+        try await channel.close()
+    }
+
+    private final class QueryLog: Sendable {
+        private let entries = Mutex<[String]>([])
+        var names: [String] { entries.withLock { $0 } }
+        func append(_ name: String) { entries.withLock { $0.append(name) } }
+    }
+
+    private final class Handler: ChannelInboundHandler, @unchecked Sendable {
+        typealias InboundIn = AddressedEnvelope<ByteBuffer>
+        typealias OutboundOut = AddressedEnvelope<ByteBuffer>
+
+        let ip: (UInt8, UInt8, UInt8, UInt8)
+        let log: QueryLog
+
+        init(ip: (UInt8, UInt8, UInt8, UInt8), log: QueryLog) {
+            self.ip = ip
+            self.log = log
+        }
+
+        func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+            let envelope = unwrapInboundIn(data)
+            let bytes = Array(envelope.data.readableBytesView)
+            guard bytes.count >= 12,
+                  let (qname, _) = try? NetworkDirectDNS.decodeName(in: bytes, startingAt: 12)
+            else { return }
+            let qid = UInt16(bytes[0]) << 8 | UInt16(bytes[1])
+            log.append(qname)
+            let response = NetworkDirectDNSTests.makeCNAMEChainResponse(
+                transactionID: qid,
+                questionHost: qname,
+                cnameTarget: "resolved.example.invalid",
+                ip: ip
+            )
+            let reply = AddressedEnvelope(
+                remoteAddress: envelope.remoteAddress,
+                data: ByteBuffer(bytes: response)
+            )
+            context.writeAndFlush(wrapOutboundOut(reply), promise: nil)
+        }
     }
 }

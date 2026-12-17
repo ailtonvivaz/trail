@@ -60,7 +60,7 @@ final class NetworkRawTunnelHandler: ChannelInboundHandler, RemovableChannelHand
     private func closeBoth(context: ChannelHandlerContext, error: any Error) {
         logger.debug(
             "Raw network proxy tunnel closed after relay failure",
-            ["error.type": .type(of: error)]
+            NetworkPOSIXErrno.fields(for: error)
         )
         peer.close(promise: nil)
         context.close(promise: nil)

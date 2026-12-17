@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import TrailRemotePairing
 #if canImport(Network)
 import Network
@@ -50,13 +51,51 @@ enum RemoteListenAddresses {
         TrailRemoteLocalNetwork.isPrivate(address)
     }
 
-    /// Yields whenever the Mac's network changes (Wi-Fi joined or left, cable plugged, address
-    /// changed), so the listener follows the addresses it may listen on.
+    /// Observable snapshot of the Mac's active network path used to filter out redundant
+    /// `NWPathMonitor` callbacks where nothing changed.
+    struct PathSignature: Equatable, Sendable {
+        let status: String
+        let interfaces: [String]
+        let gateways: [String]
+        let supportsDNS: Bool
+        let supportsIPv4: Bool
+        let supportsIPv6: Bool
+        let localAddresses: [RemoteListenAddress]
+        let nameservers: [String]
+    }
+
+    /// True only when a subsequent path snapshot actually differs from the previous one.
+    /// The initial snapshot is absorbed without emitting a change.
+    static func shouldEmitChange(previous: PathSignature?, current: PathSignature) -> Bool {
+        guard let previous else { return false }
+        return previous != current
+    }
+
+    /// Yields whenever the Mac's network changes (Wi-Fi joined or left, cable plugged, address,
+    /// gateway or DNS changed), so listeners follow active addresses and drop stale relays.
     static func networkChanges() -> AsyncStream<Void> {
         #if canImport(Network)
         AsyncStream { continuation in
             let monitor = NWPathMonitor()
-            monitor.pathUpdateHandler = { _ in continuation.yield() }
+            let lastSignature = Mutex<PathSignature?>(nil)
+            monitor.pathUpdateHandler = { path in
+                let signature = PathSignature(
+                    status: String(describing: path.status),
+                    interfaces: Set(path.availableInterfaces.map { "\($0.name):\($0.type)" }).sorted(),
+                    gateways: Set(path.gateways.map { String(describing: $0) }).sorted(),
+                    supportsDNS: path.supportsDNS,
+                    supportsIPv4: path.supportsIPv4,
+                    supportsIPv6: path.supportsIPv6,
+                    localAddresses: current(),
+                    nameservers: NetworkDirectDNS.systemNameservers().map(\.host)
+                )
+                let changed = lastSignature.withLock { previous in
+                    let emit = shouldEmitChange(previous: previous, current: signature)
+                    previous = signature
+                    return emit
+                }
+                if changed { continuation.yield() }
+            }
             continuation.onTermination = { _ in monitor.cancel() }
             monitor.start(queue: DispatchQueue(label: "app.vivaz.trail.remote-listen-addresses"))
         }

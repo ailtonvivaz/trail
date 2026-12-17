@@ -79,7 +79,7 @@ struct RemoteCallerMiddleware: RouterMiddleware {
     }
 }
 
-/// Trail Remote's listener: TLS on the local network (port fixed, default 7321), only while
+/// Trail Remote's listener: TLS on the local network (port fixed, default 7411), only while
 /// remote access is on. It serves the same handlers and streams as the loopback listener, behind
 /// the remote policy (`RemoteRequestSecurityPolicy`): paired clients by their certificate.
 ///

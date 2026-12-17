@@ -175,7 +175,7 @@ struct HostConnectionTests {
     private static let pairedMac = TrailHost.remote(
         id: "daemon-remote",
         name: "Other Mac",
-        endpoint: TrailRemoteEndpoint(host: "192.168.0.7", port: 7321, authorityFingerprint: "abcdef", clientIdentity: nil)
+        endpoint: TrailRemoteEndpoint(host: "192.168.0.7", port: 7411, authorityFingerprint: "abcdef", clientIdentity: nil)
     )
 
     private func makeConnection(

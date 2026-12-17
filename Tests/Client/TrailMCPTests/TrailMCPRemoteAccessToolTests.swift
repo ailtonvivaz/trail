@@ -91,7 +91,7 @@ struct TrailMCPRemoteAccessToolTests {
         TrailRemoteAccessStatus(
             enabled: true,
             listening: true,
-            port: 7321,
+            port: 7411,
             addresses: ["192.168.1.20"],
             daemonID: "d1",
             fingerprint: "ab",

@@ -30,7 +30,7 @@ struct TrailRemoteCommandTests {
     func statusText() async throws {
         let backend = RemoteCLIBackend()
         try await TrailCommand.execute(arguments: ["remote", "status"], environment: backend.environment())
-        #expect(backend.output.contains("Remote access: on, port 7321"))
+        #expect(backend.output.contains("Remote access: on, port 7411"))
         #expect(backend.output.contains("Addresses: 192.168.1.20"))
         #expect(backend.output.contains("Fingerprint: abcd abcd"))
         #expect(backend.output.contains("r1  Ana's iPhone (iPhone17,1)  nearby, from 192.168.1.30  code 123456"))
@@ -83,7 +83,7 @@ struct TrailRemoteCommandTests {
         let envelope = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let payload = try #require(envelope["data"] as? [String: Any])
         #expect(payload["enabled"] as? Bool == true)
-        #expect(payload["port"] as? Int == 7321)
+        #expect(payload["port"] as? Int == 7411)
         #expect((payload["clients"] as? [Any])?.count == 1)
     }
 }
@@ -123,7 +123,7 @@ private final class RemoteCLIBackend: Sendable {
         return TrailRemoteAccessStatus(
             enabled: true,
             listening: true,
-            port: 7321,
+            port: 7411,
             addresses: ["192.168.1.20"],
             daemonID: "d1",
             fingerprint: String(repeating: "abcd", count: 16),
