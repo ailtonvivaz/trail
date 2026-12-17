@@ -129,9 +129,11 @@ package struct AndroidRunnerLauncher: Sendable {
         if error is CancellationError { return error }
         let underlying: TrailError
         let message: String
+        let reason: RunnerReinstallFailureReason
         switch error {
         case let exited as RunnerExitedBeforeReady:
             underlying = exited.error
+            reason = .runnerNotStarting
             message = "The Android Runner did not start even after Trail installed it again. "
                 + "Another Trail or a person may be replacing or removing it on this device. "
                 + "Close the other Trail that uses this device, or uninstall "
@@ -139,9 +141,11 @@ package struct AndroidRunnerLauncher: Sendable {
         case let failure as SessionSetupFailure where failure.error.code == .runnerIncompatible:
             underlying = failure.error
             message = Self.stillIncompatibleMessage
+            reason = .runnerStillIncompatible
         case let trailError as TrailError where trailError.code == .runnerIncompatible:
             underlying = trailError
             message = Self.stillIncompatibleMessage
+            reason = .runnerStillIncompatible
         case let installer as AndroidRunnerInstallerError
             where installer.diagnostic.code == "android_runner_install_failed"
                 || installer.diagnostic.code == "android_runner_uninstall_failed":
@@ -152,8 +156,11 @@ package struct AndroidRunnerLauncher: Sendable {
                     + "Check the device allows installs over USB or adb, free its storage, or uninstall "
                     + "\(AndroidRunnerLaunchRequest.runnerApplicationID) from the device, then open it again.",
                 retryable: false,
-                details: diagnostic.fields.map { TrailErrorDetail(key: $0.key, value: $0.value) }
-                    + [.init(key: "reinstallAttempted", value: "true")]
+                details: Self.withoutReason(diagnostic.fields.map { TrailErrorDetail(key: $0.key, value: $0.value) })
+                    + [
+                        .init(key: "reinstallAttempted", value: "true"),
+                        .init(key: "reason", value: RunnerReinstallFailureReason.runnerInstallRefused.rawValue),
+                    ]
             )
             return mapped
         default:
@@ -163,8 +170,9 @@ package struct AndroidRunnerLauncher: Sendable {
             code: underlying.code,
             message: message,
             retryable: false,
-            details: underlying.details + [
+            details: Self.withoutReason(underlying.details) + [
                 .init(key: "reinstallAttempted", value: "true"),
+                .init(key: "reason", value: reason.rawValue),
                 .init(key: "cause", value: underlying.message),
             ]
         )
@@ -172,6 +180,21 @@ package struct AndroidRunnerLauncher: Sendable {
             return SessionSetupFailure(error: mapped, resourceAbsenceProven: failure.resourceAbsenceProven)
         }
         return mapped
+    }
+
+    /// The `reason` detail of a definite Runner failure: clients word it (the apps say what to do).
+    private enum RunnerReinstallFailureReason: String {
+        /// The Runner's process exits even after a fresh install.
+        case runnerNotStarting = "runner_not_starting"
+        /// The Runner answers with another build's identity even after a fresh install.
+        case runnerStillIncompatible = "runner_still_incompatible"
+        /// The device refused the install or the uninstall before it.
+        case runnerInstallRefused = "runner_install_refused"
+    }
+
+    /// `details` without a `reason`: the definite failure names its own.
+    private static func withoutReason(_ details: [TrailErrorDetail]) -> [TrailErrorDetail] {
+        details.filter { $0.key != "reason" }
     }
 
     private static let stillIncompatibleMessage =

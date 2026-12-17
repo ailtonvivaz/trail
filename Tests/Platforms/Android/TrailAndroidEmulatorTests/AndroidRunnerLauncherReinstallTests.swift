@@ -58,6 +58,7 @@ struct AndroidRunnerLauncherReinstallTests {
             #expect(error.message.contains("installed it again"))
             #expect(error.message.contains("app.vivaz.trail.runner"))
             #expect(error.details.contains { $0.key == "reinstallAttempted" })
+            #expect(error.details.filter { $0.key == "reason" } == [.init(key: "reason", value: "runner_not_starting")])
             #expect(!error.retryable)
         }
 
@@ -75,6 +76,29 @@ struct AndroidRunnerLauncherReinstallTests {
             #expect(failure.error.code == .runnerIncompatible)
             #expect(!failure.error.retryable)
             #expect(failure.error.message.contains("still another build"))
+            #expect(
+                failure.error.details.filter { $0.key == "reason" }
+                    == [.init(key: "reason", value: "runner_still_incompatible")]
+            )
+        }
+
+        #expect(fixture.script.startCount == 2)
+    }
+
+    @Test("A device that refuses the reinstall is a definite failure that names it")
+    func refusedReinstallIsDefinite() async throws {
+        let fixture = try LauncherFixture(attempts: [.healthy, .runnerMissing, .healthy])
+        _ = try await fixture.launch()
+        await fixture.device.uninstall()
+        await fixture.device.refuseInstalls()
+
+        do {
+            _ = try await fixture.launch()
+            Issue.record("Expected the open to fail.")
+        } catch let error as TrailError {
+            #expect(error.code == .runnerInstallFailed)
+            #expect(!error.retryable)
+            #expect(error.details.filter { $0.key == "reason" } == [.init(key: "reason", value: "runner_install_refused")])
         }
 
         #expect(fixture.script.startCount == 2)
@@ -219,6 +243,9 @@ private actor LauncherDevice: AndroidCommandExecuting {
     private(set) var probeCount = 0
     private(set) var installCount = 0
     private var installed = true
+    private var refusesInstalls = false
+
+    func refuseInstalls() { refusesInstalls = true }
 
     func uninstall() {
         installed = false
@@ -240,6 +267,13 @@ private actor LauncherDevice: AndroidCommandExecuting {
         }
         if arguments.contains("install") {
             installCount += 1
+            if refusesInstalls {
+                return AndroidCommandResult(
+                    termination: .exited(1),
+                    standardOutput: "Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]\n",
+                    standardError: ""
+                )
+            }
             installed = true
             installedDigest = LauncherFixture.digest
             return ok("Success\n")
