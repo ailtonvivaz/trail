@@ -225,6 +225,9 @@ actor SessionSlot {
     /// Letting go between tries would raise a holder change per try, which wakes the keeper at once
     /// (a retry storm) and lets another Trail take the device in the gap.
     private var ownershipEarned = false
+    /// Another Trail held the device, or it was disconnected, since the last generation: the next
+    /// creation tells the adapter (`SessionAdapter.deviceReturned`).
+    private var deviceLeftSinceLastGeneration = false
     /// Whether the user asked this daemon to keep using the device (`RuntimeCoordinator.useDevice`).
     /// A physical device's ownership is its use: with no request, a slot that goes vacant lets the
     /// device go even when the ownership was earned. A virtual device's ownership stays sticky.
@@ -477,7 +480,12 @@ actor SessionSlot {
             switch phase {
             case .vacant:
                 if ownership == nil {
-                    ownership = try ownershipRegistry.acquire(deviceID)
+                    do {
+                        ownership = try ownershipRegistry.acquire(deviceID)
+                    } catch let error as TrailError where error.code == .deviceInUse {
+                        deviceLeftSinceLastGeneration = true
+                        throw error
+                    }
                     ownershipEarned = false
                 }
                 return try await enqueueCreation(owner: owner)
@@ -585,6 +593,7 @@ actor SessionSlot {
             return nil
         }
         surrendering = true
+        deviceLeftSinceLastGeneration = true
         switch phase {
         case .vacant, .closed:
             giveOwnershipBack()
@@ -622,6 +631,7 @@ actor SessionSlot {
         guard let held = ownership else { return }
         ownership = nil
         surrendering = false
+        deviceLeftSinceLastGeneration = true
         held.release()
     }
 
@@ -3954,6 +3964,8 @@ actor SessionSlot {
         let policy = policy
         let clock = clock
         let restore = restore
+        let deviceReturned = deviceLeftSinceLastGeneration
+        deviceLeftSinceLastGeneration = false
         let bindingContext: @Sendable (GenerationToken) -> SessionConnectionContext = { [weak self] token in
             self?.sessionConnectionContext(for: token) ?? SessionConnectionContext(
                 selectedApplicationID: { nil },
@@ -3961,6 +3973,7 @@ actor SessionSlot {
             )
         }
         let task = Task { [weak self] in
+            if deviceReturned { await adapter.deviceReturned(deviceID) }
             let outcome = await Self.buildSession(
                 adapter: adapter,
                 deviceID: deviceID,
@@ -4477,6 +4490,7 @@ actor SessionSlot {
             RuntimeLog.session.notice("Session retiring", retiringFields)
         }
         guard phase == .ready, let context = ready else { return }
+        if reason.isDeviceDisconnection { deviceLeftSinceLastGeneration = true }
         lastFailure = reason
         deferredInvalidation = nil
         deferredRouteRetirement = nil

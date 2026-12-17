@@ -291,6 +291,59 @@ struct SessionLeaseReadinessTests {
         }
     }
 
+    @Test("A device disconnected under its Session is announced to the adapter once, before the next generation")
+    func disconnectedDeviceIsAnnouncedOnce() async throws {
+        let fixture = try makeFixture()
+        do {
+            let first = try await fixture.runtime.openSession(deviceID: fixture.device.deviceID, owner: try owner("first"))
+            await first.close()
+            await fixture.runtime.invalidateSession(
+                deviceID: fixture.device.deviceID,
+                reason: .deviceDisconnected(deviceID: fixture.device.deviceID)
+            )
+            let second = try await fixture.runtime.openSession(deviceID: fixture.device.deviceID, owner: try owner("second"))
+            await second.close()
+            let afterReturn = fixture.probe.returnedDevices
+            await fixture.runtime.invalidateSession(deviceID: fixture.device.deviceID, reason: Self.runnerLost)
+            let third = try await fixture.runtime.openSession(deviceID: fixture.device.deviceID, owner: try owner("third"))
+            await third.close()
+
+            #expect(afterReturn == [fixture.device.deviceID])
+            #expect(fixture.probe.returnedDevices == [fixture.device.deviceID])
+            #expect(fixture.probe.createdSessions == 3)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    @Test("A device surrendered to another Trail and taken back is announced to the adapter once")
+    func surrenderedDeviceIsAnnouncedOnce() async throws {
+        let registry = RecordingOwnershipRegistry()
+        let fixture = try makeFixture(ownership: registry)
+        do {
+            let first = try await fixture.runtime.openSession(deviceID: fixture.device.deviceID, owner: try owner("first"))
+            await first.close()
+            let ownershipChanges = registry.ownedDevices()
+            await registry.ask(fixture.device.deviceID)
+            for await owned in ownershipChanges where !owned.contains(fixture.device.deviceID) {
+                break
+            }
+            registry.withdraw(fixture.device.deviceID)
+
+            let second = try await fixture.runtime.openSession(deviceID: fixture.device.deviceID, owner: try owner("second"))
+            await second.close()
+
+            #expect(fixture.probe.returnedDevices == [fixture.device.deviceID])
+            #expect(fixture.probe.createdSessions == 2)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
     /// What a Runner connection does when its Runner dies mid-read: the generation retires and
     /// the read fails with the Runner's error.
     private static func loseRunner(of fixture: Fixture) async throws -> Never {
@@ -310,7 +363,9 @@ struct SessionLeaseReadinessTests {
         let probe: LeaseReadinessProbe
     }
 
-    private func makeFixture() throws -> Fixture {
+    private func makeFixture(
+        ownership: any DeviceOwnershipRegistry = UnsharedDeviceOwnershipRegistry()
+    ) throws -> Fixture {
         let device = try DeviceDescriptor(
             deviceID: DeviceID(namespace: .iOSSimulator, nativeIdentifier: "lease-readiness"),
             platform: .iOS,
@@ -324,8 +379,10 @@ struct SessionLeaseReadinessTests {
         let probe = LeaseReadinessProbe()
         let runtime = try RuntimeCoordinator(
             daemonBootID: "daemon-lease-readiness",
-            adapters: [LeaseReadinessAdapter(device: device, probe: probe)]
+            adapters: [LeaseReadinessAdapter(device: device, probe: probe)],
+            ownership: ownership
         )
+        runtime.startOwnershipWatch()
         return Fixture(runtime: runtime, device: device, probe: probe)
     }
 
@@ -347,6 +404,7 @@ private final class LeaseReadinessProbe: Sendable {
         var fenceFailure: TrailError?
         var fenceFailuresLeft = 0
         var createdSessions = 0
+        var returnedDevices: [DeviceID] = []
         var slowLeaseFence = false
         var slowFencesEntered = 0
     }
@@ -369,6 +427,12 @@ private final class LeaseReadinessProbe: Sendable {
     }
 
     var createdSessions: Int { counts.withLock { $0.createdSessions } }
+
+    var returnedDevices: [DeviceID] { counts.withLock { $0.returnedDevices } }
+
+    func recordReturned(_ deviceID: DeviceID) {
+        counts.withLock { $0.returnedDevices.append(deviceID) }
+    }
 
     func recordSessionCreated() {
         counts.withLock { $0.createdSessions += 1 }
@@ -449,6 +513,10 @@ private struct LeaseReadinessAdapter: SessionAdapter {
         _ = (device, token, policy)
         probe.recordSessionCreated()
         return LeaseReadinessConnection(probe: probe)
+    }
+
+    func deviceReturned(_ deviceID: DeviceID) async {
+        probe.recordReturned(deviceID)
     }
 
     func recoverSessionAbsence(for deviceID: DeviceID) async -> SessionTeardownReport {

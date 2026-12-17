@@ -307,6 +307,38 @@ extension AndroidEmulatorAdapterSessionTests {
         #expect(report.resourceAbsenceProven)
         #expect(fixture.processExecutor.processes.allSatisfy { $0.terminationCount == 1 })
     }
+
+    @Test("A device that returned from outside forgets its Runner install record once on the next Session")
+    func returnedDeviceInvalidatesInstallerOnce() async throws {
+        let fixture = try AdapterFixture(openerOutcomes: [
+            .connection(FakeRecoverableConnection()),
+            .connection(FakeRecoverableConnection()),
+        ])
+
+        await fixture.adapter.deviceReturned(fixture.device.deviceID)
+        let first = try await fixture.adapter.createSession(
+            for: fixture.device,
+            token: fixture.token,
+            policy: .default
+        )
+        _ = await first.shutdown()
+        #expect(await fixture.installer.invalidatedSerials == ["emulator-5554"])
+
+        let secondToken = GenerationToken(
+            daemonBootID: "daemon-1",
+            deviceID: fixture.device.deviceID,
+            bootIdentity: AdapterFixture.bootIdentity,
+            ordinal: 2,
+            sessionID: "session-2"
+        )
+        let second = try await fixture.adapter.createSession(
+            for: fixture.device,
+            token: secondToken,
+            policy: .default
+        )
+        _ = await second.shutdown()
+        #expect(await fixture.installer.invalidatedSerials == ["emulator-5554"])
+    }
 }
 
 private enum AdapterWait {
