@@ -116,7 +116,7 @@ struct TrailRemoteTrustOnFirstUseTests {
 
     @Test("A TOFU endpoint has no expected fingerprint and shares its observation")
     func endpointShape() {
-        let endpoint = TrailRemoteEndpoint.trustingAuthorityOnFirstUse(host: "192.168.0.9", port: 7321)
+        let endpoint = TrailRemoteEndpoint.trustingAuthorityOnFirstUse(host: "192.168.0.9", port: 7411)
         #expect(endpoint.authorityFingerprint.isEmpty)
         #expect(endpoint.observedAuthorityFingerprint == nil)
         _ = endpoint.authorityObservation?.recordIfUnset("ab")

@@ -25,6 +25,10 @@ enum NetworkProxyPipeline {
         clientTLSContext: NIOSSLContext,
         conditionCoordinator: NetworkConditionCoordinator,
         conditionWaitScheduler: NetworkConditionWaitScheduler,
+        directDNSNameservers: @escaping @Sendable () -> [NetworkDirectDNS.Nameserver] = {
+            NetworkDirectDNS.systemNameservers()
+        },
+        directDNSTimeout: TimeAmount = NetworkDirectDNS.defaultTimeout,
         eventSink: @escaping NetworkProxyEventOffer,
         logger: TrailLogger
     ) -> EventLoopFuture<Void> {
@@ -47,6 +51,8 @@ enum NetworkProxyPipeline {
                     clientTLSContext: clientTLSContext,
                     conditionCoordinator: conditionCoordinator,
                     conditionWaitScheduler: conditionWaitScheduler,
+                    directDNSNameservers: directDNSNameservers,
+                    directDNSTimeout: directDNSTimeout,
                     eventSink: eventSink,
                     logger: logger
                 ),
@@ -63,6 +69,8 @@ enum NetworkProxyPipeline {
         clientTLSContext: NIOSSLContext,
         conditionCoordinator: NetworkConditionCoordinator,
         conditionWaitScheduler: NetworkConditionWaitScheduler,
+        directDNSNameservers: @escaping @Sendable () -> [NetworkDirectDNS.Nameserver],
+        directDNSTimeout: TimeAmount,
         eventSink: @escaping NetworkProxyEventOffer,
         logger: TrailLogger,
         flowID: String
@@ -94,6 +102,8 @@ enum NetworkProxyPipeline {
                     clientTLSContext: clientTLSContext,
                     conditionCoordinator: conditionCoordinator,
                     conditionWaitScheduler: conditionWaitScheduler,
+                    directDNSNameservers: directDNSNameservers,
+                    directDNSTimeout: directDNSTimeout,
                     eventSink: eventSink,
                     logger: logger
                 )
@@ -303,6 +313,8 @@ private final class NetworkProxyRequestHandler: ChannelInboundHandler, Removable
     private let clientTLSContext: NIOSSLContext
     private let conditionCoordinator: NetworkConditionCoordinator
     private let conditionWaitScheduler: NetworkConditionWaitScheduler
+    private let directDNSNameservers: @Sendable () -> [NetworkDirectDNS.Nameserver]
+    private let directDNSTimeout: TimeAmount
     private let eventSink: NetworkProxyEventOffer
     private let logger: TrailLogger
 
@@ -320,6 +332,8 @@ private final class NetworkProxyRequestHandler: ChannelInboundHandler, Removable
         clientTLSContext: NIOSSLContext,
         conditionCoordinator: NetworkConditionCoordinator,
         conditionWaitScheduler: NetworkConditionWaitScheduler,
+        directDNSNameservers: @escaping @Sendable () -> [NetworkDirectDNS.Nameserver],
+        directDNSTimeout: TimeAmount,
         eventSink: @escaping NetworkProxyEventOffer,
         logger: TrailLogger
     ) {
@@ -329,6 +343,8 @@ private final class NetworkProxyRequestHandler: ChannelInboundHandler, Removable
         self.clientTLSContext = clientTLSContext
         self.conditionCoordinator = conditionCoordinator
         self.conditionWaitScheduler = conditionWaitScheduler
+        self.directDNSNameservers = directDNSNameservers
+        self.directDNSTimeout = directDNSTimeout
         self.eventSink = eventSink
         self.logger = logger
     }
@@ -476,6 +492,8 @@ private final class NetworkProxyRequestHandler: ChannelInboundHandler, Removable
                         clientTLSContext: self.clientTLSContext,
                         conditionCoordinator: self.conditionCoordinator,
                         conditionWaitScheduler: self.conditionWaitScheduler,
+                        directDNSNameservers: self.directDNSNameservers,
+                        directDNSTimeout: self.directDNSTimeout,
                         eventSink: self.eventSink,
                         logger: self.logger,
                         flowID: request.flowID
@@ -575,11 +593,66 @@ private final class NetworkProxyRequestHandler: ChannelInboundHandler, Removable
             }
 
         let connectStartedAt = DispatchTime.now().uptimeNanoseconds
-        bootstrap.connect(host: target.host, port: target.port).whenComplete { result in
-            context.eventLoop.execute {
+        if NetworkDirectDNS.isLocalOrLiteral(target.host) {
+            dialUpstreamHosts(
+                bootstrap: bootstrap, hosts: [target.host], index: 0, port: target.port,
+                flowID: flowID, connectStartedAt: connectStartedAt, context: context
+            )
+            return
+        }
+        let nameservers = directDNSNameservers()
+        if nameservers.isEmpty {
+            dialUpstreamHosts(
+                bootstrap: bootstrap, hosts: [target.host], index: 0, port: target.port,
+                flowID: flowID, connectStartedAt: connectStartedAt, context: context
+            )
+            return
+        }
+        let eventLoop = context.eventLoop
+        let timeout = directDNSTimeout
+        let loopBound = NIOLoopBound((context: context, bootstrap: bootstrap), eventLoop: eventLoop)
+        Task {
+            let addresses = await NetworkDirectDNS.resolveDirectA(
+                host: target.host,
+                nameservers: nameservers,
+                timeout: timeout,
+                eventLoop: eventLoop,
+                logger: logger
+            )
+            eventLoop.execute {
+                let bound = loopBound.value
+                guard bound.context.channel.isActive else { return }
+                let hosts = addresses.isEmpty ? [target.host] : addresses
+                self.dialUpstreamHosts(
+                    bootstrap: bound.bootstrap, hosts: hosts, index: 0, port: target.port,
+                    flowID: flowID, connectStartedAt: connectStartedAt, context: bound.context
+                )
+            }
+        }
+    }
+
+    private func dialUpstreamHosts(
+        bootstrap: ClientBootstrap,
+        hosts: [String],
+        index: Int,
+        port: Int,
+        flowID: String,
+        connectStartedAt: UInt64,
+        context: ChannelHandlerContext
+    ) {
+        let logger = logger
+        let eventLoop = context.eventLoop
+        let loopBound = NIOLoopBound((context: context, bootstrap: bootstrap), eventLoop: eventLoop)
+        bootstrap.connect(host: hosts[index], port: port).whenComplete { result in
+            eventLoop.execute {
+                let bound = loopBound.value
                 let elapsedMilliseconds = (DispatchTime.now().uptimeNanoseconds - connectStartedAt) / 1_000_000
                 switch result {
                 case .success(let channel):
+                    guard bound.context.channel.isActive else {
+                        channel.close(promise: nil)
+                        return
+                    }
                     logger.debug(
                         "Network proxy connected upstream",
                         ["flow": .id(flowID), "elapsed.ms": .public(Int(elapsedMilliseconds))]
@@ -592,12 +665,12 @@ private final class NetworkProxyRequestHandler: ChannelInboundHandler, Removable
                             // Completes on the upstream's loop; the client context is
                             // only touched from its own.
                             channel.writeAndFlush(part).whenComplete { writeResult in
-                                context.eventLoop.execute {
+                                eventLoop.execute {
                                     switch writeResult {
                                     case .success:
-                                        if self.readsApp { context.read() }
+                                        if self.readsApp { loopBound.value.context.read() }
                                     case .failure(let error):
-                                        self.fail(error, stage: .connect, context: context)
+                                        self.fail(error, stage: .connect, context: loopBound.value.context)
                                     }
                                 }
                             }
@@ -605,9 +678,20 @@ private final class NetworkProxyRequestHandler: ChannelInboundHandler, Removable
                             channel.write(part, promise: nil)
                         }
                     }
-                    if queued.isEmpty { context.read() }
+                    if queued.isEmpty { bound.context.read() }
                 case .failure(let error):
-                    self.fail(error, stage: .connect, context: context)
+                    if index + 1 < hosts.count, bound.context.channel.isActive {
+                        self.dialUpstreamHosts(
+                            bootstrap: bound.bootstrap, hosts: hosts, index: index + 1, port: port,
+                            flowID: flowID, connectStartedAt: connectStartedAt, context: bound.context
+                        )
+                        return
+                    }
+                    logger.debug(
+                        "Network proxy upstream connect failed",
+                        NetworkPOSIXErrno.fields(for: error, base: ["flow": .id(flowID)])
+                    )
+                    self.fail(error, stage: .connect, context: bound.context)
                 }
             }
         }

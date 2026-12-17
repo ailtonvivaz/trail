@@ -42,6 +42,8 @@ actor NetworkProxyServer {
     private let artifactStore: NetworkTrafficArtifactStore?
     private let conditionCoordinator: NetworkConditionCoordinator
     private let conditionWaitScheduler: NetworkConditionWaitScheduler
+    private let directDNSNameservers: @Sendable () -> [NetworkDirectDNS.Nameserver]
+    private let directDNSTimeout: TimeAmount
     private let eventSink: NetworkProxyEventSink
     private let droppedEventSink: NetworkProxyDroppedEventSink
     private let logger: TrailLogger
@@ -59,6 +61,10 @@ actor NetworkProxyServer {
         artifactStore: NetworkTrafficArtifactStore? = nil,
         conditionCoordinator: NetworkConditionCoordinator = NetworkConditionCoordinator(),
         conditionWaitScheduler: NetworkConditionWaitScheduler = .nio,
+        directDNSNameservers: @escaping @Sendable () -> [NetworkDirectDNS.Nameserver] = {
+            NetworkDirectDNS.systemNameservers()
+        },
+        directDNSTimeout: TimeAmount = NetworkDirectDNS.defaultTimeout,
         eventSink: @escaping NetworkProxyEventSink,
         droppedEventSink: @escaping NetworkProxyDroppedEventSink = { _ in }
     ) throws {
@@ -71,6 +77,8 @@ actor NetworkProxyServer {
         self.artifactStore = artifactStore
         self.conditionCoordinator = conditionCoordinator
         self.conditionWaitScheduler = conditionWaitScheduler
+        self.directDNSNameservers = directDNSNameservers
+        self.directDNSTimeout = directDNSTimeout
         self.eventSink = eventSink
         self.droppedEventSink = droppedEventSink
         self.logger = logger
@@ -119,6 +127,8 @@ actor NetworkProxyServer {
             let channels = channels
             let conditionCoordinator = conditionCoordinator
             let conditionWaitScheduler = conditionWaitScheduler
+            let directDNSNameservers = directDNSNameservers
+            let directDNSTimeout = directDNSTimeout
             let sink: NetworkProxyEventOffer = { event in eventPump.offer(event) }
             let handlerLogger = logger
             let clientTLSContext = try NIOSSLContext(
@@ -139,6 +149,8 @@ actor NetworkProxyServer {
                         clientTLSContext: clientTLSContext,
                         conditionCoordinator: conditionCoordinator,
                         conditionWaitScheduler: conditionWaitScheduler,
+                        directDNSNameservers: directDNSNameservers,
+                        directDNSTimeout: directDNSTimeout,
                         eventSink: sink,
                         logger: handlerLogger
                     )

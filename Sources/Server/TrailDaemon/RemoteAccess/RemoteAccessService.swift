@@ -49,7 +49,7 @@ actor RemoteAccessService {
         var port: Int
     }
 
-    static let defaultPort = 7321
+    static let defaultPort = 7411
     private static let logger = TrailLogger(.daemon, "remote-access")
 
     private let directory: URL
@@ -425,7 +425,8 @@ actor RemoteAccessService {
     }
 
     /// Ports tried from the configured one when another process (a second Trail on this Mac)
-    /// holds it: 7321 up to 7340.
+    /// holds it: the next ones up. Network sharing starts at the port after the default one, so with
+    /// both taken each moves past the other.
     static let portAttempts = 20
 
     private static func portInUse(_ error: TrailError) -> Bool {

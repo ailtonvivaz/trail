@@ -52,7 +52,7 @@ struct NetworkSharingSnapshot: Equatable, Sendable {
 /// Devices fetch automatic proxy files over plain HTTP, so whoever can read the Wi-Fi's traffic could take a
 /// device's place and reach the domains; what devices and servers say to each other stays encrypted.
 actor NetworkSharingService {
-    static let defaultPort = 7341
+    static let defaultPort = 7412
     /// Ports tried from the configured one when another process (a second Trail on this Mac) holds it.
     static let portAttempts = 20
     static let invitationLifetime: TimeInterval = 90
@@ -83,8 +83,8 @@ actor NetworkSharingService {
     private var cached: NetworkSharingSettings?
     private var invitations: [String: Invitation] = [:]
     private var openRelays: [String: Int] = [:]
-    /// Devices whose last relay just closed, or that just fetched their automatic proxy file: in use until this
-    /// ends, because apps open and close connections all the time.
+    /// Devices whose last relay just closed: in use until this ends, because apps open and close
+    /// connections all the time.
     private var settling: [String: Task<Void, Never>] = [:]
     private let useGrace: Duration
     /// Devices that fetched their automatic proxy file since they last read a QR code.
@@ -398,10 +398,6 @@ actor NetworkSharingService {
             let macHost = request.host == localHostName() ? request.host : host
             try bind(deviceID: device.id, to: source, host: macHost, port: port)
             setUp.insert(device.id)
-            if openRelays[device.id] == nil {
-                settle(deviceID: device.id)
-                signal.notifyAll()
-            }
             if let model = request.androidModel { try rename(device.id, to: model) }
             return NetworkSharingResponse.proxyFile(domains: try settings().domains, macHost: macHost, port: port)
         default:

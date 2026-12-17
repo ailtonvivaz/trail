@@ -19,13 +19,13 @@ struct TrailNetworkSharingCommandTests {
         let backend = Backend()
         try await TrailCommand.execute(arguments: ["network-sharing"] + arguments, environment: backend.environment())
         #expect(backend.changes == [change].compactMap(\.self))
-        #expect(backend.output.contains("Network sharing: on, at 192.0.2.1 port 7341"))
+        #expect(backend.output.contains("Network sharing: on, at 192.0.2.1 port 7412"))
     }
 
     @Test("Status lists the domains and each device with its use, without control characters in its name")
     func statusText() {
         #expect(NetworkSharingText.describe(Backend.status) == """
-        Network sharing: on, at 192.0.2.1 port 7341
+        Network sharing: on, at 192.0.2.1 port 7412
         Domains: example.com
         Devices:
           share-1  Ada[31m, 192.0.2.20, in use
@@ -40,7 +40,7 @@ struct TrailNetworkSharingCommandTests {
         let backend = Backend()
         try await TrailCommand.execute(arguments: ["network-sharing", "add-device"], environment: backend.environment())
         #expect(backend.output.contains("▀"))
-        #expect(backend.output.contains("Link: http://192.0.2.1:7341/add/token"))
+        #expect(backend.output.contains("Link: http://192.0.2.1:7412/add/token"))
     }
 }
 
@@ -65,7 +65,7 @@ private final class Backend: Sendable {
                 return Self.status
             },
             startNetworkSharingInvitation: {
-                .init(url: "http://192.0.2.1:7341/add/token", expiresAt: Date(timeIntervalSinceNow: 90))
+                .init(url: "http://192.0.2.1:7412/add/token", expiresAt: Date(timeIntervalSinceNow: 90))
             },
             openSessionHold: { _ in throw TrailClientError(code: .internal, message: "unexpected") },
             waitForInterrupt: {},
@@ -77,7 +77,7 @@ private final class Backend: Sendable {
     static let status: TrailNetworkSharingStatus = {
         let date = Date(timeIntervalSince1970: 1_800_000_000)
         return .init(
-            enabled: true, listening: true, port: 7341, addresses: ["192.0.2.1"], domains: ["example.com"],
+            enabled: true, listening: true, port: 7412, addresses: ["192.0.2.1"], domains: ["example.com"],
             devices: [
                 .init(
                     id: "share-1", name: "Ada\u{1B}[31m", kind: .iphone, ipAddress: "192.0.2.20", addedAt: date,

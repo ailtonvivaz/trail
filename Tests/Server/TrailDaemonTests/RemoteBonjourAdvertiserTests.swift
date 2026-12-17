@@ -12,7 +12,7 @@ struct RemoteBonjourAdvertiserTests {
     func txtEntries() {
         let announcement = RemoteBonjourAdvertiser.Announcement(
             name: "Mac",
-            port: 7321,
+            port: 7411,
             daemonID: "d1",
             fingerprint: String(repeating: "ab", count: 32),
             protocolVersion: DaemonWireProtocol.currentText
@@ -24,7 +24,7 @@ struct RemoteBonjourAdvertiserTests {
     @Test("np says whether a nearby pairing request is accepted now")
     func nearbyEntry() {
         var announcement = RemoteBonjourAdvertiser.Announcement(
-            name: "Mac", port: 7321, daemonID: "d1", fingerprint: String(repeating: "ab", count: 32),
+            name: "Mac", port: 7411, daemonID: "d1", fingerprint: String(repeating: "ab", count: 32),
             protocolVersion: DaemonWireProtocol.currentText, nearbyPairing: true
         )
         #expect(announcement.txtEntries.map { "\($0.key)=\($0.value)" }.last == "np=1")
