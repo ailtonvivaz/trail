@@ -41,10 +41,16 @@ package struct IOSFieldEditor: Sendable {
         return candidate.identifier == identifier && candidate.enabled == true && current == role
     }
 
-    package static var unidentified: TrailError {
-        TrailError(code: .targetNotActionable,
-                   message: "Trail couldn’t verify which text field has focus. Check the field before typing.",
-                   details: [.init(key: "reason", value: "focus_not_acquired")])
+    package static var unidentified: TrailError { unidentified(nil) }
+
+    /// `cause` names the check that never held while Trail waited for focus, so a refusal on an app
+    /// nobody here can run still says where focus went.
+    package static func unidentified(_ cause: IOSFocusMiss?) -> TrailError {
+        var details: [TrailErrorDetail] = [.init(key: "reason", value: "focus_not_acquired")]
+        if let cause { details.append(.init(key: "cause", value: cause.rawValue)) }
+        return TrailError(code: .targetNotActionable,
+                          message: "Trail couldn’t verify which text field has focus. Check the field before typing.",
+                          details: details)
     }
 
     package static var unsupportedInsertion: TrailError {
@@ -63,4 +69,33 @@ package struct IOSFieldEditor: Sendable {
         TrailError(code: .actionOutcomeUnknown,
                    message: "The field may have changed. Check its value before trying again.")
     }
+}
+
+/// Why the object holding keyboard focus was not proven to be the requested field. Structure only:
+/// a code, never the app's text.
+package enum IOSFocusMiss: String, Error, Sendable, Equatable {
+    /// The tree's front application is not the one the action names.
+    case otherApplication = "other_application"
+    /// The tree was cut short, so a second holder could be missing from it.
+    case treeTruncated = "tree_truncated"
+    /// No text entry element holds focus.
+    case noFocusHolder = "no_focus_holder"
+    /// More than one text entry element reports focus.
+    case severalFocusHolders = "several_focus_holders"
+    /// The requested identifier is on no element, or on more than one.
+    case identifierNotUnique = "identifier_not_unique"
+    /// Focus is on a text entry element other than the requested field.
+    case focusOnAnotherElement = "focus_on_another_element"
+    /// The element holding focus belongs to another process than the application's.
+    case otherProcess = "other_process"
+    /// The field sits in a list or a list row, where an identifier does not name one field.
+    case insideList = "inside_list"
+    /// The field's identified containers differ from the ones the target was resolved in.
+    case containersDiffer = "containers_differ"
+    /// The field now is another accessibility object than the one the target resolved to.
+    case objectChanged = "object_changed"
+    /// The element at the field's point, before the tap, is not the requested field.
+    case pointOnAnotherElement = "point_on_another_element"
+    /// The field lost focus, or changed, while its value was being replaced.
+    case focusLost = "focus_lost"
 }

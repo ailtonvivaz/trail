@@ -1836,41 +1836,50 @@ extension IOSSimulatorAccessibilityBridge: IOSAccessibilityFieldWriting {
         _ = try hitTest(deviceUDID: deviceID, pointsInScreenPoints: [location], geometry: geometry,
                         view: Self.perceptionView) { captured in
             let candidate = IOSAccessibilitySurfaceAdapter.candidate(try captured.node(index: 0, parentIndex: nil, depth: 0))
-            guard editor.matches(candidate, traits: captured.traitsRaw) else { throw IOSFieldEditor.unidentified }
+            guard editor.matches(candidate, traits: captured.traitsRaw) else {
+                throw IOSFieldEditor.unidentified(.pointOnAnotherElement)
+            }
             identity = captured.identity
         }
-        guard let identity else { throw IOSFieldEditor.unidentified }
+        guard let identity else { throw IOSFieldEditor.unidentified(.pointOnAnotherElement) }
         return identity
     }
 
     package func focusedFieldIdentity(
         deviceID: String, geometry: ScreenGeometry, applicationID: String, editor: IOSFieldEditor
-    ) async throws -> IOSSimulatorFieldIdentity? {
+    ) async throws -> Result<IOSSimulatorFieldIdentity, IOSFocusMiss> {
         try await withTree(deviceUDID: deviceID, geometry: geometry, view: Self.perceptionView) { report, objects, _ in
             let tree = IOSAccessibilitySurfaceAdapter.tree(report, geometry: geometry).attributed()
-            guard let receiver = IOSAccessibilityFocus.receiver(in: tree, editor: editor, applicationID: applicationID)
-            else { return nil }
+            let receiver: IOSAccessibilityTreeNode
+            switch IOSAccessibilityFocus.focusReceiver(in: tree, editor: editor, applicationID: applicationID) {
+            case let .success(node): receiver = node
+            case let .failure(miss): return .failure(miss)
+            }
             let matches = objects.filter { $0.identifier == editor.identifier }
-            guard matches.count == 1, let field = matches.first, field.processID == receiver.processID
-            else { return nil }
-            return field.identity
+            guard matches.count == 1, let field = matches.first else { return .failure(.identifierNotUnique) }
+            guard field.processID == receiver.processID else { return .failure(.otherProcess) }
+            guard let identity = field.identity else { return .failure(.objectChanged) }
+            return .success(identity)
         }
     }
 
     package func replaceFocusedValue(
         deviceID: String, geometry: ScreenGeometry, applicationID: String,
         editor: IOSFieldEditor, identity: IOSSimulatorFieldIdentity, text: String
-    ) async throws -> Bool {
+    ) async throws -> IOSFocusMiss? {
         try await withTree(deviceUDID: deviceID, geometry: geometry, view: Self.perceptionView) { report, objects, token in
             let tree = IOSAccessibilitySurfaceAdapter.tree(report, geometry: geometry).attributed()
-            guard let receiver = IOSAccessibilityFocus.receiver(in: tree, editor: editor, applicationID: applicationID)
-            else { return false }
+            let receiver: IOSAccessibilityTreeNode
+            switch IOSAccessibilityFocus.focusReceiver(in: tree, editor: editor, applicationID: applicationID) {
+            case let .success(node): receiver = node
+            case let .failure(miss): return miss
+            }
             let matches = objects.filter { $0.identifier == editor.identifier }
-            guard matches.count == 1, let field = matches.first, field.identity == identity,
-                  field.processID == receiver.processID
-            else { throw IOSFieldEditor.unidentified }
+            guard matches.count == 1, let field = matches.first else { throw IOSFieldEditor.unidentified(.identifierNotUnique) }
+            guard field.identity == identity else { throw IOSFieldEditor.unidentified(.objectChanged) }
+            guard field.processID == receiver.processID else { throw IOSFieldEditor.unidentified(.otherProcess) }
             try self.write(text, to: field, editor: editor, token: token)
-            return true
+            return nil
         }
     }
 
@@ -1884,7 +1893,7 @@ extension IOSSimulatorAccessibilityBridge: IOSAccessibilityFieldWriting {
             let candidate = IOSAccessibilitySurfaceAdapter.candidate(try captured.node(index: 0, parentIndex: nil, depth: 0))
             guard captured.identity == field.identity, editor.matches(candidate, traits: captured.traitsRaw),
                   captured.focused == true || IOSAccessibilityTextFocus.isEditing(captured.traitsRaw)
-            else { throw IOSFieldEditor.unidentified }
+            else { throw IOSFieldEditor.unidentified(.focusLost) }
             return captured
         }
         try IOSSimulatorFieldWrite.replace(text, on: object) {

@@ -166,7 +166,7 @@ public struct PlatformPerceptionNode: Sendable, Hashable {
         self.scrollable = scrollable
         self.canScrollForward = canScrollForward
         self.canScrollBackward = canScrollBackward
-        self.activationPointInScreenPoints = activationPointInScreenPoints
+        self.activationPointInScreenPoints = ScreenPoint.activation(activationPointInScreenPoints, in: frameInScreenPoints)
         self.accessibilityHint = accessibilityHint
     }
 }
@@ -289,7 +289,7 @@ public struct PerceptionElement: Encodable, Sendable, Hashable {
         self.scrollable = scrollable
         self.canScrollForward = canScrollForward
         self.canScrollBackward = canScrollBackward
-        self.activationPointInScreenPoints = activationPointInScreenPoints
+        self.activationPointInScreenPoints = ScreenPoint.activation(activationPointInScreenPoints, in: frameInScreenPoints)
         accessibilityHint = nil
         self.clippedFields = clippedFields
         self.offscreen = offscreen
@@ -536,3 +536,20 @@ public struct PerceptionSnapshot: Encodable, Sendable, Hashable {
     }
 }
 import Foundation
+
+extension ScreenPoint {
+    /// A platform's activation point, when it is a point of the element. Some report one that is
+    /// not (a React Native text field answers `(0, 0)` while it is being edited): that point lies in
+    /// whatever is drawn at the screen's corner, and a tap there would be refused as covered by a bar
+    /// the element never touches. Such a point is no activation point, and input touches the centre of
+    /// the frame, as it does where the platform reports none.
+    static func activation(_ point: ScreenPoint?, in frame: ScreenRect) -> ScreenPoint? {
+        guard let point else { return nil }
+        let slack = TapHitTest.frameTolerance
+        guard point.x < frame.x - slack || point.x > frame.x + frame.width + slack
+            || point.y < frame.y - slack || point.y > frame.y + frame.height + slack
+        else { return point }
+        guard !frame.isEmpty else { return nil }
+        return try? ScreenPoint(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2)
+    }
+}

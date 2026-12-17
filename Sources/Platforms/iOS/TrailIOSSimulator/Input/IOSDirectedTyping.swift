@@ -23,7 +23,7 @@ enum IOSDirectedTyping {
     static func perform(
         _ text: String,
         into identity: IOSSimulatorFieldIdentity,
-        focused: () async throws -> IOSSimulatorFieldIdentity?,
+        focused: () async throws -> Result<IOSSimulatorFieldIdentity, IOSFocusMiss>,
         focus: () async throws -> [PerformedTouch],
         send: (PhysicalInputAction) async throws -> Void,
         now: () -> UInt64 = { DispatchTime.now().uptimeNanoseconds },
@@ -33,13 +33,15 @@ enum IOSDirectedTyping {
         isolation: isolated (any Actor)? = #isolation
     ) async throws -> [PerformedTouch] {
         var touches: [PerformedTouch] = []
-        if try await focused() != identity {
+        if try await Self.miss(focused(), for: identity) != nil {
             touches = try await focus()
             let waiting = now()
+            var miss: IOSFocusMiss?
             while true {
                 try Task.checkCancellation()
                 do {
-                    if try await focused() == identity { break }
+                    miss = try await Self.miss(focused(), for: identity)
+                    if miss == nil { break }
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
@@ -47,7 +49,7 @@ enum IOSDirectedTyping {
                     // so a failed read only means focus is not proven.
                     IOSSimulatorLog.runtime.debug("Focus read after the tap failed; reading again. error=\(error: error)")
                 }
-                guard now() - waiting < deadlineNanoseconds else { throw IOSFieldEditor.unidentified }
+                guard now() - waiting < deadlineNanoseconds else { throw IOSFieldEditor.unidentified(miss) }
                 try await sleep(pollNanoseconds)
             }
             try await send(caretToEnd)
@@ -59,5 +61,15 @@ enum IOSDirectedTyping {
             throw IOSSimulatorInputPlan.unknownOutcome(error)
         }
         return touches
+    }
+
+    /// Why focus is not on the resolved object yet, or nil when it is.
+    private static func miss(
+        _ focused: Result<IOSSimulatorFieldIdentity, IOSFocusMiss>, for identity: IOSSimulatorFieldIdentity
+    ) -> IOSFocusMiss? {
+        switch focused {
+        case let .success(current): current == identity ? nil : .objectChanged
+        case let .failure(miss): miss
+        }
     }
 }
