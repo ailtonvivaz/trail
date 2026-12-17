@@ -93,6 +93,107 @@ struct SessionLeaseReadinessTests {
         }
     }
 
+    @Test("A fence that finds the Runner gone opens the next generation inside the same open")
+    func runnerLossReopensOnce() async throws {
+        let fixture = try makeFixture()
+        do {
+            let first = try await fixture.runtime.openSession(
+                deviceID: fixture.device.deviceID,
+                owner: try owner("before-loss")
+            )
+            let firstGeneration = first.access.generation
+            await first.close()
+
+            fixture.probe.failLeaseFences(with: Self.runnerLost, count: 1)
+            let second = try await fixture.runtime.openSession(
+                deviceID: fixture.device.deviceID,
+                owner: try owner("after-loss")
+            )
+            let secondGeneration = second.access.generation
+            await second.close()
+
+            #expect(secondGeneration == firstGeneration + 1)
+            #expect(fixture.probe.createdSessions == 2)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    @Test("A Runner still lost on the next generation is reported after one reopen")
+    func runnerLossReopensOnlyOnce() async throws {
+        let fixture = try makeFixture()
+        do {
+            let first = try await fixture.runtime.openSession(
+                deviceID: fixture.device.deviceID,
+                owner: try owner("before-loss")
+            )
+            await first.close()
+
+            fixture.probe.failLeaseFences(with: Self.runnerLost, count: .max)
+            var code: TrailErrorCode?
+            do {
+                let handle = try await fixture.runtime.openSession(
+                    deviceID: fixture.device.deviceID,
+                    owner: try owner("still-lost")
+                )
+                await handle.close()
+            } catch let error as TrailError {
+                code = error.code
+            }
+
+            #expect(code == .runnerUnavailable)
+            #expect(fixture.probe.createdSessions == 2)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    @Test("A fence that fails for another cause retires without opening again", arguments: [
+        TrailError(code: .deviceNotReady, message: "Lease fence failed.", retryable: true),
+        TrailError(code: .timeout, message: "Lease fence timed out.", retryable: true),
+        TrailError(
+            code: .runnerUnavailable,
+            message: "The device was disconnected.",
+            retryable: true,
+            details: [.init(key: "reason", value: PhysicalDeviceDiagnostic.deviceDisconnected.rawValue)]
+        ),
+    ])
+    func otherFenceFailureIsNotReopened(failure: TrailError) async throws {
+        let fixture = try makeFixture()
+        do {
+            let first = try await fixture.runtime.openSession(
+                deviceID: fixture.device.deviceID,
+                owner: try owner("before-failure")
+            )
+            await first.close()
+
+            fixture.probe.failLeaseFences(with: failure, count: 1)
+            await #expect(throws: failure) {
+                let handle = try await fixture.runtime.openSession(
+                    deviceID: fixture.device.deviceID,
+                    owner: try owner("failure")
+                )
+                await handle.close()
+            }
+
+            #expect(fixture.probe.createdSessions == 1)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    private static let runnerLost = TrailError(
+        code: .runnerUnavailable,
+        message: "The Android Runner TCP connection closed unexpectedly.",
+        retryable: true
+    )
+
     private struct Fixture {
         let runtime: RuntimeCoordinator
         let device: DeviceDescriptor
@@ -133,6 +234,9 @@ private final class LeaseReadinessProbe: Sendable {
         var functionalPings = 0
         var leaseFences = 0
         var failLeaseFence = false
+        var fenceFailure: TrailError?
+        var fenceFailuresLeft = 0
+        var createdSessions = 0
         var slowLeaseFence = false
         var slowFencesEntered = 0
     }
@@ -144,6 +248,20 @@ private final class LeaseReadinessProbe: Sendable {
 
     func failLeaseFence() {
         counts.withLock { $0.failLeaseFence = true }
+    }
+
+    /// The next `count` lease fences throw `failure`.
+    func failLeaseFences(with failure: TrailError, count: Int) {
+        counts.withLock {
+            $0.fenceFailure = failure
+            $0.fenceFailuresLeft = count
+        }
+    }
+
+    var createdSessions: Int { counts.withLock { $0.createdSessions } }
+
+    func recordSessionCreated() {
+        counts.withLock { $0.createdSessions += 1 }
     }
 
     func slowLeaseFence(_ slow: Bool) {
@@ -165,10 +283,15 @@ private final class LeaseReadinessProbe: Sendable {
     }
 
     func recordLeaseFence() throws {
-        let fails = counts.withLock { counts in
+        let (fails, failure) = counts.withLock { counts -> (Bool, TrailError?) in
             counts.leaseFences += 1
-            return counts.failLeaseFence
+            guard counts.fenceFailuresLeft > 0, let failure = counts.fenceFailure else {
+                return (counts.failLeaseFence, nil)
+            }
+            counts.fenceFailuresLeft -= 1
+            return (true, failure)
         }
+        if let failure { throw failure }
         if fails {
             throw TrailError(code: .deviceNotReady, message: "Lease fence failed.", retryable: true)
         }
@@ -214,6 +337,7 @@ private struct LeaseReadinessAdapter: SessionAdapter {
         policy: RuntimePolicy
     ) async throws -> any DeviceSessionConnection {
         _ = (device, token, policy)
+        probe.recordSessionCreated()
         return LeaseReadinessConnection(probe: probe)
     }
 
