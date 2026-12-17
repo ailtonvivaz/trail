@@ -75,6 +75,69 @@ private enum Samples {
 
     static let devicesNone = #"{ "devices" : { "com.apple.CoreSimulator.SimRuntime.iOS-27-2" : [] } }"#
 
+    static let runtimeListOtherIOS = #"""
+    {
+      "11111111-1111-1111-1111-111111111111" : {
+        "build" : "23E246", "identifier" : "11111111-1111-1111-1111-111111111111",
+        "kind" : "Patchable Cryptex Disk Image",
+        "platformIdentifier" : "com.apple.platform.iphonesimulator",
+        "runtimeIdentifier" : "com.apple.CoreSimulator.SimRuntime.iOS-26-4",
+        "sizeBytes" : 7800000000, "state" : "Ready", "version" : "26.4"
+      }
+    }
+    """#
+
+    static let simctlRuntimesOtherIOS = #"""
+    {
+      "runtimes" : [
+        {
+          "isAvailable" : true, "version" : "26.4", "buildversion" : "23E246",
+          "identifier" : "com.apple.CoreSimulator.SimRuntime.iOS-26-4", "name" : "iOS 26.4",
+          "supportedDeviceTypes" : [
+            { "name" : "iPhone 17 Pro", "productFamily" : "iPhone",
+              "identifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro" }
+          ]
+        }
+      ]
+    }
+    """#
+
+    static let devicesOtherIOS = #"""
+    {
+      "devices" : {
+        "com.apple.CoreSimulator.SimRuntime.iOS-26-4" : [
+          {
+            "udid" : "11111111-2222-3333-4444-555555555555", "isAvailable" : true,
+            "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro",
+            "state" : "Shutdown", "name" : "iPhone 17 Pro"
+          }
+        ],
+        "com.apple.CoreSimulator.SimRuntime.iOS-27-2" : []
+      }
+    }
+    """#
+
+    static let devicesUnavailableAndNonIOS = #"""
+    {
+      "devices" : {
+        "com.apple.CoreSimulator.SimRuntime.iOS-26-4" : [
+          {
+            "udid" : "11111111-2222-3333-4444-555555555555", "isAvailable" : false,
+            "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro",
+            "state" : "Shutdown", "name" : "Unavailable iPhone"
+          }
+        ],
+        "com.apple.CoreSimulator.SimRuntime.tvOS-27-2" : [
+          {
+            "udid" : "22222222-2222-3333-4444-555555555555", "isAvailable" : true,
+            "deviceTypeIdentifier" : "com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K",
+            "state" : "Shutdown", "name" : "Apple TV 4K"
+          }
+        ]
+      }
+    }
+    """#
+
     static let deviceTypes = #"""
     {
       "devicetypes" : [
@@ -236,6 +299,96 @@ struct IOSPlatformSetupDetectionTests {
             modelID: "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro",
             exists: false
         ))
+    }
+
+    @Test("A simulator on another iOS runtime is ready even without the matched runtime")
+    func readyWithSimulatorOnOtherRuntimeWithoutMatchedRuntime() async {
+        let entry = await provider(outputs: Self.outputs(
+            images: Samples.runtimeListOtherIOS,
+            runtimes: Samples.simctlRuntimesOtherIOS,
+            devices: Samples.devicesOtherIOS
+        )).detect()
+        #expect(entry.status == .ready)
+        #expect(entry.reason == nil)
+        #expect(entry.plan.isEmpty)
+        #expect(entry.system == PlatformSystemFact(name: "iOS", version: "26.4", build: "23E246", installed: true))
+        #expect(entry.device == PlatformDeviceFact(
+            name: "iPhone 17 Pro",
+            modelID: "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro",
+            exists: true
+        ))
+        #expect(entry.components == [
+            PlatformComponentFact(
+                id: "xcode", installed: true, version: "27.2",
+                path: "/Applications/Xcode.app/Contents/Developer"),
+            PlatformComponentFact(id: "runtime", installed: true, version: "26.4"),
+        ])
+        #expect(entry.catalog?.systems.contains(where: { $0.version == "26.4" && $0.installed }) == true)
+    }
+
+    @Test("A simulator on another iOS runtime is ready when the matched runtime has no devices")
+    func readyWithSimulatorOnOtherRuntimeWhenMatchedHasNone() async {
+        let combinedRuntimes = #"""
+        {
+          "runtimes" : [
+            {
+              "isAvailable" : true, "version" : "27.2", "buildversion" : "24B114",
+              "identifier" : "com.apple.CoreSimulator.SimRuntime.iOS-27-2", "name" : "iOS 27.2",
+              "supportedDeviceTypes" : [
+                { "name" : "iPhone 18 Pro", "productFamily" : "iPhone",
+                  "identifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro" }
+              ]
+            },
+            {
+              "isAvailable" : true, "version" : "26.4", "buildversion" : "23E246",
+              "identifier" : "com.apple.CoreSimulator.SimRuntime.iOS-26-4", "name" : "iOS 26.4",
+              "supportedDeviceTypes" : [
+                { "name" : "iPhone 17 Pro", "productFamily" : "iPhone",
+                  "identifier" : "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro" }
+              ]
+            }
+          ]
+        }
+        """#
+        let entry = await provider(outputs: Self.outputs(
+            images: Samples.runtimeListReady,
+            runtimes: combinedRuntimes,
+            devices: Samples.devicesOtherIOS
+        )).detect()
+        #expect(entry.status == .ready)
+        #expect(entry.reason == nil)
+        #expect(entry.plan.isEmpty)
+        #expect(entry.system == PlatformSystemFact(name: "iOS", version: "26.4", build: "23E246", installed: true))
+        #expect(entry.device?.name == "iPhone 17 Pro")
+    }
+
+    @Test("Unavailable and non-iOS simulators do not count as ready")
+    func unavailableAndNonIOSDoNotCount() async {
+        let entry = await provider(outputs: Self.outputs(
+            images: Samples.runtimeListEmpty,
+            runtimes: Samples.simctlRuntimesEmpty,
+            devices: Samples.devicesUnavailableAndNonIOS
+        )).detect()
+        #expect(entry.status == .needsAction)
+        #expect(entry.reason == .runtimeMissing)
+    }
+
+    @Test("An explicit build or system request still plans for that runtime when another iOS simulator exists")
+    func explicitRequestStillPlansWhenOtherSimulatorExists() async {
+        let subject = provider(outputs: Self.outputs(
+            images: Samples.runtimeListOtherIOS,
+            runtimes: Samples.simctlRuntimesOtherIOS,
+            devices: Samples.devicesOtherIOS
+        ))
+        let byBuild = await subject.detect(requested: PlatformSetupRunInput(build: "24B114"))
+        #expect(byBuild.status == .needsAction)
+        #expect(byBuild.reason == .runtimeMissing)
+        #expect(byBuild.system?.build == "24B114")
+
+        let byVersion = await subject.detect(requested: PlatformSetupRunInput(systemVersion: "27.2"))
+        #expect(byVersion.status == .needsAction)
+        #expect(byVersion.reason == .runtimeMissing)
+        #expect(byVersion.system?.build == "24B114")
     }
 
     @Test("Short disk blocks the download: peak is 1.1× the size plus 2 GB")
