@@ -33,6 +33,7 @@ private actor StubMaterializer: AndroidRunnerArtifactMaterializing {
 
 private actor StubInstaller: AndroidRunnerInstalling {
     private(set) var installedSerials: [String] = []
+    private(set) var invalidatedSerials: [String] = []
 
     func ensureInstalled(
         artifact: AndroidRunnerArtifact,
@@ -50,7 +51,9 @@ private actor StubInstaller: AndroidRunnerInstalling {
         )
     }
 
-    func invalidate(serial _: String) {}
+    func invalidate(serial: String) {
+        invalidatedSerials.append(serial)
+    }
 }
 
 private actor StubOpener: AndroidRunnerSessionOpening {
@@ -393,6 +396,29 @@ struct AndroidDeviceAdapterSessionTests {
         #expect(!result.wasStopped)
         #expect(result.device.bootIdentity == "boot-2")
         #expect(result.device.observedState == .started)
+    }
+
+    @Test("A device that returned from outside forgets its Runner install record once on the next Session")
+    func returnedDeviceInvalidatesInstallerOnce() async throws {
+        let rig = Rig()
+        defer { Task { _ = await rig.adapter.shutdownAdapter() } }
+        let device = try await rig.plugIn()
+
+        await rig.adapter.deviceReturned(device.deviceID)
+        let first = try await rig.adapter.createSession(for: device, token: rig.token(for: device), policy: .default)
+        _ = await first.shutdown()
+        #expect(await rig.installer.invalidatedSerials == ["TESTSERIAL01"])
+
+        let second = try await rig.adapter.createSession(
+            for: device,
+            token: GenerationToken(
+                daemonBootID: "daemon", deviceID: device.deviceID, bootIdentity: "boot-1",
+                ordinal: 2, sessionID: "s2"
+            ),
+            policy: .default
+        )
+        _ = await second.shutdown()
+        #expect(await rig.installer.invalidatedSerials == ["TESTSERIAL01"])
     }
 
     @Test("Restart times out cleanly when the device never returns with a new boot_id")

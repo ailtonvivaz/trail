@@ -149,9 +149,11 @@ struct SessionEngineTests {
             owner: Self.owner(1),
         )
         await first.close()
+        // A fence failure that another generation cannot fix retires the generation and fails
+        // the acquire at once (a Runner loss reopens inside the same open: SessionLeaseReadinessTests).
         await fixture.adapter.setFault(
             FakeStageFault(
-                error: TrailError(code: .runnerUnavailable, message: "lost connection"),
+                error: TrailError(code: .deviceNotReady, message: "device not ready"),
             ),
             at: .ping,
         )
@@ -163,7 +165,7 @@ struct SessionEngineTests {
             )
             Issue.record("The failed connection fence should reject the acquire")
         } catch let error as TrailError {
-            #expect(error.code == .runnerUnavailable)
+            #expect(error.code == .deviceNotReady)
         }
 
         await fixture.adapter.setFault(nil, at: .ping)

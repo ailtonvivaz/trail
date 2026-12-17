@@ -145,6 +145,7 @@ extension TrailMCPCommonSchemas {
             "requested": TrailMCPSchema.boolean(),
             "activeOperations": TrailMCPSchema.integer(minimum: 0),
             "failureCode": TrailMCPSchema.string(),
+            "failureReason": TrailMCPSchema.string(),
             "clients": TrailMCPSchema.array(
                 items: TrailMCPSchema.object(
                     properties: [

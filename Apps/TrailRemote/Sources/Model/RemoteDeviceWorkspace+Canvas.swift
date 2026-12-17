@@ -192,6 +192,7 @@ extension RemoteDeviceWorkspace: DeviceCanvasModel {
             return .notInUse(DeviceSurfaceUsage(
                 state: state,
                 failureCode: physical.failureCode,
+                failureReason: physical.failureReason,
                 isRequestingUse: isRequestingUse,
                 holder: surfaceHolder,
                 disconnectedGuidance: isDisconnected ? device.guidance?.surfaceGuidance : nil,
@@ -261,8 +262,12 @@ extension RemoteDeviceWorkspace: DeviceCanvasModel {
         case .usageOpening: return DeviceSurfaceInput(power: .notInUse(DeviceSurfaceUsage(state: .opening)))
         case .usageStopping: return DeviceSurfaceInput(power: .notInUse(DeviceSurfaceUsage(state: .stopping)))
         case .usageReconnecting: return DeviceSurfaceInput(power: .notInUse(DeviceSurfaceUsage(state: .reconnecting)))
-        case let .usageFailed(code):
-            return DeviceSurfaceInput(power: .notInUse(DeviceSurfaceUsage(state: .failed, failureCode: code)))
+        case let .usageFailed(code, reason):
+            return DeviceSurfaceInput(power: .notInUse(DeviceSurfaceUsage(
+                state: .failed,
+                failureCode: code,
+                failureReason: reason
+            )))
         case .connecting: return DeviceSurfaceInput(power: .ready, mirror: .connecting)
         case let .reconnecting(attempt): return DeviceSurfaceInput(power: .ready, mirror: .reconnecting(attempt: attempt))
         case let .mirrorLost(failure): return DeviceSurfaceInput(power: .ready, mirror: failure.map { .failed($0) } ?? .closed)

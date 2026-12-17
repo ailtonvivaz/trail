@@ -179,7 +179,7 @@ public actor AndroidRunnerInstaller: AndroidRunnerInstalling {
                     installed.insert(key)
                     return receipt(.alreadyInstalled, artifact: artifact, target: target)
                 }
-                debugLog(
+                AndroidLog.runnerArtifact.debug(
                     "Android Runner installed APK digest does not match the artifact; reinstalling"
                 )
             }
@@ -350,7 +350,7 @@ public actor AndroidRunnerInstaller: AndroidRunnerInstalling {
             timeoutNanoseconds: timeoutNanoseconds
         )
         guard result.termination.succeeded else {
-            debugLog("Android Runner installed APK digest unavailable; reinstall required")
+            AndroidLog.runnerArtifact.debug("Android Runner installed APK digest unavailable; reinstall required")
             return nil
         }
         let digest = result.standardOutput
@@ -358,7 +358,7 @@ public actor AndroidRunnerInstaller: AndroidRunnerInstalling {
             .first
             .map { String($0).lowercased() }
         guard let digest, digest.count == 64, digest.allSatisfy({ $0.isHexDigit }) else {
-            debugLog("Android Runner installed APK digest malformed; reinstall required")
+            AndroidLog.runnerArtifact.debug("Android Runner installed APK digest malformed; reinstall required")
             return nil
         }
         return digest
@@ -465,9 +465,5 @@ public actor AndroidRunnerInstaller: AndroidRunnerInstalling {
             versionCode: artifact.manifest.versionCode,
             outcome: outcome
         )
-    }
-
-    private func debugLog(_ message: String) {
-        AndroidLog.runnerArtifact.debug("\(message, privacy: .private)")
     }
 }

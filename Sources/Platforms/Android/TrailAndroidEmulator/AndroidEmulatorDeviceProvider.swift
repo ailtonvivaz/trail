@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import TrailAndroidEmulatorControl
 import TrailAndroidShared
 import TrailRuntime
@@ -20,6 +21,24 @@ public final class AndroidEmulatorAdapter: SessionAdapter, Sendable {
     private let artifactMaterializer: any AndroidRunnerArtifactMaterializing
     private let installer: any AndroidRunnerInstalling
     private let processSupervisor: AndroidRunnerProcessSupervisor
+
+    /// Devices that were out of this daemon's hands since their last generation
+    /// (`SessionAdapter.deviceReturned`): their next Session checks the Runner install again.
+    private let returnedDevices = Mutex<Set<DeviceID>>([])
+
+    public func deviceReturned(_ deviceID: DeviceID) async {
+        returnedDevices.withLock { _ = $0.insert(deviceID) }
+    }
+
+    /// Forgets the healthy install remembered for `serial` when the device came back from another
+    /// Trail or a disconnection: that Trail may have put its own Runner there.
+    private func forgetInstallIfReturned(_ deviceID: DeviceID, serial: String) async {
+        guard returnedDevices.withLock({ $0.remove(deviceID) != nil }) else { return }
+        AndroidLog.runner.debug(
+            "android_runner_install_record_forgotten device=\(deviceID, privacy: .public) why=device_returned"
+        )
+        await installer.invalidate(serial: serial)
+    }
     private let sessionOpener: any AndroidRunnerSessionOpening
     private let screenshotCapturer: AndroidScreenshotCapturer
     private let deviceFrameResolver: any AndroidDeviceFrameResolving
@@ -920,6 +939,7 @@ public final class AndroidEmulatorAdapter: SessionAdapter, Sendable {
 
             let adbPath = tools.adb.executablePath
             let serial = initialInstance.serial
+            await forgetInstallIfReturned(device.deviceID, serial: serial)
             // One gRPC connection to the Emulator for the whole generation; cleanup closes it.
             let emulator = AndroidEmulatorSessionEmulatorConnection(serial: serial)
             guard await sessionCleanup.attachEmulatorConnection(emulator, registry: sessionConnections, token: token) else {

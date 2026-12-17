@@ -604,6 +604,8 @@ public struct DeviceUsage: Codable, Hashable, Sendable {
     public let activeOperations: Int
     /// Why `state` is `failed`: an error code (`TrailClientErrorCode` raw value).
     public let failureCode: String?
+    /// The failure's `reason` detail when it named one (`runner_not_starting`), worded by clients.
+    public let failureReason: String?
     public let clients: [DeviceUsageClient]
 
     public init(
@@ -611,12 +613,14 @@ public struct DeviceUsage: Codable, Hashable, Sendable {
         requested: Bool,
         activeOperations: Int = 0,
         failureCode: String? = nil,
+        failureReason: String? = nil,
         clients: [DeviceUsageClient] = []
     ) {
         self.state = state
         self.requested = requested
         self.activeOperations = activeOperations
         self.failureCode = failureCode
+        self.failureReason = failureReason
         self.clients = clients
     }
 

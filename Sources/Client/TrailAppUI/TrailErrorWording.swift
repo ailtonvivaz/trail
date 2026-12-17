@@ -82,6 +82,12 @@ public enum TrailErrorWording {
         }
     }
 
+    /// The Android Runner still fails after Trail installed it again: what happened and what to do.
+    /// Also the detail of a device use that failed for that reason (`DeviceUsage.failureReason`).
+    public static func runnerReasonKey(_ reason: String) -> LocalizedStringResource? {
+        reason.hasPrefix("runner_") ? reasonKey(reason) : nil
+    }
+
     /// A daemon `reason` detail that says more than its code: what is wrong with an app
     /// artifact the provider refused, or a device whose lock screen holds the tool back.
     public static func reasonKey(_ reason: String) -> LocalizedStringResource? {
@@ -142,6 +148,10 @@ public enum TrailErrorWording {
         case "application_changes_unavailable": "error.application_changes_unavailable"
         case "requires_dev_signed_app": "error.requires_dev_signed_app"
         case "ios_device_clipboard_text_promised": "error.ios_clipboard_text_promised"
+        // The Android Runner still fails after Trail installed it again.
+        case "runner_not_starting": "error.runner_not_starting"
+        case "runner_still_incompatible": "error.runner_still_incompatible"
+        case "runner_install_refused": "error.runner_install_refused"
         // Not mapped on purpose (internal, nothing for the person to do): `device_tools_unavailable`,
         // `session_required`, `use_failed` (the Desktop reads the use state instead), `media_session_busy`
         // and `profile_expiring` (the daemon never raises them as an error reason).

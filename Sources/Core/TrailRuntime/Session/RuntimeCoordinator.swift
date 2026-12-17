@@ -655,7 +655,8 @@ public final class RuntimeCoordinator: Sendable {
                 state: entry.state,
                 requested: true,
                 activeOperations: facts.finiteOperations,
-                failureCode: entry.failureCode
+                failureCode: entry.failureCode,
+                failureReason: entry.failureReason
             )
         }
         // A virtual device is in use while a client holds a long lease; a physical one only on request.
@@ -801,7 +802,45 @@ public final class RuntimeCoordinator: Sendable {
         return SessionHandle(slot: slot, grant: grant, onClose: onClose)
     }
 
+    /// Runs one finite operation on the device's Session, opening it when needed.
+    ///
+    /// A `.read` that fails because the Session's Runner was lost under it (killed, uninstalled or
+    /// replaced from outside), and whose failure retired the generation, runs once more on the
+    /// next generation, which installs and starts the Runner again: a read never changed the
+    /// device, so repeating it is safe. A `.change` is never repeated: it may have reached the
+    /// device, and its caller hears the failure (`action_outcome_unknown` when the outcome is
+    /// unknown); the next operation opens the next generation.
     public func withSession<Result: Sendable>(
+        deviceID: DeviceID,
+        owner: SessionOwnerRequest,
+        kind: SessionOperationKind = .change,
+        operation: @Sendable (DeviceSessionAccess) async throws -> Result
+    ) async throws -> Result {
+        do {
+            return try await runFiniteOperation(deviceID: deviceID, owner: owner, operation: operation)
+        } catch let failure as FiniteOperationFailure {
+            guard kind == .read,
+                  failure.generationEnded,
+                  let trailError = failure.error as? TrailError,
+                  SessionSlot.newGenerationMayRecover(trailError),
+                  !Task.isCancelled
+            else { throw failure.error }
+            RuntimeLog.session.notice("Read runs again after its Runner was lost", [
+                "device": .public(deviceID),
+                "error.code": .public(trailError.code),
+            ])
+            do {
+                return try await runFiniteOperation(deviceID: deviceID, owner: owner, operation: operation)
+            } catch let again as FiniteOperationFailure {
+                throw again.error
+            }
+        }
+    }
+
+    /// One finite operation on one lease. An error from the operation comes back as
+    /// `FiniteOperationFailure`, saying whether it ended the generation; an error opening the
+    /// Session comes back as is.
+    private func runFiniteOperation<Result: Sendable>(
         deviceID: DeviceID,
         owner: SessionOwnerRequest,
         operation: @Sendable (DeviceSessionAccess) async throws -> Result
@@ -814,8 +853,9 @@ public final class RuntimeCoordinator: Sendable {
             await handle.close()
             return result
         } catch {
+            let generationEnded = await handle.generationEnded()
             await handle.close()
-            throw error
+            throw FiniteOperationFailure(error: error, generationEnded: generationEnded)
         }
     }
 
@@ -1218,4 +1258,10 @@ public struct OwnershipStopReport: Sendable {
     public var unconfirmed: [Unconfirmed] = []
 
     public init() {}
+}
+
+/// The error of a finite operation, with whether it retired the generation it ran on.
+private struct FiniteOperationFailure: Error {
+    let error: any Error
+    let generationEnded: Bool
 }

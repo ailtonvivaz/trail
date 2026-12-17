@@ -73,6 +73,8 @@ struct RemoteDevice: Identifiable, Hashable, Sendable {
         /// Trail was asked to use the device (it stays asked while reconnecting or failed).
         var usageRequested = false
         var failureCode: String?
+        /// The `reason` of the failure, when it named one (`DeviceUsage.failureReason`).
+        var failureReason: String?
         /// An agent or a CLI command works on the device: Stop Using interrupts it.
         var hasAgentOrCLIClient = false
         var transports: [DeviceTransport] = [.usb]

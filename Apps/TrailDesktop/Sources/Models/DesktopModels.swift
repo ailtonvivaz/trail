@@ -84,6 +84,7 @@ extension DesktopDeviceUsage {
             requested: usage.requested,
             activeOperations: usage.activeOperations,
             failureCode: usage.failureCode,
+            failureReason: usage.failureReason,
             clients: usage.clients.map { client in
                 // A kind this build does not know is still an external client: it maps to `.other`.
                 DesktopDeviceUsageClient(
@@ -227,6 +228,8 @@ struct DesktopDeviceUsage: Hashable, Sendable {
     let activeOperations: Int
     /// The code of the error that made the state `failed`.
     var failureCode: String? = nil
+    /// The `reason` of that error, when it named one.
+    var failureReason: String? = nil
     var clients: [DesktopDeviceUsageClient] = []
 
     /// The same use, ignoring how many finite operations run now: each tap or screenshot moves
@@ -234,7 +237,8 @@ struct DesktopDeviceUsage: Hashable, Sendable {
     func sameUse(as other: DesktopDeviceUsage?) -> Bool {
         guard let other else { return false }
         return state == other.state && requested == other.requested
-            && failureCode == other.failureCode && clients == other.clients
+            && failureCode == other.failureCode && failureReason == other.failureReason
+            && clients == other.clients
     }
 }
 

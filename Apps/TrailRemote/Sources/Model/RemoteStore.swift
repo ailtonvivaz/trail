@@ -979,6 +979,7 @@ final class RemoteStore {
                 usage: usage?.state ?? .free,
                 usageRequested: usage?.requested ?? false,
                 failureCode: usage?.failureCode,
+                failureReason: usage?.failureReason,
                 hasAgentOrCLIClient: usage?.clients.contains(where: \.interruptsWhenUseStops) ?? false,
                 transports: descriptor.physicalConnection?.transports ?? [],
                 activeTransport: descriptor.physicalConnection?.activeTransport,

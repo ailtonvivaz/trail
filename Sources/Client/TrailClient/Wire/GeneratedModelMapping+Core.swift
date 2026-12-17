@@ -780,6 +780,7 @@ enum GeneratedModelMapper {
             requested: source.requested,
             activeOperations: source.activeOperations,
             failureCode: source.failureCode?.rawValue,
+            failureReason: source.failureReason,
             clients: source.clients.map {
                 DeviceUsageClient(kind: $0.kind.rawValue, instanceID: $0.instanceId, name: $0.name, active: $0.active ?? true)
             }

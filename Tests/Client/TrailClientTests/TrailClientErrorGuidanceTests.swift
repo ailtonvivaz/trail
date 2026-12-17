@@ -38,6 +38,27 @@ struct TrailClientErrorGuidanceTests {
         #expect(unlocking.guidance(for: .mcp)?.contains("Retry this tool") == true)
     }
 
+    @Test("a Runner that still fails after its reinstall says what to do, not the loop's generic text", arguments: [
+        (TrailClientErrorCode.runnerUnavailable, "runner_not_starting", "still does not start"),
+        (TrailClientErrorCode.runnerIncompatible, "runner_still_incompatible", "another Trail's build"),
+        (TrailClientErrorCode.runnerInstallFailed, "runner_install_refused", "refused to install Trail Helper"),
+    ])
+    func runnerReasons(code: TrailClientErrorCode, reason: String, says: String) {
+        let direct = TrailClientError(code: code, message: "Daemon text.", details: [.init(key: "reason", value: reason)])
+        let use = TrailClientError(code: code, message: "Daemon text.", details: [
+            .init(key: "reason", value: "use_failed"),
+            .init(key: "failureReason", value: reason),
+        ])
+        for error in [direct, use] {
+            let cli = error.guidance(for: .cli)
+            #expect(cli?.contains(says) == true)
+            #expect(cli?.contains("app.vivaz.trail.runner") == true)
+            #expect(cli?.hasSuffix("retry this command.") == true)
+            #expect(error.guidance(for: .mcp)?.hasSuffix("retry this tool.") == true)
+            #expect((cli?.utf8.count ?? 0) < 300)
+        }
+    }
+
     @Test("a Wi-Fi failure's diagnostic picks the guidance in each surface's own vocabulary")
     func wirelessDiagnostics() {
         func error(_ diagnostic: String) -> TrailClientError {

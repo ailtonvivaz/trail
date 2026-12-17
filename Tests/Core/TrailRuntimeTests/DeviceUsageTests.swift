@@ -205,6 +205,31 @@ struct DeviceUsageTests {
         _ = await fixture.runtime.shutdown()
     }
 
+    @Test("A definite failure that names its reason carries it to the use axis at once")
+    func definiteFailureCarriesReason() async throws {
+        let fixture = try await Fixture.make()
+        await fixture.adapter.setFault(
+            FakeStageFault(error: TrailError(
+                code: .runnerUnavailable,
+                message: "The Runner does not start.",
+                retryable: false,
+                details: [.init(key: "reason", value: "runner_not_starting")]
+            )),
+            at: .create
+        )
+
+        let failed = try await fixture.use()
+
+        #expect(failed.state == .failed)
+        #expect(failed.failureCode == .runnerUnavailable)
+        #expect(failed.failureReason == "runner_not_starting")
+
+        await fixture.adapter.setFault(nil, at: .create)
+        let recovered = try await fixture.use()
+        #expect(recovered.failureReason == nil)
+        _ = await fixture.runtime.shutdown()
+    }
+
     @Test("A failure retrying can fix keeps opening and gets there when the device answers")
     func retryableKeepsOpening() async throws {
         let fixture = try await Fixture.make()

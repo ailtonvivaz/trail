@@ -156,6 +156,7 @@ extension DeviceWorkspaceController: DeviceCanvasModel {
         return DeviceSurfaceUsage(
             state: state,
             failureCode: device.usage?.failureCode,
+            failureReason: device.usage?.failureReason,
             isRequestingUse: isRequestingUse,
             holder: device.holder.map(DeviceSurfaceHolder.init),
             // Gone with no route that comes back by itself (the daemon's displayState says so).

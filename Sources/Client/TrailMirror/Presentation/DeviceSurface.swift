@@ -28,7 +28,8 @@ public enum DeviceSurface: Equatable, Sendable {
     case usageOpening
     case usageStopping
     case usageReconnecting
-    case usageFailed(code: String?)
+    /// `reason`: the failure's `reason` detail when it named one (`DeviceUsage.failureReason`).
+    case usageFailed(code: String?, reason: String?)
     case connecting
     case reconnecting(attempt: Int)
     case mirrorLost(DeviceSurfaceFailure?)
@@ -151,6 +152,8 @@ public struct DeviceSurfaceUsage: Equatable, Sendable {
     public var state: State
     /// The code of the error that made the state `failed`.
     public var failureCode: String?
+    /// The `reason` detail of that error, when it named one.
+    public var failureReason: String?
     /// Between the click on Use and the daemon's first word about it.
     public var isRequestingUse: Bool
     /// Another Trail holds the device.
@@ -163,6 +166,7 @@ public struct DeviceSurfaceUsage: Equatable, Sendable {
     public init(
         state: State,
         failureCode: String? = nil,
+        failureReason: String? = nil,
         isRequestingUse: Bool = false,
         holder: DeviceSurfaceHolder? = nil,
         disconnectedGuidance: DeviceSurfaceGuidance? = nil,
@@ -170,6 +174,7 @@ public struct DeviceSurfaceUsage: Equatable, Sendable {
     ) {
         self.state = state
         self.failureCode = failureCode
+        self.failureReason = failureReason
         self.isRequestingUse = isRequestingUse
         self.holder = holder
         self.disconnectedGuidance = disconnectedGuidance
@@ -323,7 +328,7 @@ extension DeviceSurface {
         case .opening: return .usageOpening
         case .stopping: return .usageStopping
         case .reconnecting: return .usageReconnecting
-        case .failed: return .usageFailed(code: usage.failureCode)
+        case .failed: return .usageFailed(code: usage.failureCode, reason: usage.failureReason)
         case .free, .inUse: return .connectedFree(usage.route)
         }
     }

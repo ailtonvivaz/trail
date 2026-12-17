@@ -165,6 +165,9 @@ public struct TrailClientErrorGuidance: Sendable {
             return "\(holder) currently controls this device. Wait for it to finish, or ask the "
                 + "user before releasing control with \(surface.releaseDeviceControl)."
         }
+        if let runner = runnerGuidance(for: error, surface: surface) {
+            return runner
+        }
         if let loop = loopGuidance(for: error.code, surface: surface) {
             return loop
         }
@@ -241,6 +244,29 @@ public struct TrailClientErrorGuidance: Sendable {
 }
 
 extension TrailClientErrorGuidance {
+    /// What to do when the Android Runner still fails after Trail installed it again, by the
+    /// failure's `reason`; a device use that settled as failed carries it as `failureReason`.
+    /// Ahead of the loop's generic "not answering": retrying alone does not fix these.
+    static func runnerGuidance(for error: TrailClientError, surface: Surface) -> String? {
+        let reason = error.details.first { $0.key == "reason" }?.value
+        let named = reason == "use_failed" ? error.details.first { $0.key == "failureReason" }?.value : reason
+        switch named {
+        case "runner_not_starting":
+            return "Trail Helper (app.vivaz.trail.runner) still does not start after Trail installed it again. "
+                + "Another Trail or a person may be replacing it: close the other Trail using this device, or "
+                + "uninstall Trail Helper from it, then retry \(surface.call)."
+        case "runner_still_incompatible":
+            return "Trail Helper (app.vivaz.trail.runner) on this device is still another Trail's build after "
+                + "Trail installed its own. Close the other Trail using this device, or uninstall Trail Helper "
+                + "from it, then retry \(surface.call)."
+        case "runner_install_refused":
+            return "The device refused to install Trail Helper (app.vivaz.trail.runner). Allow installs over USB "
+                + "or adb, free some storage, or uninstall Trail Helper from it, then retry \(surface.call)."
+        default:
+            return nil
+        }
+    }
+
     /// What to do after a Wi‑Fi connection or pairing failed, by its stable diagnostic code.
     static func wirelessGuidance(diagnostic: String, surface: Surface) -> String? {
         switch diagnostic {

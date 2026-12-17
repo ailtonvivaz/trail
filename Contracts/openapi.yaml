@@ -5523,6 +5523,11 @@ components:
         failureCode:
           description: Why `state` is `failed`.
           $ref: "#/components/schemas/ErrorCode"
+        failureReason:
+          type: string
+          description: >-
+            The failure's `reason` detail when it named one (for example `runner_not_starting`):
+            a snake_case token a client words with what happened and what to do.
         clients:
           description: >-
             The clients using the device (CLI, MCP, Desktop), with the 15 second grace of

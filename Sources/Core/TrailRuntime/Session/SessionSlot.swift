@@ -225,6 +225,9 @@ actor SessionSlot {
     /// Letting go between tries would raise a holder change per try, which wakes the keeper at once
     /// (a retry storm) and lets another Trail take the device in the gap.
     private var ownershipEarned = false
+    /// Another Trail held the device, or it was disconnected, since the last generation: the next
+    /// creation tells the adapter (`SessionAdapter.deviceReturned`).
+    private var deviceLeftSinceLastGeneration = false
     /// Whether the user asked this daemon to keep using the device (`RuntimeCoordinator.useDevice`).
     /// A physical device's ownership is its use: with no request, a slot that goes vacant lets the
     /// device go even when the ownership was earned. A virtual device's ownership stays sticky.
@@ -456,7 +459,15 @@ actor SessionSlot {
         }
     }
 
+    /// Grants a lease on the ready generation, creating one when there is none.
+    ///
+    /// A ready generation whose lease fence finds its Runner gone (killed, uninstalled or replaced
+    /// from outside since the last command) is retired, and the open goes on to create the next
+    /// generation, which verifies and installs the Runner again. Nothing of the caller's operation
+    /// ran yet, so this holds for reads and actions alike. Once per open: a fence that fails on the
+    /// new generation too is the caller's error.
     func open(owner: SessionOwnerRequest) async throws -> LeaseGrant {
+        var reopenedAfterRunnerLoss = false
         while true {
             try Task.checkCancellation()
             guard !shutdownRequested else {
@@ -469,7 +480,12 @@ actor SessionSlot {
             switch phase {
             case .vacant:
                 if ownership == nil {
-                    ownership = try ownershipRegistry.acquire(deviceID)
+                    do {
+                        ownership = try ownershipRegistry.acquire(deviceID)
+                    } catch let error as TrailError where error.code == .deviceInUse {
+                        deviceLeftSinceLastGeneration = true
+                        throw error
+                    }
                     ownershipEarned = false
                 }
                 return try await enqueueCreation(owner: owner)
@@ -479,7 +495,16 @@ actor SessionSlot {
                 }
                 try await waitForTransition(correlationID: owner.correlationID)
             case .ready:
-                return try await acquireReady(owner: owner)
+                do {
+                    return try await acquireReady(owner: owner)
+                } catch let retired as LeaseFenceRetiredGeneration {
+                    guard !reopenedAfterRunnerLoss else { throw retired.failure }
+                    reopenedAfterRunnerLoss = true
+                    RuntimeLog.session.notice("Session reopens after its Runner was lost", [
+                        "device": .public(deviceID),
+                        "error.code": .public(retired.failure.code),
+                    ])
+                }
             case .retiring, .quarantined:
                 try await waitForTransition(correlationID: owner.correlationID)
             case .closed:
@@ -568,6 +593,7 @@ actor SessionSlot {
             return nil
         }
         surrendering = true
+        deviceLeftSinceLastGeneration = true
         switch phase {
         case .vacant, .closed:
             giveOwnershipBack()
@@ -605,6 +631,7 @@ actor SessionSlot {
         guard let held = ownership else { return }
         ownership = nil
         surrendering = false
+        deviceLeftSinceLastGeneration = true
         held.release()
     }
 
@@ -3937,6 +3964,8 @@ actor SessionSlot {
         let policy = policy
         let clock = clock
         let restore = restore
+        let deviceReturned = deviceLeftSinceLastGeneration
+        deviceLeftSinceLastGeneration = false
         let bindingContext: @Sendable (GenerationToken) -> SessionConnectionContext = { [weak self] token in
             self?.sessionConnectionContext(for: token) ?? SessionConnectionContext(
                 selectedApplicationID: { nil },
@@ -3944,6 +3973,7 @@ actor SessionSlot {
             )
         }
         let task = Task { [weak self] in
+            if deviceReturned { await adapter.deviceReturned(deviceID) }
             let outcome = await Self.buildSession(
                 adapter: adapter,
                 deviceID: deviceID,
@@ -4381,6 +4411,9 @@ actor SessionSlot {
                     terminalReason: .runnerUnavailable,
                     triggeringOwner: lifecycleOwner,
                 )
+                if Self.newGenerationMayRecover(failure) {
+                    throw LeaseFenceRetiredGeneration(failure: failure)
+                }
             }
             throw failure
         }
@@ -4457,6 +4490,7 @@ actor SessionSlot {
             RuntimeLog.session.notice("Session retiring", retiringFields)
         }
         guard phase == .ready, let context = ready else { return }
+        if reason.isDeviceDisconnection { deviceLeftSinceLastGeneration = true }
         lastFailure = reason
         deferredInvalidation = nil
         deferredRouteRetirement = nil
@@ -5017,6 +5051,11 @@ actor SessionSlot {
         default:
             .invalidated
         }
+    }
+
+    /// Whether `lease`'s generation is still the ready one (it was not retired under the lease).
+    func generationIsLive(lease: LeaseIdentity) -> Bool {
+        phase == .ready && ready?.token == lease.token
     }
 
     private func validate(lease: LeaseIdentity) throws {
@@ -6070,6 +6109,20 @@ actor SessionSlot {
         )
     }
 
+    /// Whether a generation retired for `failure` can be replaced by a working one: its Runner is
+    /// gone, answers another build or broke its channel, and the next generation installs and
+    /// starts it again. A device that went away, or a fence that ran out of time, is not fixed by
+    /// opening once more, and the caller hears about it at once.
+    static func newGenerationMayRecover(_ failure: TrailError) -> Bool {
+        guard !failure.isDeviceDisconnection else { return false }
+        switch failure.code {
+        case .runnerUnavailable, .runnerIncompatible, .protocolMismatch, .unauthenticated:
+            return true
+        default:
+            return false
+        }
+    }
+
     private static func isContained(_ error: any Error) -> Bool {
         (error as? TrailError)?.sparesSession == true
     }
@@ -6194,4 +6247,11 @@ private extension TrailError {
             causes: causes
         )
     }
+}
+
+/// The lease fence of a ready generation failed and retired it for a cause the next generation may
+/// fix (`SessionSlot.newGenerationMayRecover`). Internal to `SessionSlot.open`, which creates that
+/// generation once instead of failing the caller.
+private struct LeaseFenceRetiredGeneration: Error {
+    let failure: TrailError
 }

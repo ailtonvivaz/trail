@@ -4720,6 +4720,7 @@ enum DaemonWireMapper {
             requested: source.usage.requested,
             activeOperations: source.usage.activeOperations,
             failureCode: source.usage.failureCode.map { errorCode($0) },
+            failureReason: source.usage.failureReason,
             clients: source.clients.map {
                 .init(
                     kind: clientKind($0.author.kind),

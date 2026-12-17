@@ -93,13 +93,279 @@ struct SessionLeaseReadinessTests {
         }
     }
 
+    @Test("A fence that finds the Runner gone opens the next generation inside the same open")
+    func runnerLossReopensOnce() async throws {
+        let fixture = try makeFixture()
+        do {
+            let first = try await fixture.runtime.openSession(
+                deviceID: fixture.device.deviceID,
+                owner: try owner("before-loss")
+            )
+            let firstGeneration = first.access.generation
+            await first.close()
+
+            fixture.probe.failLeaseFences(with: Self.runnerLost, count: 1)
+            let second = try await fixture.runtime.openSession(
+                deviceID: fixture.device.deviceID,
+                owner: try owner("after-loss")
+            )
+            let secondGeneration = second.access.generation
+            await second.close()
+
+            #expect(secondGeneration == firstGeneration + 1)
+            #expect(fixture.probe.createdSessions == 2)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    @Test("A Runner still lost on the next generation is reported after one reopen")
+    func runnerLossReopensOnlyOnce() async throws {
+        let fixture = try makeFixture()
+        do {
+            let first = try await fixture.runtime.openSession(
+                deviceID: fixture.device.deviceID,
+                owner: try owner("before-loss")
+            )
+            await first.close()
+
+            fixture.probe.failLeaseFences(with: Self.runnerLost, count: .max)
+            var code: TrailErrorCode?
+            do {
+                let handle = try await fixture.runtime.openSession(
+                    deviceID: fixture.device.deviceID,
+                    owner: try owner("still-lost")
+                )
+                await handle.close()
+            } catch let error as TrailError {
+                code = error.code
+            }
+
+            #expect(code == .runnerUnavailable)
+            #expect(fixture.probe.createdSessions == 2)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    @Test("A fence that fails for another cause retires without opening again", arguments: [
+        TrailError(code: .deviceNotReady, message: "Lease fence failed.", retryable: true),
+        TrailError(code: .timeout, message: "Lease fence timed out.", retryable: true),
+        TrailError(
+            code: .runnerUnavailable,
+            message: "The device was disconnected.",
+            retryable: true,
+            details: [.init(key: "reason", value: PhysicalDeviceDiagnostic.deviceDisconnected.rawValue)]
+        ),
+    ])
+    func otherFenceFailureIsNotReopened(failure: TrailError) async throws {
+        let fixture = try makeFixture()
+        do {
+            let first = try await fixture.runtime.openSession(
+                deviceID: fixture.device.deviceID,
+                owner: try owner("before-failure")
+            )
+            await first.close()
+
+            fixture.probe.failLeaseFences(with: failure, count: 1)
+            await #expect(throws: failure) {
+                let handle = try await fixture.runtime.openSession(
+                    deviceID: fixture.device.deviceID,
+                    owner: try owner("failure")
+                )
+                await handle.close()
+            }
+
+            #expect(fixture.probe.createdSessions == 1)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    @Test("A read whose Runner was lost under it runs once more on the next generation")
+    func lostRunnerReadRunsAgain() async throws {
+        let fixture = try makeFixture()
+        do {
+            let attempts = Mutex(0)
+            let generation = try await fixture.runtime.withSession(
+                deviceID: fixture.device.deviceID,
+                owner: try owner("read"),
+                kind: .read
+            ) { access in
+                if attempts.withLock({ $0 += 1; return $0 }) == 1 {
+                    try await Self.loseRunner(of: fixture)
+                }
+                return access.generation
+            }
+
+            #expect(generation == 2)
+            #expect(attempts.withLock { $0 } == 2)
+            #expect(fixture.probe.createdSessions == 2)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    @Test("A read that loses the Runner again on the next generation reports the second failure")
+    func lostRunnerReadRunsOnlyTwice() async throws {
+        let fixture = try makeFixture()
+        do {
+            let attempts = Mutex(0)
+            await #expect(throws: Self.runnerLost) {
+                try await fixture.runtime.withSession(
+                    deviceID: fixture.device.deviceID,
+                    owner: try owner("read"),
+                    kind: .read
+                ) { _ in
+                    attempts.withLock { $0 += 1 }
+                    try await Self.loseRunner(of: fixture)
+                }
+            }
+
+            #expect(attempts.withLock { $0 } == 2)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    @Test("A change whose Runner was lost is not repeated, and the next operation opens a new generation")
+    func lostRunnerChangeIsNotRepeated() async throws {
+        let fixture = try makeFixture()
+        do {
+            let attempts = Mutex(0)
+            await #expect(throws: Self.runnerLost) {
+                try await fixture.runtime.withSession(
+                    deviceID: fixture.device.deviceID,
+                    owner: try owner("change")
+                ) { _ in
+                    attempts.withLock { $0 += 1 }
+                    try await Self.loseRunner(of: fixture)
+                }
+            }
+            let next = try await fixture.runtime.withSession(
+                deviceID: fixture.device.deviceID,
+                owner: try owner("after-change")
+            ) { access in access.generation }
+
+            #expect(attempts.withLock { $0 } == 1)
+            #expect(next == 2)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    @Test("A read whose failure left the generation alive is not repeated")
+    func readFailureOnLiveGenerationIsNotRepeated() async throws {
+        let fixture = try makeFixture()
+        do {
+            let attempts = Mutex(0)
+            await #expect(throws: Self.runnerLost) {
+                try await fixture.runtime.withSession(
+                    deviceID: fixture.device.deviceID,
+                    owner: try owner("read"),
+                    kind: .read
+                ) { _ in
+                    attempts.withLock { $0 += 1 }
+                    throw Self.runnerLost
+                }
+            }
+
+            #expect(attempts.withLock { $0 } == 1)
+            #expect(fixture.probe.createdSessions == 1)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    @Test("A device disconnected under its Session is announced to the adapter once, before the next generation")
+    func disconnectedDeviceIsAnnouncedOnce() async throws {
+        let fixture = try makeFixture()
+        do {
+            let first = try await fixture.runtime.openSession(deviceID: fixture.device.deviceID, owner: try owner("first"))
+            await first.close()
+            await fixture.runtime.invalidateSession(
+                deviceID: fixture.device.deviceID,
+                reason: .deviceDisconnected(deviceID: fixture.device.deviceID)
+            )
+            let second = try await fixture.runtime.openSession(deviceID: fixture.device.deviceID, owner: try owner("second"))
+            await second.close()
+            let afterReturn = fixture.probe.returnedDevices
+            await fixture.runtime.invalidateSession(deviceID: fixture.device.deviceID, reason: Self.runnerLost)
+            let third = try await fixture.runtime.openSession(deviceID: fixture.device.deviceID, owner: try owner("third"))
+            await third.close()
+
+            #expect(afterReturn == [fixture.device.deviceID])
+            #expect(fixture.probe.returnedDevices == [fixture.device.deviceID])
+            #expect(fixture.probe.createdSessions == 3)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    @Test("A device surrendered to another Trail and taken back is announced to the adapter once")
+    func surrenderedDeviceIsAnnouncedOnce() async throws {
+        let registry = RecordingOwnershipRegistry()
+        let fixture = try makeFixture(ownership: registry)
+        do {
+            let first = try await fixture.runtime.openSession(deviceID: fixture.device.deviceID, owner: try owner("first"))
+            await first.close()
+            let ownershipChanges = registry.ownedDevices()
+            await registry.ask(fixture.device.deviceID)
+            for await owned in ownershipChanges where !owned.contains(fixture.device.deviceID) {
+                break
+            }
+            registry.withdraw(fixture.device.deviceID)
+
+            let second = try await fixture.runtime.openSession(deviceID: fixture.device.deviceID, owner: try owner("second"))
+            await second.close()
+
+            #expect(fixture.probe.returnedDevices == [fixture.device.deviceID])
+            #expect(fixture.probe.createdSessions == 2)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    /// What a Runner connection does when its Runner dies mid-read: the generation retires and
+    /// the read fails with the Runner's error.
+    private static func loseRunner(of fixture: Fixture) async throws -> Never {
+        await fixture.runtime.invalidateSession(deviceID: fixture.device.deviceID, reason: runnerLost)
+        throw runnerLost
+    }
+
+    private static let runnerLost = TrailError(
+        code: .runnerUnavailable,
+        message: "The Android Runner TCP connection closed unexpectedly.",
+        retryable: true
+    )
+
     private struct Fixture {
         let runtime: RuntimeCoordinator
         let device: DeviceDescriptor
         let probe: LeaseReadinessProbe
     }
 
-    private func makeFixture() throws -> Fixture {
+    private func makeFixture(
+        ownership: any DeviceOwnershipRegistry = UnsharedDeviceOwnershipRegistry()
+    ) throws -> Fixture {
         let device = try DeviceDescriptor(
             deviceID: DeviceID(namespace: .iOSSimulator, nativeIdentifier: "lease-readiness"),
             platform: .iOS,
@@ -113,8 +379,10 @@ struct SessionLeaseReadinessTests {
         let probe = LeaseReadinessProbe()
         let runtime = try RuntimeCoordinator(
             daemonBootID: "daemon-lease-readiness",
-            adapters: [LeaseReadinessAdapter(device: device, probe: probe)]
+            adapters: [LeaseReadinessAdapter(device: device, probe: probe)],
+            ownership: ownership
         )
+        runtime.startOwnershipWatch()
         return Fixture(runtime: runtime, device: device, probe: probe)
     }
 
@@ -133,6 +401,10 @@ private final class LeaseReadinessProbe: Sendable {
         var functionalPings = 0
         var leaseFences = 0
         var failLeaseFence = false
+        var fenceFailure: TrailError?
+        var fenceFailuresLeft = 0
+        var createdSessions = 0
+        var returnedDevices: [DeviceID] = []
         var slowLeaseFence = false
         var slowFencesEntered = 0
     }
@@ -144,6 +416,26 @@ private final class LeaseReadinessProbe: Sendable {
 
     func failLeaseFence() {
         counts.withLock { $0.failLeaseFence = true }
+    }
+
+    /// The next `count` lease fences throw `failure`.
+    func failLeaseFences(with failure: TrailError, count: Int) {
+        counts.withLock {
+            $0.fenceFailure = failure
+            $0.fenceFailuresLeft = count
+        }
+    }
+
+    var createdSessions: Int { counts.withLock { $0.createdSessions } }
+
+    var returnedDevices: [DeviceID] { counts.withLock { $0.returnedDevices } }
+
+    func recordReturned(_ deviceID: DeviceID) {
+        counts.withLock { $0.returnedDevices.append(deviceID) }
+    }
+
+    func recordSessionCreated() {
+        counts.withLock { $0.createdSessions += 1 }
     }
 
     func slowLeaseFence(_ slow: Bool) {
@@ -165,10 +457,15 @@ private final class LeaseReadinessProbe: Sendable {
     }
 
     func recordLeaseFence() throws {
-        let fails = counts.withLock { counts in
+        let (fails, failure) = counts.withLock { counts -> (Bool, TrailError?) in
             counts.leaseFences += 1
-            return counts.failLeaseFence
+            guard counts.fenceFailuresLeft > 0, let failure = counts.fenceFailure else {
+                return (counts.failLeaseFence, nil)
+            }
+            counts.fenceFailuresLeft -= 1
+            return (true, failure)
         }
+        if let failure { throw failure }
         if fails {
             throw TrailError(code: .deviceNotReady, message: "Lease fence failed.", retryable: true)
         }
@@ -214,7 +511,12 @@ private struct LeaseReadinessAdapter: SessionAdapter {
         policy: RuntimePolicy
     ) async throws -> any DeviceSessionConnection {
         _ = (device, token, policy)
+        probe.recordSessionCreated()
         return LeaseReadinessConnection(probe: probe)
+    }
+
+    func deviceReturned(_ deviceID: DeviceID) async {
+        probe.recordReturned(deviceID)
     }
 
     func recoverSessionAbsence(for deviceID: DeviceID) async -> SessionTeardownReport {

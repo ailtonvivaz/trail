@@ -56,6 +56,8 @@ actor DeviceUsageKeeper {
     struct Entry: Sendable, Equatable {
         var state: DeviceUsageState
         var failureCode: TrailErrorCode?
+        /// The `reason` detail of the error that settled the request as failed, when it named one.
+        var failureReason: String? = nil
     }
 
     private struct Record {
@@ -381,7 +383,11 @@ actor DeviceUsageKeeper {
         }
         if trailError.retryable { return false }
         if records[deviceID]?.epoch == epoch {
-            records[deviceID]?.entry = Entry(state: .failed, failureCode: trailError.code)
+            records[deviceID]?.entry = Entry(
+                state: .failed,
+                failureCode: trailError.code,
+                failureReason: trailError.details.first { $0.key == "reason" }?.value
+            )
             records[deviceID]?.task = nil
             RuntimeLog.session.notice("Device use failed", [
                 "device": .public(deviceID),

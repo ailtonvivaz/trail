@@ -22,6 +22,15 @@ public struct GenerationToken: Codable, Sendable, Hashable {
     }
 }
 
+/// What a finite operation does to the device, which says whether it may run twice.
+public enum SessionOperationKind: Sendable {
+    /// Only reads the device (the screen, its apps, a setting) or waits on it: running it again
+    /// changes nothing.
+    case read
+    /// May change the device: never repeated by the runtime.
+    case change
+}
+
 public enum SessionClientKind: String, Codable, Sendable, CaseIterable {
     case cli
     case desktop

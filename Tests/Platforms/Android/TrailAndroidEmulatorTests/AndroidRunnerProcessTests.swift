@@ -216,6 +216,151 @@ struct AndroidRunnerInstrumentationOutcomeTests {
         #expect(AndroidRunnerInstrumentationOutcome(output: "INSTRUMENTATION_STATUS_CODE: 2\n")
             == AndroidRunnerInstrumentationOutcome(code: nil, closed: nil, errorType: nil, message: nil))
     }
+
+    @Test("Classifies instrumentation exits into closed public reasons", arguments: [
+        (
+            "INSTRUMENTATION_RESULT: closed=true\nINSTRUMENTATION_CODE: 0\n",
+            "",
+            AndroidCommandTermination.exited(0),
+            AndroidRunnerExitReason.closedCleanly
+        ),
+        (
+            """
+            INSTRUMENTATION_RESULT: closed=false
+            INSTRUMENTATION_RESULT: errorType=java.lang.IllegalArgumentException
+            INSTRUMENTATION_RESULT: message=buildIdentity does not identify this Runner build
+            INSTRUMENTATION_CODE: 1
+            """,
+            "",
+            AndroidCommandTermination.exited(0),
+            AndroidRunnerExitReason.buildMismatch
+        ),
+        (
+            """
+            INSTRUMENTATION_RESULT: closed=false
+            INSTRUMENTATION_RESULT: errorType=java.lang.IllegalArgumentException
+            INSTRUMENTATION_RESULT: message=artifactGeneration does not identify this Runner artifact
+            INSTRUMENTATION_CODE: 1
+            """,
+            "",
+            AndroidCommandTermination.exited(0),
+            AndroidRunnerExitReason.buildMismatch
+        ),
+        (
+            """
+            INSTRUMENTATION_RESULT: closed=false
+            INSTRUMENTATION_RESULT: errorType=java.lang.IllegalArgumentException
+            INSTRUMENTATION_RESULT: message=port must be an integer
+            INSTRUMENTATION_CODE: 1
+            """,
+            "",
+            AndroidCommandTermination.exited(0),
+            AndroidRunnerExitReason.invalidArguments
+        ),
+        (
+            """
+            INSTRUMENTATION_RESULT: closed=false
+            INSTRUMENTATION_RESULT: errorType=app.vivaz.trail.runner.RunnerProtocolException
+            INSTRUMENTATION_RESULT: message=control frame is not valid JSON
+            INSTRUMENTATION_CODE: 1
+            """,
+            "",
+            AndroidCommandTermination.exited(0),
+            AndroidRunnerExitReason.protocolError
+        ),
+        (
+            """
+            INSTRUMENTATION_RESULT: closed=false
+            INSTRUMENTATION_RESULT: errorType=app.vivaz.trail.runner.RunnerInputOutcomeUnknownException
+            INSTRUMENTATION_RESULT: message=RunnerInputOutcomeUnknownException
+            INSTRUMENTATION_CODE: 1
+            """,
+            "",
+            AndroidCommandTermination.exited(0),
+            AndroidRunnerExitReason.inputOutcomeUnknown
+        ),
+        (
+            """
+            INSTRUMENTATION_STATUS: Error=Unable to find instrumentation info for: ComponentInfo{app.vivaz.trail.runner/app.vivaz.trail.runner.TrailRunnerInstrumentation}
+            INSTRUMENTATION_STATUS_CODE: -1
+            android.util.AndroidException: INSTRUMENTATION_FAILED: app.vivaz.trail.runner/.TrailRunnerInstrumentation
+            """,
+            "",
+            AndroidCommandTermination.exited(1),
+            AndroidRunnerExitReason.instrumentationMissing
+        ),
+        (
+            """
+            INSTRUMENTATION_RESULT: shortMsg=Process crashed.
+            INSTRUMENTATION_CODE: 0
+            """,
+            "",
+            AndroidCommandTermination.exited(0),
+            AndroidRunnerExitReason.processCrashed
+        ),
+        (
+            """
+            INSTRUMENTATION_RESULT: closed=false
+            INSTRUMENTATION_RESULT: errorType=java.lang.NullPointerException
+            INSTRUMENTATION_RESULT: message=NullPointerException
+            INSTRUMENTATION_CODE: 1
+            """,
+            "",
+            AndroidCommandTermination.exited(0),
+            AndroidRunnerExitReason.runnerException
+        ),
+        (
+            "INSTRUMENTATION_STATUS_CODE: 2\n",
+            "",
+            AndroidCommandTermination.signaled(2),
+            AndroidRunnerExitReason.signaled
+        ),
+        (
+            "INSTRUMENTATION_STATUS_CODE: 2\n",
+            "",
+            AndroidCommandTermination.exited(0),
+            AndroidRunnerExitReason.exitedWithoutOutcome
+        ),
+    ])
+    func classifiesExitReasons(
+        output: String,
+        standardError: String,
+        termination: AndroidCommandTermination,
+        expected: AndroidRunnerExitReason
+    ) {
+        let outcome = AndroidRunnerInstrumentationOutcome(output: output)
+        #expect(outcome.exitReason(termination: termination, standardError: standardError) == expected)
+    }
+
+    @Test("Outcome log line exposes reason and termination publicly while keeping raw strings and physical serials private")
+    func outcomeLogLineRedactsOnlyPrivateFields() {
+        let result = AndroidCommandResult(
+            termination: .exited(0),
+            standardOutput: """
+            INSTRUMENTATION_RESULT: closed=false
+            INSTRUMENTATION_RESULT: errorType=java.lang.IllegalArgumentException
+            INSTRUMENTATION_RESULT: message=buildIdentity does not identify this Runner build
+            INSTRUMENTATION_CODE: 1
+            """,
+            standardError: ""
+        )
+        let formatted = TrailLog.$revealsOverride.withValue(false) {
+            AndroidRunnerProcessSupervisor.outcomeLogMessage(
+                serial: "TESTSERIAL01",
+                result: result
+            )
+        }
+
+        #expect(formatted.level == .notice)
+        #expect(formatted.reason == .buildMismatch)
+        let line = formatted.message.description
+        #expect(line.contains("reason=build_mismatch"))
+        #expect(line.contains("termination=exited status=0"))
+        #expect(!line.contains("TESTSERIAL01"))
+        #expect(line.contains("serial=<hash:"))
+        #expect(line.contains("message=<private>"))
+        #expect(!line.contains("buildIdentity does not identify"))
+    }
 }
 
 @Suite("Android Runner process supervisor")

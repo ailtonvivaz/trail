@@ -110,6 +110,12 @@ public protocol SessionAdapter: DeviceDiscoveryProvider {
     /// it now (disconnected, no longer trusted, OS unsupported). Nil reads as disconnected.
     func liveUnavailability(of deviceID: DeviceID) async -> SafeDiagnostic?
 
+    /// The device was out of this daemon's hands since its last generation (another Trail held it,
+    /// or it was disconnected) and the next generation is about to open. What the adapter remembers
+    /// about the device from before (a Runner it installed) may no longer hold and is checked again.
+    /// The default remembers nothing.
+    func deviceReturned(_ deviceID: DeviceID) async
+
     /// Proves that no Runner/resource from an uncertain generation remains. A physical device
     /// out of reach (disconnected) cannot be proven clean: its report carries a `deviceNotReady`
     /// failure, so the quarantine keeps saying the device is disconnected.
@@ -135,6 +141,8 @@ public extension SessionAdapter {
     func expectsTransientReconnect(of _: DeviceID) async -> Bool {
         false
     }
+
+    func deviceReturned(_: DeviceID) async {}
 
     func hostToolchainEvidence() async -> HostToolchainEvidence? { nil }
 
