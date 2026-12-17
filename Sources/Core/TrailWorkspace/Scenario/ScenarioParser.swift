@@ -14,6 +14,12 @@ import Yams
 /// validates is a list of calls a batch would accept — no second set of rules.
 public enum ScenarioParser {
     public static func parse(_ source: String) -> Result<Scenario, ScenarioValidationFailure> {
+        // One leading byte order mark is part of the encoding, not of the text; the guard refuses
+        // one anywhere else.
+        var source = source
+        if source.unicodeScalars.first == "\u{FEFF}" {
+            source = String(source.unicodeScalars.dropFirst())
+        }
         if let problem = ScenarioSourceGuard.firstProblem(in: source) {
             return .failure(.init(diagnostics: [problem]))
         }
@@ -65,13 +71,13 @@ public enum ScenarioParser {
     }
 }
 
-private struct KeyedNode {
+struct KeyedNode {
     let key: String
     let keyNode: Node
     let value: Node
 }
 
-private struct ScenarioNodeReader {
+struct ScenarioNodeReader {
     static let headerKeys = ["name", "description", "app", "platform", "vars", "steps"]
     static let variableKeys = ["default", "secret"]
     /// A stand-in for a variable without a default while validating: the decoder needs a value.
@@ -79,6 +85,23 @@ private struct ScenarioNodeReader {
 
     var diagnostics: [ScenarioDiagnostic] = []
     var declared: [ScenarioVariable] = []
+    /// Nodes visited by every walk of this reader. Yams hands an alias back as the anchored node
+    /// itself, so a tree can hold one node many times over and a walk visits each time: the count,
+    /// not the size of the text, bounds the work.
+    var visits = 0
+
+    /// Counts one visited node; `false` once the budget is gone, with one diagnostic at the node
+    /// that crossed it. Every walk over the tree calls it first and stops on `false`.
+    mutating func visit(_ node: Node, path: String) -> Bool {
+        visits += 1
+        guard visits <= ScenarioLimits.nodeVisits else {
+            if visits == ScenarioLimits.nodeVisits + 1 {
+                fail(node, path, .invalidValue, "The file is too large to read: it has more than \(ScenarioLimits.nodeVisits) nodes once repeated values are counted.")
+            }
+            return false
+        }
+        return true
+    }
 
     // MARK: Header
 
@@ -220,7 +243,7 @@ private struct ScenarioNodeReader {
         checkNoElementReferences(toolPair.value, path: toolPath)
         guard diagnostics.count == before else { return nil }
 
-        guard case var .object(call) = value(node) else { return nil }
+        guard case var .object(call) = value(node, path: path) else { return nil }
         // `- go_home:` with nothing after it is the same step as `- go_home`.
         if call[tool] == .null { call[tool] = .object([:]) }
         return decodedStep(tool: tool, call: call, node: node, index: index, app: app)
@@ -257,7 +280,7 @@ private struct ScenarioNodeReader {
     /// Every `${NAME}` in the step names a declared variable.
     mutating func checkVariables(_ node: Node, path: String) {
         let names = Set(declared.map(\.name))
-        for scalar in scalars(node) {
+        for scalar in scalars(node, path: path) {
             for name in ToolCallVariables.names(in: scalar.string) where !names.contains(name) {
                 fail(.scalar(scalar), path, .undeclaredVariable, "${\(name)} is not declared; add it under vars.")
             }
@@ -266,7 +289,7 @@ private struct ScenarioNodeReader {
 
     /// `@e3` lives in one agent's screen; a file names elements by label, id or role.
     mutating func checkNoElementReferences(_ node: Node, path: String) {
-        guard let pairs = node.mapping else { return }
+        guard visit(node, path: path), let pairs = node.mapping else { return }
         for pair in pairs.compactMap(keyed) {
             if ["query", "within", "elementId"].contains(pair.key), let text = pair.value.scalar?.string,
                ToolCallVariables.isElementReference(text) || (pair.key == "elementId")
@@ -297,6 +320,7 @@ private struct ScenarioNodeReader {
     /// tags), the file means one key, so a repeat is refused at the second key. Also refuses a
     /// scalar longer than the limit.
     mutating func checkStructure(_ node: Node, path: String) {
+        guard visit(node, path: path) else { return }
         switch node {
         case let .scalar(scalar):
             if scalar.string.utf8.count > ScenarioLimits.scalarBytes {
@@ -330,7 +354,8 @@ private struct ScenarioNodeReader {
     // MARK: Values
 
     /// The node as the JSON value a batch would send.
-    func value(_ node: Node) -> ToolCallValue {
+    mutating func value(_ node: Node, path: String = "") -> ToolCallValue {
+        guard visit(node, path: path) else { return .null }
         switch node {
         case let .scalar(scalar):
             guard scalar.style == .plain else { return .string(scalar.string) }
@@ -350,11 +375,15 @@ private struct ScenarioNodeReader {
         case let .mapping(mapping):
             var object: [String: ToolCallValue] = [:]
             for pair in mapping {
-                object[pair.key.string ?? ""] = value(pair.value)
+                object[pair.key.string ?? ""] = value(pair.value, path: path)
             }
             return .object(object)
         case let .sequence(sequence):
-            return .array(sequence.map(value))
+            var array: [ToolCallValue] = []
+            for element in sequence {
+                array.append(value(element, path: path))
+            }
+            return .array(array)
         case let .alias(alias):
             return .string(alias.anchor.rawValue)
         }
@@ -364,12 +393,21 @@ private struct ScenarioNodeReader {
         scalar.style == .plain && ["", "~", "null", "Null", "NULL"].contains(scalar.string)
     }
 
-    func scalars(_ node: Node) -> [Node.Scalar] {
+    mutating func scalars(_ node: Node, path: String = "") -> [Node.Scalar] {
+        guard visit(node, path: path) else { return [] }
         switch node {
-        case let .scalar(scalar): [scalar]
-        case let .mapping(mapping): mapping.flatMap { scalars($0.value) }
-        case let .sequence(sequence): sequence.flatMap(scalars)
-        case .alias: []
+        case let .scalar(scalar):
+            return [scalar]
+        case let .mapping(mapping):
+            var found: [Node.Scalar] = []
+            for pair in mapping { found += scalars(pair.value, path: path) }
+            return found
+        case let .sequence(sequence):
+            var found: [Node.Scalar] = []
+            for element in sequence { found += scalars(element, path: path) }
+            return found
+        case .alias:
+            return []
         }
     }
 
