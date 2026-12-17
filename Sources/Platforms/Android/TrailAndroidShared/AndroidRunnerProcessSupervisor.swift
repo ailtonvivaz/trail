@@ -67,18 +67,46 @@ package actor AndroidRunnerProcessSupervisor {
         return process
     }
 
+    private enum TerminationKind: String, CaseIterable, Sendable {
+        case exited
+        case signaled
+    }
+
+    /// Formats the log line for a Runner instrumentation outcome: closed cause and termination
+    /// status are public so release logs say why a generation ended without exposing private text.
+    package static func outcomeLogMessage(
+        serial: String,
+        result: AndroidCommandResult
+    ) -> (level: TrailLogLevel, message: TrailLogMessage, reason: AndroidRunnerExitReason) {
+        let outcome = AndroidRunnerInstrumentationOutcome(output: result.standardOutput)
+        let reason = outcome.exitReason(
+            termination: result.termination,
+            standardError: result.standardError
+        )
+        let (terminationKind, terminationStatus): (TerminationKind, Int32) = switch result.termination {
+        case let .exited(code): (.exited, code)
+        case let .signaled(signal): (.signaled, signal)
+        }
+        let message: TrailLogMessage =
+            "android_runner_instrumentation_ended serial=\(serial, privacy: .id) reason=\(reason, privacy: .public) termination=\(terminationKind, privacy: .public) status=\(terminationStatus, privacy: .public) code=\(outcome.code ?? "none", privacy: .private) closed=\(outcome.closed ?? "none", privacy: .private) errorType=\(outcome.errorType ?? "none", privacy: .private) message=\(outcome.message ?? "none", privacy: .private)"
+        let level: TrailLogLevel = (reason == .closedCleanly || reason == .signaled) ? .debug : .notice
+        return (level, message, reason)
+    }
+
     /// Says how the Runner's instrumentation ended. The Runner reports why it closed only in the result
     /// `am instrument -w` prints, so a generation that ends on its own would otherwise leave no trace.
     private static func logOutcome(of process: any AndroidRunnerRunningProcess, serial: String) async {
         do {
             let result = try await process.wait()
-            let outcome = AndroidRunnerInstrumentationOutcome(output: result.standardOutput)
-            AndroidLog.runner.debug(
-                "android_runner_instrumentation_ended serial=\(serial, privacy: .private) termination=\(String(describing: result.termination), privacy: .private) code=\(outcome.code ?? "none", privacy: .private) closed=\(outcome.closed ?? "none", privacy: .private) errorType=\(outcome.errorType ?? "none", privacy: .private) message=\(outcome.message ?? "none", privacy: .private)"
-            )
+            let formatted = outcomeLogMessage(serial: serial, result: result)
+            if formatted.level == .notice {
+                AndroidLog.runner.notice(formatted.message)
+            } else {
+                AndroidLog.runner.debug(formatted.message)
+            }
         } catch {
             AndroidLog.runner.debug(
-                "android_runner_instrumentation_outcome_unreadable serial=\(serial, privacy: .private) error=\(error: error)"
+                "android_runner_instrumentation_outcome_unreadable serial=\(serial, privacy: .id) error=\(error: error)"
             )
         }
     }
@@ -226,6 +254,30 @@ package actor AndroidRunnerProcessSupervisor {
     }
 }
 
+/// Closed classification of how a Runner instrumentation process ended, safe for release logs.
+package enum AndroidRunnerExitReason: String, CaseIterable, Sendable, Equatable {
+    /// The Runner closed its generation cleanly (`closed=true`).
+    case closedCleanly = "closed_cleanly"
+    /// The installed Runner rejected `buildIdentity` or `artifactGeneration` (another Trail's build).
+    case buildMismatch = "build_mismatch"
+    /// The installed Runner rejected its launch arguments.
+    case invalidArguments = "invalid_arguments"
+    /// The Runner closed after a private protocol violation.
+    case protocolError = "protocol_error"
+    /// The Runner closed because an input action's outcome became unknown.
+    case inputOutcomeUnknown = "input_outcome_unknown"
+    /// `am instrument` could not find the Runner package or instrumentation component.
+    case instrumentationMissing = "instrumentation_missing"
+    /// Android reported that the Runner process crashed (`shortMsg=Process crashed.` / native crash).
+    case processCrashed = "process_crashed"
+    /// The Runner ended with an uncaught exception (`closed=false`).
+    case runnerException = "runner_exception"
+    /// The host `adb` child was terminated by a signal (normal teardown or external kill).
+    case signaled = "signaled"
+    /// The process exited without reporting an instrumentation outcome (force-stop, adb drop).
+    case exitedWithoutOutcome = "exited_without_outcome"
+}
+
 /// The result `am instrument -w` prints when the Runner's instrumentation finishes: its result code and
 /// the keys the Runner puts in its result bundle (`closed`, and on failure `errorType` and `message`).
 package struct AndroidRunnerInstrumentationOutcome: Sendable, Equatable {
@@ -233,18 +285,35 @@ package struct AndroidRunnerInstrumentationOutcome: Sendable, Equatable {
     package let closed: String?
     package let errorType: String?
     package let message: String?
+    package let shortMessage: String?
+    package let instrumentationFailed: Bool
 
-    package init(code: String?, closed: String?, errorType: String?, message: String?) {
+    package init(
+        code: String?,
+        closed: String?,
+        errorType: String?,
+        message: String?,
+        shortMessage: String? = nil,
+        instrumentationFailed: Bool = false
+    ) {
         self.code = code
         self.closed = closed
         self.errorType = errorType
         self.message = message
+        self.shortMessage = shortMessage
+        self.instrumentationFailed = instrumentationFailed
     }
 
     package init(output: String) {
         var results: [String: String] = [:]
         var code: String?
+        var instrumentationFailed = false
         for line in output.split(whereSeparator: \.isNewline) {
+            if line.contains("INSTRUMENTATION_FAILED:")
+                || line.contains("Unable to find instrumentation info")
+            {
+                instrumentationFailed = true
+            }
             if let value = Self.value(of: line, after: "INSTRUMENTATION_CODE:") {
                 code = value
             } else if let entry = Self.value(of: line, after: "INSTRUMENTATION_RESULT:"),
@@ -257,8 +326,54 @@ package struct AndroidRunnerInstrumentationOutcome: Sendable, Equatable {
             code: code,
             closed: results["closed"],
             errorType: results["errorType"],
-            message: results["message"]
+            message: results["message"],
+            shortMessage: results["shortMsg"],
+            instrumentationFailed: instrumentationFailed
         )
+    }
+
+    /// Maps the parsed instrumentation output and process termination into a closed public reason.
+    package func exitReason(
+        termination: AndroidCommandTermination,
+        standardError: String = ""
+    ) -> AndroidRunnerExitReason {
+        if closed == "true" {
+            return .closedCleanly
+        }
+        if instrumentationFailed
+            || standardError.contains("INSTRUMENTATION_FAILED:")
+            || standardError.contains("Unable to find instrumentation info")
+            || shortMessage?.contains("Unable to find instrumentation info") == true
+        {
+            return .instrumentationMissing
+        }
+        if errorType == "java.lang.IllegalArgumentException" {
+            if let message,
+               message.contains("buildIdentity") || message.contains("artifactGeneration")
+            {
+                return .buildMismatch
+            }
+            return .invalidArguments
+        }
+        if errorType?.hasSuffix("RunnerProtocolException") == true {
+            return .protocolError
+        }
+        if errorType?.hasSuffix("RunnerInputOutcomeUnknownException") == true {
+            return .inputOutcomeUnknown
+        }
+        if let shortMessage,
+           shortMessage.localizedCaseInsensitiveContains("Process crashed")
+               || shortMessage.localizedCaseInsensitiveContains("Native crash")
+        {
+            return .processCrashed
+        }
+        if closed == "false" || errorType != nil {
+            return .runnerException
+        }
+        switch termination {
+        case .signaled: return .signaled
+        case .exited: return .exitedWithoutOutcome
+        }
     }
 
     private static func value(of line: Substring, after prefix: String) -> String? {

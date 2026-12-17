@@ -85,6 +85,23 @@ struct AndroidRunnerLauncherReinstallTests {
         #expect(fixture.script.startCount == 2)
     }
 
+    @Test("A Runner that exits with a buildIdentity mismatch even after reinstall reports runner_still_incompatible")
+    func buildMismatchExitAfterReinstallIsStillIncompatible() async throws {
+        let fixture = try LauncherFixture(attempts: [.buildMismatchExit, .buildMismatchExit, .healthy])
+
+        do {
+            _ = try await fixture.launch()
+            Issue.record("Expected the open to fail.")
+        } catch let error as TrailError {
+            #expect(error.code == .runnerIncompatible)
+            #expect(!error.retryable)
+            #expect(error.details.filter { $0.key == "reason" } == [.init(key: "reason", value: "runner_still_incompatible")])
+            #expect(error.details.filter { $0.key == "exitReason" } == [.init(key: "exitReason", value: "build_mismatch")])
+        }
+
+        #expect(fixture.script.startCount == 2)
+    }
+
     @Test("A device that refuses the reinstall is a definite failure that names it")
     func refusedReinstallIsDefinite() async throws {
         let fixture = try LauncherFixture(attempts: [.healthy, .runnerMissing, .healthy])
@@ -146,6 +163,7 @@ struct AndroidRunnerLauncherReinstallTests {
 private enum LauncherAttempt: @unchecked Sendable {
     case healthy
     case runnerMissing
+    case buildMismatchExit
     case wrongBuild
     case hangs
     case failure(any Error)
@@ -319,6 +337,20 @@ private struct LauncherProcessExecutor: AndroidRunnerProcessExecuting {
     func start(_: AndroidCommand) -> any AndroidRunnerRunningProcess {
         switch script.begin() {
         case .runnerMissing: LauncherProcess(exitsAtOnce: true)
+        case .buildMismatchExit:
+            LauncherProcess(
+                exitsAtOnce: true,
+                result: AndroidCommandResult(
+                    termination: .exited(0),
+                    standardOutput: """
+                    INSTRUMENTATION_RESULT: closed=false
+                    INSTRUMENTATION_RESULT: errorType=java.lang.IllegalArgumentException
+                    INSTRUMENTATION_RESULT: message=buildIdentity does not identify this Runner build
+                    INSTRUMENTATION_CODE: 1
+                    """,
+                    standardError: ""
+                )
+            )
         default: LauncherProcess(exitsAtOnce: false)
         }
     }
@@ -328,22 +360,26 @@ private final class LauncherProcess: AndroidRunnerRunningProcess, @unchecked Sen
     nonisolated let identity = UUID()
     private let lock = NSLock()
     private var terminated: Bool
-    private static let result = AndroidCommandResult(
+    private let result: AndroidCommandResult
+    private static let defaultResult = AndroidCommandResult(
         termination: .exited(1), standardOutput: "", standardError: ""
     )
 
-    init(exitsAtOnce: Bool) { terminated = exitsAtOnce }
+    init(exitsAtOnce: Bool, result: AndroidCommandResult = LauncherProcess.defaultResult) {
+        terminated = exitsAtOnce
+        self.result = result
+    }
 
     func wait() async throws -> AndroidCommandResult {
         while !lock.withLock({ terminated }) { try await Task.sleep(for: .milliseconds(2)) }
-        return Self.result
+        return result
     }
 
     func waitUntilTerminal() async { _ = try? await wait() }
 
     func terminate() async -> AndroidCommandResult? {
         lock.withLock { terminated = true }
-        return Self.result
+        return result
     }
 }
 
@@ -369,7 +405,7 @@ private struct LauncherOpener: AndroidRunnerSessionOpening {
             )
         case let .failure(error):
             throw error
-        case .runnerMissing, .hangs:
+        case .runnerMissing, .buildMismatchExit, .hangs:
             while true { try await Task.sleep(for: .milliseconds(5)) }
         }
     }
