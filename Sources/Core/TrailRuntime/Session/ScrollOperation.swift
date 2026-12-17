@@ -55,7 +55,7 @@ extension DeviceSessionAccess {
                 )
                 try await focus.check()
                 lastSwipe.set(receipt.synchronization?.changed ?? false)
-                return receipt.synchronization?.terminalSnapshot
+                return receipt.synchronization?.snapshotAfterSettling
             },
             probeCoverage: { grounding in
                 try await access.scrollElementCoverage(of: grounding)
@@ -100,4 +100,16 @@ private final class SwipeScreenChange: @unchecked Sendable {
     var value: Bool { lock.withLock { changed } }
 
     func set(_ newValue: Bool) { lock.withLock { changed = newValue } }
+}
+
+extension SynchronizationResult {
+    /// The screen the wait ended on, when it read one after the action. A wait that ran out of
+    /// time or failed before its first completed read only holds the screen from before the
+    /// action, which a scroll must not take for the list after its swipe: it reads again instead.
+    var snapshotAfterSettling: PerceptionSnapshot? {
+        switch terminal {
+        case .settled, .changed, .satisfied: terminalSnapshot
+        case .timedOut, .failed: observationCount > 0 ? terminalSnapshot : nil
+        }
+    }
 }

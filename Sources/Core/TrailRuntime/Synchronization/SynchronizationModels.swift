@@ -136,6 +136,21 @@ public struct InputCompletionPolicy: Codable, Sendable, Hashable {
     )
 
     public var timeoutNanoseconds: UInt64 { timeoutMilliseconds * 1_000_000 }
+
+    /// This policy watching only the semantic signal; `nil` when it has none to fall back on.
+    func droppingVisualSignal() -> InputCompletionPolicy? {
+        guard signal.includesSemantic, signal.includesVisual else { return nil }
+        return InputCompletionPolicy(
+            uncheckedMode: mode,
+            signal: .semantic,
+            applicationID: applicationID,
+            timeoutMilliseconds: timeoutMilliseconds,
+            pollIntervalMilliseconds: pollIntervalMilliseconds,
+            quietWindowMilliseconds: quietWindowMilliseconds,
+            visualDifferenceThresholdPermille: visualDifferenceThresholdPermille
+        )
+    }
+
     var pollIntervalNanoseconds: UInt64 { pollIntervalMilliseconds * 1_000_000 }
     var quietWindowNanoseconds: UInt64 { quietWindowMilliseconds * 1_000_000 }
 

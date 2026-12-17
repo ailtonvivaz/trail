@@ -126,6 +126,10 @@ public struct VisualObservation: Sendable, Hashable {
 
 public protocol PlatformVisualObservationSubscription: Sendable {
     /// Returns the newest bounded sample. It does not dequeue every framebuffer callback.
+    ///
+    /// It returns promptly, throwing, when its task is cancelled: the synchronization deadline
+    /// races this call and cannot end before the loser does, so a sample that takes seconds
+    /// (a screenshot over USB) must not hold a cancelled caller.
     func latest() async throws -> PlatformVisualSample
 
     /// Synchronously releases the source observation owner. Repeated calls are idempotent.
