@@ -188,6 +188,116 @@ struct SessionLeaseReadinessTests {
         }
     }
 
+    @Test("A read whose Runner was lost under it runs once more on the next generation")
+    func lostRunnerReadRunsAgain() async throws {
+        let fixture = try makeFixture()
+        do {
+            let attempts = Mutex(0)
+            let generation = try await fixture.runtime.withSession(
+                deviceID: fixture.device.deviceID,
+                owner: try owner("read"),
+                kind: .read
+            ) { access in
+                if attempts.withLock({ $0 += 1; return $0 }) == 1 {
+                    try await Self.loseRunner(of: fixture)
+                }
+                return access.generation
+            }
+
+            #expect(generation == 2)
+            #expect(attempts.withLock { $0 } == 2)
+            #expect(fixture.probe.createdSessions == 2)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    @Test("A read that loses the Runner again on the next generation reports the second failure")
+    func lostRunnerReadRunsOnlyTwice() async throws {
+        let fixture = try makeFixture()
+        do {
+            let attempts = Mutex(0)
+            await #expect(throws: Self.runnerLost) {
+                try await fixture.runtime.withSession(
+                    deviceID: fixture.device.deviceID,
+                    owner: try owner("read"),
+                    kind: .read
+                ) { _ in
+                    attempts.withLock { $0 += 1 }
+                    try await Self.loseRunner(of: fixture)
+                }
+            }
+
+            #expect(attempts.withLock { $0 } == 2)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    @Test("A change whose Runner was lost is not repeated, and the next operation opens a new generation")
+    func lostRunnerChangeIsNotRepeated() async throws {
+        let fixture = try makeFixture()
+        do {
+            let attempts = Mutex(0)
+            await #expect(throws: Self.runnerLost) {
+                try await fixture.runtime.withSession(
+                    deviceID: fixture.device.deviceID,
+                    owner: try owner("change")
+                ) { _ in
+                    attempts.withLock { $0 += 1 }
+                    try await Self.loseRunner(of: fixture)
+                }
+            }
+            let next = try await fixture.runtime.withSession(
+                deviceID: fixture.device.deviceID,
+                owner: try owner("after-change")
+            ) { access in access.generation }
+
+            #expect(attempts.withLock { $0 } == 1)
+            #expect(next == 2)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    @Test("A read whose failure left the generation alive is not repeated")
+    func readFailureOnLiveGenerationIsNotRepeated() async throws {
+        let fixture = try makeFixture()
+        do {
+            let attempts = Mutex(0)
+            await #expect(throws: Self.runnerLost) {
+                try await fixture.runtime.withSession(
+                    deviceID: fixture.device.deviceID,
+                    owner: try owner("read"),
+                    kind: .read
+                ) { _ in
+                    attempts.withLock { $0 += 1 }
+                    throw Self.runnerLost
+                }
+            }
+
+            #expect(attempts.withLock { $0 } == 1)
+            #expect(fixture.probe.createdSessions == 1)
+            _ = await fixture.runtime.shutdown()
+        } catch {
+            _ = await fixture.runtime.shutdown()
+            throw error
+        }
+    }
+
+    /// What a Runner connection does when its Runner dies mid-read: the generation retires and
+    /// the read fails with the Runner's error.
+    private static func loseRunner(of fixture: Fixture) async throws -> Never {
+        await fixture.runtime.invalidateSession(deviceID: fixture.device.deviceID, reason: runnerLost)
+        throw runnerLost
+    }
+
     private static let runnerLost = TrailError(
         code: .runnerUnavailable,
         message: "The Android Runner TCP connection closed unexpectedly.",

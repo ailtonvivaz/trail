@@ -5039,6 +5039,11 @@ actor SessionSlot {
         }
     }
 
+    /// Whether `lease`'s generation is still the ready one (it was not retired under the lease).
+    func generationIsLive(lease: LeaseIdentity) -> Bool {
+        phase == .ready && ready?.token == lease.token
+    }
+
     private func validate(lease: LeaseIdentity) throws {
         guard phase == .ready,
               let context = ready,

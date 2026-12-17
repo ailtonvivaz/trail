@@ -499,6 +499,11 @@ public final class SessionHandle: Sendable {
         }
     }
 
+    /// Whether the generation this handle leases was retired under it.
+    package func generationEnded() async -> Bool {
+        await !slot.generationIsLive(lease: lease)
+    }
+
     package func markFiniteOperation() async {
         await slot.markFiniteOperation(lease: lease)
     }

@@ -700,7 +700,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> ToolCapabilityReport {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await toolbox.capabilities(using: access)
             }
         } catch {
@@ -811,7 +811,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> LocationReadbackResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await toolbox.currentLocation(using: access)
             }
         } catch {
@@ -825,7 +825,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> AppPermissionsResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await toolbox.listPermissions(bundleID: bundleID, using: access)
             }
         } catch {
@@ -925,7 +925,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> BiometricPromptResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await toolbox.detectBiometricPrompt(using: access)
             }
         } catch {
@@ -938,7 +938,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> RegionalSettingsResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await toolbox.regionalSettings(using: access)
             }
         } catch {
@@ -952,7 +952,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> RegionalPreviewResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await toolbox.previewRegionalChanges(changes, using: access)
             }
         } catch {
@@ -980,7 +980,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> BiometricEnrollmentResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await toolbox.biometricEnrollment(using: access)
             }
         } catch {
@@ -1021,7 +1021,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> ClipboardReadResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await toolbox.readClipboard(using: access)
             }
         } catch {
@@ -1052,7 +1052,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> ScreenReaderStateResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 if let speechRate {
                     try await toolbox.setScreenReaderSpeechRate(speechRate, using: access)
                 } else if let enabled {
@@ -1104,7 +1104,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> ScreenReaderReadResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 switch read {
                 case "cursor": .cursor(try await toolbox.screenReaderCursor(using: access))
                 case "speech": .speech(try await toolbox.screenReaderSpeech(since: since, using: access))
@@ -1126,7 +1126,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> ApplicationList {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await access.listApplications()
             }
         } catch {
@@ -1139,7 +1139,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> DaemonApplicationContextResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 let snapshot = try await access.applicationContextSnapshot()
                 return DaemonApplicationContextResult(
                     deviceID: access.deviceID,
@@ -1159,7 +1159,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> DaemonApplicationIconResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 DaemonApplicationIconResult(
                     deviceID: access.deviceID,
                     sessionID: access.sessionID,
@@ -1179,7 +1179,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> ApplicationDetails {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await access.applicationDetails(applicationID, includeDataSize: includeDataSize)
             }
         } catch {
@@ -1305,7 +1305,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> AccessibilityTreeResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await toolbox.accessibilityTree(options: options, using: access)
             }
         } catch {
@@ -1319,7 +1319,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> AccessibilityHitTestResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await toolbox.accessibilityHitTest(at: point, using: access)
             }
         } catch {
@@ -1333,7 +1333,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> AccessibilitySettingsResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await toolbox.accessibilitySettings(mode: mode, using: access)
             }
         } catch {
@@ -1389,7 +1389,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> AppDataSourceListResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await toolbox.listAppDataSources(request, using: access)
             }
         } catch { throw Self.publicError(error, operation: "list App Data sources") }
@@ -1401,7 +1401,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> AppDataContentResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await toolbox.readAppDataContent(request, using: access)
             }
         } catch { throw Self.publicError(error, operation: "read App Data content") }
@@ -1413,7 +1413,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> AppDataTableResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await toolbox.readAppDataTable(request, using: access)
             }
         } catch { throw Self.publicError(error, operation: "read App Data table") }
@@ -1713,7 +1713,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> DeviceFoldObservation {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await access.foldState()
             }
         } catch {
@@ -1728,7 +1728,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> DeviceRotationLockObservation {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await access.rotationLock()
             }
         } catch {
@@ -1900,7 +1900,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> ProtectedScreenObservation {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await access.protectedScreen()
             }
         } catch {
@@ -1951,7 +1951,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> ScreenInfo {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 let screen = try await access.screenGeometry()
                 try Task.checkCancellation()
                 return screen
@@ -1966,7 +1966,7 @@ struct DaemonRuntimeService: Sendable {
         owner: SessionOwnerRequest
     ) async throws -> ScreenCapture {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 let capture = try await access.captureScreenshot()
                 try Task.checkCancellation()
                 return capture
@@ -2087,7 +2087,7 @@ struct DaemonRuntimeService: Sendable {
         request: PerceptionRequest?
     ) async throws -> PerceptionSnapshot {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 let snapshot = try await access.capturePerceptionSnapshot(request)
                 try Task.checkCancellation()
                 return snapshot
@@ -2131,7 +2131,7 @@ struct DaemonRuntimeService: Sendable {
         request: SynchronizationWaitRequest
     ) async throws -> SynchronizationResult {
         do {
-            return try await runtime.withSession(deviceID: deviceID, owner: owner) { access in
+            return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
                 try await access.waitForSynchronization(request)
             }
         } catch {
