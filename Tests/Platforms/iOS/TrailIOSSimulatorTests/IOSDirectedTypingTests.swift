@@ -34,7 +34,7 @@ struct IOSDirectedTypingTests {
                         self.failReads -= 1
                         throw TrailError(code: .capabilityUnavailable, message: "stale tree")
                     }
-                    return self.focused()
+                    return self.focused().map { .success($0) } ?? .failure(.noFocusHolder)
                 },
                 focus: { self.taps += 1; return [] },
                 send: { action in
@@ -78,8 +78,17 @@ struct IOSDirectedTypingTests {
     func focusNeverArrives() async throws {
         // Keys sent now would reach the other field.
         let device = Device(focus: [Self.other])
-        await #expect(throws: IOSFieldEditor.unidentified) { try await device.run("ab") }
+        await #expect(throws: IOSFieldEditor.unidentified(.objectChanged)) { try await device.run("ab") }
         #expect(device.taps == 1)
+        #expect(device.sent.isEmpty)
+    }
+
+    @Test("The refusal names why focus was never proven")
+    func refusalNamesTheMiss() async throws {
+        let device = Device(focus: [nil])
+        let error = await #expect(throws: TrailError.self) { try await device.run("ab") }
+        #expect(error?.details.first { $0.key == "reason" }?.value == "focus_not_acquired")
+        #expect(error?.details.first { $0.key == "cause" }?.value == "no_focus_holder")
         #expect(device.sent.isEmpty)
     }
 

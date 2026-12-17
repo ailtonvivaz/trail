@@ -35,6 +35,30 @@ struct IOSAccessibilityFocusTests {
         )
     }
 
+    @Test("A container with an empty identifier is no container, as the snapshot reads it")
+    func emptyContainerIdentifier() throws {
+        // React Native gives some views an empty `accessibilityIdentifier`. The snapshot reads it as
+        // no identifier, so the field's containers there are none.
+        let frame = try ScreenRect(x: 10, y: 20, width: 100, height: 40)
+        let editor = try IOSFieldEditor(
+            target: ElementTarget(accessibilityIdentifier: "A"),
+            grounding: GroundedElement(
+                elementID: "field", signature: ElementSignature(
+                    role: .textField, platformRole: "AXTextField", accessibilityIdentifier: "A", frameInScreenPoints: frame),
+                activationPointInScreenPoints: nil, enabled: true, focused: nil, placeholder: nil, descendants: []))
+        let tree = IOSAccessibilityTree(
+            geometry: try Self.geometry(),
+            nodes: [
+                IOSAccessibilityTreeNode(index: 0, parentIndex: nil, candidate: IOSAccessibilityCandidate(
+                    role: "AXGroup", identifier: ""), processID: 1),
+                IOSAccessibilityTreeNode(index: 1, parentIndex: 0, candidate: IOSAccessibilityCandidate(
+                    role: "AXTextField", identifier: "A", enabled: true, focused: true), traitsRaw: 1 << 21, processID: 1),
+            ],
+            rootProcessID: 1, truncationReason: nil, rootBundleIdentifier: "com.example.app")
+        let receiver = try IOSAccessibilityFocus.focusReceiver(in: tree, editor: editor, applicationID: "com.example.app").get()
+        #expect(receiver.candidate.identifier == "A")
+    }
+
     @Test("Only a single editor in the selected process may receive a simulator fill")
     func receiver() throws {
         let frame = try ScreenRect(x: 10, y: 20, width: 100, height: 40)
@@ -59,6 +83,42 @@ struct IOSAccessibilityFocusTests {
         #expect(try receiver(["A", "A"]) == nil)
         #expect(try receiver(["A"], pid: 2) == nil)
         #expect(try receiver(["A"], truncated: true) == nil)
+    }
+
+    @Test("A focus that is not proven names the check that failed")
+    func receiverMiss() throws {
+        let frame = try ScreenRect(x: 10, y: 20, width: 100, height: 40)
+        let editor = try IOSFieldEditor(
+            target: ElementTarget(accessibilityIdentifier: "A"),
+            grounding: GroundedElement(
+                elementID: "field", signature: ElementSignature(
+                    role: .textField, platformRole: "AXTextField", accessibilityIdentifier: "A", frameInScreenPoints: frame),
+                activationPointInScreenPoints: nil, enabled: true, focused: nil, placeholder: nil, descendants: []))
+        func miss(
+            _ fields: [(id: String?, editing: Bool)], pid: Int32 = 1, truncated: Bool = false,
+            bundle: String = "com.example.app"
+        ) throws -> IOSFocusMiss? {
+            let nodes = fields.enumerated().map { index, field in
+                IOSAccessibilityTreeNode(index: index, parentIndex: nil, candidate: IOSAccessibilityCandidate(
+                    role: "AXTextField", identifier: field.id, enabled: true, focused: field.editing),
+                    traitsRaw: field.editing ? 1 << 21 : 0, processID: pid)
+            }
+            let tree = IOSAccessibilityTree(geometry: try Self.geometry(), nodes: nodes, rootProcessID: 1,
+                                           truncationReason: truncated ? "limit" : nil, rootBundleIdentifier: bundle)
+            switch IOSAccessibilityFocus.focusReceiver(in: tree, editor: editor, applicationID: "com.example.app") {
+            case .success: return nil
+            case let .failure(miss): return miss
+            }
+        }
+        #expect(try miss([("A", true)]) == nil)
+        #expect(try miss([("A", true)], bundle: "com.example.other") == .otherApplication)
+        #expect(try miss([("A", true)], truncated: true) == .treeTruncated)
+        #expect(try miss([("A", false)]) == .noFocusHolder)
+        // A wrapper and its inner field both reporting focus.
+        #expect(try miss([("A", true), (nil, true)]) == .severalFocusHolders)
+        #expect(try miss([("A", true), ("A", false)]) == .identifierNotUnique)
+        #expect(try miss([("A", false), ("B", true)]) == .focusOnAnotherElement)
+        #expect(try miss([("A", true)], pid: 2) == .otherProcess)
     }
 
     @Test("A field that already has focus is not tapped again; anything else is")

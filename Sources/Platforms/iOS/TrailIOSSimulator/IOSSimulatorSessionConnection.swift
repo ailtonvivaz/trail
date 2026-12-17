@@ -909,30 +909,24 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
             let identity = try await writer.fieldIdentity(
                 deviceID: udid, geometry: geometry, point: resolved.point, editor: editor)
             try Task.checkCancellation()
-            let focus = try await focusTextField(at: resolved.point, actionID: actionID)
-            let waiting = DispatchTime.now().uptimeNanoseconds
-            while true {
-                try Task.checkCancellation()
-                do {
-                    if try await writer.replaceFocusedValue(
+            let touches = try await IOSDirectedFill.perform(
+                into: identity,
+                focused: {
+                    try await writer.focusedFieldIdentity(
+                        deviceID: udid, geometry: geometry, applicationID: applicationID, editor: editor)
+                },
+                focus: { try await self.focusTextField(at: resolved.point, actionID: actionID).touches },
+                replace: {
+                    try await writer.replaceFocusedValue(
                         deviceID: udid, geometry: geometry, applicationID: applicationID,
-                        editor: editor, identity: identity, text: text
-                    ) { break }
-                } catch let error as TrailError where error.code == .capabilityUnavailable {
-                    // The tree goes stale while the keyboard comes up. A failed read happens
-                    // before the setter (any error after it is an uncertain outcome), so focus
-                    // is only not proven yet.
-                    IOSSimulatorLog.runtime.debug("Focus read before the fill failed; reading again. error=\(error: error)")
+                        editor: editor, identity: identity, text: text)
                 }
-                guard DispatchTime.now().uptimeNanoseconds - waiting < IOSAccessibilityFocus.deadlineNanoseconds
-                else { throw IOSFieldEditor.unidentified }
-                try await Task.sleep(nanoseconds: IOSAccessibilityFocus.pollNanoseconds)
-            }
+            )
             return PlatformActionResult(
                 resolution: resolution,
                 resolutionNanoseconds: resolutionNanoseconds,
                 dispatchNanoseconds: DispatchTime.now().uptimeNanoseconds - started,
-                touches: focus.touches
+                touches: touches
             )
         }
 

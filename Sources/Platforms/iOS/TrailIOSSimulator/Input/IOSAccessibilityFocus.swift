@@ -34,39 +34,67 @@ package enum IOSAccessibilityFocus {
     /// being edited, and with VoiceOver on (or a hardware keyboard) the software keyboard is not on
     /// screen while keys still reach the field (sample Form and Focus).
     static func textFocusHolder(in tree: IOSAccessibilityTree) -> IOSAccessibilityCandidate? {
+        guard tree.truncationReason == nil, case let .success(holder) = focusHolder(in: tree) else { return nil }
+        return tree.nodes[holder].candidate
+    }
+
+    /// The index of the one text entry element holding focus, or why there is not exactly one.
+    private static func focusHolder(in tree: IOSAccessibilityTree) -> Result<Int, IOSFocusMiss> {
         let keyboard = keyboardShown(in: tree)
-        guard tree.truncationReason == nil else { return nil }
-        let holders = tree.nodes.filter { node in
-            IOSAccessibilityFill.isTextEntry(node.candidate)
+        let holders = tree.nodes.indices.filter { index in
+            let node = tree.nodes[index]
+            return IOSAccessibilityFill.isTextEntry(node.candidate)
                 && (isEditing(node.traitsRaw) || (keyboard && node.candidate.focused == true))
         }
-        return holders.count == 1 ? holders[0].candidate : nil
+        switch holders.count {
+        case 0: return .failure(.noFocusHolder)
+        case 1: return .success(holders[0])
+        default: return .failure(.severalFocusHolders)
+        }
     }
 
     package static func receiver(
         in tree: IOSAccessibilityTree, editor: IOSFieldEditor, applicationID: String
     ) -> IOSAccessibilityTreeNode? {
-        guard tree.rootBundleIdentifier == applicationID, let pid = tree.rootProcessID,
-              let holder = textFocusHolder(in: tree),
-              tree.nodes.filter({ $0.candidate.identifier == editor.identifier }).count == 1,
-              let node = tree.nodes.first(where: { $0.candidate == holder }),
-              node.processID == pid, editor.matches(holder, traits: node.traitsRaw)
-        else { return nil }
+        try? focusReceiver(in: tree, editor: editor, applicationID: applicationID).get()
+    }
+
+    /// The node holding keyboard focus when it is the field `editor` names, or the first check
+    /// that does not hold, in the order they are read.
+    package static func focusReceiver(
+        in tree: IOSAccessibilityTree, editor: IOSFieldEditor, applicationID: String
+    ) -> Result<IOSAccessibilityTreeNode, IOSFocusMiss> {
+        guard tree.rootBundleIdentifier == applicationID, let pid = tree.rootProcessID
+        else { return .failure(.otherApplication) }
+        guard tree.truncationReason == nil else { return .failure(.treeTruncated) }
+        let holder: Int
+        switch focusHolder(in: tree) {
+        case let .success(index): holder = index
+        case let .failure(miss): return .failure(miss)
+        }
+        guard tree.nodes.filter({ $0.candidate.identifier == editor.identifier }).count == 1
+        else { return .failure(.identifierNotUnique) }
+        let node = tree.nodes[holder]
+        guard editor.matches(node.candidate, traits: node.traitsRaw) else { return .failure(.focusOnAnotherElement) }
+        guard node.processID == pid else { return .failure(.otherProcess) }
         var containers: [String] = []
         var parent = node.parentIndex
         while let index = parent {
-            guard tree.nodes.indices.contains(index) else { return nil }
+            guard tree.nodes.indices.contains(index) else { return .failure(.treeTruncated) }
             let ancestor = tree.nodes[index]
             let role = IOSAccessibilityRoles.canonical(
                 role: ancestor.candidate.role, subrole: ancestor.candidate.subrole, traitsRaw: ancestor.traitsRaw)
-            guard role != .list, role != .listItem else { return nil }
-            if role != .application, role != .window, let identifier = ancestor.candidate.identifier {
+            guard role != .list, role != .listItem else { return .failure(.insideList) }
+            // An empty identifier is none, as the snapshot the target was resolved in reads it
+            // (React Native gives some views an empty one).
+            if role != .application, role != .window, let identifier = ancestor.candidate.identifier,
+               !identifier.isEmpty {
                 containers.append(identifier)
             }
             parent = ancestor.parentIndex
         }
-        guard editor.matchesContainers(containers) else { return nil }
-        return node
+        guard editor.matchesContainers(containers) else { return .failure(.containersDiffer) }
+        return .success(node)
     }
 
     /// `UIAccessibilityTraitIsEditing`, bit 21 (`AccessibilityTraitVocabulary`).
