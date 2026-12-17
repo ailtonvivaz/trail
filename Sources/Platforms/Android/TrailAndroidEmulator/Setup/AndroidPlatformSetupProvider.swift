@@ -109,12 +109,13 @@ public struct AndroidPlatformSetupProvider: PlatformSetupProvider {
     /// packages and always one `createDevice`, even when Android is ready. A model Trail does not
     /// know has no plan (the service then answers "nothing to set up" with the entry's status).
     public func detect(requested: PlatformSetupRunInput) async -> PlatformSetupEntry {
-        let api = Self.apiLevel(of: requested)
+        let requestedAPI = requested.systemVersion.flatMap { Int($0) }
         // Only adb (`platform-tools`) was asked for: the plan holds that package alone.
         if requested.components.contains(AndroidSetupComponent.platformTools.packagePath) {
-            return await detector.detect(apiLevel: api, adbOnly: true)
+            return await detector.detect(apiLevel: requestedAPI, adbOnly: true)
         }
-        guard requested.isAddDeviceRequest else { return await detector.detect(apiLevel: api) }
+        guard requested.isAddDeviceRequest else { return await detector.detect(apiLevel: requestedAPI) }
+        let api = requestedAPI ?? AndroidSetupDetector.defaultAPILevel
         guard let model = Self.model(of: requested) else {
             AndroidSetupLog.provider.debug(
                 "Requested model is not one Trail creates",
@@ -500,10 +501,11 @@ public struct AndroidPlatformSetupProvider: PlatformSetupProvider {
     /// read. A nonexistent folder is watched through its nearest parent.
     public func changes() -> AsyncStream<Void> {
         let sdk = detector.targetSDKRoot()
+        let images = sdk.appendingPathComponent("system-images", isDirectory: true)
         let image = sdk.appendingPathComponent(
             "system-images/android-\(AndroidSetupDetector.defaultAPILevel)/\(AndroidSetupDetector.imageTag)",
             isDirectory: true)
-        let targets = [sdk, image, avdHome] + adbWatchFolders()
+        let targets = [sdk, images, image, avdHome] + adbWatchFolders()
         return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let watcher = AndroidSetupDirectoryWatcher(targets: targets) { continuation.yield(()) }
             continuation.onTermination = { _ in watcher.stop() }

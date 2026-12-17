@@ -54,11 +54,17 @@ struct SetupSDKFixture {
             licenses: ["android-sdk-license": "SDK terms", "android-sdk-arm-dbt-license": "ARM terms"])
     }
 
-    func installPackage(_ relative: String, revision: String, dependencies: String? = nil) throws {
+    func installPackage(
+        _ relative: String,
+        revision: String,
+        dependencies: String? = nil,
+        apiLevel: Int? = nil
+    ) throws {
         let folder = sdk.appendingPathComponent(relative, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var text = "Pkg.Revision=\(revision)\n"
         if let dependencies { text += "Pkg.Dependencies=\(dependencies)\n" }
+        if let apiLevel { text += "AndroidVersion.ApiLevel=\(apiLevel)\n" }
         try text.write(to: folder.appendingPathComponent("source.properties"), atomically: true, encoding: .utf8)
     }
 
@@ -332,8 +338,26 @@ struct AndroidPlatformSetupDetectorTests {
         #expect(entry.device == PlatformDeviceFact(name: "Trail_Pixel_9", modelID: "pixel_9", exists: true))
     }
 
-    @Test("An AVD on another API does not count: the device is missing")
-    func avdOnOtherAPI() async throws {
+    @Test("An AVD on another supported API is ready even without the default image")
+    func avdOnOtherSupportedAPI() async throws {
+        let fixture = SetupSDKFixture()
+        defer { fixture.cleanup() }
+        try fixture.installPackage("platform-tools", revision: "37.0.0")
+        try fixture.installPackage("emulator", revision: "36.1.9")
+        try fixture.installPackage("system-images/android-37/google_apis/arm64-v8a", revision: "1", apiLevel: 37)
+        try fixture.writeAVD("Wallet_Android", sysdir: "system-images/android-37/google_apis/arm64-v8a/")
+
+        let entry = await fixture.detector().detect()
+        #expect(entry.status == .ready)
+        #expect(entry.reason == nil)
+        #expect(entry.plan.isEmpty)
+        #expect(entry.licenses.isEmpty)
+        #expect(entry.system == PlatformSystemFact(name: "Android", version: "API 37", build: "37", installed: true))
+        #expect(entry.device == PlatformDeviceFact(name: "Wallet_Android", modelID: "pixel_9", exists: true))
+    }
+
+    @Test("An AVD on another supported API is ready when the default image is also installed")
+    func avdOnOtherSupportedAPIWithDefaultImage() async throws {
         let fixture = SetupSDKFixture()
         defer { fixture.cleanup() }
         try fixture.installPackage("platform-tools", revision: "37.0.0")
@@ -343,8 +367,65 @@ struct AndroidPlatformSetupDetectorTests {
         try fixture.writeAVD("Old_35", sysdir: "system-images/android-35/google_apis/arm64-v8a/")
 
         let entry = await fixture.detector().detect()
+        #expect(entry.status == .ready)
+        #expect(entry.reason == nil)
+        #expect(entry.plan.isEmpty)
+        #expect(entry.system == PlatformSystemFact(name: "Android", version: "15", build: "35", installed: true))
+        #expect(entry.device == PlatformDeviceFact(name: "Old_35", modelID: "pixel_9", exists: true))
+    }
+
+    @Test("An AVD on a preview folder with AndroidVersion.ApiLevel >= 26 is ready")
+    func avdOnPreviewFolderWithAPILevel() async throws {
+        let fixture = SetupSDKFixture()
+        defer { fixture.cleanup() }
+        try fixture.installPackage("platform-tools", revision: "37.0.0")
+        try fixture.installPackage("emulator", revision: "36.1.9")
+        try fixture.installPackage(
+            "system-images/android-Baklava/google_apis/arm64-v8a", revision: "1", apiLevel: 36)
+        try fixture.writeAVD("Preview_AVD", sysdir: "system-images/android-Baklava/google_apis/arm64-v8a/")
+
+        let entry = await fixture.detector().detect()
+        #expect(entry.status == .ready)
+        #expect(entry.system == PlatformSystemFact(name: "Android", version: "16", build: "36", installed: true))
+        #expect(entry.device == PlatformDeviceFact(name: "Preview_AVD", modelID: "pixel_9", exists: true))
+    }
+
+    @Test("An AVD below the minimum supported API (26) does not count")
+    func avdBelowMinimumAPI() async throws {
+        let fixture = SetupSDKFixture()
+        defer { fixture.cleanup() }
+        try fixture.installPackage("platform-tools", revision: "37.0.0")
+        try fixture.installPackage("emulator", revision: "36.1.9")
+        try fixture.installPackage(SetupSDKFixture.imageFolder, revision: "5")
+        try fixture.installPackage("system-images/android-25/google_apis/arm64-v8a", revision: "1", apiLevel: 25)
+        try fixture.writeAVD("Too_Old_25", sysdir: "system-images/android-25/google_apis/arm64-v8a/")
+
+        let entry = await fixture.detector().detect()
+        #expect(entry.status == .needsAction)
         #expect(entry.reason == .deviceMissing)
         #expect(steps(entry) == ["create_device:-"])
+    }
+
+    @Test("An AVD on another API checks emulator compatibility against its own image")
+    func avdOnOtherAPIUsesOwnEmulatorRequirement() async throws {
+        let fixture = SetupSDKFixture()
+        defer { fixture.cleanup() }
+        try fixture.installPackage("platform-tools", revision: "37.0.0")
+        try fixture.installPackage("emulator", revision: "34.2.1")
+        try fixture.installPackage(
+            "system-images/android-35/google_apis/arm64-v8a", revision: "5", dependencies: "emulator#34.0.0")
+        try fixture.writeAVD("Stable_35", sysdir: "system-images/android-35/google_apis/arm64-v8a/")
+
+        let compatible = await fixture.detector().detect()
+        #expect(compatible.status == .ready)
+        #expect(compatible.plan.isEmpty)
+
+        try fixture.installPackage(
+            "system-images/android-35/google_apis/arm64-v8a", revision: "6", dependencies: "emulator#35.4.9")
+        let outdated = await fixture.detector().detect()
+        #expect(outdated.status == .needsAction)
+        #expect(outdated.reason == .toolsOutdated)
+        #expect(steps(outdated) == ["download:emulator", "install:emulator"])
     }
 
     @Test("Too little free disk blocks the steps that do not fit")

@@ -78,7 +78,7 @@ package enum AndroidAdbPresence: Sendable, Equatable {
 ///
 /// Reasons, in order: `tools_missing` (no `platform-tools` or `emulator`), `tools_outdated` (the
 /// emulator is older than the system image requires), `runtime_missing` (the image), `device_missing`
-/// (no usable AVD for the API). The plan holds only what is missing, in install order.
+/// (no usable AVD). The plan holds only what is missing, in install order.
 package struct AndroidSetupDetector: Sendable {
     package static let defaultAPILevel = 36
     package static let imageTag = "google_apis"
@@ -169,7 +169,7 @@ package struct AndroidSetupDetector: Sendable {
     package static let minimumCatalogAPILevel = 26
 
     package func detect(
-        apiLevel: Int = AndroidSetupDetector.defaultAPILevel,
+        apiLevel requestedAPILevel: Int? = nil,
         adding: AddDevice? = nil,
         adbOnly: Bool = false
     ) async -> PlatformSetupEntry {
@@ -179,22 +179,29 @@ package struct AndroidSetupDetector: Sendable {
             fileManager.fileExists(atPath: sdk.appendingPathComponent(relative).path)
         }
 
+        let targetAPILevel = requestedAPILevel ?? Self.defaultAPILevel
         let sdkHasTools = exists("platform-tools/source.properties") || exists("platform-tools/adb")
         // Only Trail's own SDK adb is looked up when the SDK has none: one adb in use, never a second download.
         let hostAdb: AndroidAdbPresence = sdkHasTools ? .none : await adb()
         let toolsInstalled = sdkHasTools || hostAdb != .none
         let emulatorInstalled = exists("emulator/source.properties") || exists("emulator/emulator")
-        let imageFolder = "system-images/android-\(apiLevel)/\(Self.imageTag)/\(Self.imageABI)"
-        let imageInstalled = exists("\(imageFolder)/source.properties") || exists("\(imageFolder)/system.img")
+        let imageFolder = "system-images/android-\(targetAPILevel)/\(Self.imageTag)/\(Self.imageABI)"
+        let targetImageInstalled = exists("\(imageFolder)/source.properties") || exists("\(imageFolder)/system.img")
+
+        let avd = adding == nil ? usableAVD(matchingAPILevel: requestedAPILevel, sdk: sdk) : nil
+        let effectiveAPILevel = avd?.apiLevel ?? targetAPILevel
+        let effectiveImageInstalled = avd != nil || targetImageInstalled
 
         let manifest = await manifest()
         var toolsRevision = revision(at: sdk.appendingPathComponent("platform-tools/source.properties"))
         if toolsRevision == nil, case let .revisioned(_, hostRevision) = hostAdb { toolsRevision = hostRevision }
         let emulatorRevision = revision(at: sdk.appendingPathComponent("emulator/source.properties"))
 
-        let imageComponent = AndroidSetupComponent.systemImage(apiLevel: apiLevel)
+        let imageComponent = AndroidSetupComponent.systemImage(apiLevel: effectiveAPILevel)
+        let imageSourceProperties = avd.map { $0.imageURL.appendingPathComponent("source.properties") }
+            ?? sdk.appendingPathComponent("\(imageFolder)/source.properties")
         let minEmulator = minimumEmulator(
-            imageSourceProperties: sdk.appendingPathComponent("\(imageFolder)/source.properties"),
+            imageSourceProperties: imageSourceProperties,
             imagePackage: manifest?.latest(path: imageComponent.packagePath, host: host)
         )
         let emulatorOutdated: Bool
@@ -204,13 +211,11 @@ package struct AndroidSetupDetector: Sendable {
             emulatorOutdated = false
         }
 
-        let avd = adding == nil ? usableAVD(apiLevel: apiLevel, sdk: sdk) : nil
-
         // What the plan installs, in order.
         var components: [AndroidSetupComponent] = []
         if !toolsInstalled { components.append(.platformTools) }
         if !emulatorInstalled || emulatorOutdated { components.append(.emulator) }
-        if !imageInstalled { components.append(imageComponent) }
+        if !effectiveImageInstalled { components.append(imageComponent) }
 
         var emulatorInUse: String?
         if emulatorOutdated { emulatorInUse = await runningEmulator() }
@@ -227,7 +232,7 @@ package struct AndroidSetupDetector: Sendable {
             reason = .toolsMissing
         } else if emulatorOutdated {
             reason = .toolsOutdated
-        } else if !imageInstalled {
+        } else if !effectiveImageInstalled {
             reason = .runtimeMissing
         } else if avd == nil {
             reason = .deviceMissing
@@ -271,9 +276,9 @@ package struct AndroidSetupDetector: Sendable {
             ),
             system: PlatformSystemFact(
                 name: "Android",
-                version: Self.marketingVersion(apiLevel: apiLevel) ?? "API \(apiLevel)",
-                build: String(apiLevel),
-                installed: imageInstalled
+                version: Self.marketingVersion(apiLevel: effectiveAPILevel) ?? "API \(effectiveAPILevel)",
+                build: String(effectiveAPILevel),
+                installed: effectiveImageInstalled
             ),
             device: avd.map { PlatformDeviceFact(name: $0.name, modelID: $0.profile, exists: true) }
                 ?? plannedDevice(adding),
@@ -431,8 +436,17 @@ package struct AndroidSetupDetector: Sendable {
         return imagePackage?.dependencies.first(where: { $0.path == "emulator" })?.minRevision
     }
 
-    /// An AVD with its `.ini`, its `config.ini` and the image folder `image.sysdir.1` names, on `apiLevel`.
-    private func usableAVD(apiLevel: Int, sdk: URL) -> (name: String, profile: String?)? {
+    private struct UsableAVD {
+        var name: String
+        var profile: String?
+        var apiLevel: Int
+        var imageURL: URL
+    }
+
+    /// An AVD with its `.ini`, its `config.ini` and the image folder `image.sysdir.1` names.
+    /// Matches `matchingAPILevel` when asked for a specific API, else any API Trail supports
+    /// (`>= minimumCatalogAPILevel`), preferring the newest API level.
+    private func usableAVD(matchingAPILevel: Int?, sdk: URL) -> UsableAVD? {
         let fileManager = FileManager.default
         let entries: [String]
         do {
@@ -444,6 +458,7 @@ package struct AndroidSetupDetector: Sendable {
                 ["path": .private(avdHome.path), "error": .error(error)])
             return nil
         }
+        var best: UsableAVD?
         for entry in entries where entry.hasSuffix(".ini") {
             let name = String(entry.dropLast(".ini".count))
             let folder = AndroidAVDInstallation.avdFolder(avdName: name, in: avdHome)
@@ -467,10 +482,67 @@ package struct AndroidSetupDetector: Sendable {
                     "AVD skipped (image folder missing)", ["name": .private(name)])
                 continue
             }
-            guard imageURL.pathComponents.contains("android-\(apiLevel)") else { continue }
-            return (name, values["hw.device.name"])
+            let pointerINI = avdHome.appendingPathComponent(entry)
+            guard let apiLevel = avdAPILevel(imageURL: imageURL, configText: text, pointerINI: pointerINI) else {
+                AndroidSetupLog.detector.debug(
+                    "AVD skipped (unknown API level)", ["name": .private(name)])
+                continue
+            }
+            if let matchingAPILevel {
+                guard apiLevel == matchingAPILevel else { continue }
+            } else {
+                guard apiLevel >= Self.minimumCatalogAPILevel else {
+                    AndroidSetupLog.detector.debug(
+                        "AVD skipped (below minimum API level)",
+                        ["name": .private(name), "apiLevel": .public(apiLevel)])
+                    continue
+                }
+            }
+            let candidate = UsableAVD(
+                name: name,
+                profile: values["hw.device.name"],
+                apiLevel: apiLevel,
+                imageURL: imageURL
+            )
+            if let current = best, current.apiLevel >= candidate.apiLevel {
+                continue
+            }
+            best = candidate
         }
-        return nil
+        return best
+    }
+
+    private func avdAPILevel(imageURL: URL, configText: String, pointerINI: URL) -> Int? {
+        let imageProps = imageURL.appendingPathComponent("source.properties")
+        if FileManager.default.fileExists(atPath: imageProps.path) {
+            do {
+                let props = try AndroidSourceProperties.read(at: imageProps)
+                if let raw = props.values["AndroidVersion.ApiLevel"], let level = Int(raw) {
+                    return level
+                }
+            } catch {
+                AndroidSetupLog.detector.debug(
+                    "AVD image properties unreadable",
+                    ["path": .private(imageProps.path), "error": .error(error)])
+            }
+        }
+        for component in imageURL.pathComponents {
+            if let match = component.firstMatch(of: #/^android-(\d+)/#), let level = Int(match.1) {
+                return level
+            }
+        }
+        if let level = AndroidAVDRuntime.apiLevel(inConfig: configText) {
+            return level
+        }
+        do {
+            let pointerText = try String(contentsOf: pointerINI, encoding: .utf8)
+            return AndroidAVDRuntime.apiLevel(inConfig: pointerText)
+        } catch {
+            AndroidSetupLog.detector.debug(
+                "AVD pointer .ini unreadable",
+                ["path": .private(pointerINI.path), "error": .error(error)])
+            return nil
+        }
     }
 
     // MARK: - Disk

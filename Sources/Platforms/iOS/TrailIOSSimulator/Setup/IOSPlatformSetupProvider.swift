@@ -244,6 +244,50 @@ public struct IOSPlatformSetupProvider: PlatformSetupProvider {
         let installedRuntimes = facts.runtimes?.runtimes ?? []
         let systems = IOSSetupCatalog.systems(installed: installedRuntimes, index: facts.index, match: facts.match)
 
+        // Default detection is ready as soon as any available iOS simulator exists, whatever iOS
+        // runtime it runs on. Explicit requests (a build, version, model or name) plan for that
+        // combination instead.
+        if !requested.isAddDeviceRequest, requested.build == nil,
+           let existing = Self.existingIOSDevice(in: facts, installedRuntimes: installedRuntimes)
+        {
+            let matchedRuntime = facts.match.flatMap { match in
+                installedRuntimes.first { $0.buildversion == match.build && $0.isAvailable != false }
+            }
+            var candidates = matchedRuntime?.supportedDeviceTypes ?? existing.runtime?.supportedDeviceTypes ?? []
+            if candidates.isEmpty, let types = facts.types {
+                let catalogVersion = facts.match?.sdkVersion ?? existing.version
+                candidates = IOSSetupProbe.deviceTypes(types, supportedBy: catalogVersion)
+                if candidates.isEmpty {
+                    candidates = types.devicetypes.map {
+                        IOSSetupProbe.DeviceTypeRef(
+                            name: $0.name, identifier: $0.identifier, productFamily: $0.productFamily
+                        )
+                    }
+                }
+            }
+            let catalog = PlatformSetupCatalog(
+                models: IOSSetupCatalog.models(candidates: candidates, types: facts.types),
+                systems: systems
+            )
+            return PlatformSetupEntry(
+                platform: .iOS,
+                status: .ready,
+                toolchain: xcode,
+                system: PlatformSystemFact(
+                    name: "iOS",
+                    version: existing.version,
+                    build: existing.build,
+                    installed: true
+                ),
+                device: PlatformDeviceFact(
+                    name: existing.device.name ?? "",
+                    modelID: existing.device.deviceTypeIdentifier,
+                    exists: true
+                ),
+                catalog: catalog
+            )
+        }
+
         // The build this plan is about: asked for (a build, or a version of the catalog), else the
         // one the SDK matches.
         var targetBuild = facts.match?.build
@@ -411,6 +455,84 @@ public struct IOSPlatformSetupProvider: PlatformSetupProvider {
             plan: plan,
             catalog: catalog
         )
+    }
+
+    private struct ExistingIOSDevice {
+        var device: IOSSetupProbe.DeviceList.Device
+        var runtimeID: String
+        var runtime: IOSSetupProbe.RuntimeList.Runtime?
+        var version: String
+        var build: String?
+    }
+
+    /// Any available iOS simulator on the Mac, preferring a booted device, then the runtime that
+    /// matches Xcode's SDK, then the newest iOS version.
+    private static func existingIOSDevice(
+        in facts: IOSDetectionFacts,
+        installedRuntimes: [IOSSetupProbe.RuntimeList.Runtime]
+    ) -> ExistingIOSDevice? {
+        guard let devicesByRuntime = facts.devices?.devices else { return nil }
+        let runtimeByID = Dictionary(
+            installedRuntimes.compactMap { runtime in runtime.identifier.map { ($0, runtime) } },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let readyImageByRuntimeID = Dictionary(
+            facts.images.values.compactMap { image -> (String, IOSSetupProbe.RuntimeImage)? in
+                guard image.state == "Ready",
+                      (image.platformIdentifier ?? "com.apple.platform.iphonesimulator")
+                          == "com.apple.platform.iphonesimulator",
+                      let runtimeID = image.runtimeIdentifier
+                else { return nil }
+                return (runtimeID, image)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let matchedBuild = facts.match?.build
+
+        var best: (candidate: ExistingIOSDevice, booted: Bool, matchesSDK: Bool)?
+        for runtimeID in devicesByRuntime.keys.sorted(by: >) {
+            guard runtimeID.hasPrefix("com.apple.CoreSimulator.SimRuntime.iOS-") else { continue }
+            let runtime = runtimeByID[runtimeID]
+            if runtime?.isAvailable == false { continue }
+            let image = readyImageByRuntimeID[runtimeID]
+            if facts.runtimes != nil, runtime == nil, image == nil { continue }
+            let version = runtime?.version ?? image?.version ?? versionFromRuntimeIdentifier(runtimeID) ?? ""
+            let build = runtime?.buildversion ?? image?.build
+            let matchesSDK = matchedBuild != nil && build == matchedBuild
+            let available = (devicesByRuntime[runtimeID] ?? []).filter { $0.isAvailable != false }
+            guard let picked = available.first(where: { $0.state == "Booted" }) ?? available.first else { continue }
+            let booted = picked.state == "Booted"
+            let candidate = ExistingIOSDevice(
+                device: picked,
+                runtimeID: runtimeID,
+                runtime: runtime,
+                version: version,
+                build: build
+            )
+            if let current = best {
+                if booted != current.booted {
+                    if booted { best = (candidate, booted, matchesSDK) }
+                    continue
+                }
+                if matchesSDK != current.matchesSDK {
+                    if matchesSDK { best = (candidate, booted, matchesSDK) }
+                    continue
+                }
+                if version.compare(current.candidate.version, options: .numeric) == .orderedDescending {
+                    best = (candidate, booted, matchesSDK)
+                }
+            } else {
+                best = (candidate, booted, matchesSDK)
+            }
+        }
+        return best?.candidate
+    }
+
+    /// `com.apple.CoreSimulator.SimRuntime.iOS-26-4` -> `"26.4"`.
+    private static func versionFromRuntimeIdentifier(_ identifier: String) -> String? {
+        guard let range = identifier.range(of: "SimRuntime.iOS-") else { return nil }
+        let parts = identifier[range.upperBound...].split(separator: "-").prefix { Int($0) != nil }
+        return parts.isEmpty ? nil : parts.joined(separator: ".")
     }
 
     // TODO: `xcode_needs_first_launch` is not detected: there is no cheap existing signal (it
