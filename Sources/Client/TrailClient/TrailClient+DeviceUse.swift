@@ -61,7 +61,8 @@ extension TrailClientWire {
 
 public extension DeviceUseReceipt {
     /// The error a caller reports when the use settled as `failed`: the daemon's `failureCode`
-    /// (else `device_not_ready`), not retryable by repeating the call. `nil` for any other state.
+    /// (else `device_not_ready`) and its `failureReason` when it named one, not retryable by
+    /// repeating the call. `nil` for any other state.
     var failure: TrailClientError? {
         guard usage.state == .failed else { return nil }
         let code = usage.failureCode.flatMap(TrailClientErrorCode.init(rawValue:)) ?? .deviceNotReady
@@ -73,7 +74,7 @@ public extension DeviceUseReceipt {
             details: [
                 .init(key: "deviceId", value: deviceID),
                 .init(key: "reason", value: "use_failed"),
-            ]
+            ] + (usage.failureReason.map { [.init(key: "failureReason", value: $0)] } ?? [])
         )
     }
 }

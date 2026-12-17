@@ -655,7 +655,8 @@ public final class RuntimeCoordinator: Sendable {
                 state: entry.state,
                 requested: true,
                 activeOperations: facts.finiteOperations,
-                failureCode: entry.failureCode
+                failureCode: entry.failureCode,
+                failureReason: entry.failureReason
             )
         }
         // A virtual device is in use while a client holds a long lease; a physical one only on request.

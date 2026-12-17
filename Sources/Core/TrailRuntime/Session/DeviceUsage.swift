@@ -25,17 +25,22 @@ public struct DeviceUsage: Codable, Sendable, Hashable {
     public let activeOperations: Int
     /// Why `state` is `failed`.
     public let failureCode: TrailErrorCode?
+    /// The failure's `reason` detail when it named one: a closed snake_case token a client words
+    /// (what happened and what to do), never text.
+    public let failureReason: String?
 
     public init(
         state: DeviceUsageState,
         requested: Bool,
         activeOperations: Int = 0,
-        failureCode: TrailErrorCode? = nil
+        failureCode: TrailErrorCode? = nil,
+        failureReason: String? = nil
     ) {
         self.state = state
         self.requested = requested
         self.activeOperations = activeOperations
         self.failureCode = failureCode
+        self.failureReason = failureReason
     }
 
     /// No request, no Session activity.
