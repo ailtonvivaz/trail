@@ -44,6 +44,8 @@ final class ScenarioController {
     private(set) var isStopping = false
     /// The app IDs each device's `applications` topic last said; none while unknown.
     private(set) var installed: [String: Set<String>] = [:]
+    /// Devices whose apps another Trail on this Mac kept from being read: it holds them.
+    private(set) var heldElsewhere: Set<String> = []
     private(set) var powerOn = PowerOn.idle
     /// The Scenario's app, once the chosen device has it.
     private(set) var appIcon: DesktopApplicationIcon?
@@ -153,6 +155,12 @@ final class ScenarioController {
         }
     }
 
+    /// Another Trail on this Mac holds the device: the daemon says so, or it refused to read its apps
+    /// for that reason.
+    func isHeldByOtherTrail(_ device: DesktopDevice) -> Bool {
+        device.holder != nil || heldElsewhere.contains(device.id)
+    }
+
     func fit(of device: DesktopDevice) -> DeviceFit {
         guard device.isStarted else { return .off }
         guard let appID, let apps = installed[device.id] else { return .unknown }
@@ -210,6 +218,7 @@ final class ScenarioController {
             task.cancel()
             watching[id] = nil
             installed[id] = nil
+            heldElsewhere.remove(id)
         }
         for id in readable where watching[id] == nil { watching[id] = watch(id) }
         preferDeviceWithApp()
@@ -224,11 +233,17 @@ final class ScenarioController {
                     switch observed {
                     case let .value(.success(inventory)):
                         installed[id] = Set(inventory.applications.map(\.id))
+                        heldElsewhere.remove(id)
                         preferDeviceWithApp()
                         loadIcon()
                     case let .value(.failure(error)):
                         DesktopLog.runtime.debug("Scenario app not looked up code=\(error: error)")
                         installed[id] = nil
+                        if PresentationError.map(error).technicalCode == TrailClientErrorCode.deviceInUse.rawValue {
+                            heldElsewhere.insert(id)
+                        } else {
+                            heldElsewhere.remove(id)
+                        }
                     case let .stale(error):
                         DesktopLog.runtime.debug("Scenario app list stale code=\(error: error)")
                     case .gap:
@@ -349,7 +364,7 @@ final class ScenarioController {
         }
         guard let device else { return "scenario.blocked.no_device" }
         if !device.isStarted { return "scenario.blocked.off \(device.name)" }
-        if device.holder != nil { return "scenario.blocked.other_trail \(device.name)" }
+        if isHeldByOtherTrail(device) { return "scenario.blocked.other_trail \(device.name)" }
         if deviceFit == .noApp { return "scenario.blocked.no_app \(device.name)" }
         return nil
     }

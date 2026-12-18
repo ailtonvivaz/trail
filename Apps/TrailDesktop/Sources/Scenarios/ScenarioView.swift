@@ -111,7 +111,7 @@ struct ScenarioView: View {
     /// row: starting, then gone, or why the device did not come up.
     @ViewBuilder
     private var deviceNotice: some View {
-        if !controller.isRunning, controller.url != nil, let device = controller.device, device.holder != nil, device.isStarted {
+        if !controller.isRunning, controller.url != nil, let device = controller.device, device.isStarted, controller.isHeldByOtherTrail(device) {
             Section {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
