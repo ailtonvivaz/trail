@@ -80,7 +80,14 @@ struct MirrorWindowVisibility: NSViewRepresentable {
         }
 
         @objc private func visibilityChanged(_ notification: Notification) {
-            if notification.name == NSWindow.willCloseNotification { closingWindow = window }
+            if notification.name == NSWindow.willCloseNotification {
+                closingWindow = window
+            } else if let window, closingWindow === window, window.isVisible,
+                      window.occlusionState.contains(.visible) {
+                // The same window came back after closing (the main window reopens as itself): it
+                // is on screen again, so the close no longer counts.
+                closingWindow = nil
+            }
             scheduleRefresh()
         }
 
