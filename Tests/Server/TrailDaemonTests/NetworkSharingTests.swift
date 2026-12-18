@@ -15,7 +15,7 @@ struct NetworkSharingParsingTests {
         ("*.example.com.", "*.example.com"),
         ("https://HML-*.Example.com/x", "hml-*.example.com"), ("*-api.example.com", "*-api.example.com"),
         ("*", nil), ("*.com", nil), ("example.*", nil), ("*.*.com", nil), ("a*b*.example.com", "a*b*.example.com"),
-        ("ex**ample.com", nil), ("ex**.example.com", "ex**.example.com"), ("a?.example.com", nil), ("[a].example.com", nil),
+        ("ex**ample.com", nil), ("ex**.example.com", "ex*.example.com"), ("a?.example.com", nil), ("[a].example.com", nil),
         ("localhost", nil), ("192.0.2.10", nil), ("", nil), ("a..b", nil), ("-a.example.com", nil),
         ("exa mple.com", nil), ("example.com\"];alert(1)", nil),
     ] as [(String, String?)])
@@ -40,7 +40,7 @@ struct NetworkSharingParsingTests {
         ("a*b*c.example.com", "acb.example.com", false), ("a*b*c.example.com", "ab.example.com", false),
         ("a*a.example.com", "a.example.com", false), ("a*a.example.com", "aa.example.com", true),
         ("hml-api.example.com", "hml-api.example.com", true), ("hml-api.example.com", "x.hml-api.example.com", false),
-        ("*.example.com", "a..example.com", false), ("*.example.com", "a b.example.com", false),
+        ("*.example.com", "a..example.com", false), ("ex*.example.com", "exa.example.com", true), ("*.example.com", "a b.example.com", false),
     ]
 
     @Test("An entry covers the hosts its pattern says and nothing that only ends alike", arguments: coverage)

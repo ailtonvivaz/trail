@@ -4,13 +4,14 @@ import Foundation
 /// characters (dots included). Without a `*` it is that host only: `example.com` does not cover `a.example.com`.
 enum NetworkSharingDomains {
     /// `  https://HML-*.Example.com/path ` becomes `hml-*.example.com`; nil when it is not a host name or pattern
-    /// with a dot. The last two labels hold no `*`, so an entry never reaches beyond a registered domain.
+    /// with a dot. The last two labels hold no `*`, so an entry is never a bare top-level domain. A run of `*` is one.
     /// An IP address is refused: the list is names, which this Mac's DNS resolves.
     static func normalized(_ text: String) -> String? {
         var host = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let scheme = host.range(of: "://") { host = String(host[scheme.upperBound...]) }
         host = String(host.prefix { $0 != "/" && $0 != ":" && $0 != "?" && $0 != "#" })
         while host.hasSuffix(".") { host.removeLast() }
+        while host.contains("**") { host = host.replacingOccurrences(of: "**", with: "*") }
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
         guard host.utf8.count <= 253, labels.count >= 2, labels.allSatisfy({ isLabel($0, allowing: "*") }),
               !labels.suffix(2).contains(where: { $0.contains("*") }),
