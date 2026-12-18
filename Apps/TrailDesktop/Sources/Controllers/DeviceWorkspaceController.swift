@@ -2015,7 +2015,36 @@ final class DeviceWorkspaceController {
         return true
     }
 
+    private(set) var voiceOverTouchToast: CanvasToast?
+
+    /// The mirror follows the switch even when the screen reader inspector is closed.
+    func followVoiceOverTouchIndicator(update: (Bool) -> Void) async {
+        guard device.platform == .iOS, !device.isPhysical,
+              let major = device.runtimeVersion?.split(separator: ".").first.flatMap({ Int($0) }),
+              major < 27 else { return }
+        do {
+            for try await event in await service.observeScreenReader(deviceID: device.id) {
+                guard !Task.isCancelled else { return }
+                if case let .value(.success(reading)) = event {
+                    update(reading.state.enabled)
+                    if !reading.state.enabled { voiceOverTouchToast = nil }
+                }
+            }
+        } catch {
+            DesktopLog.runtime.debug("Mirror VoiceOver observation ended error=\(error: error)")
+        }
+    }
+
     private func handlePointerFailure(_ error: any Error) {
+        if let failure = error as? TrailClientError,
+           failure.details.contains(where: { $0.key == "reason" && $0.value == "ios_simulator_voiceover_touch_unsupported" }) {
+            voiceOverTouchToast = CanvasToast(
+                id: "voiceover-touch", leading: .symbol("hand.raised"),
+                title: "error.ios_simulator_voiceover_touch_unsupported",
+                closable: false, dismiss: { [weak self] in self?.voiceOverTouchToast = nil }
+            )
+            return
+        }
         let mapped = PresentationError.map(error)
         inputState = .failed(mapped)
         presentedError = mapped

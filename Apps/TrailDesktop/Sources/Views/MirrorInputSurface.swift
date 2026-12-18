@@ -30,6 +30,7 @@ struct MirrorInputSurface: ViewModifier {
     /// the 3D mirror never answers the multi-finger layer's window-wide events.
     @Environment(\.mirrorTakesInput) private var takesInput
     @State private var multiTouch = MirrorMultiTouchFingers()
+    @State private var voiceOverBlocksTouch = false
     @State private var pointerActive = false
     /// The pointer hovers the device screen, where it shows as the touch ring.
     @State private var pointerOverScreen = false
@@ -92,6 +93,11 @@ struct MirrorInputSurface: ViewModifier {
             .onChange(of: textInputOwnership) { _, _ in
                 mirrorFocused = false
                 textPump.cancel()
+            }
+            .task(id: workspace.mirrorTakesTouches) {
+                voiceOverBlocksTouch = false
+                guard workspace.mirrorTakesTouches else { return }
+                await workspace.followVoiceOverTouchIndicator { voiceOverBlocksTouch = $0 }
             }
             .task(id: textInputOwnership) {
                 await maintainTextInputOwnership(textInputOwnership)
@@ -321,7 +327,9 @@ struct MirrorInputSurface: ViewModifier {
     /// (the frame, an inspector hovering elements, a screen not ready for input). While an agent
     /// holds the device the ring carries an X in the agent's color, over the screen only.
     private var touchPointerStyle: PointerStyle? {
-        if let blockedColor = workspace.presence.ringColor {
+        let voiceOverColor: NSColor? = voiceOverBlocksTouch && interactionPolicy.route(.pointerBegan) == .device
+            ? .systemRed : nil
+        if let blockedColor = workspace.presence.ringColor ?? voiceOverColor {
             guard touchPointerShape != nil, let pointerShape, pointerOverScreen else { return nil }
             return MirrorTouchPointer.style(shape: pointerShape, pressed: false, blocked: blockedColor)
         }
