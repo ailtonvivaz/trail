@@ -32,7 +32,7 @@ struct ForeignWatchStreamRelayTests {
         let paths = DaemonStatePaths(rootDirectory: holderHome)
         let store = DaemonRegistryStore(paths: paths)
         let bootID = "boot-foreign"
-        let identity = DaemonProcessStartIdentity(processID: 99_999, startTimeEpochNanoseconds: 123_456)
+        let identity = try DaemonProcessStartIdentity(rawValue: "darwin:99999:123:456")
         let now = Date()
         let tokenURL = try paths.tokenURL(daemonBootID: bootID)
         try DaemonSecureFile.writeAtomically(Data("secret-token".utf8), to: tokenURL)
@@ -94,14 +94,26 @@ struct ForeignWatchStreamRelayTests {
         #expect(endpoint.token == "secret-token")
         #expect(endpoint.protocolVersion == .current)
     }
+
+    @Test("A holder endpoint off this Mac is refused before the token is sent")
+    func nonLoopbackEndpointIsRefused() async throws {
+        let endpoint = ForeignWatchStreamRelay.Endpoint(
+            baseURL: URL(string: "http://192.0.2.10:49152")!,
+            token: "secret-token",
+            protocolVersion: .current
+        )
+        let deviceID = try DeviceID(namespace: .iOSSimulator, nativeIdentifier: "example")
+        let error = await #expect(throws: TrailError.self) {
+            _ = try await ForeignWatchStreamRelay.open(endpoint: endpoint, deviceID: deviceID)
+        }
+        #expect(error?.code == .daemonUnavailable)
+        #expect(error?.retryable == false)
+        #expect(error?.details.first { $0.key == "reason" }?.value == "holder_not_loopback")
+    }
 }
 
 private struct StubIdentityReader: DaemonProcessIdentityReading {
     let lookupResult: DaemonProcessIdentityLookup
-
-    func currentProcessIdentity() throws -> DaemonProcessStartIdentity {
-        DaemonProcessStartIdentity(processID: 1, startTimeEpochNanoseconds: 1)
-    }
 
     func lookup(processID _: Int32) throws -> DaemonProcessIdentityLookup {
         lookupResult

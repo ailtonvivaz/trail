@@ -396,12 +396,13 @@ final class DeviceWorkspaceController {
             return
         }
         // The other Trail let go of this started simulator or emulator: reopen normally instead of
-        // staying on the stale `device_in_use` failure or watch stream.
+        // staying on the stale `device_in_use` failure, the watch stream or the parked probe.
+        // A Take Over of this workspace reopens on its own.
         if previousDevice.holder != nil,
            device.holder == nil,
            device.isStarted,
            state != .idle,
-           foreignHolder != nil || watchStream != nil
+           takeOverTask == nil
         {
             stream.retry()
             start()
@@ -951,7 +952,10 @@ final class DeviceWorkspaceController {
                 return
             }
             guard !Task.isCancelled else { return }
-            dismissedHolder = takenHolder
+            // The catalog may already have dropped the holder while the request ran.
+            if let takenHolder, device.holder.map(WatchedTargetKey.init) == takenHolder {
+                dismissedHolder = takenHolder
+            }
             if !waitsForUse, device.isStarted { state = .probing }
             stream.retry()
             start()

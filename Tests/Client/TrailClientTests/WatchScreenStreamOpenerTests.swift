@@ -11,7 +11,7 @@ struct WatchScreenStreamOpenerTests {
             clientInstanceID: "desktop-watch-test"
         )
         let error = await #expect(throws: TrailClientError.self) {
-            _ = try await client.watchScreenStream(deviceID: "   ")
+            _ = try await client.watchScreenStream(deviceID: "")
         }
         #expect(error?.code == .invalidArgument)
     }

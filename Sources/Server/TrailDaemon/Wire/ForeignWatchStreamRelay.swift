@@ -13,6 +13,7 @@ enum ForeignWatchStreamRelay {
     private static let logger = TrailLogger(.daemon, "watch-relay")
     private static let maximumTokenBytes = 4_096
     private static let maximumTextFrameBytes = 1_048_576
+    private static let loopbackHosts: Set<String> = ["127.0.0.1", "::1", "localhost"]
     private static let maximumMessageBytes = ScreenStreamLimits.maximumPayloadBytes
         + ScreenStreamWireCodec.headerLength + 1_024
 
@@ -121,6 +122,15 @@ enum ForeignWatchStreamRelay {
     }
 
     static func open(endpoint: Endpoint, deviceID: DeviceID) async throws -> ScreenStream {
+        // The holder's token only ever goes to a daemon on this Mac.
+        guard let host = endpoint.baseURL.host?.lowercased(), loopbackHosts.contains(host) else {
+            throw TrailError(
+                code: .daemonUnavailable,
+                message: "The Trail that holds the device does not listen on this Mac.",
+                retryable: false,
+                details: [.init(key: "reason", value: "holder_not_loopback")]
+            )
+        }
         var components = URLComponents(url: endpoint.baseURL, resolvingAgainstBaseURL: false)
         components?.scheme = "ws"
         components?.path = "/v0/screen-streams"
@@ -243,8 +253,12 @@ enum ForeignWatchStreamRelay {
                 message = received
             } catch {
                 if await connection.isClosed { return nil }
-                logger.debug("Foreign watch relay stream ended", ["error": .error(error)])
-                return nil
+                logger.debug("Foreign watch relay lost the holder", ["error": .error(error)])
+                throw ScreenStreamTerminal.producerFailure(TrailError(
+                    code: .hostTransportUnavailable,
+                    message: "The connection to the Trail that holds the device dropped.",
+                    retryable: true
+                ))
             }
             switch message {
             case let .data(frame):
@@ -281,15 +295,19 @@ enum ForeignWatchStreamRelay {
                 case "stream.closed":
                     return nil
                 case "stream.error":
-                    if let active = try? JSONDecoder().decode(Components.Schemas.ScreenStreamActiveErrorEvent.self, from: data) {
+                    guard let active = try? JSONDecoder().decode(Components.Schemas.ScreenStreamActiveErrorEvent.self, from: data) else {
                         throw ScreenStreamTerminal.producerFailure(TrailError(
-                            code: mapErrorCode(active.errorCode),
-                            message: active.errorMessage,
-                            retryable: active.retryable,
-                            details: (active.errorDetails ?? []).map { TrailErrorDetail(key: $0.key, value: $0.value) }
+                            code: .protocolMismatch,
+                            message: "Holder sent a malformed screen stream error.",
+                            retryable: false
                         ))
                     }
-                    return nil
+                    throw ScreenStreamTerminal.producerFailure(TrailError(
+                        code: mapErrorCode(active.errorCode),
+                        message: active.errorMessage,
+                        retryable: active.retryable,
+                        details: (active.errorDetails ?? []).map { TrailErrorDetail(key: $0.key, value: $0.value) }
+                    ))
                 case "stream.ready", "stream.keyframeRequested", "pong", "stream.statistics", "stream.touch":
                     continue
                 default:

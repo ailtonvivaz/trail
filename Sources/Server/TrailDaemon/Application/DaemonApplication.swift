@@ -3752,27 +3752,93 @@ private let deviceModelStore: DaemonDeviceModelStore
 
     private static let streamLogger = TrailLogger(.daemon, "screen-stream")
 
-    /// Watches the screen of a Session of `deviceID`: when another Trail on this Mac holds the
-    /// device, relays a watch-only stream from that daemon (so Trail Desktop and Trail Remote both
-    /// work through their own daemon); otherwise watches this daemon's own Session passively.
-    /// The wait has no deadline of its own: closing the connection or stopping the daemon ends it.
+    /// Watches the screen of a Session of `deviceID` and keeps following the device
+    /// (`FollowingWatchStream`): when another Trail on this Mac holds it, relays a watch-only
+    /// stream from that daemon (so Trail Desktop and Trail Remote both work through their own
+    /// daemon); otherwise watches this daemon's own Session passively. The wait has no deadline of
+    /// its own: closing the connection or stopping the daemon ends it.
     private func watchScreenStream(
         deviceID: DeviceID,
         pendingOpen: PendingScreenStreamOpen
     ) async throws -> ScreenStream {
         let runtimeService = runtimeService
-        let holder = runtimeService.foreignHolder(of: deviceID)
         let watching = Task {
-            if let holder, !holder.dataHome.isEmpty {
-                return try await ForeignWatchStreamRelay.open(holder: holder, deviceID: deviceID)
+            let first = try await Self.openWatchStretch(deviceID: deviceID, runtimeService: runtimeService)
+            return FollowingWatchStream.make(first: first) {
+                try await Self.openWatchStretch(deviceID: deviceID, runtimeService: runtimeService)
             }
-            return try await runtimeService.watchScreenStream(deviceID: deviceID)
         }
         await pendingOpen.cancelOnTermination { watching.cancel() }
         return try await withTaskCancellationHandler {
             try await watching.value
         } onCancel: {
             watching.cancel()
+        }
+    }
+
+    /// One stretch of a watch: relayed from the other Trail on this Mac that holds `deviceID`, or
+    /// this daemon's own Session. While it waits for a Session of its own, another Trail taking
+    /// the device switches it to the relay. A holder that published no data folder cannot be
+    /// relayed and fails at once.
+    private static func openWatchStretch(
+        deviceID: DeviceID,
+        runtimeService: DaemonRuntimeService
+    ) async throws -> ScreenStream {
+        while true {
+            try Task.checkCancellation()
+            // Subscribed before the check, so a holder arriving in between is still seen.
+            let holderChanges = runtimeService.holderChanges()
+            if let holder = runtimeService.foreignHolder(of: deviceID) {
+                guard !holder.dataHome.isEmpty else {
+                    throw TrailError(
+                        code: .deviceInUse,
+                        message: "Another Trail on this Mac holds the device and cannot be watched.",
+                        retryable: false,
+                        details: [.init(key: "reason", value: "holder_not_watchable")]
+                    )
+                }
+                return try await ForeignWatchStreamRelay.open(holder: holder, deviceID: deviceID)
+            }
+            if let own = try await watchOwnSession(
+                deviceID: deviceID,
+                runtimeService: runtimeService,
+                holderChanges: holderChanges
+            ) {
+                return own
+            }
+        }
+    }
+
+    /// This daemon's own Session of `deviceID`, or nil once another Trail holds the device.
+    private static func watchOwnSession(
+        deviceID: DeviceID,
+        runtimeService: DaemonRuntimeService,
+        holderChanges: AsyncStream<Void>
+    ) async throws -> ScreenStream? {
+        try await withThrowingTaskGroup(of: ScreenStream?.self) { group in
+            group.addTask { try await runtimeService.watchScreenStream(deviceID: deviceID) }
+            group.addTask {
+                for await _ in holderChanges where runtimeService.foreignHolder(of: deviceID) != nil {
+                    return nil
+                }
+                try Task.checkCancellation()
+                throw TrailError(
+                    code: .daemonUnavailable,
+                    message: "Trail closed while waiting for a Session to watch.",
+                    retryable: true
+                )
+            }
+            // The first to finish decides; a stream the other one still opened is closed.
+            var outcome: Result<ScreenStream?, any Error>?
+            while let result = await group.nextResult() {
+                if outcome == nil {
+                    outcome = result
+                    group.cancelAll()
+                } else if case let .success(late?) = result {
+                    await late.close()
+                }
+            }
+            return try outcome?.get() ?? nil
         }
     }
 
