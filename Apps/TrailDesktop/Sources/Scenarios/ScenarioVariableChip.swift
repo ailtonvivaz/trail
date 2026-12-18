@@ -41,7 +41,7 @@ struct ScenarioVariableChip: View {
             Text(verbatim: name)
         }
         .fontWeight(.medium)
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 3)
         .padding(.vertical, 1)
         .background(.tint.opacity(0.3), in: .capsule)
         .help(help(variable, secret: secret))

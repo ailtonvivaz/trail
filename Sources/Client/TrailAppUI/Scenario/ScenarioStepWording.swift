@@ -507,16 +507,18 @@ public struct ScenarioVariableChips: TextRenderer {
     public init() {}
 
     public func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        // Every capsule first, then the text: a capsule never covers the words beside it.
         for line in layout {
-            for run in line {
-                if run[ScenarioVariableMark.self] != nil {
-                    let bounds = run.typographicBounds.rect.insetBy(dx: -6, dy: -1)
-                    // The name keeps the color of the text around it: only the capsule is tinted, so it
-                    // reads on the window and on the pill's glass alike.
-                    context.fill(Capsule().path(in: bounds), with: .style(.tint.opacity(0.3)))
-                }
-                context.draw(run)
+            for run in line where run[ScenarioVariableMark.self] != nil {
+                // Narrower than a space, so it stays between the words around it.
+                let bounds = run.typographicBounds.rect.insetBy(dx: -3, dy: -1)
+                // The name keeps the color of the text around it: only the capsule is tinted, so it
+                // reads on the window and on the pill's glass alike.
+                context.fill(Capsule().path(in: bounds), with: .style(.tint.opacity(0.3)))
             }
+        }
+        for line in layout {
+            for run in line { context.draw(run) }
         }
     }
 }
