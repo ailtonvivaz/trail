@@ -31,14 +31,14 @@ struct RemoteRequestSecurityPolicyTests {
         } == .forbidden)
     }
 
-    @Test("A remote observation channel only knows the device list, the fold, the rotation lock, the shell art, who else uses a device, the physical-device settings and the Scenario that runs")
+    @Test("Paired mirrors observe screen reader state without cursor or speech")
     func remoteObservationTopics() {
         #expect(
             RemoteRequestSecurityPolicy.pairedObservationTopics
-                == ["devices", "fold", "rotationLock", "deviceArt", "deviceDrivers", "physicalDevicePreferences", "scenarioRun"]
+                == ["devices", "fold", "rotationLock", "deviceArt", "deviceDrivers", "physicalDevicePreferences", "scenarioRun", "screenReader"]
         )
         let registry = ObservationTopicRegistry(
-            ["devices", "sessions", "fold", "rotationLock", "deviceArt", "deviceDrivers", "physicalDevicePreferences", "scenarioRun", "perception", "applications"].map { name in
+            ["devices", "sessions", "fold", "rotationLock", "deviceArt", "deviceDrivers", "physicalDevicePreferences", "scenarioRun", "screenReader", "screenReaderCursor", "screenReaderSpeech", "perception", "applications"].map { name in
                 ObservationTopicDescriptor(
                     name: name,
                     topicClass: .state,
@@ -47,7 +47,7 @@ struct RemoteRequestSecurityPolicyTests {
             }
         )
         let remote = registry.restricted(to: RemoteRequestSecurityPolicy.pairedObservationTopics)
-        #expect(remote.all.map(\.name) == ["devices", "fold", "rotationLock", "deviceArt", "deviceDrivers", "physicalDevicePreferences", "scenarioRun"])
+        #expect(remote.all.map(\.name) == ["devices", "fold", "rotationLock", "deviceArt", "deviceDrivers", "physicalDevicePreferences", "scenarioRun", "screenReader"])
         #expect(remote.descriptor(named: "perception") == nil)
         #expect(remote.descriptor(named: "sessions") == nil)
         #expect(registry.descriptor(named: "perception") != nil)

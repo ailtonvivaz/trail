@@ -72,11 +72,12 @@ struct RemoteRequestSecurityPolicy: Sendable {
     /// (`physicalDevicePreferences`, read only here: the change stays on the Mac), whose "turn on Wi-Fi
     /// when plugged" decides whether the Wi-Fi connection is offered; and the Scenario that runs on a
     /// device it mirrors (`scenarioRun`: its steps as written, secrets masked, never a path on the Mac),
-    /// which holds the device while it runs. Any other topic is unknown to a remote
+    /// which holds the device while it runs. The mirror uses `screenReader` to block unsupported
+    /// touches before drawing them. Cursor and speech stay private. Any other topic is unknown to a remote
     /// connection.
     static let pairedObservationTopics: Set<String> = [
         "devices", "fold", "rotationLock", "deviceArt", "deviceDrivers", "physicalDevicePreferences",
-        "scenarioRun",
+        "scenarioRun", "screenReader",
     ]
 
     func validate(
