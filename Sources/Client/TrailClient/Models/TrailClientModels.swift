@@ -72,7 +72,6 @@ public enum TrailClientErrorCode: String, Codable, Hashable, Sendable, CaseItera
     case actionOutcomeUnknown = "action_outcome_unknown"
     /// A `fill` ran and the field holds neither the text nor a masked form of it. Details carry
     /// `expected` and `observed`. Read the screen before acting again: the fill already ran.
-    case fillVerificationFailed = "fill_verification_failed"
     /// A system surface (permission dialog, SpringBoard alert) covers the application and the
     /// element target is not in it. Detail `systemOwner` names who draws it. Its
     /// elements are in the snapshot; act on one of them. Trail never acts on it by itself.

@@ -63,60 +63,6 @@ struct IOSAccessibilityTreeViewTests {
         #expect(view.makesWhole(role: "AXStaticText", label: "Total"))
     }
 
-    @Test("A simulator setter stays on its original editor even if the keyboard moves during dispatch")
-    func boundSetter() throws {
-        let first = Field("old")
-        let second = Field("keep")
-        var focus = first
-        first.beforeWrite = { focus = second }
-        #expect(throws: TrailError.self) {
-            try IOSSimulatorFieldWrite.replace("new", on: first) {
-                guard focus === first else { throw TrailError(code: .targetNotActionable, message: "Focus moved.") }
-                return first.text
-            }
-        }
-        #expect(first.text == "new")
-        #expect(second.text == "keep")
-        #expect(first.writes == ["new"])
-        #expect(second.writes == [])
-    }
-
-    @Test("An ignored setter leaves one uncertain attempt and a read-only field sees none", arguments: [true, false])
-    func refusesSilentFailure(writable: Bool) throws {
-        let field = Field("old")
-        field.writable = writable
-        field.ignore = true
-        do {
-            try IOSSimulatorFieldWrite.replace("new", on: field) { field.text }
-            Issue.record("The editor ignored the write.")
-        } catch let error as TrailError {
-            #expect(error.code == (writable ? .actionOutcomeUnknown : .inputUnsupported))
-        }
-        #expect(field.text == "old")
-        #expect(field.writes == (writable ? ["new"] : []))
-    }
-
-    private final class Field: NSObject {
-        var text: String
-        var writable = true
-        var ignore = false
-        var writes: [String] = []
-        var beforeWrite: (() -> Void)?
-
-        init(_ value: String) { text = value }
-
-        override func accessibilityIsAttributeSettable(_ attribute: NSAccessibility.Attribute) -> Bool {
-            writable && attribute.rawValue == "AXValue"
-        }
-
-        override func accessibilitySetValue(_ value: Any?, forAttribute attribute: NSAccessibility.Attribute) {
-            guard let value = value as? String else { return }
-            beforeWrite?()
-            writes.append(value)
-            if !ignore && attribute.rawValue == "AXValue" { text = value }
-        }
-    }
-
     @Test("Clearing the AXPTranslator element cache empties mutable caches and ignores absent ones")
     func clearsTranslatorElementCache() {
         final class FakeTranslator: NSObject {

@@ -1,21 +1,21 @@
 import Foundation
 
-/// How a fill ended, without the value read back (it is what the user typed).
-public struct FillBrief: Codable, Hashable, Sendable {
-    public let outcome: FillVerificationOutcome
-    /// How many times the fill was dispatched; only when it was dispatched again.
-    public let attempts: Int?
+/// What the field holds after a `type` or `fill`, as read: never compared with the text sent, since
+/// an input mask may format it. `secure` and `clipped` appear only when true.
+public struct FieldBrief: Codable, Hashable, Sendable {
+    /// Absent for a secure field.
+    public let value: String?
+    public let secure: Bool?
+    public let clipped: Bool?
 
-    public init(outcome: FillVerificationOutcome, attempts: Int? = nil) {
-        self.outcome = outcome
-        self.attempts = attempts
+    public init(value: String?, secure: Bool? = nil, clipped: Bool? = nil) {
+        self.value = value
+        self.secure = secure == true ? true : nil
+        self.clipped = clipped == true ? true : nil
     }
 
-    public init(_ verification: FillVerification) {
-        self.init(
-            outcome: verification.outcome,
-            attempts: verification.attempts.flatMap { $0 > 1 ? $0 : nil }
-        )
+    public init(_ reading: TypedFieldReading) {
+        self.init(value: reading.value, secure: reading.secure, clipped: reading.clipped)
     }
 }
 
@@ -24,7 +24,7 @@ public struct FillBrief: Codable, Hashable, Sendable {
 /// screen changed, how the wait ended and the screen after the action.
 ///
 /// Only when they exist: `failureCode` (the wait after the action failed: `terminal` is `failed`),
-/// `matchedBy` (the tolerant fallback; an exact match is the default), `fill`, `scrolled` (`scrollIntoView` scrolled first) and `element.state` (an element wait).
+/// `matchedBy` (the tolerant fallback; an exact match is the default), `field` (the text field after `type`/`fill`), `scrolled` (`scrollIntoView` scrolled first) and `element.state` (an element wait).
 /// Not in it: ids of the action, session, generation and sequence, the echo of the request,
 /// timing, geometry and `metadata`.
 public struct ActionBrief: Codable, Hashable, Sendable {
@@ -34,7 +34,7 @@ public struct ActionBrief: Codable, Hashable, Sendable {
     public let failureCode: TrailClientErrorCode?
     public let screen: ScreenBrief?
     public let matchedBy: ElementMatchKind?
-    public let fill: FillBrief?
+    public let field: FieldBrief?
     public let scrolled: ScrollMovement?
     public let element: ElementStateBrief?
 
@@ -45,7 +45,7 @@ public struct ActionBrief: Codable, Hashable, Sendable {
         failureCode: TrailClientErrorCode? = nil,
         screen: ScreenBrief? = nil,
         matchedBy: ElementMatchKind? = nil,
-        fill: FillBrief? = nil,
+        field: FieldBrief? = nil,
         scrolled: ScrollMovement? = nil,
         element: ElementStateBrief? = nil
     ) {
@@ -55,7 +55,7 @@ public struct ActionBrief: Codable, Hashable, Sendable {
         self.failureCode = failureCode
         self.screen = screen
         self.matchedBy = matchedBy
-        self.fill = fill
+        self.field = field
         self.scrolled = scrolled
         self.element = element
     }
@@ -73,7 +73,7 @@ public struct ActionBrief: Codable, Hashable, Sendable {
             failureCode: brief?.failureCode,
             screen: brief?.screen,
             matchedBy: receipt.resolution?.matchedBy.flatMap { $0 == .exact ? nil : $0 },
-            fill: receipt.fillVerification.map(FillBrief.init),
+            field: receipt.typedField.map(FieldBrief.init),
             scrolled: receipt.scroll.map(ScrollMovement.init),
             element: brief?.element
         )

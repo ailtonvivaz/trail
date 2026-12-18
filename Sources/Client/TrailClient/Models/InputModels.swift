@@ -300,9 +300,8 @@ public enum ElementInputAction: Hashable, Sendable {
     case doubleTap(application: ApplicationTarget, query: ElementQuery)
     case longPress(application: ApplicationTarget, query: ElementQuery, duration: InputDuration)
     case type(application: ApplicationTarget, query: ElementQuery, text: String)
-    /// Replaces the field's whole value; an empty `text` clears it. The receipt's
-    /// `fillVerification` says what the field read afterwards; a field holding neither the text
-    /// nor a masked form of it fails with `fill_verification_failed`.
+    /// Replaces the field's whole value; an empty `text` clears it. The receipt's `typedField`
+    /// echoes what the field holds afterwards, never compared with `text` (a mask may format it).
     case fill(application: ApplicationTarget, query: ElementQuery, text: String)
     /// Several fingers around the element's center; the element resolves exactly as for `tap`.
     case multiTouch(application: ApplicationTarget, query: ElementQuery, gesture: ElementMultiTouch)
@@ -448,47 +447,9 @@ public struct ActionTiming: Codable, Hashable, Sendable {
     }
 }
 
-/// What the field read after a `fill`.
-public enum FillVerificationOutcome: String, Codable, Hashable, Sendable, CaseIterable {
-    /// Exactly the requested text (an empty field for a clear).
-    case matched
-    /// Different, but its letters and digits are exactly the requested ones: a mask formatted it.
-    case transformed
-    /// The field could not be read honestly; the fill ran and nobody checked it.
-    case unverifiable
-}
-
-public enum FillUnverifiableReason: String, Codable, Hashable, Sendable, CaseIterable {
-    case secureField
-    case unreadable
-    case targetNotFound
-    case indistinguishableFromPlaceholder
-}
-
-public struct FillVerification: Codable, Hashable, Sendable {
-    public let outcome: FillVerificationOutcome
-    /// The field as read, a showing placeholder reported as empty. Absent when unverifiable.
-    public let observedValue: String?
-    public let unverifiableReason: FillUnverifiableReason?
-    /// How many times the fill was dispatched: 1, or 2 when the first read-back
-    /// settled on a different value and the field was cleared and filled again.
-    public let attempts: Int?
-
-    public init(
-        outcome: FillVerificationOutcome,
-        observedValue: String? = nil,
-        unverifiableReason: FillUnverifiableReason? = nil,
-        attempts: Int? = nil
-    ) {
-        self.outcome = outcome
-        self.observedValue = observedValue
-        self.unverifiableReason = unverifiableReason
-        self.attempts = attempts
-    }
-}
-
-/// What the field held after an element `type`, read from the completion's final
-/// snapshot. A secure field is recognized and never echoed.
+/// What the field held after an element `type` or `fill` (a clear included), read from the
+/// completion's final snapshot. A secure field is recognized and never echoed. Reported, never
+/// judged: an input mask may format the text.
 public struct TypedFieldReading: Codable, Hashable, Sendable {
     /// The field's content, a showing placeholder reported as empty, cut to 512 characters
     /// ending in `…` when longer. Absent for a secure field.
@@ -516,9 +477,7 @@ public struct ActionReceipt: Codable, Hashable, Sendable {
     public let resolution: InputResolution?
     public let timing: ActionTiming
     public let synchronization: SynchronizationResult?
-    /// Present only for `fill`.
-    public let fillVerification: FillVerification?
-    /// Present only for an element `type` whose completion read Perception.
+    /// Present only for an element `type` or `fill` whose completion read Perception.
     public let typedField: TypedFieldReading?
     /// What `scrollIntoView` scrolled before the action.
     public let scroll: ScrollOutcome?
@@ -540,7 +499,6 @@ public struct ActionReceipt: Codable, Hashable, Sendable {
         resolution: InputResolution?,
         timing: ActionTiming,
         synchronization: SynchronizationResult? = nil,
-        fillVerification: FillVerification? = nil,
         typedField: TypedFieldReading? = nil,
         scroll: ScrollOutcome? = nil,
         screenReader: ScreenReaderState? = nil,
@@ -558,7 +516,6 @@ public struct ActionReceipt: Codable, Hashable, Sendable {
         self.resolution = resolution
         self.timing = timing
         self.synchronization = synchronization
-        self.fillVerification = fillVerification
         self.typedField = typedField
         self.scroll = scroll
         self.screenReader = screenReader
@@ -570,7 +527,7 @@ public struct ActionReceipt: Codable, Hashable, Sendable {
         case deviceID = "deviceId"
         case sessionID = "sessionId"
         case generation, sequence, kind, scope, outcome, action, resolution, timing,
-             synchronization, fillVerification, typedField, scroll, screenReader, metadata
+             synchronization, typedField, scroll, screenReader, metadata
     }
 }
 

@@ -351,8 +351,8 @@ public enum ElementInputAction: Sendable, Hashable {
     case longPress(application: ApplicationTarget, query: ElementQuery, duration: InputDuration)
     case type(application: ApplicationTarget, query: ElementQuery, text: String)
     /// Replaces the field's whole value with `text`; an empty `text` clears it. Unlike `type`,
-    /// which appends at the caret, the Runtime reads the field back afterwards and reports what
-    /// it found (`ActionReceipt.fillVerification`) or fails with `fill_verification_failed`.
+    /// which appends at the caret, the field ends with `text` as the app formats it. The receipt
+    /// echoes what the field holds afterwards (`ActionReceipt.typedField`) without judging it.
     case fill(application: ApplicationTarget, query: ElementQuery, text: String)
     /// Several fingers around the element's center (a two-finger tap, a pinch). The Runtime
     /// resolves the query exactly as for `tap`, then plays the gesture as a physical
@@ -383,13 +383,24 @@ public enum InputAction: Sendable, Hashable {
     case element(ElementInputAction)
 }
 
+extension InputAction {
+    /// An element action that writes into a text field (`type`, `fill`, a clear), whose receipt
+    /// echoes the field when the completion read the screen afterwards.
+    var entersText: Bool {
+        switch self {
+        case .element(.type), .element(.fill): true
+        default: false
+        }
+    }
+}
+
 /// Adapter-facing action after the Runtime has selected an app and grounded one fresh snapshot.
 public enum PlatformElementInputAction: Sendable, Hashable {
     case tap(applicationID: String, target: ElementTarget)
     case doubleTap(applicationID: String, target: ElementTarget)
     case longPress(applicationID: String, target: ElementTarget, duration: InputDuration)
     case type(applicationID: String, target: ElementTarget, text: String)
-    /// Replace the identified editor's whole value. The Runtime verifies the result.
+    /// Replace the identified editor's whole value. The receipt echoes the field afterwards.
     case fill(applicationID: String, target: ElementTarget, text: String)
 }
 
@@ -1035,10 +1046,9 @@ public struct ActionReceipt: Sendable, Hashable {
     public let resolution: InputResolution?
     public let timing: ActionTiming
     public let synchronization: SynchronizationResult?
-    /// What the Runtime read back from the field after a `fill`. Absent for every other kind.
-    public let fillVerification: FillVerification?
-    /// What the field held after an element `type`, from the completion's final snapshot. Absent
-    /// for every other kind, and when the completion did not read Perception.
+    /// What the field held after an element `type` or `fill` (a clear included), from the
+    /// completion's final snapshot. Absent for every other kind, and when the completion did not
+    /// read Perception. Reported, never judged: an input mask may format the text.
     public let typedField: TypedFieldReading?
     /// What `scrollIntoView` scrolled before the action. Absent when it was not asked.
     public internal(set) var scroll: ScrollOutcome?
@@ -1056,7 +1066,6 @@ public struct ActionReceipt: Sendable, Hashable {
         resolution: InputResolution?,
         timing: ActionTiming,
         synchronization: SynchronizationResult? = nil,
-        fillVerification: FillVerification? = nil,
         typedField: TypedFieldReading? = nil
     ) {
         self.actionID = actionID
@@ -1071,7 +1080,6 @@ public struct ActionReceipt: Sendable, Hashable {
         self.resolution = resolution
         self.timing = timing
         self.synchronization = synchronization
-        self.fillVerification = fillVerification
         self.typedField = typedField
     }
 }

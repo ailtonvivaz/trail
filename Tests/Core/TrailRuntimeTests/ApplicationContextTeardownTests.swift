@@ -278,41 +278,6 @@ struct ApplicationContextTeardownTests {
         }
     }
 
-    @Test("Fill cannot retry after focus leaves and returns to the same field", .timeLimit(.minutes(1)))
-    func changedBeforeRefill() async throws {
-        let clock = FakeRuntimeClock()
-        try await withAgent(clock: clock) { access, connection in
-            let updates = try await access.observeApplicationContext()
-            await connection.dropNextWrite()
-            let action = Task {
-                try await access.performInput(InputActionRequest(
-                    actionID: UUID().uuidString.lowercased(),
-                    action: .element(.fill(application: .foreground, query: ElementQuery(value: "Search"), text: "Ada"))
-                ))
-            }
-            // The first write reached the field and its read-back mismatched.
-            await clock.waitForSleep(untilMonotonicNanoseconds: SessionSlot.fillVerificationIntervalNanoseconds)
-            await connection.emit(try ApplicationContextObservation(
-                surface: .application("com.example.other"),
-                generation: 1, sequence: 2, observedAtMonotonicNanoseconds: 2
-            ))
-            for await update in updates where update.sequence == 2 { break }
-            await connection.emit(try ApplicationContextObservation(
-                surface: .application("app.vivaz.target"),
-                generation: 1, sequence: 3, observedAtMonotonicNanoseconds: 3
-            ))
-            for await update in updates where update.sequence == 3 { break }
-            clock.advance(by: SessionSlot.fillVerificationStableNanoseconds)
-            do {
-                _ = try await action.value
-                Issue.record("Repeated the write after a change in focus")
-            } catch let error as TrailError {
-                #expect(error.code == .applicationContextChanged)
-            }
-            #expect(await connection.dispatches == ["app.vivaz.target"])
-        }
-    }
-
     @Test("A visible app in a split screen may lack focus", .timeLimit(.minutes(1)))
     func splitScreen() async throws {
         try await withAgent { access, connection in
@@ -647,9 +612,6 @@ private actor TeardownApplicationContextConnection: ApplicationContextConnection
     private(set) var dispatches: [String] = []
     nonisolated let elementGrounding = ElementGrounding.runtime
     private var value: String?
-    private var dropsWrite = false
-
-    func dropNextWrite() { dropsWrite = true }
 
     func performInput(_ request: PlatformInputActionRequest) async throws -> PlatformActionResult {
         guard case let .element(action) = request.action else {
@@ -657,8 +619,7 @@ private actor TeardownApplicationContextConnection: ApplicationContextConnection
         }
         dispatches.append(action.applicationID)
         if case let .fill(_, _, text) = action {
-            if !dropsWrite { value = text }
-            dropsWrite = false
+            value = text
         }
         return PlatformActionResult(
             resolution: InputResolution(method: .nativeElement, target: action.target),

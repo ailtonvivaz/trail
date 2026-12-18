@@ -168,8 +168,8 @@ struct TrailMCPInputToolTests {
         #expect(object["outcome"] == "performed")
         #expect(object["changed"] == true)
         #expect(object["terminal"] == "timedOut")
-        #expect(object["fill"]?.objectValue?["outcome"] == "transformed")
-        #expect(object["fill"]?.objectValue?["observedValue"] == nil)
+        // The field as read, never judged against the text sent: a mask formatted it.
+        #expect(object["field"] == .object(["value": "123.456.789-09"]))
         let screen = try #require(object["screen"]?.objectValue)
         #expect(screen["lines"]?.arrayValue?.isEmpty == false)
         #expect(screen["elements"] == nil)
@@ -761,7 +761,7 @@ private func fullInputReceipt() throws -> ActionReceipt {
             deviceID: inputDeviceID,
             applicationID: inputApplicationID
         ),
-        fillVerification: FillVerification(outcome: .transformed, observedValue: "123.456.789-09"),
+        typedField: TypedFieldReading(value: "123.456.789-09", secure: false),
         screenReader: ScreenReaderState(enabled: true, reader: .talkBack, variant: .samsung, installedVariants: [.samsung, .google]),
         metadata: inputMetadata
     )

@@ -16,9 +16,7 @@ func inputBriefDescription(_ receipt: ActionReceipt) -> String {
     }
     if let failure = brief.failureCode { parts.append("failure \(failure.rawValue)") }
     if let matchedBy = brief.matchedBy { parts.append("matched by \(matchedBy.rawValue)") }
-    if let fill = brief.fill {
-        parts.append("field \(fill.outcome.rawValue)" + (fill.attempts.map { ", filled \($0) times" } ?? ""))
-    }
+    if let field = brief.field { parts.append(fieldBriefDescription(field)) }
     if let scrolled = brief.scrolled { parts.append("scrolled \(scrollMovementDescription(scrolled))") }
     if let element = brief.element { parts.append("element \(element.state.rawValue)") }
     let wait = receipt.synchronization.flatMap { $0.mode == .dispatch ? nil : $0 }
@@ -52,4 +50,10 @@ func scrollBriefDescription(_ result: ScrollResult) -> String {
 private func briefText(line: String, snapshot: PerceptionSnapshot?) -> String {
     guard let snapshot else { return line }
     return line + "\n" + PerceptionCompactRenderer.text(snapshot)
+}
+
+/// `field "123.456.789-09"`, `field secure`, `field "…" (clipped)`: what the field holds, as read.
+func fieldBriefDescription(_ field: FieldBrief) -> String {
+    guard let value = field.value else { return "field secure" }
+    return "field \(String(reflecting: value))" + (field.clipped == true ? " (clipped)" : "")
 }

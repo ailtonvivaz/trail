@@ -48,11 +48,4 @@ package protocol IOSAccessibilityFieldWriting: Sendable {
     func focusedFieldIdentity(
         deviceID: String, geometry: ScreenGeometry, applicationID: String, editor: IOSFieldEditor
     ) async throws -> Result<IOSSimulatorFieldIdentity, IOSFocusMiss>
-
-    /// Returns nil once the value was replaced; a miss only while focus is not proven, before any
-    /// edit was attempted.
-    func replaceFocusedValue(
-        deviceID: String, geometry: ScreenGeometry, applicationID: String,
-        editor: IOSFieldEditor, identity: IOSSimulatorFieldIdentity, text: String
-    ) async throws -> IOSFocusMiss?
 }

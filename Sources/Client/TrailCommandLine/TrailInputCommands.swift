@@ -385,12 +385,11 @@ struct InputTypeCommand: AsyncParsableCommand {
 struct InputFillCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "fill",
-        abstract: "Replace a field's whole value, then read it back.",
+        abstract: "Replace a field's whole value.",
         discussion: """
-        Unlike `type`, which appends at the caret, `fill` clears the field first. The result says \
-        what the field read afterwards: matched, transformed (an input mask formatted it) or \
-        unverifiable (secure or unreadable). A field holding neither the text nor a masked form \
-        of it fails with fill_verification_failed; read the screen before running it again.
+        Unlike `type`, which appends at the caret, `fill` clears the field first. It checks \
+        nothing: an input mask may format the text and a field may filter it. With \
+        --completion change or settled, the result shows the field as that read saw it.
         """
     )
 
@@ -428,7 +427,7 @@ struct InputFillCommand: AsyncParsableCommand {
 struct InputClearCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "clear-text",
-        abstract: "Empty a field, then read it back (a fill with no text)."
+        abstract: "Empty a field (a fill with no text)."
     )
 
     @Argument(help: "Exact accessibility ID, visible text, or @eN (a snapshot reference).") var element: String?

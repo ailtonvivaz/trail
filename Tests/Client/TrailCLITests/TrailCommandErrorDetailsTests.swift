@@ -16,7 +16,7 @@ struct TrailCommandErrorDetailsTests {
     @Test("keys that can carry typed text or selectors are never printed")
     func hidesSensitiveKeys() {
         let details = [
-            "selector", "value", "expectedText", "observedText", "snapshotValue", "character",
+            "selector", "value", "snapshotValue", "character",
             "credential", "pin", "typedText", "searchQuery", "authToken", "stderr", "header",
         ].map { TrailErrorDetail(key: $0, value: "SECRET") }
         #expect(TrailCommandErrorDetails.lines(for: details).isEmpty)

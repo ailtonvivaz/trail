@@ -21,7 +21,7 @@ struct DirectedTextField: Sendable, Hashable {
         guard let identifier = target.accessibilityIdentifier,
               !identifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               target.ordinal == nil,
-              let role = target.role, FillVerifier.isTextEntry(role),
+              let role = target.role, role.isTextEntry,
               let match = Self.unique(identifier, role: role, in: snapshot)
         else { return nil }
         deviceID = snapshot.deviceID
@@ -79,7 +79,7 @@ extension ElementQueryResolver {
               count == 1 || query.index != nil
         else { throw unidentifiedEditor }
         let editor: ResolvedElementQuery
-        if FillVerifier.isTextEntry(selected.role) {
+        if selected.role.isTextEntry {
             guard selected == resolved.element else { throw unidentifiedEditor }
             editor = resolved
         } else {
@@ -87,7 +87,7 @@ extension ElementQueryResolver {
                   let index = snapshot.elements.firstIndex(of: selected)
             else { throw unidentifiedEditor }
             let children = snapshot.elements[(index + 1)...].prefix { $0.depth > selected.depth }
-            let fields = children.filter { FillVerifier.isTextEntry($0.role) }
+            let fields = children.filter { $0.role.isTextEntry }
             guard fields.count == 1, let child = fields.first,
                   resolved.element == selected || resolved.element == child,
                   let id = child.accessibilityIdentifier

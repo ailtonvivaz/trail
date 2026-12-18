@@ -11,17 +11,26 @@ import TrailRuntime
 /// - A field without focus is tapped; once focus has arrived, the caret moves to the end of its
 ///   text, so the text is appended.
 ///
+/// With `replacing` (a `fill`, or a clear with no text) the field's whole text is selected and
+/// deleted by keys before the text is typed, so the app sees every edit as a person's keys: an
+/// input mask, a React Native `onChange` and a SwiftUI binding all follow it.
+///
 /// Focus that moves while the keys are being sent (a field that advances after N characters) is
 /// not detected here; the Runtime's read of the field after the action shows what it holds.
 enum IOSDirectedTyping {
     /// Command + Down Arrow: the end of the text, in single-line and multiline fields alike.
     static let caretToEnd = PhysicalInputAction.pressKey(.arrowDown, modifiers: [.command])
+    /// Shift + Command + Up Arrow: select from the caret to the start of the text. After
+    /// `caretToEnd` it selects the whole text, in single-line and multiline fields alike.
+    static let selectToStart = PhysicalInputAction.pressKey(.arrowUp, modifiers: [.shift, .command])
+    static let deleteSelection = PhysicalInputAction.pressKey(.deleteBackward)
 
     /// Returns the touches it drew. Throws `IOSFieldEditor.unidentified` before any key is sent when
     /// focus never reaches the field; an error once the first key may have gone out is an unknown
     /// outcome.
     static func perform(
         _ text: String,
+        replacing: Bool = false,
         into identity: IOSSimulatorFieldIdentity,
         focused: () async throws -> Result<IOSSimulatorFieldIdentity, IOSFocusMiss>,
         focus: () async throws -> [PerformedTouch],
@@ -52,10 +61,15 @@ enum IOSDirectedTyping {
                 guard now() - waiting < deadlineNanoseconds else { throw IOSFieldEditor.unidentified(miss) }
                 try await sleep(pollNanoseconds)
             }
-            try await send(caretToEnd)
+            if !replacing { try await send(caretToEnd) }
         }
-        guard !text.isEmpty else { return touches }
         do {
+            if replacing {
+                try await send(caretToEnd)
+                try await send(selectToStart)
+                try await send(deleteSelection)
+            }
+            guard !text.isEmpty else { return touches }
             try await send(.typeFocused(text: text))
         } catch {
             throw IOSSimulatorInputPlan.unknownOutcome(error)

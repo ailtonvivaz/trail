@@ -96,7 +96,7 @@ struct BriefModelsTests {
     private static func receipt(
         synchronization: SynchronizationResult? = nil,
         matchedBy: ElementMatchKind? = .exact,
-        fill: FillVerification? = nil,
+        field: TypedFieldReading? = nil,
         scroll: ScrollOutcome? = nil
     ) -> ActionReceipt {
         ActionReceipt(
@@ -114,7 +114,7 @@ struct BriefModelsTests {
                 queueNanoseconds: 1, resolutionNanoseconds: 1, dispatchNanoseconds: 1, totalNanoseconds: 3
             ),
             synchronization: synchronization,
-            fillVerification: fill,
+            typedField: field,
             scroll: scroll,
             metadata: metadata
         )
@@ -258,7 +258,7 @@ struct BriefModelsTests {
         #expect(brief.changed == nil)
     }
 
-    @Test("matchedBy, fill, scrolled and element state appear only when they exist")
+    @Test("matchedBy, field, scrolled and element state appear only when they exist")
     func actionExtras() throws {
         let element = ElementWaitOutcome(
             until: .actionable, satisfied: true, state: .actionable, matchedBy: .tolerant, candidateCount: 1
@@ -268,19 +268,21 @@ struct BriefModelsTests {
                 terminal: .satisfied, changed: false, snapshot: nil, element: element
             ),
             matchedBy: .tolerant,
-            fill: FillVerification(outcome: .transformed, observedValue: "typed by the user", attempts: 2),
+            field: TypedFieldReading(value: "123.456.789-09", secure: false),
             scroll: ScrollOutcome(swipes: 2, direction: .down, containerID: "node-7", reachedEnd: true)
         ))
         try expectJSON(brief, """
         {"outcome":"performed","changed":false,"terminal":"satisfied","matchedBy":"tolerant",
-         "fill":{"outcome":"transformed","attempts":2},
+         "field":{"value":"123.456.789-09"},
          "scrolled":{"swipes":2,"direction":"down","reachedEnd":true},
          "element":{"state":"actionable"}}
         """)
         try roundTrip(brief)
 
-        let once = ActionBrief(Self.receipt(fill: FillVerification(outcome: .matched, attempts: 1)))
-        try expectJSON(once, #"{"outcome":"performed","fill":{"outcome":"matched"}}"#)
+        let secure = ActionBrief(Self.receipt(field: TypedFieldReading(value: nil, secure: true)))
+        try expectJSON(secure, #"{"outcome":"performed","field":{"secure":true}}"#)
+        let clipped = ActionBrief(Self.receipt(field: TypedFieldReading(value: "ab…", secure: false, clipped: true)))
+        try expectJSON(clipped, #"{"outcome":"performed","field":{"value":"ab…","clipped":true}}"#)
     }
 
     // MARK: SynchronizationBrief

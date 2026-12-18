@@ -41,7 +41,6 @@ private let requiredClientErrorCodes: [TrailClientErrorCode] = [
     .targetNotActionable,
     .inputUnsupported,
     .actionOutcomeUnknown,
-    .fillVerificationFailed,
     .runnerIncompatible,
     .claimConflict,
     .deviceControlConflict,

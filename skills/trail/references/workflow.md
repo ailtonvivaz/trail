@@ -38,7 +38,7 @@ A text `query` is `@e12` from the latest snapshot or the element's exact text, a
 
 For a repeatable query use `accessibilityIdentifier` or exact `value`, narrowed by `label` or `role`. Verify row identity before using a zero-based `index`. Use a normalized `point` in 0…1 only for a visible, verified target that the tree cannot name. Never use it to bypass a disabled control or protection.
 
-- `fill` replaces the field. Check `fill.outcome` for `matched`, `transformed` or `unverifiable`. Verify the final formatted value with synthetic data. `type_text` appends. Confirm focus first.
+- `fill` clears the field, then enters the text. `type_text` appends at the caret; without `query` it types into the field that has focus. Neither checks the result: an input mask may format the text and a field may filter it. With `completion` `change` or `settled` the result also shows `field.value`, the field as that read saw it. Check the value with `assert_element`, using synthetic data.
 - `scroll` with `until` and a stable query finds an item on this screen. Use `within` for a nested list and the correct axis for a carousel. A page scroll cannot navigate to another tab. Avoid repeated blind swipes.
 - `completion` mode `change` waits for a change. Mode `settled` waits for quiet. Read `changed`, `terminal` and any returned `screen` together. A tap may only close the keyboard. Check the intended next state before moving on.
 - After a deep link, recheck the app in front even if the action reported `application_not_foreground`. Stop if it is outside scope.

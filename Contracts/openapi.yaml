@@ -11576,12 +11576,10 @@ components:
       additionalProperties: false
       description: >-
         Replaces the field's whole value with `text`; an empty `text` clears it.
-        `type` appends at the caret; `fill` clears first, inserts, then reads the field back. The
-        receipt's `fillVerification` says what was read; a field holding neither the text nor a
-        masked form of it fails with `fill_verification_failed` (details `expectedText`, `observedText`,
-        `attempts`). A read-back that settles on a wrong value (the field stopped changing) is
-        cleared and inserted once more (`fillVerification.attempts` 2); a second mismatch
-        fails. An unknown dispatch is never re-sent: `action_outcome_unknown` keeps its meaning.
+        `type` appends at the caret; `fill` clears first, then inserts. The receipt's `typedField`
+        echoes what the field holds afterwards and is never compared with `text`: an input mask
+        may format it, so judging the value is the caller's. An unknown dispatch is never re-sent:
+        `action_outcome_unknown` keeps its meaning.
       required: [scope, kind, application, query, text]
       properties:
         scope: { type: string, const: element }
@@ -11862,7 +11860,6 @@ components:
         resolution: { $ref: "#/components/schemas/InputResolution" }
         timing: { $ref: "#/components/schemas/ActionTiming" }
         synchronization: { $ref: "#/components/schemas/SynchronizationResult" }
-        fillVerification: { $ref: "#/components/schemas/FillVerification" }
         typedField: { $ref: "#/components/schemas/TypedFieldReading" }
         scroll:
           description: What `scrollIntoView` scrolled before the action.
@@ -11876,8 +11873,9 @@ components:
       type: object
       additionalProperties: false
       description: >-
-        What the field held after an element `type`, read from the completion's
-        final snapshot (no extra read). Absent for a dispatch-only or visual-only completion, or
+        What the field held after an element `type` or `fill` (a clear included), read
+        from the completion's final snapshot (no extra read). Reported, never judged: an input mask
+        may format the text. Absent for a dispatch-only or visual-only completion, or
         when the field could not be found again. A secure field is never echoed.
       required: [secure, clipped]
       properties:
@@ -11891,34 +11889,6 @@ components:
           type: boolean
         clipped:
           type: boolean
-    FillVerification:
-      type: object
-      additionalProperties: false
-      description: >-
-        What the field read after a `fill`. `matched`: exactly the text (empty for
-        a clear). `transformed`: different, but its letters and digits are exactly the requested
-        ones, so a mask formatted it and the old value is gone. `unverifiable`: the field could not
-        be read honestly (`unverifiableReason`); the fill ran and nobody checked it.
-      required: [outcome]
-      properties:
-        outcome:
-          type: string
-          enum: [matched, transformed, unverifiable]
-        observedValue:
-          description: The field as read, a showing placeholder reported as empty. Absent when unverifiable.
-          type: string
-          maxLength: 16384
-        unverifiableReason:
-          type: string
-          enum: [secureField, unreadable, targetNotFound, indistinguishableFromPlaceholder]
-        attempts:
-          description: >-
-            How many times the fill was dispatched: 1, or 2 when the first read-back
-            settled on a different value (an app re-rendering the field late) and the field was
-            cleared and filled again.
-          type: integer
-          minimum: 1
-          maximum: 2
     ObservationReference:
       type: object
       additionalProperties: false
@@ -12141,7 +12111,6 @@ components:
         - scroll_container_not_found
         - input_unsupported
         - action_outcome_unknown
-        - fill_verification_failed
         - system_overlay_present
         - runner_build_failed
         - runner_install_failed

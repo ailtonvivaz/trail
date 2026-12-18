@@ -683,14 +683,14 @@ private extension InputTool {
             ),
             Verb(
                 name: "fill", title: "Fill field", kind: "fill", scope: .element,
-                description: "Replaces a field's value (type_text appends) and reads it back: fill.outcome, attempts 2 = refilled once after a wrong read-back. fill_verification_failed: the field is wrong, read the screen before retrying.",
+                description: "Replaces a field's value (type_text appends). Checks nothing; with completion change or settled, field.value is the field as read.",
                 fields: elementFields.merging(["text": TrailMCPSchema.string()]) { $1 },
                 required: ["query", "text"],
                 actionKeys: ["application", "query", "text"]
             ),
             Verb(
                 name: "clear_text", title: "Clear field", kind: "clear", scope: .element,
-                description: "Empties a field (a fill with no text) and reads it back.",
+                description: "Empties a field (a fill with no text).",
                 fields: elementFields,
                 required: ["query"],
                 actionKeys: ["application", "query"]
@@ -841,14 +841,12 @@ private extension InputTool {
                 "failureCode": TrailMCPSchema.string(),
                 "screen": TrailMCPPerceptionFormat.briefScreenSchema,
                 "matchedBy": TrailMCPSchema.string(enum: ElementMatchKind.allCases.map(\.rawValue)),
-                "fill": TrailMCPSchema.object(
+                "field": TrailMCPSchema.object(
                     properties: [
-                        "outcome": TrailMCPSchema.string(
-                            enum: FillVerificationOutcome.allCases.map(\.rawValue)
-                        ),
-                        "attempts": TrailMCPSchema.integer(minimum: 2),
-                    ],
-                    required: ["outcome"]
+                        "value": TrailMCPSchema.string(),
+                        "secure": TrailMCPSchema.boolean(),
+                        "clipped": TrailMCPSchema.boolean(),
+                    ]
                 ),
                 "scrolled": TrailMCPSchema.object(
                     properties: [
