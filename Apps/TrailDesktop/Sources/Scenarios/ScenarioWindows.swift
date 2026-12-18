@@ -68,8 +68,9 @@ final class ScenarioWindows {
         })
         // No toolbar: an empty one makes the title bar taller.
         host.sceneBridgingOptions = []
-        // The window keeps the size it opens at; the view only sets how small it may get.
-        host.sizingOptions = []
+        // The window keeps the size it opens at; the view only sets how small it may get. Without
+        // `.minSize` a drag of the edge ignores `contentMinSize` (it only holds for code and AX).
+        host.sizingOptions = [.minSize]
         window.contentViewController = host
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         window.contentMinSize = NSSize(width: 420, height: 440)
