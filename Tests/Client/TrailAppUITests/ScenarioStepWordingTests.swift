@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import TrailAppUI
+import TrailClient
 import TrailToolCalls
 
 /// A new action or argument can't reach the apps without words of its own.
@@ -39,5 +40,29 @@ struct ScenarioStepWordingTests {
                 #expect(languages == ["en", "pt-BR", "zh-Hans"], "\(key)")
             }
         }
+    }
+
+    @Test("Every limit the contract names has its own sentence; tooLarge without one stays generic")
+    func everyLimit() throws {
+        let root = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../..").standardizedFileURL
+        let contract = try String(contentsOf: root.appending(path: "Contracts/openapi.yaml"), encoding: .utf8)
+        let schema = try #require(contract.firstRange(of: "    ScenarioLimit:\n").map { contract[$0.upperBound...] })
+        let list = try #require(schema.firstMatch(of: /enum: \[([^\]]+)\]/)?.1)
+        let kinds = list.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        #expect(kinds.count == 7)
+        var keys: Set<String> = []
+        for kind in kinds {
+            let key = try ScenarioFailureWording.diagnostic(Self.tooLarge(kind: kind)).key
+            #expect(key.hasPrefix("scenario.error.too_large."), "\(kind)")
+            keys.insert(key)
+        }
+        #expect(keys.count == kinds.count)
+        #expect(try ScenarioFailureWording.diagnostic(Self.tooLarge(kind: nil)).key == "scenario.error.other")
+    }
+
+    static func tooLarge(kind: String?) throws -> TrailScenarioDiagnostic {
+        let limit = kind.map { #","limit":{"kind":"\#($0)","maximum":64}"# } ?? ""
+        let json = #"{"line":1,"column":1,"path":"","code":"tooLarge","message":"m"\#(limit)}"#
+        return try JSONDecoder().decode(TrailScenarioDiagnostic.self, from: Data(json.utf8))
     }
 }

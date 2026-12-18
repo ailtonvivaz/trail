@@ -100,7 +100,7 @@ struct ScenarioNodeReader {
         visits += 1
         guard visits <= ScenarioLimits.nodeVisits else {
             if visits == ScenarioLimits.nodeVisits + 1 {
-                fail(node, path, .invalidValue, "The file is too large to read: it has more than \(ScenarioLimits.nodeVisits) nodes once repeated values are counted.")
+                tooLarge(node, path, .nodes, ScenarioLimits.nodeVisits, "The file is too large to read: it has more than \(ScenarioLimits.nodeVisits) nodes once repeated values are counted.")
             }
             return false
         }
@@ -140,7 +140,7 @@ struct ScenarioNodeReader {
                     fail(node.value, "steps", .missingKey, "A scenario needs at least one step.")
                 }
                 if sequence.count > ScenarioLimits.steps {
-                    fail(sequence[ScenarioLimits.steps], "steps[\(ScenarioLimits.steps)]", .invalidValue, "A scenario has at most \(ScenarioLimits.steps) steps.")
+                    tooLarge(sequence[ScenarioLimits.steps], "steps[\(ScenarioLimits.steps)]", .steps, ScenarioLimits.steps, "A scenario has at most \(ScenarioLimits.steps) steps.")
                 }
                 for (index, stepNode) in sequence.enumerated().prefix(ScenarioLimits.steps) {
                     if let step = step(stepNode, index: index, app: app) {
@@ -173,7 +173,7 @@ struct ScenarioNodeReader {
             // A repeated name is reported by `checkStructure`; the first declaration stands.
             guard seen.insert(pair.key).inserted else { continue }
             if seen.count > ScenarioLimits.variables {
-                fail(pair.keyNode, "vars", .invalidValue, "A scenario declares at most \(ScenarioLimits.variables) variables.")
+                tooLarge(pair.keyNode, "vars", .variables, ScenarioLimits.variables, "A scenario declares at most \(ScenarioLimits.variables) variables.")
                 break
             }
             guard ToolCallVariables.isName(pair.key) else {
@@ -357,7 +357,7 @@ struct ScenarioNodeReader {
         switch node {
         case let .scalar(scalar):
             if scalar.string.utf8.count > ScenarioLimits.scalarBytes {
-                fail(node, path, .invalidValue, "Text longer than \(ScenarioLimits.scalarBytes) bytes.")
+                tooLarge(node, path, .text, ScenarioLimits.scalarBytes, "Text longer than \(ScenarioLimits.scalarBytes) bytes.")
             }
         case let .mapping(mapping):
             var seen: Set<String> = []
@@ -453,6 +453,12 @@ struct ScenarioNodeReader {
 
     mutating func fail(_ node: Node, _ path: String, _ code: ScenarioDiagnostic.Code, _ message: String) {
         diagnostics.append(.init(position: position(node), path: path, code: code, message: message))
+    }
+
+    mutating func tooLarge(
+        _ node: Node, _ path: String, _ kind: ScenarioDiagnostic.Limit.Kind, _ maximum: Int, _ message: String
+    ) {
+        diagnostics.append(.init(position: position(node), path: path, limit: .init(kind, maximum: maximum), message: message))
     }
 
     func keyed(_ pair: (key: Node, value: Node)) -> KeyedNode? {

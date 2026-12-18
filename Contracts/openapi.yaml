@@ -14012,7 +14012,18 @@ components:
         fileName: { type: string, minLength: 1, description: "Shown in diagnostics; never opened by the daemon." }
     ScenarioDiagnosticCode:
       type: string
-      enum: [syntax, duplicateKey, unknownKey, unknownTool, missingTool, multipleTools, missingKey, invalidValue, undeclaredVariable]
+      enum: [syntax, duplicateKey, unknownKey, unknownTool, missingTool, multipleTools, missingKey, invalidValue, undeclaredVariable, tooLarge]
+    ScenarioLimit:
+      type: object
+      additionalProperties: false
+      description: The limit a `tooLarge` file crosses.
+      required: [kind, maximum]
+      properties:
+        kind:
+          type: string
+          description: "`fileSize` and `text` count UTF-8 bytes; `nesting` nested collections; `aliases` `*` characters that could start an alias; `nodes` nodes read, each repeated value every time."
+          enum: [fileSize, nesting, aliases, text, nodes, steps, variables]
+        maximum: { type: integer, minimum: 1 }
     ScenarioDiagnostic:
       type: object
       additionalProperties: false
@@ -14024,6 +14035,8 @@ components:
         code:
           $ref: "#/components/schemas/ScenarioDiagnosticCode"
         message: { type: string }
+        limit:
+          $ref: "#/components/schemas/ScenarioLimit"
     ScenarioSummary:
       type: object
       additionalProperties: false

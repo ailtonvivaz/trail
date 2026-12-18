@@ -10,11 +10,20 @@ public struct TrailScenarioDiagnostic: Codable, Sendable, Hashable {
     public let path: String
     public let code: String
     public let message: String
+    /// The limit crossed, when `code` is `tooLarge`.
+    public let limit: TrailScenarioLimit?
 
     /// `file:line:column: message`, the form editors and terminals link.
     public func formatted(fileName: String) -> String {
         "\(fileName):\(line):\(column): \(message)"
     }
+}
+
+/// A limit a Scenario file crosses. `kind` is `fileSize`, `nesting`, `aliases`, `text`, `nodes`,
+/// `steps` or `variables`; `fileSize` and `text` count UTF-8 bytes.
+public struct TrailScenarioLimit: Codable, Sendable, Hashable {
+    public let kind: String
+    public let maximum: Int
 }
 
 public struct TrailScenarioVariable: Codable, Sendable, Hashable {

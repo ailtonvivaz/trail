@@ -266,6 +266,7 @@ struct ScenarioParserTests {
         let failure = try #require(Self.failure(Self.scenario(vars: "vars:\n  A: \"\(stars(ScenarioLimits.asterisks + 1))\"\n")))
         #expect(failure.diagnostics.map(\.position) == [ScenarioSourcePosition(line: 4, column: 8 + 2 * ScenarioLimits.asterisks)])
         #expect(failure.diagnostics.first?.message.contains("\(ScenarioLimits.asterisks)") == true)
+        #expect(failure.diagnostics.map(\.limit) == [.init(.aliases, maximum: ScenarioLimits.asterisks)])
         #expect(Self.failure(Self.scenario(vars: "vars:\n  A: \"\(stars(ScenarioLimits.asterisks))\"\n")) == nil)
         // Inside a word an asterisk starts nothing, however many there are.
         let words = String(repeating: "*b", count: 500)
@@ -293,20 +294,21 @@ struct ScenarioParserTests {
         let root = Self.sharedTree(levels: 22)
         var structure = ScenarioNodeReader(lines: [])
         structure.checkStructure(root, path: "")
-        #expect(structure.diagnostics.map(\.code) == [.invalidValue])
+        #expect(structure.diagnostics.map(\.code) == [.tooLarge])
+        #expect(structure.diagnostics.map(\.limit) == [.init(.nodes, maximum: ScenarioLimits.nodeVisits)])
         #expect(structure.diagnostics.first?.message.contains("\(ScenarioLimits.nodeVisits)") == true)
 
         var scalars = ScenarioNodeReader(lines: [])
         _ = scalars.scalars(root)
-        #expect(scalars.diagnostics.map(\.code) == [.invalidValue])
+        #expect(scalars.diagnostics.map(\.code) == [.tooLarge])
 
         var values = ScenarioNodeReader(lines: [])
         _ = values.value(root)
-        #expect(values.diagnostics.map(\.code) == [.invalidValue])
+        #expect(values.diagnostics.map(\.code) == [.tooLarge])
 
         var references = ScenarioNodeReader(lines: [])
         references.checkNoElementReferences(Self.sharedMappings(levels: 22), path: "")
-        #expect(references.diagnostics.map(\.code) == [.invalidValue])
+        #expect(references.diagnostics.map(\.code) == [.tooLarge])
     }
 
     @Test("A tree within the budget is walked in full")
@@ -322,6 +324,8 @@ struct ScenarioParserTests {
         let failure = try #require(Self.failure(Self.scenario(steps: "  - tap: { query: \(deep) }")))
         #expect(failure.diagnostics.count == 1)
         #expect(failure.diagnostics[0].message.contains("\(ScenarioLimits.depth)"))
+        #expect(failure.diagnostics[0].code == .tooLarge)
+        #expect(failure.diagnostics[0].limit == .init(.nesting, maximum: ScenarioLimits.depth))
         #expect(failure.diagnostics[0].position.line == 4)
     }
 
@@ -331,6 +335,7 @@ struct ScenarioParserTests {
         for level in 0..<500 { lines.append(String(repeating: " ", count: level * 2) + "- ") }
         let failure = try #require(Self.failure(lines.joined(separator: "\n")))
         #expect(failure.diagnostics.contains { $0.message.contains("deeper than \(ScenarioLimits.depth)") })
+        #expect(failure.diagnostics.contains { $0.limit == .init(.nesting, maximum: ScenarioLimits.depth) })
     }
 
     @Test("A file over the size limit is refused at 1:1 without being parsed")
@@ -339,13 +344,18 @@ struct ScenarioParserTests {
         let failure = try #require(Self.failure(source))
         #expect(failure.diagnostics.map(\.position) == [ScenarioSourcePosition(line: 1, column: 1)])
         #expect(failure.diagnostics[0].message.contains("\(ScenarioLimits.sourceBytes)"))
+        #expect(failure.diagnostics[0].code == .tooLarge)
+        #expect(failure.diagnostics[0].limit == .init(.fileSize, maximum: ScenarioLimits.sourceBytes))
     }
 
     @Test("A scalar over the limit is refused at its own position")
     func longScalar() throws {
         let source = Self.scenario(steps: "  - type_text: { text: " + String(repeating: "a", count: ScenarioLimits.scalarBytes + 1) + " }")
         let failure = try #require(Self.failure(source))
-        #expect(failure.diagnostics.first { $0.message.contains("\(ScenarioLimits.scalarBytes)") }?.position.line == 4)
+        let long = try #require(failure.diagnostics.first { $0.message.contains("\(ScenarioLimits.scalarBytes)") })
+        #expect(long.position.line == 4)
+        #expect(long.code == .tooLarge)
+        #expect(long.limit == .init(.text, maximum: ScenarioLimits.scalarBytes))
     }
 
     @Test("More steps or variables than the limits are refused at the first one over")
@@ -353,9 +363,19 @@ struct ScenarioParserTests {
         let steps = (0...ScenarioLimits.steps).map { _ in "  - go_home" }.joined(separator: "\n")
         let tooManySteps = try #require(Self.failure(Self.scenario(steps: steps)))
         #expect(tooManySteps.diagnostics.map(\.position) == [ScenarioSourcePosition(line: 4 + ScenarioLimits.steps, column: 5)])
+        #expect(tooManySteps.diagnostics.map(\.limit) == [.init(.steps, maximum: ScenarioLimits.steps)])
         let vars = "vars:\n" + (0...ScenarioLimits.variables).map { "  V\($0): x\n" }.joined()
         let tooManyVars = try #require(Self.failure(Self.scenario(vars: vars)))
-        #expect(tooManyVars.diagnostics.contains { $0.path == "vars" && $0.message.contains("\(ScenarioLimits.variables)") })
+        #expect(tooManyVars.diagnostics.contains {
+            $0.path == "vars" && $0.code == .tooLarge && $0.limit == .init(.variables, maximum: ScenarioLimits.variables)
+        })
+    }
+
+    @Test("Only a file over a limit is tooLarge, and every tooLarge names its limit")
+    func limitOnlyOnTooLarge() throws {
+        let failure = try #require(Self.failure(Self.scenario(steps: "  - tap: { nope: 1 }")))
+        #expect(!failure.diagnostics.isEmpty)
+        #expect(failure.diagnostics.allSatisfy { $0.code != .tooLarge && $0.limit == nil })
     }
 
     @Test("An empty or blank file says so at 1:1")

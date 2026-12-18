@@ -602,6 +602,7 @@ var targets: [Target] = [
         dependencies: [
             "TrailDaemon",
             "TrailClient",
+            "TrailWorkspace",
             "TrailAPITypes",
             .product(name: "Hummingbird", package: "hummingbird"),
             "TrailRuntime",

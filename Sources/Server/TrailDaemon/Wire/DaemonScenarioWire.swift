@@ -14,7 +14,11 @@ enum DaemonScenarioWire {
                 column: diagnostic.position.column,
                 path: diagnostic.path,
                 code: Components.Schemas.ScenarioDiagnosticCode(rawValue: diagnostic.code.rawValue) ?? .invalidValue,
-                message: diagnostic.message
+                message: diagnostic.message,
+                limit: diagnostic.limit.flatMap { limit in
+                    Components.Schemas.ScenarioLimit.KindPayload(rawValue: limit.kind.rawValue)
+                        .map { .init(kind: $0, maximum: limit.maximum) }
+                }
             )
         }
     }
