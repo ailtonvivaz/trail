@@ -343,7 +343,7 @@ public struct ScenarioStepWording {
         /// A variable in a sentence: its name, drawn as a chip by `ScenarioVariableChips`, so it never
         /// reads as an identifier written in the file.
         static func variableName(_ name: String) -> Text {
-            Text(verbatim: name).fontWeight(.medium).foregroundStyle(.tint).customAttribute(ScenarioVariableMark())
+            Text(verbatim: name).fontWeight(.medium).customAttribute(ScenarioVariableMark())
         }
 
         /// Text of the app: in quotes; a lone `${NAME}` is the variable's value, which never shows.
@@ -511,7 +511,9 @@ public struct ScenarioVariableChips: TextRenderer {
             for run in line {
                 if run[ScenarioVariableMark.self] != nil {
                     let bounds = run.typographicBounds.rect.insetBy(dx: -6, dy: -1)
-                    context.fill(Capsule().path(in: bounds), with: .style(.tint.opacity(0.15)))
+                    // The name keeps the color of the text around it: only the capsule is tinted, so it
+                    // reads on the window and on the pill's glass alike.
+                    context.fill(Capsule().path(in: bounds), with: .style(.tint.opacity(0.3)))
                 }
                 context.draw(run)
             }
