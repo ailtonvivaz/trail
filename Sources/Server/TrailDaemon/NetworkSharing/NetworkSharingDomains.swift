@@ -4,14 +4,13 @@ import Foundation
 /// characters (dots included). Without a `*` it is that host only: `example.com` does not cover `a.example.com`.
 enum NetworkSharingDomains {
     /// `  https://HML-*.Example.com/path ` becomes `hml-*.example.com`; nil when it is not a host name or pattern
-    /// with a dot. The last two labels hold no `*`, so an entry is never a bare top-level domain. A run of `*` is one.
+    /// with a dot. The last two labels hold no `*`, so an entry is never a bare top-level domain.
     /// An IP address is refused: the list is names, which this Mac's DNS resolves.
     static func normalized(_ text: String) -> String? {
         var host = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let scheme = host.range(of: "://") { host = String(host[scheme.upperBound...]) }
         host = String(host.prefix { $0 != "/" && $0 != ":" && $0 != "?" && $0 != "#" })
         while host.hasSuffix(".") { host.removeLast() }
-        while host.contains("**") { host = host.replacingOccurrences(of: "**", with: "*") }
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
         guard host.utf8.count <= 253, labels.count >= 2, labels.allSatisfy({ isLabel($0, allowing: "*") }),
               !labels.suffix(2).contains(where: { $0.contains("*") }),
@@ -38,7 +37,7 @@ enum NetworkSharingDomains {
         guard host.utf8.count >= first.utf8.count + last.utf8.count, host.hasPrefix(first), host.hasSuffix(last)
         else { return false }
         var rest = Substring(host.dropFirst(first.count).dropLast(last.count))
-        for part in parts[1 ..< parts.count - 1] {
+        for part in parts[1 ..< parts.count - 1] where !part.isEmpty {
             guard let found = rest.range(of: part) else { return false }
             rest = rest[found.upperBound...]
         }
