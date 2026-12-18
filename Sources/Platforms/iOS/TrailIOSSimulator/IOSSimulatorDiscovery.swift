@@ -80,6 +80,13 @@ public struct IOSSimulatorDiscoveryParser: Sendable {
         identifier.hasPrefix("com.apple.CoreSimulator.SimRuntime.iOS-")
     }
 
+    /// `com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4` -> `27.2`.
+    static func versionText(forRuntimeIdentifier identifier: String) -> String? {
+        guard let range = identifier.range(of: "SimRuntime.iOS-") else { return nil }
+        let parts = identifier[range.upperBound...].split(separator: "-").prefix { Int($0) != nil }
+        return parts.isEmpty ? nil : parts.joined(separator: ".")
+    }
+
     private static func observedState(for simctlState: String?) -> DeviceObservedState {
         switch simctlState?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "shutdown":

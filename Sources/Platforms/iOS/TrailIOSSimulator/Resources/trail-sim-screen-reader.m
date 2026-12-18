@@ -15,6 +15,7 @@
 //
 // Requests (`op`):
 //   status                      {enabled, server, stale}
+//   enabled                     reads the setting without calling the VoiceOver server
 //   enable / disable            {enabled, previous}; enable first marks the "VoiceOver gestures"
 //                               alert as read, or it holds the cursor until a reboot
 //   commands {names:[…]}        {supported:[…]}: which VOSCommand names this runtime has
@@ -107,12 +108,12 @@ static BOOL serverReachable(void) {
   return [serverCall(@"lastSpokenPhrases") isKindOfClass:NSArray.class];
 }
 
-static NSDictionary *status(void) {
+static NSDictionary *status(BOOL checkServer) {
   int (*getter)(void) = voiceOverGetter();
   if (!getter) return failure(@"_AXSVoiceOverTouchEnabled is not available");
   BOOL enabled = getter() != 0;
   return @{
-    @"ok" : @YES, @"enabled" : @(enabled), @"server" : @(enabled && !stale && serverReachable()), @"stale" : @(stale)
+    @"ok" : @YES, @"enabled" : @(enabled), @"server" : @(checkServer && enabled && !stale && serverReachable()), @"stale" : @(stale)
   };
 }
 
@@ -342,12 +343,17 @@ static void startRestartWatch(void) {
 
 static NSDictionary *answerOp(NSDictionary *request) {
   NSString *op = [request[@"op"] isKindOfClass:NSString.class] ? request[@"op"] : @"";
-  BOOL settingOnly = [op isEqualToString:@"status"] || [op isEqualToString:@"enable"] || [op isEqualToString:@"disable"]
+  BOOL settingOnly = [op isEqualToString:@"status"] || [op isEqualToString:@"enabled"]
+      || [op isEqualToString:@"enable"] || [op isEqualToString:@"disable"]
       || [op isEqualToString:@"speechRate"] || [op isEqualToString:@"setSpeechRate"]
       || [op isEqualToString:@"captionPanel"] || [op isEqualToString:@"setCaptionPanel"];
   if (stale && !settingOnly) return failure(@"stale: VoiceOver restarted after this helper connected");
   @try {
-    if ([op isEqualToString:@"status"]) return status();
+    if ([op isEqualToString:@"status"]) return status(YES);
+    if ([op isEqualToString:@"enabled"]) {
+      deliverPendingNotifications();
+      return status(NO);
+    }
     if ([op isEqualToString:@"enable"]) return setEnabled(YES);
     if ([op isEqualToString:@"disable"]) return setEnabled(NO);
     if ([op isEqualToString:@"speechRate"]) return speechRate();

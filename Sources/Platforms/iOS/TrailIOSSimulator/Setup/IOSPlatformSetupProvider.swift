@@ -496,7 +496,8 @@ public struct IOSPlatformSetupProvider: PlatformSetupProvider {
             if runtime?.isAvailable == false { continue }
             let image = readyImageByRuntimeID[runtimeID]
             if facts.runtimes != nil, runtime == nil, image == nil { continue }
-            let version = runtime?.version ?? image?.version ?? versionFromRuntimeIdentifier(runtimeID) ?? ""
+            let version = runtime?.version ?? image?.version
+                ?? IOSSimulatorDiscoveryParser.versionText(forRuntimeIdentifier: runtimeID) ?? ""
             let build = runtime?.buildversion ?? image?.build
             let matchesSDK = matchedBuild != nil && build == matchedBuild
             let available = (devicesByRuntime[runtimeID] ?? []).filter { $0.isAvailable != false }
@@ -526,13 +527,6 @@ public struct IOSPlatformSetupProvider: PlatformSetupProvider {
             }
         }
         return best?.candidate
-    }
-
-    /// `com.apple.CoreSimulator.SimRuntime.iOS-26-4` -> `"26.4"`.
-    private static func versionFromRuntimeIdentifier(_ identifier: String) -> String? {
-        guard let range = identifier.range(of: "SimRuntime.iOS-") else { return nil }
-        let parts = identifier[range.upperBound...].split(separator: "-").prefix { Int($0) != nil }
-        return parts.isEmpty ? nil : parts.joined(separator: ".")
     }
 
     // TODO: `xcode_needs_first_launch` is not detected: there is no cheap existing signal (it

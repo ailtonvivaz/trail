@@ -701,6 +701,7 @@ public final class IOSSimulatorAdapter: SessionAdapter, Sendable {
         let state = self.state
         let connection = IOSSimulatorSessionConnection(
             deviceID: token.deviceID,
+            runtimeIdentifier: device.runtime,
             sessionGeneration: token.ordinal,
             responseTimeoutNanoseconds: policy.pingDeadlineNanoseconds,
             releaseReservation: { [statusBarClock] in

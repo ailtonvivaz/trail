@@ -854,7 +854,8 @@ actor DaemonScreenStreamWireSession {
             phase: wirePointerPhase(phase),
             errorCode: DaemonWireMapper.errorCode(normalized.code),
             errorMessage: normalized.message,
-            retryable: normalized.retryable
+            retryable: normalized.retryable,
+            errorDetails: errorDetails(normalized)
         )), terminal: false)
     }
 
@@ -906,7 +907,8 @@ actor DaemonScreenStreamWireSession {
             command: command,
             errorCode: DaemonWireMapper.errorCode(normalized.code),
             errorMessage: normalized.message,
-            retryable: normalized.retryable
+            retryable: normalized.retryable,
+            errorDetails: errorDetails(normalized)
         )), terminal: false)
     }
 
@@ -1100,7 +1102,8 @@ actor DaemonScreenStreamWireSession {
     }
 
     private func errorDetails(_ error: TrailError) -> [Components.Schemas.ErrorDetail]? {
-        DaemonWireMapper.safeErrorDetails(error)
+        let details = DaemonWireMapper.safeErrorDetails(error)
+        return details.isEmpty ? nil : details
     }
 
     private func protocolVersion() -> Components.Schemas.ScreenStreamProtocolVersion {

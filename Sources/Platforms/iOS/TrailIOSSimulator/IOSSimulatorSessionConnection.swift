@@ -44,6 +44,8 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
     private let guestServices = IOSSimulatorGuestServices()
     /// The Session's VoiceOver; `nil` in a composition that wired none.
     let voiceOver: IOSSimulatorVoiceOver?
+    let supportsVoiceOverTouch: Bool
+    let readVoiceOverEnabledForTouch: @Sendable () async throws -> Bool
     /// VoiceOver was already on when this Session opened its HID connection: VoiceOver drops
     /// touches from a connection that came after it, so the first touch turns it off and on again.
     var voiceOverPredatesTouch = false
@@ -67,6 +69,7 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
 
     init(
         deviceID: DeviceID,
+        runtimeIdentifier: String,
         sessionGeneration: UInt64 = 1,
         responseTimeoutNanoseconds: UInt64,
         releaseReservation: @escaping @Sendable () async -> Void,
@@ -80,9 +83,16 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
         foldHardware: (@Sendable () throws -> any IOSFoldHardware)? = nil,
         featureGate: SimulatorFeatureGate? = nil,
         accessibilitySurface: (any IOSAccessibilitySurfaceReading)? = nil,
-        voiceOver: IOSSimulatorVoiceOver? = nil
+        voiceOver: IOSSimulatorVoiceOver? = nil,
+        readVoiceOverEnabledForTouch: (@Sendable () async throws -> Bool)? = nil
     ) {
         self.voiceOver = voiceOver
+        supportsVoiceOverTouch = IOSSimulatorDiscoveryParser.versionText(forRuntimeIdentifier: runtimeIdentifier)
+            .flatMap(IOSSimulatorVersion.init)
+            .map { $0.major >= Self.minimumVoiceOverTouchMajorVersion } ?? false
+        self.readVoiceOverEnabledForTouch = readVoiceOverEnabledForTouch ?? {
+            try await voiceOver?.enabledForTouch() ?? false
+        }
         self.accessibilitySurface = accessibilitySurface
         self.releaseReservation = releaseReservation
         self.hostScreenGeometry = hostScreenGeometry ?? IOSSimulatorHostScreenGeometry(
@@ -221,7 +231,7 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
             try await attachLitPanelObserver()
             _ = try await screenGeometry()
         }
-        if let voiceOver, await voiceOver.observedEnabled() { voiceOverPredatesTouch = true }
+        if supportsVoiceOverTouch, let voiceOver, await voiceOver.observedEnabled() { voiceOverPredatesTouch = true }
         // A transport pays a one-time cost before its first event — `dtuhidd` launches on demand
         // and creates its HID services per peer; Indigo loads SimulatorKit and builds its client.
         // Move that into Session readiness so the user's first pointer phase is not delayed.
@@ -541,6 +551,10 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
     }
 
     private func dispatchInteractivePointer(_ event: InteractivePointerEvent) async throws {
+        // A rejected frame is followed by a cancelled frame to lift any fingers already down.
+        if event.contacts.contains(where: { $0.phase != .cancelled }) {
+            try await requireVoiceOverTouchAvailable()
+        }
         let panel: ScreenDisplay?
         if event.phase == .began {
             try await rebindVoiceOverToTouchIfNeeded()
@@ -1044,7 +1058,6 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
         _ action: PhysicalInputAction,
         actionID: String
     ) async throws -> PlatformActionResult {
-        if Self.isTouch(action) { try await rebindVoiceOverToTouchIfNeeded() }
         if case .back(bestEffort: false) = action {
             throw TrailError(
                 code: .inputUnsupported,
@@ -1060,6 +1073,10 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
             )
         } else {
             dispatchedAction = action
+        }
+        if Self.isTouch(dispatchedAction) {
+            try await requireVoiceOverTouchAvailable()
+            try await rebindVoiceOverToTouchIfNeeded()
         }
         if dispatchedAction == .shake {
             return try await performHostPhysicalAction(dispatchedAction, actionID: actionID) { _ in
@@ -1106,6 +1123,13 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
         let hid = self.hid
         let litPanelTouch = try await isMultiPanel() && Self.needsLitPanel(dispatchedAction)
         let geometry = litPanelTouch ? try await screenGeometry() : try await hostGeometry()
+        // Indigo can implement these commands as a bottom-edge swipe on devices without a Home button.
+        if hid is IOSSimulatorIndigoTransport,
+           dispatchedAction == .home || dispatchedAction == .appSwitcher,
+           IOSSystemNavigationStyle.resolve(cornerRadii: nil, geometry: geometry) == .edgeGesture
+        {
+            try await requireVoiceOverTouchAvailable()
+        }
         return try await performHostPhysicalAction(dispatchedAction, actionID: actionID) { markStarted in
             try await hid.perform(dispatchedAction, geometry: geometry, onDispatchStart: markStarted)
         }

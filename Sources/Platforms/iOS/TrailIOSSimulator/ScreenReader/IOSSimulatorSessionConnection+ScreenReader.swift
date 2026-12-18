@@ -6,8 +6,8 @@ import TrailRuntime
 package protocol IOSScreenReaderConnection: DeviceSessionConnection {
     /// The Session's VoiceOver, or `capabilityUnavailable` when this composition wired none.
     func voiceOverController() async throws -> IOSSimulatorVoiceOver
-    /// Turns VoiceOver on or off; on opens the Session's HID connection first (VoiceOver drops
-    /// touches from a connection that came later). Returns the state read back.
+    /// Turns VoiceOver on or off. For runtimes that support touch, on opens the Session's HID
+    /// connection first, since VoiceOver drops touches from a connection that came later.
     func setVoiceOverEnabled(_ enabled: Bool) async throws -> Bool
     /// One finger on a point, through the same HID as every other touch: VoiceOver focuses what is
     /// under it.
@@ -17,6 +17,20 @@ package protocol IOSScreenReaderConnection: DeviceSessionConnection {
 extension IOSSimulatorSessionConnection: ScreenReaderStateConnection, RuntimeShutdownPreparingConnection,
     IOSScreenReaderConnection
 {
+    static let minimumVoiceOverTouchMajorVersion = 27
+
+    /// Older runtimes can speak and move the VoiceOver cursor, but screen contacts can reach
+    /// the foreground app while VoiceOver is enabled. Read the setting in the guest before
+    /// dispatch: the host's preference can lag a change made outside Trail.
+    func requireVoiceOverTouchAvailable() async throws {
+        guard !supportsVoiceOverTouch, try await readVoiceOverEnabledForTouch() else { return }
+        throw TrailError(
+            code: .inputUnsupported,
+            message: "Touch gestures with VoiceOver require an iOS \(Self.minimumVoiceOverTouchMajorVersion) or later simulator.",
+            details: [.init(key: "reason", value: "ios_simulator_voiceover_touch_unsupported")]
+        )
+    }
+
     func screenReaderState() async throws -> ScreenReaderState? {
         guard let voiceOver else { return nil }
         return ScreenReaderState(enabled: await voiceOver.observedEnabled(), reader: .voiceOver)
@@ -61,14 +75,14 @@ extension IOSSimulatorSessionConnection: ScreenReaderStateConnection, RuntimeShu
 
     static func isTouch(_ action: PhysicalInputAction) -> Bool {
         switch action {
-        case .tap, .doubleTap, .longPress, .swipe, .drag, .back: true
-        default: false
+        case .tap, .doubleTap, .longPress, .swipe, .drag, .multiTouch: true
+        case .typeFocused, .pressKey, .home, .back, .appSwitcher, .shake, .pressButton: false
         }
     }
 
     package func setVoiceOverEnabled(_ enabled: Bool) async throws -> Bool {
         let voiceOver = try await voiceOverController()
-        if enabled { try await prepareInteractiveInput() }
+        if enabled, supportsVoiceOverTouch { try await prepareInteractiveInput() }
         let state = try await voiceOver.setEnabled(enabled)
         // Started (or stopped) after this Session's HID connection: nothing to restart.
         voiceOverPredatesTouch = false

@@ -12915,6 +12915,10 @@ components:
           maxLength: 16384
         retryable:
           type: boolean
+        errorDetails:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorDetail"
     ScreenStreamCommandAcceptedEvent:
       type: object
       additionalProperties: false
@@ -12977,6 +12981,10 @@ components:
           maxLength: 16384
         retryable:
           type: boolean
+        errorDetails:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorDetail"
     ScreenStreamStatisticsEvent:
       type: object
       additionalProperties: false
