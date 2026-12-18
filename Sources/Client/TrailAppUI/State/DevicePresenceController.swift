@@ -180,8 +180,8 @@ public final class DevicePresenceController {
 
     /// Called immediately on press (`mouseDown` / touch down) when the person accidentally clicks,
     /// taps, or drags the mirror while an agent or a Scenario holds it.
-    public func notifyBlockedInput() {
-        guard isLocked else { return }
+    public func notifyBlockedInput(watchingOtherTrail: Bool = false) {
+        guard isLocked || watchingOtherTrail else { return }
         nudgeCount += 1
         playBlockedInputHaptic()
     }
