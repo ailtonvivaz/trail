@@ -184,7 +184,7 @@ actor NetworkSharingService {
         guard let domain = NetworkSharingDomains.normalized(text) else {
             throw TrailError(
                 code: .invalidArgument,
-                message: "A domain is a host name such as hml.example.com.",
+                message: "A domain is a host name such as hml.example.com, or a pattern with * such as *.example.com.",
                 details: [.init(key: "reason", value: "invalid_domain"), .init(key: "domain", value: text)]
             )
         }

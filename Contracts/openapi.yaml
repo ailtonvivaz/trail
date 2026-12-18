@@ -5691,7 +5691,9 @@ components:
           items: { type: string }
         domains:
           type: array
-          description: The domains that go through this Mac, subdomains included.
+          description: >-
+            The hosts that go through this Mac: a host name (that host only) or a pattern where `*` is any
+            characters, such as `*.example.com` or `hml-*.example.com`.
           items: { type: string }
         devices:
           type: array

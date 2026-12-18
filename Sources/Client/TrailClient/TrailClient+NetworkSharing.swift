@@ -19,7 +19,7 @@ public struct TrailNetworkSharingStatus: Codable, Hashable, Sendable {
     public let port: Int
     /// This Mac's local network addresses the proxy listens on.
     public let addresses: [String]
-    /// The domains that go through this Mac, subdomains included.
+    /// The hosts that go through this Mac: a host name (that host only) or a pattern where `*` is any characters.
     public let domains: [String]
     public let devices: [TrailNetworkSharingDevice]
 
