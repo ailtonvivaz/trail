@@ -10,6 +10,9 @@ actor PendingScreenStreamOpen {
     nonisolated let deviceID: DeviceID
 
     private var requestedTermination: SessionHoldReleaseReason?
+    /// Ends an open that waits on its own (a watch-only stream waiting for a Session) when the
+    /// termination is requested.
+    private var onTermination: (@Sendable () -> Void)?
     private var completed = false
     private var completionWaiters: [CheckedContinuation<Void, Never>] = []
 
@@ -21,6 +24,17 @@ actor PendingScreenStreamOpen {
     func requestTermination(_ reason: SessionHoldReleaseReason) {
         if requestedTermination == nil {
             requestedTermination = reason
+            onTermination?()
+            onTermination = nil
+        }
+    }
+
+    /// Runs `cancel` when the termination is requested, at once if it already was.
+    func cancelOnTermination(_ cancel: @escaping @Sendable () -> Void) {
+        if requestedTermination != nil {
+            cancel()
+        } else {
+            onTermination = cancel
         }
     }
 

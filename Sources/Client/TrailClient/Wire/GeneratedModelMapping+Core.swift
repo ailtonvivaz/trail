@@ -39,6 +39,7 @@ enum GeneratedModelMapper {
         deviceID: String,
         clientKind: TrailClientKind,
         clientInstanceID: String,
+        watch: Bool = false,
     ) throws -> Components.Schemas.ScreenStreamOpen {
         try requireScreenStreamString(
             requestID,
@@ -64,6 +65,8 @@ enum GeneratedModelMapper {
             deviceId: deviceID,
             clientKind: wireClientKind,
             clientInstanceId: clientInstanceID,
+            // Absent unless asked: a daemon without the field refuses only a watch.
+            watch: watch ? true : nil,
         )
     }
 

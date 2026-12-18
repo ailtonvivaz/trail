@@ -379,6 +379,22 @@ public struct TrailClient: Sendable {
         }
     }
 
+    /// Watches `deviceID` on the daemon of another Trail on this Mac, the one whose data folder is
+    /// `holderDataHome` (the device's `holder`): the screen of the Session that Trail has, and
+    /// nothing else. The stream holds no lease there (no presence, no agent control), takes no
+    /// input and ends when that Session retires; until that Trail has one, opening waits. That
+    /// daemon is only read from its folder: this never starts, replaces or stops it.
+    public func watchScreenStream(deviceID: String, holderDataHome: String) async throws -> ScreenStream {
+        try validateOperationIdentity(deviceID: deviceID)
+        return try await screenStreamOpener.openWatching(
+            holderDataHome: URL(fileURLWithPath: holderDataHome),
+            deviceID: deviceID,
+            clientKind: clientKind,
+            clientInstanceID: clientInstanceID,
+            clientName: clientName
+        )
+    }
+
     /// Performs one operation with a ready endpoint. A 401 consumes exactly one credential
     /// refresh: `ensure()` reloads registry/token and the operation is attempted once more.
     func withEnsuredEndpoint<Result: Sendable>(

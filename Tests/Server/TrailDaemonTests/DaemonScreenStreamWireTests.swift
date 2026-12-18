@@ -162,6 +162,86 @@ struct DaemonScreenStreamWireTests {
         _ = await (await fixture.application.beginShutdown()).value
     }
 
+    @Test("A watch-only stream shows the holder's Session without a lease and refuses input")
+    func watchOnlyStream() async throws {
+        let subscription = TestDaemonScreenStreamSubscription(events: [])
+        let fixture = try Self.makeFixture(subscription: subscription)
+        let holder = try DaemonScreenStreamWireSession(
+            application: fixture.application,
+            connectionID: "holder-connection",
+            selectedProtocolVersion: .current
+        )
+        let holderOpened = try Self.textEvent(try #require(
+            try await holder.receiveText(Self.openText(deviceID: fixture.device.deviceID.rawValue))
+        ))
+        #expect(holderOpened.type == "stream.opened")
+
+        let watcher = try DaemonScreenStreamWireSession(
+            application: fixture.application,
+            connectionID: "watcher-connection",
+            selectedProtocolVersion: .current
+        )
+        let opened = try Self.textEvent(try #require(
+            try await watcher.receiveText(Self.openText(deviceID: fixture.device.deviceID.rawValue, watch: true))
+        ))
+        #expect(opened.type == "stream.opened")
+        #expect(opened.sessionId == holderOpened.sessionId)
+        #expect(opened.generation == holderOpened.generation)
+
+        // The watcher is not an owner of the Session: only the holder's lease is there.
+        let session = try #require(try await fixture.application.sessionSnapshots().first)
+        #expect(session.refcount == 1)
+        #expect(session.owners.map(\.clientInstanceID) == ["daemon-stream-tests"])
+
+        let pointer = try Self.pointerText(
+            requestID: "watch-pointer",
+            gestureID: "watch-gesture",
+            sequence: 1,
+            phase: .began,
+            x: 0.5,
+            y: 0.5
+        )
+        let rejected = try Self.textEvent(try #require(try await watcher.receiveText(pointer)))
+        #expect(rejected.type == "stream.pointerRejected")
+        #expect(rejected.errorCode == TrailErrorCode.inputUnsupported.rawValue)
+
+        let pong = try Self.textEvent(try #require(
+            try await watcher.receiveText(Self.controlText(type: "ping", requestID: "watch-ping"))
+        ))
+        #expect(pong.type == "stream.pong")
+
+        let closed = try Self.textEvent(try #require(try await watcher.receiveText(Self.controlText(
+            type: "stream.close",
+            requestID: "watch-close"
+        ))))
+        #expect(closed.type == "stream.closed")
+        let after = try #require(try await fixture.application.sessionSnapshots().first)
+        #expect(after.state == .ready)
+        #expect(after.refcount == 1)
+
+        _ = await holder.disconnect()
+        _ = await (await fixture.application.beginShutdown()).value
+    }
+
+    @Test("A watch waiting for a Session opens none and ends with the daemon's shutdown")
+    func watchWaitingEndsWithShutdown() async throws {
+        let subscription = TestDaemonScreenStreamSubscription(events: [])
+        let fixture = try Self.makeFixture(subscription: subscription)
+        let watcher = try DaemonScreenStreamWireSession(
+            application: fixture.application,
+            connectionID: "waiting-watcher",
+            selectedProtocolVersion: .current
+        )
+        let deviceID = fixture.device.deviceID.rawValue
+        let waiting = Task { try await watcher.receiveText(Self.openText(deviceID: deviceID, watch: true)) }
+
+        _ = await (await fixture.application.beginShutdown()).value
+        let outbound = try #require(try await waiting.value)
+        let event = try Self.textEvent(outbound)
+        #expect(event.type == "stream.error")
+        #expect(await fixture.adapter.createCount() == 0)
+    }
+
     @Test("Tags the companion panel's chunks")
     func companionChunksAreTagged() async throws {
         let lit = try Self.chunk(sequence: 1, payload: Data([0x01]))
@@ -1736,13 +1816,14 @@ struct DaemonScreenStreamWireTests {
         )
     }
 
-    private static func openText(deviceID: String) throws -> String {
+    private static func openText(deviceID: String, watch: Bool = false) throws -> String {
         try text(Components.Schemas.ScreenStreamOpen(
             _type: .stream_open,
             requestId: "request-open",
             deviceId: deviceID,
             clientKind: .test,
-            clientInstanceId: "daemon-stream-tests"
+            clientInstanceId: watch ? "daemon-stream-watcher" : "daemon-stream-tests",
+            watch: watch ? true : nil
         ))
     }
 

@@ -356,9 +356,9 @@ actor DaemonScreenStreamWireSession {
             _type: .stream_touch,
             correlationId: lastCorrelationID,
             streamId: controller.streamID,
-            deviceId: controller.snapshot.deviceID.rawValue,
-            sessionId: controller.snapshot.sessionID,
-            generation: controller.snapshot.generation,
+            deviceId: controller.identity.deviceID.rawValue,
+            sessionId: controller.identity.sessionID,
+            generation: controller.identity.generation,
             touchId: touchID,
             kind: kind,
             driver: touchDriver,
@@ -473,10 +473,11 @@ actor DaemonScreenStreamWireSession {
                         ? .remote
                         : sessionClientKind(request.clientKind),
                     clientInstanceID: request.clientInstanceId,
-                    operation: "screen.stream",
+                    operation: request.watch == true ? "screen.watch" : "screen.stream",
                     correlationID: request.requestId,
                     clientName: clientName
-                )
+                ),
+                watch: request.watch == true
             )
 
             // Identity exists at this exact transition, before the readiness ping can suspend.
@@ -486,7 +487,7 @@ actor DaemonScreenStreamWireSession {
             }
             phase = .openingIdentified(opened)
 
-            _ = try await opened.ping()
+            try await opened.ping()
             try Task.checkCancellation()
             guard case let .openingIdentified(current) = phase, current === opened else {
                 return nil
@@ -551,7 +552,7 @@ actor DaemonScreenStreamWireSession {
             )
             try requireBoundedNonempty(request.requestId, field: "requestId")
             lastCorrelationID = request.requestId
-            _ = try await controller.ping()
+            try await controller.ping()
             return try pongEvent(
                 correlationID: request.requestId,
                 controller: controller,
@@ -740,9 +741,9 @@ actor DaemonScreenStreamWireSession {
             _type: .stream_opened,
             correlationId: correlationID,
             streamId: controller.streamID,
-            deviceId: controller.snapshot.deviceID.rawValue,
-            sessionId: controller.snapshot.sessionID,
-            generation: controller.snapshot.generation,
+            deviceId: controller.identity.deviceID.rawValue,
+            sessionId: controller.identity.sessionID,
+            generation: controller.identity.generation,
             codec: controller.codec == .hevc ? .hevc : .h264,
             format: .avcc
         )), terminal: false)
@@ -759,9 +760,9 @@ actor DaemonScreenStreamWireSession {
             _type: .stream_keyframeRequested,
             correlationId: correlationID,
             streamId: controller.streamID,
-            deviceId: controller.snapshot.deviceID.rawValue,
-            sessionId: controller.snapshot.sessionID,
-            generation: controller.snapshot.generation
+            deviceId: controller.identity.deviceID.rawValue,
+            sessionId: controller.identity.sessionID,
+            generation: controller.identity.generation
         )), terminal: false)
     }
 
@@ -781,9 +782,9 @@ actor DaemonScreenStreamWireSession {
             _type: .stream_pong,
             correlationId: correlationID,
             streamId: controller.streamID,
-            deviceId: controller.snapshot.deviceID.rawValue,
-            sessionId: controller.snapshot.sessionID,
-            generation: controller.snapshot.generation,
+            deviceId: controller.identity.deviceID.rawValue,
+            sessionId: controller.identity.sessionID,
+            generation: controller.identity.generation,
             clientSentAtMonotonicNanoseconds: clientSentAtMonotonicNanoseconds,
             serverReceivedAtMonotonicNanoseconds: serverReceivedAtMonotonicNanoseconds,
             serverSentAtMonotonicNanoseconds: serverSentAtMonotonicNanoseconds
@@ -811,9 +812,9 @@ actor DaemonScreenStreamWireSession {
             _type: .stream_pointerAccepted,
             correlationId: correlationID,
             streamId: controller.streamID,
-            deviceId: controller.snapshot.deviceID.rawValue,
-            sessionId: controller.snapshot.sessionID,
-            generation: controller.snapshot.generation,
+            deviceId: controller.identity.deviceID.rawValue,
+            sessionId: controller.identity.sessionID,
+            generation: controller.identity.generation,
             gestureId: event.gestureID,
             gestureSequence: event.sequence,
             phase: wirePointerPhase(event.phase)
@@ -846,9 +847,9 @@ actor DaemonScreenStreamWireSession {
             _type: .stream_pointerRejected,
             correlationId: correlationID,
             streamId: controller.streamID,
-            deviceId: controller.snapshot.deviceID.rawValue,
-            sessionId: controller.snapshot.sessionID,
-            generation: controller.snapshot.generation,
+            deviceId: controller.identity.deviceID.rawValue,
+            sessionId: controller.identity.sessionID,
+            generation: controller.identity.generation,
             gestureId: gestureID,
             gestureSequence: gestureSequence,
             phase: wirePointerPhase(phase),
@@ -871,9 +872,9 @@ actor DaemonScreenStreamWireSession {
             _type: .stream_commandAccepted,
             correlationId: correlationID,
             streamId: controller.streamID,
-            deviceId: controller.snapshot.deviceID.rawValue,
-            sessionId: controller.snapshot.sessionID,
-            generation: controller.snapshot.generation,
+            deviceId: controller.identity.deviceID.rawValue,
+            sessionId: controller.identity.sessionID,
+            generation: controller.identity.generation,
             command: command
         )), terminal: false)
     }
@@ -901,9 +902,9 @@ actor DaemonScreenStreamWireSession {
             _type: .stream_commandRejected,
             correlationId: correlationID,
             streamId: controller.streamID,
-            deviceId: controller.snapshot.deviceID.rawValue,
-            sessionId: controller.snapshot.sessionID,
-            generation: controller.snapshot.generation,
+            deviceId: controller.identity.deviceID.rawValue,
+            sessionId: controller.identity.sessionID,
+            generation: controller.identity.generation,
             command: command,
             errorCode: DaemonWireMapper.errorCode(normalized.code),
             errorMessage: normalized.message,
@@ -926,9 +927,9 @@ actor DaemonScreenStreamWireSession {
             _type: .stream_statistics,
             correlationId: correlationID,
             streamId: controller.streamID,
-            deviceId: controller.snapshot.deviceID.rawValue,
-            sessionId: controller.snapshot.sessionID,
-            generation: controller.snapshot.generation,
+            deviceId: controller.identity.deviceID.rawValue,
+            sessionId: controller.identity.sessionID,
+            generation: controller.identity.generation,
             statistics: payload
         )), terminal: false)
     }
@@ -1175,17 +1176,17 @@ actor DaemonScreenStreamWireSession {
     }
 
     private func requireIdentity(_ controller: ScreenStreamController) throws {
-        guard controller.snapshot.generation > 0 else {
+        guard controller.identity.generation > 0 else {
             throw TrailError(code: .internal, message: "A screen stream generation must be positive.")
         }
         try requireBoundedNonempty(controller.streamID, field: "streamId", maximumBytes: 512)
         try requireBoundedNonempty(
-            controller.snapshot.deviceID.rawValue,
+            controller.identity.deviceID.rawValue,
             field: "deviceId",
             maximumBytes: 512
         )
         try requireBoundedNonempty(
-            controller.snapshot.sessionID,
+            controller.identity.sessionID,
             field: "sessionId",
             maximumBytes: 512
         )

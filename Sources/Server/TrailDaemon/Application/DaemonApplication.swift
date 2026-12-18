@@ -785,7 +785,7 @@ private let deviceModelStore: DaemonDeviceModelStore
         }
         let targetHolds = keepingSessionOwners ? [] : holds.values.filter { $0.snapshot.deviceID == deviceID }
         let targetScreens = keepingSessionOwners
-            ? [] : screenStreams.values.filter { $0.snapshot.deviceID == deviceID }
+            ? [] : screenStreams.values.filter { $0.identity.deviceID == deviceID }
         let targetApplicationContextObservationIDs = applicationContextObservations.compactMap {
             id, observation in
             observation.initial.deviceID == deviceID ? id : nil
@@ -3662,10 +3662,14 @@ private let deviceModelStore: DaemonDeviceModelStore
         return controller
     }
 
+    /// Opens the connection's screen stream. `watch` shows the screen of a Session this daemon
+    /// already has without changing anything on it (`RuntimeCoordinator.watchScreenStream`): it
+    /// waits for one, takes no lease and no input, and `owner` only names who asked.
     func openScreenStream(
         connectionID: String,
         deviceID: DeviceID,
-        owner: SessionOwnerRequest
+        owner: SessionOwnerRequest,
+        watch: Bool = false
     ) async throws -> ScreenStreamController {
         try requireAdmission()
         guard !connectionID.isEmpty else {
@@ -3691,13 +3695,19 @@ private let deviceModelStore: DaemonDeviceModelStore
         )
         pendingScreenStreamOpens[connectionID] = pendingOpen
 
-        let openedSession: DaemonRuntimeService.OpenedSession
+        let openedSession: DaemonRuntimeService.OpenedSession?
         let stream: ScreenStream
         do {
-            (openedSession, stream) = try await openScreenStreamWithUSBReconfigurationRetry(
-                deviceID: deviceID,
-                owner: owner
-            )
+            if watch {
+                openedSession = nil
+                stream = try await watchScreenStream(deviceID: deviceID, pendingOpen: pendingOpen)
+            } else {
+                let opened = try await openScreenStreamWithUSBReconfigurationRetry(
+                    deviceID: deviceID,
+                    owner: owner
+                )
+                (openedSession, stream) = (opened.0, opened.1)
+            }
         } catch {
             finishPendingScreenStreamOpen(connectionID: connectionID, operation: pendingOpen)
             await pendingOpen.complete()
@@ -3711,7 +3721,7 @@ private let deviceModelStore: DaemonDeviceModelStore
               pendingConnectionIDs.remove(connectionID) != nil
         else {
             await stream.close()
-            await openedSession.handle.close()
+            await openedSession?.handle.close()
             finishPendingScreenStreamOpen(connectionID: connectionID, operation: pendingOpen)
             await pendingOpen.complete()
             throw TrailError(
@@ -3721,14 +3731,19 @@ private let deviceModelStore: DaemonDeviceModelStore
             )
         }
 
-        let controller = ScreenStreamController(
-            connectionID: connectionID,
-            openedSession: openedSession,
-            stream: stream,
-            onClose: { [weak self] closedConnectionID in
-                await self?.screenStreamDidClose(connectionID: closedConnectionID)
-            }
-        )
+        let onClose: ScreenStreamController.CloseObserver = { [weak self] closedConnectionID in
+            await self?.screenStreamDidClose(connectionID: closedConnectionID)
+        }
+        let controller = if let openedSession {
+            ScreenStreamController(
+                connectionID: connectionID,
+                openedSession: openedSession,
+                stream: stream,
+                onClose: onClose
+            )
+        } else {
+            ScreenStreamController(connectionID: connectionID, watching: stream, onClose: onClose)
+        }
         screenStreams[connectionID] = controller
         pendingScreenStreamOpens.removeValue(forKey: connectionID)
         await pendingOpen.complete()
@@ -3736,6 +3751,22 @@ private let deviceModelStore: DaemonDeviceModelStore
     }
 
     private static let streamLogger = TrailLogger(.daemon, "screen-stream")
+
+    /// Waits for a Session of `deviceID` to watch. The wait has no deadline of its own: the
+    /// connection closing or the daemon stopping (`pendingOpen`'s termination) ends it.
+    private func watchScreenStream(
+        deviceID: DeviceID,
+        pendingOpen: PendingScreenStreamOpen
+    ) async throws -> ScreenStream {
+        let runtimeService = runtimeService
+        let watching = Task { try await runtimeService.watchScreenStream(deviceID: deviceID) }
+        await pendingOpen.cancelOnTermination { watching.cancel() }
+        return try await withTaskCancellationHandler {
+            try await watching.value
+        } onCancel: {
+            watching.cancel()
+        }
+    }
 
     /// Opens a Session and its screen stream, transparently retrying once when a cold iOS 26 CMIO
     /// start triggers macOS's expected USB configuration switch (Config 4 -> 5) before the first

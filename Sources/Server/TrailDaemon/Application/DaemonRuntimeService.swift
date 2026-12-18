@@ -266,6 +266,16 @@ struct DaemonRuntimeService: Sendable {
         runtime.sessionGenerations(deviceID: deviceID)
     }
 
+    /// The screen of a Session this daemon already has, watched without changing it
+    /// (`RuntimeCoordinator.watchScreenStream`): waits for one, opens none.
+    func watchScreenStream(deviceID: DeviceID) async throws -> ScreenStream {
+        do {
+            return try await runtime.watchScreenStream(deviceID: deviceID)
+        } catch {
+            throw Self.publicError(error, operation: "watch screen stream")
+        }
+    }
+
     /// The devices this daemon owns, now and after every change.
     func ownedDevices() -> AsyncStream<Set<DeviceID>> {
         runtime.ownedDevices()
