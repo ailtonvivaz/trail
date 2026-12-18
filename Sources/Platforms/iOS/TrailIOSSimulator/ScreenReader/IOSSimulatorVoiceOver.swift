@@ -30,7 +30,8 @@ public actor IOSSimulatorVoiceOver {
         source: Bundle.module.url(forResource: "trail-sim-screen-reader", withExtension: "m"),
         // v7: `speechRate`/`setSpeechRate` (v8: by AXSettings; v9: fresh reads). v10: no speech journal, `speech` and
         // `follow` gone (speech comes from VoiceOver's log). v11: `status` says whether the helper is stale.
-        version: "v11",
+        // v12: `captionPanel`/`setCaptionPanel`.
+        version: "v12",
         frameworks: ["Foundation"],
         entitlements: ["com.apple.accessibility.api"],
         deploymentTarget: "17.0"
@@ -144,6 +145,25 @@ public actor IOSSimulatorVoiceOver {
         let answer = try await request(["op": "setSpeechRate", "rate": rate])
         guard let confirmed = (answer["rate"] as? NSNumber)?.doubleValue else {
             throw TrailError(code: .internal, message: "VoiceOver's speech rate answer had no rate.")
+        }
+        return confirmed
+    }
+
+    /// Whether VoiceOver's Caption Panel shows what it says on the screen. Read with VoiceOver off
+    /// too: it is a preference, not the server's.
+    public func captionPanel() async throws -> Bool {
+        let answer = try await request(["op": "captionPanel"])
+        guard let shown = (answer["shown"] as? NSNumber)?.boolValue else {
+            throw TrailError(code: .internal, message: "VoiceOver's caption panel answer had no value.")
+        }
+        return shown
+    }
+
+    /// Shows or hides VoiceOver's Caption Panel and returns it read back.
+    public func setCaptionPanel(_ shown: Bool) async throws -> Bool {
+        let answer = try await request(["op": "setCaptionPanel", "shown": shown])
+        guard let confirmed = (answer["shown"] as? NSNumber)?.boolValue else {
+            throw TrailError(code: .internal, message: "VoiceOver's caption panel answer had no value.")
         }
         return confirmed
     }

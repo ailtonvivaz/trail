@@ -194,6 +194,108 @@ struct VoiceOverLogJournalTests {
         #expect(all.items.last?.text == "a300")
     }
 
+    private static let started = runItem("DOLEpZ")
+    private static func runItem(_ id: String) -> String {
+        "Run Item => Utterance [ id: \(id), voice: <nil>, priority: 0, behavior: stop, isoBehavior: replace]"
+    }
+    private static func completed(_ id: String) -> String { "Completed utterance with id \(id)" }
+    private static func stopped(cut: Bool) -> String {
+        "Stopping audio queue, canceling \(cut ? 1 : 0) pending buffers"
+    }
+
+    private func timed(_ lines: [(String, TimeInterval)]) async -> [VoiceOverPhrase] {
+        let journal = VoiceOverLogJournal(source: "test")
+        await journal.ingest(lines.map { VoiceOverLogEntry(message: $0.0, time: Self.time + $0.1) })
+        await journal.publishHeld()
+        return await journal.speech(since: nil).phrases
+    }
+
+    @Test("a request said to its end gets when the voice began and ended, on every phrase")
+    func requestSpokenToTheEnd() async {
+        let phrases = await timed([
+            (Self.speechLine, 0), (Self.started, 0.169), (Self.stopped(cut: false), 0.8),
+        ])
+        #expect(phrases == [
+            .init(text: "Sound", time: Self.time, mark: 1, request: 1,
+                  startedAt: Self.time + 0.169, endedAt: Self.time + 0.8, interrupted: false),
+            .init(text: "Heading", time: Self.time, mark: 2, request: 1,
+                  startedAt: Self.time + 0.169, endedAt: Self.time + 0.8, interrupted: false),
+        ])
+    }
+
+    @Test("a request said to its end ends where the voice completed it, not at the next one")
+    func requestCompleted() async {
+        let phrases = await timed([
+            (Self.oneSpeech, 0), (Self.runItem("aaa"), 0.1), (Self.completed("aaa"), 1.5),
+            ("SEND req:[0x2] OutputRequest:\nAction: 'Next'", 9), (Self.runItem("bbb"), 9.1),
+        ])
+        #expect(phrases.map(\.startedAt) == [Self.time + 0.1, Self.time + 9.1])
+        #expect(phrases.map(\.endedAt) == [Self.time + 1.5, nil])
+        #expect(phrases.map(\.interrupted) == [false, nil])
+    }
+
+    @Test("a cut request stays cut when the voice completes it after, even past the next one's start")
+    func cutRequestCompletedLate() async {
+        let phrases = await timed([
+            (Self.oneSpeech, 0), (Self.runItem("aaa"), 0.1), (Self.stopped(cut: true), 0.5),
+            ("SEND req:[0x2] OutputRequest:\nAction: 'Next'", 0.51), (Self.runItem("bbb"), 0.52),
+            (Self.completed("aaa"), 0.53), (Self.completed("bbb"), 2),
+        ])
+        #expect(phrases.map(\.endedAt) == [Self.time + 0.5, Self.time + 2])
+        #expect(phrases.map(\.interrupted) == [true, false])
+    }
+
+    @Test("a request cut short by the next one is interrupted where the voice stopped")
+    func requestCutShort() async {
+        let phrases = await timed([
+            (Self.oneSpeech, 0), (Self.started, 0.17), (Self.stopped(cut: true), 0.227),
+            ("SEND req:[0x2] OutputRequest:\nAction: 'Next'", 0.24), (Self.started, 0.245),
+        ])
+        #expect(phrases.map(\.interrupted) == [true, nil])
+        #expect(phrases.map(\.endedAt) == [Self.time + 0.227, nil])
+        #expect(phrases.map(\.startedAt) == [Self.time + 0.17, Self.time + 0.245])
+    }
+
+    @Test("a request replaced before the voice began is interrupted and never started")
+    func requestReplacedBeforeItBegan() async {
+        let phrases = await timed([
+            (Self.oneSpeech, 0), ("SEND req:[0x2] OutputRequest:\nAction: 'Next'", 0.01),
+            (Self.started, 0.02), (Self.stopped(cut: false), 0.3),
+        ])
+        #expect(phrases.map(\.startedAt) == [nil, Self.time + 0.02])
+        #expect(phrases.map(\.interrupted) == [true, false])
+        #expect(phrases.map(\.endedAt) == [nil, Self.time + 0.3])
+    }
+
+    @Test("a voice that begins while another is speaking cuts it there")
+    func voiceBeginsOverAnother() async {
+        let phrases = await timed([
+            (Self.oneSpeech, 0), (Self.started, 0.1),
+            ("SEND req:[0x2] OutputRequest:\nAction: 'Next'", 0.2), (Self.started, 0.21), (Self.stopped(cut: false), 0.5),
+        ])
+        #expect(phrases.map(\.startedAt) == [Self.time + 0.1, Self.time + 0.21])
+        #expect(phrases.map(\.endedAt) == [Self.time + 0.21, Self.time + 0.5])
+        #expect(phrases.map(\.interrupted) == [true, false])
+    }
+
+    @Test("a stop with no voice running, and a start with no request waiting, change nothing")
+    func strayQueueLines() async {
+        let phrases = await timed([
+            (Self.stopped(cut: false), 0), (Self.started, 0.01), (Self.oneSpeech, 0.02),
+        ])
+        #expect(phrases == [.init(text: "Hello", time: Self.time + 0.02, mark: 1, request: 1)])
+    }
+
+    @Test("the voice timing reaches the utterance")
+    func timingInUtterance() async {
+        let phrase = await timed([(Self.oneSpeech, 0), (Self.started, 0.1), (Self.stopped(cut: true), 0.2)])[0]
+        let utterance = phrase.screenReaderUtterance
+        #expect(utterance.startedAt == Self.time + 0.1)
+        #expect(utterance.endedAt == Self.time + 0.2)
+        #expect(utterance.interrupted == true)
+        #expect(utterance.isSettled)
+    }
+
     @Test("the phrase ring keeps the last 512")
     func phraseRing() async {
         let journal = await fed((1...600).map { "SEND req:[0x1] OutputRequest:\nAction: 'p\($0)'" })

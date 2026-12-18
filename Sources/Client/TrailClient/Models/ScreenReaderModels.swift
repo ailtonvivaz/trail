@@ -139,6 +139,10 @@ public struct ScreenReaderUtterance: Codable, Hashable, Sendable {
     public let group: String?
     public let interrupted: Bool?
     public let origin: ScreenReaderUtteranceOrigin?
+    /// When the voice began saying it; nil when the device does not tell or it has not begun.
+    public let startedAt: Date?
+    /// When the voice stopped saying it, at its end or cut short; nil while it is said or untold.
+    public let endedAt: Date?
 }
 
 extension ScreenReaderUtterance {
@@ -225,6 +229,9 @@ public struct ScreenReaderStateResult: Codable, Hashable, Sendable {
     public let state: ScreenReaderState
     /// The reader's speech rate; nil where the device cannot read and set it.
     public let speechRate: ScreenReaderSpeechRate?
+    /// Whether the reader shows what it says in its own caption panel on the screen; nil where
+    /// the device cannot read and set it.
+    public let captionPanel: Bool?
     public let metadata: ResponseMetadata
 
     public init(
@@ -233,6 +240,7 @@ public struct ScreenReaderStateResult: Codable, Hashable, Sendable {
         generation: UInt64,
         state: ScreenReaderState,
         speechRate: ScreenReaderSpeechRate? = nil,
+        captionPanel: Bool? = nil,
         metadata: ResponseMetadata
     ) {
         self.deviceID = deviceID
@@ -240,13 +248,14 @@ public struct ScreenReaderStateResult: Codable, Hashable, Sendable {
         self.generation = generation
         self.state = state
         self.speechRate = speechRate
+        self.captionPanel = captionPanel
         self.metadata = metadata
     }
 
     private enum CodingKeys: String, CodingKey {
         case deviceID = "deviceId"
         case sessionID = "sessionId"
-        case generation, state, speechRate, metadata
+        case generation, state, speechRate, captionPanel, metadata
     }
 }
 

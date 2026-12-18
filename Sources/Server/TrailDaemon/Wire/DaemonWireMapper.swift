@@ -1613,6 +1613,7 @@ enum DaemonWireMapper {
             generation: exactInt(source.generation, field: "generation"),
             state: screenReaderState(source.state),
             speechRate: source.speechRate.map(screenReaderSpeechRate),
+            captionPanel: source.captionPanel,
             metadata: metadata(correlationID: correlationID, protocolVersion: selectedVersion),
         )
     }
@@ -1732,6 +1733,8 @@ enum DaemonWireMapper {
             group: source.group,
             interrupted: source.interrupted,
             origin: source.origin.flatMap { Components.Schemas.ScreenReaderUtteranceOrigin(rawValue: $0.rawValue) },
+            startedAt: source.startedAt,
+            endedAt: source.endedAt,
         )
     }
 
@@ -3406,6 +3409,7 @@ enum DaemonWireMapper {
         if let touches = request.touches { options.touches = touches }
         if let touchColor = request.touchColor { options.touchColor = try color(touchColor, field: "touchColor") }
         if let codec = request.codec { options.codec = codec == .h264 ? .h264 : .hevc }
+        if let captions = request.captions { options.captions = captions }
         return options
     }
 
@@ -3435,7 +3439,8 @@ enum DaemonWireMapper {
             byteCount: exactInt(source.byteCount, field: "byteCount"),
             codec: source.codec.map { $0 == .hevc ? .hevc : .h264 },
             durationMilliseconds: source.durationNanoseconds.map { try exactInt($0 / 1_000_000, field: "durationMilliseconds") },
-            frames: source.frames.map { try exactInt($0, field: "frames") }
+            frames: source.frames.map { try exactInt($0, field: "frames") },
+            captions: source.kind == .video ? source.captions : nil
         )
     }
 
@@ -3545,6 +3550,16 @@ enum DaemonWireMapper {
                         )
                     },
                     sound: captureVideoSound(video.sound),
+                    captions: try video.captions.map { captions in
+                        try captions.map {
+                            try .init(
+                                text: $0.text,
+                                startMilliseconds: exactInt($0.start / 1_000_000, field: "startMilliseconds"),
+                                endMilliseconds: exactInt($0.end / 1_000_000, field: "endMilliseconds"),
+                                wholeEndMilliseconds: $0.wholeEnd.map { try exactInt($0 / 1_000_000, field: "wholeEndMilliseconds") }
+                            )
+                        }
+                    },
                     interruptions: captureInterruptions(video.interruptions)
                 )
             }

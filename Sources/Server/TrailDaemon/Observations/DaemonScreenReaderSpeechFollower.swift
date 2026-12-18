@@ -158,9 +158,14 @@ private final class SpeechJournalReader: Sendable {
     /// the follow goes on and the source's recovery and safety read bring it back.
     func next() async throws -> Reading {
         let mark = state.withLock { $0.mark }
-        let speech: ScreenReaderSpeechResult
+        var speech: ScreenReaderSpeechResult
         do {
             speech = try await read(deviceID, mark)
+            // A journal that started over has nothing past the old mark: what it holds already is read
+            // from its beginning.
+            if let mark, speech.next < mark, speech.next.value > 0, speech.utterances.isEmpty {
+                speech = try await read(deviceID, nil)
+            }
         } catch is CancellationError {
             throw CancellationError()
         } catch {

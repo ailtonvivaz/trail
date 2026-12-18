@@ -1,6 +1,7 @@
 import Foundation
 import TrailInstallation
 import TrailRuntime
+import TrailTools
 
 enum DaemonCaptureKind: String, Codable, Sendable, Hashable {
     case image
@@ -175,6 +176,9 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
         var segments: [ScreenVideoSegment]
         /// The device's sound; a manifest without it is `.off`.
         var sound: ScreenVideoSound = .off
+        /// What the screen reader said during the recording (`ScreenVideoCaptions`, read from the
+        /// timeline at the stop); absent when it said nothing.
+        var captions: [ScreenVideoCaption]?
         /// In order; nil when nothing was lost.
         var interruptions: [Interruption]?
 
@@ -195,7 +199,7 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case timeline, endedAt, durationNanoseconds, segments, sound, interruptions
+            case timeline, endedAt, durationNanoseconds, segments, sound, captions, interruptions
         }
 
         init(from decoder: any Decoder) throws {
@@ -205,6 +209,7 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
             durationNanoseconds = try container.decodeIfPresent(UInt64.self, forKey: .durationNanoseconds)
             segments = try container.decode([ScreenVideoSegment].self, forKey: .segments)
             sound = try container.decodeIfPresent(ScreenVideoSound.self, forKey: .sound) ?? .off
+            captions = try container.decodeIfPresent([ScreenVideoCaption].self, forKey: .captions)
             interruptions = try container.decodeIfPresent([Interruption].self, forKey: .interruptions)
         }
     }
@@ -277,6 +282,8 @@ struct DaemonCaptureExport: Sendable, Hashable {
     let codec: DaemonVideoCodec?
     let durationNanoseconds: UInt64?
     let frames: UInt64?
+    /// True when the video shows the screen reader's speech, drawn and as a subtitle track.
+    var captions = false
 }
 
 /// How a Capture leaves: in its device's frame or as the bare screen, and the frame's look.
@@ -301,6 +308,8 @@ struct DaemonCaptureExportOptions: Sendable, Hashable {
     var touches = true
     var touchColor = Color(red: 0, green: 0.48, blue: 1)
     var codec: DaemonVideoCodec = .hevc
+    /// A video's screen reader speech, drawn on the picture and as a subtitle track.
+    var captions = true
 }
 
 /// A Capture id: a ULID (26 Crockford base-32 characters), sorting by creation time, free of
@@ -630,6 +639,8 @@ actor DaemonVideoCaptureController {
     private var stopRequested = false
     private var stopping: Task<DaemonCaptureStatus, Never>?
     private var manifest: DaemonCaptureManifest
+    /// What the screen reader says while the video records; finished before the timeline closes.
+    private var speech: DaemonVideoSpeechRecorder?
     private var stopped: DaemonCaptureManifest?
 
     /// The video on one Session, and the lease that keeps it.
@@ -736,6 +747,26 @@ actor DaemonVideoCaptureController {
             ["capture": .id(manifest.id), "device": .public(deviceID)]
         )
         return controller
+    }
+
+    /// Keeps what the device's screen reader says on the video's timeline until the video stops:
+    /// `batches` is the speech follower's stream for this device, `read` reads its journal by mark.
+    func recordSpeech(
+        _ batches: AsyncStream<[ScreenReaderUtterance]>,
+        read: @escaping DaemonVideoSpeechRecorder.Read
+    ) async {
+        guard stopped == nil, !stopRequested, speech == nil else { return }
+        let timeline = recording.video.timeline
+        // The wall-clock time of the video's first instant: speech carries wall-clock times.
+        let elapsed = timeline.offset(ContinuousRuntimeClock().now())
+        let zero = Date(timeIntervalSinceNow: -Double(elapsed) / 1_000_000_000)
+        let recorder = DaemonVideoSpeechRecorder(zero: zero, read: read) { event in
+            timeline.append(event)
+        }
+        // Kept before the await: a stop that comes meanwhile finishes it, and a finished recorder
+        // never starts following.
+        speech = recorder
+        await recorder.start(batches)
     }
 
     /// Puts a client's 3D views on the timeline, each at its time on the video's clock (now less
@@ -906,6 +937,11 @@ actor DaemonVideoCaptureController {
             }
         }
         if stopped == nil {
+            var spoke = false
+            if let speech {
+                self.speech = nil
+                spoke = await speech.finish(deviceAway: held != nil || loss != nil) > 0
+            }
             let interrupted = ended || held != nil || loss != nil
             let media = if let held { await held.finish() } else { await recording.video.stop() }
             if interrupted { interrupt(at: media.durationNanoseconds, for: nil) }
@@ -939,6 +975,11 @@ actor DaemonVideoCaptureController {
                     skippedFrames: segment.skippedFrames,
                     byteCount: segment.byteCount
                 )
+            }
+            // What the reader said, as captions, read once from the timeline now that it is closed.
+            if spoke, let video = final.video {
+                let captions = DaemonVideoCaptions.read(video, directory: directory)
+                final.video?.captions = captions.isEmpty ? nil : captions
             }
             stopped = final
             do {

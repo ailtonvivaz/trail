@@ -469,6 +469,8 @@ package struct AndroidRunnerScreenReaderEvents: Codable, Sendable, Hashable {
         package let priority: String?
         package let packageName: String?
         package let interrupted: Bool?
+        /// When the voice stopped saying an utterance, at its end or cut short; nil while it is said.
+        package var endTimeMs: Int64?
     }
 
     package struct Focus: Codable, Sendable, Hashable {

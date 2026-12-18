@@ -4,7 +4,7 @@ import Foundation
 
 /// Draws one picture of a framed Capture on the GPU: the raw panel inside the shell's opening, the
 /// actions over the screen as the mirror shows them, the whole device turned the way it was held,
-/// on the chosen background. The preview, the export and the grid all draw through it, so what
+/// on the chosen background, and what the screen reader said at the bottom (`VideoCaptionStrips`). The preview, the export and the grid all draw through it, so what
 /// the inspector plays is what the file holds.
 public struct CaptureFrameRenderer: Sendable {
     public static let context = CIContext(options: [.cacheIntermediates: false, .name: "TrailClip"])
@@ -21,8 +21,18 @@ public struct CaptureFrameRenderer: Sendable {
     private let backdrop: CIImage
     private let timeline: VideoTimeline
     private let style: CaptureStyle
+    private let captions: VideoCaptionStrips?
+    /// The captions as drawn, a long one in several parts, for the subtitle track to say the same.
+    var captionParts: [VideoCaption] { captions?.captions ?? [] }
 
-    public init(art: DeviceShellArt, timeline: VideoTimeline, style: CaptureStyle, durationNanoseconds: UInt64) {
+    /// `captions`: what the screen reader said, drawn over the picture; empty draws none.
+    public init(
+        art: DeviceShellArt,
+        timeline: VideoTimeline,
+        style: CaptureStyle,
+        durationNanoseconds: UInt64,
+        captions: [VideoCaption] = []
+    ) {
         size = art.size
         display = CGRect(
             x: art.displayRect.minX,
@@ -37,6 +47,7 @@ public struct CaptureFrameRenderer: Sendable {
         self.style = style
         let canvas = Self.canvasSize(art: art, timeline: timeline, style: style, duration: durationNanoseconds)
         self.canvas = canvas
+        self.captions = VideoCaptionStrips(captions: captions, canvas: canvas)
         let bounds = CGRect(origin: .zero, size: canvas)
         switch style.background {
         case let .color(color):
@@ -107,9 +118,10 @@ public struct CaptureFrameRenderer: Sendable {
             .concatenating(CGAffineTransform(scaleX: fit, y: fit))
             .concatenating(CGAffineTransform(rotationAngle: -angle))
             .concatenating(CGAffineTransform(translationX: canvas.width / 2, y: canvas.height / 2))
-        return device.transformed(by: placement, highQualityDownsample: true)
+        let picture = device.transformed(by: placement, highQualityDownsample: true)
             .composited(over: backdrop)
-            .cropped(to: bounds)
+        let cropped = picture.cropped(to: bounds)
+        return captions?.composite(at: Double(t) / 1e9, over: cropped) ?? cropped
     }
 
     public func cgImage(screen: CIImage?, at t: UInt64) -> CGImage? {

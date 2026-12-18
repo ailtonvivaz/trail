@@ -47,6 +47,9 @@ public struct VideoSource: Sendable, Hashable {
     public let foldModel: FoldDeviceModel?
     /// Nil when the video has no recorded sound.
     public let audio: Audio?
+    /// What the screen reader said, drawn on the picture and written as a subtitle track; empty when
+    /// it said nothing.
+    public let captions: [VideoCaption]
 
     public init(
         folder: URL,
@@ -54,7 +57,8 @@ public struct VideoSource: Sendable, Hashable {
         timelineFile: String,
         durationMilliseconds: Int?,
         foldModel: FoldDeviceModel?,
-        audio: Audio? = nil
+        audio: Audio? = nil,
+        captions: [VideoCaption] = []
     ) {
         self.folder = folder
         self.segments = segments
@@ -62,6 +66,7 @@ public struct VideoSource: Sendable, Hashable {
         self.durationMilliseconds = durationMilliseconds
         self.foldModel = foldModel
         self.audio = audio
+        self.captions = captions
     }
 
     public var audioURL: URL? { audio.map { folder.appendingPathComponent($0.file) } }

@@ -2656,6 +2656,52 @@
         }
       }
     },
+    "screen_reader.caption_panel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caption Panel"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Painel de Legenda"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕面板"
+          }
+        }
+      }
+    },
+    "screen_reader.caption_panel_help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows what the reader says at the bottom of the screen, in screenshots and videos too. It stays on when the reader turns off."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra o que o leitor fala na parte de baixo da tela, também em capturas de tela e vídeos. Continua ativado quando o leitor é desativado."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在屏幕底部显示屏幕阅读器所说的内容，截屏和视频中也会显示。关闭屏幕阅读器后它仍保持开启。"
+          }
+        }
+      }
+    },
     "screen_reader.physical_limited" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7811,6 +7857,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@（不支持）"
+          }
+        }
+      }
+    },
+    "captures.captions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Screen Reader Subtitles"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Legendas do leitor de tela"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "屏幕阅读器字幕"
+          }
+        }
+      }
+    },
+    "captures.captions_help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows what the screen reader said at the bottom of the video and adds it as subtitles the player can turn on."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra o que o leitor de tela falou na parte de baixo do vídeo e o adiciona como legendas que o player pode ativar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在视频底部显示屏幕阅读器所说的内容，并将其添加为播放器可以打开的字幕。"
           }
         }
       }

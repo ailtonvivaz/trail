@@ -1049,11 +1049,14 @@ struct DaemonRuntimeService: Sendable {
         deviceID: DeviceID,
         enabled: Bool?,
         speechRate: Double? = nil,
+        captionPanel: Bool? = nil,
         owner: SessionOwnerRequest
     ) async throws -> ScreenReaderStateResult {
         do {
             return try await runtime.withSession(deviceID: deviceID, owner: owner, kind: .read) { access in
-                if let speechRate {
+                if let captionPanel {
+                    try await toolbox.setScreenReaderCaptionPanel(captionPanel, using: access)
+                } else if let speechRate {
                     try await toolbox.setScreenReaderSpeechRate(speechRate, using: access)
                 } else if let enabled {
                     try await toolbox.setScreenReaderEnabled(enabled, using: access)

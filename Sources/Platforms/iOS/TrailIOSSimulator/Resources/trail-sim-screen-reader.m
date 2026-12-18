@@ -24,6 +24,10 @@
 //   speechRate                  {rate}: VoiceOver's speaking rate, 0...1 (its Settings slider; 0.5 is the
 //                               default), by -[AXSettings voiceOverSpeakingRate]; works with VoiceOver off
 //   setSpeechRate {rate}        {rate}: writes it (-[AXSettings setVoiceOverSpeakingRate:]) and reads it back
+//   captionPanel                {shown}: whether VoiceOver's Caption Panel shows what it says, by
+//                               -[VOSSettingsHelper valueForSettingsItem:] with +[VOSSettingsItem CaptionPanel];
+//                               works with VoiceOver off
+//   setCaptionPanel {shown}     {shown}: writes it (-[VOSSettingsHelper setValue:forSettingsItem:]) and reads it back
 //
 // Speech is not read here: the daemon reads it from VoiceOver's own log (`vot`), whole and with its origin.
 // A background thread only watches VoiceOver's on/off flag every 50 ms, so a helper whose server went away
@@ -156,6 +160,52 @@ static NSDictionary *setSpeechRate(id value) {
     [NSThread sleepForTimeInterval:0.02];
   }
   return @{@"ok" : @YES, @"rate" : @(read(settings, getter))};
+}
+
+// VoiceOver's Caption Panel is a VoiceOverServices settings item, not an AXSettings property: the
+// Settings switch goes through VOSSettingsHelper, and so does this.
+static id captionPanelItem(id *helper) {
+  dlopen("/System/Library/PrivateFrameworks/VoiceOverServices.framework/VoiceOverServices", RTLD_NOW);
+  Class itemClass = NSClassFromString(@"VOSSettingsItem");
+  Class helperClass = NSClassFromString(@"VOSSettingsHelper");
+  SEL item = NSSelectorFromString(@"CaptionPanel");
+  SEL shared = NSSelectorFromString(@"sharedInstance");
+  if (![itemClass respondsToSelector:item] || ![helperClass respondsToSelector:shared]) return nil;
+  *helper = ((id (*)(id, SEL))objc_msgSend)(helperClass, shared);
+  if (![*helper respondsToSelector:NSSelectorFromString(@"valueForSettingsItem:")]
+      || ![*helper respondsToSelector:NSSelectorFromString(@"setValue:forSettingsItem:")]) {
+    return nil;
+  }
+  return ((id (*)(id, SEL))objc_msgSend)(itemClass, item);
+}
+
+static id captionPanelValue(id helper, id item) {
+  return ((id (*)(id, SEL, id))objc_msgSend)(helper, NSSelectorFromString(@"valueForSettingsItem:"), item);
+}
+
+static NSDictionary *captionPanel(void) {
+  deliverPendingNotifications();
+  id helper = nil;
+  id item = captionPanelItem(&helper);
+  if (!item) return failure(@"VOSSettingsHelper CaptionPanel is not available");
+  id value = captionPanelValue(helper, item);
+  if (![value isKindOfClass:NSNumber.class]) return failure(@"VoiceOver's Caption Panel value is not a number");
+  return @{@"ok" : @YES, @"shown" : @([value boolValue])};
+}
+
+static NSDictionary *setCaptionPanel(id value) {
+  if (![value isKindOfClass:NSNumber.class]) return failure(@"setCaptionPanel needs shown");
+  id helper = nil;
+  id item = captionPanelItem(&helper);
+  if (!item) return failure(@"VOSSettingsHelper CaptionPanel is not available");
+  BOOL shown = [value boolValue];
+  ((void (*)(id, SEL, id, id))objc_msgSend)(helper, NSSelectorFromString(@"setValue:forSettingsItem:"), @(shown), item);
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2];
+  while ([captionPanelValue(helper, item) boolValue] != shown && deadline.timeIntervalSinceNow > 0) {
+    deliverPendingNotifications();
+    [NSThread sleepForTimeInterval:0.02];
+  }
+  return @{@"ok" : @YES, @"shown" : @([captionPanelValue(helper, item) boolValue])};
 }
 
 static NSDictionary *setEnabled(BOOL enabled) {
@@ -293,7 +343,8 @@ static void startRestartWatch(void) {
 static NSDictionary *answerOp(NSDictionary *request) {
   NSString *op = [request[@"op"] isKindOfClass:NSString.class] ? request[@"op"] : @"";
   BOOL settingOnly = [op isEqualToString:@"status"] || [op isEqualToString:@"enable"] || [op isEqualToString:@"disable"]
-      || [op isEqualToString:@"speechRate"] || [op isEqualToString:@"setSpeechRate"];
+      || [op isEqualToString:@"speechRate"] || [op isEqualToString:@"setSpeechRate"]
+      || [op isEqualToString:@"captionPanel"] || [op isEqualToString:@"setCaptionPanel"];
   if (stale && !settingOnly) return failure(@"stale: VoiceOver restarted after this helper connected");
   @try {
     if ([op isEqualToString:@"status"]) return status();
@@ -301,6 +352,8 @@ static NSDictionary *answerOp(NSDictionary *request) {
     if ([op isEqualToString:@"disable"]) return setEnabled(NO);
     if ([op isEqualToString:@"speechRate"]) return speechRate();
     if ([op isEqualToString:@"setSpeechRate"]) return setSpeechRate(request[@"rate"]);
+    if ([op isEqualToString:@"captionPanel"]) return captionPanel();
+    if ([op isEqualToString:@"setCaptionPanel"]) return setCaptionPanel(request[@"shown"]);
     if ([op isEqualToString:@"commands"]) {
       return supportedCommands([request[@"names"] isKindOfClass:NSArray.class] ? request[@"names"] : @[]);
     }

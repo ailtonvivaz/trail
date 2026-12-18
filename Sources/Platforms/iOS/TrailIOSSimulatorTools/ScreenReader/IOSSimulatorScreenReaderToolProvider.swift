@@ -68,6 +68,7 @@ extension IOSSimulatorToolsProvider: ScreenReaderToolProvider {
             ScreenReaderOperation.state, ScreenReaderOperation.enable, ScreenReaderOperation.disable,
             ScreenReaderOperation.cursorRead, ScreenReaderOperation.cursorMove, ScreenReaderOperation.speechRead,
             ScreenReaderOperation.announcementsRead, ScreenReaderOperation.speechRateSet,
+            ScreenReaderOperation.captionPanelSet,
         ] + ScreenReaderCommand.allCases.map(ScreenReaderOperation.command)
         return ToolCapabilityAvailability(
             id: .screenReader,
@@ -128,6 +129,16 @@ extension IOSSimulatorToolsProvider: ScreenReaderToolProvider {
         try requireScreenReaderContext(context)
         let confirmed = try await voiceOver(context).setSpeechRate(value / 100)
         return Self.speechRate(fromVoiceOver: confirmed)
+    }
+
+    public func screenReaderCaptionPanel(for context: ToolSessionContext) async throws -> Bool? {
+        try requireScreenReaderContext(context)
+        return try await voiceOver(context).captionPanel()
+    }
+
+    public func setScreenReaderCaptionPanel(_ shown: Bool, for context: ToolSessionContext) async throws -> Bool {
+        try requireScreenReaderContext(context)
+        return try await voiceOver(context).setCaptionPanel(shown)
     }
 
     public func performScreenReaderCommand(

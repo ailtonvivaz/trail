@@ -1628,6 +1628,14 @@ extension GeneratedModelMapper {
                         )
                     },
                     sound: try captureVideoSound(video.sound),
+                    captions: (video.captions ?? []).map {
+                        CaptureCaption(
+                            text: $0.text,
+                            startMilliseconds: $0.startMilliseconds,
+                            endMilliseconds: $0.endMilliseconds,
+                            wholeEndMilliseconds: $0.wholeEndMilliseconds
+                        )
+                    },
                     interruptions: video.interruptions?.map {
                         CaptureInterruption(
                             startMilliseconds: $0.startMilliseconds,
@@ -1685,7 +1693,8 @@ extension GeneratedModelMapper {
             byteCount: source.byteCount,
             codec: source.codec.flatMap { CaptureCodec(rawValue: $0.rawValue) },
             durationMilliseconds: source.durationMilliseconds,
-            frames: source.frames
+            frames: source.frames,
+            captions: source.captions
         )
     }
 

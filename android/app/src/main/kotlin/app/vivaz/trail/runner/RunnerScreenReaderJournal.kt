@@ -30,6 +30,8 @@ object RunnerScreenReaderJournal {
     val priority: String? = null,
     val packageName: String? = null,
     var interrupted: Boolean? = null,
+    /** When the voice stopped saying an utterance, at its end or cut short; null while it is said. */
+    var endWallTimeMs: Long? = null,
   )
 
   data class Focus(
@@ -66,11 +68,17 @@ object RunnerScreenReaderJournal {
   }
 
   fun markInterrupted(mark: Long) = synchronized(lock) {
-    entries.lastOrNull { it.mark == mark }?.interrupted = true
+    entries.lastOrNull { it.mark == mark }?.let {
+      it.interrupted = true
+      if (it.endWallTimeMs == null) it.endWallTimeMs = System.currentTimeMillis()
+    }
   }
 
   fun markCompleted(mark: Long) = synchronized(lock) {
-    entries.lastOrNull { it.mark == mark }?.let { if (it.interrupted == null) it.interrupted = false }
+    entries.lastOrNull { it.mark == mark }?.let {
+      if (it.interrupted == null) it.interrupted = false
+      if (it.endWallTimeMs == null) it.endWallTimeMs = System.currentTimeMillis()
+    }
   }
 
   fun recordEvent(event: AccessibilityEvent, source: AccessibilityNodeInfo?) {
@@ -146,6 +154,7 @@ object RunnerScreenReaderJournal {
             entry.priority?.let { put("priority", it) }
             entry.packageName?.let { put("packageName", it) }
             entry.interrupted?.let { put("interrupted", it) }
+            entry.endWallTimeMs?.let { put("endTimeMs", it) }
           },
       )
     }

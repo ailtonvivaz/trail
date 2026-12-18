@@ -4,7 +4,7 @@ import CoreImage
 /// A single-display video as one movie: its segments laid end to end at their start times on one
 /// track, played through `VideoCompositor` at a constant frame rate so turns and touches animate
 /// even where the screen stood still. The inspector plays it; the export reads it. Without a
-/// renderer it is the raw screen.
+/// renderer it is the raw screen, with the video's captions drawn on it when it has some.
 public struct VideoComposition {
     public static let framesPerSecond: Int32 = 30
     /// The join of two segments of a continuous recording is shorter than this.
@@ -70,11 +70,16 @@ public struct VideoComposition {
         }
         let visibleSize = video.segments.min(by: { $0.startMilliseconds < $1.startMilliseconds })
             .map { CGSize(width: $0.width, height: $0.height) }
+        let drawing: AVVideoComposition? = if let renderer {
+            videoComposition(trackID: track.trackID, renderer: renderer, duration: duration, visibleSize: visibleSize)
+        } else if let visibleSize, let captions = VideoCaptionStrips(captions: video.captions, canvas: visibleSize) {
+            plainComposition(trackID: track.trackID, captions: captions, duration: duration)
+        } else {
+            nil
+        }
         return VideoComposition(
             asset: composition,
-            videoComposition: renderer.map {
-                videoComposition(trackID: track.trackID, renderer: $0, duration: duration, visibleSize: visibleSize)
-            },
+            videoComposition: drawing,
             duration: duration,
             trackID: track.trackID,
             visibleSize: visibleSize
@@ -87,6 +92,24 @@ public struct VideoComposition {
     /// in place.
     public func restyled(_ renderer: CaptureFrameRenderer) -> AVVideoComposition {
         Self.videoComposition(trackID: trackID, renderer: renderer, duration: duration, visibleSize: visibleSize)
+    }
+
+    /// The raw screen at its visible size with the captions over it.
+    private static func plainComposition(
+        trackID: CMPersistentTrackID,
+        captions: VideoCaptionStrips,
+        duration: CMTime
+    ) -> AVVideoComposition {
+        AVVideoComposition(configuration: .init(
+            customVideoCompositorClass: VideoCompositor.self,
+            frameDuration: CMTime(value: 1, timescale: framesPerSecond),
+            instructions: [VideoCompositionInstruction(
+                trackID: trackID,
+                timeRange: CMTimeRange(start: .zero, duration: duration),
+                captions: captions
+            )],
+            renderSize: captions.canvas
+        ))
     }
 
     private static func videoComposition(
@@ -109,8 +132,8 @@ public struct VideoComposition {
     }
 }
 
-/// Carries the renderer to the compositor, for the whole movie. Immutable; unchecked only because
-/// the protocol's track list is `[NSValue]`.
+/// Carries the renderer (or, for the raw screen, the captions) to the compositor, for the whole
+/// movie. Immutable; unchecked only because the protocol's track list is `[NSValue]`.
 public final class VideoCompositionInstruction: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
     public let timeRange: CMTimeRange
     public let enablePostProcessing = false
@@ -118,8 +141,10 @@ public final class VideoCompositionInstruction: NSObject, AVVideoCompositionInst
     public let requiredSourceTrackIDs: [NSValue]?
     public let passthroughTrackID = kCMPersistentTrackID_Invalid
     public let trackID: CMPersistentTrackID
-    public let renderer: CaptureFrameRenderer
+    public let renderer: CaptureFrameRenderer?
     public let visibleSize: CGSize?
+    /// Drawn over the raw screen when there is no renderer.
+    public let captions: VideoCaptionStrips?
 
     public init(
         trackID: CMPersistentTrackID,
@@ -131,7 +156,45 @@ public final class VideoCompositionInstruction: NSObject, AVVideoCompositionInst
         self.timeRange = timeRange
         self.renderer = renderer
         self.visibleSize = visibleSize
+        captions = nil
         requiredSourceTrackIDs = [NSNumber(value: trackID)]
+    }
+
+    /// The raw screen at `captions.canvas`, with the captions over it.
+    public init(trackID: CMPersistentTrackID, timeRange: CMTimeRange, captions: VideoCaptionStrips) {
+        self.trackID = trackID
+        self.timeRange = timeRange
+        renderer = nil
+        visibleSize = captions.canvas
+        self.captions = captions
+        requiredSourceTrackIDs = [NSNumber(value: trackID)]
+    }
+
+    /// The picture's size.
+    var canvas: CGSize { renderer?.canvas ?? captions?.canvas ?? .zero }
+
+    /// The picture at `t` (nanoseconds) from the decoded screen.
+    func image(screen: CIImage?, at t: UInt64) -> CIImage {
+        if let renderer { return renderer.image(screen: screen, at: t) }
+        let bounds = CGRect(origin: .zero, size: canvas)
+        let black = CIImage(color: .black).cropped(to: bounds)
+        let picture = screen.map { Self.fitted($0, in: canvas).composited(over: black).cropped(to: bounds) } ?? black
+        return captions?.composite(at: Double(t) / 1e9, over: picture) ?? picture
+    }
+
+    /// `screen` whole and centered in `canvas`: a stretch recorded in the other orientation has
+    /// another size and is letterboxed, as the export does.
+    private static func fitted(_ screen: CIImage, in canvas: CGSize) -> CIImage {
+        let extent = screen.extent
+        guard extent.width > 0, extent.height > 0 else { return screen }
+        let scale = min(canvas.width / extent.width, canvas.height / extent.height)
+        return screen
+            .transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+            .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            .transformed(by: CGAffineTransform(
+                translationX: (canvas.width - extent.width * scale) / 2,
+                y: (canvas.height - extent.height * scale) / 2
+            ))
     }
 }
 
@@ -185,14 +248,14 @@ public final class VideoCompositor: NSObject, AVVideoCompositing, Sendable {
                 }
                 return image
             }
-        let image = instruction.renderer.image(screen: screen, at: t)
+        let image = instruction.image(screen: screen, at: t)
         do {
             let output = try request.renderContext.makeMutablePixelBuffer()
             output.withUnsafeBuffer { buffer in
                 CaptureFrameRenderer.context.render(
                     image,
                     to: buffer,
-                    bounds: CGRect(origin: .zero, size: instruction.renderer.canvas),
+                    bounds: CGRect(origin: .zero, size: instruction.canvas),
                     colorSpace: CGColorSpace(name: CGColorSpace.sRGB)
                 )
             }

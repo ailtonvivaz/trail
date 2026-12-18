@@ -10124,6 +10124,14 @@ components:
             $ref: "#/components/schemas/CaptureSegment"
         sound:
           $ref: "#/components/schemas/CaptureVideoSound"
+        captions:
+          type: array
+          description: >-
+            What the screen reader said during the recording, one piece of feedback at a time, in order.
+            An export draws them on the picture and carries them as a subtitle track, a long one as
+            several captions in a row. Absent when it said nothing.
+          items:
+            $ref: "#/components/schemas/CaptureCaption"
         interruptions:
           type: array
           minItems: 1
@@ -10147,6 +10155,20 @@ components:
           description: Until the pictures came back; absent when they did not and the video ended there.
         code:
           $ref: "#/components/schemas/ErrorCode"
+    CaptureCaption:
+      type: object
+      additionalProperties: false
+      required: [text, startMilliseconds, endMilliseconds]
+      properties:
+        text: { type: string, minLength: 1 }
+        startMilliseconds: { type: integer, minimum: 0 }
+        endMilliseconds: { type: integer, minimum: 0 }
+        wholeEndMilliseconds:
+          type: integer
+          minimum: 0
+          description: >-
+            When the voice would have said the whole text, past `endMilliseconds`: the speech was cut
+            short. Absent when the whole text was said.
     CaptureFrameLayer:
       type: object
       additionalProperties: false
@@ -10330,6 +10352,11 @@ components:
           pattern: "^#[0-9A-Fa-f]{6}$"
         codec:
           $ref: "#/components/schemas/CaptureCodec"
+        captions:
+          type: boolean
+          description: >-
+            What the screen reader said during a video, drawn at the bottom of the picture and as a
+            subtitle track the player can show (default true; nothing to add when the reader said nothing).
     CaptureExport:
       type: object
       additionalProperties: false
@@ -10349,6 +10376,9 @@ components:
           $ref: "#/components/schemas/CaptureCodec"
         durationMilliseconds: { type: integer, minimum: 0 }
         frames: { type: integer, minimum: 0 }
+        captions:
+          type: boolean
+          description: True when the video shows the screen reader's speech, drawn and as a subtitle track.
     CaptureExportResponse:
       type: object
       additionalProperties: false
@@ -11027,6 +11057,12 @@ components:
             person's preference: Trail never restores it when the reader goes off.
           type: number
           format: double
+        captionPanel:
+          description: >-
+            Present shows (true) or hides (false) the reader's own caption panel, the strip at the bottom of
+            the screen that shows what it says. Only where the state read reports `captionPanel`. Like the
+            speech rate, it is the person's preference: Trail never restores it. One change per request.
+          type: boolean
     ScreenReaderStateResponse:
       type: object
       additionalProperties: false
@@ -11039,6 +11075,11 @@ components:
         speechRate:
           description: Absent where the device cannot read and set the reader's speech rate.
           $ref: "#/components/schemas/ScreenReaderSpeechRate"
+        captionPanel:
+          description: >-
+            Whether the reader shows what it says in its own caption panel on the screen (VoiceOver's Caption
+            Panel). Absent where the device cannot read and set it.
+          type: boolean
         metadata: { $ref: "#/components/schemas/ResponseMetadata" }
     ScreenReaderSpeechRateScale:
       type: string
@@ -11122,10 +11163,24 @@ components:
           type: string
           minLength: 1
         interrupted:
-          description: The reader cut it short for the next phrase; absent when the device does not tell.
+          description: >-
+            The reader cut it short for the next phrase, or dropped it before it began; absent when the device
+            does not tell or the phrase is still being said.
           type: boolean
         origin:
           $ref: "#/components/schemas/ScreenReaderUtteranceOrigin"
+        startedAt:
+          description: >-
+            When the voice began saying it (`timestamp` is when the reader asked to). Absent when the device does
+            not tell, the voice has not begun it yet, or it was dropped before it began.
+          type: string
+          format: date-time
+        endedAt:
+          description: >-
+            When the voice stopped saying it, at its end or cut short. Absent when the device does not tell or it
+            is still being said.
+          type: string
+          format: date-time
     ApplicationAnnouncementKind:
       type: string
       enum: [announcement, screenChanged, layoutChanged, liveRegion, paneTitle]

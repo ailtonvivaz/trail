@@ -21,13 +21,50 @@ public struct VoiceOverPhrase: Sendable, Equatable {
     public let request: UInt64
     /// Shared by every phrase of one request.
     public let origin: VoiceOverOrigin
+    /// When the voice began saying the request; nil until it does, or when it was dropped first.
+    public let startedAt: Date?
+    /// When the voice stopped saying the request; nil while it is said, or when it never began.
+    public let endedAt: Date?
+    /// True when the voice was cut short or the request dropped before it began; false when said to
+    /// its end; nil while unknown.
+    public let interrupted: Bool?
 
-    public init(text: String, time: Date, mark: UInt64, request: UInt64, origin: VoiceOverOrigin = .system) {
+    public init(
+        text: String,
+        time: Date,
+        mark: UInt64,
+        request: UInt64,
+        origin: VoiceOverOrigin = .system,
+        startedAt: Date? = nil,
+        endedAt: Date? = nil,
+        interrupted: Bool? = nil
+    ) {
         self.text = text
         self.time = time
         self.mark = mark
         self.request = request
         self.origin = origin
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.interrupted = interrupted
+    }
+
+    func with(
+        origin: VoiceOverOrigin? = nil,
+        startedAt: Date? = nil,
+        endedAt: Date? = nil,
+        interrupted: Bool? = nil
+    ) -> VoiceOverPhrase {
+        VoiceOverPhrase(
+            text: text,
+            time: time,
+            mark: mark,
+            request: request,
+            origin: origin ?? self.origin,
+            startedAt: startedAt ?? self.startedAt,
+            endedAt: endedAt ?? self.endedAt,
+            interrupted: interrupted ?? self.interrupted
+        )
     }
 }
 
@@ -130,6 +167,12 @@ public actor VoiceOverLogJournal: VoiceOverSpeechReading {
     /// The last speech request with no cursor yet, held from readers until a cursor line logged within
     /// `speechFirstWindow` makes it an element's or the window passes (`system`).
     private var unpairedSpeech: (request: UInt64, time: Date)?
+    /// Requests the voice has not begun yet, oldest first. The speech queue replaces: when it begins,
+    /// it says the newest, and the older ones were dropped.
+    private var waitingRequests: [UInt64] = []
+    /// The request the voice is saying, until it completes or is stopped, and the speech queue's id for it.
+    private var speakingRequest: UInt64?
+    private var speakingUtterance: String?
     /// The one-shot deadline that publishes a held request when no later line comes to settle it.
     private var settleTask: Task<Void, Never>?
     private var cursorValue: VoiceOverCursor?
@@ -208,6 +251,9 @@ public actor VoiceOverLogJournal: VoiceOverSpeechReading {
         publishHeld()
         pendingNotes.removeAll()
         unpairedCursor = nil
+        waitingRequests.removeAll()
+        speakingRequest = nil
+        speakingUtterance = nil
         signals.signal()
     }
 
@@ -256,10 +302,52 @@ public actor VoiceOverLogJournal: VoiceOverSpeechReading {
                 if phrase.request < request { break }
                 continue
             }
-            phrases[index] = VoiceOverPhrase(
-                text: phrase.text, time: phrase.time, mark: phrase.mark, request: phrase.request, origin: .element
-            )
+            phrases[index] = phrase.with(origin: .element)
         }
+    }
+
+    /// Applies `change` to every phrase of `request` still in the ring.
+    private func updatePhrases(of request: UInt64, _ change: (VoiceOverPhrase) -> VoiceOverPhrase) {
+        for index in phrases.indices.reversed() {
+            let phrase = phrases[index]
+            guard phrase.request == request else {
+                if phrase.request < request { break }
+                continue
+            }
+            phrases[index] = change(phrase)
+        }
+    }
+
+    /// The voice began the newest waiting request; the older waiting ones were dropped unsaid.
+    private func voiceStarted(_ utterance: String?, at time: Date) -> Bool {
+        guard let request = waitingRequests.popLast() else { return false }
+        // A voice still speaking with no stop logged: the new one cut it.
+        if let speaking = speakingRequest {
+            updatePhrases(of: speaking) { $0.with(endedAt: time, interrupted: true) }
+        }
+        for dropped in waitingRequests {
+            updatePhrases(of: dropped) { $0.with(interrupted: true) }
+        }
+        waitingRequests.removeAll()
+        speakingRequest = request
+        speakingUtterance = utterance
+        updatePhrases(of: request) { $0.with(startedAt: time) }
+        return true
+    }
+
+    /// The voice said `utterance` to its end. One already stopped, or that another replaced, is not the
+    /// one being said any more.
+    private func voiceCompleted(_ utterance: String, at time: Date) -> Bool {
+        guard utterance == speakingUtterance else { return false }
+        return voiceStopped(at: time, cut: false)
+    }
+
+    private func voiceStopped(at time: Date, cut: Bool) -> Bool {
+        guard let request = speakingRequest else { return false }
+        speakingRequest = nil
+        speakingUtterance = nil
+        updatePhrases(of: request) { $0.with(endedAt: time, interrupted: cut) }
+        return true
     }
 
     private func apply(_ entry: VoiceOverLogEntry) -> Bool {
@@ -294,6 +382,7 @@ public actor VoiceOverLogJournal: VoiceOverSpeechReading {
                 origin = .system
                 held = true
             }
+            if !parts.isEmpty { waitingRequests.append(requestCounter) }
             for part in parts {
                 lastMark += 1
                 phrases.append(VoiceOverPhrase(
@@ -327,6 +416,14 @@ public actor VoiceOverLogJournal: VoiceOverSpeechReading {
             }
             cursorValue = VoiceOverCursor(label: cursor.label, frame: cursor.frame, bundleID: cursor.bundleID, time: time)
             return true
+        // The speech queue's lines time the requests; they never vouch for the log's format, which only
+        // the request, cursor and note lines do.
+        case .speechStarted(let utterance):
+            return voiceStarted(utterance, at: time)
+        case .speechCompleted(let utterance):
+            return voiceCompleted(utterance, at: time)
+        case .speechStopped(let cut):
+            return voiceStopped(at: time, cut: cut)
         case .unrecognized(let marker):
             Self.logger.debug(
                 "VoiceOver log line not recognized",

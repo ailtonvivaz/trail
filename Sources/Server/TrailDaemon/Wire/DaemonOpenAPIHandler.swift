@@ -2756,10 +2756,13 @@ struct DaemonOpenAPIHandler: APIProtocol {
                 deviceID: application.resolveDeviceSelector(request.deviceId),
                 enabled: request.enabled,
                 speechRate: request.speechRate,
+                captionPanel: request.captionPanel,
                 owner: SessionOwnerRequest(
                     clientKind: DaemonWireMapper.sessionClientKind(request.clientKind),
                     clientInstanceID: request.clientInstanceId,
-                    operation: request.speechRate != nil
+                    operation: request.captionPanel != nil
+                        ? "tools.screenReader.\(ScreenReaderOperation.captionPanelSet)"
+                        : request.speechRate != nil
                         ? "tools.screenReader.\(ScreenReaderOperation.speechRateSet)"
                         : request.enabled == nil ? "tools.screenReader.state" : "tools.screenReader.set",
                     correlationID: context.correlationID,

@@ -44,6 +44,15 @@ public enum VoiceOverLogLine: Equatable, Sendable {
     case cursor(VoiceOverLogCursor)
     /// `Received note: Announcement.`: what an app asked VoiceOver to say, apart from element speech.
     case announcement(VoiceOverLogAnnouncement)
+    /// `Run Item => Utterance [ id: X, …]`: the speech queue began saying the newest request (its
+    /// behavior is `replace`, so an older request not yet begun was dropped). nil when it has no id.
+    case speechStarted(utterance: String?)
+    /// `Completed utterance with id X`: the voice is done with that utterance. Said to its end, it is
+    /// the only line that tells so; cut short, it comes after `speechStopped`.
+    case speechCompleted(utterance: String)
+    /// `Stopping audio queue, canceling N pending buffers`: the voice was stopped; pending buffers
+    /// left mean it was cut short. Speech said to its end does not log it.
+    case speechStopped(cut: Bool)
     /// Has the marker but did not match: the format changed.
     case unrecognized(marker: String)
 
@@ -53,11 +62,24 @@ public enum VoiceOverLogLine: Equatable, Sendable {
     private static let cursorMarker = "Will set element:"
     private static let noteMarker = "VoiceOver Received note:"
     private static let announcementNote = "VoiceOver Received note: Announcement."
+    private static let speechStartedMarker = "Run Item => Utterance"
+    private static let speechCompletedMarker = "Completed utterance with id"
+    private static let speechStoppedMarker = "Stopping audio queue"
 
     /// nil = a line the reader does not use.
     public static func parse(_ message: String) -> VoiceOverLogLine? {
         if message.hasPrefix(cursorMarker) {
             return parseCursor(message)
+        }
+        if message.hasPrefix(speechStartedMarker) {
+            return .speechStarted(utterance: utteranceID(in: message))
+        }
+        if message.hasPrefix(speechCompletedMarker) {
+            let id = message.dropFirst(speechCompletedMarker.count).trimmingCharacters(in: .whitespacesAndNewlines)
+            return id.isEmpty ? .unrecognized(marker: speechCompletedMarker) : .speechCompleted(utterance: id)
+        }
+        if message.hasPrefix(speechStoppedMarker) {
+            return parseSpeechStopped(message)
         }
         if message.hasPrefix(noteMarker) {
             return message.hasPrefix(announcementNote) ? parseAnnouncement(message) : nil
@@ -85,6 +107,24 @@ public enum VoiceOverLogLine: Equatable, Sendable {
         }
         guard sawAction else { return .unrecognized(marker: "OutputRequest") }
         return .speech(parts: parts)
+    }
+
+    /// The `<id>` of `Utterance [ id: <id>, …]`.
+    private static func utteranceID(in message: String) -> String? {
+        guard let start = message.range(of: "[ id: "),
+              let end = message.range(of: ",", range: start.upperBound..<message.endIndex),
+              start.upperBound < end.lowerBound
+        else { return nil }
+        return String(message[start.upperBound..<end.lowerBound])
+    }
+
+    /// `Stopping audio queue, canceling <N> pending buffers`.
+    private static func parseSpeechStopped(_ message: String) -> VoiceOverLogLine {
+        let words = message.split(separator: " ")
+        guard let index = words.firstIndex(of: "canceling"), words.index(after: index) < words.endIndex,
+              let pending = Int(words[words.index(after: index)])
+        else { return .unrecognized(marker: speechStoppedMarker) }
+        return .speechStopped(cut: pending > 0)
     }
 
     /// `data = "<text>";`, `pid = N;` and `processName = "<name>";` of the note's dictionary. `<null>` or no data is

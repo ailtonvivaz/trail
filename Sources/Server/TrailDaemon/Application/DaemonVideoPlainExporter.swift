@@ -89,6 +89,10 @@ import VideoToolbox
 /// The canvas takes the orientation the video spent most time in; a stretch in the other one is
 /// fitted inside it (letterboxed) and a turn cuts straight. One frame at a time from reader to
 /// writer, so memory does not grow with the video's length. A foldable exports only in 3D.
+///
+/// What the screen reader said is drawn at the bottom of the picture (`VideoCaptionStrips`) and
+/// written as a subtitle track. The screen sends a picture only when it changes, so where a caption
+/// comes or goes on a still screen the last picture is written again with it.
 enum DaemonVideoPlainExporter {
     private static let logger = TrailLogger(.daemon, "captures")
 
@@ -98,6 +102,7 @@ enum DaemonVideoPlainExporter {
         directory: URL,
         codec: DaemonVideoCodec,
         rotateByHeldOrientation: Bool = false,
+        captions: [VideoCaption] = [],
         to file: URL
     ) async throws -> DaemonVideoExport {
         try await VideoExportQueue.run {
@@ -107,6 +112,7 @@ enum DaemonVideoPlainExporter {
                 directory: directory,
                 codec: codec,
                 rotateByHeldOrientation: rotateByHeldOrientation,
+                captions: captions,
                 to: file
             )
         }
@@ -118,6 +124,7 @@ enum DaemonVideoPlainExporter {
         directory: URL,
         codec: DaemonVideoCodec,
         rotateByHeldOrientation: Bool,
+        captions: [VideoCaption],
         to file: URL
     ) async throws -> DaemonVideoExport {
         let timeline = DaemonVideoTimelineReading.read(
@@ -179,6 +186,11 @@ enum DaemonVideoPlainExporter {
         } else {
             audio = nil
         }
+        // What the screen reader said, drawn on the picture and as a subtitle track the player offers.
+        let strips = VideoCaptionStrips(captions: captions, canvas: CGSize(width: canvas.width, height: canvas.height))
+        let changes = changeTimes(strips)
+        var nextChange = 0
+        let subtitles = VideoCaptionTrackWriter.attach(strips?.captions ?? [], duration: Double(duration) / 1e9, to: writer)
         guard writer.startWriting() else {
             audio?.cancel()
             throw writer.error ?? TrailError(code: .internal, message: "The export file could not be opened.")
@@ -189,6 +201,7 @@ enum DaemonVideoPlainExporter {
         defer { transform.invalidate() }
         var frames: UInt64 = 0
         var lastTime = CMTime.invalid
+        /// The last picture as the screen showed it, without a caption.
         var lastPicture: CVPixelBuffer?
         let end = CMTime(value: CMTimeValue(duration), timescale: 1_000_000_000)
         do {
@@ -217,14 +230,36 @@ enum DaemonVideoPlainExporter {
                         quarterTurns: timeline.quarterTurns(at: at),
                         pool: pool
                     )
+                    let ahead = time + CMTime(seconds: 1, preferredTimescale: 600)
+                    if let lastPicture, lastTime.isValid {
+                        while nextChange < changes.count, changes[nextChange] < time {
+                            let at = changes[nextChange]
+                            nextChange += 1
+                            guard at > lastTime else { continue }
+                            while !input.isReadyForMoreMediaData {
+                                audio?.pump(upTo: ahead)
+                                subtitles?.pump()
+                                try await Task.sleep(for: .milliseconds(5))
+                            }
+                            let again = try captioned(lastPicture, at: at, strips: strips, pool: pool)
+                            guard adaptor.append(again, withPresentationTime: at) else {
+                                throw writer.error ?? TrailError(code: .internal, message: "The export writer refused a frame.")
+                            }
+                            lastTime = at
+                            frames += 1
+                        }
+                    }
                     while !input.isReadyForMoreMediaData {
-                        audio?.pump(upTo: time + CMTime(seconds: 1, preferredTimescale: 600))
+                        audio?.pump(upTo: ahead)
+                        subtitles?.pump()
                         try await Task.sleep(for: .milliseconds(5))
                     }
-                    guard adaptor.append(picture, withPresentationTime: time) else {
+                    let shown = try captioned(picture, at: time, strips: strips, pool: pool)
+                    guard adaptor.append(shown, withPresentationTime: time) else {
                         throw writer.error ?? TrailError(code: .internal, message: "The export writer refused a frame.")
                     }
-                    audio?.pump(upTo: time + CMTime(seconds: 1, preferredTimescale: 600))
+                    audio?.pump(upTo: ahead)
+                    subtitles?.pump()
                     lastTime = time
                     lastPicture = picture
                     frames += 1
@@ -237,15 +272,28 @@ enum DaemonVideoPlainExporter {
             // drawn again just before it, so the export lasts as long as the video.
             let closing = CMTimeSubtract(end, CMTime(value: 1, timescale: 1_000))
             if let lastPicture, lastTime.isValid, closing > lastTime {
-                while !input.isReadyForMoreMediaData {
-                    try await Task.sleep(for: .milliseconds(5))
+                guard let pool = adaptor.pixelBufferPool else {
+                    throw writer.error ?? TrailError(code: .internal, message: "The export writer has no pixel pool.")
                 }
-                if adaptor.append(lastPicture, withPresentationTime: closing) { lastTime = closing }
+                // A caption that comes or goes after the screen's last change, then the closing picture.
+                let times = changes.filter { $0 > lastTime && $0 < closing } + [closing]
+                for at in times {
+                    while !input.isReadyForMoreMediaData {
+                        audio?.pump(upTo: end)
+                        subtitles?.pump()
+                        try await Task.sleep(for: .milliseconds(5))
+                    }
+                    let again = try captioned(lastPicture, at: at, strips: strips, pool: pool)
+                    guard adaptor.append(again, withPresentationTime: at) else { break }
+                    lastTime = at
+                }
             }
             input.markAsFinished()
-            try await audio?.drain()
+            try await audio?.drain(alongside: subtitles)
+            try await subtitles?.drain()
         } catch {
             audio?.cancel()
+            subtitles?.cancel()
             writer.cancelWriting()
             do {
                 try FileManager.default.removeItem(at: file)
@@ -274,6 +322,49 @@ enum DaemonVideoPlainExporter {
             frames: frames,
             byteCount: size?.uint64Value ?? 0
         )
+    }
+
+    /// When the drawn caption changes, in whole milliseconds and in order. Rounded up, so the picture
+    /// written at each one is past the change and shows what comes after it, never what came before.
+    private static func changeTimes(_ strips: VideoCaptionStrips?) -> [CMTime] {
+        let milliseconds = Set((strips?.changes ?? []).map { CMTimeValue(($0 * 1_000).rounded(.up)) })
+        return milliseconds.sorted().map { CMTime(value: $0, timescale: 1_000) }
+    }
+
+    /// `picture` with the caption said at `time` drawn on a copy, so `picture` stays as the screen
+    /// showed it; `picture` itself while nothing is said.
+    private static func captioned(
+        _ picture: CVPixelBuffer,
+        at time: CMTime,
+        strips: VideoCaptionStrips?,
+        pool: CVPixelBufferPool
+    ) throws -> CVPixelBuffer {
+        guard let strips, strips.caption(at: time.seconds) != nil else { return picture }
+        var copy: CVPixelBuffer?
+        guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &copy) == kCVReturnSuccess, let copy else {
+            throw TrailError(code: .internal, message: "The export pixel pool is exhausted.", retryable: true)
+        }
+        try copyPixels(from: picture, to: copy)
+        strips.draw(at: time.seconds, on: copy)
+        return copy
+    }
+
+    private static func copyPixels(from source: CVPixelBuffer, to destination: CVPixelBuffer) throws {
+        CVPixelBufferLockBaseAddress(source, .readOnly)
+        CVPixelBufferLockBaseAddress(destination, [])
+        defer {
+            CVPixelBufferUnlockBaseAddress(destination, [])
+            CVPixelBufferUnlockBaseAddress(source, .readOnly)
+        }
+        guard let from = CVPixelBufferGetBaseAddress(source), let to = CVPixelBufferGetBaseAddress(destination) else {
+            throw TrailError(code: .internal, message: "A video frame could not be copied to draw its caption.")
+        }
+        let fromStride = CVPixelBufferGetBytesPerRow(source)
+        let toStride = CVPixelBufferGetBytesPerRow(destination)
+        let rowBytes = min(fromStride, toStride)
+        for row in 0 ..< min(CVPixelBufferGetHeight(source), CVPixelBufferGetHeight(destination)) {
+            memcpy(to.advanced(by: row * toStride), from.advanced(by: row * fromStride), rowBytes)
+        }
     }
 
     /// The upright size the video spent most time in.

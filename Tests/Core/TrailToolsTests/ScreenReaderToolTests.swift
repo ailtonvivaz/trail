@@ -145,7 +145,9 @@ struct ScreenReaderToolTests {
             (marks: [7, 6], since: UInt64?.none, next: UInt64(8), valid: false),
             (marks: [6], since: UInt64?(5), next: UInt64(6), valid: true),
             (marks: [6, 7], since: UInt64?(5), next: UInt64(6), valid: false),
-            (marks: [], since: UInt64?(5), next: UInt64(4), valid: false),
+            // The journal started over (its Runner was replaced) and is read from there on.
+            (marks: [], since: UInt64?(5), next: UInt64(4), valid: true),
+            (marks: [], since: UInt64?(5), next: UInt64(0), valid: true),
         ]
     )
     func speechMarkValidation(marks: [UInt64], since: UInt64?, next: UInt64, valid: Bool) async throws {

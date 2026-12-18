@@ -392,7 +392,7 @@ messages:
     responseLimitBytes: 8388608
     validation:
       - entries come from a ring of 512 in strictly increasing mark order, each with mark, kind, text and timeMs
-      - kind is utterance, announcement, liveRegion, paneTitle, screenChanged or focus; group (the reader's id for one piece of feedback; utterances only), priority (polite or assertive), packageName and interrupted are optional
+      - kind is utterance, announcement, liveRegion, paneTitle, screenChanged or focus; group (the reader's id for one piece of feedback; utterances only), priority (polite or assertive), packageName, interrupted and endTimeMs (when the voice stopped saying an utterance, at its end or cut short) are optional
       - next is the last returned mark, or since when nothing came
       - focus is the accessibility focus node (bounds in pixels, text, viewID, packageName), absent when none
   - type: runner.screen-reader.focus # lane fix/samsung-talkback

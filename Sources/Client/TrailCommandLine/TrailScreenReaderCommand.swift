@@ -10,6 +10,7 @@ struct TrailCommandScreenReaderEnvironment: Sendable {
     let move: @Sendable (String, ScreenReaderCursorTarget) async throws -> ScreenReaderCommandResult
     let read: @Sendable (String, ScreenReaderReadKind, UInt64?) async throws -> ScreenReaderReadResult
     let setSpeechRate: @Sendable (String, Double) async throws -> ScreenReaderStateResult
+    let setCaptionPanel: @Sendable (String, Bool) async throws -> ScreenReaderStateResult
 
     init(
         state: @escaping @Sendable (String, Bool?) async throws -> ScreenReaderStateResult,
@@ -18,6 +19,9 @@ struct TrailCommandScreenReaderEnvironment: Sendable {
         read: @escaping @Sendable (String, ScreenReaderReadKind, UInt64?) async throws -> ScreenReaderReadResult,
         setSpeechRate: @escaping @Sendable (String, Double) async throws -> ScreenReaderStateResult = { _, _ in
             try refuse()
+        },
+        setCaptionPanel: @escaping @Sendable (String, Bool) async throws -> ScreenReaderStateResult = { _, _ in
+            try refuse()
         }
     ) {
         self.state = state
@@ -25,6 +29,7 @@ struct TrailCommandScreenReaderEnvironment: Sendable {
         self.move = move
         self.read = read
         self.setSpeechRate = setSpeechRate
+        self.setCaptionPanel = setCaptionPanel
     }
 
     static let unavailable = Self(
@@ -40,7 +45,8 @@ struct TrailCommandScreenReaderEnvironment: Sendable {
             command: { try await client.performScreenReaderCommand(deviceID: $0, command: $1) },
             move: { try await client.moveScreenReaderCursor(deviceID: $0, to: $1) },
             read: { try await client.readScreenReader(deviceID: $0, $1, since: $2) },
-            setSpeechRate: { try await client.setScreenReaderSpeechRate(deviceID: $0, value: $1) }
+            setSpeechRate: { try await client.setScreenReaderSpeechRate(deviceID: $0, value: $1) },
+            setCaptionPanel: { try await client.setScreenReaderCaptionPanel(deviceID: $0, shown: $1) }
         )
     }
 
@@ -56,7 +62,7 @@ struct ScreenReaderCommandGroup: ParsableCommand {
         discussion: "Commands: next, previous, first, last, activate, longPress, rotorNext, rotorPrevious, "
             + "rotorDown, rotorUp, scrollUp, scrollDown, scrollLeft, scrollRight, escape, magicTap. "
             + "Trail never turns the reader on or off by itself; what it changed is restored on `off`.",
-        subcommands: [Status.self, On.self, Off.self, Rate.self, Do.self, Move.self, Read.self]
+        subcommands: [Status.self, On.self, Off.self, Rate.self, CaptionPanel.self, Do.self, Move.self, Read.self]
     )
 
     struct Common: ParsableArguments {
@@ -88,6 +94,48 @@ struct ScreenReaderCommandGroup: ParsableCommand {
         @OptionGroup var confirmation: TrailConfirmationOptions
         mutating func run() async throws {
             try await runState(common, enabled: false, command: "screen-reader.off", confirm: confirmation.confirm)
+        }
+    }
+
+    struct CaptionPanel: AsyncParsableCommand {
+        enum Choice: String, ExpressibleByArgument, CaseIterable {
+            case on, off
+        }
+
+        static let configuration = CommandConfiguration(
+            commandName: "caption-panel",
+            abstract: "Read whether the reader shows what it says on the screen, or show or hide its caption panel.",
+            discussion: "The reader's own caption panel is a strip at the bottom of the screen with what it says "
+                + "(VoiceOver on the iOS Simulator). It shows in screenshots and videos. It is the person's "
+                + "preference: Trail never restores it when the reader goes off."
+        )
+        @Argument(help: "on shows the panel, off hides it. Omit to read it.") var choice: Choice?
+        @OptionGroup var common: Common
+
+        mutating func run() async throws {
+            let common = common
+            let choice = choice
+            try await runCommand(command: "screen-reader.caption-panel", json: common.json) { environment, output in
+                let selected = try await selectDevice(explicitDeviceID: common.device, environment: environment, output: output)
+                let result = if let choice {
+                    try await environment.screenReader.setCaptionPanel(selected.deviceID, choice == .on)
+                } else {
+                    try await environment.screenReader.state(selected.deviceID, nil)
+                }
+                guard let panel = result.captionPanel else {
+                    throw TrailClientError(
+                        code: .capabilityUnavailable,
+                        message: "This device's screen reader has no caption panel Trail can show or hide.",
+                        details: [.init(key: "reader", value: result.state.reader.rawValue)]
+                    )
+                }
+                try output.success(
+                    command: "screen-reader.caption-panel",
+                    payload: result,
+                    json: common.json,
+                    human: "\(result.state.displayName) caption panel \(panel ? "on" : "off")"
+                )
+            }
         }
     }
 

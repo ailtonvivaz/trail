@@ -47,7 +47,8 @@ public enum FramedVideoExporter {
             art: art,
             timeline: timeline,
             style: style,
-            durationNanoseconds: UInt64(durationMilliseconds) * 1_000_000
+            durationNanoseconds: UInt64(durationMilliseconds) * 1_000_000,
+            captions: video.captions
         )
         let composition = try await VideoComposition.make(video: video, renderer: renderer)
         let canvas = renderer.canvas
@@ -88,6 +89,8 @@ public enum FramedVideoExporter {
         } else {
             audio = nil
         }
+        // What the screen reader said, drawn on the picture above and as a subtitle track the player offers.
+        let subtitles = VideoCaptionTrackWriter.attach(renderer.captionParts, duration: composition.duration.seconds, to: writer)
         guard reader.startReading() else {
             audio?.cancel()
             throw Failure.writer(String(describing: reader.error))
@@ -105,12 +108,15 @@ public enum FramedVideoExporter {
             while let sample = output.copyNextSampleBuffer() {
                 try Task.checkCancellation()
                 let time = CMSampleBufferGetPresentationTimeStamp(sample)
+                let ahead = time + CMTime(seconds: 1, preferredTimescale: 600)
                 while !input.isReadyForMoreMediaData {
-                    audio?.pump(upTo: time + CMTime(seconds: 1, preferredTimescale: 600))
+                    audio?.pump(upTo: ahead)
+                    subtitles?.pump()
                     try await Task.sleep(for: .milliseconds(5))
                 }
                 guard input.append(sample) else { throw Failure.writer(String(describing: writer.error)) }
-                audio?.pump(upTo: time + CMTime(seconds: 1, preferredTimescale: 600))
+                audio?.pump(upTo: ahead)
+                subtitles?.pump()
                 written += 1
                 if written % 15 == 0, seconds > 0 {
                     progress(min(1, CMSampleBufferGetPresentationTimeStamp(sample).seconds / seconds))
@@ -118,9 +124,11 @@ public enum FramedVideoExporter {
             }
             if reader.status == .failed { throw Failure.writer(String(describing: reader.error)) }
             input.markAsFinished()
-            try await audio?.drain()
+            try await audio?.drain(alongside: subtitles)
+            try await subtitles?.drain()
         } catch {
             audio?.cancel()
+            subtitles?.cancel()
             reader.cancelReading()
             writer.cancelWriting()
             throw error

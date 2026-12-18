@@ -6,7 +6,8 @@ import TrailMirror
 // The desktop's wire models handed to TrailMedia, which draws without knowing the client.
 
 extension VideoSource {
-    init(_ capture: Capture) {
+    /// `captions`: draw what the screen reader said, as the export does when asked to.
+    init(_ capture: Capture, captions: Bool = false) {
         self.init(
             folder: URL(fileURLWithPath: capture.path, isDirectory: true),
             segments: (capture.video?.segments ?? []).map {
@@ -18,7 +19,15 @@ extension VideoSource {
             audio: capture.video.flatMap { video -> VideoSource.Audio? in
                 guard case let .recorded(track) = video.sound else { return nil }
                 return .init(file: track.file, startMilliseconds: track.startMilliseconds)
-            }
+            },
+            captions: captions ? (capture.video?.captions ?? []).map {
+                VideoCaption(
+                    text: $0.text,
+                    start: Double($0.startMilliseconds) / 1_000,
+                    end: Double($0.endMilliseconds) / 1_000,
+                    wholeEnd: $0.wholeEndMilliseconds.map { Double($0) / 1_000 }
+                )
+            } : []
         )
     }
 }
