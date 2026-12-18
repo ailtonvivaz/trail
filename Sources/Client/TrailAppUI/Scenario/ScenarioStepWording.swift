@@ -254,7 +254,8 @@ public struct ScenarioStepWording {
                 if let text = query.removeValue(forKey: "label") ?? query.removeValue(forKey: "value") {
                     name = Self.spoken(text)
                 } else if let identifier = query.removeValue(forKey: "accessibilityIdentifier") {
-                    name = Self.raw(Self.written(identifier))
+                    // A lone `${NAME}` is the variable, by its name, as in `spoken`.
+                    name = Self.variable(identifier).map(Self.raw) ?? Self.raw(Self.written(identifier))
                 } else if let role = query.removeValue(forKey: "role") {
                     name = Self.role(role)
                 }

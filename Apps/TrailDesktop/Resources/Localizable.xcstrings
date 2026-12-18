@@ -57777,6 +57777,52 @@
           }
         }
       }
+    },
+    "scenario.notice.other_trail %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another Trail on this Mac is using %@. Quit it to run the scenario here."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outro Trail neste Mac está usando %@. Feche-o para executar o cenário aqui."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此Mac上的另一个Trail正在使用“%@”。请退出它，以便在此处运行场景。"
+          }
+        }
+      }
+    },
+    "scenario.blocked.other_trail %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another Trail is using %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outro Trail está usando %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一个Trail正在使用“%@”。"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

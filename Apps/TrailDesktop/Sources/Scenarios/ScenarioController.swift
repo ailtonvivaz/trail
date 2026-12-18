@@ -52,7 +52,8 @@ final class ScenarioController {
     var values: [String: String] = [:]
     /// The Run waiting for the person's yes to erase app data.
     var pendingErase: PendingRun?
-    var presentedError: PresentationError?
+    /// Run or Stop did not take: said in the window, above where it is asked again.
+    private(set) var actionError: PresentationError?
 
     /// Set by its window: a Run the person asked for here started on this device.
     @ObservationIgnored var started: (String) -> Void = { _ in }
@@ -176,6 +177,7 @@ final class ScenarioController {
         run = nil
         otherRun = nil
         powerOn = .idle
+        actionError = nil
         follow()
         loadIcon()
     }
@@ -347,6 +349,7 @@ final class ScenarioController {
         }
         guard let device else { return "scenario.blocked.no_device" }
         if !device.isStarted { return "scenario.blocked.off \(device.name)" }
+        if device.holder != nil { return "scenario.blocked.other_trail \(device.name)" }
         if deviceFit == .noApp { return "scenario.blocked.no_app \(device.name)" }
         return nil
     }
@@ -392,6 +395,7 @@ final class ScenarioController {
 
     private func start(_ pending: PendingRun, confirmed: Bool) {
         isStarting = true
+        actionError = nil
         Task { [weak self, service] in
             do {
                 let result = try await DeviceEffectConfirmation.run(confirmed: confirmed) {
@@ -414,7 +418,7 @@ final class ScenarioController {
                     return
                 }
                 DesktopLog.runtime.error("Scenario not started code=\(error: error)")
-                presentedError = PresentationError.map(error)
+                actionError = PresentationError.map(error)
             }
         }
     }
@@ -427,7 +431,7 @@ final class ScenarioController {
                 try await service.cancelScenarioRun(deviceID: deviceID)
             } catch {
                 DesktopLog.runtime.error("Scenario not stopped code=\(error: error)")
-                self?.presentedError = PresentationError.map(error)
+                self?.actionError = PresentationError.map(error)
             }
             self?.isStopping = false
         }

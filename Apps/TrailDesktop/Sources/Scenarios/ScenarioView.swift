@@ -27,7 +27,6 @@ struct ScenarioView: View {
         .onChange(of: controller.title, initial: true) { _, title in setTitle(title) }
         .onChange(of: controller.devicesKey) { controller.refreshDevices() }
         .onChange(of: failedStep) { _, step in if let step { expanded.insert(step) } }
-        .errorAlert(error: controller.presentedError) { controller.presentedError = nil }
         .confirmationDialog(
             Text("scenario.erase.title \(controller.pendingErase?.deviceName ?? "")"),
             isPresented: Binding(
@@ -95,7 +94,9 @@ struct ScenarioView: View {
 
     @ViewBuilder
     private var notice: some View {
-        if controller.otherRun != nil, let device = controller.device {
+        if let error = controller.actionError {
+            Text(error.localizationKey)
+        } else if controller.otherRun != nil, let device = controller.device {
             Text("scenario.notice.busy \(device.name)")
         } else if controller.url == nil, let starter = controller.run?.startedBy {
             Text("scenario.notice.started_by \(starter.displayName)")
@@ -110,7 +111,16 @@ struct ScenarioView: View {
     /// row: starting, then gone, or why the device did not come up.
     @ViewBuilder
     private var deviceNotice: some View {
-        if !controller.isRunning, controller.url != nil, let device = controller.device,
+        if !controller.isRunning, controller.url != nil, let device = controller.device, device.holder != nil, device.isStarted {
+            Section {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .symbolRenderingMode(.multicolor)
+                        .accessibilityHidden(true)
+                    Text("scenario.notice.other_trail \(device.name)").fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        } else if !controller.isRunning, controller.url != nil, let device = controller.device,
            let fit = controller.deviceFit, fit == .off || fit == .noApp {
             let failure: PresentationError? = if case let .failed(error) = controller.powerOn { error } else { nil }
             Section {
