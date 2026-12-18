@@ -28,8 +28,8 @@ enum ScenarioSourceGuard {
     static func firstProblem(in source: String) -> ScenarioDiagnostic? {
         let size = source.utf8.count
         if size > ScenarioLimits.sourceBytes {
-            return problem(
-                .init(line: 1, column: 1),
+            return tooLarge(
+                .init(line: 1, column: 1), .fileSize, ScenarioLimits.sourceBytes,
                 "The file is \(size) bytes; a Scenario file has at most \(ScenarioLimits.sourceBytes) bytes."
             )
         }
@@ -57,8 +57,8 @@ enum ScenarioSourceGuard {
                 asterisks += 1
                 if asterisks > ScenarioLimits.asterisks {
                     let column = bytes[lineStart..<index].reduce(1) { $0 + ($1 & 0xC0 != 0x80 ? 1 : 0) }
-                    return problem(
-                        .init(line: line, column: column),
+                    return tooLarge(
+                        .init(line: line, column: column), .aliases, ScenarioLimits.asterisks,
                         "The file has more than \(ScenarioLimits.asterisks) `*` characters that start a word; a Scenario has no aliases, so this many is refused."
                     )
                 }
@@ -108,6 +108,12 @@ enum ScenarioSourceGuard {
 
     private static func problem(_ position: ScenarioSourcePosition, _ message: String) -> ScenarioDiagnostic {
         .init(position: position, path: "", code: .syntax, message: message)
+    }
+
+    private static func tooLarge(
+        _ position: ScenarioSourcePosition, _ kind: ScenarioDiagnostic.Limit.Kind, _ maximum: Int, _ message: String
+    ) -> ScenarioDiagnostic {
+        .init(position: position, path: "", limit: .init(kind, maximum: maximum), message: message)
     }
 
     /// A lexical pass that only knows where a YAML token can start: in quoted text, block
@@ -223,7 +229,7 @@ enum ScenarioSourceGuard {
         }
 
         func depthProblem(at cursor: Int) -> ScenarioDiagnostic {
-            problem(position(at: cursor), "The file nests collections deeper than \(ScenarioLimits.depth) levels.")
+            tooLarge(position(at: cursor), .nesting, ScenarioLimits.depth, "The file nests collections deeper than \(ScenarioLimits.depth) levels.")
         }
 
         func skipToBreak(from start: Int) -> Int {

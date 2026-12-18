@@ -130,6 +130,9 @@ public struct SessionOwnerSnapshot: Codable, Sendable, Hashable {
 public enum SessionClaimKind: String, Codable, Sendable, CaseIterable {
     case runnerMaintenance
     case interactiveInput
+    /// A Scenario Run: while it is held, only its own lease changes the device; every other lease
+    /// still reads it.
+    case scenarioRun
 }
 
 public struct SessionClaimSnapshot: Codable, Sendable, Hashable {

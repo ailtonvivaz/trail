@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Trail Local API
-  version: 0.3.0
+  version: 0.4.0
   description: >-
     CLI and MCP use @session:<clientInstanceId>:<selector> for a default device.
     The daemon binds that default to a canonical device for its lifetime.
@@ -3549,7 +3549,7 @@ paths:
     post:
       operationId: readScenarioRun
       description: >-
-        Reads a Run by id, running or finished (its `run.json`).
+        Reads a Run, running or finished (its `run.json`), by its id or by its device.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -6149,7 +6149,7 @@ components:
           minLength: 1
         kind:
           type: string
-          enum: [runnerMaintenance, interactiveInput]
+          enum: [runnerMaintenance, interactiveInput, scenarioRun]
         ownerId:
           type: string
           minLength: 1
@@ -14012,7 +14012,18 @@ components:
         fileName: { type: string, minLength: 1, description: "Shown in diagnostics; never opened by the daemon." }
     ScenarioDiagnosticCode:
       type: string
-      enum: [syntax, duplicateKey, unknownKey, unknownTool, missingTool, multipleTools, missingKey, invalidValue, undeclaredVariable]
+      enum: [syntax, duplicateKey, unknownKey, unknownTool, missingTool, multipleTools, missingKey, invalidValue, undeclaredVariable, tooLarge]
+    ScenarioLimit:
+      type: object
+      additionalProperties: false
+      description: The limit a `tooLarge` file crosses.
+      required: [kind, maximum]
+      properties:
+        kind:
+          type: string
+          description: "`fileSize` and `text` count UTF-8 bytes; `nesting` nested collections; `aliases` `*` characters that could start an alias; `nodes` nodes read, each repeated value every time."
+          enum: [fileSize, nesting, aliases, text, nodes, steps, variables]
+        maximum: { type: integer, minimum: 1 }
     ScenarioDiagnostic:
       type: object
       additionalProperties: false
@@ -14024,6 +14035,8 @@ components:
         code:
           $ref: "#/components/schemas/ScenarioDiagnosticCode"
         message: { type: string }
+        limit:
+          $ref: "#/components/schemas/ScenarioLimit"
     ScenarioSummary:
       type: object
       additionalProperties: false
@@ -14043,6 +14056,31 @@ components:
           description: Declared variables, in file order.
           items:
             $ref: "#/components/schemas/ScenarioVariable"
+        stepCalls:
+          type: array
+          description: What each step does, in order, as the file says it.
+          items:
+            $ref: "#/components/schemas/ScenarioStepCall"
+    ScenarioStepCall:
+      type: object
+      additionalProperties: false
+      required: [index, tool, summary, arguments, source]
+      properties:
+        index: { type: integer, minimum: 0 }
+        title: { type: string }
+        tool: { type: string, description: "The tool the step calls, as a batch step names it." }
+        summary: { type: string, description: "The step in a few words, as written." }
+        arguments:
+          $ref: "#/components/schemas/ScenarioStepArguments"
+        source: { type: string, description: "The step's own lines in the file." }
+        line: { type: integer, minimum: 1 }
+        column: { type: integer, minimum: 1 }
+    ScenarioStepArguments:
+      type: object
+      description: >-
+        The tool's arguments as the file writes them, and `timeout` when the step sets one. A variable
+        stays `${NAME}`; its value is never here.
+      additionalProperties: true
     ScenarioVariable:
       type: object
       additionalProperties: false
@@ -14052,6 +14090,7 @@ components:
         required: { type: boolean }
         secret: { type: boolean }
         hasDefault: { type: boolean }
+        defaultValue: { type: string, description: "The file's default. Absent for a secret variable." }
     ScenarioValidationResponse:
       type: object
       additionalProperties: false
@@ -14100,17 +14139,29 @@ components:
     ScenarioRunQueryRequest:
       type: object
       additionalProperties: false
-      required: [runId]
+      description: >-
+        Names a Run by `runId`, or by `deviceId`: the Run on that device now, else the last one there since
+        the daemon started. Exactly one of them.
       properties:
         runId: { type: string, minLength: 1 }
+        deviceId: { type: string, minLength: 1 }
+    ScenarioRunStarter:
+      type: object
+      additionalProperties: false
+      description: The client that started the Run.
+      required: [clientKind]
+      properties:
+        clientKind:
+          $ref: "#/components/schemas/ClientKind"
+        clientName: { type: string }
     ScenarioRunResponse:
       type: object
       additionalProperties: false
-      required: [run, runDirectory, metadata]
+      required: [run, metadata]
       properties:
         run:
           $ref: "#/components/schemas/ScenarioRun"
-        runDirectory: { type: string }
+        runDirectory: { type: string, description: "Where run.json and the step evidence are written on the Mac. Only in an answer on the local listener: never in the `scenarioRun` topic nor to a paired device." }
         metadata:
           $ref: "#/components/schemas/ResponseMetadata"
     ScenarioSchemaResponse:
@@ -14148,6 +14199,8 @@ components:
               $ref: "#/components/schemas/DevicePlatform"
             name: { type: string }
         app: { type: string }
+        startedBy:
+          $ref: "#/components/schemas/ScenarioRunStarter"
         startedAt: { type: string, format: date-time }
         finishedAt: { type: string, format: date-time }
         verdict:
@@ -14311,6 +14364,9 @@ components:
         title: { type: string }
         tool: { type: string, description: "The tool the step calls, as a batch step names it." }
         summary: { type: string, description: "The step as written, secrets masked." }
+        arguments:
+          $ref: "#/components/schemas/ScenarioStepArguments"
+        source: { type: string, description: "The step's own lines in the file, secrets masked." }
         line: { type: integer, minimum: 1 }
         column: { type: integer, minimum: 1 }
         verdict:

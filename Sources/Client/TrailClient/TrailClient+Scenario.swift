@@ -34,15 +34,16 @@ extension TrailClient {
         )
     }
 
-    public func readScenarioRun(runID: String) async throws -> TrailScenarioRunResult {
+    public func readScenarioRun(_ selector: TrailScenarioRunSelector) async throws -> TrailScenarioRunResult {
         try await withEnsuredHostWire {
-            try await $0.readScenarioRun(runID: runID)
+            try await $0.readScenarioRun(selector)
         }
     }
 
-    public func cancelScenarioRun(runID: String) async throws -> TrailScenarioRunResult {
+    /// Cancels a Run, whoever started it, and returns it ended. A finished Run comes back as is.
+    public func cancelScenarioRun(_ selector: TrailScenarioRunSelector) async throws -> TrailScenarioRunResult {
         try await withEnsuredHostWire {
-            try await $0.cancelScenarioRun(runID: runID)
+            try await $0.cancelScenarioRun(selector)
         }
     }
 
@@ -63,7 +64,7 @@ extension TrailClient {
         deadline: ContinuousClock.Instant? = nil,
         progress: @escaping @Sendable (TrailScenarioRunResult) async -> Void = { _ in }
     ) async throws -> TrailScenarioRunResult {
-        let initial = try await readScenarioRun(runID: runID)
+        let initial = try await readScenarioRun(.run(runID))
         if initial.run.isFinished { return initial }
         let client = self
         return try await withThrowingTaskGroup(of: TrailScenarioRunResult?.self) { group in
@@ -71,10 +72,12 @@ extension TrailClient {
                 var current = initial
                 for try await observed in client.observe(.scenarioRun(deviceID: deviceID)) {
                     switch observed {
-                    case let .value(result, _):
+                    case let .value(observed, _):
+                        // The topic leaves out where the Run is written; the answer to the read has it.
+                        let result = TrailScenarioRunResult(run: observed.run, runDirectory: initial.runDirectory)
                         if result.run.id != runID {
                             // Another Run took the device's topic: ours may have ended unseen.
-                            let stored = try await client.readScenarioRun(runID: runID)
+                            let stored = try await client.readScenarioRun(.run(runID))
                             if stored.run.isFinished { return stored }
                             continue
                         }
@@ -87,7 +90,7 @@ extension TrailClient {
                     }
                 }
                 // The subscription ended for good: the stored Run says where it got to.
-                return try await client.readScenarioRun(runID: runID)
+                return try await client.readScenarioRun(.run(runID))
             }
             if let deadline {
                 group.addTask {
@@ -98,7 +101,7 @@ extension TrailClient {
             let first = try await group.next() ?? nil
             group.cancelAll()
             if let first { return first }
-            return try await client.readScenarioRun(runID: runID)
+            return try await client.readScenarioRun(.run(runID))
         }
     }
 }

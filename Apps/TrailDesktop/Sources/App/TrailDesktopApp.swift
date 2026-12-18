@@ -43,16 +43,22 @@ struct TrailDesktopApp: App {
             )
         }
         .defaultSize(width: 1_280, height: 800)
+        // Files and links go to the app delegate (`application(_:open:)`), never to a scene: one
+        // that took them would close its window and open it again for each one. Every `Window`
+        // scene says so, or the event falls to the next one.
+        .handlesExternalEvents(matching: [])
         // About Trail and its Acknowledgments: own windows, opened from the app menu and from each other.
         Window("about.title", id: AboutWindowScene.about) {
             AboutView()
         }
         .windowResizability(.contentSize)
         .windowStyle(.hiddenTitleBar)
+        .handlesExternalEvents(matching: [])
         Window("acknowledgments.title", id: AboutWindowScene.acknowledgments) {
             AcknowledgmentsView()
         }
         .defaultSize(width: 560, height: 640)
+        .handlesExternalEvents(matching: [])
         // Detached device windows, Captures and Settings are AppKit windows: this scene only
         // carries the menu bar.
         Settings {

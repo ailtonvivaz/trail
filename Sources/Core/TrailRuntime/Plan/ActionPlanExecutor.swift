@@ -229,7 +229,7 @@ public struct ActionPlanExecutor: Sendable {
             Self.logger.debug("Plan step ended with an unexpected error", ["step": .public(step.index), "error": .error(error)])
             return Outcome(failure: Failure(
                 code: TrailErrorCode.internal.rawValue,
-                message: "\(error)",
+                message: Self.message(error),
                 effectUncertain: sent
             ))
         }
@@ -480,7 +480,11 @@ public struct ActionPlanExecutor: Sendable {
         return text
     }
 
-    static func message(_ error: any Error) -> String {
-        (error as? TrailError)?.message ?? "\(error)"
+    /// What a result says of an error. A system error may name files on this Mac and a result can
+    /// reach a paired device, so only its domain and code go in; the log has the rest.
+    package static func message(_ error: any Error) -> String {
+        if let error = error as? TrailError { return error.message }
+        let error = error as NSError
+        return "\(error.domain) \(error.code)"
     }
 }

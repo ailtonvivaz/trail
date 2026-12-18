@@ -1,5 +1,6 @@
 import Foundation
 import TrailRuntime
+import TrailToolCalls
 
 /// One execution of a Scenario on one device: what `run.json` holds and what the `scenarioRun`
 /// topic carries. Provisional shape of the Recording `profile: run`; no compatibility
@@ -35,10 +36,22 @@ public struct ScenarioRun: Codable, Sendable, Hashable {
         public var message: String
     }
 
+    /// The client that started the Run.
+    public struct Starter: Codable, Sendable, Hashable {
+        public var clientKind: SessionClientKind
+        public var clientName: String?
+
+        public init(clientKind: SessionClientKind, clientName: String?) {
+            self.clientKind = clientKind
+            self.clientName = clientName
+        }
+    }
+
     public var id: String
     public var scenario: Source
     public var device: Device
     public var app: String
+    public var startedBy: Starter?
     public var startedAt: Date
     public var finishedAt: Date?
     public var verdict: Verdict
@@ -78,6 +91,10 @@ public struct ScenarioRunStep: Codable, Sendable, Hashable {
     public var tool: String
     /// The step in a few words, secrets masked: `tap "Save"`.
     public var summary: String
+    /// What the step passes to its tool, as written: `${NAME}` stays a name, never its value.
+    public var arguments: [String: ToolCallValue]?
+    /// The step's own lines in the file.
+    public var source: String?
     public var line: Int?
     public var column: Int?
     public var verdict: Verdict

@@ -211,6 +211,7 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
         let controls = model.controls
         let shown = shownPoses(controls)
         let controllingAgent = model.presence.controllingAgent
+        let runningScenario = model.presence.runningScenario
         let agentWidths: (full: CGFloat, compact: CGFloat, icon: CGFloat)? = controllingAgent.map { agent in
             let name = agent.client.displayName
             let usingSentence = String(localized: "control.agent_using \(name)")
@@ -249,7 +250,21 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
             .overlay {
                 GlassEffectContainer(spacing: 8) {
                     HStack(spacing: 8) {
-                        if let agent = controllingAgent {
+                        if let runningScenario {
+                            ScenarioControlPill(
+                                run: runningScenario,
+                                glass: ("system", glass),
+                                isStopping: model.presence.isStoppingScenario,
+                                nudge: model.presence.nudgeCount,
+                                open: model.openScenario.map { open in { open(runningScenario) } },
+                                stop: { model.presence.stopScenario() }
+                            )
+                            // A bar's text stops growing where the system's bars do.
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                            if fit.showsNormalCapture {
+                                trailing(glass)
+                            }
+                        } else if let agent = controllingAgent {
                             AgentControlPill(
                                 agent: agent,
                                 glass: ("system", glass),
@@ -284,6 +299,7 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
             .animation(.smooth, value: controls.foldability)
             .animation(.smooth, value: controls.canRotate)
             .animation(.smooth, value: controllingAgent)
+            .animation(.smooth, value: runningScenario?.id)
             .onChange(of: controls.foldability, initial: true) { _, foldability in
                 guard let foldability else { return }
                 lastShowedControlPoses = foldability

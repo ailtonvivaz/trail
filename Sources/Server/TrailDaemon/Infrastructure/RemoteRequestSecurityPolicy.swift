@@ -27,6 +27,9 @@ struct RemoteRequestSecurityPolicy: Sendable {
         // Single-agent exclusive control: inspect who controls a device and Take Over immediately.
         "getDeviceControl",
         "releaseDeviceControl",
+        // Ends the Scenario that runs on a device it mirrors, as Take Over ends an agent's control.
+        // Starting one, which brings a file, stays on the Mac.
+        "cancelScenarioRun",
         // A physical device opens only when its user asks (Use) and closes on Stop Using; the
         // paired device is the same user's, so it may ask too. Forgetting and
         // deleting a device stay on the Mac.
@@ -67,10 +70,13 @@ struct RemoteRequestSecurityPolicy: Sendable {
     /// its art lands; and who else uses a device it mirrors (`deviceDrivers`: client kind, name and
     /// instance id, the same the Mac's own mirror shows); and the daemon-wide physical-device settings
     /// (`physicalDevicePreferences`, read only here: the change stays on the Mac), whose "turn on Wi-Fi
-    /// when plugged" decides whether the Wi-Fi connection is offered. Any other topic is unknown to a remote
+    /// when plugged" decides whether the Wi-Fi connection is offered; and the Scenario that runs on a
+    /// device it mirrors (`scenarioRun`: its steps as written, secrets masked, never a path on the Mac),
+    /// which holds the device while it runs. Any other topic is unknown to a remote
     /// connection.
     static let pairedObservationTopics: Set<String> = [
         "devices", "fold", "rotationLock", "deviceArt", "deviceDrivers", "physicalDevicePreferences",
+        "scenarioRun",
     ]
 
     func validate(

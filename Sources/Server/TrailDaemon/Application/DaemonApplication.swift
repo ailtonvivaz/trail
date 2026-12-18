@@ -755,8 +755,10 @@ private let deviceModelStore: DaemonDeviceModelStore
 
     /// Immediately clears any active agent's exclusive control reservation on `deviceID` (human Take Over).
     /// Also drops any lingering grace entry in `deviceDrivers` so clients update immediately.
+    /// A Scenario running on the device is cancelled first: it would keep the device otherwise.
     func releaseDeviceControl(for deviceID: DeviceID) async throws -> DeviceControlHolder? {
         try requireAdmission()
+        await scenarioRunController?.yield(deviceID: deviceID)
         let previous = await runtimeService.releaseDeviceControl(for: deviceID)
         if let previous {
             await deviceDrivers.clearGrace(for: deviceID, instanceID: previous.clientInstanceID)
@@ -3957,12 +3959,18 @@ private let deviceModelStore: DaemonDeviceModelStore
         }
     }
 
-    func readScenarioRun(runID: String) async throws -> ScenarioRun {
-        try await scenarioRuns.read(runID: runID)
+    func readScenarioRun(_ selector: ScenarioRunSelector) async throws -> ScenarioRun {
+        switch selector {
+        case let .run(runID): try await scenarioRuns.read(runID: runID)
+        case let .device(deviceID): try await scenarioRuns.read(deviceID: deviceID)
+        }
     }
 
-    func cancelScenarioRun(runID: String) async throws -> ScenarioRun {
-        try await scenarioRuns.cancel(runID: runID)
+    func cancelScenarioRun(_ selector: ScenarioRunSelector) async throws -> ScenarioRun {
+        switch selector {
+        case let .run(runID): try await scenarioRuns.cancel(runID: runID)
+        case let .device(deviceID): try await scenarioRuns.cancel(deviceID: deviceID)
+        }
     }
 
     func scenarioRunDirectory(runID: String) -> URL {

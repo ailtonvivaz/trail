@@ -455,6 +455,29 @@ struct RemoteClientCertificateRenewalTests {
         #expect(try await paired.fixture.service.clients.list().isEmpty)
     }
 
+    @Test("A paired device never names a Scenario's Run by id; a client on this Mac does")
+    func scenarioRunByIDStaysOnTheMac() async throws {
+        let paired = try await pair()
+        defer { await paired.fixture.shutDown() }
+        let handler = paired.fixture.handler
+        let record = try #require(try await paired.fixture.service.clients.list().first)
+        func status(caller: DaemonRemoteRequest.Caller?) async throws -> Int {
+            let output = try await DaemonRemoteRequest.$caller.withValue(caller) {
+                try await handler.cancelScenarioRun(.init(
+                    headers: .init(xTrailProtocolVersion: DaemonWireProtocol.currentText),
+                    body: .json(.init(runId: "missing-run"))
+                ))
+            }
+            switch output {
+            case .ok: return 200
+            case let .default(statusCode, _): return statusCode
+            }
+        }
+        #expect(try await status(caller: .init(client: record, sourceAddress: "192.168.1.9")) == 403)
+        // Past the rule: the Run itself is what is missing.
+        #expect(try await status(caller: nil) == 400)
+    }
+
     @Test("Only the device itself renews, on the remote listener")
     func renewalThroughTheAPI() async throws {
         let paired = try await pair()

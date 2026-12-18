@@ -115,6 +115,17 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension:
                 - trailcapture
+          # A Scenario file: YAML text a person, an agent or a recorder writes. Opening it shows it;
+          # it runs only when asked.
+          - UTTypeIdentifier: app.vivaz.trail.scenario
+            UTTypeDescription: Trail Scenario
+            UTTypeConformsTo:
+              - public.yaml
+            UTTypeIcons:
+              UTTypeIconText: TRAIL
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - trail
         CFBundleDocumentTypes:
           - CFBundleTypeName: Trail Capture
             CFBundleTypeRole: Viewer
@@ -122,6 +133,11 @@ targets:
             LSTypeIsPackage: true
             LSItemContentTypes:
               - app.vivaz.trail.capture
+          - CFBundleTypeName: Trail Scenario
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - app.vivaz.trail.scenario
         LSApplicationCategoryType: public.app-category.developer-tools
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         NSHighResolutionCapable: true

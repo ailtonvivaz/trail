@@ -28,13 +28,13 @@ struct RemoteScreenTouchInput: View {
     @State private var focusRequest = 0
 
     private var effectiveAcceptsInput: Bool {
-        acceptsInput && !workspace.presence.isControlledByAgent
+        acceptsInput && !workspace.presence.isLocked
     }
 
     var body: some View {
         ZStack {
             MultiTouchSurface(reachArea: reachArea, onTouchDown: { focusRequest += 1 }) { contacts in
-                if workspace.presence.isControlledByAgent {
+                if workspace.presence.isLocked {
                     if contacts.contains(where: { $0.phase == .began && devicePoint($0.location) != nil }) {
                         workspace.presence.notifyBlockedInput()
                     }
@@ -88,14 +88,14 @@ struct RemoteFoldInput: View {
     }
 
     private var effectiveAcceptsInput: Bool {
-        acceptsInput && !workspace.presence.isControlledByAgent
+        acceptsInput && !workspace.presence.isLocked
     }
 
     var body: some View {
         // Off the lit screen a finger turns the model, so nothing off this surface is its own.
         ZStack {
             MultiTouchSurface(reachArea: { .null }, onTouchDown: { focusRequest += 1 }) { contacts in
-                if workspace.presence.isControlledByAgent {
+                if workspace.presence.isLocked {
                     if contacts.contains(where: {
                         $0.phase == .began && (driver.mirror.normalizedDevicePoint(atViewPoint: $0.location) != nil
                             || RemoteFoldTouchRouter.isNearScreen($0.location, mirror: driver.mirror))

@@ -3,8 +3,8 @@
 `openapi.yaml` is the canonical source for the REST routes, errors and shared JSON payloads.
 `websocket.yaml` describes the persistent lifecycles of Session hold, log follow, screen stream and
 Network events and the multiplexed `/v0/observations` channel, references the common OpenAPI schemas and specifies the binary `TRS1` envelope.
-The current protocol is **0.3** (`ProtocolVersion.current` in the daemon, `TrailProtocolVersion.current` in the
-client; `info.version` 0.3.0 in both contracts). Rotating any device over REST
+The current protocol is **0.4** (`ProtocolVersion.current` in the daemon, `TrailProtocolVersion.current` in the
+client; `info.version` 0.4.0 in both contracts). Rotating any device over REST
 (`/v0/device-orientation-changes`) and the `orientation` command of the screen stream are the same rotation and
 apply to any device, foldable or not.
 
@@ -398,7 +398,10 @@ Protocol:
   has the active Xcode's V68.usdz (`usdz`); an Android Emulator foldable has the AVD skin artwork
   packaged by the daemon (`androidFoldArt`, `AndroidFoldArtPackage`), from which the client builds the model.
   No app reads Xcode or the Android SDK, only the daemon. The remote
-  listener (Trail Remote) allows `getScreenInfo`, `resolveDeviceModel` and `readDeviceModelAsset`. On the remote listener `/v0/observations` only advertises and accepts the `devices` and `fold` topics, and the client is always `remote`;
+  listener (Trail Remote) allows `getScreenInfo`, `resolveDeviceModel` and `readDeviceModelAsset`. On the remote listener `/v0/observations` only advertises and accepts the topics `devices`, `fold`, `rotationLock`,
+  `deviceArt`, `deviceDrivers`, `physicalDevicePreferences` and `scenarioRun`, and the client is always `remote`. A paired
+  device follows a Scenario's Run and ends it (`cancelScenarioRun`); it never starts one, reads a file or learns where the
+  Run is written (`runDirectory`), and it names the Run by `deviceId` only (`runId` is `forbidden`);
 - remote access client certificate renewal:
   `/v0/remote-client-certificate-renewals` (`renewRemoteClientCertificate`), only on the remote listener and only
   for a paired client, no body: returns a new certificate (base64 DER + `expiresAt`) for the same

@@ -414,13 +414,17 @@ public struct DeviceSessionAccess: Sendable {
         try await slot.openApplicationURL(url, lease: lease)
     }
 
+    /// `changesDevice` false: only waits its turn behind the changes before it (a read that must
+    /// see them), so it also runs while a Scenario owns the device.
     package func performOrderedMutation(
         label: String,
+        changesDevice: Bool = true,
         operation: @Sendable @escaping () async throws -> Void,
     ) async throws -> SessionMutationReceipt {
         try await slot.performOrderedMutation(
             lease: lease,
             label: label,
+            changesDevice: changesDevice,
             operation: operation,
         )
     }

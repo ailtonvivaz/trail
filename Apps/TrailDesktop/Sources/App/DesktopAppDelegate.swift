@@ -12,6 +12,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     let onboarding = OnboardingController()
     lazy var onboardingWindow = OnboardingWindowController(controller: onboarding, state: state)
     lazy var captureWindows = CaptureWindows(library: state.captures)
+    lazy var scenarioWindows = ScenarioWindows(state: state, deviceWindows: detachedWindows)
     /// Devices in their own windows; going back selects the device in the main window.
     lazy var detachedWindows = DetachedDeviceWindows(state: state) { [weak self] in
         self?.showMainWindow()
@@ -23,8 +24,8 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         RemotePairingApprovalWindowController(controller: $0, presence: presence)
     }
     private var menuBar: TrailMenuBar?
-    /// A capture opened the app (from Finder): its window comes up alone, without the device window.
-    private var openedCaptureAtLaunch = false
+    /// A file opened the app (from Finder): its window comes up alone, without the device window.
+    private var openedFileAtLaunch = false
     private var finishedLaunching = false
     /// The onboarding's close or ⌘Q is already ending the app (see `quitDuringOnboarding`).
     private var terminatingForOnboarding = false
@@ -37,6 +38,8 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = detachedWindows
         _ = capturesWindow
+        state.openScenarioFile = { [weak self] url, deviceID in self?.scenarioWindows.open(url, deviceID: deviceID) }
+        state.openScenarioRun = { [weak self] run in self?.scenarioWindows.open(run) }
         let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
         state.applyLaunchDeviceSelection(arguments[Self.launchDeviceArgument] as? String)
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
@@ -67,11 +70,11 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         }
         finishedLaunching = true
         // The main window is a scene and opens itself at launch (its placement flags are read by
-        // `MainWindowBridge`); a capture opened from Finder comes up alone.
-        if openedCaptureAtLaunch { MainWindowBridge.shared.keepClosedAtLaunch() }
+        // `MainWindowBridge`); a capture or a Scenario opened from Finder comes up alone.
+        if openedFileAtLaunch { MainWindowBridge.shared.keepClosedAtLaunch() }
         // First launch (nothing completed): the onboarding comes up alone, the main window is its
         // hand-off. Not under test, which has no scene to keep closed.
-        if !openedCaptureAtLaunch, !onboarding.isCompleted,
+        if !openedFileAtLaunch, !onboarding.isCompleted,
            ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             MainWindowBridge.shared.keepClosedAtLaunch(placesNextWindow: true)
             showOnboarding()
@@ -249,12 +252,15 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         let captures = urls.filter(CaptureWindows.isCapture)
         for url in captures { captureWindows.open(url) }
-        let links = urls.filter { !CaptureWindows.isCapture($0) }
+        let scenarios = urls.filter(ScenarioWindows.isScenario)
+        for url in scenarios { scenarioWindows.open(url) }
+        let hasFiles = !captures.isEmpty || !scenarios.isEmpty
+        let links = urls.filter { !CaptureWindows.isCapture($0) && !ScenarioWindows.isScenario($0) }
         for url in links { state.openDeviceLink(url) }
         // The update link installs without any window of ours.
-        if !links.isEmpty, captures.isEmpty, links.allSatisfy(DesktopLink.isUpdateRequest) { return }
-        if links.isEmpty, !captures.isEmpty {
-            if !finishedLaunching { openedCaptureAtLaunch = true }
+        if !links.isEmpty, !hasFiles, links.allSatisfy(DesktopLink.isUpdateRequest) { return }
+        if links.isEmpty, hasFiles {
+            if !finishedLaunching { openedFileAtLaunch = true }
             return
         }
         showMainWindow()

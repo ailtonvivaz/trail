@@ -14,13 +14,17 @@ enum DaemonScenarioWire {
                 column: diagnostic.position.column,
                 path: diagnostic.path,
                 code: Components.Schemas.ScenarioDiagnosticCode(rawValue: diagnostic.code.rawValue) ?? .invalidValue,
-                message: diagnostic.message
+                message: diagnostic.message,
+                limit: diagnostic.limit.flatMap { limit in
+                    Components.Schemas.ScenarioLimit.KindPayload(rawValue: limit.kind.rawValue)
+                        .map { .init(kind: $0, maximum: limit.maximum) }
+                }
             )
         }
     }
 
-    static func summary(_ scenario: Scenario) -> Components.Schemas.ScenarioSummary {
-        .init(
+    static func summary(_ scenario: Scenario) throws -> Components.Schemas.ScenarioSummary {
+        try .init(
             name: scenario.name,
             app: scenario.app,
             platform: scenario.platform.map(platform),
@@ -31,20 +35,38 @@ enum DaemonScenarioWire {
                     name: variable.name,
                     required: variable.defaultValue == nil,
                     secret: variable.secret,
-                    hasDefault: variable.defaultValue != nil
+                    hasDefault: variable.defaultValue != nil,
+                    defaultValue: variable.secret ? nil : variable.defaultValue
+                )
+            },
+            stepCalls: scenario.steps.enumerated().map { index, step in
+                try .init(
+                    index: index,
+                    title: step.title,
+                    tool: step.tool,
+                    summary: step.summary,
+                    arguments: arguments(step.arguments),
+                    source: step.source,
+                    line: step.position?.line,
+                    column: step.position?.column
                 )
             }
         )
+    }
+
+    /// The arguments as the generated free-form object.
+    static func arguments(_ arguments: [String: ToolCallValue]) throws -> Components.Schemas.ScenarioStepArguments {
+        try JSONDecoder().decode(Components.Schemas.ScenarioStepArguments.self, from: JSONEncoder().encode(arguments))
     }
 
     static func validation(
         _ result: Result<Scenario, ScenarioValidationFailure>,
         correlationID: String,
         protocolVersion: ProtocolVersion
-    ) -> Components.Schemas.ScenarioValidationResponse {
+    ) throws -> Components.Schemas.ScenarioValidationResponse {
         switch result {
         case let .success(scenario):
-            .init(
+            try .init(
                 valid: true,
                 diagnostics: [],
                 summary: summary(scenario),
@@ -60,25 +82,32 @@ enum DaemonScenarioWire {
         }
     }
 
+    /// `directory` is for a client on this Mac: the topic and a paired device go without it.
     static func runResponse(
         _ run: ScenarioRun,
-        directory: URL,
+        directory: URL?,
         correlationID: String,
         protocolVersion: ProtocolVersion
-    ) -> Components.Schemas.ScenarioRunResponse {
-        .init(
+    ) throws -> Components.Schemas.ScenarioRunResponse {
+        try .init(
             run: self.run(run),
-            runDirectory: directory.path,
+            runDirectory: directory?.path,
             metadata: DaemonWireMapper.metadata(correlationID: correlationID, protocolVersion: protocolVersion)
         )
     }
 
-    static func run(_ run: ScenarioRun) -> Components.Schemas.ScenarioRun {
-        .init(
+    static func run(_ run: ScenarioRun) throws -> Components.Schemas.ScenarioRun {
+        try .init(
             id: run.id,
             scenario: .init(name: run.scenario.name, fileName: run.scenario.fileName, sha256: run.scenario.sha256),
             device: .init(id: run.device.id, platform: platform(run.device.platform), name: run.device.name),
             app: run.app,
+            startedBy: run.startedBy.map {
+                .init(
+                    clientKind: Components.Schemas.ClientKind(rawValue: $0.clientKind.rawValue) ?? .unknown,
+                    clientName: $0.clientName
+                )
+            },
             startedAt: run.startedAt,
             finishedAt: run.finishedAt,
             verdict: Components.Schemas.ScenarioRunVerdict(rawValue: run.verdict.rawValue) ?? .failed,
@@ -87,12 +116,14 @@ enum DaemonScenarioWire {
         )
     }
 
-    static func step(_ step: ScenarioRunStep) -> Components.Schemas.ScenarioRunStep {
-        .init(
+    static func step(_ step: ScenarioRunStep) throws -> Components.Schemas.ScenarioRunStep {
+        try .init(
             index: step.index,
             title: step.title,
             tool: step.tool,
             summary: step.summary,
+            arguments: step.arguments.map(arguments),
+            source: step.source,
             line: step.line,
             column: step.column,
             verdict: Components.Schemas.ScenarioRunStepVerdict(rawValue: step.verdict.rawValue) ?? .failed,

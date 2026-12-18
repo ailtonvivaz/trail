@@ -82,6 +82,9 @@ final class DesktopAppState {
     @ObservationIgnored var closeDetachedWindow: (String) -> Void = { _ in }
     /// Set by the app delegate: brings the pairing approval window forward.
     @ObservationIgnored var showRemoteApproval: () -> Void = {}
+    /// Set by the app delegate: a Scenario file's window (with the device it was dropped on) and a Run's.
+    @ObservationIgnored var openScenarioFile: (URL, String?) -> Void = { _, _ in }
+    @ObservationIgnored var openScenarioRun: (TrailScenarioRun) -> Void = { _ in }
 
     let service: any DesktopServicing
     private let frameLibrary: DeviceFrameLibrary
@@ -500,6 +503,25 @@ final class DesktopAppState {
 
     /// Starts a virtual device from the sidebar's menu; the devices topic pushes the result. The device's
     /// own workspace, when it has one, runs the start so the mirror opens by itself.
+    /// Turns a device on for a caller that shows the outcome itself (the Scenario window): nil once it
+    /// is on, or why it is not. A device with a workspace starts through it, as the Device menu does.
+    func powerOn(_ id: String) async -> PresentationError? {
+        guard let device = devices.first(where: { $0.id == id }), device.canPowerOn else {
+            DesktopLog.runtime.debug("Ignoring a power-on request for a device that cannot start id=\(id, privacy: .id)")
+            return nil
+        }
+        if let workspace = liveWorkspace(for: id) {
+            return await workspace.startDeviceAndWait()
+        }
+        do {
+            _ = try await service.startDevice(deviceID: device.id)
+            return nil
+        } catch {
+            DesktopLog.runtime.error("Start device failed code=\(error: error)")
+            return PresentationError.map(error)
+        }
+    }
+
     func startDevice(_ id: String) {
         guard let device = devices.first(where: { $0.id == id }), device.canPowerOn else {
             DesktopLog.runtime.debug("Ignoring a start request for a device that cannot start id=\(id, privacy: .id)")
@@ -1085,6 +1107,8 @@ final class DesktopAppState {
         next.prepareImageCapture = { [weak self] in
             await self?.captures.prepareImage(deviceID: id)
         }
+        next.openScenarioFile = { [weak self] url in self?.openScenarioFile(url, id) }
+        next.openScenarioRun = { [weak self] run in self?.openScenarioRun(run) }
         next.captureToast = { [weak self] in self?.captures.canvasToast(deviceID: id) }
         next.onScreenshotStarted = { [weak self] preview in
             guard let self else { return }

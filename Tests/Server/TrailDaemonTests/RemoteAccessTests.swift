@@ -31,14 +31,14 @@ struct RemoteRequestSecurityPolicyTests {
         } == .forbidden)
     }
 
-    @Test("A remote observation channel only knows the device list, the fold, the rotation lock, the shell art, who else uses a device and the physical-device settings")
+    @Test("A remote observation channel only knows the device list, the fold, the rotation lock, the shell art, who else uses a device, the physical-device settings and the Scenario that runs")
     func remoteObservationTopics() {
         #expect(
             RemoteRequestSecurityPolicy.pairedObservationTopics
-                == ["devices", "fold", "rotationLock", "deviceArt", "deviceDrivers", "physicalDevicePreferences"]
+                == ["devices", "fold", "rotationLock", "deviceArt", "deviceDrivers", "physicalDevicePreferences", "scenarioRun"]
         )
         let registry = ObservationTopicRegistry(
-            ["devices", "sessions", "fold", "rotationLock", "deviceArt", "deviceDrivers", "physicalDevicePreferences", "perception", "applications"].map { name in
+            ["devices", "sessions", "fold", "rotationLock", "deviceArt", "deviceDrivers", "physicalDevicePreferences", "scenarioRun", "perception", "applications"].map { name in
                 ObservationTopicDescriptor(
                     name: name,
                     topicClass: .state,
@@ -47,7 +47,7 @@ struct RemoteRequestSecurityPolicyTests {
             }
         )
         let remote = registry.restricted(to: RemoteRequestSecurityPolicy.pairedObservationTopics)
-        #expect(remote.all.map(\.name) == ["devices", "fold", "rotationLock", "deviceArt", "deviceDrivers", "physicalDevicePreferences"])
+        #expect(remote.all.map(\.name) == ["devices", "fold", "rotationLock", "deviceArt", "deviceDrivers", "physicalDevicePreferences", "scenarioRun"])
         #expect(remote.descriptor(named: "perception") == nil)
         #expect(remote.descriptor(named: "sessions") == nil)
         #expect(registry.descriptor(named: "perception") != nil)
@@ -60,6 +60,14 @@ struct RemoteRequestSecurityPolicyTests {
             #expect(Self.code { try policy.validate(origin: nil, operationID: operation, path: nil, caller: pairing) } == .unauthenticated)
         }
         for operation in ["forgetDevice", "deleteDevice"] {
+            #expect(Self.code { try policy.validate(origin: nil, operationID: operation, path: nil, caller: paired) } == .forbidden)
+        }
+    }
+
+    @Test("A paired client ends a Scenario; starting, checking and reading one stay on the Mac")
+    func scenarioRunStopAllowed() throws {
+        try policy.validate(origin: nil, operationID: "cancelScenarioRun", path: nil, caller: paired)
+        for operation in ["startScenarioRun", "validateScenario", "readScenarioRun"] {
             #expect(Self.code { try policy.validate(origin: nil, operationID: operation, path: nil, caller: paired) } == .forbidden)
         }
     }

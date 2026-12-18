@@ -61,7 +61,20 @@ struct FullScreenMirrorView: View {
         .ignoresSafeArea()
         .overlay(alignment: .top) {
             if !presenter.isLeaving {
-                if let agent = workspace.presence.controllingAgent {
+                if let run = workspace.presence.runningScenario {
+                    // The bar alone: its steps would cover the device.
+                    ScenarioControlPill(
+                        run: run,
+                        isStopping: workspace.presence.isStoppingScenario,
+                        nudge: workspace.presence.nudgeCount,
+                        showsSteps: false,
+                        stop: { workspace.presence.stopScenario() }
+                    )
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .padding(.top, 56)
+                    .padding(.horizontal, 16)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                } else if let agent = workspace.presence.controllingAgent {
                     AgentControlPill(
                         agent: agent,
                         nudge: workspace.presence.nudgeCount
@@ -84,6 +97,7 @@ struct FullScreenMirrorView: View {
             }
         }
         .animation(.smooth, value: workspace.presence.controllingAgent)
+        .animation(.smooth, value: workspace.presence.runningScenario?.id)
         .statusBarHidden()
         // The Home indicator stays: iOS defers the bottom edge only while it shows.
         .defersSystemGestures(on: .all)

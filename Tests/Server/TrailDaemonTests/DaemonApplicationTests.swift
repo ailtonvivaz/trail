@@ -30,6 +30,37 @@ struct DaemonApplicationTests {
         _ = await (await fixture.application.beginShutdown()).value
     }
 
+    @Test("Releasing control while a Scenario still opens its Session keeps it from running")
+    func releaseWithdrawsStartingScenario() async throws {
+        let fixture = try Fixture.make()
+        let creation = await fixture.adapter.barrier(for: .create)
+        await creation.close()
+        let start = Task {
+            try await fixture.application.startScenarioRun(
+                deviceID: fixture.device.deviceID,
+                owner: Self.owner(index: 0, operation: "scenario.run"),
+                source: """
+                name: Example
+                app: com.example.app
+                steps:
+                  - go_home
+                """,
+                fileName: "example.trail",
+                environment: [:],
+                client: .init(deviceID: fixture.device.deviceID.rawValue, kind: .test, instanceID: "scenario-test")
+            )
+        }
+        await creation.waitForArrivals(1)
+
+        _ = try await fixture.application.releaseDeviceControl(for: fixture.device.deviceID)
+        await creation.open()
+
+        let error = await #expect(throws: TrailError.self) { _ = try await start.value }
+        #expect(error?.code == .cancelled)
+        #expect(fixture.application.scenarioRunStates.latest(for: fixture.device.deviceID) == nil)
+        _ = await (await fixture.application.beginShutdown()).value
+    }
+
     @Test("A .trail file runs through the batch's mapping and the plan executor down to the Session")
     func scenarioRuns() async throws {
         let fixture = try Fixture.make()

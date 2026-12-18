@@ -180,16 +180,18 @@ public struct AgentControlPill: View {
     }
 }
 
-/// Crisp horizontal nudge on the bottom control pill when the person taps a mirror controlled by an agent.
-private struct ControlPillShake: GeometryEffect {
+/// Crisp horizontal nudge on the bottom control pill when the person taps a mirror an agent or a Scenario holds.
+public struct ControlPillShake: GeometryEffect {
     var progress: CGFloat
 
-    var animatableData: CGFloat {
+    public init(progress: CGFloat) { self.progress = progress }
+
+    public var animatableData: CGFloat {
         get { progress }
         set { progress = newValue }
     }
 
-    func effectValue(size: CGSize) -> ProjectionTransform {
+    public func effectValue(size: CGSize) -> ProjectionTransform {
         let phase = progress - floor(progress)
         let decay = 1 - phase
         let x = sin(phase * .pi * 5) * 5 * decay

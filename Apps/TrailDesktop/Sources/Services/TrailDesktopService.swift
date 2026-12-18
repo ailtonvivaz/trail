@@ -120,6 +120,7 @@ protocol DesktopServicing:
     DesktopApplicationInventoryServicing,
     DesktopScreenReaderServicing,
     DevicePresenceServicing,
+    DesktopScenarioServicing,
     Sendable
 {
     func ensureDaemon() async throws -> DesktopDaemonIdentity

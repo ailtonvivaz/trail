@@ -174,9 +174,9 @@ public enum TrailSkill {
         "perform_screen_reader_action": "trail screen-reader [--confirm]",
         "get_clipboard": "trail clipboard",
         "set_clipboard": "trail clipboard [--confirm]",
-        "get_scenario": "trail scenario validate|schema",
+        "get_scenario": "trail scenario validate|show|schema",
         "run_scenario": "trail scenario run [--confirm]",
-        "cancel_scenario": "Ctrl-C in the active trail scenario run",
+        "cancel_scenario": "trail scenario cancel [<run-id>]",
         "get_command_link": "trail cli status",
         "set_command_link": "trail cli install|remove",
         "get_regional_settings": "trail regional",
@@ -209,7 +209,7 @@ public enum TrailSkill {
             "# Commands",
             "",
             "MCP tools and related `trail` commands by toolset. Check the operation before acting. Ask before erasing data or changing device state. Use `confirm: true` or `--confirm` only for an approved effect that requires confirmation.",
-            "MCP lists enabled toolsets. Check `list_toolsets` and ask before using `set_toolsets`. CLI commands are independent of MCP selection. Read a Scenario Run by ID with `get_scenario` in MCP.",
+            "MCP lists enabled toolsets. Check `list_toolsets` and ask before using `set_toolsets`. CLI commands are independent of MCP selection.",
         ]
         var listed = Set<String>()
         for toolset in TrailToolset.allCases {

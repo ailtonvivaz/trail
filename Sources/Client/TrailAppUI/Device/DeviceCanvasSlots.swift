@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailClient
 import TrailMedia
 import TrailMirror
 
@@ -73,6 +74,13 @@ public struct CanvasFoldContext {
     public let driver: FoldDeviceDriver
     /// The touch the canvas draws onto the lit screen.
     public let touch: Binding<TouchTrail>
+}
+
+/// How far what replaces the device controls reaches above their row (a Scenario's open step list):
+/// the toast sits over it.
+public struct DeviceControlsOverhang: PreferenceKey {
+    public static let defaultValue: CGFloat = 0
+    public static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 extension DeviceCanvasSlots {

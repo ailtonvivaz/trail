@@ -38,4 +38,15 @@ extension AppObservation {
             topic: "deviceDrivers"
         ) { $0 }
     }
+
+    /// The `scenarioRun` topic: the device's latest Scenario Run, whoever started it.
+    public static func scenarioRun(
+        _ client: TrailClient,
+        deviceID: String
+    ) -> AsyncThrowingStream<AppObserved<TrailScenarioRunResult>, any Error> {
+        stream(
+            client.observe(TrailObservationTopic<TrailScenarioRunResult>.scenarioRun(deviceID: deviceID)),
+            topic: "scenarioRun"
+        ) { $0 }
+    }
 }

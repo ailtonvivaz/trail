@@ -44,7 +44,7 @@ struct FoldMirrorCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vie
                     .frame(width: proxy.size.width, height: proxy.size.height)
                 FoldEdgeGrip(
                     driver: driver,
-                    isReady: model.isReady && !model.presence.isControlledByAgent,
+                    isReady: model.isReady && !model.presence.isLocked,
                     pointer: pointer.location
                 )
                 // Each remote client's cursor and name, where the lit screen shows its finger.
@@ -62,7 +62,7 @@ struct FoldMirrorCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vie
                         revealBands: (revealBands[HardwareButtonHoverBand.axis(of: anchor.outward)] ?? [])
                             .filter { $0.normal == anchor.outward },
                         onEdge: model.isReady ? { [model] button, phase in
-                            if model.presence.isControlledByAgent {
+                            if model.presence.isLocked {
                                 if phase == .down { model.presence.notifyBlockedInput() }
                                 return
                             }

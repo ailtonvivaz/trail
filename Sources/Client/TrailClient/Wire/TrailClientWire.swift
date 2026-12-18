@@ -244,8 +244,8 @@ protocol TrailClientWire: TrailClientCoreWire {
         clientKind: TrailClientKind,
         clientInstanceID: String,
     ) async throws -> TrailScenarioRunStart
-    func readScenarioRun(runID: String) async throws -> TrailScenarioRunResult
-    func cancelScenarioRun(runID: String) async throws -> TrailScenarioRunResult
+    func readScenarioRun(_ selector: TrailScenarioRunSelector) async throws -> TrailScenarioRunResult
+    func cancelScenarioRun(_ selector: TrailScenarioRunSelector) async throws -> TrailScenarioRunResult
     // Action batches and assertions.
     func runActionBatch(
         deviceID: String,

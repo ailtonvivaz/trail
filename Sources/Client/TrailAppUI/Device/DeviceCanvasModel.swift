@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import TrailClient
 import TrailMedia
@@ -85,8 +86,11 @@ public protocol DeviceCanvasModel: AnyObject, Observable {
     /// The cable of a physical device connecting or disconnecting, and a refused turn (a toast).
     var cableNotices: DeviceCableNoticeController { get }
     /// The toast the canvas shows now (`CanvasToast`), in its one place above the device controls. The default is the
-    /// cable notice; an app with toasts of its own (the Desktop's saved capture) answers with the newest.
+    /// Scenario that just ended, then the cable notice; an app with toasts of its own (the Desktop's saved capture)
+    /// answers with the newest.
     var canvasToast: CanvasToast? { get }
+    /// Shows a Scenario's Run where the app has a window for it; nil where it has none.
+    var openScenario: (@MainActor (TrailScenarioRun) -> Void)? { get }
     /// Whether the screen shows live; the status pill shows only over it.
     var showsLiveScreen: Bool { get }
     /// What the client knows of the device, as the ladder reads it. The canvas fills
@@ -133,7 +137,40 @@ public protocol DeviceCanvasModel: AnyObject, Observable {
 
 extension DeviceCanvasModel {
     public var shakeCount: Int { 0 }
-    public var canvasToast: CanvasToast? { cableNotices.toast }
+    public var canvasToast: CanvasToast? { scenarioToast ?? cableNotices.toast }
+    public var openScenario: (@MainActor (TrailScenarioRun) -> Void)? { nil }
+
+    /// How the Scenario that ran on this device ended, whoever started it.
+    public var scenarioToast: CanvasToast? {
+        guard let run = presence.finishedScenario else { return nil }
+        let presence = presence
+        let open = openScenario
+        let title: LocalizedStringResource = switch run.verdict {
+        case "passed": "scenario.toast.passed"
+        case "cancelled": "scenario.toast.stopped"
+        default: Self.failureTitle(run, canOpen: open != nil)
+        }
+        return CanvasToast(
+            id: "scenario-\(run.id)",
+            leading: .symbol(run.systemImage),
+            title: title,
+            // A failure waits to be read.
+            lifetime: run.verdict == "failed" ? nil : .seconds(6),
+            button: open.map { open in
+                (title: "scenario.toast.view", perform: { @MainActor in
+                    presence.dismissFinishedScenario()
+                    open(run)
+                })
+            },
+            dismiss: { presence.dismissFinishedScenario() }
+        )
+    }
+
+    /// With no window to look at, the notice itself says where it failed.
+    private static func failureTitle(_ run: TrailScenarioRun, canOpen: Bool) -> LocalizedStringResource {
+        guard !canOpen, let step = run.steps.first(where: { $0.verdict == "failed" }) else { return "scenario.toast.failed" }
+        return "scenario.toast.failed_at \(step.index + 1) \(run.steps.count)"
+    }
     public var screenEffect: VisualAccessibilityEffect { .none }
 
     /// The live picture is gone: connecting, reconnecting, failed or closed. A new display target
@@ -155,4 +192,9 @@ extension DeviceCanvasModel {
         case .idle, .connecting, .closed, .failed: return true
         }
     }
+}
+
+extension TrailScenarioRun {
+    /// How the Run ended, as a symbol.
+    var systemImage: String { verdict == "passed" ? "checkmark.circle" : verdict == "cancelled" ? "stop.circle" : "xmark.circle" }
 }
