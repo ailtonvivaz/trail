@@ -1152,7 +1152,6 @@ enum GeneratedModelMapper {
             resolution: receipt.resolution.map(inputResolution),
             timing: actionTiming(receipt.timing),
             synchronization: receipt.synchronization.map(synchronizationResult),
-            fillVerification: receipt.fillVerification.map(fillVerification),
             typedField: try receipt.typedField.map(typedFieldReading),
             scroll: try receipt.scroll.map(scrollOutcome),
             screenReader: receipt.screenReader.map(screenReaderState),
@@ -1217,38 +1216,6 @@ enum GeneratedModelMapper {
             throw invalidOutputValue("actionReceipt.typedField")
         }
         return TypedFieldReading(value: source.value, secure: source.secure, clipped: source.clipped)
-    }
-
-    static func fillVerification(
-        _ source: Components.Schemas.FillVerification,
-    ) throws -> FillVerification {
-        guard let outcome = FillVerificationOutcome(rawValue: source.outcome.rawValue) else {
-            throw invalidOutputValue("actionReceipt.fillVerification.outcome")
-        }
-        let reason: FillUnverifiableReason?
-        if let wire = source.unverifiableReason {
-            guard let mapped = FillUnverifiableReason(rawValue: wire.rawValue) else {
-                throw invalidOutputValue("actionReceipt.fillVerification.unverifiableReason")
-            }
-            reason = mapped
-        } else {
-            reason = nil
-        }
-        // The two halves travel together: only `unverifiable` has a reason and no value.
-        guard (outcome == .unverifiable) == (reason != nil),
-              outcome != .unverifiable || source.observedValue == nil
-        else {
-            throw invalidOutputValue("actionReceipt.fillVerification")
-        }
-        if let attempts = source.attempts, !(1...2).contains(attempts) {
-            throw invalidOutputValue("actionReceipt.fillVerification.attempts")
-        }
-        return FillVerification(
-            outcome: outcome,
-            observedValue: source.observedValue,
-            unverifiableReason: reason,
-            attempts: source.attempts,
-        )
     }
 
     static func screenGeometry(

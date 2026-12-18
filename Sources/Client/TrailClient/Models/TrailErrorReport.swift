@@ -60,7 +60,7 @@ public struct TrailErrorReport: Hashable, Sendable {
 
     /// Keys that carry caller-supplied text, selectors, credentials, or raw process output.
     private static let sensitiveKeys: Set<String> = [
-        "pin", "selector", "value", "expectedText", "observedText", "snapshotValue", "character",
+        "pin", "selector", "value", "snapshotValue", "character",
         "unsupportedCharacter", "credential", "requestedValue", "rawValue", "header",
         "environment", "rpcMessage", "stderr", "labels", "metadata", "shown", "acceptedValues",
         "detail", "diagnostic", "displayName", "cacheKey",

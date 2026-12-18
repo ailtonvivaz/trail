@@ -853,36 +853,6 @@ struct DaemonWireTests {
         ])
     }
 
-    @Test("a failed fill says what was asked and what the field kept")
-    func fillVerificationFailureKeepsExpectedAndObserved() throws {
-        // Measured on a simulator: the error reached the CLI with only `actionId`,
-        // because the detail allowlist dropped the two keys that say what went wrong.
-        let mapped = DaemonWireMapper.wireError(
-            TrailError(
-                code: .fillVerificationFailed,
-                message: "The field does not hold the requested text after the fill.",
-                details: [
-                    .init(key: "actionId", value: "a-1"),
-                    .init(key: "expectedText", value: "GRU"),
-                    .init(key: "observedText", value: "Florianopolis - FLGRU"),
-                    .init(key: "attempts", value: "2"),
-                ]
-            ),
-            correlationID: "corr-fill"
-        )
-
-        let details = Dictionary(
-            uniqueKeysWithValues: mapped.envelope.error.details.map { ($0.key, $0.value) }
-        )
-        #expect(mapped.statusCode == 409)
-        #expect(details == [
-            "actionId": "a-1",
-            "expectedText": "GRU",
-            "observedText": "Florianopolis - FLGRU",
-            "attempts": "2",
-        ])
-    }
-
     @Test("an agent projection travels lean; a canonical snapshot travels whole")
     func agentProjectionWireForm() throws {
         let canonical = try PerceptionSnapshotBuilder.build(
@@ -925,14 +895,6 @@ struct DaemonWireTests {
             canonical, correlationID: "c", protocolVersion: ProtocolVersion(major: 0, minor: 1)
         )
         #expect(tree.elements.allSatisfy { $0.index != nil && $0.depth != nil && $0.stableId.count == 71 })
-    }
-
-    @Test("a fill receipt reports its attempts")
-    func fillAttempts() {
-        let refilled = TrailRuntime.FillVerification(outcome: .matched, observedValue: "GRU", attempts: 2)
-        let current = DaemonWireMapper.fillVerification(refilled)
-        #expect(current.attempts == 2)
-        #expect(current.observedValue == "GRU")
     }
 
     @Test("unknown location readback preserves its complete typed identity")

@@ -140,11 +140,9 @@ Protocol:
   switch; iOS Perception (host AX tree) does not observe them (always absent). Android: `isHeading` (API
   28+), `isCheckable`, `isChecked`.
 - the element action `fill` (`ElementFillAction`, kind `fill`): replaces the whole
-  value of the field, empty `text` clears; `type` still only appends. After dispatch the
-  Runtime rereads the same field and returns `ActionReceipt.fillVerification` (`matched`, `transformed`
-  when a mask formatted the same alphanumerics, `unverifiable` with a reason); a field that does not
-  match fails with the new error `fill_verification_failed` (409, details `expectedText`/`observedText`). The
-  action is never resent; `action_outcome_unknown` keeps its meaning. `textUTF8ByteCount` accepts 0
+  value of the field, empty `text` clears; `type` still only appends. The receipt echoes the field
+  afterwards in `ActionReceipt.typedField` and never compares it with `text` (an input mask may format
+  it; judging is the caller's). The action is never resent; `action_outcome_unknown` keeps its meaning. `textUTF8ByteCount` accepts 0
   (clear only). The Android Runner's private protocol has the `fill` kind.
   On iOS, text the US keyboard cannot type (emoji, symbols outside the
   layout; Latin accents are typed by dead key) is refused before touching the field with
@@ -161,7 +159,7 @@ Protocol:
   clipped; the query matches the full text or exactly the clipped form) and
   `PerceptionSnapshotResponse.offscreen` (per-side hint, `above|below|left|right`, with `count` and up to 5
   texts: content whose center is outside the viewport ±1% — never becomes an element or a target). And
-  `ActionReceipt.typedField` (`value`, `secure`, `clipped`): the field after an element `type`, read
+  `ActionReceipt.typedField` (`value`, `secure`, `clipped`): the field after an element `type` or `fill`, read
   from the completion's `terminalSnapshot`, with no extra read; a secure field is never echoed. `PerceptionSnapshotResponse.readiness` (`ready|loading|blank|transitioning`): `settled` only
   closes with `ready`; at the cap, `timedOut` with that screen in `terminalSnapshot`; `change` ignores it.
   Fixes that apply to all projections: `truncated` only when a limit cut something

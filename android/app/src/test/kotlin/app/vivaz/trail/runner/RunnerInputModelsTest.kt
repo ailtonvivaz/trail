@@ -447,6 +447,52 @@ class RunnerInputModelsTest {
   }
 
   @Test
+  fun `a field that shows the written text a few frames late is read until it does`() {
+    var now = 0L
+    val reads = ArrayDeque(listOf("old", "old", "new"))
+    val observed = awaitWrittenText(
+      before = "old", written = "new", timeoutMilliseconds = 1_000, pollMilliseconds = 16,
+      nowMilliseconds = { now }, sleepMilliseconds = { now += it },
+    ) { reads.removeFirstOrNull() ?: "new" }
+    assertEquals("new", observed)
+    assertEquals(32L, now)
+  }
+
+  @Test
+  fun `a field that keeps its old text after the bound is reported as read`() {
+    var now = 0L
+    val observed = awaitWrittenText(
+      before = "old", written = "new", timeoutMilliseconds = 100, pollMilliseconds = 16,
+      nowMilliseconds = { now }, sleepMilliseconds = { now += it },
+    ) { "old" }
+    assertEquals("old", observed)
+    assertEquals(100L, now)
+  }
+
+  @Test
+  fun `a masked field that already showed the written digits took the write`() {
+    var now = 0L
+    val observed = awaitWrittenText(
+      before = "987.654.321-00", written = "98765432100", timeoutMilliseconds = 1_000, pollMilliseconds = 16,
+      nowMilliseconds = { now }, sleepMilliseconds = { now += it },
+    ) { "987.654.321-00" }
+    assertEquals("987.654.321-00", observed)
+    assertEquals(0L, now)
+    assertEquals(true, showsWrittenText("987.654.321-00", "98765432100"))
+    assertEquals(false, showsWrittenText("987.654.321-00", "11122233344"))
+    assertEquals(true, showsWrittenText("", ""))
+    assertEquals(false, showsWrittenText("old", ""))
+  }
+
+  @Test
+  fun `a write of the text the field already had needs no wait, and an unreadable field is null`() {
+    var now = 0L
+    assertEquals("same", awaitWrittenText("same", "same", 1_000, 16, { now }, { now += it }) { "same" })
+    assertEquals(0L, now)
+    assertEquals(null, awaitWrittenText("old", "new", 50, 16, { now }, { now += it }) { null })
+  }
+
+  @Test
   fun `an editor detached during the action has an unknown outcome`() {
     var attached = true
     assertThrows(RunnerInputOutcomeUnknownException::class.java) {

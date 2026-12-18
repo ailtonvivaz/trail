@@ -6,18 +6,10 @@ public protocol InputConnection: DeviceSessionConnection {
     func performInteractivePointer(_ event: InteractivePointerEvent) async throws
     /// One edge of a hardware button a person holds live. The caller owns the hold.
     func performHardwareButton(_ button: HardwareButton, phase: HardwareButtonPhase) async throws
-    /// A fresh read of the field a `fill` just changed, on the surface this provider resolved it
-    /// on. A provider whose elements live on Perception's tree answers `.viaPerception` and the
-    /// Runtime reads that tree itself. Reading never mutates; it may be asked more than once.
-    func readElementText(_ request: PlatformElementTextReadRequest) async throws -> PlatformElementTextRead
 }
 
 public extension InputConnection {
     var elementGrounding: ElementGrounding { .platform }
-
-    func readElementText(_: PlatformElementTextReadRequest) async throws -> PlatformElementTextRead {
-        .viaPerception
-    }
 
     func performInteractivePointer(_ event: InteractivePointerEvent) async throws {
         throw TrailError(

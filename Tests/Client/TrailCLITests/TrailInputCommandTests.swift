@@ -123,7 +123,7 @@ struct TrailInputCommandTests {
         #expect(capture.stdout.split(separator: "\n").count == 1)
     }
 
-    @Test("Fill replaces the value and prints what the field reads")
+    @Test("Fill replaces the value and prints what the field holds, as read")
     func elementFill() async throws {
         let capture = InputCommandCapture()
         let backend = InputCommandBackend()
@@ -141,7 +141,7 @@ struct TrailInputCommandTests {
         #expect(application == .identifier("app.example"))
         #expect(query.accessibilityIdentifier == "city")
         #expect(text == "GRU")
-        #expect(capture.stdout == "fill performed · field matched\n")
+        #expect(capture.stdout == "fill performed · field \"GRU\"\n")
     }
 
     @Test("Clear is a fill with no text, and fill accepts empty stdin as a clear")
@@ -167,8 +167,8 @@ struct TrailInputCommandTests {
         let envelope = try decodeInputJSON(capture.stdout)
         #expect(envelope["command"] as? String == "fill")
         let data = try #require(envelope["data"] as? [String: Any])
-        let verification = try #require(data["fill"] as? [String: Any])
-        #expect(verification["outcome"] as? String == "matched")
+        let field = try #require(data["field"] as? [String: Any])
+        #expect(field["value"] as? String == "")
     }
 
     @Test("With --stdin the only argument names the element", arguments: ["type", "fill"])
@@ -720,9 +720,9 @@ private func inputCLIReceipt(
             totalNanoseconds: 6
         ),
         synchronization: synchronization,
-        fillVerification: {
+        typedField: {
             guard case let .element(.fill(_, _, text)) = action else { return nil }
-            return FillVerification(outcome: .matched, observedValue: text)
+            return TypedFieldReading(value: text, secure: false)
         }(),
         metadata: .init(protocolVersion: .current, correlationID: "corr-input")
     )

@@ -4,105 +4,6 @@ import Testing
 import TrailRuntimeTestSupport
 @testable import TrailRuntime
 
-@Suite("Fill verification classifier")
-struct FillVerificationClassifierTests {
-    private static func read(
-        _ value: String?,
-        placeholder: String? = nil,
-        secure: Bool = false
-    ) -> PlatformElementTextReading {
-        PlatformElementTextReading(value: value, placeholder: placeholder, secure: secure)
-    }
-
-    @Test("An exact read is matched and echoes the value")
-    func exact() {
-        #expect(FillVerifier.classify(expected: "GRU", reading: Self.read("GRU"))
-            == .verified(.init(outcome: .matched, observedValue: "GRU")))
-    }
-
-    @Test("A showing placeholder or no value is an empty field, so a clear matches")
-    func placeholderIsEmpty() {
-        #expect(FillVerifier.classify(expected: "", reading: Self.read("Search", placeholder: "Search"))
-            == .verified(.init(outcome: .matched, observedValue: "")))
-        #expect(FillVerifier.classify(expected: "", reading: Self.read(nil))
-            == .verified(.init(outcome: .matched, observedValue: "")))
-        #expect(FillVerifier.classify(expected: "", reading: Self.read(""))
-            == .verified(.init(outcome: .matched, observedValue: "")))
-    }
-
-    @Test(
-        "Masks that only format the same letters and digits are transformed",
-        arguments: [
-            ("12345678909", "123.456.789-09"),
-            ("11987654321", "(11) 98765-4321"),
-            ("05112026", "05/11/2026"),
-            ("abc1d23", "ABC-1D23"),
-        ]
-    )
-    func masks(expected: String, observed: String) {
-        #expect(FillVerifier.classify(expected: expected, reading: Self.read(observed))
-            == .verified(.init(outcome: .transformed, observedValue: observed)))
-    }
-
-    @Test("A leftover of the old value is a mismatch, the PR #8 bug")
-    func leftover() {
-        #expect(FillVerifier.classify(expected: "GRU", reading: Self.read("Florianopolis - FLGRU"))
-            == .mismatch(observed: "Florianopolis - FLGRU"))
-        // A doubled controlled value (rc.11) is not a mask.
-        #expect(FillVerifier.classify(expected: "GRU", reading: Self.read("GRUGRU"))
-            == .mismatch(observed: "GRUGRU"))
-    }
-
-    @Test("Wrong text and a clear that left text are mismatches")
-    func wrong() {
-        #expect(FillVerifier.classify(expected: "GRU", reading: Self.read("GIG"))
-            == .mismatch(observed: "GIG"))
-        #expect(FillVerifier.classify(expected: "", reading: Self.read("x"))
-            == .mismatch(observed: "x"))
-        // Punctuation is not significant, so "---" cannot be proven transformed.
-        #expect(FillVerifier.classify(expected: "---", reading: Self.read("—"))
-            == .mismatch(observed: "—"))
-    }
-
-    @Test("Secure and unreadable fields are unverifiable, never matched")
-    func unverifiable() {
-        #expect(FillVerifier.classify(expected: "secret", reading: Self.read("••••••", secure: true))
-            == .verified(.init(outcome: .unverifiable, unverifiableReason: .secureField)))
-        #expect(FillVerifier.classify(expected: "secret", reading: nil)
-            == .verified(.init(outcome: .unverifiable, unverifiableReason: .unreadable)))
-    }
-
-    @Test("Text equal to the placeholder cannot be told from an empty field")
-    func placeholderAmbiguity() {
-        #expect(FillVerifier.classify(expected: "Search", reading: Self.read("Search", placeholder: "Search"))
-            == .verified(.init(
-                outcome: .unverifiable,
-                unverifiableReason: .indistinguishableFromPlaceholder
-            )))
-    }
-
-    @Test("An unverifiable verdict never carries a value")
-    func unverifiableDropsValue() {
-        let verification = FillVerification(outcome: .unverifiable, observedValue: "leak")
-        #expect(verification.observedValue == nil)
-        #expect(verification.unverifiableReason == .unreadable)
-        #expect(FillVerification(outcome: .matched, unverifiableReason: .secureField).unverifiableReason == nil)
-    }
-
-    @Test("The failure names expected and observed, bounded")
-    func failure() {
-        let long = String(repeating: "a", count: 2000)
-        let error = FillVerifier.failure(expected: "GRU", observed: long, actionID: "id", attempts: 2)
-        #expect(error.code == .fillVerificationFailed)
-        #expect(error.retryable == false)
-        #expect(error.details.first { $0.key == "expectedText" }?.value == "GRU")
-        let observed = error.details.first { $0.key == "observedText" }?.value ?? ""
-        #expect(observed.count == FillVerifier.maximumDetailCharacters + 1)
-        #expect(error.details.first { $0.key == "attempts" }?.value == "2")
-        #expect(TrailErrorCode.fillVerificationFailed.rawValue == "fill_verification_failed")
-    }
-}
-
 @Suite("Fill input model")
 struct FillInputModelTests {
     private static let actionID = "00000000-0000-0000-0000-000000000001"
@@ -158,8 +59,7 @@ struct FillLocateTests {
         let after = try Self.snapshot([("B", "old"), ("A", "12-34")])
         let match = try #require(field.locate(in: after))
         #expect(match.accessibilityIdentifier == "A")
-        #expect(FillVerifier.classify(expected: "1234", reading: FillVerifier.reading(of: match))
-            == .verified(.init(outcome: .transformed, observedValue: "12-34")))
+        #expect(TypedFieldReading(element: match) == TypedFieldReading(value: "12-34", secure: false))
     }
 
     @Test("An editor cannot be relocated across a change in identity, scope or completeness")
@@ -251,115 +151,8 @@ struct FillLocateTests {
     }
 }
 
-@Suite("Runtime fill action", .timeLimit(.minutes(1)))
-struct RuntimeFillActionTests {
-    enum Change: CaseIterable, Sendable {
-        case otherFocus, missingFocus, ambiguousFocus, replacement, window, row
-    }
-
-    @Test("A settled mismatch cannot authorize a second edit after the receiver changes",
-          arguments: Change.allCases)
-    func refillRecipient(_ change: Change) async throws {
-        let before = try Self.editors()
-        let after = try Self.editors(change)
-        let effects = Mutex((buffers: ["old", "keep"], writes: [Int]()))
-        let input = FakeInputFixture { action in
-            guard case let .element(.fill(_, target, text)) = action else {
-                throw TrailError(code: .internal, message: "Expected a fill.")
-            }
-            // The provider resolves the exact identifier anew on every dispatch. The app
-            // drops a character on the first edit, then changes after the last settled read.
-            return try effects.withLock { state in
-                let tree = state.writes.isEmpty ? before : after
-                let fields = tree.nodes.filter { $0.role == .textField }
-                guard let index = fields.firstIndex(where: {
-                    $0.accessibilityIdentifier == target.accessibilityIdentifier
-                }) else { throw TrailError(code: .targetNotFound, message: "Editor detached.") }
-                state.buffers[index] = state.writes.isEmpty ? String(text.dropLast()) : text
-                state.writes.append(index)
-                return PlatformActionResult(
-                    resolution: InputResolution(method: .nativeElement, target: target,
-                                                frameInScreenPoints: fields[index].frameInScreenPoints),
-                    resolutionNanoseconds: 10, dispatchNanoseconds: 20)
-            }
-        }
-        let fixture = try Self.makeFixture(fieldValue: "old", input: input)
-        // One grounding and five reads at 0, 150, 300, 450 and 600 ms.
-        await fixture.adapter.setPerceptionSequence(
-            [before] + Array(repeating: try Self.editors(value: "ne"), count: 5) + [after],
-            applicationID: "app.vivaz.sample")
-        do {
-            let receipt = try await fixture.runtime.withSession(
-                deviceID: fixture.device.deviceID, owner: Self.owner("receiver")
-            ) { try await $0.performInput(Self.request(text: "new")) }
-            #expect(receipt.fillVerification == FillVerification(
-                outcome: .unverifiable, unverifiableReason: .targetNotFound))
-        } catch {
-            Issue.record(error)
-        }
-        #expect(await Self.inputEvents(fixture) == ["element:fill"])
-        #expect(effects.withLock { $0.writes } == [0])
-        #expect(effects.withLock { $0.buffers } == ["ne", "keep"])
-        _ = await fixture.runtime.shutdown()
-    }
-
-    private static func editors(_ change: Change? = nil, value: String = "old") throws -> PlatformPerceptionObservation {
-        let geometry = try Self.fieldObservation(value: nil).geometry
-        let screen = geometry.viewportInScreenPoints
-        let reused = change == .window || change == .row
-        let firstID = reused || change == .replacement ? "detached" : "field"
-        let firstFocus: Bool? = change == .missingFocus ? nil : !reused && change != .otherFocus
-        return PlatformPerceptionObservation(applicationID: "app.vivaz.sample", geometry: geometry, nodes: [
-            PlatformPerceptionNode(index: 0, parentIndex: nil, role: .application, platformRole: "Application",
-                                   frameInScreenPoints: screen, enabled: true),
-            PlatformPerceptionNode(index: 1, parentIndex: 0, role: change == .row ? .listItem : .window,
-                                   platformRole: "Container", accessibilityIdentifier: change == .window ? "sheet" : "main",
-                                   frameInScreenPoints: screen, enabled: true),
-            PlatformPerceptionNode(index: 2, parentIndex: 1, role: .textField, platformRole: "TextField",
-                                   accessibilityIdentifier: firstID, value: change == nil ? value : "ne",
-                                   frameInScreenPoints: try ScreenRect(x: 10, y: 20, width: 80, height: 44),
-                                   enabled: true, focused: firstFocus),
-            PlatformPerceptionNode(index: 3, parentIndex: 1, role: .textField, platformRole: "TextField",
-                                   accessibilityIdentifier: reused ? "field" : "other", value: "keep",
-                                   frameInScreenPoints: try ScreenRect(x: 10, y: 90, width: 80, height: 44),
-                                   enabled: true, focused: reused || change == .otherFocus || change == .ambiguousFocus),
-        ])
-    }
-
-    @Test("A replacement at the same point cannot confirm or trigger another fill", arguments: ["GRU", "other"])
-    func replaced(_ value: String) async throws {
-        let fixture = try Self.makeFixture(fieldValue: "old")
-        await fixture.adapter.setPerceptionSequence(
-            [try Self.fieldObservation(value: "old"), try Self.fieldObservation(value: value, id: "replacement")],
-            applicationID: "app.vivaz.sample")
-        let receipt = try await fixture.runtime.withSession(
-            deviceID: fixture.device.deviceID, owner: Self.owner("replacement")
-        ) { access in
-            try await access.performInput(Self.request(text: "GRU"))
-        }
-        #expect(receipt.fillVerification == FillVerification(outcome: .unverifiable, unverifiableReason: .targetNotFound))
-        #expect(await Self.inputEvents(fixture) == ["element:fill"])
-        _ = await fixture.runtime.shutdown()
-    }
-
-    @Test("A mask or mismatch that changes fields during verification cannot trigger a retry",
-          arguments: ["12-34", "12"])
-    func replacedDuringReadBack(_ observed: String) async throws {
-        let fixture = try Self.makeFixture(fieldValue: "old")
-        await fixture.adapter.setPerceptionSequence(
-            [try Self.fieldObservation(value: "old"), try Self.fieldObservation(value: observed),
-             try Self.fieldObservation(value: "1234", id: "replacement")],
-            applicationID: "app.vivaz.sample")
-        let receipt = try await fixture.runtime.withSession(
-            deviceID: fixture.device.deviceID, owner: Self.owner("changed-during-read")
-        ) { access in
-            try await access.performInput(Self.request(text: "1234"))
-        }
-        #expect(receipt.fillVerification == FillVerification(outcome: .unverifiable, unverifiableReason: .targetNotFound))
-        #expect(await Self.inputEvents(fixture) == ["element:fill"])
-        _ = await fixture.runtime.shutdown()
-    }
-
+@Suite("Text field echo after type and fill", .timeLimit(.minutes(1)))
+struct TextFieldEchoTests {
     @Test("A type never echoes a replacement at the same point")
     func replacedType() async throws {
         let fixture = try Self.makeFixture(fieldValue: "old")
@@ -375,127 +168,48 @@ struct RuntimeFillActionTests {
         _ = await fixture.runtime.shutdown()
     }
 
-    @Test("A fill whose field reads the text back returns a matched receipt")
-    func matched() async throws {
-        let fixture = try Self.makeFixture(fieldValue: "GRU")
+    @Test("A fill echoes the field as read, a clear included", arguments: [("GRU", "GRU"), ("", nil)])
+    func fillEchoesField(text: String, fieldValue: String?) async throws {
+        let fixture = try Self.makeFixture(fieldValue: fieldValue)
         let receipt = try await fixture.runtime.withSession(
             deviceID: fixture.device.deviceID,
-            owner: try Self.owner("matched")
+            owner: try Self.owner("fill-echo")
         ) { access in
-            try await access.performInput(try Self.request(text: "GRU"))
+            try await access.performInput(try Self.request(text: text, completion: Self.shortCompletion()))
         }
         #expect(receipt.kind == .fill)
-        #expect(receipt.fillVerification == FillVerification(outcome: .matched, observedValue: "GRU"))
+        #expect(receipt.typedField == TypedFieldReading(value: fieldValue ?? "", secure: false))
         #expect(await Self.inputEvents(fixture) == ["element:fill"])
         _ = await fixture.runtime.shutdown()
     }
 
-    @Test("A clear of an empty field matches")
-    func clear() async throws {
-        let fixture = try Self.makeFixture(fieldValue: nil)
+    /// A mask may format the text, so a different value is reported, never judged: no error, no
+    /// second fill.
+    @Test("A fill reports a value other than the text without failing or filling again",
+          arguments: ["123.456.789-09", "Florianopolis - FLGRU"])
+    func fillNeverJudges(_ observed: String) async throws {
+        let fixture = try Self.makeFixture(fieldValue: observed)
         let receipt = try await fixture.runtime.withSession(
             deviceID: fixture.device.deviceID,
-            owner: try Self.owner("clear")
+            owner: try Self.owner("fill-no-verdict")
         ) { access in
-            try await access.performInput(try Self.request(text: ""))
+            try await access.performInput(try Self.request(text: "12345678909", completion: Self.shortCompletion()))
         }
-        #expect(receipt.fillVerification == FillVerification(outcome: .matched, observedValue: ""))
-        _ = await fixture.runtime.shutdown()
-    }
-
-    @Test("A leftover that stays fails typed after one re-fill, and keeps the generation")
-    func mismatch() async throws {
-        let fixture = try Self.makeFixture(fieldValue: "Florianopolis - FLGRU")
-        do {
-            _ = try await fixture.runtime.withSession(
-                deviceID: fixture.device.deviceID,
-                owner: try Self.owner("mismatch")
-            ) { access in
-                try await access.performInput(try Self.request(text: "GRU"))
-            }
-            Issue.record("The fill should have failed verification.")
-        } catch let error as TrailError {
-            #expect(error.code == .fillVerificationFailed)
-            #expect(error.details.contains(.init(key: "expectedText", value: "GRU")))
-            #expect(error.details.contains(.init(key: "observedText", value: "Florianopolis - FLGRU")))
-            #expect(error.details.contains(.init(key: "attempts", value: "2")))
-        }
-        // The settled mismatch is filled once more, never a third time.
-        #expect(await Self.inputEvents(fixture) == ["element:fill", "element:fill"])
-        let healthy = try await fixture.runtime.withSession(
-            deviceID: fixture.device.deviceID,
-            owner: try Self.owner("after")
-        ) { try await $0.ping() }
-        #expect(healthy.generation == 1)
-        _ = await fixture.runtime.shutdown()
-    }
-
-    @Test("A settled mismatch only needs a second edit if the focused field still holds it",
-          arguments: [true, false])
-    func refillAfterSettledMismatch(correctedBeforeDispatch: Bool) async throws {
-        let fixture = try Self.makeFixture(fieldValue: "GRU")
-        let wrong = try Self.fieldObservation(value: "RU")
-        let right = try Self.fieldObservation(value: "GRU")
-        // The app corrects the value either just before dispatch or after the second edit.
-        await fixture.adapter.setPerceptionSequence(
-            Array(repeating: wrong, count: correctedBeforeDispatch ? 6 : 7) + [right],
-            applicationID: "app.vivaz.sample"
-        )
-        let receipt = try await fixture.runtime.withSession(
-            deviceID: fixture.device.deviceID,
-            owner: try Self.owner("refill")
-        ) { access in
-            try await access.performInput(try Self.request(text: "GRU"))
-        }
-        #expect(receipt.fillVerification == FillVerification(
-            outcome: .matched,
-            observedValue: "GRU",
-            attempts: correctedBeforeDispatch ? 1 : 2
-        ))
-        let expected = correctedBeforeDispatch ? ["element:fill"] : ["element:fill", "element:fill"]
-        #expect(await Self.inputEvents(fixture) == expected)
-        _ = await fixture.runtime.shutdown()
-    }
-
-    @Test("A mask still formatting is read until it stops, then reported transformed once")
-    func maskSettlesBeforeTransformed() async throws {
-        let fixture = try Self.makeFixture(fieldValue: "123.456.789-09")
-        // The CPF mask lands the hyphen after the digits (a production iOS app).
-        await fixture.adapter.setPerceptionSequence(
-            [
-                try Self.fieldObservation(value: "123.456.78909"),
-                try Self.fieldObservation(value: "123.456.78909"),
-                try Self.fieldObservation(value: "123.456.789-09"),
-            ],
-            applicationID: "app.vivaz.sample"
-        )
-        let receipt = try await fixture.runtime.withSession(
-            deviceID: fixture.device.deviceID,
-            owner: try Self.owner("mask-settle")
-        ) { access in
-            try await access.performInput(try Self.request(text: "12345678909"))
-        }
-        #expect(receipt.fillVerification == FillVerification(
-            outcome: .transformed,
-            observedValue: "123.456.789-09"
-        ))
+        #expect(receipt.typedField == TypedFieldReading(value: observed, secure: false))
         #expect(await Self.inputEvents(fixture) == ["element:fill"])
         _ = await fixture.runtime.shutdown()
     }
 
-    @Test("A secure field is unverifiable, never matched")
-    func secure() async throws {
-        let fixture = try Self.makeFixture(fieldValue: nil, role: .secureTextField)
+    @Test("A fill into a secure field never echoes its content")
+    func fillSecureFieldWithheld() async throws {
+        let fixture = try Self.makeFixture(fieldValue: "•••", role: .secureTextField)
         let receipt = try await fixture.runtime.withSession(
             deviceID: fixture.device.deviceID,
-            owner: try Self.owner("secure")
+            owner: try Self.owner("fill-secure")
         ) { access in
-            try await access.performInput(try Self.request(text: "secret"))
+            try await access.performInput(try Self.request(text: "secret", completion: Self.shortCompletion()))
         }
-        #expect(receipt.fillVerification == FillVerification(
-            outcome: .unverifiable,
-            unverifiableReason: .secureField
-        ))
+        #expect(receipt.typedField == TypedFieldReading(value: nil, secure: true))
         _ = await fixture.runtime.shutdown()
     }
 
@@ -510,7 +224,6 @@ struct RuntimeFillActionTests {
         }
         #expect(receipt.kind == .type)
         #expect(receipt.typedField == TypedFieldReading(value: "GRU", secure: false))
-        #expect(receipt.fillVerification == nil)
         #expect(await Self.inputEvents(fixture) == ["element:type"])
         _ = await fixture.runtime.shutdown()
     }
@@ -530,14 +243,18 @@ struct RuntimeFillActionTests {
         _ = await fixture.runtime.shutdown()
     }
 
-    @Test("A dispatch-only type has no read to echo (D3)")
-    func typeDispatchHasNoEcho() async throws {
+    /// The action never reads the field on its own: with nothing read after the keys there is no
+    /// echo, so a dispatch costs no read and judges nothing.
+    @Test("A dispatch-only type or fill has no read to echo", arguments: [true, false])
+    func dispatchHasNoEcho(fill: Bool) async throws {
         let fixture = try Self.makeFixture(fieldValue: "GRU")
         let receipt = try await fixture.runtime.withSession(
             deviceID: fixture.device.deviceID,
-            owner: try Self.owner("type-dispatch")
+            owner: try Self.owner("dispatch-no-echo")
         ) { access in
-            try await access.performInput(try Self.typeRequest(completion: .dispatch))
+            try await access.performInput(fill
+                ? try Self.request(text: "GRU", completion: .dispatch)
+                : try Self.typeRequest(completion: .dispatch))
         }
         #expect(receipt.typedField == nil)
         _ = await fixture.runtime.shutdown()
@@ -607,14 +324,15 @@ struct RuntimeFillActionTests {
         await fixture.adapter.recordedEvents().filter { $0.stage == .input }.map(\.detail)
     }
 
-    private static func request(text: String) throws -> InputActionRequest {
+    private static func request(text: String, completion: InputCompletionPolicy) throws -> InputActionRequest {
         try InputActionRequest(
             actionID: "00000000-0000-0000-0000-000000000009",
             action: .element(.fill(
                 application: try ApplicationTarget(identifier: "app.vivaz.sample"),
                 query: try ElementQuery(accessibilityIdentifier: "field"),
                 text: text
-            ))
+            )),
+            completion: completion
         )
     }
 

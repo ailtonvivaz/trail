@@ -29,7 +29,7 @@ steps:
   - assert_element: { query: { accessibilityIdentifier: detailTitle }, until: hasText, text: "Blue notebook" }
 ```
 
-Use `fill` to replace a field. `type_text` inserts text and can depend on focus. Inspect formatting and keyboard behavior before choosing. Keep `scroll` bounded and scoped to the right container. Its `until` target does not accept `disappears`.
+Use `fill` to set a field's whole value: it clears the field first. `type_text` types at the caret and appends; without `query` it types into the field that has focus, such as `- type_text: { text: " notebook" }` right after the `fill` above. Neither checks the result: an input mask may format the text and a field may filter it, so check the value with `assert_element`. Keep `scroll` bounded and scoped to the right container. Its `until` target does not accept `disappears`.
 
 Verify the final entity, not just a navigation change. For negative tests, require the specific error and a positive landmark. `until: disappears` alone cannot prove deletion.
 

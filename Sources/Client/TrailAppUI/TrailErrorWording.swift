@@ -60,8 +60,6 @@ public enum TrailErrorWording {
         case .invalidArgument, .targetNotFound, .targetAmbiguous, .targetNotActionable,
              .scrollContainerNotFound:
             return Entry(category: .invalidRequest, text: "error.invalid_request")
-        case .fillVerificationFailed:
-            return Entry(category: .invalidRequest, text: "error.fill_verification_failed")
         case .claimConflict, .observationStale, .internal:
             return Entry(category: .unexpected, text: "error.unexpected")
         case .deviceControlConflict:

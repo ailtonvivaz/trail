@@ -25,9 +25,10 @@ struct IOSDirectedTypingTests {
             focusAnswers.count > 1 ? focusAnswers.removeFirst() : focusAnswers.first ?? nil
         }
 
-        func run(_ text: String) async throws {
+        func run(_ text: String, replacing: Bool = false) async throws {
             _ = try await IOSDirectedTyping.perform(
                 text,
+                replacing: replacing,
                 into: IOSDirectedTypingTests.field,
                 focused: {
                     if self.taps > 0, self.failReads > 0 {
@@ -47,6 +48,49 @@ struct IOSDirectedTypingTests {
                 pollNanoseconds: 100
             )
         }
+    }
+
+    /// The whole text, selected and deleted by keys before the new text: what a `fill` sends.
+    private static let clearKeys: [PhysicalInputAction] = [
+        IOSDirectedTyping.caretToEnd, IOSDirectedTyping.selectToStart, IOSDirectedTyping.deleteSelection,
+    ]
+
+    @Test("A fill into a focused field clears it by keys, then types, without a tap (no edit menu)")
+    func replacingFocused() async throws {
+        let device = Device(focus: [Self.field])
+        try await device.run("ab", replacing: true)
+        #expect(device.taps == 0)
+        #expect(device.sent == Self.clearKeys + [.typeFocused(text: "ab")])
+    }
+
+    @Test("A fill into a field without focus taps it, then clears and types once it holds focus")
+    func replacingTapped() async throws {
+        let device = Device(focus: [Self.other, nil, Self.field])
+        try await device.run("ab", replacing: true)
+        #expect(device.taps == 1)
+        #expect(device.sent == Self.clearKeys + [.typeFocused(text: "ab")])
+    }
+
+    @Test("A clear (a fill with no text) only clears")
+    func replacingWithNothing() async throws {
+        let device = Device(focus: [Self.field])
+        try await device.run("", replacing: true)
+        #expect(device.sent == Self.clearKeys)
+    }
+
+    @Test("A fill sends no key when focus stays on another field")
+    func replacingFocusNeverArrives() async throws {
+        let device = Device(focus: [Self.other])
+        await #expect(throws: TrailError.self) { try await device.run("ab", replacing: true) }
+        #expect(device.sent.isEmpty)
+    }
+
+    @Test("A fill that fails once the clear went out is an unknown outcome")
+    func replacingFailureIsUnknown() async throws {
+        let device = Device(focus: [Self.field])
+        device.failSending = true
+        let error = await #expect(throws: TrailError.self) { try await device.run("ab", replacing: true) }
+        #expect(error?.code == .actionOutcomeUnknown)
     }
 
     @Test("A field that already holds focus is typed into at its caret, without a tap")

@@ -118,14 +118,4 @@ extension IOSAccessibilitySurfaceAdapter: IOSAccessibilityFieldWriting {
         return try await writer.focusedFieldIdentity(
             deviceID: deviceID, geometry: geometry, applicationID: applicationID, editor: editor)
     }
-
-    package func replaceFocusedValue(
-        deviceID: String, geometry: ScreenGeometry, applicationID: String,
-        editor: IOSFieldEditor, identity: IOSSimulatorFieldIdentity, text: String
-    ) async throws -> IOSFocusMiss? {
-        guard let writer = inspector as? any IOSAccessibilityFieldWriting else { throw IOSFieldEditor.unsupported }
-        return try await writer.replaceFocusedValue(
-            deviceID: deviceID, geometry: geometry, applicationID: applicationID,
-            editor: editor, identity: identity, text: text)
-    }
 }

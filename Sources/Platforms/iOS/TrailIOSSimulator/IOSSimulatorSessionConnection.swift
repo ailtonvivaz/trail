@@ -901,26 +901,27 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
                 touches: touches
             )
         case let .fill(applicationID, target, text):
+            // Refuse text the keyboard cannot type before touching the field.
+            _ = try IOSSimulatorInputPlan.keyboardPlan(for: text)
             let editor = try IOSFieldEditor(target: target, grounding: grounding)
-            // A secure field cannot be read back, so a replacement has no proof.
+            // Selecting a secure field's text by keys is not proven, so it is not cleared blind.
             guard editor.role != .secureTextField else { throw IOSFieldEditor.unsupported }
             guard let writer = reader as? any IOSAccessibilityFieldWriting else { throw IOSFieldEditor.unsupported }
             let started = DispatchTime.now().uptimeNanoseconds
             let identity = try await writer.fieldIdentity(
                 deviceID: udid, geometry: geometry, point: resolved.point, editor: editor)
             try Task.checkCancellation()
-            let touches = try await IOSDirectedFill.perform(
+            // Cleared and typed by keys, like a person: the app sees every edit.
+            let touches = try await IOSDirectedTyping.perform(
+                text,
+                replacing: true,
                 into: identity,
                 focused: {
                     try await writer.focusedFieldIdentity(
                         deviceID: udid, geometry: geometry, applicationID: applicationID, editor: editor)
                 },
                 focus: { try await self.focusTextField(at: resolved.point, actionID: actionID).touches },
-                replace: {
-                    try await writer.replaceFocusedValue(
-                        deviceID: udid, geometry: geometry, applicationID: applicationID,
-                        editor: editor, identity: identity, text: text)
-                }
+                send: { _ = try await self.performPhysicalAction($0, actionID: actionID) }
             )
             return PlatformActionResult(
                 resolution: resolution,

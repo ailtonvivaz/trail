@@ -80,11 +80,10 @@ struct TrailClientCoreInputWireTests {
         }
     }
 
-    @Test("A fill crosses the wire with its text, even empty, and returns its verification")
+    @Test("A fill crosses the wire with its text, even empty, and returns the field as read")
     func fillRoundTrip() async throws {
-        let api = InputCoreAPIStub(output: sampleFillOutput(fillVerification: .init(
-            outcome: .transformed,
-            observedValue: "123.456.789-09"
+        let api = InputCoreAPIStub(output: sampleFillOutput(typedField: .init(
+            value: "123.456.789-09", secure: false, clipped: false
         )))
         let wire = CoreOpenAPIWire(api: api)
         let receipt = try await wire.performInput(
@@ -101,10 +100,7 @@ struct TrailClientCoreInputWireTests {
         )
         #expect(receipt.kind == .fill)
         #expect(receipt.action.textUTF8ByteCount == 11)
-        #expect(receipt.fillVerification == FillVerification(
-            outcome: .transformed,
-            observedValue: "123.456.789-09"
-        ))
+        #expect(receipt.typedField == TypedFieldReading(value: "123.456.789-09", secure: false))
         let input = try #require(await api.inputs().first)
         guard case let .json(body) = input.body, case let .ElementFillAction(value) = body.action
         else {
@@ -115,46 +111,27 @@ struct TrailClientCoreInputWireTests {
         #expect(value.query.accessibilityIdentifier == "cpf")
     }
 
-    @Test("An unverifiable fill keeps its reason and a malformed verification is refused")
-    func fillVerificationShape() async throws {
-        let unverifiable = try await CoreOpenAPIWire(api: InputCoreAPIStub(
-            output: sampleFillOutput(fillVerification: .init(
-                outcome: .unverifiable,
-                unverifiableReason: .secureField
-            ))
-        )).performInput(
-            deviceID: inputDeviceID,
-            clientKind: .cli,
-            clientInstanceID: "cli-fill",
-            actionID: inputActionID,
-            action: .element(.fill(
-                application: try ApplicationTarget(identifier: inputApplicationID),
-                query: try ElementQuery(accessibilityIdentifier: "cpf"),
-                text: "secret"
-            )),
-            completion: .dispatch
-        )
-        #expect(unverifiable.fillVerification?.unverifiableReason == .secureField)
-        #expect(unverifiable.fillVerification?.observedValue == nil)
-
+    @Test("A secure field is never echoed, and an echo of one is refused")
+    func fillEchoShape() async throws {
+        func fill(_ field: Components.Schemas.TypedFieldReading) async throws -> ActionReceipt {
+            try await CoreOpenAPIWire(api: InputCoreAPIStub(output: sampleFillOutput(typedField: field)))
+                .performInput(
+                    deviceID: inputDeviceID,
+                    clientKind: .cli,
+                    clientInstanceID: "cli-fill",
+                    actionID: inputActionID,
+                    action: .element(.fill(
+                        application: try ApplicationTarget(identifier: inputApplicationID),
+                        query: try ElementQuery(accessibilityIdentifier: "cpf"),
+                        text: "secret"
+                    )),
+                    completion: .dispatch
+                )
+        }
+        let secure = try await fill(.init(secure: true, clipped: false))
+        #expect(secure.typedField == TypedFieldReading(value: nil, secure: true))
         let invalid = await #expect(throws: TrailClientError.self) {
-            try await CoreOpenAPIWire(api: InputCoreAPIStub(
-                output: sampleFillOutput(fillVerification: .init(
-                    outcome: .matched,
-                    unverifiableReason: .unreadable
-                ))
-            )).performInput(
-                deviceID: inputDeviceID,
-                clientKind: .cli,
-                clientInstanceID: "cli-fill",
-                actionID: inputActionID,
-                action: .element(.fill(
-                    application: try ApplicationTarget(identifier: inputApplicationID),
-                    query: try ElementQuery(accessibilityIdentifier: "cpf"),
-                    text: "x"
-                )),
-                completion: .dispatch
-            )
+            try await fill(.init(value: "secret", secure: true, clipped: false))
         }
         #expect(invalid?.code == .protocolMismatch)
     }
@@ -244,7 +221,7 @@ actor InputCoreAPIStub: TrailCoreAPI.APIProtocol {
 }
 
 func sampleFillOutput(
-    fillVerification: Components.Schemas.FillVerification
+    typedField: Components.Schemas.TypedFieldReading
 ) -> Operations.PerformInputAction.Output {
     .ok(.init(
         headers: .init(xTrailProtocolVersion: currentInputProtocolText),
@@ -271,7 +248,7 @@ func sampleFillOutput(
                     dispatchNanoseconds: 30,
                     totalNanoseconds: 60
                 ),
-                fillVerification: fillVerification
+                typedField: typedField
             ),
             metadata: .init(
                 protocolVersion: currentInputWireProtocol,

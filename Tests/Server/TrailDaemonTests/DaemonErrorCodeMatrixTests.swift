@@ -40,7 +40,6 @@ struct DaemonErrorCodeMatrixTests {
             "target_not_actionable",
             "input_unsupported",
             "action_outcome_unknown",
-            "fill_verification_failed",
             "runner_incompatible",
             "claim_conflict",
             "device_control_conflict",
@@ -102,12 +101,6 @@ private let daemonErrorCases: [DaemonErrorCase] = [
         code: .inputUnsupported,
         expectedRawCode: "input_unsupported",
         expectedHTTPStatus: 422,
-        retryable: false
-    ),
-    .init(
-        code: .fillVerificationFailed,
-        expectedRawCode: "fill_verification_failed",
-        expectedHTTPStatus: 409,
         retryable: false
     ),
     .init(

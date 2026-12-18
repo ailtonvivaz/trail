@@ -59,13 +59,6 @@ enum DaemonWireMapper {
         "elementId",
         "expectedStatus",
         "existingNamespace",
-        // fill_verification_failed: the text the caller asked for and what the field read back
-        // (bounded to 512 characters; a secure field is never read, so it never fails with one).
-        // Without them the error cannot say what was left behind.
-        "expectedText",
-        "observedText",
-        // fill_verification_failed: how many times the fill ran (2 = refilled once, 1.67).
-        "attempts",
         // Which program hung. Without it a subprocess timeout reaches the CLI, the MCP
         // and the Desktop as "The operation exceeded its deadline." and names nothing — the
         // reader cannot tell xcodebuild from simctl from codesign. Three Runner failures once
@@ -3147,7 +3140,6 @@ enum DaemonWireMapper {
         case .scrollContainerNotFound: .scrollContainerNotFound
         case .inputUnsupported: .inputUnsupported
         case .actionOutcomeUnknown: .actionOutcomeUnknown
-        case .fillVerificationFailed: .fillVerificationFailed
         case .systemOverlayPresent: .systemOverlayPresent
         case .runnerBuildFailed: .runnerBuildFailed
         case .runnerInstallFailed: .runnerInstallFailed
@@ -3876,9 +3868,6 @@ enum DaemonWireMapper {
                     perceptionProjection: perceptionProjection,
                 )
             },
-            fillVerification: source.fillVerification.map {
-                fillVerification($0)
-            },
             typedField: source.typedField.map(typedFieldReading),
             scroll: source.scroll.map(scrollOutcome),
             screenReader: source.screenReader.map(screenReaderState),
@@ -3889,30 +3878,6 @@ enum DaemonWireMapper {
         _ source: TrailRuntime.TypedFieldReading,
     ) -> Components.Schemas.TypedFieldReading {
         .init(value: source.value, secure: source.secure, clipped: source.clipped)
-    }
-
-    static func fillVerification(
-        _ source: TrailRuntime.FillVerification,
-    ) -> Components.Schemas.FillVerification {
-        let outcome: Components.Schemas.FillVerification.OutcomePayload = switch source.outcome {
-        case .matched: .matched
-        case .transformed: .transformed
-        case .unverifiable: .unverifiable
-        }
-        let reason: Components.Schemas.FillVerification.UnverifiableReasonPayload? =
-            switch source.unverifiableReason {
-            case .secureField: .secureField
-            case .unreadable: .unreadable
-            case .targetNotFound: .targetNotFound
-            case .indistinguishableFromPlaceholder: .indistinguishableFromPlaceholder
-            case nil: nil
-            }
-        return .init(
-            outcome: outcome,
-            observedValue: source.observedValue,
-            unverifiableReason: reason,
-            attempts: source.attempts,
-        )
     }
 
     private static func inputActionSummary(
@@ -4942,7 +4907,6 @@ enum DaemonWireMapper {
              .applicationNotResponding,
              .targetAmbiguous,
              .targetNotActionable,
-             .fillVerificationFailed,
              .systemOverlayPresent,
              .simulatorFeatureDisabled,
              .screenReaderStateMismatch,

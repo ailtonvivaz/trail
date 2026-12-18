@@ -137,7 +137,48 @@ internal fun <N, Result> editResolvedField(
   return result
 }
 
-/** Bounded polling primitive used only for the post-tap focus handoff. */
+/**
+ * The field's value after a node action set its text. Jetpack Compose applies the new value to its
+ * semantics on the next frame, so a read right after `ACTION_SET_TEXT` can still show the old text
+ * of a field that took the write. Reads until the field [shows][showsWrittenText] the written
+ * text or differs from [before], within the bound. Returns the last value read, or null when the
+ * field could never be read.
+ */
+internal fun awaitWrittenText(
+  before: String,
+  written: String,
+  timeoutMilliseconds: Long,
+  pollMilliseconds: Long,
+  nowMilliseconds: () -> Long,
+  sleepMilliseconds: (Long) -> Unit,
+  read: () -> String?,
+): String? {
+  var last: String? = null
+  return acquireBounded(
+    timeoutMilliseconds = timeoutMilliseconds,
+    pollMilliseconds = pollMilliseconds,
+    nowMilliseconds = nowMilliseconds,
+    sleepMilliseconds = sleepMilliseconds,
+  ) {
+    read()?.let { value ->
+      last = value
+      if (value != before || showsWrittenText(value, written)) value else null
+    }
+  } ?: last
+}
+
+/**
+ * The field holds what was written: the same text, or the same letters and digits once an input
+ * mask formatted it (`98765432100` shown as `987.654.321-00`). Only decides whether the write
+ * took; the host reports the value as read.
+ */
+internal fun showsWrittenText(value: String, written: String): Boolean {
+  if (value == written) return true
+  fun significant(text: String) = text.filter(Char::isLetterOrDigit).lowercase()
+  return significant(written).isNotEmpty() && significant(value) == significant(written)
+}
+
+/** Bounded polling primitive used for the post-tap focus handoff and the post-write read. */
 internal fun <T> acquireBounded(
   timeoutMilliseconds: Long,
   pollMilliseconds: Long,

@@ -32,7 +32,6 @@ public enum TrailErrorCode: String, Codable, Sendable, CaseIterable {
     /// A `fill` ran, and reading the field back found neither the requested text nor a masked
     /// form of it. Details carry `expected` and `observed`. Not retryable: the fill already
     /// changed the field, so the caller reads the screen before acting again.
-    case fillVerificationFailed = "fill_verification_failed"
     /// A system surface (permission dialog, SpringBoard alert, framework dialog) covers the
     /// application and the element target is not in it. Its elements are in the snapshot like any
     /// other; the agent acts on one of them. Detail `systemOwner` names who draws it (Android's

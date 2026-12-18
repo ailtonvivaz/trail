@@ -16045,28 +16045,6 @@
         }
       }
     },
-    "error.fill_verification_failed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The field has a different value than requested."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O campo ficou com um valor diferente do solicitado."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "字段中的值与请求的值不同。"
-          }
-        }
-      }
-    },
     "error.invalid_device_link" : {
       "localizations" : {
         "en" : {

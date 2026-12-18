@@ -671,8 +671,18 @@ private class AndroidInputDispatcher(
         value
       },
     )
-    val observed = node.editingState().text
-    if (Thread.currentThread().isInterrupted || (observed == initial.text && observed != replacement)) {
+    val observed = awaitWrittenText(
+      before = initial.text,
+      written = replacement,
+      timeoutMilliseconds = WRITE_SETTLE_TIMEOUT_MILLISECONDS,
+      pollMilliseconds = WRITE_SETTLE_POLL_MILLISECONDS,
+      nowMilliseconds = SystemClock::uptimeMillis,
+      sleepMilliseconds = SystemClock::sleep,
+    ) { if (node.refresh()) node.editingState().text else null }
+    if (Thread.currentThread().isInterrupted || observed == null ||
+      (observed == initial.text && !showsWrittenText(observed, replacement))
+    ) {
+      Log.d(LOG_TAG, "Field still showed its previous text after ACTION_SET_TEXT; outcome unknown. read=${observed != null}")
       throw targetDivergence(true)
     }
   }
@@ -1000,6 +1010,10 @@ private class AndroidInputDispatcher(
     throw RunnerInputOutcomeUnknownException(message, cause)
 
   private companion object {
+    // Jetpack Compose shows a written value a frame or two after ACTION_SET_TEXT; a field that
+    // took the write and still shows the old text after this long did not take it.
+    const val WRITE_SETTLE_TIMEOUT_MILLISECONDS = 1_000L
+    const val WRITE_SETTLE_POLL_MILLISECONDS = 16L
     const val DOUBLE_TAP_GAP_MILLISECONDS = 40L
     // Generous on purpose: on a loaded host (low RAM, a cold app) a tapped field took longer
     // than 500 ms to take focus and the action failed with an unknown outcome.

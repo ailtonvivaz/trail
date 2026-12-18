@@ -8966,28 +8966,6 @@
         }
       }
     },
-    "error.fill_verification_failed": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The field has a different value than requested."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O campo ficou com um valor diferente do solicitado."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "字段的值与请求的值不同。"
-          }
-        }
-      }
-    },
     "error.fingerprint_enrollment_stuck": {
       "extractionState": "manual",
       "localizations": {

@@ -152,7 +152,6 @@ typeOverrides:
     ActionTiming: TrailCoreAPI.Components.Schemas.ActionTiming
     ActionReceipt: TrailCoreAPI.Components.Schemas.ActionReceipt
     TypedFieldReading: TrailCoreAPI.Components.Schemas.TypedFieldReading
-    FillVerification: TrailCoreAPI.Components.Schemas.FillVerification
     ObservationReference: TrailCoreAPI.Components.Schemas.ObservationReference
     VisualObservationReference: TrailCoreAPI.Components.Schemas.VisualObservationReference
     SynchronizationTerminal: TrailCoreAPI.Components.Schemas.SynchronizationTerminal
