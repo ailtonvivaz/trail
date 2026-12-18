@@ -210,10 +210,13 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
     public var body: some View {
         let controls = model.controls
         let shown = shownPoses(controls)
-        let controllingAgent = model.presence.controllingAgent
-        let runningScenario = model.presence.runningScenario
+        // Watching another Trail's screen of this device: that Trail sits in the agent's place,
+        // its Take Over included.
+        let watchedTrail = model.watchedTrailName.map(AgentControlPill.Holder.otherTrail(named:))
+        let controllingAgent = watchedTrail ?? model.presence.controllingAgent.map(AgentControlPill.Holder.init(agent:))
+        let runningScenario = watchedTrail == nil ? model.presence.runningScenario : nil
         let agentWidths: (full: CGFloat, compact: CGFloat, icon: CGFloat)? = controllingAgent.map { agent in
-            let name = agent.client.displayName
+            let name = agent.name
             let usingSentence = String(localized: "control.agent_using \(name)")
             let takeOverTitle = String(localized: "control.take_over")
             return AgentBarFit.pillWidths(
@@ -225,7 +228,8 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
         }
         let inputs = DeviceControlsFit.Inputs(
             agentWidths: agentWidths,
-            allowsCapture: hasCapture,
+            // Captures belong to the Trail that holds the device: none while watching it.
+            allowsCapture: hasCapture && watchedTrail == nil,
             recording: isRecording,
             isAndroid: model.canvasDevice.platform == .android,
             canRotate: controls.canRotate,
@@ -266,13 +270,17 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
                             }
                         } else if let agent = controllingAgent {
                             AgentControlPill(
-                                agent: agent,
+                                holder: agent,
                                 glass: ("system", glass),
                                 showsName: fit.agent.showsName,
                                 showsVerb: fit.agent.showsVerb,
                                 nudge: model.presence.nudgeCount
                             ) {
-                                model.presence.takeOver()
+                                if watchedTrail != nil {
+                                    model.perform(.surface(.takeOver))
+                                } else {
+                                    model.presence.takeOver()
+                                }
                             }
                             if fit.agent.showsCapture {
                                 trailing(glass)

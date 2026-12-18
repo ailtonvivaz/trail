@@ -1816,6 +1816,8 @@ private actor CoreRuntimeServiceSpy: DesktopServicing {
     private(set) var deletedDeviceIDs: [String] = []
     private(set) var usedDeviceIDs: [String] = []
     private(set) var releasedDeviceIDs: [String] = []
+    private(set) var watchStreamOpens: [String] = []
+    private(set) var takeOverCalls = 0
     private var daemonBootID = "desktop-tests"
     private var ensureDaemonCalls = 0
     private var shutdownDaemonRequests: [Bool] = []
@@ -2321,7 +2323,9 @@ private actor CoreRuntimeServiceSpy: DesktopServicing {
         return started
     }
 
-    func takeOverDevice(deviceID _: String) async throws {}
+    func takeOverDevice(deviceID _: String) async throws {
+        takeOverCalls += 1
+    }
 
     func forgetDevice(deviceID: String) async throws {
         forgottenDeviceIDs.append(deviceID)
@@ -2843,6 +2847,11 @@ private actor CoreRuntimeServiceSpy: DesktopServicing {
 
     func openScreenStream(deviceID: String) async throws -> ScreenStream {
         screenStreamOpens += 1
+        throw CoreRuntimeTestError.unavailable
+    }
+
+    func watchScreenStream(deviceID: String, holderDataHome: String) async throws -> ScreenStream {
+        watchStreamOpens.append(holderDataHome)
         throw CoreRuntimeTestError.unavailable
     }
 
@@ -3458,6 +3467,59 @@ extension CoreRuntimeControllerTests {
         workspace.updateDevice(Self.physical(usage: Self.usage(.inUse)))
         workspace.stopUsing()
         #expect(await eventually { await service.releasedDeviceIDs == ["ios-device:phone"] })
+        await workspace.stop()
+    }
+
+    @MainActor
+    @Test("A device held by another Trail opens a watch stream, switches on holder change, and closes on Take Over or release")
+    func heldByOtherTrailWatchesAndCloses() async {
+        let holderA = TrailDeviceHolder(
+            processID: 101,
+            dataHome: "/Users/dev/trail-a",
+            executable: "/Users/dev/worktrees/lane-a/.build/debug/traild",
+            buildIdentity: "dev-a",
+            sinceMilliseconds: 1_000
+        )
+        let holderB = TrailDeviceHolder(
+            processID: 202,
+            dataHome: "/Users/dev/trail-b",
+            executable: "/Users/dev/worktrees/lane-b/.build/debug/traild",
+            buildIdentity: "dev-b",
+            sinceMilliseconds: 2_000
+        )
+        var heldA = Self.physical()
+        heldA.holder = holderA
+        heldA.displayState = .inUseByOtherTrail
+
+        let service = CoreRuntimeServiceSpy()
+        let workspace = DeviceWorkspaceController(device: heldA, service: service)
+        workspace.start()
+
+        #expect(workspace.state == .notInUse)
+        #expect(workspace.watchStream != nil)
+        #expect(workspace.showsLiveScreen)
+        #expect(workspace.canvasStream === workspace.watchStream)
+        #expect(!workspace.acceptsInput)
+        #expect(!workspace.acceptsApplicationActions)
+        #expect(await eventually { await service.watchStreamOpens == [holderA.dataHome] })
+        #expect(await service.probeCallCount() == 0)
+
+        // Another Trail takes over: the watch stream reopens against the new holder.
+        var heldB = Self.physical()
+        heldB.holder = holderB
+        heldB.displayState = .inUseByOtherTrail
+        workspace.updateDevice(heldB)
+        #expect(await eventually { await service.watchStreamOpens == [holderA.dataHome, holderB.dataHome] })
+
+        // Take Over closes the watch stream before asking the daemon to take over.
+        workspace.takeOverDevice()
+        #expect(workspace.watchStream == nil)
+        #expect(await eventually { await service.takeOverCalls == 1 && !workspace.isTakingOver })
+
+        // Releasing the holder keeps watchStream closed.
+        workspace.updateDevice(Self.physical())
+        #expect(workspace.watchStream == nil)
+        #expect(!workspace.showsLiveScreen)
         await workspace.stop()
     }
 }

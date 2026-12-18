@@ -50,14 +50,15 @@ struct DeviceCanvasView: View {
                 workspace.openScenarioFile(scenario)
                 return true
             }
-            // Installing under a Scenario or an agent would pull the app from under it.
-            guard isLive, !workspace.presence.isLocked else { return false }
+            // Installing under a Scenario, an agent, or while watching another Trail would act on
+            // a device this workspace does not drive.
+            guard isLive, workspace.watchStream == nil, !workspace.presence.isLocked else { return false }
             return workspace.applications.install(
                 candidates: candidates,
                 platform: workspace.device.platform
             )
         } isTargeted: { isTargeted in
-            isInstallDropTargeted = isTargeted && isLive && (Self.draggedScenario || !workspace.presence.isLocked)
+            isInstallDropTargeted = isTargeted && isLive && workspace.watchStream == nil && (Self.draggedScenario || !workspace.presence.isLocked)
         }
         // Android hides FLAG_SECURE screens from the stream: while the mirror is live, the
         // workspace follows whether one is in front (`ProtectedScreenContent`).
@@ -80,7 +81,7 @@ struct DeviceCanvasView: View {
             workspace.syncFoldRest()
         }
         .background(Color(nsColor: .underPageBackgroundColor))
-        .background { MirrorWindowVisibility(stream: workspace.stream) }
+        .background { MirrorWindowVisibility(stream: workspace.canvasStream ?? workspace.stream) }
         .animation(.snappy(duration: 0.2), value: workspace.screenshotExportState)
         .animation(.snappy(duration: 0.2), value: workspace.state)
     }

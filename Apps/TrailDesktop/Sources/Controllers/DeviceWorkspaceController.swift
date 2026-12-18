@@ -27,7 +27,11 @@ final class DeviceWorkspaceController {
     private(set) var device: DesktopDevice
     /// The cable of this physical device connecting or disconnecting, as the catalog pushes it.
     let cableNotices = DeviceCableNoticeController()
-    private(set) var state: DeviceWorkspaceState = .idle
+    private(set) var state: DeviceWorkspaceState = .idle {
+        didSet {
+            if state != oldValue { syncWatch() }
+        }
+    }
     private(set) var geometry: MirrorScreenGeometry? {
         didSet {
             settleAskedAndroidTurnsIfAnswered()
@@ -46,7 +50,11 @@ final class DeviceWorkspaceController {
     private(set) var stopDeviceConfirmationRequested = false
     /// Delete Device is running on this device: the canvas shows the Deleting card (no mirror) until the
     /// device leaves the list or the delete fails.
-    private(set) var isBeingDeleted = false
+    private(set) var isBeingDeleted = false {
+        didSet {
+            if isBeingDeleted != oldValue { syncWatch() }
+        }
+    }
     /// The Desktop asks before restarting: open apps close and a locked Android asks for its PIN.
     /// The CLI and MCP restart directly.
     private(set) var restartDeviceConfirmationRequested = false
@@ -63,6 +71,8 @@ final class DeviceWorkspaceController {
     var presentedError: PresentationError?
 
     let stream: ScreenStreamController
+    /// Watch-only mirror of the Session another Trail on this Mac holds on this device.
+    private(set) var watchStream: MirrorStreamSession?
     /// The fold, its drives and the device's turns, as Trail Remote drives them too.
     let foldDriver: FoldDeviceDriver
     /// Who else uses the device (another Trail Desktop, the CLI, MCP): the ring and the pill.
@@ -99,6 +109,7 @@ final class DeviceWorkspaceController {
     let rotationLock: RotationLockController
 
     private let service: any DesktopServicing
+    private let requiresVisibleMirror: Bool
     private let screenCommandSender: any ScreenCommandSending
     private let probeRetryPolicy: DeviceWorkspaceProbeRetryPolicy
     private let onDeviceUpdate: @MainActor (DesktopDevice) -> Void
@@ -225,6 +236,7 @@ final class DeviceWorkspaceController {
     ) {
         self.device = device
         self.service = service
+        self.requiresVisibleMirror = requiresVisibleMirror
         self.probeRetryPolicy = probeRetryPolicy
         self.onDeviceUpdate = onDeviceUpdate
         self.onDeviceCatalogReconciliation = onDeviceCatalogReconciliation
@@ -350,6 +362,12 @@ final class DeviceWorkspaceController {
             cableNotices.report(cableEvent)
         }
         self.device = device
+        if let dismissed = dismissedHolder,
+           device.holder.map(WatchedTargetKey.init) != dismissed
+        {
+            dismissedHolder = nil
+        }
+        defer { syncWatch() }
         deviceUpdateCount &+= 1
         for waiter in deviceUpdateWaiters.values { waiter.yield(device) }
         // Another hardware model: the mirror swaps its 3D model, or goes back to 2D.
@@ -362,6 +380,18 @@ final class DeviceWorkspaceController {
         }
         // A power action of this workspace owns the transitions it causes.
         guard deviceStopTask == nil, deviceRestartTask == nil, cameraColdBootTask == nil else { return }
+        // The other Trail let go of this started simulator or emulator: reopen normally instead of
+        // staying on the stale `device_in_use` failure.
+        if previousDevice.holder != nil,
+           device.holder == nil,
+           device.isStarted,
+           state != .idle,
+           foreignHolder != nil
+        {
+            stream.retry()
+            start()
+            return
+        }
         guard previousState != device.state else { return }
         // The catalog is pushed while this workspace powers the device on; the power action
         // owns that transition and starts the Session when the boot lands. A device reported
@@ -578,7 +608,8 @@ final class DeviceWorkspaceController {
     /// App actions wait for the Session like input does, so the app pill stays off while the
     /// device powers on or off; once the Session is up they work even without input.
     var acceptsApplicationActions: Bool {
-        switch state {
+        guard watchStream == nil else { return false }
+        return switch state {
         case .ready, .inputUnavailable: true
         default: false
         }
@@ -774,19 +805,115 @@ final class DeviceWorkspaceController {
     private(set) var isTakingOver = false
     private var takeOverTask: Task<Void, Never>?
 
+    /// Identifies one holding daemon instance (`dataHome` + `processID`), so a restart or handoff
+    /// to another Trail reopens the watch stream while unrelated catalog pushes leave it alone.
+    private struct WatchedTargetKey: Equatable {
+        let dataHome: String
+        let processID: Int32
+
+        init(_ holder: TrailDeviceHolder) {
+            dataHome = holder.dataHome
+            processID = holder.processID
+        }
+    }
+
+    @ObservationIgnored private var watchedTargetKey: WatchedTargetKey?
+    @ObservationIgnored private var watchStopTask: Task<Void, Never>?
+    /// A holder this workspace already took over, ignored until the device catalog catches up.
+    private var dismissedHolder: WatchedTargetKey?
+
+    /// The holder the daemon's device catalog reports for `inUseByOtherTrail`, excluding one this
+    /// workspace already took over while waiting for the catalog push.
+    var catalogHolder: TrailDeviceHolder? {
+        guard device.displayState == .inUseByOtherTrail, let holder = device.holder else { return nil }
+        if dismissedHolder == WatchedTargetKey(holder) { return nil }
+        return holder
+    }
+
+    /// The other Trail on this Mac holding this device when this workspace is eligible to watch
+    /// it; nil while inactive, powering, taking over, or driving the device itself.
+    var watchedHolder: TrailDeviceHolder? {
+        guard !isBeingDeleted, !isTakingOver, takeOverTask == nil else { return nil }
+        switch state {
+        case .idle, .stopped, .starting, .stopping, .restarting, .ready:
+            return nil
+        case .notInUse, .probing, .inputUnavailable, .failed:
+            return foreignHolder ?? catalogHolder
+        }
+    }
+
+    /// Another Trail's live screen of this device is showing, watch-only: a frame has arrived and
+    /// the watch stream is up. While false, the held-by-another-Trail card covers the screen.
+    var isWatchingOtherTrail: Bool {
+        guard let watchStream else { return false }
+        return watchStream.hasPresentedFrame && !Self.streamIsDown(watchStream)
+    }
+
+    private func syncWatch() {
+        guard let target = watchedHolder, !target.dataHome.isEmpty else {
+            stopWatchStream()
+            return
+        }
+        let key = WatchedTargetKey(target)
+        guard watchedTargetKey != key || watchStream == nil else { return }
+        stopWatchStream()
+        let session = MirrorStreamSession(
+            deviceID: device.id,
+            host: DesktopWatchStreamHost(service: service, holderDataHome: target.dataHome),
+            requiresVisibleSurface: requiresVisibleMirror
+        )
+        watchStream = session
+        watchedTargetKey = key
+        session.start()
+    }
+
+    @discardableResult
+    private func detachWatchStream() -> MirrorStreamSession? {
+        let old = watchStream
+        watchStream = nil
+        watchedTargetKey = nil
+        return old
+    }
+
+    private func stopWatchStream() {
+        guard let old = detachWatchStream() else { return }
+        let previous = watchStopTask
+        watchStopTask = Task {
+            await previous?.value
+            await old.stop()
+        }
+    }
+
+    private func stopWatchStreamAndWait() async {
+        let old = detachWatchStream()
+        let pending = watchStopTask
+        watchStopTask = nil
+        await pending?.value
+        await old?.stop()
+    }
+
     /// Takes the device over from the other Trail that drives it (the user clicked Take Over):
-    /// that Trail ends its Session, then this workspace opens the device again.
+    /// any active watch stream closes first, that Trail ends its Session, then this workspace
+    /// opens the device again.
     func takeOverDevice() {
         guard takeOverTask == nil else { return }
+        let takenHolder = watchedHolder.map(WatchedTargetKey.init)
         isTakingOver = true
         presentedError = nil
         let deviceID = device.id
+        let activeWatch = detachWatchStream()
+        let pendingWatchStop = watchStopTask
+        watchStopTask = nil
         takeOverTask = Task { [weak self] in
             guard let self else { return }
             defer {
                 takeOverTask = nil
                 isTakingOver = false
+                syncWatch()
             }
+            await pendingWatchStop?.value
+            await activeWatch?.stop()
+            guard !Task.isCancelled else { return }
             do {
                 try await service.takeOverDevice(deviceID: deviceID)
             } catch {
@@ -797,6 +924,7 @@ final class DeviceWorkspaceController {
                 return
             }
             guard !Task.isCancelled else { return }
+            dismissedHolder = takenHolder
             stream.retry()
             start()
         }
@@ -898,9 +1026,10 @@ final class DeviceWorkspaceController {
     }
 
     /// The live screen is independent of input readiness: it shows while probing and after an
-    /// input-readiness failure.
+    /// input-readiness failure, and mounts while watching another Trail so the first frame can land.
     var showsLiveScreen: Bool {
-        switch state {
+        if watchStream != nil { return true }
+        return switch state {
         case .probing, .inputUnavailable, .ready: true
         // A device that restarts inside its Session keeps streaming: the mirror shows the boot.
         case .restarting: restartKeepsMirror || stream.state.isLive
@@ -914,10 +1043,12 @@ final class DeviceWorkspaceController {
         let pendingDeviceStop = deviceStopTask
         let pendingDeviceRestart = deviceRestartTask
         let pendingCameraColdBoot = cameraColdBootTask
+        let pendingTakeOver = takeOverTask
         pendingStart?.cancel()
         pendingDeviceStop?.cancel()
         pendingDeviceRestart?.cancel()
         pendingCameraColdBoot?.cancel()
+        pendingTakeOver?.cancel()
         cableNotices.dismiss()
         startTask = nil
         deviceStopTask = nil
@@ -934,8 +1065,11 @@ final class DeviceWorkspaceController {
         await pendingDeviceStop?.value
         await pendingDeviceRestart?.value
         await pendingCameraColdBoot?.value
+        await pendingTakeOver?.value
+        await stopWatchStreamAndWait()
         await quiesceLocalOwners()
         crashes.stop()
+        dismissedHolder = nil
         state = .idle
     }
 

@@ -116,7 +116,9 @@ public protocol DeviceCanvasModel: AnyObject, Observable {
     var deviceFrame: DeviceFrameController { get }
     /// Who else uses the device: the ring around it and the presence pill.
     var presence: DevicePresenceController { get }
-    /// The other Trail whose screen this client is watching, if any.
+    /// The other Trail on this Mac whose screen of this device shows, watch-only, as the person
+    /// tells it apart; nil when not watching. The bottom pill names it and offers Take Over
+    /// (`DeviceCanvasAction.surface(.takeOver)`).
     var watchedTrailName: String? { get }
     /// The device's screen as the daemon last reported it.
     var screenGeometry: MirrorScreenGeometry? { get }

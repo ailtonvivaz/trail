@@ -239,6 +239,9 @@ public struct DeviceSurfaceInput: Equatable, Sendable {
     public var cachedFrameIsOverdue: Bool
     public var isTakingOver: Bool
     public var holder: DeviceSurfaceHolder?
+    /// The live screen of the Session the other Trail (`holder`, or the usage's) has is shown,
+    /// watch-only: no card over it, the holder goes to the bottom pill.
+    public var watchingOtherTrail: Bool
     /// A physical device that failed to open because it cannot be reached: why, instead of the
     /// generic failure.
     public var physicalGuidance: DeviceSurfaceGuidance?
@@ -253,6 +256,7 @@ public struct DeviceSurfaceInput: Equatable, Sendable {
         cachedFrameIsOverdue: Bool = false,
         isTakingOver: Bool = false,
         holder: DeviceSurfaceHolder? = nil,
+        watchingOtherTrail: Bool = false,
         physicalGuidance: DeviceSurfaceGuidance? = nil,
         mirror: Mirror = .connecting,
         mirrorPaused: Bool = false
@@ -263,6 +267,7 @@ public struct DeviceSurfaceInput: Equatable, Sendable {
         self.cachedFrameIsOverdue = cachedFrameIsOverdue
         self.isTakingOver = isTakingOver
         self.holder = holder
+        self.watchingOtherTrail = watchingOtherTrail
         self.physicalGuidance = physicalGuidance
         self.mirror = mirror
         self.mirrorPaused = mirrorPaused
@@ -278,7 +283,8 @@ extension DeviceSurface {
         switch input.power {
         case .idle: return input.showsCachedFrame ? keptPictureSurface : .preparing
         case .stopped: return .off
-        case let .notInUse(usage): return notInUse(usage, isTakingOver: input.isTakingOver)
+        case let .notInUse(usage):
+            return notInUse(usage, isTakingOver: input.isTakingOver, watching: input.watchingOtherTrail)
         case .starting: return .starting
         case .stopping: return .stopping
         // The card from the click until the device is back, on every platform: the Android
@@ -289,9 +295,10 @@ extension DeviceSurface {
         case .failed, .probing, .inputUnavailable, .ready: break
         }
         // Another Trail drives the device: say who, and offer to take it over, instead of
-        // reconnecting or failing.
+        // reconnecting or failing. While its screen shows, nothing covers it (the bottom pill
+        // says who and offers Take Over).
         if input.isTakingOver { return .takingOver }
-        if let holder = input.holder { return .heldByOtherTrail(holder) }
+        if let holder = input.holder { return input.watchingOtherTrail ? nil : .heldByOtherTrail(holder) }
         if case let .failed(failure) = input.power {
             if let guidance = input.physicalGuidance { return .physicalUnavailable(guidance) }
             return .workspaceFailed(failure)
@@ -317,9 +324,9 @@ extension DeviceSurface {
         return nil
     }
 
-    private static func notInUse(_ usage: DeviceSurfaceUsage, isTakingOver: Bool) -> DeviceSurface {
+    private static func notInUse(_ usage: DeviceSurfaceUsage, isTakingOver: Bool, watching: Bool) -> DeviceSurface? {
         if isTakingOver { return .takingOver }
-        if let holder = usage.holder { return .heldByOtherTrail(holder) }
+        if let holder = usage.holder { return watching ? nil : .heldByOtherTrail(holder) }
         if usage.isRequestingUse { return .usageOpening }
         // Gone with no route that comes back by itself (it was on the cable alone): unavailable,
         // even while the use request waits for the plug.
