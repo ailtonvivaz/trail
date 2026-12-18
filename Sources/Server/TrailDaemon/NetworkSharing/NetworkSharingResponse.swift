@@ -39,18 +39,21 @@ enum NetworkSharingResponse {
         ])
     }
 
-    /// The automatic proxy file: the domains through this Mac, everything else straight out. A domain also
-    /// goes straight out while this Mac does not answer, so a public site keeps opening with Trail closed.
+    /// The automatic proxy file: the hosts listed go through this Mac, everything else straight out. A listed
+    /// host never goes straight out: it is one only the Mac's network reaches, and a device that falls back to
+    /// a direct connection when this Mac does not answer keeps using it for minutes, reaching the wrong server.
     static func proxyFile(domains: [String], macHost: String, port: Int) -> [UInt8] {
-        // Normalized domains hold only letters, digits, hyphens, underscores and dots.
+        // Normalized entries hold only letters, digits, hyphens, underscores, dots and `*`: `shExpMatch` reads them
+        // as the glob they are. This Mac checks every host again before it relays.
         let list = domains.map { "\"\($0)\"" }.joined(separator: ", ")
         return response("200 OK", headers: ["Content-Type: application/x-ns-proxy-autoconfig"], body: """
         function FindProxyForURL(url, host) {
           var domains = [\(list)];
           host = host.toLowerCase();
+          if (host.charAt(host.length - 1) === ".") host = host.slice(0, -1);
           if (host === "\(NetworkSharingRequest.checkHost)") return "PROXY \(macHost):\(port)";
           for (var i = 0; i < domains.length; i++) {
-            if (host === domains[i] || dnsDomainIs(host, "." + domains[i])) return "PROXY \(macHost):\(port); DIRECT";
+            if (shExpMatch(host, domains[i])) return "PROXY \(macHost):\(port)";
           }
           return "DIRECT";
         }

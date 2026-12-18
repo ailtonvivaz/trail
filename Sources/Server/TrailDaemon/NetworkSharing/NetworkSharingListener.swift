@@ -260,6 +260,8 @@ final class NetworkSharingConnectionHandler: ChannelInboundHandler, @unchecked S
     private var received = ByteBuffer()
     private var asked = false
     private var relaying = false
+    /// The device the relay being opened is for.
+    private var relayDeviceID: String?
     private var deadline: Scheduled<Void>?
 
     init(
@@ -347,14 +349,8 @@ final class NetworkSharingConnectionHandler: ChannelInboundHandler, @unchecked S
 
     private func relay(_ channel: any Channel, deviceID: String, host: String, port: Int, preface: [UInt8]?) {
         guard channel.isActive else { return }
+        relayDeviceID = deviceID
         connections.mark(channel, as: .init(deviceID: deviceID, host: host))
-        let service = service
-        // One task, so the count never sees the close before the open.
-        Task {
-            if await !service.relayOpened(deviceID: deviceID, host: host) { channel.close(promise: nil) }
-            _ = await channel.closeFuture.asResult()
-            await service.relayClosed(deviceID: deviceID)
-        }
         if NetworkDirectDNS.isIPLiteral(host) {
             dialUpstream(channel, host: host, target: host, port: port, preface: preface, resolution: .literal)
             return
@@ -392,6 +388,9 @@ final class NetworkSharingConnectionHandler: ChannelInboundHandler, @unchecked S
                         "classification": .public(NetworkDirectDNS.AddressClassification.public),
                         "resolution": .public(NetworkDirectDNS.ResolutionSource.directDNS),
                     ])
+                    // A listed host is one only this Mac's network reaches. Its public address is the edge that
+                    // does not know the device: the device is better off failing now and retrying.
+                    return self.respond(NetworkSharingResponse.unavailable, channel: channel)
                 }
                 self.logger.debug("Network sharing resolved a shared domain via direct UDP DNS", [
                     "host": .private(host),
@@ -476,6 +475,8 @@ final class NetworkSharingConnectionHandler: ChannelInboundHandler, @unchecked S
                 "classification": .public(NetworkDirectDNS.AddressClassification.public),
                 "resolution": .public(NetworkDirectDNS.ResolutionSource.systemFallback),
             ])
+            upstream.close(promise: nil)
+            return respond(NetworkSharingResponse.unavailable, channel: channel)
         }
         let resolutionLabel: StaticString = switch resolution {
         case .literal: "literal"
@@ -499,6 +500,15 @@ final class NetworkSharingConnectionHandler: ChannelInboundHandler, @unchecked S
             return channel.close(promise: nil)
         }
         relaying = true
+        // The device is in use once it has a server on the other end, not while its relay is still opening or
+        // was refused. One task, so the count never sees the close before the open.
+        let service = service
+        guard let deviceID = relayDeviceID else { return upstream.close(promise: nil) }
+        Task {
+            if await !service.relayOpened(deviceID: deviceID, host: host) { channel.close(promise: nil) }
+            _ = await channel.closeFuture.asResult()
+            await service.relayClosed(deviceID: deviceID)
+        }
         var toServer = ByteBuffer(bytes: preface ?? [])
         toServer.writeBuffer(&received)
         if toServer.readableBytes > 0 { upstream.writeAndFlush(toServer, promise: nil) }
