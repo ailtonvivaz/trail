@@ -43,6 +43,7 @@ public struct ScenarioControlPill: View {
     }
 
     private var expanded: Bool { showsSteps && isOpen }
+    private var systemImage: String { expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right" }
     private var maximumWidth: CGFloat { density == .pointer ? 300 : 380 }
     /// Under this the count goes and Stop is its symbol.
     private var tightWidth: CGFloat { density == .pointer ? 220 : 290 }
@@ -140,7 +141,7 @@ public struct ScenarioControlPill: View {
             Label {
                 Text(expanded ? LocalizedStringResource("scenario.pill.collapse") : "scenario.pill.expand")
             } icon: {
-                Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                Image(systemName: systemImage)
                     .contentTransition(.symbolEffect(.replace))
             }
         }

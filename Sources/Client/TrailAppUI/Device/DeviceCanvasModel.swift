@@ -145,14 +145,14 @@ extension DeviceCanvasModel {
         guard let run = presence.finishedScenario else { return nil }
         let presence = presence
         let open = openScenario
-        let (symbol, title): (String, LocalizedStringResource) = switch run.verdict {
-        case "passed": ("checkmark.circle", "scenario.toast.passed")
-        case "cancelled": ("stop.circle", "scenario.toast.stopped")
-        default: ("xmark.circle", Self.failureTitle(run, canOpen: open != nil))
+        let title: LocalizedStringResource = switch run.verdict {
+        case "passed": "scenario.toast.passed"
+        case "cancelled": "scenario.toast.stopped"
+        default: Self.failureTitle(run, canOpen: open != nil)
         }
         return CanvasToast(
             id: "scenario-\(run.id)",
-            leading: .symbol(symbol),
+            leading: .symbol(run.systemImage),
             title: title,
             // A failure waits to be read.
             lifetime: run.verdict == "failed" ? nil : .seconds(6),
@@ -192,4 +192,9 @@ extension DeviceCanvasModel {
         case .idle, .connecting, .closed, .failed: return true
         }
     }
+}
+
+extension TrailScenarioRun {
+    /// How the Run ended, as a symbol.
+    var systemImage: String { verdict == "passed" ? "checkmark.circle" : verdict == "cancelled" ? "stop.circle" : "xmark.circle" }
 }
