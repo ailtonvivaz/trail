@@ -410,7 +410,13 @@ public final class MirrorRemoteTouches {
 
     public var isEmpty: Bool { touches.isEmpty }
 
+    /// A restricted screen can receive previews of gestures the device will reject.
+    public var isSuppressed = false {
+        didSet { if isSuppressed { clear() } }
+    }
+
     public func receive(_ touch: ScreenTouch) {
+        guard !isSuppressed else { return }
         if touch.author != nil, touch.kind != .pointer || touch.contacts.contains(where: { $0.phase == .began }) {
             receivedCount += 1
         }

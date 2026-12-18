@@ -183,6 +183,11 @@ public final class DevicePresenceController {
     public func notifyBlockedInput() {
         guard isLocked else { return }
         nudgeCount += 1
+        playBlockedInputHaptic()
+    }
+
+    /// A device restriction uses the same pulse without nudging the agent control pill.
+    public func playBlockedInputHaptic() {
         hapticTask?.cancel()
         hapticTask = PlatformHaptics.playBlockedControlNudge()
     }

@@ -1058,26 +1058,15 @@ final class DeviceWorkspaceController {
 
     @discardableResult
     func pointerBegan(at point: CGPoint) -> Bool {
-        guard isReady,
-              !biometrics.isEnrollingOnDevice,
-              operationTask == nil,
-              !foldDriver.isRefreshingGeometry
-        else { return false }
-        return pointerPump.begin(
-            at: point,
-            sender: { [stream] event in
-                try await stream.sendPointer(event)
-            },
-            onFailure: { [weak self] error in
-                self?.handlePointerFailure(error)
-            }
-        )
+        pointerBegan(at: [point])
     }
 
-    /// A multi-finger gesture (one finger per point, fixed until it ends): the same gate as the
-    /// single finger's `pointerBegan(at:)`.
     @discardableResult
     func pointerBegan(at points: [CGPoint]) -> Bool {
+        if let block = touchBlock {
+            notifyBlockedTouch(block)
+            return false
+        }
         guard isReady,
               !biometrics.isEnrollingOnDevice,
               operationTask == nil,
@@ -2015,10 +2004,27 @@ final class DeviceWorkspaceController {
         return true
     }
 
+    enum TouchBlock {
+        case controlled(NSColor)
+        case voiceOver
+
+        var color: NSColor {
+            switch self {
+            case let .controlled(color): color
+            case .voiceOver: .systemRed
+            }
+        }
+    }
+
+    var touchBlock: TouchBlock? {
+        if let color = presence.ringColor { return .controlled(color) }
+        return stream.remoteTouches.isSuppressed ? .voiceOver : nil
+    }
+
     private(set) var voiceOverTouchToast: CanvasToast?
 
     /// The mirror follows the switch even when the screen reader inspector is closed.
-    func followVoiceOverTouchIndicator(update: (Bool) -> Void) async {
+    func followVoiceOverTouchIndicator() async {
         guard device.platform == .iOS, !device.isPhysical,
               let major = device.runtimeVersion?.split(separator: ".").first.flatMap({ Int($0) }),
               major < 27 else { return }
@@ -2026,7 +2032,7 @@ final class DeviceWorkspaceController {
             for try await event in await service.observeScreenReader(deviceID: device.id) {
                 guard !Task.isCancelled else { return }
                 if case let .value(.success(reading)) = event {
-                    update(reading.state.enabled)
+                    stream.remoteTouches.isSuppressed = reading.state.enabled
                     if !reading.state.enabled { voiceOverTouchToast = nil }
                 }
             }
@@ -2035,14 +2041,23 @@ final class DeviceWorkspaceController {
         }
     }
 
+    private func notifyBlockedTouch(_ block: TouchBlock) {
+        guard case .voiceOver = block else {
+            presence.notifyBlockedInput()
+            return
+        }
+        presence.playBlockedInputHaptic()
+        voiceOverTouchToast = CanvasToast(
+            id: "voiceover-touch", leading: .symbol("hand.raised"),
+            title: "error.ios_simulator_voiceover_touch_unsupported",
+            closable: false, dismiss: { [weak self] in self?.voiceOverTouchToast = nil }
+        )
+    }
+
     private func handlePointerFailure(_ error: any Error) {
         if let failure = error as? TrailClientError,
            failure.details.contains(where: { $0.key == "reason" && $0.value == "ios_simulator_voiceover_touch_unsupported" }) {
-            voiceOverTouchToast = CanvasToast(
-                id: "voiceover-touch", leading: .symbol("hand.raised"),
-                title: "error.ios_simulator_voiceover_touch_unsupported",
-                closable: false, dismiss: { [weak self] in self?.voiceOverTouchToast = nil }
-            )
+            notifyBlockedTouch(.voiceOver)
             return
         }
         let mapped = PresentationError.map(error)
