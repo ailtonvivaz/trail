@@ -16120,19 +16120,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Touch with VoiceOver requires iOS 27 or later."
+            "value" : "Touch with VoiceOver requires iOS 27+"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O toque com VoiceOver exige iOS 27 ou posterior."
+            "value" : "Toque com VoiceOver requer iOS 27+"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "旁白触控手势需要 iOS 27 或更高版本。"
+            "value" : "旁白触控手势需要 iOS 27 或更高版本"
           }
         }
       }

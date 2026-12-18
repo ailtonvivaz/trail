@@ -109,6 +109,12 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
                 .onPreferenceChange(DeviceControlsOverhang.self) { controlsOverhang = $0 }
                 // Follows who controls the device while the canvas is shown.
                 .task(id: ObjectIdentifier(model)) { await model.presence.follow() }
+                .task(id: model.canvasStream?.state.acceptsInput == true ? ObjectIdentifier(model) : nil) {
+                    let device = model.canvasDevice
+                    guard device.platform == .ios, !device.isPhysical,
+                          let stream = model.canvasStream, stream.state.acceptsInput else { return }
+                    await model.presence.followTouchRestriction(version: device.runtimeVersion, touches: stream.remoteTouches)
+                }
                 // Every toast, in one place: right above the controls, never over them.
                 .overlay(alignment: .top) {
                     CanvasToastHost(toast: model.canvasToast, spacing: layout.spacing + controlsOverhang)

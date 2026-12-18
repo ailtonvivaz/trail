@@ -1064,7 +1064,7 @@ final class DeviceWorkspaceController {
     @discardableResult
     func pointerBegan(at points: [CGPoint]) -> Bool {
         if let block = touchBlock {
-            notifyBlockedTouch(block)
+            presence.notifyBlockedTouch(block)
             return false
         }
         guard isReady,
@@ -2004,62 +2004,8 @@ final class DeviceWorkspaceController {
         return true
     }
 
-    enum TouchBlock {
-        case controlled(NSColor)
-        case voiceOver
-
-        var color: NSColor {
-            switch self {
-            case let .controlled(color): color
-            case .voiceOver: .systemRed
-            }
-        }
-    }
-
-    var touchBlock: TouchBlock? {
-        if let color = presence.ringColor { return .controlled(color) }
-        return stream.remoteTouches.isSuppressed ? .voiceOver : nil
-    }
-
-    private(set) var voiceOverTouchToast: CanvasToast?
-
-    /// The mirror follows the switch even when the screen reader inspector is closed.
-    func followVoiceOverTouchIndicator() async {
-        guard device.platform == .iOS, !device.isPhysical,
-              let major = device.runtimeVersion?.split(separator: ".").first.flatMap({ Int($0) }),
-              major < 27 else { return }
-        do {
-            for try await event in await service.observeScreenReader(deviceID: device.id) {
-                guard !Task.isCancelled else { return }
-                if case let .value(.success(reading)) = event {
-                    stream.remoteTouches.isSuppressed = reading.state.enabled
-                    if !reading.state.enabled { voiceOverTouchToast = nil }
-                }
-            }
-        } catch {
-            DesktopLog.runtime.debug("Mirror VoiceOver observation ended error=\(error: error)")
-        }
-    }
-
-    private func notifyBlockedTouch(_ block: TouchBlock) {
-        guard case .voiceOver = block else {
-            presence.notifyBlockedInput()
-            return
-        }
-        presence.playBlockedInputHaptic()
-        voiceOverTouchToast = CanvasToast(
-            id: "voiceover-touch", leading: .symbol("hand.raised"),
-            title: "error.ios_simulator_voiceover_touch_unsupported",
-            closable: false, dismiss: { [weak self] in self?.voiceOverTouchToast = nil }
-        )
-    }
-
     private func handlePointerFailure(_ error: any Error) {
-        if let failure = error as? TrailClientError,
-           failure.details.contains(where: { $0.key == "reason" && $0.value == "ios_simulator_voiceover_touch_unsupported" }) {
-            notifyBlockedTouch(.voiceOver)
-            return
-        }
+        if presence.handleTouchRejection(error) { return }
         let mapped = PresentationError.map(error)
         inputState = .failed(mapped)
         presentedError = mapped

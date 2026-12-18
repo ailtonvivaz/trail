@@ -82,7 +82,7 @@ struct MirrorInputSurface: ViewModifier {
                 touch.clear()
                 entryWait = nil
             }
-            .onChange(of: workspace.presence.isLocked) { _, controlled in
+            .onChange(of: workspace.refusesInput) { _, controlled in
                 guard controlled else { return }
                 mirrorFocused = false
                 textPump.cancel()
@@ -90,10 +90,6 @@ struct MirrorInputSurface: ViewModifier {
             .onChange(of: textInputOwnership) { _, _ in
                 mirrorFocused = false
                 textPump.cancel()
-            }
-            .task(id: workspace.mirrorTakesTouches) {
-                guard workspace.mirrorTakesTouches else { return }
-                await workspace.followVoiceOverTouchIndicator()
             }
             .task(id: textInputOwnership) {
                 await maintainTextInputOwnership(textInputOwnership)
@@ -236,7 +232,7 @@ struct MirrorInputSurface: ViewModifier {
                     viewPoint != nil
                         && interactionPolicy.route(.pointerBegan) == .device
                         && workspace.mirrorTakesTouches
-                        && !workspace.presence.isLocked
+                        && !workspace.refusesInput
                 },
                 began: { [workspace] in workspace.pointerBegan(at: $0) },
                 moved: { [workspace] in workspace.pointerMoved(to: $0) },
@@ -326,7 +322,7 @@ struct MirrorInputSurface: ViewModifier {
               !gestureSuppressed,
               interactionPolicy.route(.pointerBegan) == .device,
               workspace.mirrorTakesTouches,
-              !workspace.presence.isLocked
+              !workspace.refusesInput
         else { return nil }
         return MirrorTouchPointer.style(shape: pointerShape, pressed: pointerActive)
     }
@@ -362,8 +358,8 @@ struct MirrorInputSurface: ViewModifier {
               workspace.isReady,
               interactionPolicy.route(.type) == .device
         else { return .ignored }
-        if workspace.presence.isLocked {
-            workspace.presence.notifyBlockedInput()
+        if workspace.refusesInput {
+            workspace.notifyBlockedInput()
             return .handled
         }
         guard let input = ScreenKeyboardInputMapper.input(

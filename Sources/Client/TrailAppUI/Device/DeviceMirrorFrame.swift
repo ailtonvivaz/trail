@@ -59,8 +59,8 @@ struct DeviceMirrorFrame<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vi
                     DeviceShellView(
                         frame: frame,
                         onHardwareButton: isLive ? { [model] button, phase in
-                            if model.presence.isLocked {
-                                if phase == .down { model.presence.notifyBlockedInput() }
+                            if model.refusesInput {
+                                if phase == .down { model.notifyBlockedInput() }
                                 return
                             }
                             model.hardwareButton(button, phase: phase)

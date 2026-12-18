@@ -2,6 +2,7 @@ import Foundation
 import TrailClient
 
 public protocol DevicePresenceServicing: Sendable {
+    func observeMirrorReader(deviceID: String) async -> AsyncThrowingStream<AppObserved<Bool?>, any Error>
     /// Who uses the device (`deviceDrivers` topic): every CLI, MCP server and Trail
     /// Desktop holding it, this app included, each until 15 s after it lets go. The current list,
     /// then every change; the client below reconnects and resubscribes on its own.
@@ -21,6 +22,10 @@ public protocol DevicePresenceServicing: Sendable {
 }
 
 extension DevicePresenceServicing {
+    public func observeMirrorReader(deviceID: String) async -> AsyncThrowingStream<AppObserved<Bool?>, any Error> {
+        AsyncThrowingStream { $0.finish() }
+    }
+
     /// Services without the observation channel (previews, tests) show nobody.
     public func observeDeviceDrivers(
         deviceID _: String

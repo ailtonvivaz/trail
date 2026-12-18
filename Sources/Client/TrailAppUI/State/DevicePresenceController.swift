@@ -192,6 +192,49 @@ public final class DevicePresenceController {
         hapticTask = PlatformHaptics.playBlockedControlNudge()
     }
 
+    public private(set) var touchToast: CanvasToast?
+    public private(set) var touchWarningCount = 0
+
+    /// Only legacy simulators need the reader topic outside the accessibility inspector.
+    public func followTouchRestriction(version: String?, touches: MirrorRemoteTouches) async {
+        guard let major = version?.split(separator: ".").first.flatMap({ Int($0) }), major < 27 else { return }
+        do {
+            for try await event in await service.observeMirrorReader(deviceID: deviceID) {
+                guard !Task.isCancelled else { return }
+                if case let .value(enabled?) = event {
+                    touches.isSuppressed = enabled
+                    if !enabled { touchToast = nil }
+                }
+            }
+        } catch {
+            AppUILog.presence.debug("Mirror reader observation ended error=\(error: error)")
+        }
+    }
+
+    public func notifyBlockedTouch(_ block: MirrorTouchBlock) {
+        switch block {
+        case .controlled: notifyBlockedInput()
+        case .watchingOtherTrail: notifyBlockedInput(watchingOtherTrail: true)
+        case .voiceOver:
+            playBlockedInputHaptic()
+            touchWarningCount += 1
+            touchToast = CanvasToast(
+                id: "voiceover-touch", leading: .symbol("hand.raised"),
+                title: "error.ios_simulator_voiceover_touch_unsupported",
+                closable: false, dismiss: { [weak self] in self?.touchToast = nil }
+            )
+        }
+    }
+
+    /// The daemon can see a switch change before the mirror's observation arrives.
+    public func handleTouchRejection(_ error: any Error) -> Bool {
+        guard let failure = error as? TrailClientError,
+              failure.details.contains(where: { $0.key == "reason" && $0.value == "ios_simulator_voiceover_touch_unsupported" })
+        else { return false }
+        notifyBlockedTouch(.voiceOver)
+        return true
+    }
+
     private func apply(_ value: DeviceDrivers, ownInstanceID: String) {
         let others = value.excluding(instanceID: ownInstanceID)
         for driver in others {

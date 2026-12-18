@@ -28,6 +28,20 @@ extension AppObservation {
         stream(client.observe(.deviceArt), topic: "deviceArt") { $0 }
     }
 
+    public static func mirrorReader(
+        _ client: TrailClient, deviceID: String
+    ) -> AsyncThrowingStream<AppObserved<Bool?>, any Error> {
+        stream(
+            client.observe(TrailObservationTopic<TrailObservedReading<ScreenReaderStateResult>>.screenReader(
+                deviceID: deviceID
+            )),
+            topic: "screenReader"
+        ) { reading in
+            guard case let .available(result) = reading else { return nil }
+            return result.state.enabled
+        }
+    }
+
     /// The `deviceDrivers` topic: who uses the device.
     public static func deviceDrivers(
         _ client: TrailClient,

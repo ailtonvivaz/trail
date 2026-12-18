@@ -806,6 +806,7 @@ final class RemoteDeviceWorkspace {
     }
 
     private func inputFailed(_ error: any Error) {
+        if presence.handleTouchRejection(error) { return }
         // The stream reconnects by itself; the gesture is simply lost.
         Self.log.error("Input failed device=\(self.device.id.stringValue, privacy: .id) \(error: error)")
         // While the mirror link is not live, the reconnecting notice already says it.

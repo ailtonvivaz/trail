@@ -9018,19 +9018,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Touch gestures with VoiceOver aren’t available on this simulator. Turn off VoiceOver to use touch."
+            "value": "Touch with VoiceOver requires iOS 27+"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gestos de toque com VoiceOver não estão disponíveis neste simulador. Desative o VoiceOver para usar o toque."
+            "value": "Toque com VoiceOver requer iOS 27+"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此模拟器不支持旁白触控手势。关闭旁白后即可使用触控。"
+            "value": "旁白触控手势需要 iOS 27 或更高版本"
           }
         }
       }
