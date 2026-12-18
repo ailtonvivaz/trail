@@ -76,10 +76,10 @@ struct NetworkSharingDisableCommand: AsyncParsableCommand {
 struct NetworkSharingAddDomainCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "add-domain",
-        abstract: "Send a domain and its subdomains through this Mac."
+        abstract: "Send a host, or the hosts a pattern with * matches, through this Mac."
     )
 
-    @Argument(help: "Host name, such as hml.example.com.")
+    @Argument(help: "A host name, or a pattern where * is any characters: hml.example.com is that host only, '*.example.com' its subdomains, 'hml-*.example.com' the hosts that match. Quote a pattern.")
     var domain: String
 
     @Flag(name: .long, help: "Emit one stable JSON result envelope.")

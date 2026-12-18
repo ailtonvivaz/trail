@@ -1,4 +1,5 @@
 import Foundation
+import JavaScriptCore
 import NIOCore
 import NIOPosix
 import Synchronization
@@ -11,7 +12,10 @@ struct NetworkSharingParsingTests {
     @Test("A domain is the host name in what the person typed", arguments: [
         ("hml.example.com", "hml.example.com"),
         ("  https://HML.Example.com:8443/path?a=1 ", "hml.example.com"),
-        ("*.example.com.", "example.com"),
+        ("*.example.com.", "*.example.com"),
+        ("https://HML-*.Example.com/x", "hml-*.example.com"), ("*-api.example.com", "*-api.example.com"),
+        ("*", nil), ("*.com", nil), ("example.*", nil), ("*.*.com", nil), ("a*b*.example.com", "a*b*.example.com"),
+        ("ex**ample.com", nil), ("ex**.example.com", "ex**.example.com"), ("a?.example.com", nil), ("[a].example.com", nil),
         ("localhost", nil), ("192.0.2.10", nil), ("", nil), ("a..b", nil), ("-a.example.com", nil),
         ("exa mple.com", nil), ("example.com\"];alert(1)", nil),
     ] as [(String, String?)])
@@ -19,13 +23,52 @@ struct NetworkSharingParsingTests {
         #expect(NetworkSharingDomains.normalized(text) == domain)
     }
 
-    @Test("A domain covers itself and its subdomains, not names that only end alike")
-    func covers() {
-        let domains = ["example.com"]
-        #expect(NetworkSharingDomains.cover("example.com", domains: domains))
-        #expect(NetworkSharingDomains.cover("API.Example.com.", domains: domains))
-        #expect(!NetworkSharingDomains.cover("badexample.com", domains: domains))
-        #expect(!NetworkSharingDomains.cover("example.com.evil.test", domains: domains))
+    /// (entry, host, covered). One table for the relay check and for the proxy file's JavaScript.
+    static let coverage: [(String, String, Bool)] = [
+        ("example.com", "example.com", true), ("example.com", "EXAMPLE.com.", true),
+        ("example.com", "api.example.com", false), ("example.com", "badexample.com", false),
+        ("*.example.com", "api.example.com", true), ("*.example.com", "a.b.example.com", true),
+        ("*.example.com", "example.com", false), ("*.example.com", ".example.com", false),
+        ("*.example.com", "api.example.com.evil.test", false), ("*.example.com", "badexample.com", false),
+        ("hml-*.example.com", "hml-api.example.com", true), ("hml-*.example.com", "hml-.example.com", false),
+        ("hml-*.example.com", "hml-a.b.example.com", true), ("hml-*.example.com", "hom-api.example.com", false),
+        ("hml-*.example.com", "xhml-api.example.com", false), ("hml-*.example.com", "hml-api.example.com.evil.test", false),
+        ("*-api.example.com", "x-api.example.com", true), ("*-api.example.com", "x-api.example.com.evil.test", false),
+        ("*-api.example.com", "evil.test/x-api.example.com", false), ("*-api.example.com", "-api.example.com", false),
+        ("*-api.example.com", "x-api.example.com?a.example.com", false), ("*-api.example.com", "x_api.example.com", false),
+        ("a*b*c.example.com", "abc.example.com", true), ("a*b*c.example.com", "axxbxxc.example.com", true),
+        ("a*b*c.example.com", "acb.example.com", false), ("a*b*c.example.com", "ab.example.com", false),
+        ("a*a.example.com", "a.example.com", false), ("a*a.example.com", "aa.example.com", true),
+        ("hml-api.example.com", "hml-api.example.com", true), ("hml-api.example.com", "x.hml-api.example.com", false),
+        ("*.example.com", "a..example.com", false), ("ex**.example.com", "exa.example.com", true), ("*.example.com", "a b.example.com", false),
+    ]
+
+    @Test("An entry covers the hosts its pattern says and nothing that only ends alike", arguments: coverage)
+    func covers(entry: String, host: String, covered: Bool) {
+        #expect(NetworkSharingDomains.cover(host, domains: [entry]) == covered)
+    }
+
+    /// A device hands the proxy file host names its system already parsed; the rows that are not host names are
+    /// the relay check's alone.
+    @Test("The proxy file sends the same hosts through this Mac as the relay check allows", arguments: coverage.filter { NetworkSharingDomains.isHostName($0.1) })
+    func proxyFileAgrees(entry: String, host: String, covered: Bool) throws {
+        let context = try #require(JSContext())
+        // `shExpMatch` is the device's; this one follows the PAC definition (`*` any run, `?` one character).
+        context.evaluateScript("""
+        function shExpMatch(text, glob) {
+          var pattern = glob.replace(/[.+^${}()|[\\]\\\\]/g, "\\\\$&").replace(/\\*/g, ".*").replace(/\\?/g, ".");
+          return new RegExp("^" + pattern + "$").test(text);
+        }
+        """)
+        let file = String(decoding: NetworkSharingResponse.proxyFile(domains: [entry], macHost: "192.0.2.1", port: 7412), as: UTF8.self)
+        let script = String(try #require(file.components(separatedBy: "\r\n\r\n").last))
+        context.evaluateScript(script)
+        let answer = context.evaluateScript("FindProxyForURL('https://x/', \(Self.quoted(host)))")?.toString()
+        #expect(answer == (covered ? "PROXY 192.0.2.1:7412" : "DIRECT"))
+    }
+
+    private static func quoted(_ text: String) -> String {
+        "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
     @Test("CONNECT asks for a tunnel, an absolute URL is forwarded, a path is for this Mac")
@@ -174,12 +217,14 @@ struct NetworkSharingServiceTests {
     @Test("The proxy relays only for the IP that fetched its file, and only to the domains")
     func relaysForKnownDevices() async throws {
         let fixture = try await Fixture.sharing()
+        _ = try await fixture.service.addDomain("*.example.com")
         let code = try await fixture.addDevice(from: Self.phone)
         #expect(await fixture.connect("api.example.com", from: Self.phone) == nil)
 
         let file = try await fixture.text("/\(code)", from: Self.phone)
-        #expect(file.contains(#"var domains = ["example.com"];"#))
-        #expect(file.contains("PROXY \(Self.mac):\(NetworkSharingService.defaultPort); DIRECT"))
+        #expect(file.contains(#"var domains = ["example.com", "*.example.com"];"#))
+        #expect(file.contains(#"return "PROXY \#(Self.mac):\#(NetworkSharingService.defaultPort)";"#))
+        #expect(!file.contains("; DIRECT"))
 
         let id = try #require(try await fixture.service.snapshot().devices.first?.device.id)
         #expect(await fixture.connect("api.example.com", from: Self.phone) == id)
@@ -313,7 +358,7 @@ struct NetworkSharingServiceTests {
         let fixture = try await Fixture.sharing()
         let code = try await fixture.addDevice(from: Self.phone)
         let file = try await fixture.text("/\(code)", from: Self.phone, mac: "Ada-Mac.local")
-        #expect(file.contains("PROXY ada-mac.local:\(NetworkSharingService.defaultPort); DIRECT"))
+        #expect(file.contains(#"return "PROXY ada-mac.local:\#(NetworkSharingService.defaultPort)";"#))
         await fixture.listener.move(to: ["192.0.2.2"])
         #expect(try await fixture.service.snapshot().devices.first?.addressChanged == false)
         // Only this Mac's own name goes into the file, never whatever the request says.
@@ -723,7 +768,7 @@ struct NetworkSharingListenerTests {
 
         let dnsServer = try await LocalDNSServer(ip: (127, 0, 0, 1))
         let sharing = try await LoopbackSharing(
-            domains: ["example.invalid"],
+            domains: ["*.example.invalid"],
             directDNSNameservers: [.init(host: "127.0.0.1", port: dnsServer.port)]
         )
 
@@ -748,7 +793,7 @@ struct NetworkSharingListenerTests {
 
         let dnsServer = try await LocalDNSServer(ip: (127, 0, 0, 1))
         let sharing = try await LoopbackSharing(
-            domains: ["example.invalid"],
+            domains: ["*.example.invalid"],
             admitsServer: { !NetworkSharingConnectionHandler.isThisMacOnly($0) },
             directDNSNameservers: [.init(host: "127.0.0.1", port: dnsServer.port)]
         )
@@ -760,6 +805,56 @@ struct NetworkSharingListenerTests {
 
         await sharing.service.stopListening()
         try await dnsServer.close()
+        try await echo.close()
+    }
+
+    @Test("A shared host that resolves only to public addresses is refused with 502, not relayed, and is not in use", .timeLimit(.minutes(1)))
+    func refusesPublicOnly() async throws {
+        let echo = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+            .childChannelInitializer { channel in
+                channel.eventLoop.makeCompletedFuture { try channel.pipeline.syncOperations.addHandler(EchoHandler()) }
+            }
+            .bind(host: "127.0.0.1", port: 0).get()
+        let echoPort = try #require(echo.localAddress?.port)
+        let dnsServer = try await LocalDNSServer(ip: (8, 8, 8, 8))
+        let sharing = try await LoopbackSharing(
+            domains: ["*.example.invalid"],
+            directDNSNameservers: [.init(host: "127.0.0.1", port: dnsServer.port)]
+        )
+
+        let client = try await sharing.client()
+        try await client.send("CONNECT api.example.invalid:\(echoPort) HTTP/1.1\r\n\r\n")
+        let answer = await client.receive(until: nil)
+        #expect(answer.hasPrefix("HTTP/1.1 502 Bad Gateway"))
+        #expect(dnsServer.queriedNames == ["api.example.invalid"])
+        #expect(try await sharing.service.snapshot().devices.first?.inUse == false)
+
+        await sharing.service.stopListening()
+        try await dnsServer.close()
+        try await echo.close()
+    }
+
+    @Test("A device is in use once a relay reaches its server, not while one is refused or fails", .timeLimit(.minutes(1)))
+    func inUseOnlyWhenRelayed() async throws {
+        let echo = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+            .childChannelInitializer { channel in
+                channel.eventLoop.makeCompletedFuture { try channel.pipeline.syncOperations.addHandler(EchoHandler()) }
+            }
+            .bind(host: "127.0.0.1", port: 0).get()
+        let echoPort = try #require(echo.localAddress?.port)
+        let sharing = try await LoopbackSharing()
+
+        let refused = try await sharing.client()
+        try await refused.send("CONNECT other.test:\(echoPort) HTTP/1.1\r\n\r\n")
+        #expect(await refused.receive(until: nil).contains("403 Forbidden"))
+        #expect(try await sharing.service.snapshot().devices.first?.inUse == false)
+
+        let client = try await sharing.client()
+        try await client.send("CONNECT 127.0.0.1:\(echoPort) HTTP/1.1\r\n\r\nping")
+        #expect(await client.receive(until: "ping") == "HTTP/1.1 200 Connection Established\r\n\r\nping")
+        #expect(try await sharing.service.snapshot().devices.first?.inUse == true)
+
+        await sharing.service.stopListening()
         try await echo.close()
     }
 

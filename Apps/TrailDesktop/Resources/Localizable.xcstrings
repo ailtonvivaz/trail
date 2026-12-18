@@ -52059,19 +52059,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Subdomains are included. Everything else uses the device’s own internet connection, even when Trail is closed."
+            "value" : "Each entry is one host. Use * for any characters: *.example.com covers its subdomains, hml-*.example.com the hosts that match. Everything else uses the device’s own internet connection, even when Trail is closed."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Inclui os subdomínios. O resto continua na internet do dispositivo, mesmo com o Trail fechado."
+            "value" : "Cada entrada é um host. Use * para qualquer sequência de caracteres: *.example.com inclui os subdomínios, hml-*.example.com os hosts que combinam. O resto continua na internet do dispositivo, mesmo com o Trail fechado."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "包含子域名。其他内容使用设备自己的互联网连接，即使Trail已关闭。"
+            "value" : "每个条目对应一个主机。用 * 表示任意字符：*.example.com 包含其子域名，hml-*.example.com 包含匹配的主机。其他内容使用设备自己的互联网连接，即使Trail已关闭。"
           }
         }
       }
@@ -52105,19 +52105,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enter a domain, such as example.com."
+            "value" : "Enter a host name, such as example.com, or a pattern with *, such as *.example.com."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Digite um domínio, como example.com."
+            "value" : "Digite um host, como example.com, ou um padrão com *, como *.example.com."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请输入域名，例如example.com。"
+            "value" : "请输入主机名，例如example.com，或带 * 的模式，例如*.example.com。"
           }
         }
       }
