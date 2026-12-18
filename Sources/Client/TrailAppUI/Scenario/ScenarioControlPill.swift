@@ -152,7 +152,7 @@ public struct ScenarioControlPill: View {
         ZStack(alignment: .leading) {
             if let current {
                 Group {
-                    if let title = current.title { Text(verbatim: title) } else { ScenarioStepWording(current).sentence }
+                    if let title = current.title { Text(verbatim: title) } else { ScenarioStepWording(current).sentence.textRenderer(ScenarioVariableChips()) }
                 }
                 .fontWeight(.medium)
                 .lineLimit(1)
@@ -315,7 +315,7 @@ private struct ScenarioPillSteps: View {
         HStack(spacing: 8) {
             ScenarioStepMark(index: step.index, verdict: step.verdict).frame(width: rowHeight * 2 / 3)
             Group {
-                if let title = step.title { Text(verbatim: title) } else { ScenarioStepWording(step).sentence }
+                if let title = step.title { Text(verbatim: title) } else { ScenarioStepWording(step).sentence.textRenderer(ScenarioVariableChips()) }
             }
             .fontWeight(step.index == current ? .semibold : .regular)
             .lineLimit(1)

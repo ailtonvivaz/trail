@@ -44,7 +44,7 @@ struct ScenarioVariableChip: View {
         .foregroundStyle(.tint)
         .padding(.horizontal, 6)
         .padding(.vertical, 1)
-        .background(.tint.opacity(0.15), in: .rect(cornerRadius: 5))
+        .background(.tint.opacity(0.15), in: .capsule)
         .help(help(variable, secret: secret))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("scenario.value.variable \(name)"))

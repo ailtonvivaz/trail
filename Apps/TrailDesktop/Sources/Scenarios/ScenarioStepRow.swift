@@ -19,9 +19,9 @@ struct ScenarioStepRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     if let title = step.title {
                         Text(verbatim: title)
-                        step.wording.sentence.font(.caption).foregroundStyle(.secondary)
+                        step.wording.sentence.font(.caption).foregroundStyle(.secondary).textRenderer(ScenarioVariableChips())
                     } else {
-                        step.wording.sentence
+                        step.wording.sentence.textRenderer(ScenarioVariableChips())
                     }
                     if step.verdict == "failed", let run = step.run { failure(run) }
                 }

@@ -255,7 +255,7 @@ public struct ScenarioStepWording {
                     name = Self.spoken(text)
                 } else if let identifier = query.removeValue(forKey: "accessibilityIdentifier") {
                     // A lone `${NAME}` is the variable, by its name, as in `spoken`.
-                    name = Self.variable(identifier).map(Self.raw) ?? Self.raw(Self.written(identifier))
+                    name = Self.variable(identifier).map(Self.variableName) ?? Self.raw(Self.written(identifier))
                 } else if let role = query.removeValue(forKey: "role") {
                     name = Self.role(role)
                 }
@@ -340,6 +340,12 @@ public struct ScenarioStepWording {
 
         static func raw(_ text: String) -> Text { Text(verbatim: text).monospaced() }
 
+        /// A variable in a sentence: its name, drawn as a chip by `ScenarioVariableChips`, so it never
+        /// reads as an identifier written in the file.
+        static func variableName(_ name: String) -> Text {
+            Text(verbatim: name).fontWeight(.medium).foregroundStyle(.tint).customAttribute(ScenarioVariableMark())
+        }
+
         /// Text of the app: in quotes; a lone `${NAME}` is the variable's value, which never shows.
         static func quoted(_ value: ToolCallValue) -> Text {
             if let name = variable(value) { return Text("scenario.value.variable \(raw(name))") }
@@ -348,7 +354,7 @@ public struct ScenarioStepWording {
 
         /// The same inside a sentence, where a variable is only its name.
         static func spoken(_ value: ToolCallValue) -> Text {
-            variable(value).map(raw) ?? quoted(value)
+            variable(value).map(variableName) ?? quoted(value)
         }
 
         /// A text value that names a variable, as written.
@@ -489,5 +495,26 @@ public enum ScenarioVariableText {
         }
         if !rest.isEmpty { parts.append(.text(String(rest))) }
         return parts
+    }
+}
+
+/// Marks the text of a variable in a step's sentence.
+struct ScenarioVariableMark: TextAttribute {}
+
+/// Draws each variable of a step's sentence on a chip, as the step's details show it. Apply it to
+/// a view that shows `ScenarioStepWording.sentence`.
+public struct ScenarioVariableChips: TextRenderer {
+    public init() {}
+
+    public func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            for run in line {
+                if run[ScenarioVariableMark.self] != nil {
+                    let bounds = run.typographicBounds.rect.insetBy(dx: -6, dy: -1)
+                    context.fill(Capsule().path(in: bounds), with: .style(.tint.opacity(0.15)))
+                }
+                context.draw(run)
+            }
+        }
     }
 }
