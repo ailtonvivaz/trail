@@ -13,6 +13,9 @@ public struct ScenarioStepWording {
         public let id: String
         public let label: Text
         public let value: Text
+        /// The value as the file writes it, when it holds a `${NAME}`: the window shows each variable
+        /// as itself, never as its value. `value` says the same in words.
+        public var template: String? = nil
     }
 
     public let sentence: Text
@@ -274,10 +277,10 @@ public struct ScenarioStepWording {
             var result: [Parameter] = []
             for (argument, label) in ScenarioStepWording.labels {
                 guard let value = rest.removeValue(forKey: argument), !Self.isDefault(value, of: argument) else { continue }
-                result.append(Parameter(id: argument, label: Text(label), value: Self.value(value, of: argument)))
+                result.append(Parameter(id: argument, label: Text(label), value: Self.value(value, of: argument), template: Self.template(value)))
             }
             for (argument, value) in rest.sorted(by: { $0.key < $1.key }) {
-                result.append(Parameter(id: argument, label: Self.raw(argument), value: Self.raw(Self.written(value))))
+                result.append(Parameter(id: argument, label: Self.raw(argument), value: Self.raw(Self.written(value)), template: Self.template(value)))
             }
             return result
         }
@@ -347,8 +350,14 @@ public struct ScenarioStepWording {
             variable(value).map(raw) ?? quoted(value)
         }
 
+        /// A text value that names a variable, as written.
+        static func template(_ value: ToolCallValue) -> String? {
+            guard case let .string(text) = value, text.contains(ScenarioVariableText.pattern) else { return nil }
+            return text
+        }
+
         private static func variable(_ value: ToolCallValue) -> String? {
-            written(value).wholeMatch(of: /\$\{([A-Z][A-Z0-9_]*)\}/).map { String($0.1) }
+            written(value).wholeMatch(of: ScenarioVariableText.pattern).map { String($0.1) }
         }
 
         /// A value as a person writes it in the file, on one line.
@@ -457,5 +466,27 @@ public struct ScenarioStepWording {
             default: raw(written(value))
             }
         }
+    }
+}
+
+/// A value of a Scenario that names its variables (`${NAME}`), split into text and names.
+public enum ScenarioVariableText {
+    public enum Part: Hashable, Sendable {
+        case text(String)
+        case variable(String)
+    }
+
+    public static var pattern: Regex<(Substring, Substring)> { /\$\{([A-Z][A-Z0-9_]*)\}/ }
+
+    public static func parts(_ value: String) -> [Part] {
+        var parts: [Part] = []
+        var rest = Substring(value)
+        while let match = rest.firstMatch(of: pattern) {
+            if match.range.lowerBound > rest.startIndex { parts.append(.text(String(rest[..<match.range.lowerBound]))) }
+            parts.append(.variable(String(match.1)))
+            rest = rest[match.range.upperBound...]
+        }
+        if !rest.isEmpty { parts.append(.text(String(rest))) }
+        return parts
     }
 }

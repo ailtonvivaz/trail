@@ -27,6 +27,12 @@ final class ScenarioController {
         case hasApp, noApp, unknown, off
     }
 
+    /// Turn On, asked from this window: on its way, or why the device did not come up.
+    enum PowerOn: Hashable {
+        case idle, starting
+        case failed(PresentationError)
+    }
+
     let url: URL?
     private(set) var validation: TrailScenarioValidation?
     private(set) var failure: PresentationError?
@@ -36,7 +42,11 @@ final class ScenarioController {
     private(set) var otherRun: TrailScenarioRun?
     private(set) var isStarting = false
     private(set) var isStopping = false
-    private(set) var fits: [String: DeviceFit] = [:]
+    /// The app IDs each device's `applications` topic last said; none while unknown.
+    private(set) var installed: [String: Set<String>] = [:]
+    private(set) var powerOn = PowerOn.idle
+    /// The Scenario's app, once the chosen device has it.
+    private(set) var appIcon: DesktopApplicationIcon?
     private(set) var deviceID: String?
     /// What the person typed, by variable.
     var values: [String: String] = [:]
@@ -52,7 +62,11 @@ final class ScenarioController {
     @ObservationIgnored private var watcher: ScenarioFileWatcher?
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var following: Task<Void, Never>?
-    @ObservationIgnored private var fitting: Task<Void, Never>?
+    /// One `applications` subscription per device whose apps can be read.
+    @ObservationIgnored private var watching: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var iconTask: Task<Void, Never>?
+    @ObservationIgnored private var iconKey: String?
+    @ObservationIgnored private let icons = ApplicationIconCache()
     /// The person picked the device: nothing moves it afterwards.
     @ObservationIgnored private var choseDevice = false
 
@@ -78,7 +92,8 @@ final class ScenarioController {
 
     func close() {
         watcher?.stop()
-        for task in [reading, following, fitting] { task?.cancel() }
+        for task in [reading, following, iconTask] + Array(watching.values) { task?.cancel() }
+        watching = [:]
     }
 
     // MARK: What it shows
@@ -119,8 +134,10 @@ final class ScenarioController {
 
     var variables: [TrailScenarioVariable] { url == nil ? [] : summary?.variables ?? [] }
 
-    var missesValue: Bool {
-        variables.contains { $0.required && (values[$0.name] ?? "").isEmpty }
+    /// The value a variable runs with: what the person typed, else the file's default.
+    func value(of variable: TrailScenarioVariable) -> String? {
+        if let typed = values[variable.name], !typed.isEmpty { return typed }
+        return variable.defaultValue
     }
 
     // MARK: Devices
@@ -136,7 +153,9 @@ final class ScenarioController {
     }
 
     func fit(of device: DesktopDevice) -> DeviceFit {
-        device.isStarted ? fits[device.id] ?? .unknown : .off
+        guard device.isStarted else { return .off }
+        guard let appID, let apps = installed[device.id] else { return .unknown }
+        return apps.contains(appID) ? .hasApp : .noApp
     }
 
     var deviceFit: DeviceFit? { device.map(fit) }
@@ -156,12 +175,21 @@ final class ScenarioController {
         deviceID = id
         run = nil
         otherRun = nil
+        powerOn = .idle
         follow()
+        loadIcon()
     }
 
+    /// Turn On: the window says it is starting, and why not if it does not. Once the device reports
+    /// itself on, `refreshDevices` takes the notice away.
     func startDevice() {
-        guard let deviceID else { return }
-        state.startDevice(deviceID)
+        guard let deviceID, powerOn != .starting else { return }
+        powerOn = .starting
+        Task { [weak self, state] in
+            let failure = await state.powerOn(deviceID)
+            guard let self, self.deviceID == deviceID, let failure else { return }
+            powerOn = .failed(failure)
+        }
     }
 
     /// Reading a physical device's apps opens it: only one Trail already uses is asked.
@@ -169,28 +197,85 @@ final class ScenarioController {
         device.isStarted && (!device.isPhysical || device.usage?.state == .inUse)
     }
 
-    /// Finds which devices have the app, one at a time, and settles on one that does.
+    /// Follows the apps of every device that can be read, so the window knows which have the app as
+    /// it changes (installed, removed), and settles on one that does.
     func refreshDevices() {
-        guard url != nil, let appID else { return }
+        guard url != nil, appID != nil else { return }
         if deviceID == nil { select(initialDevice()) }
-        fitting?.cancel()
-        let candidates = devices.filter(Self.reads)
-        // The chosen one first: it is the one that says something in the window.
-        let ordered = candidates.filter { $0.id == deviceID } + candidates.filter { $0.id != deviceID }
-        fitting = Task { [weak self, service] in
-            for device in ordered {
-                let fit: DeviceFit
-                do {
-                    let inventory = try await service.applications(deviceID: device.id)
-                    fit = inventory.applications.contains { $0.id == appID } ? .hasApp : .noApp
-                } catch {
-                    DesktopLog.runtime.debug("Scenario app not looked up code=\(error: error)")
-                    fit = .unknown
+        if powerOn == .starting, device?.isStarted == true { powerOn = .idle }
+        let readable = Set(devices.filter(Self.reads).map(\.id))
+        for (id, task) in watching where !readable.contains(id) {
+            task.cancel()
+            watching[id] = nil
+            installed[id] = nil
+        }
+        for id in readable where watching[id] == nil { watching[id] = watch(id) }
+        preferDeviceWithApp()
+        loadIcon()
+    }
+
+    private func watch(_ id: String) -> Task<Void, Never> {
+        Task { [weak self, service] in
+            do {
+                for try await observed in await service.observeApplications(deviceID: id) {
+                    guard let self, !Task.isCancelled else { return }
+                    switch observed {
+                    case let .value(.success(inventory)):
+                        installed[id] = Set(inventory.applications.map(\.id))
+                        preferDeviceWithApp()
+                        loadIcon()
+                    case let .value(.failure(error)):
+                        DesktopLog.runtime.debug("Scenario app not looked up code=\(error: error)")
+                        installed[id] = nil
+                    case let .stale(error):
+                        DesktopLog.runtime.debug("Scenario app list stale code=\(error: error)")
+                    case .gap:
+                        DesktopLog.runtime.debug("Scenario app list reported a gap; the next value replaces it")
+                    case .current:
+                        DesktopLog.runtime.debug("Scenario app list current after reconnect")
+                    }
                 }
-                guard let self, !Task.isCancelled else { return }
-                fits[device.id] = fit
+            } catch is CancellationError {
+                DesktopLog.runtime.debug("Scenario app list follow cancelled")
+            } catch {
+                DesktopLog.runtime.debug("Scenario app list follow ended code=\(error: error)")
             }
-            self?.preferDeviceWithApp()
+            // Ended: the next change of the devices follows it again.
+            guard !Task.isCancelled else { return }
+            self?.watching[id] = nil
+        }
+    }
+
+    /// The app's icon on the chosen device, once it has the app.
+    private func loadIcon() {
+        guard let device, let appID, fit(of: device) == .hasApp else {
+            iconTask?.cancel()
+            iconKey = nil
+            appIcon = nil
+            return
+        }
+        let key = "\(device.id)|\(appID)"
+        guard key != iconKey else { return }
+        iconKey = key
+        appIcon = nil
+        iconTask?.cancel()
+        let deviceID = device.id
+        iconTask = Task { [weak self, service, icons] in
+            do {
+                let icon = try await icons.icon(deviceID: deviceID, applicationID: appID) { request in
+                    try await service.applicationIcon(
+                        deviceID: request.deviceID,
+                        applicationID: request.applicationID,
+                        revisionHint: request.revisionHint
+                    )
+                }
+                guard let self, self.iconKey == key else { return }
+                appIcon = icon
+            } catch is CancellationError {
+                DesktopLog.runtime.debug("Scenario app icon load cancelled")
+            } catch {
+                DesktopLog.runtime.debug("Scenario app icon not loaded code=\(error: error)")
+            }
         }
     }
 
@@ -250,8 +335,20 @@ final class ScenarioController {
     // MARK: The Run
 
     var canRun: Bool {
-        url != nil && validation?.valid == true && !isRunning && !isStarting && otherRun == nil
-            && !missesValue && device?.isStarted == true
+        url != nil && validation?.valid == true && !isRunning && !isStarting && blocker == nil
+    }
+
+    /// Why Run is off, for its help tag: the window says it where it is fixed. A device whose apps
+    /// cannot be read runs; only one known to lack the app is refused.
+    var blocker: LocalizedStringResource? {
+        if let device, otherRun != nil { return "scenario.blocked.busy \(device.name)" }
+        if let missing = variables.first(where: { $0.required && (values[$0.name] ?? "").isEmpty }) {
+            return "scenario.blocked.variable \(missing.name)"
+        }
+        guard let device else { return "scenario.blocked.no_device" }
+        if !device.isStarted { return "scenario.blocked.off \(device.name)" }
+        if deviceFit == .noApp { return "scenario.blocked.no_app \(device.name)" }
+        return nil
     }
 
     /// What one Run is made of, taken when it was asked for: what the person confirms is what runs,

@@ -531,6 +531,14 @@ final class DeviceWorkspaceController {
         }
     }
 
+    /// `startDevice`, then why it failed to turn on, or nil.
+    func startDeviceAndWait() async -> PresentationError? {
+        startDevice()
+        await startTask?.value
+        if failedPowerAction == .start, case let .failed(error) = state { return error }
+        return nil
+    }
+
     var isReady: Bool {
         if case .ready = state { return true }
         return false

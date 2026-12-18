@@ -4,9 +4,10 @@ import TrailAppUI
 import TrailClient
 
 /// A step in the Scenario's window: what it does, how it went, and, opened in place, what the sentence
-/// leaves out. Nothing more to show, no chevron.
+/// leaves out. Nothing more to show, no chevron. Copy Step is in the row's context menu.
 struct ScenarioStepRow: View {
     let step: ScenarioStepItem
+    var values = ScenarioVariableValues()
     @Binding var isExpanded: Bool
 
     private var expandable: Bool { !step.wording.parameters.isEmpty }
@@ -35,13 +36,14 @@ struct ScenarioStepRow: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                 }
-                if expandable {
-                    // Down, not right: it opens in place; a trailing right chevron goes to another page.
-                    Image(systemName: "chevron.down")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(isExpanded ? -180 : 0))
-                }
+                // Down, not right: it opens in place; a trailing right chevron goes to another page.
+                // Every row keeps its place, so the durations line up.
+                Image(systemName: "chevron.down")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isExpanded ? -180 : 0))
+                    .opacity(expandable ? 1 : 0)
+                    .accessibilityHidden(true)
             }
             .contentShape(.rect)
             .onTapGesture {
@@ -76,15 +78,15 @@ struct ScenarioStepRow: View {
                 ForEach(step.wording.parameters) { parameter in
                     GridRow {
                         parameter.label.foregroundStyle(.secondary)
-                        parameter.value.textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        if let template = parameter.template {
+                            ScenarioValueWithVariables(template: template, values: values)
+                        } else {
+                            parameter.value.textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
             }
-            Spacer(minLength: 8)
-            copyButton
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .help(Text("scenario.copy_step.help"))
+            Spacer(minLength: 0)
         }
         .font(.callout)
         .padding(10)

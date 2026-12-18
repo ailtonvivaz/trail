@@ -21,8 +21,7 @@ struct ScenarioView: View {
                         ScenarioRunBar(controller: controller)
                     }
                 }
-                // Text sits on the bar: the rows end at its edge instead of fading behind it.
-                .scrollEdgeEffectStyle(.hard, for: .bottom)
+                .scrollEdgeEffectStyle(.soft, for: .bottom)
         }
         .frame(minWidth: 420, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
         .onChange(of: controller.title, initial: true) { _, title in setTitle(title) }
@@ -72,7 +71,11 @@ struct ScenarioView: View {
                 if let app = controller.appID {
                     Section {
                         LabeledContent("scenario.app") {
-                            Text(verbatim: app).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                            HStack(spacing: 6) {
+                                // The app's own icon, once the chosen device has it.
+                                if let icon = controller.appIcon { ApplicationIcon(icon: icon, size: 16) }
+                                Text(verbatim: app).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                            }
                         }
                     } footer: {
                         notice
@@ -103,30 +106,53 @@ struct ScenarioView: View {
         }
     }
 
-    /// The chosen device is off, or has not the app: said before running.
+    /// The chosen device is off, or has not the app: said before running. Turn On answers in the same
+    /// row: starting, then gone, or why the device did not come up.
     @ViewBuilder
     private var deviceNotice: some View {
         if !controller.isRunning, controller.url != nil, let device = controller.device,
            let fit = controller.deviceFit, fit == .off || fit == .noApp {
+            let failure: PresentationError? = if case let .failed(error) = controller.powerOn { error } else { nil }
             Section {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: fit == .off ? "power" : "exclamationmark.triangle.fill")
+                    Image(systemName: fit == .off && failure == nil ? "power" : "exclamationmark.triangle.fill")
                         .symbolRenderingMode(.multicolor)
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                     Group {
-                        if fit == .off {
-                            Text("scenario.notice.off \(device.name)")
-                        } else {
+                        if fit == .noApp {
                             Text("scenario.notice.no_app \(device.name)")
+                        } else if let failure {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("scenario.notice.start_failed \(device.name)")
+                                Text(failure.localizationKey).font(.callout).foregroundStyle(.secondary)
+                            }
+                        } else {
+                            Text("scenario.notice.off \(device.name)")
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
-                    if fit == .off, device.canPowerOn {
-                        Button("scenario.turn_on", action: controller.startDevice)
-                    }
+                    if fit == .off, device.canPowerOn { powerControl }
                 }
+            }
+        }
+    }
+
+    /// Turn On, Starting… or Try Again in one place. The widest, hidden, holds the row's size.
+    private var powerControl: some View {
+        ZStack(alignment: .trailing) {
+            Button("action.retry") {}.hidden().accessibilityHidden(true)
+            switch controller.powerOn {
+            case .idle:
+                Button("scenario.turn_on", action: controller.startDevice)
+            case .starting:
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("device.display_state.starting").foregroundStyle(.secondary)
+                }
+            case .failed:
+                Button("action.retry", action: controller.startDevice)
             }
         }
     }
@@ -165,7 +191,15 @@ struct ScenarioView: View {
                 let prompt = variable.defaultValue.map { Text(verbatim: $0) }
                     ?? (variable.required ? Text("scenario.variable.required") : Text("scenario.variable.default"))
                 if variable.secret {
-                    SecureField(text: value, prompt: prompt) { Text(verbatim: variable.name) }
+                    SecureField(text: value, prompt: prompt) {
+                        // The lock after the name: every name starts at the same place.
+                        HStack(spacing: 4) {
+                            Text(verbatim: variable.name)
+                            Image(systemName: "lock.fill").imageScale(.small).foregroundStyle(.secondary)
+                                .accessibilityLabel(Text("scenario.variable.secret"))
+                        }
+                        .help(Text("scenario.variable.secret_help"))
+                    }
                 } else {
                     TextField(text: value, prompt: prompt) { Text(verbatim: variable.name) }
                 }
@@ -178,11 +212,15 @@ struct ScenarioView: View {
         .disabled(controller.isRunning)
     }
 
+    private var values: ScenarioVariableValues {
+        ScenarioVariableValues(variables: controller.variables) { [controller] in controller.value(of: $0) }
+    }
+
     private var steps: some View {
         let steps = controller.steps
         return Section {
             ForEach(steps) { step in
-                ScenarioStepRow(step: step, isExpanded: Binding(
+                ScenarioStepRow(step: step, values: values, isExpanded: Binding(
                     get: { expanded.contains(step.id) },
                     set: { if $0 { expanded.insert(step.id) } else { expanded.remove(step.id) } }
                 ))

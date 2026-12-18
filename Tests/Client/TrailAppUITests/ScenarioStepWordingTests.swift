@@ -42,6 +42,23 @@ struct ScenarioStepWordingTests {
         }
     }
 
+    @Test("A value that names variables splits into text and names, in order")
+    func variableParts() {
+        #expect(ScenarioVariableText.parts("myapp://search?q=${QUERY}&page=${PAGE}") == [
+            .text("myapp://search?q="), .variable("QUERY"), .text("&page="), .variable("PAGE"),
+        ])
+        #expect(ScenarioVariableText.parts("${EMAIL}") == [.variable("EMAIL")])
+        #expect(ScenarioVariableText.parts("plain ${lower} text") == [.text("plain ${lower} text")])
+    }
+
+    @Test("A parameter keeps the written value only when it names a variable")
+    func parameterTemplate() {
+        let fill = ScenarioStepWording(tool: "fill", arguments: ["query": .string("E-mail"), "text": .string("${EMAIL}")])
+        #expect(fill.parameters.first { $0.id == "text" }?.template == "${EMAIL}")
+        let typed = ScenarioStepWording(tool: "fill", arguments: ["query": .string("E-mail"), "text": .string("ada@example.com")])
+        #expect(typed.parameters.allSatisfy { $0.template == nil })
+    }
+
     @Test("Every limit the contract names has its own sentence; tooLarge without one stays generic")
     func everyLimit() throws {
         let root = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../..").standardizedFileURL

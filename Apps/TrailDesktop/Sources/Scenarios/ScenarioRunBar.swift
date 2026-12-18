@@ -22,6 +22,7 @@ struct ScenarioRunBar: View {
                 Button("scenario.run", systemImage: "play.fill", action: controller.requestRun)
                     .buttonStyle(.borderedProminent)
                     .disabled(!controller.canRun)
+                    .help(controller.blocker.map { Text($0) } ?? Text(verbatim: ""))
                     .keyboardShortcut("r", modifiers: .command)
             }
         }
