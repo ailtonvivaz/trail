@@ -203,9 +203,9 @@ protocol DesktopServicing:
     func appSwitcher(deviceID: String) async throws -> DesktopInputReceipt
     func shake(deviceID: String) async throws -> DesktopInputReceipt
     func openScreenStream(deviceID: String) async throws -> ScreenStream
-    /// Watches the screen of a Session another Trail on this Mac holds (`holderDataHome`),
-    /// read-only. Never starts, replaces or stops that daemon.
-    func watchScreenStream(deviceID: String, holderDataHome: String) async throws -> ScreenStream
+    /// Watches the screen of a Session held on this Mac (by this daemon or relayed from another
+    /// Trail on this Mac), read-only. Never starts, replaces or stops the holding daemon.
+    func watchScreenStream(deviceID: String) async throws -> ScreenStream
 }
 
 actor TrailDesktopService: DesktopServicing {
@@ -830,8 +830,8 @@ actor TrailDesktopService: DesktopServicing {
         try await client.openScreenStream(deviceID: deviceID)
     }
 
-    func watchScreenStream(deviceID: String, holderDataHome: String) async throws -> ScreenStream {
-        try await client.watchScreenStream(deviceID: deviceID, holderDataHome: holderDataHome)
+    func watchScreenStream(deviceID: String) async throws -> ScreenStream {
+        try await client.watchScreenStream(deviceID: deviceID)
     }
 
     func logsCapability(deviceID: String) async throws -> DesktopLogsCapability {

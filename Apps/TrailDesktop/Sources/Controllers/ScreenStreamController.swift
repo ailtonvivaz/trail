@@ -82,17 +82,18 @@ struct DesktopMirrorStreamHost: MirrorStreamHosting {
     }
 }
 
-/// Another Trail's daemon as a watch-only mirror host: opens `watchScreenStream` from that
-/// Trail's data folder, never starts or replaces its daemon, and carries no input.
+/// Watch-only mirror host: opens `watchScreenStream` through this daemon (which relays from the
+/// Trail holding the device on this Mac) and carries no input.
 struct DesktopWatchStreamHost: MirrorStreamHosting {
     let service: any DesktopServicing
-    let holderDataHome: String
 
     func openScreenStream(deviceID: String) async throws -> ScreenStream {
-        try await service.watchScreenStream(deviceID: deviceID, holderDataHome: holderDataHome)
+        try await service.watchScreenStream(deviceID: deviceID)
     }
 
-    func ensureDaemon() async throws {}
+    func ensureDaemon() async throws {
+        _ = try await service.ensureDaemon()
+    }
 
     func performFinite(
         _ command: ScreenStreamCommand,

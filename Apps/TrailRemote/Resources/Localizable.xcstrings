@@ -1291,52 +1291,6 @@
         }
       }
     },
-    "surface.held_by_other_trail": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In Use by Another Trail"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Em Uso por Outro Trail"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "被另一个Trail使用中"
-          }
-        }
-      }
-    },
-    "surface.held_by_other_trail.detail %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Data folder: %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pasta de dados: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "数据文件夹：%@"
-          }
-        }
-      }
-    },
     "surface.mirror.connecting": {
       "extractionState": "manual",
       "localizations": {
@@ -6823,29 +6777,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法重启设备"
-          }
-        }
-      }
-    },
-    "surface.held_by_other_trail.worktree %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Worktree: %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Worktree: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Worktree：%@"
           }
         }
       }

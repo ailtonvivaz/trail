@@ -70,16 +70,22 @@ extension RemoteDeviceWorkspace: DeviceCanvasModel {
     }
 
     /// The device as the screen shows it live: a virtual device that runs, a physical one in use,
-    /// not held by another Trail. A scenario's surface of the device itself keeps it dark.
+    /// or while watching another Trail's Session so the first frame can land.
     var showsLiveScreen: Bool {
-        switch surfacePower {
+        if watchStream != nil { return true }
+        if isSample, device.heldByOtherTrail != nil, pendingAction != .takeOver { return true }
+        return switch surfacePower {
         case .ready, .probing, .inputUnavailable: device.heldByOtherTrail == nil
         case .idle, .stopped, .notInUse, .starting, .stopping, .restarting, .deleting, .unavailable, .failed: false
         }
     }
 
-    var canvasStream: MirrorStreamSession? { stream }
-    var canvasFoldDriver: FoldDeviceDriver? { foldDriver }
+    var canvasStream: MirrorStreamSession? { watchStream ?? stream }
+    var canvasFoldDriver: FoldDeviceDriver? { watchStream == nil ? foldDriver : nil }
+    var watchedTrailName: String? {
+        guard pendingAction != .takeOver, let holder = device.heldByOtherTrail else { return nil }
+        return DeviceSurfaceHolder.folderName(holder, home: nil)
+    }
 
     /// A foldable's turn is its 3D mirror's; any other device's is this client's Rotate (sample
     /// foldables have no 3D mirror and turn as a flat device).
@@ -97,7 +103,7 @@ extension RemoteDeviceWorkspace: DeviceCanvasModel {
     /// Sample data has no stream: the scenario's mirror surface or link stands in for it.
     var canvasMirrorIsDown: Bool {
         guard showsLiveScreen else { return false }
-        if let stream = stream { return Self.streamIsDown(stream) }
+        if let stream = canvasStream { return Self.streamIsDown(stream) }
         return mirrorWithoutStream != nil
     }
 
@@ -147,13 +153,9 @@ extension RemoteDeviceWorkspace: DeviceCanvasModel {
         )
     }
 
-    /// The Mac's home folder is not this iPhone's: the holder's folder shows as the Mac names it.
-    /// The mobile app never runs a development build of Trail, so no worktree is named.
     var surfaceContext: DeviceSurfaceContext {
         DeviceSurfaceContext(
             physicalGuidance: device.guidance,
-            holderWorktree: nil,
-            homeDirectory: nil,
             reconnectRoute: surfaceReconnectRoute
         )
     }
@@ -258,7 +260,6 @@ extension RemoteDeviceWorkspace: DeviceCanvasModel {
                 physicalGuidance: guidance
             )
         case .takingOver: return DeviceSurfaceInput(power: .ready, isTakingOver: true)
-        case let .heldByOtherTrail(holder): return DeviceSurfaceInput(power: .ready, holder: holder)
         case let .connectedFree(route): return DeviceSurfaceInput(power: .notInUse(DeviceSurfaceUsage(state: .free, route: route)))
         case .usageOpening: return DeviceSurfaceInput(power: .notInUse(DeviceSurfaceUsage(state: .opening)))
         case .usageStopping: return DeviceSurfaceInput(power: .notInUse(DeviceSurfaceUsage(state: .stopping)))

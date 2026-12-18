@@ -41,12 +41,6 @@ public struct DeviceSurfaceContext {
     public var mirrorFailureDetail: LocalizedStringResource?
     /// What a physical device Trail cannot reach asks of its user: the same guidance the ladder got.
     public var physicalGuidance: PhysicalDeviceGuidance?
-    /// The worktree of the development build that holds the device, which tells lanes apart better
-    /// than their data folders.
-    public var holderWorktree: String?
-    /// This client's home folder, shortened to `~` in the holder's data folder. Nil when the
-    /// holder runs on another machine (the mobile app's Mac), whose home is not this one.
-    public var homeDirectory: String?
     /// The route a physical device's mirror comes back over; nil for any other device, or while
     /// no route is active.
     public var reconnectRoute: DeviceSurfaceRoute?
@@ -56,16 +50,12 @@ public struct DeviceSurfaceContext {
         failureDetail: LocalizedStringResource? = nil,
         mirrorFailureDetail: LocalizedStringResource? = nil,
         physicalGuidance: PhysicalDeviceGuidance? = nil,
-        holderWorktree: String? = nil,
-        homeDirectory: String? = nil,
         reconnectRoute: DeviceSurfaceRoute? = nil
     ) {
         self.failedPowerAction = failedPowerAction
         self.failureDetail = failureDetail
         self.mirrorFailureDetail = mirrorFailureDetail
         self.physicalGuidance = physicalGuidance
-        self.holderWorktree = holderWorktree
-        self.homeDirectory = homeDirectory
         self.reconnectRoute = reconnectRoute
     }
 }
@@ -93,18 +83,6 @@ public enum DeviceSurfaceWording {
                 return DeviceSurfaceText(title: "surface.workspace_failed")
             }
             return DeviceSurfaceText(title: guidance.title, detail: guidance.detail)
-        case let .heldByOtherTrail(holder):
-            // A development build names its worktree (which checkout holds the device); otherwise
-            // the data folder. Neither named: no line rather than an empty one.
-            let worktree = context.holderWorktree
-            let folder = DeviceSurfaceHolder.folderName(holder.dataHome, home: context.homeDirectory)
-            return DeviceSurfaceText(
-                title: "surface.held_by_other_trail",
-                location: worktree ?? (holder.dataHome.isEmpty ? nil : folder),
-                locationAccessibilityLabel: worktree.map { LocalizedStringResource("surface.held_by_other_trail.worktree \($0)") }
-                    ?? "surface.held_by_other_trail.detail \(folder)",
-                help: Text(verbatim: holder.dataHome)
-            )
         case .takingOver: return DeviceSurfaceText(title: "surface.taking_over")
         case let .connectedFree(route):
             return DeviceSurfaceText(

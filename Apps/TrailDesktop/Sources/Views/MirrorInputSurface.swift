@@ -355,13 +355,10 @@ struct MirrorInputSurface: ViewModifier {
 
     private func handleKeyPress(_ press: KeyPress) -> KeyPress.Result {
         guard mirrorFocused,
-              workspace.isReady,
               interactionPolicy.route(.type) == .device
         else { return .ignored }
-        if workspace.refusesInput {
-            workspace.notifyBlockedInput()
-            return .handled
-        }
+        if workspace.refusesKeyInput() { return .handled }
+        guard workspace.isReady else { return .ignored }
         guard let input = ScreenKeyboardInputMapper.input(
             key: press.key,
             characters: press.characters,

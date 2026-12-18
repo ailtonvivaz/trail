@@ -40,7 +40,7 @@ struct DeviceScreenView: View {
     /// so it reads upright however the device is turned (as the real framebuffer does).
     @ViewBuilder
     private var screen: some View {
-        if let stream = workspace.stream {
+        if let stream = workspace.canvasStream {
             VideoDisplayView(bridge: stream.displayBridge)
                 .frame(width: size.width, height: size.height)
                 .background(Color.black)

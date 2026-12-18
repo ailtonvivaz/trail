@@ -3752,14 +3752,22 @@ private let deviceModelStore: DaemonDeviceModelStore
 
     private static let streamLogger = TrailLogger(.daemon, "screen-stream")
 
-    /// Waits for a Session of `deviceID` to watch. The wait has no deadline of its own: the
-    /// connection closing or the daemon stopping (`pendingOpen`'s termination) ends it.
+    /// Watches the screen of a Session of `deviceID`: when another Trail on this Mac holds the
+    /// device, relays a watch-only stream from that daemon (so Trail Desktop and Trail Remote both
+    /// work through their own daemon); otherwise watches this daemon's own Session passively.
+    /// The wait has no deadline of its own: closing the connection or stopping the daemon ends it.
     private func watchScreenStream(
         deviceID: DeviceID,
         pendingOpen: PendingScreenStreamOpen
     ) async throws -> ScreenStream {
         let runtimeService = runtimeService
-        let watching = Task { try await runtimeService.watchScreenStream(deviceID: deviceID) }
+        let holder = runtimeService.foreignHolder(of: deviceID)
+        let watching = Task {
+            if let holder, !holder.dataHome.isEmpty {
+                return try await ForeignWatchStreamRelay.open(holder: holder, deviceID: deviceID)
+            }
+            return try await runtimeService.watchScreenStream(deviceID: deviceID)
+        }
         await pendingOpen.cancelOnTermination { watching.cancel() }
         return try await withTaskCancellationHandler {
             try await watching.value

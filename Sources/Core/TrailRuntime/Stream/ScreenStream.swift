@@ -21,7 +21,7 @@ public final class ScreenStream: Sendable {
     private let keyframeOperation: @Sendable () -> Void
     private let closeOperation: @Sendable () async -> Void
 
-    init(
+    package init(
         streamID: String,
         deviceID: DeviceID,
         sessionID: String,

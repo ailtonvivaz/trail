@@ -121,43 +121,24 @@ protocol TrailClientScreenStreamOpening: Sendable {
         clientInstanceID: String,
     ) async throws -> ScreenStream
 
-    /// A watch-only stream of `deviceID` from the daemon of the Trail whose data folder is
-    /// `holderDataHome` (`TrailClient.watchScreenStream`).
+    /// A watch-only stream of `deviceID` on `endpoint` (`TrailClient.watchScreenStream`).
     func openWatching(
-        holderDataHome: URL,
+        endpoint: DaemonEndpoint,
         deviceID: String,
         clientKind: TrailClientKind,
         clientInstanceID: String,
-        clientName: String?,
     ) async throws -> ScreenStream
 }
 
 extension TrailClientScreenStreamOpening {
     func openWatching(
-        holderDataHome: URL,
+        endpoint: DaemonEndpoint,
         deviceID: String,
         clientKind: TrailClientKind,
         clientInstanceID: String,
-        clientName: String?,
     ) async throws -> ScreenStream {
-        // Only reads what that Trail published: never starts, replaces or stops its daemon.
-        let holder = DaemonLifecycle(configuration: TrailClientConfiguration(dataDirectory: holderDataHome))
-        guard let state = try await holder.existingEndpoint() else {
-            throw TrailClientError(
-                code: .daemonUnavailable,
-                message: "The Trail that holds the device is not running.",
-                details: [.init(key: "reason", value: "holder_not_running")]
-            )
-        }
-        guard state.endpoint.protocolVersion == .current else {
-            throw TrailClientError(
-                code: .protocolMismatch,
-                message: "The Trail that holds the device speaks another protocol version.",
-                details: [.init(key: "holderProtocolVersion", value: state.endpoint.protocolVersion.description)]
-            )
-        }
-        return try await ScreenStreamProtocol.open(
-            endpoint: state.endpoint.naming(clientName),
+        try await ScreenStreamProtocol.open(
+            endpoint: endpoint,
             deviceID: deviceID,
             clientKind: clientKind,
             clientInstanceID: clientInstanceID,

@@ -49,7 +49,7 @@ extension DeviceWorkspaceController: DeviceCanvasModel {
     var canvasFoldDriver: FoldDeviceDriver? { watchStream == nil ? foldDriver : nil }
     var screenGeometry: MirrorScreenGeometry? { watchStream == nil ? geometry : nil }
     var watchedTrailName: String? {
-        guard isWatchingOtherTrail, let holder = watchedHolder else { return nil }
+        guard let holder = watchedHolder else { return nil }
         if let worktree = holder.executable.flatMap(DesktopWorktree.name(ofExecutable:)) {
             return worktree
         }
@@ -107,7 +107,6 @@ extension DeviceWorkspaceController: DeviceCanvasModel {
             cachedFrameIsOverdue: foldMirror.cachedFrameIsOverdue,
             isTakingOver: isTakingOver,
             holder: (foreignHolder ?? catalogHolder).map(DeviceSurfaceHolder.init),
-            watchingOtherTrail: isWatchingOtherTrail,
             physicalGuidance: DesktopPhysicalDeviceGuidance(device: device)?.surfaceGuidance,
             mirror: surfaceMirror
         )
@@ -125,9 +124,6 @@ extension DeviceWorkspaceController: DeviceCanvasModel {
             failureDetail: surfaceWorkspaceError?.localizationKey,
             mirrorFailureDetail: surfaceMirrorError?.localizationKey,
             physicalGuidance: DesktopPhysicalDeviceGuidance(device: device),
-            // The holder the ladder names: the one opening reported, else the daemon's usage.
-            holderWorktree: (foreignHolder ?? device.holder)?.executable.flatMap(DesktopWorktree.name(ofExecutable:)),
-            homeDirectory: FileManager.default.homeDirectoryForCurrentUser.path,
             reconnectRoute: surfaceReconnectRoute
         )
     }

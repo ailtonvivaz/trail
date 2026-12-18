@@ -266,6 +266,11 @@ struct DaemonRuntimeService: Sendable {
         runtime.sessionGenerations(deviceID: deviceID)
     }
 
+    /// The other Trail on this Mac that holds `deviceID`, if any.
+    func foreignHolder(of deviceID: DeviceID) -> DeviceHolder? {
+        runtime.foreignHolder(of: deviceID)
+    }
+
     /// The screen of a Session this daemon already has, watched without changing it
     /// (`RuntimeCoordinator.watchScreenStream`): waits for one, opens none.
     func watchScreenStream(deviceID: DeviceID) async throws -> ScreenStream {

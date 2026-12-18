@@ -380,13 +380,28 @@ final class DeviceWorkspaceController {
         }
         // A power action of this workspace owns the transitions it causes.
         guard deviceStopTask == nil, deviceRestartTask == nil, cameraColdBootTask == nil else { return }
+        // Another Trail took over this started simulator or emulator: stop local owners while
+        // `syncWatch` streams its screen watch-only.
+        if previousDevice.holder == nil,
+           device.holder != nil,
+           device.isStarted,
+           state != .idle
+        {
+            startTask?.cancel()
+            startTask = Task { [weak self] in
+                await self?.quiesceLocalOwners(keepingPresentation: true)
+                guard !Task.isCancelled else { return }
+                self?.deviceFrame.refresh()
+            }
+            return
+        }
         // The other Trail let go of this started simulator or emulator: reopen normally instead of
-        // staying on the stale `device_in_use` failure.
+        // staying on the stale `device_in_use` failure or watch stream.
         if previousDevice.holder != nil,
            device.holder == nil,
            device.isStarted,
            state != .idle,
-           foreignHolder != nil
+           foreignHolder != nil || watchStream != nil
         {
             stream.retry()
             start()
@@ -530,6 +545,15 @@ final class DeviceWorkspaceController {
         }
         switch device.state {
         case .started:
+            if catalogHolder != nil {
+                state = .probing
+                startTask = Task { [weak self] in
+                    await self?.quiesceLocalOwners(keepingPresentation: true)
+                    guard !Task.isCancelled else { return }
+                    self?.deviceFrame.refresh()
+                }
+                return
+            }
             break
         case .stopped:
             state = .stopped
@@ -570,6 +594,7 @@ final class DeviceWorkspaceController {
     }
 
     var isReady: Bool {
+        guard watchStream == nil else { return false }
         if case .ready = state { return true }
         return false
     }
@@ -795,11 +820,19 @@ final class DeviceWorkspaceController {
     /// then says who has it and offers to take it over instead of reconnecting.
     var foreignHolder: TrailDeviceHolder? {
         if takeOverTask != nil { return nil }
-        if case let .failed(error) = state, let holder = error.deviceHolder { return holder }
-        if case let .inputUnavailable(error) = state, let holder = error.deviceHolder { return holder }
-        if case let .failed(failure) = stream.state,
-           let holder = PresentationError.map(failure).deviceHolder { return holder }
-        return nil
+        let candidate: TrailDeviceHolder?
+        if case let .failed(error) = state, let holder = error.deviceHolder {
+            candidate = holder
+        } else if case let .inputUnavailable(error) = state, let holder = error.deviceHolder {
+            candidate = holder
+        } else if case let .failed(failure) = stream.state,
+                  let holder = PresentationError.map(failure).deviceHolder {
+            candidate = holder
+        } else {
+            candidate = nil
+        }
+        guard let candidate, dismissedHolder != WatchedTargetKey(candidate) else { return nil }
+        return candidate
     }
 
     private(set) var isTakingOver = false
@@ -831,22 +864,16 @@ final class DeviceWorkspaceController {
     }
 
     /// The other Trail on this Mac holding this device when this workspace is eligible to watch
-    /// it; nil while inactive, powering, taking over, or driving the device itself.
+    /// it; nil while inactive, powering, or taking over. Includes `.ready` because another Trail
+    /// taking over a live workspace updates the catalog while `state` stays `.ready`.
     var watchedHolder: TrailDeviceHolder? {
         guard !isBeingDeleted, !isTakingOver, takeOverTask == nil else { return nil }
         switch state {
-        case .idle, .stopped, .starting, .stopping, .restarting, .ready:
+        case .idle, .stopped, .starting, .stopping, .restarting:
             return nil
-        case .notInUse, .probing, .inputUnavailable, .failed:
+        case .notInUse, .probing, .inputUnavailable, .failed, .ready:
             return foreignHolder ?? catalogHolder
         }
-    }
-
-    /// Another Trail's live screen of this device is showing, watch-only: a frame has arrived and
-    /// the watch stream is up. While false, the held-by-another-Trail card covers the screen.
-    var isWatchingOtherTrail: Bool {
-        guard let watchStream else { return false }
-        return watchStream.hasPresentedFrame && !Self.streamIsDown(watchStream)
     }
 
     private func syncWatch() {
@@ -859,7 +886,7 @@ final class DeviceWorkspaceController {
         stopWatchStream()
         let session = MirrorStreamSession(
             deviceID: device.id,
-            host: DesktopWatchStreamHost(service: service, holderDataHome: target.dataHome),
+            host: DesktopWatchStreamHost(service: service),
             requiresVisibleSurface: requiresVisibleMirror
         )
         watchStream = session
@@ -925,6 +952,7 @@ final class DeviceWorkspaceController {
             }
             guard !Task.isCancelled else { return }
             dismissedHolder = takenHolder
+            if !waitsForUse, device.isStarted { state = .probing }
             stream.retry()
             start()
         }
@@ -2135,6 +2163,14 @@ final class DeviceWorkspaceController {
                 DesktopLog.runtime.error("Device operation failed code=\(error: error)")
             }
         }
+        return true
+    }
+
+    /// Refuses a key while another Trail or a driver holds the device, with the blocked-input
+    /// feedback. Keys still reach a simulator with VoiceOver on.
+    func refusesKeyInput() -> Bool {
+        guard refusesInput else { return false }
+        notifyBlockedInput()
         return true
     }
 

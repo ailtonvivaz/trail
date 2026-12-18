@@ -3,7 +3,7 @@ import SwiftUI
 import TrailLogging
 
 /// What covers the device area when its screen cannot be used or needs an answer: the Mac is
-/// unreachable, the device is off or between states, another Trail holds it, the mirror is down.
+/// unreachable, the device is off or between states, the mirror is down.
 /// Pure and platform-neutral: the Desktop and the mobile app resolve the same ladder from what
 /// each knows (`DeviceSurfaceInput`) and render it with their own text (`DeviceSurfaceNoticeView`).
 public enum DeviceSurface: Equatable, Sendable {
@@ -22,7 +22,6 @@ public enum DeviceSurface: Equatable, Sendable {
     /// by push, so the notice offers no action.
     case physicalUnavailable(DeviceSurfaceGuidance)
     case takingOver
-    case heldByOtherTrail(DeviceSurfaceHolder)
     /// A physical device the Mac reaches and Trail does not use: the route and Use.
     case connectedFree(DeviceSurfaceRoute)
     case usageOpening
@@ -56,7 +55,7 @@ public enum DeviceSurface: Equatable, Sendable {
         case .preparing, .starting, .stopping, .restarting, .deleting, .takingOver, .connecting, .reconnecting,
              .preparingInput, .usageOpening, .usageStopping, .usageReconnecting: true
         case .hostUnreachable, .off, .unavailable, .workspaceFailed, .physicalUnavailable,
-             .heldByOtherTrail, .connectedFree, .usageFailed, .mirrorLost, .mirrorTaken,
+             .connectedFree, .usageFailed, .mirrorLost, .mirrorTaken,
              .cameraPermissionRequired, .inputUnavailable: false
         }
     }
@@ -67,7 +66,6 @@ public enum DeviceSurface: Equatable, Sendable {
         case .hostUnreachable: "wifi.exclamationmark"
         case .unavailable, .workspaceFailed, .mirrorLost, .usageFailed: "exclamationmark.triangle.fill"
         case let .physicalUnavailable(guidance): guidance.systemImage
-        case .heldByOtherTrail: "person.2.fill"
         case let .connectedFree(route): route == .network ? "wifi" : "cable.connector"
         case .mirrorTaken: "rectangle.on.rectangle"
         case .cameraPermissionRequired: "camera.fill"
@@ -76,10 +74,10 @@ public enum DeviceSurface: Equatable, Sendable {
         }
     }
 
-    /// Whether the notice offers an action (Start, Retry, Take Over…).
+    /// Whether the notice offers an action (Start, Retry, Use…).
     public var hasActions: Bool {
         switch self {
-        case .off, .heldByOtherTrail, .connectedFree, .usageFailed, .mirrorLost, .mirrorTaken,
+        case .off, .connectedFree, .usageFailed, .mirrorLost, .mirrorTaken,
              .cameraPermissionRequired, .inputUnavailable: true
         case let .workspaceFailed(failure): failure.retryable
         default: false
@@ -239,9 +237,6 @@ public struct DeviceSurfaceInput: Equatable, Sendable {
     public var cachedFrameIsOverdue: Bool
     public var isTakingOver: Bool
     public var holder: DeviceSurfaceHolder?
-    /// The live screen of the Session the other Trail (`holder`, or the usage's) has is shown,
-    /// watch-only: no card over it, the holder goes to the bottom pill.
-    public var watchingOtherTrail: Bool
     /// A physical device that failed to open because it cannot be reached: why, instead of the
     /// generic failure.
     public var physicalGuidance: DeviceSurfaceGuidance?
@@ -256,7 +251,6 @@ public struct DeviceSurfaceInput: Equatable, Sendable {
         cachedFrameIsOverdue: Bool = false,
         isTakingOver: Bool = false,
         holder: DeviceSurfaceHolder? = nil,
-        watchingOtherTrail: Bool = false,
         physicalGuidance: DeviceSurfaceGuidance? = nil,
         mirror: Mirror = .connecting,
         mirrorPaused: Bool = false
@@ -267,7 +261,6 @@ public struct DeviceSurfaceInput: Equatable, Sendable {
         self.cachedFrameIsOverdue = cachedFrameIsOverdue
         self.isTakingOver = isTakingOver
         self.holder = holder
-        self.watchingOtherTrail = watchingOtherTrail
         self.physicalGuidance = physicalGuidance
         self.mirror = mirror
         self.mirrorPaused = mirrorPaused
@@ -284,7 +277,7 @@ extension DeviceSurface {
         case .idle: return input.showsCachedFrame ? keptPictureSurface : .preparing
         case .stopped: return .off
         case let .notInUse(usage):
-            return notInUse(usage, isTakingOver: input.isTakingOver, watching: input.watchingOtherTrail)
+            return notInUse(usage, isTakingOver: input.isTakingOver)
         case .starting: return .starting
         case .stopping: return .stopping
         // The card from the click until the device is back, on every platform: the Android
@@ -294,11 +287,10 @@ extension DeviceSurface {
         case .unavailable: return .unavailable
         case .failed, .probing, .inputUnavailable, .ready: break
         }
-        // Another Trail drives the device: say who, and offer to take it over, instead of
-        // reconnecting or failing. While its screen shows, nothing covers it (the bottom pill
-        // says who and offers Take Over).
+        // Another Trail drives the device: never cover the screen with a modal card; the bottom
+        // pill names the holder and offers Take Over while its screen streams watch-only.
         if input.isTakingOver { return .takingOver }
-        if let holder = input.holder { return input.watchingOtherTrail ? nil : .heldByOtherTrail(holder) }
+        if input.holder != nil { return nil }
         if case let .failed(failure) = input.power {
             if let guidance = input.physicalGuidance { return .physicalUnavailable(guidance) }
             return .workspaceFailed(failure)
@@ -324,9 +316,9 @@ extension DeviceSurface {
         return nil
     }
 
-    private static func notInUse(_ usage: DeviceSurfaceUsage, isTakingOver: Bool, watching: Bool) -> DeviceSurface? {
+    private static func notInUse(_ usage: DeviceSurfaceUsage, isTakingOver: Bool) -> DeviceSurface? {
         if isTakingOver { return .takingOver }
-        if let holder = usage.holder { return watching ? nil : .heldByOtherTrail(holder) }
+        if usage.holder != nil { return nil }
         if usage.isRequestingUse { return .usageOpening }
         // Gone with no route that comes back by itself (it was on the cable alone): unavailable,
         // even while the use request waits for the plug.

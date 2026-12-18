@@ -178,7 +178,8 @@ struct FullScreenEligibility: Equatable {
     static func canEnter(workspace: RemoteDeviceWorkspace) -> Bool {
         let device = workspace.device
         return device.isHostUp && workspace.link == .live
-            && device.isActive && device.heldByOtherTrail == nil && !workspace.folds
+            && ((device.isActive && device.heldByOtherTrail == nil) || workspace.watchedTrailName != nil)
+            && !workspace.folds
     }
 
 }

@@ -65,8 +65,8 @@ struct DeviceMirrorFrame<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vi
                             }
                             model.hardwareButton(button, phase: phase)
                         } : nil,
-                        // An agent controls the device: the ring around it, in that agent's brand color.
-                        presenceGlow: isLive ? model.presence.ringColor : nil
+                        // An agent, a Scenario or another Trail holds the device: the ring around it.
+                        presenceGlow: isLive ? (model.watchedTrailName != nil ? .systemOrange : model.presence.ringColor) : nil
                     ) { _ in
                         screenContent(shellTurns: shellTurns)
                     } fallback: {
