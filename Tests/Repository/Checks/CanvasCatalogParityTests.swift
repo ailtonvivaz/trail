@@ -55,8 +55,17 @@ struct CanvasCatalogParityTests {
     private static let literal = try! NSRegularExpression(pattern: #""((?:[^"\\]|\\.)*)""#)
     /// Literals that are not text keys even though they look like one: SF Symbol names and verbatim data.
     private static let nonKeyArguments = try! NSRegularExpression(
-        pattern: #"(systemImage|systemName|verbatim):\s*"(?:[^"\\]|\\.)*""#
+        pattern: #"(?:(?:systemImage|systemName|verbatim):|leading:\s*\.symbol\()\s*"(?:[^"\\]|\\.)*""#
     )
+
+    @Test("A toast symbol is not a catalog key, but its title still is")
+    func toastSymbolAndTitle() {
+        let line = #"leading: .symbol("hand.raised"), title: "message.title""#
+        let code = Self.replace(Self.nonKeyArguments, in: line, with: "")
+        #expect(!code.contains("hand.raised"))
+        #expect(code.contains("message.title"))
+    }
+
     private static let interpolation = try! NSRegularExpression(pattern: #"\\\(.*?\)"#)
 
     /// Keys used by the sources, with each interpolation replaced by `%@`.
