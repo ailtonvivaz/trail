@@ -235,7 +235,7 @@ enum TrailMCPResult {
     static let agentDetailKeys: Set<String> = [
         "presence", "reason", "field", "operation", "capability", "requested", "supported",
         "applicationId", "bundleId", "deviceId", "sessionId", "generation", "snapshotId",
-        "actionId", "elementId", "captureId", "trafficId", "candidateCount", "count", "minimum",
+        "actionId", "elementId", "captureId", "exportId", "trafficId", "candidateCount", "count", "minimum",
         "maximum", "maximumBytes", "bytes", "kind", "status", "phase", "feature", "setting",
         "orientation", "scope",
         // application_not_foreground: the app the daemon saw in front (a bundle or package id),
@@ -252,6 +252,7 @@ enum TrailMCPResult {
     static func agentDetails(_ details: [TrailErrorDetail]) -> [String: String]? {
         var allowed: [String: [String]] = [:]
         for detail in details where agentDetailKeys.contains(detail.key) {
+            if detail.key == "exportId", UUID(uuidString: detail.value) == nil { continue }
             if allowed[detail.key]?.contains(detail.value) != true {
                 allowed[detail.key, default: []].append(detail.value)
             }

@@ -276,6 +276,7 @@ struct SynchronizationEngineTests {
         #expect(!result.changed)
         #expect(result.observationCount == 0)
         #expect(try #require(result.terminalSnapshot).snapshotID == baseline.snapshotID)
+        #expect(result.snapshotAfterSettling == nil)
         #expect(result.timing.totalNanoseconds == 100_000_000)
     }
 
@@ -353,6 +354,7 @@ struct SynchronizationEngineTests {
             throw TrailError(code: .applicationNotForeground, message: "left")
         }
 
+        #expect(result.snapshotAfterSettling == nil)
         if expected {
             #expect(result.terminal == .settled)
             #expect(result.changed)

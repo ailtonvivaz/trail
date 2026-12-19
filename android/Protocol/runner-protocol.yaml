@@ -1,7 +1,7 @@
 protocol: trail-runner-android
 version:
   major: 0
-  minor: 1
+  minor: 2
 identity:
   product: app.vivaz.trail.runner
   platform: android-emulator
@@ -476,9 +476,11 @@ messages:
       since: optional mark; only entries after it (absent = the whole ring)
   - type: runner.screen-reader.events-result
     direction: runner-to-adapter
-    requiredFields: [requestID, payload.runnerInstanceID, payload.entries, payload.next]
+    requiredFields: [requestID, payload.runnerInstanceID, payload.elapsedRealtimeMs, payload.entries, payload.next]
     responseLimitBytes: 8388608
     validation:
+      - elapsedRealtimeMs samples Android elapsed realtime at the read. timeMs, startTimeMs and endTimeMs use the same monotonic milliseconds since boot, including sleep. The host maps them to its clock.
+      - timeMs is the request time. startTimeMs is present once the device voice begins playback. A phrase dropped before playback has interrupted true and no playback times.
       - entries come from a ring of 512 in strictly increasing mark order, each with mark, kind, text and timeMs
       - kind is utterance, announcement, liveRegion, paneTitle, screenChanged or focus; group (the reader's id for one piece of feedback; utterances only), priority (polite or assertive), packageName, interrupted and endTimeMs (when the voice stopped saying an utterance, at its end or cut short) are optional
       - next is the last returned mark, or since when nothing came
@@ -645,7 +647,7 @@ messages:
     responseLimitBytes: 1024
     since: 1.22
     validation:
-      - unsolicited; the screen reader journal has a new entry (speech, announcement, live region, pane title, screen change) or the reader focus moved; the host reads runner.screen-reader.events from its mark (a burst within 50 ms is one push)
+      - unsolicited; the screen reader journal has a new entry (speech, announcement, live region, pane title, screen change) or an utterance settled or the reader focus moved; the host reads runner.screen-reader.events from its mark, including any pending marks when it needs their timing (a burst within 50 ms is one push)
       - never sent before runner.screen-reader.subscribe
   - type: runner.error
     direction: runner-to-adapter

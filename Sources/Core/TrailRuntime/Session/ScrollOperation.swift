@@ -101,15 +101,3 @@ private final class SwipeScreenChange: @unchecked Sendable {
 
     func set(_ newValue: Bool) { lock.withLock { changed = newValue } }
 }
-
-extension SynchronizationResult {
-    /// The screen the wait ended on, when it read one after the action. A wait that ran out of
-    /// time or failed before its first completed read only holds the screen from before the
-    /// action, which a scroll must not take for the list after its swipe: it reads again instead.
-    var snapshotAfterSettling: PerceptionSnapshot? {
-        switch terminal {
-        case .settled, .changed, .satisfied: terminalSnapshot
-        case .timedOut, .failed: observationCount > 0 ? terminalSnapshot : nil
-        }
-    }
-}

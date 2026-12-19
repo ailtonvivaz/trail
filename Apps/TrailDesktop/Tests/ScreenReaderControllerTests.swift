@@ -6,6 +6,79 @@ import TrailClient
 @Suite("Desktop Screen Reader controller")
 struct ScreenReaderControllerTests {
     @MainActor
+    @Test("A command receipt can mark a phrase already shown by the speech topic as interrupted")
+    func interruptedReceipt() async throws {
+        let phrase = UtterancePayload(text: "Save", timestamp: .now, mark: 5, group: "g1", interrupted: nil)
+        var cut = phrase
+        cut.interrupted = true
+        let service = ScreenReaderServiceSpy(
+            state: ScreenReaderState(enabled: true, reader: .voiceOver),
+            commandResult: try decodeCommandResult(command: .next, utterances: [cut])
+        )
+        let controller = ScreenReaderController(deviceID: "ios:sim-1", service: service)
+        await controller.activate()
+        #expect(await eventually { await service.snapshot().speechSubscriptions == 1 })
+        try await service.say(phrase)
+        #expect(await eventually { controller.speech.first?.interrupted == false })
+        controller.perform(.next)
+        #expect(await eventually { controller.runningCommand == nil })
+        #expect(controller.speech.map(\.phrases) == [["Save"]])
+        #expect(controller.speech.map(\.interrupted) == [true])
+        #expect(await service.speechReads == [])
+        await controller.stop()
+    }
+
+    @MainActor
+    @Test("The next group settles a cut even when only the topic has milliseconds",
+          arguments: [ScreenReaderKind.voiceOver, .talkBack], [true, false])
+    func interruptedGroup(reader: ScreenReaderKind, playing: Bool) async throws {
+        let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: reader))
+        let controller = ScreenReaderController(deviceID: "example", service: service)
+        await controller.activate()
+        #expect(await eventually { await service.snapshot().speechSubscriptions == 1 })
+        let label = UtterancePayload(text: "Save", timestamp: .now, mark: 4, group: "g1", interrupted: false)
+        let role = UtterancePayload(
+            text: "Button", timestamp: Date(timeIntervalSince1970: 1_700_000_000.958),
+            mark: 5, group: "g1", interrupted: nil, startedAt: playing ? .now : nil
+        )
+        var cut = role
+        cut.interrupted = true
+        let next = UtterancePayload(text: "Cancel", timestamp: .now, mark: 6, group: "g2", interrupted: false)
+        try await service.say(label)
+        try await service.say(role)
+        #expect(await eventually { controller.speech.first?.phrases == ["Save", "Button"] })
+        await service.setJournal([cut, next])
+        try await service.say(next)
+        #expect(await eventually { controller.speech.last?.interrupted == true })
+        #expect(controller.speech.map(\.phrases) == [["Cancel"], ["Save", "Button"]])
+        #expect(controller.speech.map(\.interrupted) == [false, true])
+        #expect(await service.speechReads == [4])
+        await controller.stop()
+    }
+
+    @MainActor
+    @Test("A restarted reader can reuse a mark and a group without changing the earlier row",
+          arguments: ["First", "Second"])
+    func restartedSpeech(newText: String) async throws {
+        let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: .talkBack))
+        let controller = ScreenReaderController(deviceID: "android:example", service: service)
+        await controller.activate()
+        #expect(await eventually { await service.snapshot().speechSubscriptions == 1 })
+        let time = Date(timeIntervalSince1970: 1_700_000_000.125)
+        let old = UtterancePayload(text: "First", timestamp: time, mark: 1, group: "g1", interrupted: nil)
+        try await service.say(old)
+        #expect(await eventually { controller.speech.count == 1 })
+        try await service.say(.init(
+            text: newText, timestamp: time.addingTimeInterval(0.5), mark: 1, group: "g1", interrupted: true
+        ))
+        #expect(await eventually { controller.speech.count == 2 })
+        #expect(controller.speech.map(\.phrases) == [[newText], ["First"]])
+        #expect(controller.speech.map(\.interrupted) == [true, false])
+        #expect(Set(controller.speech.map(\.id)).count == 2)
+        await controller.stop()
+    }
+
+    @MainActor
     @Test("A navigation click during a receipt follows it once, but an activation never follows it")
     func navigationDuringSpeech() async {
         let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: .voiceOver))
@@ -249,6 +322,9 @@ private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAcces
     private let commandResult: ScreenReaderCommandResult?
     private let commandError: (any Error)?
     private var speechSubscriptions = 0
+    private var speechStream: AsyncThrowingStream<DesktopObserved<ScreenReaderUtterance>, any Error>.Continuation?
+    private var journal: [UtterancePayload] = []
+    private(set) var speechReads: [UInt64?] = []
     private var cursorSubscriptions = 0
     private var commands: [ScreenReaderCommand] = []
     private var accessibilityCaptures = 0
@@ -320,7 +396,42 @@ private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAcces
         deviceID: String
     ) async -> AsyncThrowingStream<DesktopObserved<ScreenReaderUtterance>, any Error> {
         speechSubscriptions += 1
-        return AsyncThrowingStream { _ in }
+        let (stream, continuation) = AsyncThrowingStream<DesktopObserved<ScreenReaderUtterance>, any Error>.makeStream()
+        speechStream = continuation
+        return stream
+    }
+
+    func say(_ phrase: UtterancePayload) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let utterance = try decoder.decode(ScreenReaderUtterance.self, from: encoder.encode(phrase))
+        speechStream?.yield(.value(utterance))
+    }
+
+    func setJournal(_ phrases: [UtterancePayload]) {
+        journal = phrases
+    }
+
+    func readScreenReader(
+        deviceID: String, _ read: ScreenReaderReadKind, since: UInt64?
+    ) async throws -> ScreenReaderReadResult {
+        struct Response: Encodable {
+            let deviceId: String
+            let sessionId = "session-1"
+            let generation = 1
+            let read: ScreenReaderReadKind
+            let utterances: [UtterancePayload]
+            let metadata = ResponseMetadata(protocolVersion: TrailProtocolVersion(major: 0, minor: 1), correlationID: "c1")
+        }
+        speechReads.append(since)
+        let response = Response(deviceId: deviceID, read: read, utterances: journal.filter { $0.mark > (since ?? 0) })
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(ScreenReaderReadResult.self, from: encoder.encode(response))
     }
 
     func accessibilityCapability(deviceID: String) async throws -> DesktopAccessibilityCapability {
@@ -385,12 +496,13 @@ private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAcces
     }
 }
 
-private struct UtterancePayload: Encodable {
+private struct UtterancePayload: Encodable, Sendable {
     let text: String
     let timestamp: Date
     let mark: UInt64
     let group: String?
-    let interrupted: Bool?
+    var interrupted: Bool?
+    var startedAt: Date? = nil
 }
 
 private func decodeCommandResult(

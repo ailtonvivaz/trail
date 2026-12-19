@@ -40,7 +40,7 @@ struct ObserveCommand: AsyncParsableCommand {
         simulatorServices (optional --app, as trail simulator services list); accessibilitySettings (--mode fast or full, as trail accessibility settings); \
         reactNative (--app, as trail rn status); networkTraffic (as trail network traffic status); biometricEnrollment (as trail biometrics enrollment); \
         applications (the installed applications), regional (language, region, time zone) and rotationLock (the physical Android auto-rotate setting, as trail rotation status). \
-        captures prints the Capture gallery (no --device) on every Capture saved, video started or stopped, import or delete. \
+        captures follows the gallery and the latest export (no --device). Use --json for all recent exports. \
         devicePairings prints the Wi-Fi pairing attempts of physical devices (no --device), never the QR code or the pairing code. \
         deviceArt prints the hardware profiles whose shell art Trail downloaded (no --device; a frame shows once its art is there). \
         platformSetup prints what each platform needs and every setup job (no --device; as trail setup) on every change from the Desktop, the CLI or the MCP. \
@@ -1552,6 +1552,11 @@ private func observeCapturesLine(_ list: CaptureListResult, mark: ObserveMark) -
     if recording > 0 { line += " recording=\(recording)" }
     if let newest = list.captures.first {
         line += " newest=\(newest.captureID) \(newest.kind.rawValue) \(newest.phase.rawValue)"
+    }
+    let receipts = list.captures.lazy.flatMap { $0.exports ?? [] }
+    if let latest = receipts.max(by: { $0.startedAt < $1.startedAt }) {
+        line += " latestExport=\(latest.exportID) \(latest.phase.rawValue)"
+        if latest.phase == .rendering, let progress = latest.progress { line += " \(progress)%" }
     }
     return line
 }

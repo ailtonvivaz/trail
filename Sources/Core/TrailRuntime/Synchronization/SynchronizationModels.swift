@@ -233,6 +233,12 @@ public struct SynchronizationResult: Sendable, Hashable {
     /// The element wait's answer: only when `mode` is `element`, and whenever a read completed.
     public let element: ElementWaitOutcome?
 
+    /// The last screen read during the wait. With no completed observation, the wire evidence
+    /// can still hold the baseline, including when Home succeeded by leaving the application.
+    public var snapshotAfterSettling: PerceptionSnapshot? {
+        observationCount > 0 ? terminalSnapshot : nil
+    }
+
     public init(
         mode: SynchronizationMode,
         signal: SynchronizationSignal = .semantic,

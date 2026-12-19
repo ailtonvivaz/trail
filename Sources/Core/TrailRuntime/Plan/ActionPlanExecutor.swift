@@ -75,7 +75,7 @@ public struct ActionPlanExecutor: Sendable {
             await observe(result)
             let started = uptimeMilliseconds()
             let outcome = await execute(step, application: application)
-            application = outcome.synchronization?.terminalSnapshot?.applicationID ?? outcome.application ?? application
+            application = outcome.synchronization?.snapshotAfterSettling?.applicationID ?? outcome.application ?? application
             result.steps[position].durationMilliseconds = uptimeMilliseconds() &- started
             result.steps[position].detail = outcome.detail
             if let synchronization = outcome.synchronization {
@@ -98,7 +98,7 @@ public struct ActionPlanExecutor: Sendable {
         }
         // Cancelled while the last step read its screen: every step ran, but the caller stopped the plan.
         if result.verdict == .running { result.verdict = Task.isCancelled ? .cancelled : .passed }
-        if result.synchronization?.terminalSnapshot == nil, result.verdict != .cancelled {
+        if result.synchronization?.snapshotAfterSettling == nil, result.verdict != .cancelled {
             result.synchronization = await finalScreen() ?? result.synchronization
         }
         result.finishedAt = now()
@@ -222,7 +222,7 @@ public struct ActionPlanExecutor: Sendable {
         if let failure = Self.unmet(result, element: element, timeout: timeout) {
             return Readiness(failure: failure)
         }
-        return Readiness(application: result.terminalSnapshot?.applicationID)
+        return Readiness(application: result.snapshotAfterSettling?.applicationID)
     }
 
     private func wait(for element: ElementInputAction, timeout: UInt64) async throws -> SynchronizationResult {

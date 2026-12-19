@@ -547,19 +547,30 @@ struct AndroidRunnerClipboardToolsSupport: Sendable, Hashable {
     let write: Bool
 }
 
-/// The screen reader's journal in the Runner.
+/// On the wire, entry times and the read itself share Android's elapsed realtime clock.
+struct AndroidRunnerJournalBatch: Codable, Sendable {
+    let runnerInstanceID: String
+    let elapsedRealtimeMs: Int64
+    let entries: [AndroidRunnerScreenReaderEvents.Entry]
+    let next: UInt64
+    let focus: AndroidRunnerScreenReaderEvents.Focus?
+}
+
+/// The screen reader's journal after the connection has mapped entry times to host epoch milliseconds.
 package struct AndroidRunnerScreenReaderEvents: Codable, Sendable, Hashable {
     package struct Entry: Codable, Sendable, Hashable {
         package let mark: UInt64
         /// `utterance`, or an announcement kind (announcement, liveRegion, paneTitle, screenChanged).
         package let kind: String
         package let text: String
-        package let timeMs: Int64
+        package var timeMs: Int64
         /// TalkBack's id for one piece of feedback (`talkback_<n>`); utterances only.
         package let group: String?
         package let priority: String?
         package let packageName: String?
         package let interrupted: Bool?
+        /// When the forwarded voice began playback, if the engine reported it.
+        package var startTimeMs: Int64? = nil
         /// When the voice stopped saying an utterance, at its end or cut short; nil while it is said.
         package var endTimeMs: Int64?
     }
@@ -637,9 +648,9 @@ extension AndroidRunnerPrivateProtocol {
         from body: Data,
         requestID: String,
         runnerInstanceID: String,
-    ) throws -> AndroidRunnerScreenReaderEvents {
+    ) throws -> AndroidRunnerJournalBatch {
         try throwRemoteErrorIfPresent(body: body, requestID: requestID, runnerInstanceID: runnerInstanceID)
-        let envelope: AndroidRunnerEnvelope<AndroidRunnerScreenReaderEvents> = try decode(
+        let envelope: AndroidRunnerEnvelope<AndroidRunnerJournalBatch> = try decode(
             body,
             maximumBodySize: maximumToolFrameSize,
         )
@@ -1037,7 +1048,7 @@ struct AndroidValidatedRunnerHandshake: Sendable, Hashable {
 
 package enum AndroidRunnerPrivateProtocol {
     /// Independent from both the public daemon protocol and the iOS Runner protocol.
-    static let version = ProtocolVersion(major: 0, minor: 1)
+    static let version = ProtocolVersion(major: 0, minor: 2)
     static let maximumControlFrameSize = 1_048_576
     static let maximumPerceptionFrameSize = 8_388_608
     static let maximumToolFrameSize = 8_388_608

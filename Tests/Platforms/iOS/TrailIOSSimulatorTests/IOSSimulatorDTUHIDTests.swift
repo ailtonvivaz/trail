@@ -57,6 +57,34 @@ struct IOSSimulatorDTUHIDTests {
         #expect(channel.requests == 1)
     }
 
+    @Test("each released chord needs a fresh reply from the active guest")
+    func keyReleaseBarrier() async throws {
+        let channel = FakeDTUHIDChannel(failures: 0)
+        let connection = IOSSimulatorDTUHIDConnection(channel: channel, timing: .fast)
+        try await connection.activateIfNeeded()
+        try await connection.confirmKeyRelease()
+        try await connection.confirmKeyRelease()
+        #expect(channel.requests == 3)
+        channel.interrupt()
+        let error = await #expect(throws: TrailError.self) {
+            try await connection.confirmKeyRelease()
+        }
+        #expect(error?.code == .actionOutcomeUnknown)
+        #expect(channel.requests == 3)
+    }
+
+    @Test("a missing reply after key-up is uncertain without another probe or key")
+    func lostKeyReleaseReply() async {
+        let channel = FakeDTUHIDChannel(failures: 1)
+        channel.markActivated()
+        let connection = IOSSimulatorDTUHIDConnection(channel: channel, timing: .fast)
+        let error = await #expect(throws: TrailError.self) {
+            try await connection.confirmKeyRelease()
+        }
+        #expect(error?.code == .actionOutcomeUnknown)
+        #expect(channel.requests == 1)
+    }
+
     @Test("A peer that went away is re-proven before the next event")
     func reactivatesAfterInterruption() async throws {
         let channel = FakeDTUHIDChannel(failures: 0)

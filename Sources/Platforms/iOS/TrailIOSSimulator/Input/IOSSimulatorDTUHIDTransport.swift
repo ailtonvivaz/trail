@@ -511,7 +511,7 @@ actor IOSSimulatorDTUHIDTransport: IOSSimulatorInputTransport {
                 try connection.send(IOSSimulatorDTUHIDWire.key(usage: UInt64(modifier.rawValue), state: .up))
                 downModifiers.removeLast()
             }
-            await connection.sendBarrier()
+            try await connection.confirmKeyRelease()
         } catch {
             // A chord that fails midway must not leave keys held down in the guest: release best-effort,
             // key first, then the modifiers that already went down in reverse order.

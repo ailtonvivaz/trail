@@ -56,6 +56,8 @@ private let deviceModelStore: DaemonDeviceModelStore
     /// Every change of the Capture gallery the daemon makes (a Capture saved, a video started or
     /// stopped, a manifest rewritten, an import, a delete), for the `captures` topic.
     private let capturesSignal = ChangeSignal<Int>()
+    private lazy var captureExports = DaemonCaptureExports(store: captureStore, changes: capturesSignal)
+    private var captureExportTasks: [URL: Task<DaemonCaptureExport, any Error>] = [:]
     /// Language, region, time zone and time changed through the daemon, per device, for the
     /// `regional` topic.
     private let regionalSignal = ChangeSignal<DeviceID>()
@@ -2077,7 +2079,7 @@ private let deviceModelStore: DaemonDeviceModelStore
            status.directory.standardizedFileURL == captureStore.folder(status.manifest.id).standardizedFileURL {
             return await controller.status()
         }
-        return status
+        return captureExports.includingExports(status)
     }
 
     /// Copies a package into the gallery, keeping its id; one the gallery already holds is not
@@ -2098,7 +2100,11 @@ private let deviceModelStore: DaemonDeviceModelStore
 
     /// Exports a Capture beside the gallery (never into its package), named after it: an image as
     /// PNG, a video as MP4.
-    func exportCapture(_ reference: DaemonCaptureReference, options: DaemonCaptureExportOptions) async throws -> DaemonCaptureExport {
+    func exportCapture(
+        _ reference: DaemonCaptureReference,
+        options: DaemonCaptureExportOptions,
+        exportID: String? = nil
+    ) async throws -> DaemonCaptureExport {
         try requireAdmission()
         let status = try captureStatus(reference)
         let manifest = status.manifest
@@ -2110,8 +2116,44 @@ private let deviceModelStore: DaemonDeviceModelStore
                 details: [.init(key: "captureId", value: captureID)]
             )
         }
-        let store = captureStore
-        let file = try store.makeExportFolder(captureID)
+        try Task.checkCancellation()
+        let job = try captureExports.begin(status, exportID: exportID)
+        // The daemon owns an admitted render. Losing the HTTP response never cancels it.
+        let task = Task<DaemonCaptureExport, any Error> {
+            defer { self.captureExportTasks[job.folder] = nil }
+            var result: DaemonCaptureExport
+            do {
+                try Task.checkCancellation()
+                result = try await Self.renderCapture(status, options: options, job: job)
+                try Task.checkCancellation()
+                result.exportID = job.exportID
+            } catch {
+                do {
+                    try self.captureExports.finish(
+                        job, result: nil, interrupted: Task.isCancelled || error is CancellationError
+                    )
+                } catch {
+                    Self.captureLogger.debug(
+                        "Export failure could not be recorded", ["capture": .id(captureID), "error.type": .type(of: error)]
+                    )
+                }
+                throw error
+            }
+            try self.captureExports.finish(job, result: result)
+            return result
+        }
+        captureExportTasks[job.folder] = task
+        return try await task.value
+    }
+
+    private static func renderCapture(
+        _ status: DaemonCaptureStatus,
+        options: DaemonCaptureExportOptions,
+        job: DaemonCaptureExportJob
+    ) async throws -> DaemonCaptureExport {
+        let manifest = status.manifest
+        let captureID = manifest.id
+        let file = job.folder
             .appendingPathComponent("\(manifest.displayName).\(manifest.kind == .image ? "png" : "mp4")")
         if manifest.kind == .video, !options.framed {
             guard let video = manifest.video else {
@@ -2126,7 +2168,8 @@ private let deviceModelStore: DaemonDeviceModelStore
                 codec: options.codec,
                 rotateByHeldOrientation: manifest.device.platform == "ios" && manifest.device.kind == "physical",
                 captions: DaemonVideoCaptions.media(captions),
-                to: file
+                to: file,
+                progress: job.report
             )
             return DaemonCaptureExport(
                 captureID: captureID,
@@ -2142,7 +2185,9 @@ private let deviceModelStore: DaemonDeviceModelStore
             )
         }
         #if canImport(TrailMedia)
-        return try await DaemonCaptureMedia.export(manifest, folder: status.directory, options: options, to: file)
+        return try await DaemonCaptureMedia.export(
+            manifest, folder: status.directory, options: options, to: file, progress: job.report
+        )
         #else
         throw TrailError(code: .capabilityUnavailable, message: "Framed exports need macOS.")
         #endif
@@ -2159,6 +2204,10 @@ private let deviceModelStore: DaemonDeviceModelStore
             if let (deviceID, controller) = videos.first(where: { $0.value.captureID == captureID }) {
                 videos.removeValue(forKey: deviceID)
                 _ = await controller.stop()
+            }
+            guard !captureExports.isExporting(captureID) else {
+                Self.captureLogger.debug("Capture still exporting", ["capture": .id(captureID)])
+                continue
             }
             do {
                 try store.delete(captureID)
@@ -2187,6 +2236,7 @@ private let deviceModelStore: DaemonDeviceModelStore
             .filter {
                 (deviceID == nil || $0.manifest.device.id == deviceID?.rawValue) && (kind == nil || $0.manifest.kind == kind)
             }
+            .map { captureExports.includingExports($0) }
     }
 
     private func captureStatus(_ reference: DaemonCaptureReference) throws -> DaemonCaptureStatus {
@@ -2196,7 +2246,8 @@ private let deviceModelStore: DaemonDeviceModelStore
         case let .path(path):
             let package = path.standardizedFileURL
             let gallery = captureStore.directory.standardizedFileURL
-            if package.deletingLastPathComponent() == gallery {
+            if package.pathExtension == DaemonCaptureFormat.packageExtension,
+               package.deletingLastPathComponent() == gallery {
                 return try captureStatus(package.deletingPathExtension().lastPathComponent)
             }
             var isDirectory: ObjCBool = false
@@ -4382,6 +4433,8 @@ private let deviceModelStore: DaemonDeviceModelStore
         locationTrips.removeAll()
         let activeVideos = Array(videos.values)
         videos.removeAll()
+        let activeCaptureExports = Array(captureExportTasks.values)
+        for task in activeCaptureExports { task.cancel() }
         for watcher in videoWatchers.values { watcher.cancel() }
         videoWatchers.removeAll()
         let scenarioRuns = scenarioRunController
@@ -4468,6 +4521,11 @@ private let deviceModelStore: DaemonDeviceModelStore
                     // A video stopped at shutdown keeps its files whole.
                     for video in activeVideos {
                         group.addTask { _ = await video.stop() }
+                    }
+                    // Give admitted exports the same bounded window to close their writers
+                    // and persist the interruption before shutdown releases the gallery.
+                    for export in activeCaptureExports {
+                        group.addTask { _ = await export.result }
                     }
                     group.addTask {
                         await crashDeviceObservation?.close()

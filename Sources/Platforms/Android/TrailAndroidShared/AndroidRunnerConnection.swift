@@ -269,6 +269,55 @@ private actor AndroidRunnerRequestGate {
     }
 }
 
+/// The device's wall clock may be set independently of the host recording the video.
+/// Sample their relationship on each read, but keep the first projection of each mark
+/// so a later timing update never moves its start or changes its duration.
+struct AndroidRunnerJournalTimebase: Sendable {
+    private static let capacity: UInt64 = 512
+    private var starts: [UInt64: Int64] = [:]
+
+    mutating func map(
+        _ batch: AndroidRunnerJournalBatch, at hostTime: Date
+    ) throws -> AndroidRunnerScreenReaderEvents {
+        guard let hostMs = Int64(exactly: (hostTime.timeIntervalSince1970 * 1_000).rounded()),
+              batch.elapsedRealtimeMs >= 0, batch.elapsedRealtimeMs <= hostMs,
+              batch.entries.count <= Self.capacity
+        else { throw AndroidRunnerPrivateProtocolError.malformedFrame }
+
+        let oldestExcluded = batch.next > Self.capacity ? batch.next - Self.capacity : 0
+        var previous = oldestExcluded
+        var entries = batch.entries
+        for index in entries.indices {
+            let entry = entries[index]
+            let playback = entry.startTimeMs ?? entry.timeMs
+            let end = entry.endTimeMs ?? playback
+            guard entry.mark > previous, entry.mark <= batch.next,
+                  entry.timeMs >= 0, entry.timeMs <= playback, playback <= end, end <= batch.elapsedRealtimeMs
+            else { throw AndroidRunnerPrivateProtocolError.malformedFrame }
+            previous = entry.mark
+            let start = starts[entry.mark] ?? (hostMs - (batch.elapsedRealtimeMs - entry.timeMs))
+            entries[index].timeMs = start
+            if let playback = entry.startTimeMs {
+                let (mappedStart, overflow) = start.addingReportingOverflow(playback - entry.timeMs)
+                guard !overflow else { throw AndroidRunnerPrivateProtocolError.malformedFrame }
+                entries[index].startTimeMs = mappedStart
+            }
+            if let end = entry.endTimeMs {
+                let (mappedEnd, overflow) = start.addingReportingOverflow(end - entry.timeMs)
+                guard !overflow else { throw AndroidRunnerPrivateProtocolError.malformedFrame }
+                entries[index].endTimeMs = mappedEnd
+            }
+        }
+        for entry in entries { starts[entry.mark] = entry.timeMs }
+        if starts.count > Self.capacity {
+            starts = starts.filter { $0.key > oldestExcluded && $0.key <= batch.next }
+        }
+        return AndroidRunnerScreenReaderEvents(
+            runnerInstanceID: batch.runnerInstanceID, entries: entries, next: batch.next, focus: batch.focus
+        )
+    }
+}
+
 /// Authenticated, persistent endpoint for exactly one Android Runner generation.
 ///
 /// The connection owns graceful protocol shutdown plus the transport's socket/ADB-forward
@@ -290,6 +339,7 @@ actor AndroidRunnerConnection: AndroidRunnerSessionCapabilityConnection,
     /// Every deadline this connection enforces (handshake, exchange, action, drain) is measured here.
     private let clock: any RuntimeClock
     private let gate: AndroidRunnerRequestGate
+    private var journalTimebase = AndroidRunnerJournalTimebase()
     private var mutationOutcomeUncertain = false
     private var cachedClipboardToolsSupport: AndroidRunnerClipboardToolsSupport?
     private var cachedRegionalToolsSupport: Bool?
@@ -548,18 +598,28 @@ actor AndroidRunnerConnection: AndroidRunnerSessionCapabilityConnection,
         return try await performExchange(operation: "android-runner-screen-reader-events", drainsLateResponse: true) {
             transport,
                 requestID in
+            let sent = Date()
             try await transport.sendBody(
                 AndroidRunnerPrivateProtocol.screenReaderEventsBody(requestID: requestID, since: since),
             )
             let response = try await transport.receiveBody(
                 maximumBodySize: AndroidRunnerPrivateProtocol.maximumPerceptionFrameSize,
             )
-            return try AndroidRunnerPrivateProtocol.screenReaderEvents(
+            // The midpoint excludes time waiting for the request gate.
+            let sample = sent.addingTimeInterval(Date().timeIntervalSince(sent) / 2)
+            let batch = try AndroidRunnerPrivateProtocol.screenReaderEvents(
                 from: response,
                 requestID: requestID,
                 runnerInstanceID: runnerInstanceID,
             )
+            return try await self.mapJournal(batch, at: sample)
         }
+    }
+
+    private func mapJournal(
+        _ batch: AndroidRunnerJournalBatch, at sample: Date
+    ) throws -> AndroidRunnerScreenReaderEvents {
+        try journalTimebase.map(batch, at: sample)
     }
 
     func focusScreenReader(at point: NormalizedPoint) async throws -> Bool {

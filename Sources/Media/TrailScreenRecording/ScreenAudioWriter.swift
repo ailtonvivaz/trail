@@ -100,8 +100,8 @@ package struct ScreenAudioEncodedUnit: Sendable {
 /// instead: the file is kept and ends at the last sample. A source feeds one kind only; the first call decides it.
 ///
 /// Nothing is dropped silently: when the writer input is busy a block waits in a queue bounded by the sound it
-/// holds (silence waits as a count, however long the gap), and the planner counts only samples that were
-/// appended or queued, so a refused block's time is filled with silence later and the refusal is logged.
+/// holds (silence waits as a count, however long the gap). A refused PCM block reserves its time with
+/// silence and the refusal is logged.
 ///
 /// Safe to call from any queue; calls are serialized.
 package final class ScreenAudioWriter: Sendable {
@@ -140,7 +140,7 @@ package final class ScreenAudioWriter: Sendable {
     /// Call when attaching a source that sends PCM even for silence. If it delivers no samples,
     /// the recording ends at the previous source's last sample or reports unavailable.
     package func expectPCM() {
-        pipeline.withLock { $0.pcmSource = .waiting }
+        pipeline.withLock { $0.expectPCM() }
     }
 
     /// Appends a block of interleaved PCM.
@@ -166,19 +166,22 @@ package final class ScreenAudioWriter: Sendable {
     /// duration. With nothing usable written it behaves like `abandon(reason: .captureFailed)`. A no-op once the
     /// writer has failed or finished.
     package func markInterrupted() {
-        pipeline.withLock { $0.markInterrupted() }
+        let offset = currentOffset
+        pipeline.withLock { $0.markInterrupted(at: offset) }
     }
 
     /// The recording lost its Session and may go on with another source: until `resume()`, what the source being let
     /// go reports (`markInterrupted`, `abandon`) says nothing about the video's sound.
     package func suspend() {
-        pipeline.withLock { $0.suspended = true }
+        let offset = currentOffset
+        pipeline.withLock { $0.suspend(at: offset) }
     }
 
     /// A new source feeds the file from here on. A PCM track takes sound again even after a source failed; the
     /// time nobody recorded becomes silence when the next block arrives.
     package func resume() {
-        pipeline.withLock { $0.resume() }
+        let offset = currentOffset
+        pipeline.withLock { $0.resume(at: offset) }
     }
 
     /// Closes the file at the video's end (`endingAtOffset`, nanoseconds on the recording clock, i.e. the
@@ -192,6 +195,11 @@ package final class ScreenAudioWriter: Sendable {
             return task
         }
         return await task.value
+    }
+
+    private var currentOffset: UInt64 {
+        let now = recordingClock.now()
+        return now - min(now, clockMap.zeroNanoseconds)
     }
 
     private func offset(forHost host: UInt64) -> UInt64 {
@@ -228,7 +236,7 @@ package final class ScreenAudioWriter: Sendable {
             return sound
         case let .closing(box):
             await box.writer.finishWriting()
-            return pipeline.withLock { $0.completeFinish(writer: box.writer) }
+            return pipeline.withLock { $0.completeFinish(writer: box.writer, endingAt: endOffsetNanoseconds) }
         }
     }
 }
@@ -259,7 +267,7 @@ private struct Pipeline {
     /// length never fills the queue and never pushes sound out of it.
     private final class OutputQueue {
         private enum Entry {
-            case buffer(CMSampleBuffer, frames: Int)
+            case buffer(CMSampleBuffer, frames: Range<Int>)
             /// `frames` of silence whose first frame sits at `startFrame` on the track.
             case silence(startFrame: Int, frames: Int)
         }
@@ -274,12 +282,22 @@ private struct Pipeline {
         private var waitingSoundFrames = 0
         private var overflowLogged = false
         private(set) var appendedSourceBuffer = false
+        private(set) var appendedEndFrame = 0
+        var losses: ScreenAudioLosses
 
-        init(writer: AVAssetWriter, input: AVAssetWriterInput, maxFrames: Int, silenceFormat: CMAudioFormatDescription? = nil) {
+        init(
+            writer: AVAssetWriter,
+            input: AVAssetWriterInput,
+            maxFrames: Int,
+            sampleRate: Int,
+            startNanoseconds: UInt64 = 0,
+            silenceFormat: CMAudioFormatDescription? = nil
+        ) {
             self.writer = writer
             self.input = input
             self.maxFrames = maxFrames
             self.silenceFormat = silenceFormat
+            losses = ScreenAudioLosses(sampleRate: sampleRate, startNanoseconds: startNanoseconds)
         }
 
         var isEmpty: Bool { waiting.isEmpty }
@@ -291,13 +309,13 @@ private struct Pipeline {
             while let first = waiting.first, input.isReadyForMoreMediaData {
                 switch first {
                 case let .buffer(buffer, frames):
-                    try append(buffer)
+                    try append(buffer, endingAt: frames.upperBound)
                     appendedSourceBuffer = true
                     waiting.removeFirst()
-                    waitingSoundFrames -= frames
+                    waitingSoundFrames -= frames.count
                 case let .silence(startFrame, frames):
                     let chunk = min(frames, Pipeline.silenceChunkFrames)
-                    try append(makeSilence(startFrame: startFrame, frames: chunk))
+                    try append(makeSilence(startFrame: startFrame, frames: chunk), endingAt: startFrame + chunk)
                     if chunk == frames {
                         waiting.removeFirst()
                     } else {
@@ -309,14 +327,15 @@ private struct Pipeline {
 
         /// Appends the buffer, or queues it behind the waiting entries. False only when the sound waiting
         /// already fills the queue: the caller then does not count the buffer as written.
-        func offer(_ buffer: CMSampleBuffer, frames: Int, label: StaticString) throws -> Bool {
+        func offer(_ buffer: CMSampleBuffer, frames: Range<Int>, label: StaticString) throws -> Bool {
             try drain()
             if waiting.isEmpty, input.isReadyForMoreMediaData {
-                try append(buffer)
+                try append(buffer, endingAt: frames.upperBound)
                 appendedSourceBuffer = true
+                losses.accepted(frames)
                 return true
             }
-            guard waitingSoundFrames + frames <= maxFrames else {
+            guard waitingSoundFrames + frames.count <= maxFrames else {
                 if !overflowLogged {
                     overflowLogged = true
                     MediaLog.recording.error(
@@ -324,11 +343,21 @@ private struct Pipeline {
                         ["kind": .public(label), "queuedFrames": .public(waitingSoundFrames)]
                     )
                 }
+                losses.dropped(frames)
                 return false
             }
             waiting.append(.buffer(buffer, frames: frames))
-            waitingSoundFrames += frames
+            waitingSoundFrames += frames.count
+            losses.accepted(frames)
             return true
+        }
+
+        /// Once flushing stops, only buffers already accepted by the writer are in the file.
+        func finish() throws {
+            try drain()
+            for case let .buffer(_, frames) in waiting { losses.dropped(frames) }
+            waiting.removeAll()
+            waitingSoundFrames = 0
         }
 
         /// Queues `frames` of silence starting at `startFrame` on the track. Always accepted: silence costs no
@@ -346,10 +375,11 @@ private struct Pipeline {
             try drain()
         }
 
-        private func append(_ buffer: CMSampleBuffer) throws {
+        private func append(_ buffer: CMSampleBuffer, endingAt frame: Int) throws {
             guard input.append(buffer) else {
                 throw writer.error ?? SoundError(description: "the audio append was refused")
             }
+            appendedEndFrame = frame
         }
 
         private func makeSilence(startFrame: Int, frames: Int) throws -> CMSampleBuffer {
@@ -384,7 +414,10 @@ private struct Pipeline {
             self.writer = writer
             self.input = input
             self.format = format
-            queue = OutputQueue(writer: writer, input: input, maxFrames: Pipeline.maxQueuedFrames, silenceFormat: format)
+            queue = OutputQueue(
+                writer: writer, input: input, maxFrames: Pipeline.maxQueuedFrames,
+                sampleRate: ScreenAudioWriter.outputSampleRate, silenceFormat: format
+            )
         }
     }
 
@@ -419,7 +452,10 @@ private struct Pipeline {
             sampleRate = unit.sampleRate
             channels = unit.channels
             framesPerPacket = unit.framesPerPacket
-            queue = OutputQueue(writer: writer, input: input, maxFrames: Pipeline.maxQueuedPackets * unit.framesPerPacket)
+            queue = OutputQueue(
+                writer: writer, input: input, maxFrames: Pipeline.maxQueuedPackets * unit.framesPerPacket,
+                sampleRate: unit.sampleRate, startNanoseconds: startNanoseconds
+            )
         }
     }
 
@@ -445,15 +481,12 @@ private struct Pipeline {
 
     private let url: URL
     private var mode = Mode.idle
+    /// A Session can end before a block opens the PCM track.
+    private var pendingPCMLosses = ScreenAudioLosses(sampleRate: ScreenAudioWriter.outputSampleRate)
     /// Set by `markInterrupted()`: no more input, and the file ends at the last sample.
     private var interrupted = false
-    /// A sparse tap stays idle during silence. A packet stream must supply its own samples.
-    enum PCMSource {
-        case sparse, waiting, received
-    }
-    var pcmSource = PCMSource.sparse
     /// Between two recordings of the same video (`suspend()`).
-    var suspended = false
+    private var suspended = false
 
     init(url: URL) {
         self.url = url
@@ -461,7 +494,16 @@ private struct Pipeline {
 
     // MARK: PCM
 
+    mutating func expectPCM() {
+        switch mode {
+        case .idle: pendingPCMLosses.expectPCM()
+        case let .pcm(track): track.queue.losses.expectPCM()
+        case .encoded, .closing, .ended: break
+        }
+    }
+
     mutating func appendPCM(_ block: ScreenAudioPCMBlock, offsetNanoseconds: UInt64) {
+        guard !interrupted else { return }
         do {
             let track: PCMTrack
             switch mode {
@@ -475,11 +517,10 @@ private struct Pipeline {
             case .closing, .ended:
                 return
             }
-            guard !interrupted else { return }
             let frames = try convert(block, track: track)
             guard !frames.isEmpty else { return }
             try writeSilence(frames: track.planner.silenceFrames(beforeBlockAt: offsetNanoseconds), track: track)
-            if try writeSound(frames, track: track), pcmSource == .waiting { pcmSource = .received }
+            try writeSound(frames, track: track)
         } catch {
             fail(stage: "append-pcm", error: error)
         }
@@ -495,7 +536,9 @@ private struct Pipeline {
         ]
         let (writer, input) = try makeWriter(settings: settings, hint: format)
         writer.startSession(atSourceTime: .zero)
-        return PCMTrack(writer: writer, input: input, format: format)
+        let track = PCMTrack(writer: writer, input: input, format: format)
+        track.queue.losses = pendingPCMLosses
+        return track
     }
 
     /// Converts to Float32 interleaved 48 kHz stereo.
@@ -565,23 +608,27 @@ private struct Pipeline {
         track.planner.didWrite(frames: frames)
     }
 
-    /// Appends or queues the samples. False when the writer is busy and the sound waiting fills its queue:
-    /// nothing was written and the planner did not move (a later gap refills the time with silence).
-    private func writeSound(_ samples: [Float], track: PCMTrack) throws -> Bool {
+    /// Only source samples count as received, even when silence takes their place on the clock.
+    private func writeSound(_ samples: [Float], track: PCMTrack) throws {
         let frames = samples.count / ScreenAudioWriter.outputChannels
-        guard frames > 0 else { return true }
-        let pts = CMTime(value: CMTimeValue(track.planner.framesWritten), timescale: CMTimeScale(ScreenAudioWriter.outputSampleRate))
+        guard frames > 0 else { return }
+        let start = track.planner.framesWritten
+        let pts = CMTime(value: CMTimeValue(start), timescale: CMTimeScale(ScreenAudioWriter.outputSampleRate))
         let buffer = try samples.withUnsafeBytes { raw in
             try Self.makeSampleBuffer(bytes: raw, count: samples.count * MemoryLayout<Float>.size, sampleCount: frames, pts: pts, format: track.format, packets: nil)
         }
-        guard try track.queue.offer(buffer, frames: frames, label: "pcm") else { return false }
+        guard try track.queue.offer(buffer, frames: start ..< start + frames, label: "pcm") else {
+            // Even a dropped block shorter than the jitter tolerance has a place on the clock.
+            try writeSilence(frames: frames, track: track)
+            return
+        }
         track.planner.didWrite(frames: frames)
-        return true
     }
 
     // MARK: Encoded (AAC-ELD passthrough)
 
     mutating func appendEncoded(_ unit: ScreenAudioEncodedUnit, offsetNanoseconds: UInt64) {
+        guard !interrupted else { return }
         do {
             let track: EncodedTrack
             switch mode {
@@ -595,11 +642,8 @@ private struct Pipeline {
             case .closing, .ended:
                 return
             }
-            guard !interrupted else { return }
-            let pts = CMTime(
-                value: CMTimeValue(track.packets * track.framesPerPacket),
-                timescale: CMTimeScale(track.sampleRate)
-            )
+            let start = track.packets * track.framesPerPacket
+            let pts = CMTime(value: CMTimeValue(start), timescale: CMTimeScale(track.sampleRate))
             let size = unit.payload.count
             var description = AudioStreamPacketDescription(
                 mStartOffset: 0,
@@ -611,7 +655,7 @@ private struct Pipeline {
             }
             // A packet the full queue cannot hold still takes its place on the clock (the stream has no gap filling).
             track.packets += 1
-            _ = try track.queue.offer(buffer, frames: track.framesPerPacket, label: "aac-eld")
+            _ = try track.queue.offer(buffer, frames: start ..< start + track.framesPerPacket, label: "aac-eld")
         } catch {
             fail(stage: "append-encoded", error: error)
         }
@@ -626,10 +670,28 @@ private struct Pipeline {
 
     // MARK: Lifecycle
 
-    mutating func resume() {
+    mutating func suspend(at offset: UInt64) {
+        suspended = true
+        switch mode {
+        case .idle: pendingPCMLosses.interrupt(at: offset)
+        case let .pcm(track): track.queue.losses.interrupt(at: offset)
+        case let .encoded(track): track.queue.losses.interrupt(at: offset)
+        case .closing, .ended: break
+        }
+    }
+
+    mutating func resume(at offset: UInt64) {
         suspended = false
         // An encoded track has no silence to keep it on the clock, so what failed there stays ended.
-        if case .pcm = mode { interrupted = false }
+        switch mode {
+        case .idle:
+            pendingPCMLosses.resume(at: offset)
+        case let .pcm(track):
+            track.queue.losses.resume(at: offset)
+        case .encoded, .closing, .ended:
+            return
+        }
+        interrupted = false
     }
 
     mutating func abandon(reason: ScreenVideoSoundUnavailableReason) {
@@ -648,27 +710,23 @@ private struct Pipeline {
         mode = .ended(.unavailable(reason))
     }
 
-    mutating func markInterrupted() {
+    mutating func markInterrupted(at offset: UInt64) {
         guard !suspended else { return }
         switch mode {
         case .closing, .ended:
             return
         case .idle:
-            abandon(reason: .captureFailed)
-            return
+            pendingPCMLosses.interrupt(at: offset)
         case let .pcm(track):
+            track.queue.losses.interrupt(at: offset)
+        case let .encoded(track):
             guard track.queue.hasSourceBuffer else {
                 abandon(reason: .captureFailed)
                 return
             }
-            interrupted = true
-        case let .encoded(track):
-            guard track.packets > 0 else {
-                abandon(reason: .captureFailed)
-                return
-            }
-            interrupted = true
+            track.queue.losses.interrupt(at: offset)
         }
+        interrupted = true
         MediaLog.recording.debug("Screen audio source failed mid-recording; keeping what was written")
     }
 
@@ -682,7 +740,7 @@ private struct Pipeline {
         switch mode {
         case .idle:
             // Only a sparse tap can be silent for the entire video without delivering samples.
-            guard pcmSource == .sparse, endOffsetNanoseconds > 0 else { return .complete }
+            guard !interrupted, pendingPCMLosses.permitsSilenceOnly, endOffsetNanoseconds > 0 else { return .complete }
             do {
                 mode = .pcm(try openPCM())
             } catch {
@@ -693,7 +751,7 @@ private struct Pipeline {
         case let .pcm(track):
             do {
                 try track.queue.drain()
-                let needsPadding = !interrupted && pcmSource != .waiting
+                let needsPadding = !interrupted && track.queue.losses.pcmSource != .waiting
                 if needsPadding {
                     try writeSilence(frames: track.planner.paddingFrames(upTo: endOffsetNanoseconds), track: track)
                     try track.queue.drain()
@@ -744,12 +802,13 @@ private struct Pipeline {
         case let .pcm(track):
             do {
                 // `flush` did this already; what is left here is what the bounded wait gave up on.
-                try track.queue.drain()
+                try track.queue.finish()
             } catch {
                 fail(stage: "pad", error: error)
                 return .done(endedSound)
             }
-            if pcmSource != .sparse && !track.queue.appendedSourceBuffer {
+            let silentTap = !interrupted && track.queue.losses.permitsSilenceOnly
+            guard track.queue.appendedSourceBuffer || silentTap else {
                 fail(stage: "close", error: SoundError(description: "no PCM samples were accepted"))
                 return .done(endedSound)
             }
@@ -759,9 +818,13 @@ private struct Pipeline {
             return .closing(WriterBox(writer: track.writer))
         case let .encoded(track):
             do {
-                try track.queue.drain()
+                try track.queue.finish()
             } catch {
                 fail(stage: "close", error: error)
+                return .done(endedSound)
+            }
+            guard track.queue.appendedSourceBuffer else {
+                fail(stage: "close", error: SoundError(description: "no encoded samples were accepted"))
                 return .done(endedSound)
             }
             track.input.markAsFinished()
@@ -777,7 +840,7 @@ private struct Pipeline {
     }
 
     /// Reads what the closed file holds. Called after `finishWriting`.
-    mutating func completeFinish(writer: AVAssetWriter) -> ScreenVideoSound {
+    mutating func completeFinish(writer: AVAssetWriter, endingAt end: UInt64) -> ScreenVideoSound {
         guard writer.status == .completed else {
             MediaLog.recording.debug(
                 "Screen audio file did not close cleanly; dropping it",
@@ -804,9 +867,11 @@ private struct Pipeline {
                 channels: ScreenAudioWriter.outputChannels,
                 byteCount: byteCount,
                 durationNanoseconds: ScreenAudioGapPlanner.nanoseconds(
-                    frames: pcm.planner.framesWritten,
+                    frames: pcm.queue.appendedEndFrame,
                     sampleRate: ScreenAudioWriter.outputSampleRate
-                )
+                ),
+                gaps: pcm.queue.losses.finish(endingAt: end),
+                gapsTruncated: pcm.queue.losses.truncated ? true : nil
             )
         case let .encoded(encoded):
             track = ScreenAudioTrack(
@@ -817,9 +882,11 @@ private struct Pipeline {
                 channels: encoded.channels,
                 byteCount: byteCount,
                 durationNanoseconds: ScreenAudioGapPlanner.nanoseconds(
-                    frames: encoded.packets * encoded.framesPerPacket,
+                    frames: encoded.queue.appendedEndFrame,
                     sampleRate: encoded.sampleRate
-                )
+                ),
+                gaps: encoded.queue.losses.finish(endingAt: end),
+                gapsTruncated: encoded.queue.losses.truncated ? true : nil
             )
         default:
             return finalize(.unavailable(.captureFailed))

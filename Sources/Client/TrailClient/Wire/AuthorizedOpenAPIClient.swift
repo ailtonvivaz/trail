@@ -3962,11 +3962,13 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
 
     /// An export reads and encodes the whole Capture: it rides the long finite-operation transport.
     func exportCapture(_ reference: CaptureReference, options: CaptureExportOptions) async throws -> CaptureExportResult {
+        let exportID = options.exportID ?? UUID().uuidString
         do {
             let (captureID, path) = Self.wire(reference)
             switch try await deviceLifecycleAPI.exportCapture(
                 headers: .init(xTrailProtocolVersion: requestedProtocol.description),
                 body: .json(.init(
+                    exportId: exportID,
                     captureId: captureID,
                     path: path,
                     framed: options.framed,
@@ -3986,6 +3988,9 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
                     metadata: try GeneratedModelMapper.metadata(body.metadata)
                 )
                 try validateMetadata(result.metadata)
+                if let returned = result.export.exportID, UUID(uuidString: returned) != UUID(uuidString: exportID) {
+                    throw TrailClientError(code: .protocolMismatch, message: "The reply belongs to a different export.")
+                }
                 return result
             case let .default(_, response):
                 try validateProtocolHeader(response.headers.xTrailProtocolVersion)
@@ -4002,7 +4007,10 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
                 throw TrailClientError(
                     code: .timeout,
                     message: "Timed out waiting for the export to finish.",
-                    details: [.init(key: "reason", value: "capture_export_timeout")]
+                    details: [
+                        .init(key: "reason", value: "capture_export_timeout"),
+                        .init(key: "exportId", value: exportID),
+                    ]
                 )
             }
             throw normalize(error)

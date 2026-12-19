@@ -1789,6 +1789,9 @@ enum GeneratedModelMapper {
         else {
             throw invalidOutputValue("synchronization.provenance")
         }
+        // The wire carries both ends of the comparison even when the wait never completed a
+        // read. Validate both, but only present a screen or frame actually observed in the wait.
+        let observed = source.observationCount > 0
         return SynchronizationResult(
             mode: mode,
             signal: signal,
@@ -1796,9 +1799,9 @@ enum GeneratedModelMapper {
             changed: source.changed,
             observationCount: source.observationCount,
             baseline: baseline,
-            terminalSnapshot: terminalSnapshot,
+            terminalSnapshot: observed ? terminalSnapshot : nil,
             visualBaseline: visualBaseline,
-            terminalVisualObservation: terminalVisual,
+            terminalVisualObservation: observed ? terminalVisual : nil,
             timing: SynchronizationTiming(
                 firstChangeNanoseconds: firstChange,
                 settleNanoseconds: settle,

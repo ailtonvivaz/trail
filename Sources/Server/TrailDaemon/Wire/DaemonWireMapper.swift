@@ -3440,7 +3440,8 @@ enum DaemonWireMapper {
             codec: source.codec.map { $0 == .hevc ? .hevc : .h264 },
             durationMilliseconds: source.durationNanoseconds.map { try exactInt($0 / 1_000_000, field: "durationMilliseconds") },
             frames: source.frames.map { try exactInt($0, field: "frames") },
-            captions: source.kind == .video ? source.captions : nil
+            captions: source.kind == .video ? source.captions : nil,
+            exportId: source.exportID
         )
     }
 
@@ -3562,8 +3563,45 @@ enum DaemonWireMapper {
                     },
                     interruptions: captureInterruptions(video.interruptions)
                 )
+            },
+            exports: source.exports?.map { receipt in
+                guard let phase = Components.Schemas.CaptureExportStatus.PhasePayload(rawValue: receipt.phase.rawValue) else {
+                    throw TrailError(code: .internal, message: "Unknown capture export phase.")
+                }
+                return try .init(
+                    exportId: receipt.exportID,
+                    phase: phase,
+                    startedAt: receipt.startedAt,
+                    progress: receipt.progress,
+                    result: receipt.result.map(captureExport)
+                )
             }
         )
+    }
+
+    /// Report every millisecond touched by a gap once, even for separate submillisecond losses.
+    static func audioGaps(_ gaps: [ScreenAudioGap]) throws -> [Components.Schemas.CaptureAudioGap] {
+        let unit: UInt64 = 1_000_000
+        var ranges: [Range<UInt64>] = []
+        for gap in gaps.sorted(by: { $0.startNanoseconds < $1.startNanoseconds }) {
+            let (end, overflow) = gap.startNanoseconds.addingReportingOverflow(gap.durationNanoseconds)
+            guard !overflow, gap.durationNanoseconds > 0 else {
+                throw TrailError(code: .internal, message: "Invalid audio gap in the recording.")
+            }
+            let lower = gap.startNanoseconds / unit
+            let upper = (end - 1) / unit + 1
+            if let last = ranges.last, lower < last.upperBound {
+                ranges[ranges.count - 1] = last.lowerBound..<max(last.upperBound, upper)
+            } else {
+                ranges.append(lower..<upper)
+            }
+        }
+        return try ranges.map {
+            try .init(
+                startMilliseconds: exactInt($0.lowerBound, field: "gap.startMilliseconds"),
+                durationMilliseconds: exactInt($0.upperBound - $0.lowerBound, field: "gap.durationMilliseconds")
+            )
+        }
     }
 
     private static func captureVideoSound(_ sound: ScreenVideoSound) throws -> Components.Schemas.CaptureVideoSound {
@@ -3591,7 +3629,9 @@ enum DaemonWireMapper {
                     durationMilliseconds: exactInt(
                         track.durationNanoseconds / 1_000_000,
                         field: "sound.durationMilliseconds"
-                    )
+                    ),
+                    gaps: track.gaps.map(audioGaps),
+                    gapsTruncated: track.gapsTruncated
                 )
             )
         case .off:

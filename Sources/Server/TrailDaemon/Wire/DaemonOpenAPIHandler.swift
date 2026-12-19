@@ -742,7 +742,8 @@ struct DaemonOpenAPIHandler: APIProtocol {
             }
             let export = try await application.exportCapture(
                 DaemonWireMapper.captureReference(captureID: request.captureId, path: request.path),
-                options: DaemonWireMapper.captureExportOptions(request)
+                options: DaemonWireMapper.captureExportOptions(request),
+                exportID: request.exportId
             )
             return .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),
@@ -4611,7 +4612,7 @@ struct DaemonOpenAPIHandler: APIProtocol {
                 ),
                 request: request,
             )
-            if wireRequest.perceptionProjection == .agent, let screen = receipt.synchronization?.terminalSnapshot {
+            if wireRequest.perceptionProjection == .agent, let screen = receipt.synchronization?.snapshotAfterSettling {
                 AgentScreenReferences.shared.record(AgentPerceptionProjector().project(screen), for: reader)
             }
             return try .ok(.init(
@@ -4656,7 +4657,7 @@ struct DaemonOpenAPIHandler: APIProtocol {
                 ),
                 request: request,
             )
-            if wireRequest.perceptionProjection == .agent, let screen = result.terminalSnapshot {
+            if wireRequest.perceptionProjection == .agent, let screen = result.snapshotAfterSettling {
                 AgentScreenReferences.shared.record(AgentPerceptionProjector().project(screen), for: reader)
             }
             return try .ok(.init(

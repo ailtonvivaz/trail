@@ -43,9 +43,7 @@ public struct TypedFieldReading: Sendable, Hashable {
         field: DirectedTextField,
         synchronization: SynchronizationResult?
     ) -> TypedFieldReading? {
-        guard let synchronization,
-              synchronization.observationCount > 0,
-              let snapshot = synchronization.terminalSnapshot,
+        guard let snapshot = synchronization?.snapshotAfterSettling,
               let element = field.locate(in: snapshot)
         else { return nil }
         return TypedFieldReading(element: element)

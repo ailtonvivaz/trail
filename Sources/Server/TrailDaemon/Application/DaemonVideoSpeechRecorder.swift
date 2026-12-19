@@ -131,7 +131,7 @@ actor DaemonVideoSpeechRecorder {
     }
 
     private func writeSettled(final: Bool) {
-        if waiting.contains(where: { $0.startedAt != nil || $0.endedAt != nil }) { deviceTellsTiming = true }
+        if waiting.contains(where: { $0.startedAt != nil || $0.isSettled }) { deviceTellsTiming = true }
         var kept: [ScreenReaderUtterance] = []
         for (index, utterance) in waiting.enumerated() {
             let later = waiting[(index + 1)...]

@@ -22,7 +22,7 @@ struct AndroidRunnerPointerPrivateProtocolTests {
             from: body,
         )
 
-        #expect(envelope.version == ProtocolVersion(major: 0, minor: 1))
+        #expect(envelope.version == ProtocolVersion(major: 0, minor: 2))
         #expect(envelope.type == AndroidRunnerMessageType.pointerPerform)
         #expect(envelope.requestID == "pointer-7")
         #expect(envelope.payload.gestureID == event.gestureID)

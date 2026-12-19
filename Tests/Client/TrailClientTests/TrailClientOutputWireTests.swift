@@ -10,15 +10,19 @@ struct TrailClientOutputWireTests {
     func exportTimeout() async {
         let api = OutputAPIStub(exportFailure: URLError(.timedOut))
         let wire = OpenAPIWireClient(api: api)
+        let exportID = UUID().uuidString
+        var options = CaptureExportOptions()
+        options.exportID = exportID
         let expected = TrailClientError(
             code: .timeout,
             message: "Timed out waiting for the export to finish.",
-            details: [.init(key: "reason", value: "capture_export_timeout")]
+            details: [.init(key: "reason", value: "capture_export_timeout"), .init(key: "exportId", value: exportID)]
         )
         await #expect(throws: expected) {
-            _ = try await wire.exportCapture(.id("example"), options: .init())
+            _ = try await wire.exportCapture(.id("example"), options: options)
         }
         #expect(await api.exportCount == 1)
+        #expect(await api.lastExportID == exportID)
     }
 
     @Test("A cancelled export stays cancelled")
@@ -274,6 +278,7 @@ private struct RecordedOutputInputs: Sendable {
 private actor OutputAPIStub: APIProtocol {
     private let exportFailure: any Error
     private(set) var exportCount = 0
+    private(set) var lastExportID: String?
     private let screenOutput: Operations.GetScreenInfo.Output
     private let screenshotOutput: Operations.CaptureScreenImage.Output
     private let perceptionOutput: Operations.CapturePerceptionSnapshot.Output
@@ -295,6 +300,9 @@ private actor OutputAPIStub: APIProtocol {
 
     func exportCapture(_ input: Operations.ExportCapture.Input) async throws -> Operations.ExportCapture.Output {
         exportCount += 1
+        switch input.body {
+        case let .json(request): lastExportID = request.exportId
+        }
         throw OpenAPIRuntime.ClientError(
             operationID: "exportCapture",
             operationInput: input,

@@ -144,7 +144,7 @@ extension IOSSimulatorDTUHIDChannel {
 /// `dtuhidd` creates its virtual HID services per peer (~0.4 s) and resets them the instant the
 /// host peer disconnects, so a short-lived client loses its events (sim-use
 /// `001-dtuhidd-short-lived-clients`). A persistent connection pays that once, in `prepare`, and
-/// every later event is a one-way XPC send (sub-millisecond). The liveness barrier is the only
+/// sends later events one way, with a guest barrier between key chords. The reply is the only
 /// proof a daemon is behind the port: launchd vends a port for a demand-launched job that cannot
 /// run, and sends to it report no error.
 final class IOSSimulatorDTUHIDConnection: Sendable {
@@ -209,6 +209,27 @@ final class IOSSimulatorDTUHIDConnection: Sendable {
 
     func sendBarrier() async {
         await channel.sendBarrier()
+    }
+
+    /// The host's send barrier can complete while the guest is still draining earlier key
+    /// events. Start the inter-key delay only after the same guest has answered. The key is
+    /// already up, so a slow reply cannot extend the press or trigger auto-repeat.
+    func confirmKeyRelease() async throws {
+        do {
+            guard !channel.needsReactivation else { throw Self.interruptedPeer }
+            try await channel.request(
+                IOSSimulatorDTUHIDWire.livenessProbe(),
+                timeoutNanoseconds: timing.livenessTimeoutNanoseconds
+            )
+            guard !channel.needsReactivation else { throw Self.interruptedPeer }
+        } catch {
+            // The chord has already gone out. Do not retry on a new peer.
+            throw IOSSimulatorInputPlan.unknownOutcome(error)
+        }
+    }
+
+    private static var interruptedPeer: TrailError {
+        TrailError(code: .deviceNotReady, message: "The iOS Simulator HID connection was interrupted.")
     }
 
     func close() {

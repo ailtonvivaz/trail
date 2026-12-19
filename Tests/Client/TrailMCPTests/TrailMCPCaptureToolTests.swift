@@ -41,6 +41,7 @@ struct TrailMCPCaptureToolTests {
         video: nil
     )
 
+    private static let exportID = "00000000-0000-4000-8000-000000000001"
     private static let fullVideo = Capture(
         captureID: "01JBX3M0000000000000000000",
         kind: .video,
@@ -81,12 +82,64 @@ struct TrailMCPCaptureToolTests {
                 skippedFrames: 0,
                 byteCount: 1_000_000
             )],
+            sound: .recorded(CaptureAudioTrack(
+                file: "video/audio.m4a", startMilliseconds: 0, codec: "aac", sampleRate: 48_000,
+                channels: 2, byteCount: 800, durationMilliseconds: 10_000,
+                gaps: [.init(startMilliseconds: 600, durationMilliseconds: 125)], gapsTruncated: true
+            )),
             interruptions: [
                 CaptureInterruption(startMilliseconds: 2_000, durationMilliseconds: 3_200, code: "runner_unavailable"),
                 CaptureInterruption(startMilliseconds: 10_000, durationMilliseconds: nil, code: "device_changed"),
             ]
-        )
+        ),
+        exports: [
+            CaptureExportStatus(
+                exportID: exportID, phase: .rendering, startedAt: Date(timeIntervalSince1970: 1_800_000_090), progress: 42
+            ),
+            CaptureExportStatus(
+                exportID: "00000000-0000-4000-8000-000000000002", phase: .completed,
+                startedAt: Date(timeIntervalSince1970: 1_800_000_080),
+                result: CaptureExport(
+                    captureID: "01JBX3M0000000000000000000", kind: .video, path: "/tmp/plain.mp4",
+                    width: 1206, height: 2622, byteCount: 10, codec: .h264, durationMilliseconds: 10_000,
+                    frames: 300, exportID: "00000000-0000-4000-8000-000000000002"
+                )
+            ),
+        ]
     )
+
+    @Test("Get a Capture reports export progress, completed files and missing audio without exporting again")
+    func showReceipts() async throws {
+        var handlers = FakeTrailMCPClient.Handlers()
+        handlers.readCapture = { _ in
+            CaptureResult(capture: Self.fullVideo, metadata: TrailMCPConformanceFixtures.metadata)
+        }
+        let definition = try definition(handlers)
+        let result = try await definition.handler(["action": "show", "captureId": .string(Self.fullVideo.captureID)])
+        let output = try #require(result.structuredContent)
+        #expect(TrailMCPSchemaConformance.violations(of: output, against: try #require(definition.tool.outputSchema)) == [])
+        let captures = try #require(output.objectValue?["captures"])
+        let expected = try TrailMCPResult.isoDated([Self.fullVideo])
+        #expect(captures == expected)
+        let text = result.content.compactMap { item -> String? in
+            if case let .text(value, _, _) = item { return value }
+            return nil
+        }.joined()
+        #expect(text.contains("125 ms at 600 ms"))
+        #expect(text.contains("42%"))
+        #expect(text.contains("/tmp/plain.mp4"))
+    }
+
+    @Test("A timeout can identify an export without exposing paths or arbitrary text")
+    func exportTimeoutDetails() {
+        let details = TrailMCPResult.agentDetails([
+            .init(key: "reason", value: "capture_export_timeout"),
+            .init(key: "exportId", value: Self.exportID),
+            .init(key: "path", value: "/tmp/private.mp4"),
+            .init(key: "exportId", value: "/tmp/private.mp4"),
+        ])
+        #expect(details == ["reason": "capture_export_timeout", "exportId": Self.exportID])
+    }
 
     @Test("show and import address a package by path and conform")
     func pathActionsConform() async throws {
@@ -194,6 +247,9 @@ struct TrailMCPCaptureToolTests {
         let definition = try definition(handlers)
         let result = try await definition.handler(["action": "list"])
         let output = try #require(result.structuredContent)
+        let captures = try #require(output.objectValue?["captures"]?.arrayValue)
+        #expect(captures.count == 2)
+        #expect(captures.allSatisfy { $0.objectValue?["exports"] == nil })
         #expect(TrailMCPSchemaConformance.violations(of: output, against: try #require(definition.tool.outputSchema)) == [])
     }
 
@@ -221,7 +277,8 @@ struct TrailMCPCaptureToolTests {
                     byteCount: 10,
                     codec: .h264,
                     durationMilliseconds: 10_000,
-                    frames: 300
+                    frames: 300,
+                    exportID: Self.exportID
                 ),
                 metadata: TrailMCPConformanceFixtures.metadata
             )
@@ -238,6 +295,7 @@ struct TrailMCPCaptureToolTests {
             "codec": "h264",
         ])
         let output = try #require(result.structuredContent)
+        #expect(output.objectValue?["export"]?.objectValue?["exportId"]?.stringValue == Self.exportID)
         #expect(TrailMCPSchemaConformance.violations(of: output, against: try #require(definition.tool.outputSchema)) == [])
     }
 

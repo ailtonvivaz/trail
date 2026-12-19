@@ -20,7 +20,7 @@ object RunnerScreenReaderJournal {
     /** `utterance`, or an announcement kind: announcement, liveRegion, paneTitle, screenChanged. */
     val kind: String,
     val text: String,
-    val wallTimeMs: Long,
+    val elapsedMs: Long,
     /**
      * The reader's own id for what it said as one piece of feedback: an element's name and role
      * share it; its hint, an alert or an announcement get their own (TalkBack's `talkback_<n>`).
@@ -30,8 +30,10 @@ object RunnerScreenReaderJournal {
     val priority: String? = null,
     val packageName: String? = null,
     var interrupted: Boolean? = null,
+    /** The device voice has begun playing the phrase, possibly after a delay. */
+    var startElapsedMs: Long? = null,
     /** When the voice stopped saying an utterance, at its end or cut short; null while it is said. */
-    var endWallTimeMs: Long? = null,
+    var endElapsedMs: Long? = null,
   )
 
   data class Focus(
@@ -48,7 +50,7 @@ object RunnerScreenReaderJournal {
   @Volatile var focus: Focus? = null
     private set
 
-  /** Told after every new entry and focus move ([RunnerScreenReaderChangeSource]); never under the lock. */
+  /** Told after each new or settled entry and focus move ([RunnerScreenReaderChangeSource]); never under the lock. */
   @Volatile private var listener: (() -> Unit)? = null
 
   fun setListener(listener: (() -> Unit)?) {
@@ -61,24 +63,34 @@ object RunnerScreenReaderJournal {
 
   fun recordUtterance(text: String, group: String?): Long {
     val mark = synchronized(lock) {
-      append(Entry(nextMark, "utterance", text, System.currentTimeMillis(), group = group))
+      append(Entry(nextMark, "utterance", text, SystemClock.elapsedRealtime(), group = group))
     }
     notifyListener()
     return mark
   }
 
-  fun markInterrupted(mark: Long) = synchronized(lock) {
-    entries.lastOrNull { it.mark == mark }?.let {
-      it.interrupted = true
-      if (it.endWallTimeMs == null) it.endWallTimeMs = System.currentTimeMillis()
+  fun markStarted(mark: Long) {
+    synchronized(lock) {
+      val entry = entries.lastOrNull { it.mark == mark } ?: return
+      if (entry.interrupted != null || entry.startElapsedMs != null) return
+      entry.startElapsedMs = SystemClock.elapsedRealtime()
     }
+    notifyListener()
   }
 
-  fun markCompleted(mark: Long) = synchronized(lock) {
-    entries.lastOrNull { it.mark == mark }?.let {
-      if (it.interrupted == null) it.interrupted = false
-      if (it.endWallTimeMs == null) it.endWallTimeMs = System.currentTimeMillis()
+  fun markInterrupted(mark: Long) = settle(mark, interrupted = true)
+
+  fun markCompleted(mark: Long) = settle(mark, interrupted = false)
+
+  private fun settle(mark: Long, interrupted: Boolean) {
+    synchronized(lock) {
+      val entry = entries.lastOrNull { it.mark == mark } ?: return
+      if (entry.interrupted != null) return
+      entry.interrupted = interrupted
+      if (!interrupted || entry.startElapsedMs != null) entry.endElapsedMs = SystemClock.elapsedRealtime()
     }
+    // Timing updates belong to the original mark. A waiting reader can re-read it.
+    notifyListener()
   }
 
   fun recordEvent(event: AccessibilityEvent, source: AccessibilityNodeInfo?) {
@@ -121,10 +133,10 @@ object RunnerScreenReaderJournal {
     val appended = synchronized(lock) {
       val last = entries.lastOrNull { it.kind == kind }
       // A live region reports one change several times while the view settles.
-      if (last != null && last.text == text && System.currentTimeMillis() - last.wallTimeMs < 300) {
+      if (last != null && last.text == text && SystemClock.elapsedRealtime() - last.elapsedMs < 300) {
         false
       } else {
-        append(Entry(nextMark, kind, text, System.currentTimeMillis(), priority = priority, packageName = packageName))
+        append(Entry(nextMark, kind, text, SystemClock.elapsedRealtime(), priority = priority, packageName = packageName))
         true
       }
     }
@@ -148,18 +160,20 @@ object RunnerScreenReaderJournal {
           .put("mark", entry.mark)
           .put("kind", entry.kind)
           .put("text", entry.text)
-          .put("timeMs", entry.wallTimeMs)
+          .put("timeMs", entry.elapsedMs)
           .apply {
             entry.group?.let { put("group", it) }
             entry.priority?.let { put("priority", it) }
             entry.packageName?.let { put("packageName", it) }
             entry.interrupted?.let { put("interrupted", it) }
-            entry.endWallTimeMs?.let { put("endTimeMs", it) }
+            entry.startElapsedMs?.let { put("startTimeMs", it) }
+            entry.endElapsedMs?.let { put("endTimeMs", it) }
           },
       )
     }
     JSONObject()
       .put("runnerInstanceID", runnerInstanceID)
+      .put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
       .put("entries", array)
       .put("next", nextMark - 1)
       .apply {

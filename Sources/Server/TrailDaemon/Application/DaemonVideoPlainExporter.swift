@@ -1,7 +1,7 @@
 import Foundation
 import TrailRuntime
 
-enum DaemonVideoCodec: String, Sendable, Hashable, CaseIterable {
+enum DaemonVideoCodec: String, Codable, Sendable, Hashable, CaseIterable {
     case hevc
     case h264
 }
@@ -103,17 +103,20 @@ enum DaemonVideoPlainExporter {
         codec: DaemonVideoCodec,
         rotateByHeldOrientation: Bool = false,
         captions: [VideoCaption] = [],
-        to file: URL
+        to file: URL,
+        progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> DaemonVideoExport {
         try await VideoExportQueue.run {
-            try await write(
+            try Task.checkCancellation()
+            return try await write(
                 captureID: captureID,
                 video: video,
                 directory: directory,
                 codec: codec,
                 rotateByHeldOrientation: rotateByHeldOrientation,
                 captions: captions,
-                to: file
+                to: file,
+                progress: progress
             )
         }
     }
@@ -125,7 +128,8 @@ enum DaemonVideoPlainExporter {
         codec: DaemonVideoCodec,
         rotateByHeldOrientation: Bool,
         captions: [VideoCaption],
-        to file: URL
+        to file: URL,
+        progress: @Sendable (Double) -> Void
     ) async throws -> DaemonVideoExport {
         let timeline = DaemonVideoTimelineReading.read(
             directory.appendingPathComponent(video.timeline),
@@ -206,6 +210,7 @@ enum DaemonVideoPlainExporter {
         let end = CMTime(value: CMTimeValue(duration), timescale: 1_000_000_000)
         do {
             for segment in segments {
+                try Task.checkCancellation()
                 let reader = try AVAssetReader(asset: AVURLAsset(url: directory.appendingPathComponent(segment.file)))
                 guard let track = try await reader.asset.loadTracks(withMediaType: .video).first else { continue }
                 let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
@@ -217,6 +222,7 @@ enum DaemonVideoPlainExporter {
                     throw reader.error ?? TrailError(code: .internal, message: "A video segment could not be read.")
                 }
                 while let sample = output.copyNextSampleBuffer() {
+                    try Task.checkCancellation()
                     guard let source = CMSampleBufferGetImageBuffer(sample) else { continue }
                     let time = CMSampleBufferGetPresentationTimeStamp(sample)
                     guard !lastTime.isValid || time > lastTime else { continue }
@@ -233,6 +239,7 @@ enum DaemonVideoPlainExporter {
                     let ahead = time + CMTime(seconds: 1, preferredTimescale: 600)
                     if let lastPicture, lastTime.isValid {
                         while nextChange < changes.count, changes[nextChange] < time {
+                            try Task.checkCancellation()
                             let at = changes[nextChange]
                             nextChange += 1
                             guard at > lastTime else { continue }
@@ -263,6 +270,7 @@ enum DaemonVideoPlainExporter {
                     lastTime = time
                     lastPicture = picture
                     frames += 1
+                    if duration > 0 { progress(time.seconds / end.seconds) }
                 }
                 if reader.status == .failed {
                     throw reader.error ?? TrailError(code: .internal, message: "A video segment stopped reading.")
@@ -278,6 +286,7 @@ enum DaemonVideoPlainExporter {
                 // A caption that comes or goes after the screen's last change, then the closing picture.
                 let times = changes.filter { $0 > lastTime && $0 < closing } + [closing]
                 for at in times {
+                    try Task.checkCancellation()
                     while !input.isReadyForMoreMediaData {
                         audio?.pump(upTo: end)
                         subtitles?.pump()
@@ -565,7 +574,8 @@ enum DaemonVideoPlainExporter {
         directory: URL,
         codec: DaemonVideoCodec,
         rotateByHeldOrientation: Bool = false,
-        to file: URL
+        to file: URL,
+        progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> DaemonVideoExport {
         throw TrailError(
             code: .capabilityUnavailable,

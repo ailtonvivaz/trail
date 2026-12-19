@@ -111,9 +111,9 @@ class RunnerPrivateProtocolTest {
       slashMac.doFinal(slashClaims.canonicalBytes()),
     )
 
-    assertEquals("b7lwNE3hglXcgsX+V+xTv1VrwN6hf+AddKJTdH7USAM=", standardAuthentication)
+    assertEquals("59uel/queqovo5E/c5ZKXXKXyLUKaThyLc5NFENg5A0=", standardAuthentication)
     assertTrue(slashClaims.canonicalBytes().toString(Charsets.UTF_8).contains("nonce/with/slash="))
-    assertEquals("4Q9QVRW824GupmsfOEXo3eubpAgc/0NfyVR7Q9hIThw=", slashAuthentication)
+    assertEquals("WzDLd3cvr7VlaTCKTqTd66qSZci2QgTV9GfMJ5jjfyc=", slashAuthentication)
   }
 
   @Test
