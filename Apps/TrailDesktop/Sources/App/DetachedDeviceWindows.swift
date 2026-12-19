@@ -161,7 +161,9 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
     ) {
         let visibleHeight = (window.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
         let compactRow: CGFloat = workspace.device.platform == .android ? 200 : 170
-        let sideMargin = DeviceCanvasLayout.buttonIconMargin
+        // The canvas keeps room for the buttons' icons only beside a 2D shell that has buttons.
+        let sideMargin = !workspace.isFoldable && workspace.drawnShape.map { $0.buttonRoom > 0 } == true
+            ? DeviceCanvasLayout.buttonIconMargin : DeviceCanvasView.margin
         let minWidth = max(compactRow + sideMargin * 2, Self.toolbarMinimumWidth)
         window.contentResizeIncrements = NSSize(width: 1, height: 1)
 

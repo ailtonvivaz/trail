@@ -118,9 +118,12 @@ final class DetachedChromeAutoHide {
         self.model = model
         self.accessoryView = accessoryView
         tick()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+        // Common modes: the poll keeps running while a menu is tracked or the window is resized.
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 
     func stop() {
@@ -133,12 +136,16 @@ final class DetachedChromeAutoHide {
         guard let window else { stop(); return }
         let key = DetachedChromeStyleKey(style: model.preferences.style, behavior: model.preferences.behavior)
         if applied != key { apply(key, to: window) }
+        // AppKit shows them again after some title bar relayouts (full screen, a toolbar swap).
+        hideTrafficLights(of: window)
         guard model.hides else { return }
 
         let near = window.frame.insetBy(dx: -DetachedChromeModel.nearDistance, dy: -DetachedChromeModel.nearDistance)
             .contains(NSEvent.mouseLocation)
         // A menu or sheet of this window open, or VoiceOver on: the chrome stays.
+        // Full Keyboard Access reaches the controls by Tab, which a hidden chrome would remove.
         let pinned = window.attachedSheet != nil || NSWorkspace.shared.isVoiceOverEnabled
+            || NSApp.isFullKeyboardAccessEnabled
             || NSApp.windows.contains { $0.isVisible && $0.level == .popUpMenu }
         if near || pinned {
             awaySince = nil
@@ -221,12 +228,16 @@ final class DetachedChromeAutoHide {
         }
     }
 
-    private func setTitlebar(alpha: CGFloat, window: NSWindow, duration: Double) {
-        // No traffic lights in any style: closing a detached window is going back to the main one
-        // (the button beside the title, or ⌘W). The title bar keeps only the title and `⋯`.
+    private func hideTrafficLights(of window: NSWindow) {
         for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             window.standardWindowButton(kind)?.isHidden = true
         }
+    }
+
+    private func setTitlebar(alpha: CGFloat, window: NSWindow, duration: Double) {
+        // No traffic lights in any style: closing a detached window is going back to the main one
+        // (the button beside the title, or ⌘W). The title bar keeps only the title and `⋯`.
+        hideTrafficLights(of: window)
         // Hidden once faded out: an invisible button must not take a click.
         if alpha > 0 { accessoryView.isHidden = false }
         NSAnimationContext.runAnimationGroup { context in
