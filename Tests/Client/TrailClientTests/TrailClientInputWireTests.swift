@@ -153,6 +153,33 @@ struct TrailClientInputWireTests {
         }
     }
 
+    @Test("A wait without a completed read keeps provenance but shows no previous screen or frame")
+    func noReadDuringWait() throws {
+        var result = sampleSynchronizationResult(terminal: .timedOut)
+        result.changed = false
+        result.timing.firstChangeNanoseconds = nil
+        result.observationCount = 0
+        result.signal = .semanticAndVisual
+        result.visualBaseline = sampleWireVisualReference(sequence: 4, fingerprint: String(repeating: "b", count: 64))
+        result.visualBaseline?.sessionId = try #require(result.baseline?.sessionId)
+        result.terminalVisualObservation = result.visualBaseline
+        let wait = try GeneratedModelMapper.synchronizationResult(result)
+        #expect(wait.baseline != nil)
+        #expect(wait.visualBaseline != nil)
+        #expect(wait.terminalSnapshot == nil)
+        #expect(wait.terminalVisualObservation == nil)
+        #expect(SynchronizationBrief(wait).screen == nil)
+
+        result.observationCount = 1
+        let read = try GeneratedModelMapper.synchronizationResult(result)
+        #expect(read.terminalSnapshot != nil)
+        #expect(read.terminalVisualObservation != nil)
+
+        result.observationCount = 0
+        result.terminalSnapshot?.generation = 4
+        #expect(throws: TrailClientError.self) { try GeneratedModelMapper.synchronizationResult(result) }
+    }
+
     @Test("A directed tap can dismiss a system surface without relaxing wait provenance")
     func dismissedSurface() throws {
         var result = sampleSynchronizationResult(terminal: .settled)

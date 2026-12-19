@@ -4612,7 +4612,7 @@ struct DaemonOpenAPIHandler: APIProtocol {
                 ),
                 request: request,
             )
-            if wireRequest.perceptionProjection == .agent, let screen = receipt.synchronization?.terminalSnapshot {
+            if wireRequest.perceptionProjection == .agent, let screen = receipt.synchronization?.snapshotAfterSettling {
                 AgentScreenReferences.shared.record(AgentPerceptionProjector().project(screen), for: reader)
             }
             return try .ok(.init(
@@ -4657,7 +4657,7 @@ struct DaemonOpenAPIHandler: APIProtocol {
                 ),
                 request: request,
             )
-            if wireRequest.perceptionProjection == .agent, let screen = result.terminalSnapshot {
+            if wireRequest.perceptionProjection == .agent, let screen = result.snapshotAfterSettling {
                 AgentScreenReferences.shared.record(AgentPerceptionProjector().project(screen), for: reader)
             }
             return try .ok(.init(

@@ -37,7 +37,7 @@ extension DaemonOpenAPIHandler {
                 validated: validated
             )
             let projection = request.perceptionProjection ?? .canonical
-            if projection == .agent, let screen = result.synchronization?.terminalSnapshot {
+            if projection == .agent, let screen = result.synchronization?.snapshotAfterSettling {
                 AgentScreenReferences.shared.record(AgentPerceptionProjector().project(screen), for: reader)
             }
             let body = Components.Schemas.ActionBatchResponse(
@@ -166,7 +166,7 @@ extension DaemonOpenAPIHandler {
                 )
             }
             let projection = request.perceptionProjection ?? .canonical
-            if projection == .agent, let screen = result.terminalSnapshot {
+            if projection == .agent, let screen = result.snapshotAfterSettling {
                 AgentScreenReferences.shared.record(AgentPerceptionProjector().project(screen), for: reader)
             }
             return .ok(.init(
