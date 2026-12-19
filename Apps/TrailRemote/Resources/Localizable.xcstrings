@@ -9012,6 +9012,29 @@
         }
       }
     },
+    "error.ios_simulator_voiceover_touch_unsupported": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touch with VoiceOver requires iOS 27+"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque com VoiceOver requer iOS 27+"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旁白触控手势需要 iOS 27 或更高版本"
+          }
+        }
+      }
+    },
     "error.invalid_request": {
       "extractionState": "stale",
       "localizations": {

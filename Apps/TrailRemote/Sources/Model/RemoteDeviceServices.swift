@@ -35,6 +35,10 @@ struct RemoteDeviceService: RotationLockServicing, DeviceFrameServicing, DeviceP
         AppObservation.deviceArt(client)
     }
 
+    func observeMirrorReader(deviceID: String) async -> AsyncThrowingStream<AppObserved<Bool?>, any Error> {
+        AppObservation.mirrorReader(client, deviceID: Self.macDeviceID(deviceID))
+    }
+
     func observeDeviceDrivers(
         deviceID: String
     ) async -> AsyncThrowingStream<AppObserved<DeviceDrivers>, any Error> {

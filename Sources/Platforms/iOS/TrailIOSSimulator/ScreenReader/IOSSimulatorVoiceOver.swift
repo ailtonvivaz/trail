@@ -30,8 +30,8 @@ public actor IOSSimulatorVoiceOver {
         source: Bundle.module.url(forResource: "trail-sim-screen-reader", withExtension: "m"),
         // v7: `speechRate`/`setSpeechRate` (v8: by AXSettings; v9: fresh reads). v10: no speech journal, `speech` and
         // `follow` gone (speech comes from VoiceOver's log). v11: `status` says whether the helper is stale.
-        // v12: `captionPanel`/`setCaptionPanel`.
-        version: "v12",
+        // v12: `captionPanel`/`setCaptionPanel`. v13: setting-only read for touch dispatch.
+        version: "v13",
         frameworks: ["Foundation"],
         entitlements: ["com.apple.accessibility.api"],
         deploymentTarget: "17.0"
@@ -119,6 +119,16 @@ public actor IOSSimulatorVoiceOver {
     public func status() async throws -> (enabled: Bool, server: Bool) {
         let current = try await startStatus()
         return (current.enabled, current.server)
+    }
+
+    /// Reads only the live setting, so deciding whether to dispatch a touch never waits for the
+    /// VoiceOver server to answer.
+    func enabledForTouch() async throws -> Bool {
+        let answer = try await request(["op": "enabled"])
+        guard let enabled = answer["enabled"] as? Bool else {
+            throw TrailError(code: .protocolMismatch, message: "The VoiceOver helper did not report whether VoiceOver is on.")
+        }
+        return enabled
     }
 
     private func startStatus() async throws -> IOSSimulatorVoiceOverStart.Status {

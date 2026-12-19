@@ -59,6 +59,9 @@ struct MirrorView: View {
             enterFullScreen()
         }
         .remoteHaptic(trigger: holdCount) { _, _ in RemoteFeedback.gesture }
+        .remoteHaptic(trigger: workspace.presence.touchWarningCount) { _, _ in
+            isFullScreen ? nil : RemoteFeedback.blocked
+        }
         .remoteHaptic(trigger: workspace.keyCount) { _, _ in RemoteFeedback.key }
         .remoteHaptic(trigger: workspace.presence.nudgeCount) { _, new in new > 0 ? RemoteFeedback.blocked : nil }
         #if DEBUG

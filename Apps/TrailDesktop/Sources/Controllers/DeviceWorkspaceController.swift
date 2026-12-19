@@ -1058,26 +1058,15 @@ final class DeviceWorkspaceController {
 
     @discardableResult
     func pointerBegan(at point: CGPoint) -> Bool {
-        guard isReady,
-              !biometrics.isEnrollingOnDevice,
-              operationTask == nil,
-              !foldDriver.isRefreshingGeometry
-        else { return false }
-        return pointerPump.begin(
-            at: point,
-            sender: { [stream] event in
-                try await stream.sendPointer(event)
-            },
-            onFailure: { [weak self] error in
-                self?.handlePointerFailure(error)
-            }
-        )
+        pointerBegan(at: [point])
     }
 
-    /// A multi-finger gesture (one finger per point, fixed until it ends): the same gate as the
-    /// single finger's `pointerBegan(at:)`.
     @discardableResult
     func pointerBegan(at points: [CGPoint]) -> Bool {
+        if let block = touchBlock {
+            presence.notifyBlockedTouch(block)
+            return false
+        }
         guard isReady,
               !biometrics.isEnrollingOnDevice,
               operationTask == nil,
@@ -2016,6 +2005,7 @@ final class DeviceWorkspaceController {
     }
 
     private func handlePointerFailure(_ error: any Error) {
+        if presence.handleTouchRejection(error) { return }
         let mapped = PresentationError.map(error)
         inputState = .failed(mapped)
         presentedError = mapped

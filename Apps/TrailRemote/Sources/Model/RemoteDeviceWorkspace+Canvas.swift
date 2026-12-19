@@ -15,7 +15,8 @@ extension RemoteDeviceWorkspace: DeviceCanvasModel {
             id: device.id.stringValue,
             name: device.name,
             platform: device.platform,
-            isPhysical: device.isPhysical
+            isPhysical: device.isPhysical,
+            runtimeVersion: device.version
         )
     }
 

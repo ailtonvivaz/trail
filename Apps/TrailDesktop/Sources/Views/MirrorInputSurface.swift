@@ -75,19 +75,17 @@ struct MirrorInputSurface: ViewModifier {
             .onChange(of: interactionPolicy) { _, policy in
                 interactionPolicyChanged(to: policy)
             }
-            .onChange(of: workspace.presence.isLocked) { _, controlled in
+            .onChange(of: workspace.touchBlock != nil) { _, blocked in
+                guard blocked else { return }
+                if pointerActive || entryWait != nil { suppressGestureUntilPointerUp() }
+                multiTouch.cancel()
+                touch.clear()
+                entryWait = nil
+            }
+            .onChange(of: workspace.refusesInput) { _, controlled in
                 guard controlled else { return }
                 mirrorFocused = false
                 textPump.cancel()
-                if pointerActive {
-                    workspace.pointerCancelled()
-                    pointerActive = false
-                }
-                multiTouch.cancel()
-                touch.clear()
-                gestureSuppressed = false
-                gestureRoute = nil
-                entryWait = nil
             }
             .onChange(of: textInputOwnership) { _, _ in
                 mirrorFocused = false
@@ -234,7 +232,7 @@ struct MirrorInputSurface: ViewModifier {
                     viewPoint != nil
                         && interactionPolicy.route(.pointerBegan) == .device
                         && workspace.mirrorTakesTouches
-                        && !workspace.presence.isLocked
+                        && !workspace.refusesInput
                 },
                 began: { [workspace] in workspace.pointerBegan(at: $0) },
                 moved: { [workspace] in workspace.pointerMoved(to: $0) },
@@ -294,25 +292,18 @@ struct MirrorInputSurface: ViewModifier {
             gestureSuppressed = true
             return false
         }
-        // Watch mode: block accidental clicks and drags immediately on press (mouseDown), nudging
-        // the bottom AgentControlPill and playing the Force Touch trackpad haptic.
-        if workspace.presence.isLocked {
-            workspace.presence.notifyBlockedInput()
-            gestureSuppressed = true
-            return false
-        }
         // ⌥ (or a ⌥ drag) belongs to the multi-finger layer: no single finger under it.
         guard !multiTouch.claimsPointer else {
             gestureSuppressed = true
             return false
         }
-        mirrorFocused = true
-        gestureRoute = .device
         pointerActive = workspace.pointerBegan(at: point)
         guard pointerActive else {
             gestureSuppressed = true
             return false
         }
+        mirrorFocused = true
+        gestureRoute = .device
         touch.began(at: point, time: MirrorTouchClock.now)
         return true
     }
@@ -321,7 +312,7 @@ struct MirrorInputSurface: ViewModifier {
     /// (the frame, an inspector hovering elements, a screen not ready for input). While an agent
     /// holds the device the ring carries an X in the agent's color, over the screen only.
     private var touchPointerStyle: PointerStyle? {
-        if let blockedColor = workspace.presence.ringColor {
+        if let blockedColor = workspace.touchBlock?.color, interactionPolicy.route(.pointerBegan) == .device {
             guard touchPointerShape != nil, let pointerShape, pointerOverScreen else { return nil }
             return MirrorTouchPointer.style(shape: pointerShape, pressed: false, blocked: blockedColor)
         }
@@ -331,7 +322,7 @@ struct MirrorInputSurface: ViewModifier {
               !gestureSuppressed,
               interactionPolicy.route(.pointerBegan) == .device,
               workspace.mirrorTakesTouches,
-              !workspace.presence.isLocked
+              !workspace.refusesInput
         else { return nil }
         return MirrorTouchPointer.style(shape: pointerShape, pressed: pointerActive)
     }
@@ -367,8 +358,8 @@ struct MirrorInputSurface: ViewModifier {
               workspace.isReady,
               interactionPolicy.route(.type) == .device
         else { return .ignored }
-        if workspace.presence.isLocked {
-            workspace.presence.notifyBlockedInput()
+        if workspace.refusesInput {
+            workspace.notifyBlockedInput()
             return .handled
         }
         guard let input = ScreenKeyboardInputMapper.input(

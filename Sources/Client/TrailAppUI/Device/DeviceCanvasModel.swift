@@ -11,7 +11,10 @@ public struct CanvasDevice: Sendable, Hashable {
     public let platform: DevicePlatform
     public let isPhysical: Bool
 
-    public init(id: String, name: String, platform: DevicePlatform, isPhysical: Bool) {
+    public let runtimeVersion: String?
+
+    public init(id: String, name: String, platform: DevicePlatform, isPhysical: Bool, runtimeVersion: String? = nil) {
+        self.runtimeVersion = runtimeVersion
         self.id = id
         self.name = name
         self.platform = platform
@@ -113,6 +116,8 @@ public protocol DeviceCanvasModel: AnyObject, Observable {
     var deviceFrame: DeviceFrameController { get }
     /// Who else uses the device: the ring around it and the presence pill.
     var presence: DevicePresenceController { get }
+    /// The other Trail whose screen this client is watching, if any.
+    var watchedTrailName: String? { get }
     /// The device's screen as the daemon last reported it.
     var screenGeometry: MirrorScreenGeometry? { get }
     /// Whether the device folds; nil until anything tells (the live geometry or a cached shell).
@@ -137,7 +142,21 @@ public protocol DeviceCanvasModel: AnyObject, Observable {
 
 extension DeviceCanvasModel {
     public var shakeCount: Int { 0 }
-    public var canvasToast: CanvasToast? { scenarioToast ?? cableNotices.toast }
+    public var watchedTrailName: String? { nil }
+    public var refusesInput: Bool { watchedTrailName != nil || presence.isLocked }
+
+    public func notifyBlockedInput() {
+        presence.notifyBlockedInput(watchingOtherTrail: watchedTrailName != nil)
+    }
+
+    public var touchBlock: MirrorTouchBlock? {
+        presence.touchBlock(
+            watchingOtherTrail: watchedTrailName != nil,
+            voiceOverBlocksTouch: canvasStream?.remoteTouches.isSuppressed == true
+        )
+    }
+
+    public var canvasToast: CanvasToast? { presence.touchToast ?? scenarioToast ?? cableNotices.toast }
     public var openScenario: (@MainActor (TrailScenarioRun) -> Void)? { nil }
 
     /// How the Scenario that ran on this device ended, whoever started it.

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TrailCoreAPI
 @testable import TrailClient
 
 @Suite("TrailClient screen stream connection")
@@ -843,6 +844,45 @@ struct ScreenStreamProtocolTests {
                 ScreenPointerContact(id: 3, phase: .began, point: second),
             ])
         }
+    }
+
+    @Test("A pointer rejection preserves the reason used by the mirror")
+    func pointerRejectionDetails() throws {
+        let reason = "ios_simulator_voiceover_touch_unsupported"
+        let source = try textEvent(
+            sequence: 2,
+            type: "stream.pointerRejected",
+            correlationID: "pointer",
+            errorCode: "input_unsupported",
+            errorMessage: "Touch gestures with VoiceOver require iOS 27.",
+            retryable: false,
+            additionalFields: [
+                "gestureId": "gesture",
+                "gestureSequence": 1,
+                "phase": "began",
+                "errorDetails": [["key": "reason", "value": reason]],
+            ]
+        )
+        let rejection = try JSONDecoder().decode(
+            Components.Schemas.ScreenStreamPointerRejectedEvent.self, from: Data(source.utf8)
+        )
+        let identity = StreamIdentity.first
+        let mapped = try GeneratedModelMapper.screenStreamPointerRejected(
+            rejection,
+            expected: ScreenPointerEvent(
+                gestureID: "gesture", sequence: 1, phase: .began, points: [NormalizedPoint(x: 0.5, y: 0.5)]
+            ),
+            expectedVersion: streamEndpoint.protocolVersion,
+            expectedStreamID: identity.streamID,
+            expectedDeviceID: streamDeviceID,
+            expectedSessionID: identity.sessionID,
+            expectedGeneration: identity.generation
+        )
+
+        #expect(mapped.code == .inputUnsupported)
+        #expect(mapped.details == [.init(key: "reason", value: reason)])
+        #expect(mapped.guidance(for: .cli)?.hasSuffix("retry this command.") == true)
+        #expect(mapped.guidance(for: .mcp)?.hasSuffix("retry this tool.") == true)
     }
 
     @Test("the stream drives a foldable's hinge and orientation")

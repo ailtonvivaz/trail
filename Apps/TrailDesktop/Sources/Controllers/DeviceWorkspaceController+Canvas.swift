@@ -10,7 +10,7 @@ import TrailMirror
 extension DeviceWorkspaceController: DeviceCanvasModel {
     /// The saved capture's toast when there is one, else the cable notice: one toast at a time in the canvas.
     /// A Scenario that just ended comes first: it is what the person waits for.
-    var canvasToast: CanvasToast? { scenarioToast ?? captureToast() ?? cableNotices.toast }
+    var canvasToast: CanvasToast? { presence.touchToast ?? scenarioToast ?? captureToast() ?? cableNotices.toast }
 
     var openScenario: (@MainActor (TrailScenarioRun) -> Void)? {
         { [weak self] run in self?.openScenarioRun(run) }
@@ -21,7 +21,8 @@ extension DeviceWorkspaceController: DeviceCanvasModel {
             id: device.id,
             name: device.name,
             platform: device.platform == .android ? .android : .ios,
-            isPhysical: device.isPhysical
+            isPhysical: device.isPhysical,
+            runtimeVersion: device.runtimeVersion
         )
     }
 

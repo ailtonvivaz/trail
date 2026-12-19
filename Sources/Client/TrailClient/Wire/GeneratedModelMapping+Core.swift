@@ -373,7 +373,7 @@ enum GeneratedModelMapper {
             message: source.errorMessage,
             retryable: source.retryable,
             correlationID: source.correlationId,
-            details: nil
+            details: source.errorDetails
         )
     }
 
@@ -436,7 +436,7 @@ enum GeneratedModelMapper {
             message: source.errorMessage,
             retryable: source.retryable,
             correlationID: source.correlationId,
-            details: nil
+            details: source.errorDetails
         )
     }
 

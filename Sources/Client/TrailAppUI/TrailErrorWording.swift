@@ -125,6 +125,7 @@ public enum TrailErrorWording {
         case "ios_device_language_unsupported": "error.ios_language_unsupported"
         case "ios_device_change_refused": "error.ios_change_refused"
         case "ios_device_region_unsupported_for_language": "error.ios_region_unsupported_for_language"
+        case "ios_simulator_voiceover_touch_unsupported": "error.ios_simulator_voiceover_touch_unsupported"
         // The mirror's media path of a physical device: a transient failure, told as one.
         case "media_status_unavailable": "error.media_status_unavailable"
         case "media_stream_refused": "error.media_stream_refused"

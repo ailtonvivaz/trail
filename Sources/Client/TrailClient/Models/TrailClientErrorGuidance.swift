@@ -100,6 +100,12 @@ public struct TrailClientErrorGuidance: Sendable {
             return "VoiceOver is on, so a touch would only move its cursor. Ask the user before turning it "
                 + "off, or drive the app through the screen reader's own commands instead of element input."
         }
+        if error.code == .inputUnsupported,
+           error.details.first(where: { $0.key == "reason" })?.value == "ios_simulator_voiceover_touch_unsupported"
+        {
+            return "Touch gestures with VoiceOver require iOS 27 or later. If the user turns off VoiceOver "
+                + "on this simulator, retry \(surface.call)."
+        }
         if error.code == .inputUnsupported, error.causes.isEmpty {
             return "This device does not take that input. iOS has no physical back: tap the app's own "
                 + "back button (often accessibilityIdentifier BackButton) or swipe from the left edge. "
