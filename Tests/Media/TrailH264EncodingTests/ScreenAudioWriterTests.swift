@@ -332,12 +332,12 @@ struct ScreenAudioWriterTests {
             AVLinearPCMIsNonInterleaved: false,
             AVLinearPCMIsBigEndianKey: false,
         ])
-        reader.add(output)
-        #expect(reader.startReading())
+        let provider = reader.outputProvider(for: output)
+        try reader.start()
         var sum = 0.0
         var count = 0
-        while let buffer = output.copyNextSampleBuffer() {
-            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+        while let buffer = try await provider.next() {
+            guard let block = buffer.withUnsafeSampleBuffer({ CMSampleBufferGetDataBuffer($0) }) else { continue }
             let length = CMBlockBufferGetDataLength(block)
             var floats = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
             let status = floats.withUnsafeMutableBytes { raw in
