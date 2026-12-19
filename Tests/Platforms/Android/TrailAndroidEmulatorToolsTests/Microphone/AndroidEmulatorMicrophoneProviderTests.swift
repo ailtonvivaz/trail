@@ -14,6 +14,9 @@ struct AndroidEmulatorMicrophoneProviderTests {
     private let channel = FakeMicrophoneChannel()
     private let provider: AndroidEmulatorMicrophoneProvider
     private let app = "com.example.app"
+    // The fixture supplies four PCM16 samples for a file and two for speech.
+    private let filePrepared = describe(.prepared(duration: 4.0 / 48_000))
+    private let speechPrepared = describe(.prepared(duration: 2.0 / 48_000))
     private let file = MicrophoneSelection(source: "file", applicationID: "com.example.app", path: "/tmp/a.wav", loop: true)
 
     init() throws {
@@ -132,6 +135,7 @@ struct AndroidEmulatorMicrophoneProviderTests {
         let (events, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
         var iterator = events.makeAsyncIterator()
         try await apply(file) { sink.yield($0) }
+        #expect(await iterator.next().map(describe) == filePrepared)
         #expect(channel.calls.prefix(2) == ["changes", "set com.example.app 8 loop"])
 
         channel.update(recording: true, recordings: 1)
@@ -146,6 +150,7 @@ struct AndroidEmulatorMicrophoneProviderTests {
         let (events, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
         var iterator = events.makeAsyncIterator()
         try await apply(file) { sink.yield($0) }
+        #expect(await iterator.next().map(describe) == filePrepared)
         channel.update(recording: true, recordings: 1)
         #expect(await iterator.next().map(describe) == "started")
         // Recording 1 stopped, 2 started and stopped, 3 is running: all between two reads.
@@ -161,6 +166,7 @@ struct AndroidEmulatorMicrophoneProviderTests {
         let (events, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
         var iterator = events.makeAsyncIterator()
         try await apply(file) { sink.yield($0) }
+        #expect(await iterator.next().map(describe) == filePrepared)
         #expect(await iterator.next().map(describe) == "started")
     }
 
@@ -172,7 +178,7 @@ struct AndroidEmulatorMicrophoneProviderTests {
         await channel.changesEnded()
         channel.update(recording: true, recordings: 1)
         #expect(channel.calls.contains("clear"))
-        #expect(events.withLock { $0 }.isEmpty)
+        #expect(events.withLock { $0 } == [filePrepared])
         // Nothing left to clear.
         try await provider.stop(deviceID: deviceID)
         #expect(channel.calls.filter { $0 == "clear" }.count == 1)
@@ -204,6 +210,7 @@ struct AndroidEmulatorMicrophoneProviderTests {
         let (events, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
         var iterator = events.makeAsyncIterator()
         try await apply(file) { sink.yield($0) }
+        #expect(await iterator.next().map(describe) == filePrepared)
         channel.endChanges()
         #expect(await iterator.next().map(describe) == "released")
         try await provider.stop(deviceID: deviceID)
@@ -238,9 +245,10 @@ struct AndroidEmulatorMicrophoneProviderTests {
         let (events, sink) = AsyncStream<MicrophoneProviderEvent>.makeStream()
         var iterator = events.makeAsyncIterator()
         try await apply(MicrophoneSelection(source: "speech", applicationID: app, text: "Hi")) { sink.yield($0) }
+        #expect(await iterator.next().map(describe) == speechPrepared)
         channel.update(recording: true, recordings: 1)
         #expect(await iterator.next().map(describe) == "started")
-        #expect(first.withLock { $0 }.isEmpty)
+        #expect(first.withLock { $0 } == [filePrepared])
         #expect(!channel.calls.contains("clear"))
     }
 

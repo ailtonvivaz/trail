@@ -377,13 +377,14 @@ struct MicrophoneControllerTests {
     @Test("Long utterances evict old entries before they can overflow the response")
     func historyBudget() async throws {
         try await withSession { access in
-            let utterance = String(repeating: "x", count: MicrophoneSelection.speechLimit)
+            // 256 four-byte characters fill 1 KiB per event, reaching the byte limit before the event limit.
+            let utterance = String(repeating: "\u{1F600}", count: MicrophoneSelection.speechLimit)
             let choice = MicrophoneSelection(source: "speech", applicationID: "com.example.app", text: utterance)
             _ = try await controller.set(file, using: access)
-            for _ in 0..<4 { _ = try await controller.set(choice, using: access) }
+            for _ in 0..<32 { _ = try await controller.set(choice, using: access) }
             let event = MicrophoneEvent(source: "speech", kind: "selected", timestamp: 42, text: utterance)
             let state = await controller.state(deviceID: deviceID)
-            #expect(state.history == Array(repeating: event, count: 4))
+            #expect(state.history == Array(repeating: event, count: 32))
         }
     }
 
@@ -393,12 +394,10 @@ struct MicrophoneControllerTests {
             await provider.barrier.close()
             let first = Task { try await controller.set(file, using: access) }
             await provider.barrier.waitForArrivals(1)
-            let second = Task { try await controller.set(speech, using: access) }
-            await provider.barrier.open()
+            let state = try await controller.set(speech, using: access)
             await #expect(throws: TrailError(code: .cancelled, message: "A newer microphone choice replaced this one.")) {
                 try await first.value
             }
-            let state = try await second.value
             #expect(state.source == "speech")
             #expect(await provider.selections == [speech])
         }
@@ -408,15 +407,24 @@ struct MicrophoneControllerTests {
     func preparedAndHeard() async throws {
         try await withSession { access in
             _ = try await controller.set(speech, using: access)
+            var changes = await controller.changes(deviceID: deviceID).makeAsyncIterator()
+            _ = await changes.next()
             await provider.emit(.prepared(duration: 2.5))
+            let prepared = try #require(await changes.next())
+            #expect(prepared.selection == speech)
+            #expect(prepared.audioDuration == 2.5)
+            #expect(heard.selections.withLock { $0 }.isEmpty)
             await provider.emit(.started)
-            let state = await controller.state(deviceID: deviceID)
+            let state = try #require(await changes.next())
+            #expect(state.injecting)
             #expect(state.selection == speech)
             #expect(state.audioDuration == 2.5)
             #expect(heard.selections.withLock { $0 } == [speech])
 
-            _ = try await controller.set(host, using: access)
+            let selectedHost = try await controller.set(host, using: access)
+            #expect(await changes.next() == selectedHost)
             await provider.emit(.started, at: 1)
+            #expect(await changes.next()?.injecting == true)
             #expect(heard.selections.withLock { $0 } == [speech], "The Mac's microphone never joins the recent sources.")
         }
     }
@@ -482,10 +490,17 @@ struct MicrophoneControllerTests {
         history: [MicrophoneEvent],
         level: Double? = nil
     ) -> MicrophoneState {
-        MicrophoneState(
+        let selection: MicrophoneSelection? = switch source {
+        case "off": nil
+        case "file": file
+        case "speech": speech
+        default: MicrophoneSelection(source: source, applicationID: app)
+        }
+        return MicrophoneState(
             deviceID: deviceID.rawValue, supportedSources: provider.supportedSources(for: deviceID),
             source: source, applicationID: app, injecting: injecting, pending: false,
-            permission: provider.permission, history: history, level: level
+            permission: provider.permission, history: history, level: level, selection: selection,
+            inputs: provider.hostInputs, defaultInput: provider.defaultHostInput
         )
     }
 
@@ -551,7 +566,12 @@ private actor RecordingMicrophoneProvider: MicrophoneProvider {
         using access: DeviceSessionAccess,
         onEvent: @escaping @Sendable (MicrophoneProviderEvent) -> Void
     ) async throws {
-        await barrier.arriveAndWait()
+        // A blocked preparation can finish only after the controller cancels it.
+        await withTaskCancellationHandler {
+            await barrier.arriveAndWait()
+        } onCancel: { [barrier] in
+            Task { await barrier.open() }
+        }
         try Task.checkCancellation()
         if failing {
             failing = false

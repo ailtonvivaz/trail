@@ -129,7 +129,8 @@ struct TrailClientMicrophoneWireTests {
         #expect(await api.saved == Components.Schemas.MicrophonePreset(
             id: "",
             name: "Loop",
-            selection: .init(source: "file", applicationId: "com.example.app", path: "/tmp/test.wav", loop: true)
+            selection: .init(source: "file", applicationId: "com.example.app", path: "/tmp/test.wav", loop: true),
+            pinned: true
         ))
         let topic = TrailObservationTopic<MicrophonePresetCollection>.microphonePresets(applicationID: "com.example.app")
         let message = try JSONEncoder().encode(["value": expected])
