@@ -130,6 +130,7 @@ enum DaemonScenarioWire {
             code: step.code,
             message: step.message,
             durationMilliseconds: step.durationMilliseconds.map { Int64(clamping: $0) },
+            effectUncertain: step.effectUncertain,
             resolved: step.resolved.map { resolved in
                 .init(
                     point: resolved.point.map { .init(x: $0.x, y: $0.y) },

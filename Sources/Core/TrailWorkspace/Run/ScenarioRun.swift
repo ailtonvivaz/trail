@@ -101,6 +101,8 @@ public struct ScenarioRunStep: Codable, Sendable, Hashable {
     public var code: String?
     public var message: String?
     public var durationMilliseconds: UInt64?
+    /// Set when the step failed but the action may have reached the device.
+    public var effectUncertain: Bool?
     public var resolved: Resolved?
     public var evidence: Evidence?
 }

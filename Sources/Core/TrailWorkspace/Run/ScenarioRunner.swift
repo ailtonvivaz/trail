@@ -159,6 +159,7 @@ public struct ScenarioRunner: Sendable {
         runStep.code = step.code
         runStep.message = step.verdict == .passed ? step.note : step.message
         runStep.durationMilliseconds = step.durationMilliseconds
+        runStep.effectUncertain = step.effectUncertain ? true : nil
         if case let .input(receipt)? = step.detail, let resolution = receipt.resolution {
             runStep.resolved = .init(point: resolution.point, frameInScreenPoints: resolution.frameInScreenPoints)
         }

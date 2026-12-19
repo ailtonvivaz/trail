@@ -74,6 +74,34 @@ struct ScenarioRunnerTests {
         _ = await fixture.runtime.shutdown()
     }
 
+    @Test("An unconfirmed tap is sent once and stays uncertain when the Run is read by ID")
+    func uncertainTap() async throws {
+        let fixture = try Self.makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.store.root) }
+        let lost = TrailError(code: .actionOutcomeUnknown, message: "Lost after dispatch.")
+        await fixture.adapter.setFault(FakeStageFault(error: lost), at: .input)
+        let scenario = try ScenarioParser.parse("""
+        name: Confirm
+        app: \(Self.applicationID)
+        steps:
+          - tap: { query: Continue }
+          - tap: { query: Continue }
+        """).get()
+        let plan = try ActionPlan(steps: [Self.tap("Continue", index: 0), Self.tap("Continue", index: 1)])
+        let (run, published) = try await Self.run(scenario, plan: plan, fixture: fixture, stepping: [100])
+        _ = await fixture.runtime.shutdown()
+
+        #expect(run.verdict == .failed)
+        #expect(run.steps.map(\.verdict) == [.failed, .skipped])
+        #expect(run.steps[0].code == lost.code.rawValue)
+        #expect(run.steps.map(\.effectUncertain) == [true, nil])
+        #expect(published.last == run)
+        let stored = try ScenarioRunStore(root: fixture.store.root).read(runID: run.id)
+        #expect(stored.steps == run.steps)
+        let inputs = await fixture.adapter.recordedEvents().filter { $0.stage == .input }
+        #expect(inputs.map(\.detail) == ["element:tap"])
+    }
+
     @Test("A secret never reaches run.json")
     func secretsMasked() async throws {
         let fixture = try Self.makeFixture()

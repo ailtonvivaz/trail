@@ -10,11 +10,17 @@ public protocol MirrorStreamHosting: MirrorStreamOpening {
     /// Makes sure the daemon answers (starting it where this app may), before the stream opens
     /// and after a failure.
     func ensureDaemon() async throws
-    /// Performs `command` through the finite client contract after the stream failed to carry
-    /// it; throws when there is no finite equivalent (a live drive: the next value supersedes it).
+    /// Performs a command that has not been sent because the stream was unavailable.
+    /// Throws when there is no finite equivalent (a live drive: the next value supersedes it).
     func performFinite(_ command: ScreenStreamCommand, deviceID: String, after error: any Error) async throws
     func classify(_ error: any Error) -> MirrorStreamFailure
 }
+
+protocol MirrorCommandStream: Sendable {
+    func sendCommand(_ command: ScreenStreamCommand) async throws
+}
+
+extension ScreenStreamPipeline: MirrorCommandStream {}
 
 extension MirrorStreamHosting {
     public func classify(_ error: any Error) -> MirrorStreamFailure {
@@ -239,19 +245,27 @@ public final class MirrorStreamSession {
 
     public func sendCommand(_ command: ScreenStreamCommand) async throws {
         // Like a pointer phase: a hinge drive runs while the new panel's keyframe is on its way.
-        guard state.acceptsInput else {
+        try await sendCommand(command, over: state.acceptsInput ? pipeline : nil)
+    }
+
+    func sendCommand(_ command: ScreenStreamCommand, over stream: (any MirrorCommandStream)?) async throws {
+        guard let stream else {
             let error = TrailClientError(
                 code: .deviceNotReady,
                 message: "The live screen is not ready for input.",
                 retryable: true
             )
-            try await recoverCommand(command, after: error)
+            try await recoverDaemon(after: error)
+            try await host.performFinite(command, deviceID: deviceID, after: error)
+            try Task.checkCancellation()
             return
         }
         do {
-            try await pipeline.sendCommand(command)
+            try await stream.sendCommand(command)
         } catch {
-            try await recoverCommand(command, after: error)
+            // The device may have applied the command before its reply was lost.
+            try await recoverDaemon(after: error)
+            throw error
         }
     }
 
@@ -475,20 +489,6 @@ public final class MirrorStreamSession {
     private func recoverDaemon(after error: any Error) async throws {
         guard Self.shouldRecoverDaemon(after: error) else { throw error }
         try await host.ensureDaemon()
-        try Task.checkCancellation()
-    }
-
-    private func recoverCommand(
-        _ command: ScreenStreamCommand,
-        after error: any Error
-    ) async throws {
-        guard Self.shouldRecoverDaemon(after: error) else { throw error }
-        MirrorLog.stream.info(
-            "Recovering finite command after stream failure device=\(self.deviceID, privacy: .id) code=\(self.host.classify(error).technicalCode, privacy: .private)"
-        )
-        try await host.ensureDaemon()
-        try Task.checkCancellation()
-        try await host.performFinite(command, deviceID: deviceID, after: error)
         try Task.checkCancellation()
     }
 

@@ -49,14 +49,18 @@ enum TrailScreenshotFile {
             stagingExists = false
         } catch {
             if FileManager.default.fileExists(atPath: destination.path) {
-                throw TrailClientError(
-                    code: .invalidArgument,
-                    message: "The output file already exists. Pass --force to replace it.",
-                    details: [.init(key: "outputPath", value: destination.path)]
-                )
+                throw alreadyExists(destination)
             }
             throw writeFailure(destination: destination)
         }
+    }
+
+    static func alreadyExists(_ destination: URL) -> TrailClientError {
+        TrailClientError(
+            code: .invalidArgument,
+            message: "The output file already exists. Pass --force to replace it.",
+            details: [.init(key: "outputPath", value: destination.path)]
+        )
     }
 
     private static func writeFailure(destination: URL) -> TrailClientError {

@@ -331,6 +331,37 @@ struct TrailOutputCommandTests {
         #expect(result.path == "/tmp/trail-cli-working/screen.png")
     }
 
+    @Test("An occupied output path is refused before requesting a capture export")
+    func occupiedExportDestination() async throws {
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let original = Data("existing".utf8)
+        try original.write(to: destination)
+        defer { try? FileManager.default.removeItem(at: destination) }
+        // This environment has no export operation. Reaching it would yield an internal error.
+        await #expect(throws: TrailScreenshotFile.alreadyExists(destination)) {
+            try await CaptureExportCommand.write(
+                reference: .id("capture"), options: .init(), output: destination.path, force: false,
+                environment: OutputCommandBackend().environment(output: OutputCapture()), json: true
+            )
+        }
+        #expect(try Data(contentsOf: destination) == original)
+    }
+
+    @Test("Editing the exported copy does not change the gallery file")
+    func independentCopy() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("source.mp4")
+        let destination = directory.appendingPathComponent("copy.mp4")
+        let original = Data("original".utf8)
+        try original.write(to: source)
+        try CaptureExportCommand.copy(source, to: destination, force: false)
+        #expect(try Data(contentsOf: destination) == original)
+        try Data("edited".utf8).write(to: destination)
+        #expect(try Data(contentsOf: source) == original)
+    }
+
     @Test("screenshot writer refuses replacement unless overwrite is explicit")
     func screenshotOverwritePolicy() throws {
         let destination = FileManager.default.temporaryDirectory

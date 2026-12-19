@@ -14393,6 +14393,9 @@ components:
           description: "`sync_timeout` (wait_for_element), `assertion_failed` (assert_element), `cancelled`, or the runtime's error code."
         message: { type: string }
         durationMilliseconds: { type: integer, format: int64, minimum: 0 }
+        effectUncertain:
+          description: The action may have reached the device before the step failed. Check the result before retrying.
+          type: boolean
         resolved:
           type: object
           additionalProperties: false

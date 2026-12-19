@@ -183,6 +183,36 @@ struct ScreenAudioWriterTests {
         #expect(track.durationNanoseconds >= 950_000_000)
     }
 
+    @Test("An empty replacement stream keeps the previous samples without extending them to the end of the video")
+    func replacementWithoutPackets() async throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let timeline = try ScreenVideoTimeline(
+            url: directory.appendingPathComponent(ScreenVideoRequest.timelineFilename),
+            startedAtMonotonicNanoseconds: Self.zero
+        )
+        let clock = FixedClock(now: Self.zero)
+        let writer = ScreenAudioWriter(directory: directory, timeline: timeline, clock: clock, hostNow: { clock.now() })
+        writer.expectPCM()
+        writer.appendPCM(ScreenAudioPCMBlock(
+            samples: Data(repeating: 0, count: 4_800 * 2 * MemoryLayout<Float>.size),
+            format: .float32,
+            sampleRate: 48_000,
+            channels: 2,
+            hostNanoseconds: Self.zero
+        ))
+        writer.suspend()
+        writer.resume()
+        writer.expectPCM()
+
+        let sound = await writer.finish(endingAtOffset: 1_000_000_000)
+        guard case let .recorded(track) = sound else {
+            Issue.record("expected the first source's samples, got \(sound)")
+            return
+        }
+        #expect(track.durationNanoseconds == 100_000_000)
+    }
+
     @Test("An abandoned writer reports its reason and leaves no file")
     func abandonReportsReason() async throws {
         let directory = try makeTemporaryDirectory()

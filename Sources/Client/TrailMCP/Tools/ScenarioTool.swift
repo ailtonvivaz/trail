@@ -364,6 +364,7 @@ private enum ScenarioSchemas {
             "code": TrailMCPSchema.string(),
             "message": TrailMCPSchema.string(),
             "durationMilliseconds": TrailMCPSchema.integer(minimum: 0),
+            "effectUncertain": TrailMCPSchema.boolean(),
             "resolved": TrailMCPSchema.object(properties: ["point": point, "frameInScreenPoints": rect]),
             "evidence": TrailMCPSchema.object(properties: [
                 "screenshot": TrailMCPSchema.string(),
