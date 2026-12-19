@@ -6,6 +6,12 @@ import TrailRuntime
 /// accessibility tree the tap acts on. The tree has no `isHittable`, so "is it
 /// covered" asks the same host hit-test the tap asks before dispatching.
 extension IOSSimulatorSessionConnection: ElementObservationConnection {
+    /// A launch overlay can leave a button in the tree while no element receives the
+    /// hit at its activation point. Drawn content may legitimately have no hit target.
+    static func missingHitCoverage(for grounding: GroundedElement) -> ElementCoverage {
+        grounding.signature.role == .button ? .unconfirmed : .clear
+    }
+
     func elementCoverage(of grounding: GroundedElement) async throws -> ElementCoverage? {
         try requireAvailable()
         guard let reader = accessibilitySurface else { return nil }
@@ -19,13 +25,12 @@ extension IOSSimulatorSessionConnection: ElementObservationConnection {
             point: point,
             geometry: geometry
         )
-        // Nothing accessible at the point does not refute the element (a drawn control); the
-        // tap goes ahead in that case too.
-        guard let occupant, let signature = IOSAccessibilityElementTargeting.signature(of: occupant),
+        guard let occupant else { return Self.missingHitCoverage(for: grounding) }
+        guard let signature = IOSAccessibilityElementTargeting.signature(of: occupant),
               let touch = TapHitTest.touchPoint(of: grounding)
         else {
             IOSSimulatorLog.runtime.debug(
-                "Coverage probe has no comparable occupant or touch point; treating it as clear. occupant=\(occupant != nil, privacy: .public)"
+                "Coverage probe has no comparable signature or touch point; treating it as clear."
             )
             return .clear
         }

@@ -13571,6 +13571,29 @@
           }
         }
       }
+    },
+    "error.capture_export_timeout": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The export may still be running. Check the capture-exports folder on the Mac running Trail before exporting again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A exportação ainda pode estar em andamento. Antes de exportar de novo, confira a pasta capture-exports no Mac que executa o Trail."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出可能仍在进行。再次导出前，请检查运行 Trail 的 Mac 上的 capture-exports 文件夹。"
+          }
+        }
+      }
     }
   }
 }

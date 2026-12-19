@@ -183,6 +183,29 @@ struct ScreenAudioWriterTests {
         #expect(track.durationNanoseconds >= 950_000_000)
     }
 
+    @Test("The final stereo packet converts every frame without waiting for more input")
+    func interruptedStereoPacket() throws {
+        // Only the last 704 frames contain sound. Keep both channels distinct.
+        var samples = [Int16](repeating: 0, count: 4_800 * 2)
+        for frame in 4_096 ..< 4_800 {
+            samples[frame * 2] = .min
+            samples[frame * 2 + 1] = 16_384
+        }
+        let block = ScreenAudioPCMBlock(
+            samples: samples.withUnsafeBytes { Data($0) },
+            format: .int16,
+            sampleRate: Self.rate,
+            channels: 2,
+            hostNanoseconds: Self.zero
+        )
+        let converted = try #require(block.directStereoSamples())
+        #expect(converted.count == samples.count)
+        #expect(converted.prefix(4_096 * 2).allSatisfy { $0 == 0 })
+        #expect(converted.suffix(704 * 2).enumerated().allSatisfy {
+            $0.element == ($0.offset.isMultiple(of: 2) ? -1 : 0.5)
+        })
+    }
+
     @Test("An empty replacement stream keeps the previous samples without extending them to the end of the video")
     func replacementWithoutPackets() async throws {
         let directory = try makeTemporaryDirectory()
@@ -296,20 +319,26 @@ struct ScreenAudioWriterTests {
             AVLinearPCMIsNonInterleaved: false,
             AVLinearPCMIsBigEndianKey: false,
         ])
-        reader.add(output)
-        #expect(reader.startReading())
+        let provider = reader.outputProvider(for: output)
+        try reader.start()
         var sum = 0.0
         var count = 0
-        while let buffer = output.copyNextSampleBuffer() {
-            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
-            let length = CMBlockBufferGetDataLength(block)
-            var floats = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
-            let status = floats.withUnsafeMutableBytes { raw in
-                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: raw.baseAddress!)
+        while let buffer = try await provider.next() {
+            buffer.withUnsafeSampleBuffer { sample in
+                guard let block = CMSampleBufferGetDataBuffer(sample) else { return }
+                let length = CMBlockBufferGetDataLength(block)
+                guard length > 0, length.isMultiple(of: MemoryLayout<Float>.size) else {
+                    Issue.record("Expected complete Float32 samples")
+                    return
+                }
+                var floats = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
+                let status = floats.withUnsafeMutableBytes { raw in
+                    CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: raw.baseAddress!)
+                }
+                #expect(status == kCMBlockBufferNoErr)
+                for sample in floats { sum += Double(sample) * Double(sample) }
+                count += floats.count
             }
-            #expect(status == kCMBlockBufferNoErr)
-            for sample in floats { sum += Double(sample) * Double(sample) }
-            count += floats.count
         }
         #expect(reader.status == .completed)
         guard count > 0 else { return 0 }

@@ -26,17 +26,17 @@ struct AndroidScrcpyUHIDKeyboardTests {
 
     @Test("A chord is modifiers down, the key with them, the key up, then everything up")
     func chordReports() throws {
-        let reports = try AndroidScrcpyUHIDKeyboard.reports(for: .enhancedNext)
+        let reports = try AndroidUHIDKeyboard.reports(for: .enhancedNext)
         #expect(reports == [
             Data([0x08, 0, 0, 0, 0, 0, 0, 0]),
             Data([0x08, 0, 0x4F, 0, 0, 0, 0, 0]),
             Data([0x08, 0, 0, 0, 0, 0, 0, 0]),
             Data([0, 0, 0, 0, 0, 0, 0, 0]),
         ])
-        let first = try AndroidScrcpyUHIDKeyboard.reports(for: .first)
+        let first = try AndroidUHIDKeyboard.reports(for: .first)
         #expect(first[1] == Data([0x05, 0, 0x50, 0, 0, 0, 0, 0]))
-        #expect(throws: TrailError.self) { _ = try AndroidScrcpyUHIDKeyboard.modifierBit("Hyper") }
-        #expect(throws: TrailError.self) { _ = try AndroidScrcpyUHIDKeyboard.usage("F13") }
+        #expect(throws: TrailError.self) { _ = try AndroidUHIDKeyboard.modifierBit("Hyper") }
+        #expect(throws: TrailError.self) { _ = try AndroidUHIDKeyboard.usage("F13") }
     }
 
     @Test("The keyboard is plugged once per control connection, before the first chord")

@@ -6,6 +6,41 @@ import TrailClient
 @Suite("Desktop Screen Reader controller")
 struct ScreenReaderControllerTests {
     @MainActor
+    @Test("A navigation click during a receipt follows it once, but an activation never follows it")
+    func navigationDuringSpeech() async {
+        let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: .voiceOver))
+        let controller = ScreenReaderController(deviceID: "ios:sim-1", service: service)
+        await controller.activate()
+        #expect(await eventually { controller.isEnabled })
+
+        // No suspension between clicks: the task collecting the first receipt has not run.
+        controller.perform(.first)
+        controller.perform(.next)
+        controller.perform(.previous)
+        controller.perform(.activate)
+        #expect(await eventually { controller.runningCommand == nil })
+        #expect(await service.snapshot().commands == [.first, .previous])
+        await controller.stop()
+    }
+
+    @MainActor
+    @Test("A failed navigation drops the queued direction")
+    func navigationAfterFailure() async {
+        let service = ScreenReaderServiceSpy(
+            state: ScreenReaderState(enabled: true, reader: .talkBack),
+            commandError: CancellationError()
+        )
+        let controller = ScreenReaderController(deviceID: "android:example", service: service)
+        await controller.activate()
+        #expect(await eventually { controller.isEnabled })
+        controller.perform(.next)
+        controller.perform(.previous)
+        #expect(await eventually { controller.runningCommand == nil })
+        #expect(await service.snapshot().commands == [.next])
+        await controller.stop()
+    }
+
+    @MainActor
     @Test("Physical iPhone skips speech/cursor observation and performs commands without reading focus")
     func physicalIPhonePerformsCommandsWithoutCursorOrSpeech() async throws {
         let service = ScreenReaderServiceSpy(

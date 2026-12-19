@@ -151,6 +151,9 @@ public struct ElementSighting: Sendable, Hashable {
 /// What the hit-test found at the element's activation point.
 public enum ElementCoverage: Sendable, Hashable {
     case clear
+    /// The platform probed the point but could not confirm a touch recipient.
+    /// Keep observing without naming a cover or moving the screen.
+    case unconfirmed
     /// `cause` names what is on top (its label or role), for the caller.
     case covered(cause: String)
 }
@@ -276,6 +279,9 @@ enum ElementWaitEvaluator {
     /// Applies a hit-test answer to a verdict that asked for one. An unknown answer (`nil`: the
     /// surface could not hit-test) leaves the verdict standing; the caller logs why.
     static func applying(_ coverage: ElementCoverage?, to verdict: Verdict) -> (Verdict, String?) {
+        if verdict.needsCoverage, coverage == .unconfirmed {
+            return (Verdict(state: .present, satisfied: false, needsCoverage: false, textMatchedBy: nil), nil)
+        }
         guard verdict.needsCoverage, case let .covered(cause) = coverage else {
             return (verdict, nil)
         }

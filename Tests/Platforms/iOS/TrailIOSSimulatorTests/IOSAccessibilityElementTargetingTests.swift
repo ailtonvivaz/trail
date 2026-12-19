@@ -7,6 +7,15 @@ import TrailIOSAccessibility
 /// The iOS side of single-source targeting and perception, each rule measured on a device first.
 @Suite("Accessibility element targeting and perception")
 struct IOSAccessibilityElementTargetingTests {
+    @Test("An empty hit cannot confirm a button behind a launch overlay")
+    func missingButtonHit() throws {
+        let frame = try ScreenRect(x: 16, y: 260, width: 360, height: 44)
+        let button = Self.grounding(role: .button, platformRole: "AXButton", frame: frame, activation: nil)
+        let drawing = Self.grounding(role: .image, platformRole: "AXImage", frame: frame, activation: nil)
+        #expect(IOSSimulatorSessionConnection.missingHitCoverage(for: button) == .unconfirmed)
+        #expect(IOSSimulatorSessionConnection.missingHitCoverage(for: drawing) == .clear)
+    }
+
     private static func geometry() throws -> ScreenGeometry {
         try ScreenGeometry(
             viewportInScreenPoints: try ScreenRect(x: 0, y: 0, width: 402, height: 874),

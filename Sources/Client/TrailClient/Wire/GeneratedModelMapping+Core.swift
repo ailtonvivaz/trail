@@ -1154,7 +1154,15 @@ enum GeneratedModelMapper {
             action: summary,
             resolution: receipt.resolution.map(inputResolution),
             timing: actionTiming(receipt.timing),
-            synchronization: receipt.synchronization.map(synchronizationResult),
+            synchronization: receipt.synchronization.map { result in
+                let target: String?
+                if kind == .tap, scope == .element, case let .identifier(id) = summary.application {
+                    target = id
+                } else {
+                    target = nil
+                }
+                return try synchronizationResult(result, afterTapOn: target)
+            },
             typedField: try receipt.typedField.map(typedFieldReading),
             scroll: try receipt.scroll.map(scrollOutcome),
             screenReader: receipt.screenReader.map(screenReaderState),
@@ -1720,6 +1728,7 @@ enum GeneratedModelMapper {
 
     static func synchronizationResult(
         _ source: Components.Schemas.SynchronizationResult,
+        afterTapOn target: String? = nil,
     ) throws -> SynchronizationResult {
         let firstChange = try wireUInt64(source.timing.firstChangeNanoseconds)
         let settle = try wireUInt64(source.timing.settleNanoseconds)
@@ -1740,6 +1749,15 @@ enum GeneratedModelMapper {
         // An element wait reads the element itself (no baseline; its snapshot is best effort)
         // and is the only mode that ends `satisfied`.
         let isElementWait = mode == .element
+        // Dismissing a system dialog can return to the selected app. The action must still
+        // name the dialog, and the new screen must follow the tap in the same generation.
+        let returnedFromDialog: Bool
+        if let target, let baseline, let terminalSnapshot {
+            returnedFromDialog = !isElementWait && source.changed && baseline.applicationID == target
+                && terminalSnapshot.mutationSequence > baseline.mutationSequence
+        } else {
+            returnedFromDialog = false
+        }
         guard isElementWait || element == nil,
               !isElementWait || element != nil || source.observationCount == 0,
               isElementWait || terminal != .satisfied,
@@ -1753,7 +1771,7 @@ enum GeneratedModelMapper {
               || (visualBaseline != nil && terminalVisual != nil),
               baseline == nil || terminalSnapshot == nil
               || (baseline?.deviceID == terminalSnapshot?.deviceID
-                  && baseline?.applicationID == terminalSnapshot?.applicationID
+                  && (baseline?.applicationID == terminalSnapshot?.applicationID || returnedFromDialog)
                   && baseline?.sessionID == terminalSnapshot?.sessionID
                   && baseline?.generation == terminalSnapshot?.generation),
               visualBaseline == nil || terminalVisual == nil

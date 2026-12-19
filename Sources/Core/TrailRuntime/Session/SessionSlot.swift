@@ -2784,24 +2784,33 @@ actor SessionSlot {
             if request.completion.mode != .dispatch {
                 let settleStartedAt = clock.now()
                 do {
+                    let systemSurface = SystemSurfaceCompletion(
+                        focus: focus, action: request.action, selection: lease.selection
+                    )
                     let observe: @Sendable () async throws
                         -> SynchronizationEngine.ObservationSet = {
-                        let semantic: PerceptionSnapshot? = if request.completion.signal.includesSemantic,
-                                                               let perception,
-                                                               let perceptionRequest
+                        let semantic: PerceptionSnapshot?
+                        if request.completion.signal.includesSemantic, let perception, let perceptionRequest
                         {
-                            try await Self.capturePerceptionSnapshot(
-                                output: perception,
-                                request: perceptionRequest,
-                                deviceID: deviceID,
-                                token: token,
-                                mutationSequence: mutationSequence,
-                                clock: clock,
-                                idGenerator: idGenerator,
-                                applicationContext: applicationContext,
-                            )
+                            let read: @Sendable (PerceptionRequest) async throws -> PerceptionSnapshot = { target in
+                                try await Self.capturePerceptionSnapshot(
+                                    output: perception,
+                                    request: target,
+                                    deviceID: deviceID,
+                                    token: token,
+                                    mutationSequence: mutationSequence,
+                                    clock: clock,
+                                    idGenerator: idGenerator,
+                                    applicationContext: applicationContext,
+                                )
+                            }
+                            if let systemSurface {
+                                semantic = try await systemSurface.capture(read)
+                            } else {
+                                semantic = try await read(perceptionRequest)
+                            }
                         } else {
-                            nil
+                            semantic = nil
                         }
                         let currentVisual: VisualObservation? = if let settleSubscription {
                             try await Self.makeVisualObservation(

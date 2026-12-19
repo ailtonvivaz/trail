@@ -181,11 +181,9 @@ enum ScrollEngine {
                     coveredBy: coveredBy,
                     systemOwner: verdict.state == .systemOverlay ? sighting.systemOverlayOwner : nil
                 )
-                if verdict.satisfied {
-                    // Reached: stop with the whole element in the clear when it fits there (one
-                    // corrective swipe at most), so the tap that follows does not land on an edge.
-                    // Best effort: the scroll already reached the element, so a failure here only
-                    // leaves it where it is.
+                if verdict.satisfied || verdict.state == .present {
+                    // A row can have a point on the screen but outside its list. Centre a
+                    // clipped row at most once, then check the touch recipient again.
                     if state.corrections == 0,
                        case let .found(element, _, _) = ElementQueryResolver.select(condition.query, in: snapshot),
                        let container = state.knownContainer(in: snapshot, target: element),
@@ -198,13 +196,16 @@ enum ScrollEngine {
                         } catch is CancellationError {
                             throw CancellationError()
                         } catch {
+                            guard verdict.satisfied else { throw error }
                             RuntimeLog.debug(
                                 category: "scroll",
                                 "scroll_centre_failed error=\((error as? TrailError)?.code.rawValue ?? String(describing: type(of: error)), privacy: .private)"
                             )
                         }
                     }
-                    return state.result(applicationID: applicationID, snapshot: snapshot)
+                    if verdict.satisfied {
+                        return state.result(applicationID: applicationID, snapshot: snapshot)
+                    }
                 }
                 switch verdict.state {
                 case .ambiguous:
@@ -227,8 +228,13 @@ enum ScrollEngine {
                         "The element is on screen, but its text is not the one asked for.",
                         reason: "text_mismatch"
                     )
+                case .present:
+                    // Poll an unconfirmed hit without spinning or swiping past the row.
+                    let wake = min(deadline, clock.now().addingReportingOverflow(staleReadPauseNanoseconds).partialValue)
+                    try await clock.sleep(untilMonotonicNanoseconds: wake)
+                    snapshot = try await readFresh()
+                    continue
                 case .moving:
-                    // On screen but not steady yet (the swipe's momentum): read again, no swipe.
                     snapshot = try await readFresh()
                     continue
                 case .covered, .offscreen:
@@ -255,7 +261,7 @@ enum ScrollEngine {
                     }
                 // A system surface over the app (`systemOverlay`) scrolls like not found: the surface's
                 // own long content may be what the agent scrolls.
-                case .notFound, .systemOverlay, .present, .actionable:
+                case .notFound, .systemOverlay, .actionable:
                     break
                 }
                 if case let .found(element, _, _) = ElementQueryResolver.select(condition.query, in: snapshot) {

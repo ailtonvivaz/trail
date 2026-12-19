@@ -81,6 +81,12 @@ public struct TrailClientErrorGuidance: Sendable {
             return error.message + " Nothing ran."
         }
         if error.code == .timeout,
+           error.details.contains(where: { $0.key == "reason" && $0.value == "capture_export_timeout" })
+        {
+            return "The export may still be running. On the Mac running Trail, check "
+                + "capture-exports/<capture ID> in Trail's data folder for a completed file before starting another export."
+        }
+        if error.code == .timeout,
            error.details.contains(where: { $0.key == "reason" && $0.value == "action_not_dispatched" })
         {
             return "The screen could not be sampled in time and nothing was sent to the device, so "

@@ -66,7 +66,34 @@ extension AndroidEmulatorSessionConnection: ScreenReaderStateConnection, Android
         if let emulatorInput, try emulatorInput().hasHardwareKeyboard == false {
             throw Self.hardwareKeyboardOff()
         }
-        try await screenReaderInputDriver().chord(modifiers: shortcut.modifiers, key: shortcut.key)
+        guard shortcut.modifiers.contains("Meta") else {
+            try await screenReaderInputDriver().chord(modifiers: shortcut.modifiers, key: shortcut.key)
+            return
+        }
+        // The emulator's qwerty2 layout omits Meta. Sending that chord through its keyboard
+        // can deliver a bare arrow or space to the app. Never retry a failed HID report.
+        let script = try Self.talkBackKeyboardScript(shortcut)
+        let output = try await shell(script, operation: "android-talkback-keyboard")
+        guard output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw TrailError(code: .inputUnsupported, message: "The emulator could not send the TalkBack shortcut.")
+        }
+    }
+
+    /// Android's hid tool reads a sequence of events. EOF removes the keyboard, including
+    /// when the session goes away. Only numeric data from the HID encoder enters the script.
+    static func talkBackKeyboardScript(_ shortcut: AndroidTalkBackShortcut) throws -> String {
+        let descriptor = AndroidUHIDKeyboard.reportDescriptor.map(String.init).joined(separator: ",")
+        var events = [
+            #"{"id":1,"command":"register","name":"Trail keyboard","vid":0,"pid":0,"bus":"USB","descriptor":[\#(descriptor)]}"#,
+            // Let InputReader discover the keyboard before sending the first report.
+            #"{"id":1,"command":"delay","duration":350}"#,
+        ]
+        for report in try AndroidUHIDKeyboard.reports(for: shortcut) {
+            let bytes = report.map(String.init).joined(separator: ",")
+            events.append(#"{"id":1,"command":"report","report":[\#(bytes)]}"#)
+            events.append(#"{"id":1,"command":"delay","duration":30}"#)
+        }
+        return "printf '%s\\n' " + events.map { "'\($0)'" }.joined(separator: " ") + " | hid - 2>&1"
     }
 
     static func hardwareKeyboardOff() -> TrailError {

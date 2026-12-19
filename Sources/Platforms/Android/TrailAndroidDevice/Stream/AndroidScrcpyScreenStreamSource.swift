@@ -332,12 +332,18 @@ final class AndroidScrcpyScreenStreamSource: AndroidScreenStreamSourcing, Sendab
         _ = await resources.shutdown()
         await context.0?.value
         await context.1?.value
-        return await finalSourceReport(await resources.finalReport())
+        // A cancelled factory may still install and close its result. Check the tracker
+        // before reading the failures, so a late close cannot fall between the two reads.
+        let pending = startupTasks.outstandingCount > 0
+        let report = await resources.finalReport()
+        return pending ? Self.pendingStartupReport(report) : report
     }
 
     func recoverAbsence(guestSerial: String?) async -> SessionTeardownReport {
-        _ = await stop()
-        return await finalSourceReport(await resources.recoverAbsence(guestSerial: guestSerial))
+        let report = await stop()
+        // Recovery caches a successful audit. It must see every acquired resource.
+        guard startupTasks.outstandingCount == 0 else { return report }
+        return await resources.recoverAbsence(guestSerial: guestSerial)
     }
 
     private func run() async {
@@ -786,9 +792,8 @@ final class AndroidScrcpyScreenStreamSource: AndroidScreenStreamSourcing, Sendab
         )
     }
 
-    private func finalSourceReport(_ base: SessionTeardownReport) async -> SessionTeardownReport {
-        guard startupTasks.outstandingCount > 0 else { return base }
-        return SessionTeardownReport(
+    private static func pendingStartupReport(_ base: SessionTeardownReport) -> SessionTeardownReport {
+        SessionTeardownReport(
             resourceAbsenceProven: false,
             failures: base.failures + [
                 CleanupFailure(

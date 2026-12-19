@@ -1,10 +1,48 @@
 import Foundation
+import OpenAPIRuntime
 import Testing
 import TrailAPITypes
 @testable import TrailClient
 
 @Suite("TrailClient R2 output wire")
 struct TrailClientOutputWireTests {
+    @Test("An export timeout leaves the result unconfirmed and never asks for a retry")
+    func exportTimeout() async {
+        let api = OutputAPIStub(exportFailure: URLError(.timedOut))
+        let wire = OpenAPIWireClient(api: api)
+        let expected = TrailClientError(
+            code: .timeout,
+            message: "Timed out waiting for the export to finish.",
+            details: [.init(key: "reason", value: "capture_export_timeout")]
+        )
+        await #expect(throws: expected) {
+            _ = try await wire.exportCapture(.id("example"), options: .init())
+        }
+        #expect(await api.exportCount == 1)
+    }
+
+    @Test("A cancelled export stays cancelled")
+    func exportCancellation() async {
+        let wire = OpenAPIWireClient(api: OutputAPIStub(exportFailure: URLError(.cancelled)))
+        await #expect(throws: TrailClientError(code: .cancelled, message: "The client operation was cancelled.")) {
+            _ = try await wire.exportCapture(.id("example"), options: .init())
+        }
+    }
+
+    @Test("A refused export connection still reports an unavailable daemon")
+    func exportConnectionFailure() async {
+        let wire = OpenAPIWireClient(api: OutputAPIStub(exportFailure: URLError(.cannotConnectToHost)))
+        let expected = TrailClientError(
+            code: .daemonUnavailable,
+            message: "The Trail daemon could not be reached.",
+            retryable: true,
+            causes: [.internal]
+        )
+        await #expect(throws: expected) {
+            _ = try await wire.exportCapture(.id("example"), options: .init())
+        }
+    }
+
     @Test("An implicit read sends one request and returns the actual device and app")
     func implicitRead() async throws {
         let api = OutputAPIStub()
@@ -234,6 +272,8 @@ private struct RecordedOutputInputs: Sendable {
 }
 
 private actor OutputAPIStub: APIProtocol {
+    private let exportFailure: any Error
+    private(set) var exportCount = 0
     private let screenOutput: Operations.GetScreenInfo.Output
     private let screenshotOutput: Operations.CaptureScreenImage.Output
     private let perceptionOutput: Operations.CapturePerceptionSnapshot.Output
@@ -242,13 +282,25 @@ private actor OutputAPIStub: APIProtocol {
     private var perceptionInputs: [Operations.CapturePerceptionSnapshot.Input] = []
 
     init(
+        exportFailure: any Error = UnexpectedAPICall.exportCapture,
         screenOutput: Operations.GetScreenInfo.Output = sampleScreenOutput(),
         screenshotOutput: Operations.CaptureScreenImage.Output = sampleScreenshotOutput(),
         perceptionOutput: Operations.CapturePerceptionSnapshot.Output = samplePerceptionOutput()
     ) {
+        self.exportFailure = exportFailure
         self.screenOutput = screenOutput
         self.screenshotOutput = screenshotOutput
         self.perceptionOutput = perceptionOutput
+    }
+
+    func exportCapture(_ input: Operations.ExportCapture.Input) async throws -> Operations.ExportCapture.Output {
+        exportCount += 1
+        throw OpenAPIRuntime.ClientError(
+            operationID: "exportCapture",
+            operationInput: input,
+            causeDescription: "Transport threw an error.",
+            underlyingError: exportFailure
+        )
     }
 
     func getScreenInfo(
@@ -330,6 +382,7 @@ private actor OutputAPIStub: APIProtocol {
 }
 
 private enum UnexpectedAPICall: Error {
+    case exportCapture
     case getHealth
     case listDevices
     case listSessions

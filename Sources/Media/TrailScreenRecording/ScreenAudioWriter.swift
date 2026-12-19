@@ -38,6 +38,25 @@ package struct ScreenAudioPCMBlock: Sendable {
         let frameBytes = format.bytesPerSample * max(channels, 1)
         return samples.count / frameBytes
     }
+
+    /// Convert the entire packet when no mixing or resampling is needed. An interrupted
+    /// source might never deliver another packet to flush a streaming converter.
+    func directStereoSamples() -> [Float]? {
+        guard sampleRate == ScreenAudioWriter.outputSampleRate,
+              channels == ScreenAudioWriter.outputChannels else { return nil }
+        let count = frameCount * channels
+        return samples.withUnsafeBytes { raw in
+            switch format {
+            case .float32:
+                return Array(raw.bindMemory(to: Float.self).prefix(count))
+            case .int16:
+                return (0 ..< count).map { index in
+                    let offset = index * MemoryLayout<Int16>.size
+                    return Float(raw.loadUnaligned(fromByteOffset: offset, as: Int16.self)) / 32_768
+                }
+            }
+        }
+    }
 }
 
 /// One AAC-ELD access unit from a source that already encodes (the iPhone), written without decoding.
@@ -484,11 +503,7 @@ private struct Pipeline {
         let frameCount = block.frameCount
         guard frameCount > 0, block.channels > 0, block.sampleRate > 0 else { return [] }
         let outChannels = ScreenAudioWriter.outputChannels
-        if block.format == .float32, block.sampleRate == ScreenAudioWriter.outputSampleRate, block.channels == outChannels {
-            return block.samples.withUnsafeBytes { raw in
-                Array(raw.bindMemory(to: Float.self).prefix(frameCount * outChannels))
-            }
-        }
+        if let samples = block.directStereoSamples() { return samples }
         guard let inFormat = AVAudioFormat(
             commonFormat: block.format == .float32 ? .pcmFormatFloat32 : .pcmFormatInt16,
             sampleRate: Double(block.sampleRate),

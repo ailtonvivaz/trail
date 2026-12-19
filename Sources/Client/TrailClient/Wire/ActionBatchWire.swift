@@ -174,7 +174,12 @@ enum ActionBatchWireMapper {
             finishedAt: source.finishedAt,
             stoppedAt: source.stoppedAt,
             steps: source.steps.map(step),
-            synchronization: source.synchronization.map(GeneratedModelMapper.synchronizationResult)
+            synchronization: source.synchronization.map { result in
+                let tap = source.steps.last(where: { $0.verdict != .skipped })?.tool == "tap"
+                return try GeneratedModelMapper.synchronizationResult(
+                    result, afterTapOn: tap ? result.baseline?.applicationId : nil
+                )
+            }
         )
     }
 

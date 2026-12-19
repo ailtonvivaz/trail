@@ -187,7 +187,9 @@ package extension AndroidToolsBacking {
         case .shortcut, .systemBack: .keyboard
         case .twoFingerSwipe: .gesture
         }
-        let payload = try await receipt(path: reported, since: before, silence: Self.speechWait(for: command), for: context)
+        let payload = try await Self.afterTalkBackDispatch {
+            try await receipt(path: reported, since: before, silence: Self.speechWait(for: command), for: context)
+        }
         guard case .systemBack = path else { return payload }
         // Back is the system's: it changes the screen, not necessarily the reader's focus or
         // speech, so what the reader did says nothing about whether it worked.
@@ -228,7 +230,26 @@ package extension AndroidToolsBacking {
                 details: [.init(key: "x", value: String(point.x)), .init(key: "y", value: String(point.y))]
             )
         }
-        return try await receipt(path: path, since: before, for: context)
+        return try await Self.afterTalkBackDispatch {
+            try await receipt(path: path, since: before, for: context)
+        }
+    }
+
+    /// Only feedback reads belong here. A timeout before dispatch can be retried, but
+    /// replaying a command after its speech or cursor read timed out can act twice.
+    static func afterTalkBackDispatch(
+        _ feedback: () async throws -> ScreenReaderCommandProviderPayload
+    ) async throws -> ScreenReaderCommandProviderPayload {
+        do {
+            return try await feedback()
+        } catch let error as TrailError where error.code == .timeout {
+            throw TrailError(
+                code: .actionOutcomeUnknown,
+                message: "The TalkBack command was sent, but its result could not be confirmed.",
+                details: error.details,
+                causes: [error.code] + error.causes
+            )
+        }
     }
 
     func screenReaderCursor(for context: ToolSessionContext) async throws -> ScreenReaderCursor? {
