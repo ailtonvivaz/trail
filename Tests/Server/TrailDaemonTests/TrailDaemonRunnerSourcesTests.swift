@@ -177,4 +177,23 @@ struct TrailDaemonRunnerSourcesTests {
         )
         #expect(resolved.path == "/pinned/android/app/build/trail-artifacts")
     }
+
+    @Test("A shipped app installs the Trail Microphone driver it carries")
+    func microphoneDriverInsideTheApp() {
+        let resolved = TrailDaemonConfiguration.microphoneDriverBundle(
+            override: nil,
+            resourcesDirectory: Self.resources,
+            directoryExists: { _ in true }
+        )
+        #expect(resolved?.path == "/Applications/Trail.app/Contents/Library/Audio/TrailMicrophone.driver")
+        #expect(TrailDaemonConfiguration.microphoneDriverBundle(
+            override: nil, resourcesDirectory: Self.resources, directoryExists: { _ in false }
+        ) == nil)
+        #expect(TrailDaemonConfiguration.microphoneDriverBundle(
+            override: nil, resourcesDirectory: URL(fileURLWithPath: "/usr/local/bin"), directoryExists: { _ in true }
+        ) == nil)
+        #expect(TrailDaemonConfiguration.microphoneDriverBundle(
+            override: "/tmp/driver", resourcesDirectory: Self.resources, directoryExists: { _ in false }
+        )?.path == "/tmp/driver")
+    }
 }

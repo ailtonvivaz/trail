@@ -467,6 +467,31 @@ protocol TrailClientWire: TrailClientCoreWire {
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> NetworkFlowQueryResult
+    func microphonePresets(applicationID: String) async throws -> MicrophonePresetCollection
+    func saveMicrophonePreset(_ preset: MicrophonePreset) async throws -> MicrophonePresetCollection
+    func deleteMicrophonePreset(id: String, applicationID: String) async throws -> MicrophonePresetCollection
+    func microphone(
+        deviceID: String,
+        clientKind: TrailClientKind,
+        clientInstanceID: String
+    ) async throws -> MicrophoneState
+    func setMicrophone(
+        _ selection: MicrophoneSelection,
+        deviceID: String,
+        clientKind: TrailClientKind,
+        clientInstanceID: String
+    ) async throws -> MicrophoneState
+    func microphoneDriver(
+        clientKind: TrailClientKind,
+        clientInstanceID: String
+    ) async throws -> MicrophoneDriverState
+    func changeMicrophoneDriver(
+        _ action: MicrophoneDriverAction,
+        restartSimulators: Bool,
+        confirmedSimulatorIDs: [String]?,
+        clientKind: TrailClientKind,
+        clientInstanceID: String
+    ) async throws -> MicrophoneDriverState
     func describeCamera(
         deviceID: String,
         clientKind: TrailClientKind,

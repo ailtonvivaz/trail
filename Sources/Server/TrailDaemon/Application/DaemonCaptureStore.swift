@@ -630,6 +630,8 @@ actor DaemonVideoCaptureController {
     private let sound: Bool
     private let clock: any RuntimeClock
     private var recording: Recording
+    /// The video's timeline: a recording that goes on after a lost Session writes on this same one.
+    nonisolated let timeline: ScreenVideoTimeline
     /// The video without a Session: held open while `resuming` looks for the next one.
     private var held: (any ScreenVideoContinuation)?
     /// Why it has none, until the video goes on or ends.
@@ -690,6 +692,7 @@ actor DaemonVideoCaptureController {
         self.sound = sound
         self.clock = clock
         self.recording = recording
+        self.timeline = recording.video.timeline
         self.manifest = manifest
         self.directory = directory
         self.deviceID = deviceID

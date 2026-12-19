@@ -1068,6 +1068,106 @@ class RunnerPrivateProtocolTest {
   }
 
   @Test
+  fun `microphone set request is strict about the app, length, loop and live`() {
+    val set = IncomingRunnerMessage.decode(
+      incoming(
+        RunnerProtocol.MICROPHONE_SET,
+        requestID = "mic-ok",
+        payload = JSONObject().put("packageName", "com.example.app").put("audioBytes", 3840).put("loop", true)
+          .put("live", false),
+      ).toString().toByteArray(Charsets.UTF_8),
+    ).microphoneSetRequest()
+    assertEquals(RunnerMicrophoneSetRequest("com.example.app", 3840, true, false), set)
+    val live = IncomingRunnerMessage.decode(
+      incoming(
+        RunnerProtocol.MICROPHONE_SET,
+        requestID = "mic-live",
+        payload = JSONObject().put("packageName", "com.example.app").put("audioBytes", 0).put("loop", false)
+          .put("live", true),
+      ).toString().toByteArray(Charsets.UTF_8),
+    ).microphoneSetRequest()
+    assertEquals(RunnerMicrophoneSetRequest("com.example.app", 0, false, true), live)
+
+    val invalidPayloads = listOf(
+      JSONObject().put("packageName", "not a package").put("audioBytes", 0).put("loop", false).put("live", false),
+      JSONObject().put("packageName", "com.example.app").put("audioBytes", 3).put("loop", false).put("live", false),
+      JSONObject().put("packageName", "com.example.app").put("audioBytes", -2).put("loop", false).put("live", false),
+      JSONObject().put("packageName", "com.example.app")
+        .put("audioBytes", RunnerMicrophone.MAXIMUM_AUDIO_BYTES + 2).put("loop", false).put("live", false),
+      JSONObject().put("packageName", "com.example.app").put("audioBytes", 0).put("loop", "yes").put("live", false),
+      JSONObject().put("packageName", "com.example.app").put("audioBytes", 0),
+      JSONObject().put("packageName", "com.example.app").put("audioBytes", 0).put("loop", false).put("live", false)
+        .put("path", "/x"),
+      JSONObject().put("packageName", "com.example.app").put("audioBytes", 0).put("loop", false),
+      JSONObject().put("packageName", "com.example.app").put("audioBytes", 2).put("loop", false).put("live", true),
+      JSONObject().put("packageName", "com.example.app").put("audioBytes", 0).put("loop", true).put("live", true),
+    )
+    invalidPayloads.forEachIndexed { index, payload ->
+      val message = IncomingRunnerMessage.decode(
+        incoming(RunnerProtocol.MICROPHONE_SET, requestID = "bad-mic-$index", payload = payload)
+          .toString().toByteArray(Charsets.UTF_8),
+      )
+      assertThrows(RunnerProtocolException::class.java) { message.microphoneSetRequest() }
+    }
+  }
+
+  @Test
+  fun `microphone audio chunk is base64 of an even, bounded byte count`() {
+    val chunk = IncomingRunnerMessage.decode(
+      incoming(
+        RunnerProtocol.MICROPHONE_AUDIO,
+        requestID = "chunk-ok",
+        payload = JSONObject().put("offset", 4).put("audioBase64", "AAECAw=="),
+      ).toString().toByteArray(Charsets.UTF_8),
+    ).microphoneAudioRequest()
+    assertEquals(4, chunk.first)
+    assertEquals(listOf<Byte>(0, 1, 2, 3), chunk.second.toList())
+
+    val invalidPayloads = listOf(
+      JSONObject().put("offset", -1).put("audioBase64", "AAE="),
+      JSONObject().put("offset", 0).put("audioBase64", "AA=="),
+      JSONObject().put("offset", 0).put("audioBase64", ""),
+      JSONObject().put("offset", 0).put("audioBase64", "not base64!"),
+      JSONObject().put("offset", 0),
+      JSONObject().put("offset", 0).put("audioBase64", "AAE=").put("loop", true),
+    )
+    invalidPayloads.forEachIndexed { index, payload ->
+      val message = IncomingRunnerMessage.decode(
+        incoming(RunnerProtocol.MICROPHONE_AUDIO, requestID = "bad-chunk-$index", payload = payload)
+          .toString().toByteArray(Charsets.UTF_8),
+      )
+      assertThrows(RunnerProtocolException::class.java) { message.microphoneAudioRequest() }
+    }
+  }
+
+  @Test
+  fun `microphone stream chunk is base64 of an even, bounded byte count`() {
+    val chunk = IncomingRunnerMessage.decode(
+      incoming(
+        RunnerProtocol.MICROPHONE_STREAM,
+        requestID = "stream-ok",
+        payload = JSONObject().put("audioBase64", "AAECAw=="),
+      ).toString().toByteArray(Charsets.UTF_8),
+    ).microphoneStreamRequest()
+    assertEquals(listOf<Byte>(0, 1, 2, 3), chunk.toList())
+
+    val invalidPayloads = listOf(
+      JSONObject().put("audioBase64", "AA=="),
+      JSONObject().put("audioBase64", ""),
+      JSONObject().put("audioBase64", "not base64!"),
+      JSONObject(),
+      JSONObject().put("offset", 0).put("audioBase64", "AAE="),
+    )
+    invalidPayloads.forEachIndexed { index, payload ->
+      val message = IncomingRunnerMessage.decode(
+        incoming(RunnerProtocol.MICROPHONE_STREAM, requestID = "bad-stream-$index", payload = payload)
+          .toString().toByteArray(Charsets.UTF_8),
+      )
+      assertThrows(RunnerProtocolException::class.java) { message.microphoneStreamRequest() }
+    }
+  }
+
+  @Test
   fun `legacy service rejects clipboard write before invoking the tool backend`() {
     val configuration = configuration()
     val readyPort = AtomicInteger(-1)

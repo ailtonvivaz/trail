@@ -290,6 +290,8 @@ public struct ScreenVideoEvent: Codable, Sendable, Hashable {
         case geometry
         /// An input action dispatched to the device (`action`).
         case action
+        /// A microphone source change or the start or end of audio delivery.
+        case microphone
         /// A foldable's hinge reading (`hingeAngleDegrees`: 180 flat open, 0 closed).
         case fold
         /// A foldable as a client drew it in 3D: `hingeAngleDegrees`, `rotation` (a unit
@@ -309,6 +311,7 @@ public struct ScreenVideoEvent: Codable, Sendable, Hashable {
     /// (as the interface draws), so an export never re-derives the provider's buffer layout.
     public let uprightQuarterTurns: Int?
     public let action: ScreenVideoAction?
+    public let microphone: MicrophoneEvent?
     public let hingeAngleDegrees: Double?
     public let rotation: [Double]?
     public let foldTurnShare: Double?
@@ -323,6 +326,7 @@ public struct ScreenVideoEvent: Codable, Sendable, Hashable {
         geometry: ScreenGeometry? = nil,
         uprightQuarterTurns: Int? = nil,
         action: ScreenVideoAction? = nil,
+        microphone: MicrophoneEvent? = nil,
         hingeAngleDegrees: Double? = nil,
         rotation: [Double]? = nil,
         foldTurnShare: Double? = nil,
@@ -336,6 +340,7 @@ public struct ScreenVideoEvent: Codable, Sendable, Hashable {
         self.geometry = geometry
         self.uprightQuarterTurns = uprightQuarterTurns
         self.action = action
+        self.microphone = microphone
         self.hingeAngleDegrees = hingeAngleDegrees
         self.rotation = rotation
         self.foldTurnShare = foldTurnShare
@@ -377,6 +382,33 @@ public struct ScreenVideoSpeech: Codable, Sendable, Hashable {
         self.interrupted = interrupted
         self.group = group
         self.origin = origin
+    }
+}
+
+/// The same event the device's microphone history reports. Timestamp is Unix time in
+/// seconds; the timeline also records the offset on the video's monotonic clock.
+public struct MicrophoneEvent: Codable, Sendable, Hashable {
+    public let source: String
+    public let kind: String
+    public let timestamp: Double
+    public let duration: Double?
+    public let text: String?
+    public let fileName: String?
+
+    public init(
+        source: String,
+        kind: String,
+        timestamp: Double,
+        duration: Double? = nil,
+        text: String? = nil,
+        fileName: String? = nil
+    ) {
+        self.source = source
+        self.kind = kind
+        self.timestamp = timestamp
+        self.duration = duration
+        self.text = text
+        self.fileName = fileName
     }
 }
 

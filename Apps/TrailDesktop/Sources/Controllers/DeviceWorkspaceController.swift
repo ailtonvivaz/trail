@@ -103,6 +103,7 @@ final class DeviceWorkspaceController {
     let reactNative: ReactNativeController
     let camera: CameraController
     let hostCamera: HostCameraController
+    let microphone: MicrophoneController
     /// Screens the guest hides from captures (Android), so the mirror says what its black is.
     let protectedScreen: ProtectedScreenController
     /// "Girar automaticamente" of a physical device; followed only there.
@@ -326,6 +327,7 @@ final class DeviceWorkspaceController {
         self.reactNative = ReactNativeController(deviceID: device.id, service: service)
         self.camera = CameraController(deviceID: device.id, service: service)
         self.hostCamera = HostCameraController(deviceID: device.id, service: service)
+        self.microphone = MicrophoneController(deviceID: device.id, service: service)
         self.protectedScreen = ProtectedScreenController(deviceID: device.id, service: service)
         self.rotationLock = RotationLockController(deviceID: device.id, service: service)
         self.protectedScreen.onProtectedScreenLeft = { [stream] in
@@ -2045,6 +2047,7 @@ final class DeviceWorkspaceController {
         await network.stop()
         await camera.stop()
         await hostCamera.tearDown()
+        await microphone.stop()
         await deviceFrame.stop()
         await applications.stop()
         rotationLock.stop()

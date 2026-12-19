@@ -601,6 +601,14 @@ private actor BenchmarkTrailMCPClient: TrailMCPClient {
         throw TrailMCPBenchmarkError.unimplemented
     }
 
+    func microphone(deviceID: String) async throws -> MicrophoneState {
+        throw TrailMCPBenchmarkError.unimplemented
+    }
+
+    func setMicrophone(_ selection: MicrophoneSelection, deviceID: String) async throws -> MicrophoneState {
+        throw TrailMCPBenchmarkError.unimplemented
+    }
+
     func describeCamera(deviceID: String) async throws -> CameraDescriptionResult {
         throw TrailMCPBenchmarkError.unimplemented
     }
@@ -733,6 +741,18 @@ private actor BenchmarkTrailMCPClient: TrailMCPClient {
         action: LocationTripControlAction,
         mode: LocationTravelMode?
     ) async throws -> LocationTripStatus {
+        throw TrailMCPBenchmarkError.unimplemented
+    }
+
+    func microphonePresets(applicationID: String) async throws -> MicrophonePresetCollection {
+        throw TrailMCPBenchmarkError.unimplemented
+    }
+
+    func saveMicrophonePreset(_ preset: MicrophonePreset) async throws -> MicrophonePresetCollection {
+        throw TrailMCPBenchmarkError.unimplemented
+    }
+
+    func deleteMicrophonePreset(id: String, applicationID: String) async throws -> MicrophonePresetCollection {
         throw TrailMCPBenchmarkError.unimplemented
     }
 

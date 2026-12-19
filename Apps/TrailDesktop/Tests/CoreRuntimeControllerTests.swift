@@ -3489,7 +3489,7 @@ extension CoreRuntimeControllerTests {
         )
         var heldA = Self.physical()
         heldA.holder = holderA
-        heldA.displayState = .inUseByOtherTrail
+        heldA.reportedDisplayState = .inUseByOtherTrail
 
         let service = CoreRuntimeServiceSpy()
         let workspace = DeviceWorkspaceController(device: heldA, service: service)
@@ -3507,7 +3507,7 @@ extension CoreRuntimeControllerTests {
         // Another Trail takes over: the watch stream reopens against the new holder.
         var heldB = Self.physical()
         heldB.holder = holderB
-        heldB.displayState = .inUseByOtherTrail
+        heldB.reportedDisplayState = .inUseByOtherTrail
         workspace.updateDevice(heldB)
         #expect(await eventually { await service.watchStreamOpens == [heldA.id, heldB.id] })
 
@@ -3551,7 +3551,7 @@ extension CoreRuntimeControllerTests {
         // Another Trail takes over while the workspace is ready: it drops readiness and watches.
         var taken = started
         taken.holder = holder
-        taken.displayState = .inUseByOtherTrail
+        taken.reportedDisplayState = .inUseByOtherTrail
         workspace.updateDevice(taken)
 
         #expect(workspace.watchStream != nil)

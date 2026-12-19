@@ -20,7 +20,7 @@ of it.
 | `Contracts` | `openapi.yaml`, `websocket.yaml` and golden fixtures: the source of the protocol |
 | `Tests` | Mirrors `Sources` (`Tests/<Area>/<Module>Tests`); `Tests/Support` and `Tests/Fixtures` hold shared helpers and samples |
 | `android` | Android Runner (Kotlin, instrumentation with `UiAutomation`) |
-| `ios` | `TrailHooks`, the dylib injected into simulator apps for network and camera |
+| `ios` | `TrailHooks`, the dylib injected into simulator apps for network and camera, and `TrailMicrophone`, the virtual audio driver simulators read for simulated microphone input |
 | `native` | Rust crate for physical iPhones (`TrailIDevice`) and the vendored `idevice` |
 | `scripts` | Build, CI, localization (`xcstrings.py`), benchmarks and verification tools |
 

@@ -279,7 +279,8 @@ actor AndroidRunnerConnection: AndroidRunnerSessionCapabilityConnection,
     AndroidRunnerClipboardToolsConnection,
     AndroidRunnerRegionalToolsConnection,
     AndroidRunnerScreenReaderConnection,
-    AndroidRunnerFusedMockLocationConnection
+    AndroidRunnerFusedMockLocationConnection,
+    AndroidRunnerMicrophoneConnection
 {
     private let transport: AndroidRunnerTransport
     private let runnerInstanceID: String
@@ -722,6 +723,101 @@ actor AndroidRunnerConnection: AndroidRunnerSessionCapabilityConnection,
                 requestID: requestID,
                 runnerInstanceID: runnerInstanceID,
                 expectedType: AndroidRunnerMessageType.locationFusedMockClearResult,
+            )
+        }
+    }
+
+    func setMicrophone(packageName: String, audioBytes: Int, loop: Bool) async throws -> AndroidRunnerMicrophoneResult {
+        try await setMicrophone(packageName: packageName, audioBytes: audioBytes, loop: loop, live: false)
+    }
+
+    func setLiveMicrophone(packageName: String) async throws -> AndroidRunnerMicrophoneResult {
+        try await setMicrophone(packageName: packageName, audioBytes: 0, loop: false, live: true)
+    }
+
+    private func setMicrophone(
+        packageName: String, audioBytes: Int, loop: Bool, live: Bool
+    ) async throws -> AndroidRunnerMicrophoneResult {
+        try requireOpen()
+        let runnerInstanceID = runnerInstanceID
+        return try await performExchange(operation: "android-runner-microphone-set") { transport, requestID in
+            try await transport.sendBody(
+                AndroidRunnerPrivateProtocol.microphoneSetBody(
+                    requestID: requestID,
+                    packageName: packageName,
+                    audioBytes: audioBytes,
+                    loop: loop,
+                    live: live,
+                ),
+            )
+            let response = try await transport.receiveBody()
+            return try AndroidRunnerPrivateProtocol.microphoneResult(
+                from: response,
+                requestID: requestID,
+                runnerInstanceID: runnerInstanceID,
+                expectedType: AndroidRunnerMessageType.microphoneSetResult,
+            )
+        }
+    }
+
+    func streamMicrophoneAudio(_ chunk: Data) async throws -> Bool {
+        try requireOpen()
+        let runnerInstanceID = runnerInstanceID
+        return try await performExchange(operation: "android-runner-microphone-stream") { transport, requestID in
+            try await transport.sendBody(
+                AndroidRunnerPrivateProtocol.microphoneStreamBody(requestID: requestID, chunk: chunk),
+            )
+            let response = try await transport.receiveBody()
+            return try AndroidRunnerPrivateProtocol.microphoneAudioAccepted(
+                from: response,
+                requestID: requestID,
+                runnerInstanceID: runnerInstanceID,
+                expectedType: AndroidRunnerMessageType.microphoneStreamResult,
+            )
+        }
+    }
+
+    func appendMicrophoneAudio(offset: Int, chunk: Data) async throws -> Bool {
+        try requireOpen()
+        let runnerInstanceID = runnerInstanceID
+        return try await performExchange(operation: "android-runner-microphone-audio") { transport, requestID in
+            try await transport.sendBody(
+                AndroidRunnerPrivateProtocol.microphoneAudioBody(requestID: requestID, offset: offset, chunk: chunk),
+            )
+            let response = try await transport.receiveBody()
+            return try AndroidRunnerPrivateProtocol.microphoneAudioAccepted(
+                from: response,
+                requestID: requestID,
+                runnerInstanceID: runnerInstanceID,
+            )
+        }
+    }
+
+    func clearMicrophone() async throws -> AndroidRunnerMicrophoneResult {
+        try requireOpen()
+        let runnerInstanceID = runnerInstanceID
+        return try await performExchange(operation: "android-runner-microphone-clear") { transport, requestID in
+            try await transport.sendBody(AndroidRunnerPrivateProtocol.microphoneClearBody(requestID: requestID))
+            let response = try await transport.receiveBody()
+            return try AndroidRunnerPrivateProtocol.microphoneResult(
+                from: response,
+                requestID: requestID,
+                runnerInstanceID: runnerInstanceID,
+                expectedType: AndroidRunnerMessageType.microphoneClearResult,
+            )
+        }
+    }
+
+    func microphoneState() async throws -> AndroidRunnerMicrophoneState {
+        try requireOpen()
+        let runnerInstanceID = runnerInstanceID
+        return try await performExchange(operation: "android-runner-microphone-state") { transport, requestID in
+            try await transport.sendBody(AndroidRunnerPrivateProtocol.microphoneStateBody(requestID: requestID))
+            let response = try await transport.receiveBody()
+            return try AndroidRunnerPrivateProtocol.microphoneState(
+                from: response,
+                requestID: requestID,
+                runnerInstanceID: runnerInstanceID,
             )
         }
     }

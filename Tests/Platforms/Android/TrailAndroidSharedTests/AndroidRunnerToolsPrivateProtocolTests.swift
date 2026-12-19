@@ -438,6 +438,158 @@ struct AndroidRunnerToolsPrivateProtocolTests {
         )
     }
 
+    @Test("Microphone requests carry strict payloads and refuse what the Runner would")
+    func microphoneRequests() throws {
+        let set = try JSONDecoder().decode(
+            AndroidRunnerEnvelope<AndroidRunnerMicrophoneSetPayload>.self,
+            from: try AndroidRunnerPrivateProtocol.microphoneSetBody(
+                requestID: Self.requestID, packageName: "com.example.app", audioBytes: 96_000, loop: true,
+            ),
+        )
+        #expect(set.type == AndroidRunnerMessageType.microphoneSet)
+        #expect(set.payload == AndroidRunnerMicrophoneSetPayload(
+            packageName: "com.example.app", audioBytes: 96_000, loop: true, live: false
+        ))
+        let live = try JSONDecoder().decode(
+            AndroidRunnerEnvelope<AndroidRunnerMicrophoneSetPayload>.self,
+            from: try AndroidRunnerPrivateProtocol.microphoneSetBody(
+                requestID: Self.requestID, packageName: "com.example.app", audioBytes: 0, loop: false, live: true,
+            ),
+        )
+        #expect(live.payload == AndroidRunnerMicrophoneSetPayload(
+            packageName: "com.example.app", audioBytes: 0, loop: false, live: true
+        ))
+        for (audioBytes, loop) in [(2, false), (0, true)] {
+            #expect(throws: AndroidRunnerPrivateProtocolError.self) {
+                _ = try AndroidRunnerPrivateProtocol.microphoneSetBody(
+                    requestID: Self.requestID, packageName: "com.example.app", audioBytes: audioBytes, loop: loop, live: true,
+                )
+            }
+        }
+        for (packageName, audioBytes) in [
+            ("com.example.app", 3), ("com.example.app", -2),
+            ("com.example.app", AndroidRunnerPrivateProtocol.maximumMicrophoneAudioBytes + 2),
+            ("example", 0), ("com..example", 0), ("com.1example", 0), ("com.example'; reboot", 0),
+        ] {
+            #expect(throws: AndroidRunnerPrivateProtocolError.self) {
+                _ = try AndroidRunnerPrivateProtocol.microphoneSetBody(
+                    requestID: Self.requestID, packageName: packageName, audioBytes: audioBytes, loop: false,
+                )
+            }
+        }
+
+        let chunk = Data((0 ..< 600).map { UInt8($0 % 251) })
+        let audioBody = try AndroidRunnerPrivateProtocol.microphoneAudioBody(
+            requestID: Self.requestID, offset: 4, chunk: chunk,
+        )
+        let audio = try JSONDecoder().decode(AndroidRunnerEnvelope<AndroidRunnerMicrophoneAudioPayload>.self, from: audioBody)
+        #expect(audio.type == AndroidRunnerMessageType.microphoneAudio)
+        #expect(audio.payload == AndroidRunnerMicrophoneAudioPayload(offset: 4, audioBase64: chunk.base64EncodedString()))
+        #expect(!audioBody.contains(UInt8(ascii: "\n")))
+        let largest = try AndroidRunnerPrivateProtocol.microphoneAudioBody(
+            requestID: Self.requestID, offset: 0,
+            chunk: Data(count: AndroidRunnerPrivateProtocol.maximumMicrophoneChunkBytes),
+        )
+        #expect(largest.count <= AndroidRunnerPrivateProtocol.maximumControlFrameSize)
+        for (offset, count) in [(0, 0), (0, 3), (1, 2), (-2, 2), (0, AndroidRunnerPrivateProtocol.maximumMicrophoneChunkBytes + 2)] {
+            #expect(throws: AndroidRunnerPrivateProtocolError.self) {
+                _ = try AndroidRunnerPrivateProtocol.microphoneAudioBody(
+                    requestID: Self.requestID, offset: offset, chunk: Data(count: count),
+                )
+            }
+        }
+
+        let streamBody = try AndroidRunnerPrivateProtocol.microphoneStreamBody(requestID: Self.requestID, chunk: chunk)
+        let stream = try JSONDecoder().decode(AndroidRunnerEnvelope<AndroidRunnerMicrophoneStreamPayload>.self, from: streamBody)
+        #expect(stream.type == AndroidRunnerMessageType.microphoneStream)
+        #expect(stream.payload == AndroidRunnerMicrophoneStreamPayload(audioBase64: chunk.base64EncodedString()))
+        #expect(!streamBody.contains(UInt8(ascii: "\n")))
+        for count in [0, 3, AndroidRunnerPrivateProtocol.maximumMicrophoneChunkBytes + 2] {
+            #expect(throws: AndroidRunnerPrivateProtocolError.self) {
+                _ = try AndroidRunnerPrivateProtocol.microphoneStreamBody(requestID: Self.requestID, chunk: Data(count: count))
+            }
+        }
+
+        for (body, type) in [
+            (try AndroidRunnerPrivateProtocol.microphoneClearBody(requestID: Self.requestID), AndroidRunnerMessageType.microphoneClear),
+            (try AndroidRunnerPrivateProtocol.microphoneStateBody(requestID: Self.requestID), AndroidRunnerMessageType.microphoneState),
+            (
+                try AndroidRunnerPrivateProtocol.subscribeBody(.microphoneChanged, requestID: Self.requestID),
+                "runner.microphone.subscribe"
+            ),
+        ] {
+            #expect(try JSONDecoder().decode(AndroidRunnerEnvelope<AndroidRunnerEmptyPayload>.self, from: body).type == type)
+        }
+    }
+
+    @Test("Microphone results are validated strictly")
+    func microphoneResults() throws {
+        func result(_ payload: AndroidRunnerMicrophoneResultPayload, type: String = AndroidRunnerMessageType.microphoneSetResult) throws -> AndroidRunnerMicrophoneResult {
+            try AndroidRunnerPrivateProtocol.microphoneResult(
+                from: try Self.response(type: type, payload: payload),
+                requestID: Self.requestID, runnerInstanceID: Self.runnerInstanceID,
+                expectedType: AndroidRunnerMessageType.microphoneSetResult,
+            )
+        }
+        #expect(try result(.init(runnerInstanceID: Self.runnerInstanceID, active: true, reason: nil)) == .init(active: true))
+        #expect(
+            try result(.init(runnerInstanceID: Self.runnerInstanceID, active: false, reason: "routing_refused"))
+                == .init(active: false, reason: "routing_refused"),
+        )
+        for payload in [
+            AndroidRunnerMicrophoneResultPayload(runnerInstanceID: Self.runnerInstanceID, active: false, reason: "made_up"),
+            AndroidRunnerMicrophoneResultPayload(runnerInstanceID: Self.runnerInstanceID, active: true, reason: "app_not_found"),
+            AndroidRunnerMicrophoneResultPayload(runnerInstanceID: "another-runner", active: true, reason: nil),
+        ] {
+            #expect(throws: AndroidRunnerPrivateProtocolError.self) { _ = try result(payload) }
+        }
+        #expect(throws: AndroidRunnerPrivateProtocolError.self) {
+            _ = try result(
+                .init(runnerInstanceID: Self.runnerInstanceID, active: false, reason: nil),
+                type: AndroidRunnerMessageType.microphoneClearResult,
+            )
+        }
+
+        #expect(
+            try AndroidRunnerPrivateProtocol.microphoneAudioAccepted(
+                from: try Self.response(
+                    type: AndroidRunnerMessageType.microphoneAudioResult,
+                    payload: AndroidRunnerMicrophoneAudioResultPayload(runnerInstanceID: Self.runnerInstanceID, accepted: false),
+                ),
+                requestID: Self.requestID, runnerInstanceID: Self.runnerInstanceID,
+            ) == false,
+        )
+
+        func state(_ active: Bool, _ recording: Bool, _ recordings: Int) throws -> AndroidRunnerMicrophoneState {
+            try AndroidRunnerPrivateProtocol.microphoneState(
+                from: try Self.response(
+                    type: AndroidRunnerMessageType.microphoneStateResult,
+                    payload: AndroidRunnerMicrophoneStatePayload(
+                        runnerInstanceID: Self.runnerInstanceID, active: active, recording: recording, recordings: recordings,
+                    ),
+                ),
+                requestID: Self.requestID, runnerInstanceID: Self.runnerInstanceID,
+            )
+        }
+        #expect(try state(true, true, 2) == AndroidRunnerMicrophoneState(active: true, recording: true, recordings: 2))
+        #expect(throws: AndroidRunnerPrivateProtocolError.self) { _ = try state(true, false, -1) }
+        #expect(throws: AndroidRunnerPrivateProtocolError.self) { _ = try state(false, true, 1) }
+
+        let push = try AndroidRunnerPrivateProtocol.encode(
+            AndroidRunnerEnvelope(
+                version: AndroidRunnerPrivateProtocol.version, type: "runner.microphone.changed", requestID: nil,
+                payload: AndroidRunnerInstancePayload(runnerInstanceID: Self.runnerInstanceID),
+            ),
+        )
+        #expect(AndroidRunnerPrivateProtocol.push(in: push) == .microphoneChanged)
+    }
+
+    private static func response(type: String, payload: some Codable & Sendable) throws -> Data {
+        try AndroidRunnerPrivateProtocol.encode(
+            AndroidRunnerEnvelope(version: AndroidRunnerPrivateProtocol.version, type: type, requestID: requestID, payload: payload),
+        )
+    }
+
     @Test("Clipboard round-trips canonical UTF-8 base64 and exact byte counts")
     func clipboardRoundTrip() throws {
         let text = "Olá, Android 👋"

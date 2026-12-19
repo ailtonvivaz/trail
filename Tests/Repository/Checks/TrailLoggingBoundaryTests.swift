@@ -32,6 +32,7 @@ struct TrailLoggingBoundaryTests {
         ("Sources/Server/TrailLocationMapKit", ["tools"]),
         ("Sources/Core/TrailWorkspace", ["workspace"]),
         ("Sources/Media/TrailMedia", ["media"]),
+        ("Sources/Media/TrailMicrophoneAudio", ["media"]),
         ("Sources/Media/TrailScreenRecording", ["media"]),
         ("Sources/Client/TrailMirror", ["media"]),
         ("Sources/Client/TrailAppUI", ["app"]),

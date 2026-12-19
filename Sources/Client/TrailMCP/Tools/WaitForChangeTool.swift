@@ -20,7 +20,7 @@ enum WaitForChangeTool {
                 tool: Tool(
                     name: name,
                     title: "Wait for a state change",
-                    description: "Waits for a change the agent did not cause in one state topic. Topics: devices (the device catalog), sessions (the Runtime Sessions), applicationContext (one device's focused application; deviceId) or permissions (one app's permissions; deviceId and applicationId, value {state: available, data} or {state: unavailable, error}), camera (one device's Camera replacement state as get_camera health reports it; deviceId, value {state: available, data} or {state: unavailable, error}), locationTrip (one device's Location trip, as get_location trip reports it; deviceId), locationTripPath (the road of that trip, once per trip: its pathRevision, point count, first and last point and destination, not every point; deviceId), deviceDrivers (who uses one device: every CLI, MCP server or Trail Desktop holding it, each until 15 s after it lets go, this server included; deviceId), screenReader (one device's screen reader on/off and which reader, as get_screen_reader status reports it; deviceId, value {state: available, data} or {state: unavailable, error}) or screenReaderCursor (the element under the screen reader's cursor, as get_screen_reader read cursor reports it; deviceId, unavailable while the reader is off; it changes when the reader speaks, so a touch on the device shows here) or networkCondition (the network condition of one device's current traffic, as get_network_condition reports it; deviceId, unavailable without a traffic that can be shaped) or hostCameras (the Mac cameras one device's Camera can use, as get_camera host_cameras reports them; deviceId) or screenGeometry (one device's screen geometry as get_screen reports it, on every turn or fold; deviceId), location (one device's simulated location, as get_location reports it; deviceId; on the iOS Simulator a location set outside Trail cannot be read back), locationPlaces (the saved places; no deviceId), deepLinks (one app's saved Deep Links; applicationId, no deviceId) or appDataSources / appDataContent / appDataTable (one app's App Data as get_app_data reads it, read again when the app's data changes; deviceId and applicationId, plus sourceId for content and table and table for table, first page). Also, as the matching tool reports them (deviceId; value is a reading): perception (applicationId, intervalMs), accessibilityTree (detail, include, optional applicationId, intervalMs), screenGate (protected screen, device lock and biometric prompt, three readings), fold, performance (optional applicationId or processId), simulatorServices (optional applicationId), accessibilitySettings (mode), reactNative (applicationId), networkTraffic, biometricEnrollment, applications, regional, rotationLock (the auto-rotate setting of a physical Android device, as get_rotation_lock reports it); captures (the Capture gallery, no deviceId); commandLink (where the terminal `trail` command link points, as trail cli status reports it without the PATH fields: state absent, points_here, points_to_another_trail or not_trails, target, targetExists, targetVersion, channel; no deviceId; installing or removing the link stays a user action: trail cli install or Trail Desktop Settings). Without sinceRevision it returns the current value and its revision at once. With sinceRevision (from a previous call) it waits until a different revision arrives and returns {changed: true, revision, value}, or {changed: false, revision} on timeout. Revisions are only comparable within one daemon run: a revision lower than sinceRevision means the daemon restarted and the value was re-read. After an action use wait_for_screen_change, wait_for_settled or wait_for_element instead; crashes are not a state topic: use list_crashes.",
+                    description: "Waits for a change the agent did not cause in one state topic. Topics: devices (the device catalog), sessions (the Runtime Sessions), applicationContext (one device's focused application; deviceId) or permissions (one app's permissions; deviceId and applicationId, value {state: available, data} or {state: unavailable, error}), camera (one device's Camera replacement state as get_camera health reports it; deviceId, value {state: available, data} or {state: unavailable, error}), microphone (source and activity from get_microphone, deviceId), locationTrip (one device's Location trip, as get_location trip reports it; deviceId), locationTripPath (the road of that trip, once per trip: its pathRevision, point count, first and last point and destination, not every point; deviceId), deviceDrivers (who uses one device: every CLI, MCP server or Trail Desktop holding it, each until 15 s after it lets go, this server included; deviceId), screenReader (one device's screen reader on/off and which reader, as get_screen_reader status reports it; deviceId, value {state: available, data} or {state: unavailable, error}) or screenReaderCursor (the element under the screen reader's cursor, as get_screen_reader read cursor reports it; deviceId, unavailable while the reader is off; it changes when the reader speaks, so a touch on the device shows here) or networkCondition (the network condition of one device's current traffic, as get_network_condition reports it; deviceId, unavailable without a traffic that can be shaped) or hostCameras (the Mac cameras one device's Camera can use, as get_camera host_cameras reports them; deviceId) or screenGeometry (one device's screen geometry as get_screen reports it, on every turn or fold; deviceId), location (one device's simulated location, as get_location reports it; deviceId; on the iOS Simulator a location set outside Trail cannot be read back), locationPlaces (the saved places; no deviceId), microphonePresets (saved inputs for an applicationId, no deviceId), deepLinks (one app's saved Deep Links; applicationId, no deviceId) or appDataSources / appDataContent / appDataTable (one app's App Data as get_app_data reads it, read again when the app's data changes; deviceId and applicationId, plus sourceId for content and table and table for table, first page). Also, as the matching tool reports them (deviceId; value is a reading): perception (applicationId, intervalMs), accessibilityTree (detail, include, optional applicationId, intervalMs), screenGate (protected screen, device lock and biometric prompt, three readings), fold, performance (optional applicationId or processId), simulatorServices (optional applicationId), accessibilitySettings (mode), reactNative (applicationId), networkTraffic, biometricEnrollment, applications, regional, rotationLock (the auto-rotate setting of a physical Android device, as get_rotation_lock reports it); captures (the Capture gallery, no deviceId); commandLink (where the terminal `trail` command link points, as trail cli status reports it without the PATH fields: state absent, points_here, points_to_another_trail or not_trails, target, targetExists, targetVersion, channel; no deviceId; installing or removing the link stays a user action: trail cli install or Trail Desktop Settings). Without sinceRevision it returns the current value and its revision at once. With sinceRevision (from a previous call) it waits until a different revision arrives and returns {changed: true, revision, value}, or {changed: false, revision} on timeout. Revisions are only comparable within one daemon run: a revision lower than sinceRevision means the daemon restarted and the value was re-read. After an action use wait_for_screen_change, wait_for_settled or wait_for_element instead; crashes are not a state topic: use list_crashes.",
                     inputSchema: WaitForChangeSchema.input,
                     annotations: .init(
                         readOnlyHint: true,
@@ -101,6 +101,17 @@ enum WaitForChangeTool {
                                     fallback: "Trail could not read the device's Camera state; the next Camera change publishes it."
                                 ))
                             }
+                        )
+                    case .microphone:
+                        try decoded.requireNoApplication()
+                        let deviceID = try client.deviceSelector(
+                            explicitDeviceID: decoded.deviceID,
+                            environmentDeviceID: environmentDeviceID
+                        )
+                        outcome = try await waitForChange(
+                            client.observeMicrophone(deviceID: deviceID),
+                            since: decoded.sinceRevision,
+                            timeoutMilliseconds: timeout
                         )
                     case .locationTrip:
                         try decoded.requireNoApplication()
@@ -232,6 +243,14 @@ enum WaitForChangeTool {
                         try decoded.requireNoApplication()
                         outcome = try await waitForChange(
                             client.observeLocationPlaces(),
+                            since: decoded.sinceRevision,
+                            timeoutMilliseconds: timeout
+                        )
+                    case .microphonePresets:
+                        try decoded.requireNoDevice()
+                        let applicationID = try decoded.requireApplication()
+                        outcome = try await waitForChange(
+                            client.observeMicrophonePresets(applicationID: applicationID),
                             since: decoded.sinceRevision,
                             timeoutMilliseconds: timeout
                         )
@@ -574,6 +593,7 @@ enum WaitForChangeTool {
         case applicationContext
         case permissions
         case camera
+        case microphone
         case locationTrip
         case locationTripPath
         case deviceDrivers
@@ -585,6 +605,7 @@ enum WaitForChangeTool {
         case location
         case locationPlaces
         case deepLinks
+        case microphonePresets
         case appDataSources
         case appDataContent
         case appDataTable
@@ -690,7 +711,7 @@ enum WaitForChangeTool {
         func requireNoDevice() throws {
             guard deviceID == nil else {
                 throw TrailMCPArgumentError(
-                    message: "deviceId does not apply to the devices, sessions, locationPlaces, deepLinks, captures and commandLink topics."
+                    message: "deviceId does not apply to the devices, sessions, locationPlaces, deepLinks, microphonePresets, captures and commandLink topics."
                 )
             }
         }
@@ -698,7 +719,7 @@ enum WaitForChangeTool {
         func requireNoApplication() throws {
             guard applicationID == nil else {
                 throw TrailMCPArgumentError(
-                    message: "applicationId only applies to the permissions, deepLinks, App Data, perception, reactNative, accessibilityTree, performance and simulatorServices topics."
+                    message: "applicationId only applies to the permissions, deepLinks, microphonePresets, App Data, perception, reactNative, accessibilityTree, performance and simulatorServices topics."
                 )
             }
         }
@@ -706,7 +727,7 @@ enum WaitForChangeTool {
         func requireApplication() throws -> String {
             guard let applicationID, !applicationID.isEmpty else {
                 throw TrailMCPArgumentError(
-                    message: "The permissions, deepLinks, App Data, perception and reactNative topics require applicationId."
+                    message: "The permissions, deepLinks, microphonePresets, App Data, perception and reactNative topics require applicationId."
                 )
             }
             return applicationID
@@ -816,19 +837,19 @@ private enum WaitForChangeSchema {
             "topic": TrailMCPSchema.string(
                 description: "State topic to watch. crashes is refused: use list_crashes.",
                 enum: [
-                    "devices", "sessions", "applicationContext", "permissions", "camera", "locationTrip", "locationTripPath", "deviceDrivers",
+                    "devices", "sessions", "applicationContext", "permissions", "camera", "microphone", "locationTrip", "locationTripPath", "deviceDrivers",
                     "screenReader", "screenReaderCursor", "networkCondition", "hostCameras", "screenGeometry", "location",
                     "locationPlaces",
-                    "deepLinks", "appDataSources", "appDataContent", "appDataTable", "perception", "accessibilityTree",
+                    "deepLinks", "microphonePresets", "appDataSources", "appDataContent", "appDataTable", "perception", "accessibilityTree",
                     "screenGate", "fold", "performance", "simulatorServices", "accessibilitySettings", "reactNative",
                     "networkTraffic", "biometricEnrollment", "captures", "commandLink", "applications", "regional", "rotationLock", "crashes",
                 ]
             ),
             "deviceId": TrailMCPSchema.string(
-                description: "Device selector for every topic but devices, sessions, locationPlaces, deepLinks, captures and commandLink: canonical ID, short reference, exact name, or unique platform. Falls back to TRAIL_DEVICE, then automatic selection."
+                description: "Device selector for every topic but devices, sessions, locationPlaces, deepLinks, microphonePresets, captures and commandLink: canonical ID, short reference, exact name, or unique platform. Falls back to TRAIL_DEVICE, then automatic selection."
             ),
             "applicationId": TrailMCPSchema.string(
-                description: "The app to watch: required by permissions, deepLinks, App Data, perception and reactNative; optional for accessibilityTree, performance and simulatorServices."
+                description: "The app to watch: required by permissions, deepLinks, microphonePresets, App Data, perception and reactNative; optional for accessibilityTree, performance and simulatorServices."
             ),
             "intervalMs": TrailMCPSchema.integer(minimum: 250, maximum: 2_000),
             "detail": TrailMCPSchema.string(

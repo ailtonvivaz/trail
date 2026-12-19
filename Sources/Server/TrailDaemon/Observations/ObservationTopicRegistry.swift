@@ -105,6 +105,10 @@ extension ObservationTopicRegistry {
                 + appDataTopics(application: application)
                 + [
                     camera(application: application),
+                    microphone(application: application),
+                    microphonePresets(application: application),
+                    microphoneInputLevel(application: application),
+                    microphoneDriver(application: application),
                     hostCameras(application: application),
                     screenGeometry(application: application),
                     locationTrip(application: application),

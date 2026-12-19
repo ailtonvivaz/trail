@@ -57,7 +57,7 @@ struct TrailMCPServerTests {
         }
 
         let first = tools()
-        #expect(first.count == 138)
+        #expect(first.count == 143)
         #expect(first == tools())
     }
 
@@ -170,7 +170,7 @@ struct TrailMCPServerTests {
         }
 
         #expect(Set(try names(.default)) == Set(TrailToolset.basic.toolNames))
-        #expect(try names(.init(includesAll: true)).count == 138)
+        #expect(try names(.init(includesAll: true)).count == 143)
     }
 
     @Test("toolsets and exact tools compose as a stable union")
@@ -259,7 +259,7 @@ struct TrailMCPServerTests {
         #expect(drive.visibleBytes * 2 < all.visibleBytes)
     }
 
-    @Test("maps exactly 124 finite tool operations to the approved domain schemas")
+    @Test("maps exactly 129 finite tool operations to the approved domain schemas")
     func trailToolsOperationMatrix() throws {
         let definitions = TrailMCPToolCatalog.trailTools(
             client: FakeTrailMCPClient(),
@@ -342,6 +342,11 @@ struct TrailMCPServerTests {
             ("set_camera_source", ["set_source", "clear"]),
             ("reset_camera_runtime", ["restart_runtime", "release_runtime"]),
             ("confirm_camera_active", nil),
+            ("get_microphone", nil),
+            ("set_microphone", nil),
+            ("list_microphone_presets", nil),
+            ("save_microphone_preset", nil),
+            ("delete_microphone_preset", nil),
             ("wait_for_state_change", nil),
         ]
 
@@ -374,8 +379,9 @@ struct TrailMCPServerTests {
         // 112 with remote access (status, disable, refuse, revoke); 113 with the screen
         // reader's speech rate; 115 with list_toolsets and set_toolsets; 116 with the platform setup read; 118 with its start and cancel; 120 with the location
         // trip, search and place operations (get/set/save/delete/control split); 122 with get/set_capture_settings;
-        // 124 with network sharing (status, disable); 125 with the reader's caption panel.
-        #expect(variantCount == 125)
+        // 124 with network sharing (status, disable); 125 with the reader's caption panel; 130 with the microphone
+        // and its presets.
+        #expect(variantCount == 130)
     }
 
     @Test("the daemon notice rides _meta once, on success and on failure, never in the structure")

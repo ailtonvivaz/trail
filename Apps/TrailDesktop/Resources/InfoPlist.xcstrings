@@ -73,6 +73,30 @@
         }
       }
     },
+    "NSMicrophoneUsageDescription" : {
+      "comment" : "Why Trail asks for access when the user selects the Mac microphone as the source.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you select your Mac’s microphone, Trail sends its audio to the app you’re testing."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando você seleciona o microfone do Mac, o Trail envia o áudio para o app que você está testando."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当你选择Mac的麦克风时，Trail会将音频发送到你正在测试的App。"
+          }
+        }
+      }
+    },
     "Trail Scenario" : {
       "extractionState" : "manual",
       "localizations" : {

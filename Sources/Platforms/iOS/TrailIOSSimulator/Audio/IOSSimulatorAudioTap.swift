@@ -403,8 +403,8 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
     /// (the simulator may boot after the recording starts) and when it is no longer that simulator's
     /// `launchd_sim` (the simulator restarted).
     private static func audioProcessObjects(root: inout pid_t?, udid: String) -> [AudioObjectID] {
-        if let current = root, !isLaunchdSim(current, udid: udid) { root = nil }
-        if root == nil { root = launchdSimPID(udid: udid) }
+        if let current = root, !HostProcesses.isLaunchdSim(current, udid: udid) { root = nil }
+        if root == nil { root = HostProcesses.launchdSimPID(udid: udid) }
         guard let root else { return [] }
         let tree = descendants(of: root)
 
@@ -422,26 +422,10 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
         }
     }
 
-    private static func allPIDs() -> [pid_t] {
-        let count = proc_listallpids(nil, 0)
-        guard count > 0 else { return [] }
-        var pids = [pid_t](repeating: 0, count: Int(count) + 64)
-        let filled = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
-        guard filled > 0 else { return [] }
-        return Array(pids[0..<Int(filled)]).filter { $0 > 0 }
-    }
-
-    private static func parentPID(of pid: pid_t) -> pid_t? {
-        var info = proc_bsdinfo()
-        let written = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size))
-        guard written == Int32(MemoryLayout<proc_bsdinfo>.size) else { return nil }
-        return pid_t(info.pbi_ppid)
-    }
-
     private static func descendants(of root: pid_t) -> Set<pid_t> {
         var children: [pid_t: [pid_t]] = [:]
-        for pid in allPIDs() {
-            if let parent = parentPID(of: pid) { children[parent, default: []].append(pid) }
+        for pid in HostProcesses.allPIDs() {
+            if let parent = HostProcesses.parentPID(of: pid) { children[parent, default: []].append(pid) }
         }
         var result: Set<pid_t> = []
         var stack = [root]
@@ -449,26 +433,5 @@ final class IOSSimulatorAudioTap: @unchecked Sendable {
             if result.insert(pid).inserted { stack += children[pid] ?? [] }
         }
         return result
-    }
-
-    /// The `launchd_sim` whose arguments carry the UDID.
-    private static func launchdSimPID(udid: String) -> pid_t? {
-        allPIDs().first { isLaunchdSim($0, udid: udid) }
-    }
-
-    private static func isLaunchdSim(_ pid: pid_t, udid: String) -> Bool {
-        var name = [CChar](repeating: 0, count: 64)
-        guard proc_name(pid, &name, UInt32(name.count)) > 0, String(cString: name) == "launchd_sim" else { return false }
-        return processArguments(of: pid).contains(udid)
-    }
-
-    /// KERN_PROCARGS2 flattened to one string (the UDID is searched for, not parsed).
-    private static func processArguments(of pid: pid_t) -> String {
-        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
-        var size = 0
-        guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return "" }
-        var buffer = [UInt8](repeating: 0, count: size)
-        guard sysctl(&mib, UInt32(mib.count), &buffer, &size, nil, 0) == 0 else { return "" }
-        return String(decoding: buffer[0..<size].map { $0 == 0 ? UInt8(ascii: " ") : $0 }, as: UTF8.self)
     }
 }

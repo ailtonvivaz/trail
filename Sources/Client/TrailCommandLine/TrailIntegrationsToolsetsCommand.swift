@@ -148,7 +148,7 @@ extension TrailToolset {
         case .device: "Device management, wireless, fold/rotation, permissions, biometrics, region, app erase/export."
         case .inspector: "Accessibility tree, app data, deep links, clipboard."
         case .screenReader: "Screen reader."
-        case .locationCamera: "Location and camera."
+        case .locationCamera: "Location, camera and microphone."
         case .network: "Proxy, traffic, flows, conditions, React Native."
         case .logs: "Logs, crashes, performance, state-change waits."
         case .capture: "Video and capture library, scenarios."

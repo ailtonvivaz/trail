@@ -161,6 +161,11 @@ struct TrailMCPProtocolConformanceTests {
                 "set_camera_source",
                 "reset_camera_runtime",
                 "confirm_camera_active",
+                "get_microphone",
+                "set_microphone",
+                "list_microphone_presets",
+                "save_microphone_preset",
+                "delete_microphone_preset",
                 "wait_for_state_change",
             ]
 

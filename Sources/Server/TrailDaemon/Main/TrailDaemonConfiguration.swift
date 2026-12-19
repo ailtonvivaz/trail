@@ -6,6 +6,9 @@ struct TrailDaemonConfiguration: Sendable, Hashable {
     let dataDirectory: URL
     /// The iOS native sources the daemon builds on this Mac (`TrailHooks`).
     let iosSourceDirectory: URL
+    /// Trail Microphone as the app ships it, built and signed (`Contents/Library/Audio`). `nil`
+    /// outside an app, where the daemon builds the driver from `iosSourceDirectory` instead.
+    let microphoneDriverBundle: URL?
     let runnerAndroidSourceDirectory: URL
     /// Where the daemon looks first for a built Android Runner APK (`*.manifest.json` + APK).
     /// See `androidDevelopmentArtifacts`.
@@ -44,6 +47,7 @@ struct TrailDaemonConfiguration: Sendable, Hashable {
         return TrailDaemonConfiguration(
             dataDirectory: dataDirectory.standardizedFileURL,
             iosSourceDirectory: iosSourceDirectory.standardizedFileURL,
+            microphoneDriverBundle: microphoneDriverBundle(override: environment["TRAIL_MICROPHONE_DRIVER"]),
             runnerAndroidSourceDirectory: runnerAndroidSourceDirectory.standardizedFileURL,
             runnerAndroidDevelopmentArtifactDirectory: androidDevelopmentArtifacts(
                 sourceDirectory: runnerAndroidSourceDirectory,
@@ -103,6 +107,22 @@ struct TrailDaemonConfiguration: Sendable, Hashable {
             directoryExists: directoryExists
         ) { return bundled }
         return development
+    }
+
+    /// The prebuilt Trail Microphone driver: `TRAIL_MICROPHONE_DRIVER` when set, otherwise the copy
+    /// in `<app>/Contents/Library/Audio` beside the executable's `Contents/Resources`.
+    static func microphoneDriverBundle(
+        override: String?,
+        resourcesDirectory: URL? = TrailInstallationLayout.resourcesDirectory(for: TrailExecutable.current),
+        directoryExists: (URL) -> Bool = Self.directoryExists
+    ) -> URL? {
+        if let override, !override.isEmpty {
+            return URL(fileURLWithPath: override, isDirectory: true).standardizedFileURL
+        }
+        guard let resourcesDirectory, resourcesDirectory.lastPathComponent == "Resources" else { return nil }
+        let bundled = resourcesDirectory.deletingLastPathComponent()
+            .appendingPathComponent("Library/Audio/TrailMicrophone.driver", isDirectory: true)
+        return directoryExists(bundled) ? bundled.standardizedFileURL : nil
     }
 
     /// The Android Runner APK the daemon prefers over the packaged one.

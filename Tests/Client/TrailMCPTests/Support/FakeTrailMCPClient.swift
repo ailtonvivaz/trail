@@ -142,6 +142,14 @@ actor FakeTrailMCPClient: TrailMCPClient {
             -> AsyncThrowingStream<TrailObserved<TrailObservedReading<AppPermissionsResult>>, any Error> = { _, _ in
                 AsyncThrowingStream { $0.finish(throwing: FakeTrailMCPClientError.unimplemented) }
             }
+        var observeMicrophone: @Sendable (String)
+            -> AsyncThrowingStream<TrailObserved<MicrophoneState>, any Error> = { _ in
+                AsyncThrowingStream { $0.finish(throwing: FakeTrailMCPClientError.unimplemented) }
+            }
+        var observeMicrophonePresets: @Sendable (String)
+            -> AsyncThrowingStream<TrailObserved<MicrophonePresetCollection>, any Error> = { _ in
+                AsyncThrowingStream { $0.finish(throwing: FakeTrailMCPClientError.unimplemented) }
+            }
         var observeCamera: @Sendable (String)
             -> AsyncThrowingStream<TrailObserved<TrailObservedReading<CameraRuntimeHealthResult>>, any Error> = { _ in
                 AsyncThrowingStream { $0.finish(throwing: FakeTrailMCPClientError.unimplemented) }
@@ -550,6 +558,21 @@ actor FakeTrailMCPClient: TrailMCPClient {
                 async throws -> NetworkFlowQueryResult = { _, _, _, _, _, _ in
                     throw FakeTrailMCPClientError.unimplemented
                 }
+        var microphone: @Sendable (String) async throws -> MicrophoneState = { _ in
+            throw FakeTrailMCPClientError.unimplemented
+        }
+        var setMicrophone: @Sendable (String, MicrophoneSelection) async throws -> MicrophoneState = { _, _ in
+            throw FakeTrailMCPClientError.unimplemented
+        }
+        var microphonePresets: @Sendable (String) async throws -> MicrophonePresetCollection = { _ in
+            throw FakeTrailMCPClientError.unimplemented
+        }
+        var saveMicrophonePreset: @Sendable (MicrophonePreset) async throws -> MicrophonePresetCollection = { _ in
+            throw FakeTrailMCPClientError.unimplemented
+        }
+        var deleteMicrophonePreset: @Sendable (String, String) async throws -> MicrophonePresetCollection = { _, _ in
+            throw FakeTrailMCPClientError.unimplemented
+        }
         var describeCamera: @Sendable (String) async throws -> CameraDescriptionResult = { _ in
             throw FakeTrailMCPClientError.unimplemented
         }
@@ -817,6 +840,11 @@ actor FakeTrailMCPClient: TrailMCPClient {
             limit: Int,
             filter: NetworkFlowQueryFilter
         )
+        case microphone(deviceID: String)
+        case setMicrophone(deviceID: String, selection: MicrophoneSelection)
+        case microphonePresets(applicationID: String)
+        case saveMicrophonePreset(MicrophonePreset)
+        case deleteMicrophonePreset(id: String, applicationID: String)
         case describeCamera(deviceID: String)
         case setCameraSource(deviceID: String, selection: CameraSourceSelection)
         case clearCamera(deviceID: String)
@@ -938,6 +966,18 @@ actor FakeTrailMCPClient: TrailMCPClient {
         applicationID: String
     ) -> AsyncThrowingStream<TrailObserved<TrailObservedReading<AppPermissionsResult>>, any Error> {
         handlers.observeAppPermissions(deviceID, applicationID)
+    }
+
+    nonisolated func observeMicrophone(
+        deviceID: String
+    ) -> AsyncThrowingStream<TrailObserved<MicrophoneState>, any Error> {
+        handlers.observeMicrophone(deviceID)
+    }
+
+    nonisolated func observeMicrophonePresets(
+        applicationID: String
+    ) -> AsyncThrowingStream<TrailObserved<MicrophonePresetCollection>, any Error> {
+        handlers.observeMicrophonePresets(applicationID)
     }
 
     nonisolated func observeCamera(
@@ -1778,6 +1818,31 @@ actor FakeTrailMCPClient: TrailMCPClient {
         return try await handlers.queryNetworkFlows(
             deviceID, trafficID, operation, flowID, limit, filter
         )
+    }
+
+    func microphone(deviceID: String) async throws -> MicrophoneState {
+        invocations.append(.microphone(deviceID: deviceID))
+        return try await handlers.microphone(deviceID)
+    }
+
+    func setMicrophone(_ selection: MicrophoneSelection, deviceID: String) async throws -> MicrophoneState {
+        invocations.append(.setMicrophone(deviceID: deviceID, selection: selection))
+        return try await handlers.setMicrophone(deviceID, selection)
+    }
+
+    func microphonePresets(applicationID: String) async throws -> MicrophonePresetCollection {
+        invocations.append(.microphonePresets(applicationID: applicationID))
+        return try await handlers.microphonePresets(applicationID)
+    }
+
+    func saveMicrophonePreset(_ preset: MicrophonePreset) async throws -> MicrophonePresetCollection {
+        invocations.append(.saveMicrophonePreset(preset))
+        return try await handlers.saveMicrophonePreset(preset)
+    }
+
+    func deleteMicrophonePreset(id: String, applicationID: String) async throws -> MicrophonePresetCollection {
+        invocations.append(.deleteMicrophonePreset(id: id, applicationID: applicationID))
+        return try await handlers.deleteMicrophonePreset(id, applicationID)
     }
 
     func describeCamera(deviceID: String) async throws -> CameraDescriptionResult {

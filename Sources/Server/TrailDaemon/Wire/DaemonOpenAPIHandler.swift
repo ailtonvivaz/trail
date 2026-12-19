@@ -3688,6 +3688,194 @@ struct DaemonOpenAPIHandler: APIProtocol {
         }
     }
 
+    func listMicrophonePresets(
+        _ input: Operations.ListMicrophonePresets.Input
+    ) async throws -> Operations.ListMicrophonePresets.Output {
+        let context = requestContext(for: input.headers.xTrailProtocolVersion)
+        do {
+            let context = try context.get()
+            let request: Components.Schemas.MicrophonePresetApplicationRequest = switch input.body {
+            case let .json(request): request
+            }
+            let library = try await application.microphonePresets(applicationID: request.applicationId)
+            return .ok(.init(
+                headers: .init(xTrailProtocolVersion: context.protocolText),
+                body: .json(DaemonWireMapper.microphonePresets(library))
+            ))
+        } catch {
+            let failure = errorResponse(error, context: context)
+            return .default(statusCode: failure.statusCode, failure.response)
+        }
+    }
+
+    func saveMicrophonePreset(
+        _ input: Operations.SaveMicrophonePreset.Input
+    ) async throws -> Operations.SaveMicrophonePreset.Output {
+        let context = requestContext(for: input.headers.xTrailProtocolVersion)
+        do {
+            let context = try context.get()
+            let request: Components.Schemas.MicrophonePreset = switch input.body {
+            case let .json(request): request
+            }
+            let selection = request.selection
+            let library = try await application.saveMicrophonePreset(
+                id: request.id,
+                name: request.name,
+                selection: .init(
+                    source: selection.source,
+                    applicationID: selection.applicationId,
+                    path: selection.path,
+                    loop: selection.loop,
+                    text: selection.text,
+                    voice: selection.voice,
+                    language: selection.language
+                ),
+                pinned: request.pinned ?? true
+            )
+            return .ok(.init(
+                headers: .init(xTrailProtocolVersion: context.protocolText),
+                body: .json(DaemonWireMapper.microphonePresets(library))
+            ))
+        } catch {
+            let failure = errorResponse(error, context: context)
+            return .default(statusCode: failure.statusCode, failure.response)
+        }
+    }
+
+    func deleteMicrophonePreset(
+        _ input: Operations.DeleteMicrophonePreset.Input
+    ) async throws -> Operations.DeleteMicrophonePreset.Output {
+        let context = requestContext(for: input.headers.xTrailProtocolVersion)
+        do {
+            let context = try context.get()
+            let request: Components.Schemas.MicrophonePresetDeleteRequest = switch input.body {
+            case let .json(request): request
+            }
+            let library = try await application.deleteMicrophonePreset(
+                applicationID: request.applicationId, id: request.id
+            )
+            return .ok(.init(
+                headers: .init(xTrailProtocolVersion: context.protocolText),
+                body: .json(DaemonWireMapper.microphonePresets(library))
+            ))
+        } catch {
+            let failure = errorResponse(error, context: context)
+            return .default(statusCode: failure.statusCode, failure.response)
+        }
+    }
+
+    func getMicrophone(
+        _ input: Operations.GetMicrophone.Input
+    ) async throws -> Operations.GetMicrophone.Output {
+        let context = requestContext(for: input.headers.xTrailProtocolVersion)
+        do {
+            let context = try context.get()
+            let wire: Components.Schemas.MicrophoneDeviceRequest = switch input.body {
+            case let .json(request): request
+            }
+            let state = try await application.microphone(
+                deviceID: application.resolveDeviceSelector(wire.deviceId),
+                owner: SessionOwnerRequest(
+                    clientKind: DaemonWireMapper.sessionClientKind(wire.clientKind),
+                    clientInstanceID: wire.clientInstanceId,
+                    operation: "tools.microphone.get",
+                    correlationID: context.correlationID,
+                    clientName: DaemonWireRequestContext.clientName
+                )
+            )
+            return .ok(.init(
+                headers: .init(xTrailProtocolVersion: context.protocolText),
+                body: .json(DaemonWireMapper.microphone(state))
+            ))
+        } catch {
+            let failure = errorResponse(error, context: context)
+            return .default(statusCode: failure.statusCode, failure.response)
+        }
+    }
+
+    func setMicrophone(
+        _ input: Operations.SetMicrophone.Input
+    ) async throws -> Operations.SetMicrophone.Output {
+        let context = requestContext(for: input.headers.xTrailProtocolVersion)
+        do {
+            let context = try context.get()
+            let wire: Components.Schemas.MicrophoneSetSourceRequest = switch input.body {
+            case let .json(request): request
+            }
+            let state = try await application.setMicrophone(
+                deviceID: application.resolveDeviceSelector(wire.deviceId),
+                selection: MicrophoneSelection(
+                    source: wire.source,
+                    applicationID: wire.applicationId,
+                    path: wire.path,
+                    loop: wire.loop,
+                    text: wire.text,
+                    voice: wire.voice,
+                    language: wire.language,
+                    input: wire.input
+                ),
+                owner: SessionOwnerRequest(
+                    clientKind: DaemonWireMapper.sessionClientKind(wire.clientKind),
+                    clientInstanceID: wire.clientInstanceId,
+                    operation: "tools.microphone.set",
+                    correlationID: context.correlationID,
+                    clientName: DaemonWireRequestContext.clientName
+                )
+            )
+            return .ok(.init(
+                headers: .init(xTrailProtocolVersion: context.protocolText),
+                body: .json(DaemonWireMapper.microphone(state))
+            ))
+        } catch {
+            let failure = errorResponse(error, context: context)
+            return .default(statusCode: failure.statusCode, failure.response)
+        }
+    }
+
+    func getMicrophoneDriver(
+        _ input: Operations.GetMicrophoneDriver.Input
+    ) async throws -> Operations.GetMicrophoneDriver.Output {
+        let context = requestContext(for: input.headers.xTrailProtocolVersion)
+        do {
+            let context = try context.get()
+            let status = try await application.microphoneDriverStatus()
+            return .ok(.init(
+                headers: .init(xTrailProtocolVersion: context.protocolText),
+                body: .json(DaemonWireMapper.microphoneDriver(status))
+            ))
+        } catch {
+            let failure = errorResponse(error, context: context)
+            return .default(statusCode: failure.statusCode, failure.response)
+        }
+    }
+
+    func changeMicrophoneDriver(
+        _ input: Operations.ChangeMicrophoneDriver.Input
+    ) async throws -> Operations.ChangeMicrophoneDriver.Output {
+        let context = requestContext(for: input.headers.xTrailProtocolVersion)
+        do {
+            let context = try context.get()
+            let wire: Components.Schemas.MicrophoneDriverChangeRequest = switch input.body {
+            case let .json(request): request
+            }
+            let action: DaemonMicrophoneDriverAction = switch wire.action {
+            case .install: .install
+            case .remove: .remove
+            }
+            let status = try await application.changeMicrophoneDriver(
+                action, restartSimulators: wire.restartSimulators ?? false,
+                confirmedSimulatorIDs: wire.confirmedSimulatorIds
+            )
+            return .ok(.init(
+                headers: .init(xTrailProtocolVersion: context.protocolText),
+                body: .json(DaemonWireMapper.microphoneDriver(status))
+            ))
+        } catch {
+            let failure = errorResponse(error, context: context)
+            return .default(statusCode: failure.statusCode, failure.response)
+        }
+    }
+
     func describeCamera(
         _ input: Operations.DescribeCamera.Input,
     ) async throws -> Operations.DescribeCamera.Output {

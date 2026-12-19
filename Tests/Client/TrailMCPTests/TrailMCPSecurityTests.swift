@@ -124,6 +124,7 @@ struct TrailMCPSecurityTests {
                 // A .trail file the agent validates or runs (that extension only, ≤1 MiB).
                 ("get_scenario", "path"), ("run_scenario", "path"),
                 ("set_camera_source", "selection.source.path"),
+                ("set_microphone", "path"), ("save_microphone_preset", "path"),
                 ("set_network_proxy", "configuration.caCertificatePath"):
                 return false
             default:

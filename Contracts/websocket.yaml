@@ -741,6 +741,10 @@ components:
         - $ref: "#/components/schemas/ObserveApplicationContextValue"
         - $ref: "#/components/schemas/ObserveCrashesEvent"
         - $ref: "#/components/schemas/ObserveCameraValue"
+        - $ref: "#/components/schemas/ObserveMicrophoneValue"
+        - $ref: "#/components/schemas/ObserveMicrophonePresetsValue"
+        - $ref: "#/components/schemas/ObserveMicrophoneInputLevelValue"
+        - $ref: "#/components/schemas/ObserveMicrophoneDriverValue"
         - $ref: "#/components/schemas/ObserveLocationTripValue"
         - $ref: "#/components/schemas/ObserveLocationTripPathValue"
         - $ref: "#/components/schemas/ObserveDeviceDriversValue"
@@ -754,6 +758,18 @@ components:
     ObserveDeviceDriversValue:
       description: Topic `deviceDrivers`; the `DeviceDriversResponse` shape of who uses the device.
       $ref: "./openapi.yaml#/components/schemas/DeviceDriversResponse"
+    ObserveMicrophonePresetsValue:
+      description: Topic `microphonePresets`. The saved speech and file sources for one application.
+      $ref: "./openapi.yaml#/components/schemas/MicrophonePresetCollection"
+    ObserveMicrophoneValue:
+      description: Topic `microphone`. The current device microphone state and recent history.
+      $ref: "./openapi.yaml#/components/schemas/MicrophoneState"
+    ObserveMicrophoneInputLevelValue:
+      description: Topic `microphoneInputLevel`. The live level of one of the Mac's inputs.
+      $ref: "./openapi.yaml#/components/schemas/MicrophoneInputLevel"
+    ObserveMicrophoneDriverValue:
+      description: Topic `microphoneDriver`. Trail Microphone on this Mac and the open simulators without sound.
+      $ref: "./openapi.yaml#/components/schemas/MicrophoneDriverState"
     ObserveCameraValue:
       description: >-
         Topic `camera`; a reading (see x-trail-topic-reading) of the device's Camera runtime health, the
@@ -1334,6 +1350,39 @@ x-trail-topics:
       re-read on a platform change signal (iOS Simulator: file-system events on the simulator's TCC and
       settings files; Android: the Runner's PackageManager permission listener and the foreground application change) plus a safety interval (30000 ms), once per (topic, device, params) while subscribed; signals within
       150 ms, or during a read, are one read; an unchanged list is not re-sent
+  - name: microphonePresets
+    class: state
+    scope: global
+    params: "applicationId (required)"
+    payload: openapi.yaml#/components/schemas/MicrophonePresetCollection
+    source: >-
+      The daemon sends the application's saved presets on subscription and after each save or deletion.
+  - name: microphoneInputLevel
+    class: state
+    scope: global
+    params: "input (optional; the Mac's default input without it)"
+    payload: openapi.yaml#/components/schemas/MicrophoneInputLevel
+    source: >-
+      The daemon opens the input while someone subscribes and sends its level ten times a second; it closes
+      the input when the last subscriber leaves. Subscribing never requests microphone access: without it the
+      value says why, and the daemon tries again when access changes.
+  - name: microphoneDriver
+    class: state
+    scope: global
+    params: none
+    payload: openapi.yaml#/components/schemas/MicrophoneDriverState
+    source: >-
+      Sent on subscription, after each install or removal, when a device starts or stops and when the Mac's
+      audio devices change (Core Audio restarting included); signals within 300 ms are one read and an
+      unchanged state is not re-sent. Reading never prompts.
+  - name: microphone
+    class: state
+    scope: device
+    params: none
+    payload: openapi.yaml#/components/schemas/MicrophoneState
+    source: >-
+      The daemon sends the current state on subscription and pushes changes to the selected
+      source, injection state, audio level and history. Subscribing never requests microphone access.
   - name: camera
     class: state
     scope: device

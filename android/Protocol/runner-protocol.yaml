@@ -380,6 +380,94 @@ messages:
     direction: runner-to-adapter
     requiredFields: [requestID, payload.runnerInstanceID, payload.active]
     since: 1.25
+  - type: runner.microphone.set
+    direction: adapter-to-runner
+    requiredFields: [requestID, payload.packageName, payload.audioBytes, payload.loop, payload.live]
+    since: 1.27
+    validation:
+      - payload is strict and contains no other fields
+      - packageName is an installed package; audioBytes is the even length of the audio (headerless mono signed 16-bit PCM at 48 kHz, at most ten minutes), 0 for silence; runner.microphone.audio brings the bytes
+      - the Runner registers a loop-back audio policy (adopting the shell's MODIFY_AUDIO_ROUTING only to register) with the usual capture presets, so whatever records on the device (the app, or a speech recognition service recording for it) reads what the Runner plays; silence until a recording starts, then the audio from its start, once or in a loop, again at each recording; it never plays past the bytes received
+      - a later set replaces the audio and loop flag
+      - live true takes the audio from runner.microphone.stream instead, played as it arrives while something records (silence when none is queued, at most 300 ms queued); audioBytes is then 0 and loop false
+  - type: runner.microphone.set-result
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.active]
+    since: 1.27
+    validation:
+      - active is true while the device's recordings read what the Runner plays
+      - reason (optional, when not active) is app_not_found or routing_refused
+  - type: runner.microphone.audio
+    direction: adapter-to-runner
+    requiredFields: [requestID, payload.offset, payload.audioBase64]
+    requestLimitBytes: 1048576
+    since: 1.27
+    validation:
+      - payload is strict and contains no other fields
+      - the next chunk of the audio of the last set, in order (offset is the bytes received so far), 2 to 524288 bytes, an even count
+  - type: runner.microphone.audio-result
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.accepted]
+    since: 1.27
+    validation:
+      - accepted is false when the chunk does not continue the audio of the last set (wrong offset, past its length, or no set)
+  - type: runner.microphone.stream
+    direction: adapter-to-runner
+    requiredFields: [requestID, payload.audioBase64]
+    requestLimitBytes: 1048576
+    since: 1.27
+    validation:
+      - payload is strict and contains no other fields
+      - live audio for a live set, 2 to 524288 bytes, an even count; older queued audio is dropped past 300 ms, and audio that arrives while nothing records is dropped
+  - type: runner.microphone.stream-result
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.accepted]
+    since: 1.27
+    validation:
+      - accepted is false without a live set
+  - type: runner.microphone.clear
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+    since: 1.27
+    validation:
+      - idempotent; unregisters the policy, so the device records its own input again; also runs when the connection closes
+  - type: runner.microphone.clear-result
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.active]
+    since: 1.27
+  - type: runner.microphone.state
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+    since: 1.27
+  - type: runner.microphone.state-result
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID, payload.active, payload.recording, payload.recordings]
+    since: 1.27
+    validation:
+      - recording is true while anything on the device records (AudioManager recording callbacks)
+      - recordings counts the recordings started on the device since the last set, so a start and stop between two reads is not lost
+  - type: runner.microphone.subscribe
+    direction: adapter-to-runner
+    requiredFields: [requestID]
+    payload: empty-object
+    since: 1.27
+    validation:
+      - from the answer on, the Runner may send runner.microphone.changed
+  - type: runner.microphone.subscribed
+    direction: runner-to-adapter
+    requiredFields: [requestID, payload.runnerInstanceID]
+    since: 1.27
+  - type: runner.microphone.changed
+    direction: runner-to-adapter
+    requestID: forbidden
+    requiredFields: [payload.runnerInstanceID]
+    responseLimitBytes: 1024
+    since: 1.27
+    validation:
+      - unsolicited; the app started or stopped recording while the Runner is its microphone; the host reads runner.microphone.state
+      - never sent before runner.microphone.subscribe
   - type: runner.screen-reader.events # 1.17
     direction: adapter-to-runner
     requiredFields: [requestID]

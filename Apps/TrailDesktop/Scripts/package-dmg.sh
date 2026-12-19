@@ -295,6 +295,12 @@ done
   echo "the iOS hook sources are missing from the app bundle" >&2
   exit 1
 }
+# Trail Microphone ships built and signed; `trail microphone driver install` refuses a copy that is not
+# signed by the same team as the daemon.
+[[ -x "$APP_BUNDLE/Contents/Library/Audio/TrailMicrophone.driver/Contents/MacOS/TrailMicrophone" ]] || {
+  echo "the Trail Microphone driver is missing from the app bundle" >&2
+  exit 1
+}
 
 # Sparkle (in-app updates) ships its helpers signed by its own team. Xcode re-signs the framework's
 # main binary on copy but not the helpers nested inside it, and notarization wants every one with
@@ -333,7 +339,8 @@ say "Verifying the signature before Apple does"
 # early-exiting grep sends SIGPIPE to codesign, the pipeline reports 141, and a correctly signed
 # binary looks unsigned. That false negative cost a full release build.
 for helper in MacOS/traild MacOS/trail Frameworks/TrailKit.framework Frameworks/Sparkle.framework \
-  Frameworks/Sparkle.framework/Versions/B/Autoupdate Frameworks/Sparkle.framework/Versions/B/Updater.app; do
+  Frameworks/Sparkle.framework/Versions/B/Autoupdate Frameworks/Sparkle.framework/Versions/B/Updater.app \
+  Library/Audio/TrailMicrophone.driver; do
   signature="$(/usr/bin/codesign -d --verbose=2 "$APP_BUNDLE/Contents/$helper" 2>&1)"
   case "$signature" in
     *"flags="*"runtime"*) ;;
@@ -364,7 +371,7 @@ while IFS= read -r -d '' macho; do
       exit 1
       ;;
   esac
-done < <(find "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/PlugIns" \
+done < <(find "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/PlugIns" "$APP_BUNDLE/Contents/Library" \
   -type f -perm -u+x -print0 2>/dev/null)
 entitlements="$(/usr/bin/codesign -d --entitlements - --xml "$APP_BUNDLE" 2>/dev/null || true)"
 case "$entitlements" in

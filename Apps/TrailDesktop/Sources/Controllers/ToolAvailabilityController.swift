@@ -24,12 +24,14 @@ enum DeviceToolKind: Hashable, Sendable {
 
     /// Capability ids the kind's provider has no channel for. iOS device: permissions, biometrics and
     /// camera report `physical_unsupported`; network and app data are not listed at all. Android
-    /// device: no camera, and network reports `physical_unsupported`.
+    /// device: no camera, and network reports `physical_unsupported`. The microphone is simulated
+    /// on the iOS Simulator and the Android Emulator.
     var unsupportedCapabilities: Set<String> {
         switch self {
-        case .iOSSimulator, .androidEmulator: []
-        case .iOSDevice: ["permissions", "biometrics", "camera", "network", "appData"]
-        case .androidDevice: ["camera", "network"]
+        case .iOSSimulator: []
+        case .androidEmulator: []
+        case .iOSDevice: ["permissions", "biometrics", "camera", "network", "appData", "microphone"]
+        case .androidDevice: ["camera", "network", "microphone"]
         }
     }
 }

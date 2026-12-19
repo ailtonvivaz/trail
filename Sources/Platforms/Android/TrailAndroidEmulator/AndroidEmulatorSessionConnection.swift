@@ -1358,7 +1358,7 @@ actor AndroidEmulatorSessionConnection:
     }
 
     /// The ready Runner, or the error that says why there is none.
-    private func runner(for capability: String) throws -> any AndroidRunnerSessionCapabilityConnection {
+    func runner(for capability: String) throws -> any AndroidRunnerSessionCapabilityConnection {
         switch runnerPhase {
         case let .ready(connection): return connection
         case .locked, .unlocking: throw lockedError(capability: capability)
@@ -1442,7 +1442,7 @@ actor AndroidEmulatorSessionConnection:
         )
     }
 
-    private func runnerToolCapabilityUnavailable(_ capability: String) -> TrailError {
+    func runnerToolCapabilityUnavailable(_ capability: String) -> TrailError {
         TrailError(
             code: .capabilityUnavailable,
             message: "The Android Runner does not implement the requested Session tool capability.",
@@ -1450,7 +1450,7 @@ actor AndroidEmulatorSessionConnection:
         )
     }
 
-    private func admitOperation() throws {
+    func admitOperation() throws {
         guard !isClosing else {
             throw TrailError(
                 code: .runnerUnavailable,
@@ -1461,7 +1461,7 @@ actor AndroidEmulatorSessionConnection:
         activeOperationCount += 1
     }
 
-    private func finishOperation() {
+    func finishOperation() {
         precondition(activeOperationCount > 0, "Android Session operation accounting underflow.")
         activeOperationCount -= 1
         guard activeOperationCount == 0 else { return }

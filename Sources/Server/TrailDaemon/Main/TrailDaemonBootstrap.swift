@@ -16,6 +16,7 @@ import TrailIOSSimulatorTools
 import TrailInstallation
 import TrailLocationMapKit
 import TrailMedia
+import TrailMicrophoneAudio
 #if canImport(TrailIOSDeviceIDevice)
 import TrailIOSDeviceIDevice
 #endif
@@ -194,6 +195,8 @@ public enum TrailDaemonBootstrap {
             productDataDirectory: configuration.dataDirectory,
             physicalDevicePreferences: physicalDevicePreferences,
             systemAudio: systemAudio,
+            microphoneProvider: platform.microphoneProvider,
+            microphoneDriver: platform.microphoneDriver,
             simulatorProfileStore: platform.simulatorProfileStore,
             simulatorProfileOperations: platform.simulatorProfileOperations,
             platformSetupProviders: platform.platformSetupProviders,
@@ -317,9 +320,28 @@ public enum TrailDaemonBootstrap {
 
     private static let listenerTeardownGrace: Duration = .seconds(10)
 
+    #if os(macOS)
+    /// The iOS Simulator's and the Android Emulator's microphones. Both play the Mac's input
+    /// through the same capture, so either answers the Mac's authorization.
+    private static func microphoneProviders() -> MicrophoneProviders {
+        // Trail Microphone is the simulators' input: playing it would send the device back to itself.
+        let mac = HostMicrophone.mac(excluding: [TrailMicrophoneDriver.deviceUID, TrailMicrophoneDriver.feedUID])
+        let ios = IOSSimulatorMicrophoneProvider(host: mac)
+        return MicrophoneProviders(
+            [
+                .iOSSimulator: ios,
+                .androidEmulator: AndroidEmulatorMicrophoneProvider(prepare: MicrophoneAudio.prepare, host: mac),
+            ],
+            host: ios
+        )
+    }
+    #endif
+
     private struct PlatformComposition {
         let adapters: [any SessionAdapter]
         let toolProviders: [any ToolProvider]
+        var microphoneProvider: (any MicrophoneProvider)?
+        var microphoneDriver: (any DaemonMicrophoneDriverControlling)?
         /// Work a previous daemon left unfinished on a device, undone before this one serves.
         var recoverPendingWork: @Sendable () async -> Void = {}
         /// How Trail runs Simulators: the config everyone shares, and the platform that applies it.
@@ -533,6 +555,15 @@ public enum TrailDaemonBootstrap {
                 androidToolsProvider,
                 androidDeviceToolsProvider,
             ],
+            microphoneProvider: Self.microphoneProviders(),
+            microphoneDriver: MicrophoneDriverAdapter(driver: TrailMicrophoneDriver(
+                sourceDirectory: configuration.iosSourceDirectory
+                    .appendingPathComponent("TrailMicrophone", isDirectory: true),
+                prebuiltBundle: configuration.microphoneDriverBundle,
+                cacheDirectory: TrailPaths(dataHome: configuration.dataDirectory).cache
+                    .appendingPathComponent("microphone-driver", isDirectory: true),
+                commandExecutor: commandExecutor
+            )),
             recoverPendingWork: { await iosAdapter.recoverPendingSlimBoots() },
             simulatorProfileStore: profileStore,
             simulatorProfileOperations: iosAdapter,
@@ -638,6 +669,38 @@ extension TrailDaemonBootstrap {
         #endif
     }
 }
+
+#if os(macOS)
+/// Serves the daemon's driver operations from the Core Audio driver.
+private struct MicrophoneDriverAdapter: DaemonMicrophoneDriverControlling {
+    let driver: TrailMicrophoneDriver
+
+    func status() async -> DaemonMicrophoneDriverStatus {
+        Self.map(await driver.status())
+    }
+
+    func install() async throws -> DaemonMicrophoneDriverStatus {
+        Self.map(try await driver.install())
+    }
+
+    func remove() async throws -> DaemonMicrophoneDriverStatus {
+        Self.map(try await driver.remove())
+    }
+
+    func simulatorsWithoutSound(udids: Set<String>) -> Set<String> {
+        IOSSimulatorSound.simulatorsWithoutSound(udids: udids)
+    }
+
+    private static func map(_ status: TrailMicrophoneDriver.Status) -> DaemonMicrophoneDriverStatus {
+        switch status {
+        case .installed: .installed
+        case .missing: .missing
+        case .outdated: .outdated
+        case .notLoaded: .notLoaded
+        }
+    }
+}
+#endif
 
 #if os(macOS) && canImport(TrailIOSDeviceIDevice)
 /// Bridges `FileDeviceOwnershipRegistry`'s heartbeat lock into `TrailIOSDevice.IOSNetworkDiscovery`.

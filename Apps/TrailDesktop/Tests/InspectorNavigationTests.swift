@@ -74,10 +74,11 @@ struct InspectorNavigationTests {
     func staticTable() {
         let physicalPhone = DeviceToolKind(platform: .iOS, isPhysical: true)
         #expect(physicalPhone == .iOSDevice)
-        #expect(physicalPhone.unsupportedCapabilities.isSuperset(of: ["camera", "permissions", "network", "appData"]))
+        #expect(physicalPhone.unsupportedCapabilities.isSuperset(of: ["camera", "permissions", "network", "appData", "microphone"]))
         #expect(DeviceToolKind(platform: .iOS, isPhysical: false).unsupportedCapabilities.isEmpty)
+        // The microphone is simulated on the iOS Simulator and the Android Emulator.
         #expect(DeviceToolKind(platform: .android, isPhysical: false).unsupportedCapabilities.isEmpty)
         let androidDevice = DeviceToolKind(platform: .android, isPhysical: true)
-        #expect(androidDevice.unsupportedCapabilities == ["camera", "network"])
+        #expect(androidDevice.unsupportedCapabilities == ["camera", "network", "microphone"])
     }
 }

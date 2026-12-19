@@ -150,6 +150,9 @@ targets:
         # it starts read macOS capture devices as Trail's children, so Trail carries the grant.
         # Translations: Resources/InfoPlist.xcstrings.
         NSCameraUsageDescription: Trail uses camera access to stream a Mac webcam to simulators or emulators and to mirror iOS 26 devices over USB.
+        # The daemon asks only when the Mac microphone is chosen for an Android Emulator (a simulator
+        # reads the Mac's input itself), and opens it only while the emulator records.
+        NSMicrophoneUsageDescription: When you select your Mac’s microphone, Trail sends its audio to the app you’re testing.
         # The adb server Trail starts (and the daemon's connections to a phone over Wi-Fi) are Trail's
         # children: macOS asks for Local Network on Trail's behalf, and without the grant adb answers
         # "No route to host" to a phone on the same network.
@@ -170,6 +173,7 @@ targets:
       properties:
         # Hardened runtime blocks the camera without it, even after the user allows access.
         com.apple.security.device.camera: true
+        com.apple.security.device.audio-input: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(TRAIL_APP_BUNDLE_ID)
@@ -201,6 +205,9 @@ targets:
     postBuildScripts:
       - name: Bundle traild helper
         path: scripts/bundle-traild.sh
+        basedOnDependencyAnalysis: false
+      - name: Bundle Trail Microphone driver
+        path: scripts/bundle-microphone-driver.sh
         basedOnDependencyAnalysis: false
 
   # Finder thumbnails of a `.trailcapture`: hands back the PNG the package carries.
