@@ -30,6 +30,7 @@ public struct TrailClientErrorGuidance: Sendable {
         let searchPlaces: String
         /// The surface's way to release another agent's exclusive device control.
         let releaseDeviceControl: String
+        let readCapture: String
 
         public static let mcp = Surface(
             listDevices: "list_devices",
@@ -47,7 +48,8 @@ public struct TrailClientErrorGuidance: Sendable {
             useOverWifi: "connect_device, operation wifi_on_device; toolset device, which set_toolsets turns on",
             setScreenReader: "set_screen_reader (toolset screen-reader, which set_toolsets turns on)",
             searchPlaces: "get_location (operation search)",
-            releaseDeviceControl: "release_device_control (toolset device, with confirm: true)"
+            releaseDeviceControl: "release_device_control (toolset device, with confirm: true)",
+            readCapture: "get_capture"
         )
 
         public static let cli = Surface(
@@ -66,7 +68,8 @@ public struct TrailClientErrorGuidance: Sendable {
             useOverWifi: "trail devices wifi",
             setScreenReader: "trail screen-reader",
             searchPlaces: "trail location search",
-            releaseDeviceControl: "trail devices control release --confirm"
+            releaseDeviceControl: "trail devices control release --confirm",
+            readCapture: "trail capture show"
         )
     }
 
@@ -83,8 +86,8 @@ public struct TrailClientErrorGuidance: Sendable {
         if error.code == .timeout,
            error.details.contains(where: { $0.key == "reason" && $0.value == "capture_export_timeout" })
         {
-            return "The export may still be running. On the Mac running Trail, check "
-                + "capture-exports/<capture ID> in Trail's data folder for a completed file before starting another export."
+            return "The export may still be running. Use \(surface.readCapture) with the same capture ID or path "
+                + "and check the export ID before starting another export."
         }
         if error.code == .timeout,
            error.details.contains(where: { $0.key == "reason" && $0.value == "action_not_dispatched" })

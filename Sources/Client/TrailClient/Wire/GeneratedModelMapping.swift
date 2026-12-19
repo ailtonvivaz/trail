@@ -1644,6 +1644,26 @@ extension GeneratedModelMapper {
                         )
                     }
                 )
+            },
+            exports: try source.exports?.map { receipt in
+                guard let phase = CaptureExportStatus.Phase(rawValue: receipt.phase.rawValue),
+                      let id = UUID(uuidString: receipt.exportId),
+                      receipt.progress.map({ (0 ... 100).contains($0) && ($0 != 100 || phase == .completed) }) ?? true,
+                      (phase == .completed) == (receipt.result != nil)
+                else { throw invalidOutputValue("capture.exports") }
+                let result = try receipt.result.map(captureExport)
+                if let result {
+                    guard result.captureID == source.captureId, result.kind == kind,
+                          result.exportID.flatMap(UUID.init(uuidString:)) == id
+                    else { throw invalidOutputValue("capture.exports.result") }
+                }
+                return CaptureExportStatus(
+                    exportID: receipt.exportId,
+                    phase: phase,
+                    startedAt: receipt.startedAt,
+                    progress: receipt.progress,
+                    result: result
+                )
             }
         )
     }
@@ -1659,7 +1679,17 @@ extension GeneratedModelMapper {
                 sampleRate: track.sampleRate,
                 channels: track.channels,
                 byteCount: track.byteCount,
-                durationMilliseconds: track.durationMilliseconds
+                durationMilliseconds: track.durationMilliseconds,
+                gaps: try track.gaps?.map {
+                    guard $0.startMilliseconds >= 0, $0.durationMilliseconds > 0 else {
+                        throw invalidOutputValue("captureVideo.sound.track.gaps")
+                    }
+                    return CaptureAudioGap(
+                        startMilliseconds: $0.startMilliseconds,
+                        durationMilliseconds: $0.durationMilliseconds
+                    )
+                },
+                gapsTruncated: track.gapsTruncated
             ))
         case "off":
             return .off
@@ -1694,7 +1724,8 @@ extension GeneratedModelMapper {
             codec: source.codec.flatMap { CaptureCodec(rawValue: $0.rawValue) },
             durationMilliseconds: source.durationMilliseconds,
             frames: source.frames,
-            captions: source.captions
+            captions: source.captions,
+            exportID: source.exportId
         )
     }
 

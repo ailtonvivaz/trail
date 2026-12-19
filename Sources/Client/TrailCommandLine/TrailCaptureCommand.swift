@@ -42,6 +42,7 @@ struct CaptureCommand: AsyncParsableCommand {
             }
         }
         if let preview = capture.preview { lines.append("  preview \(preview)") }
+        for receipt in capture.exports ?? [] { lines.append("  \(receipt.summary)") }
         return lines.joined(separator: "\n")
     }
 
@@ -155,7 +156,9 @@ struct CaptureImageCommand: AsyncParsableCommand {
                 command: "capture.image",
                 payload: CaptureCommandResult(capture: result.capture, export: export),
                 json: json,
-                human: CaptureCommand.describe(result.capture) + (export.map { "\nExported to \($0.path)" } ?? "")
+                human: CaptureCommand.describe(result.capture) + (export.map {
+                    "\nExported to \($0.path)" + CaptureExportCommand.receiptLine($0)
+                } ?? "")
             )
         }
     }
@@ -257,13 +260,18 @@ struct CaptureListCommand: AsyncParsableCommand {
         let json = json
         try await runCommand(command: "capture.list", json: json) { environment, printer in
             let result = try await environment.listCaptures(device, kind)
+            let captures = result.captures.map { capture in
+                var entry = capture
+                entry.exports = nil
+                return entry
+            }
             try printer.success(
                 command: "capture.list",
-                payload: result,
+                payload: CaptureListResult(captures: captures, metadata: result.metadata),
                 json: json,
-                human: result.captures.isEmpty
+                human: captures.isEmpty
                     ? "No Captures."
-                    : result.captures.map(CaptureCommand.describe).joined(separator: "\n\n")
+                    : captures.map(CaptureCommand.describe).joined(separator: "\n\n")
             )
         }
     }
@@ -272,7 +280,7 @@ struct CaptureListCommand: AsyncParsableCommand {
 struct CaptureShowCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "show",
-        abstract: "Show one Capture, from the gallery or a .trailcapture package: its files, geometry, fold and 3D view."
+        abstract: "Show a Capture's files, audio gaps and recent exports by ID or .trailcapture path."
     )
 
     @Argument(help: "A Capture id (or a unique start of one), or the path of a .trailcapture package.")
@@ -401,7 +409,8 @@ struct CaptureExportCommand: AsyncParsableCommand {
             codec: export.codec,
             durationMilliseconds: export.durationMilliseconds,
             frames: export.frames,
-            captions: export.captions
+            captions: export.captions,
+            exportID: export.exportID
         )
     }
 
@@ -437,9 +446,13 @@ struct CaptureExportCommand: AsyncParsableCommand {
         if let codec = export.codec { line += " \(codec.rawValue)" }
         if let duration = export.durationMilliseconds { line += String(format: "  %.1f s", Double(duration) / 1000) }
         line += "  \(ByteCountFormatter.string(fromByteCount: Int64(export.byteCount), countStyle: .file))"
-        var text = "\(export.path)\n\(line)"
+        var text = "\(export.path)\n\(line)" + receiptLine(export)
         if export.captions == true { text += "\nScreen reader captions: drawn and subtitle track" }
         return text
+    }
+
+    static func receiptLine(_ export: CaptureExport) -> String {
+        export.exportID.map { "\nExport \($0)  completed" } ?? ""
     }
 }
 

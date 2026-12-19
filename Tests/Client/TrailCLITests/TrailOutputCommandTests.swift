@@ -331,6 +331,71 @@ struct TrailOutputCommandTests {
         #expect(result.path == "/tmp/trail-cli-working/screen.png")
     }
 
+    @Test("Capture show includes the export receipt and missing audio, while list omits the export history")
+    func captureReceipts() async throws {
+        let exportID = "00000000-0000-4000-8000-000000000001"
+        let capture = Capture(
+            captureID: "01JBX3M0000000000000000000", kind: .video, name: "Example",
+            deviceID: nil, applicationID: nil, phase: .ready, createdAt: Date(timeIntervalSince1970: 100),
+            path: "/tmp/example.trailcapture", foldable: false, preview: nil, image: nil,
+            video: CaptureVideo(
+                endedAt: Date(timeIntervalSince1970: 102), durationMilliseconds: 2_000, timeline: "video/timeline.jsonl",
+                segments: [], sound: .recorded(CaptureAudioTrack(
+                    file: "video/audio.m4a", startMilliseconds: 0, codec: "aac", sampleRate: 48_000,
+                    channels: 2, byteCount: 800, durationMilliseconds: 2_000,
+                    gaps: [.init(startMilliseconds: 600, durationMilliseconds: 125)]
+                ))
+            ),
+            exports: [.init(exportID: exportID, phase: .rendering, startedAt: Date(timeIntervalSince1970: 105), progress: 42)]
+        )
+        let backend = OutputCommandBackend()
+        let show = OutputCapture()
+        try await TrailCommand.execute(
+            arguments: ["capture", "show", capture.captureID],
+            environment: backend.environment(output: show, capture: capture)
+        )
+        #expect(show.standardOutput.contains("Export \(exportID)  rendering  42%"))
+        #expect(show.standardOutput.contains("125 ms at 600 ms"))
+        let json = OutputCapture()
+        try await TrailCommand.execute(
+            arguments: ["capture", "show", capture.captureID, "--json"],
+            environment: backend.environment(output: json, capture: capture)
+        )
+        let envelope = try decodeOutputObject(json.standardOutput)
+        let data = try #require(envelope["data"] as? [String: Any])
+        let exports = try #require(data["exports"] as? [[String: Any]])
+        #expect(exports.first?["exportId"] as? String == exportID)
+        #expect(exports.first?["progress"] as? Int == 42)
+        let list = OutputCapture()
+        try await TrailCommand.execute(
+            arguments: ["capture", "list", "--json"], environment: backend.environment(output: list, capture: capture)
+        )
+        #expect(list.standardOutput.contains(capture.captureID))
+        #expect(!list.standardOutput.contains(exportID))
+    }
+
+    @Test("The exported copy has the local path and the original export ID")
+    func exportCopyReceipt() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("source.mp4")
+        let destination = directory.appendingPathComponent("copy.mp4")
+        try Data("clip".utf8).write(to: source)
+        let receipt = CaptureExport(
+            captureID: "capture", kind: .video, path: source.path, width: 100, height: 200, byteCount: 4,
+            codec: .h264, durationMilliseconds: 300, frames: 9, exportID: UUID().uuidString
+        )
+        let copy = try await CaptureExportCommand.write(
+            reference: .id("capture"), options: .init(), output: destination.path, force: false,
+            environment: OutputCommandBackend().environment(output: OutputCapture(), export: receipt), json: true
+        )
+        #expect(copy.path == destination.path)
+        #expect(copy.exportID == receipt.exportID)
+        let id = try #require(receipt.exportID)
+        #expect(CaptureExportCommand.describe(copy).contains(id))
+    }
+
     @Test("An occupied output path is refused before requesting a capture export")
     func occupiedExportDestination() async throws {
         let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -409,6 +474,8 @@ private final class OutputCommandBackend: Sendable {
         variables: [String: String] = [:],
         clientInstanceID: String? = nil,
         output: OutputCapture,
+        capture: Capture? = nil,
+        export: CaptureExport? = nil,
         currentDirectory: URL = URL(fileURLWithPath: "/tmp", isDirectory: true),
         takeDaemonNotice: @escaping @Sendable () -> DaemonCoexistence.Notice? = { nil }
     ) -> TrailCommandEnvironment {
@@ -424,6 +491,18 @@ private final class OutputCommandBackend: Sendable {
             },
             sessions: { throw outputTestError },
             probeSession: { _ in throw outputTestError },
+            listCaptures: { _, _ in
+                guard let capture else { throw outputTestError }
+                return CaptureListResult(captures: [capture], metadata: outputMetadata)
+            },
+            exportCapture: { _, _ in
+                guard let export else { throw outputTestError }
+                return CaptureExportResult(export: export, metadata: outputMetadata)
+            },
+            readCapture: { _ in
+                guard let capture else { throw outputTestError }
+                return CaptureResult(capture: capture, metadata: outputMetadata)
+            },
             openSessionHold: { _ in throw outputTestError },
             screenInfo: { deviceID in
                 self.record("screenInfo:\(deviceID)")

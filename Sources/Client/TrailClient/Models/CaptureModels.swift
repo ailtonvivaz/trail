@@ -219,6 +219,17 @@ public enum CaptureVideoSound: Codable, Hashable, Sendable {
     }
 }
 
+/// An interval during which the recorder could not collect audio.
+public struct CaptureAudioGap: Codable, Hashable, Sendable {
+    public let startMilliseconds: Int
+    public let durationMilliseconds: Int
+
+    public init(startMilliseconds: Int, durationMilliseconds: Int) {
+        self.startMilliseconds = startMilliseconds
+        self.durationMilliseconds = durationMilliseconds
+    }
+}
+
 /// A video's sound file inside the package.
 public struct CaptureAudioTrack: Codable, Hashable, Sendable {
     public let file: String
@@ -229,6 +240,8 @@ public struct CaptureAudioTrack: Codable, Hashable, Sendable {
     public let channels: Int
     public let byteCount: Int
     public let durationMilliseconds: Int
+    public let gaps: [CaptureAudioGap]?
+    public let gapsTruncated: Bool?
 
     public init(
         file: String,
@@ -237,7 +250,9 @@ public struct CaptureAudioTrack: Codable, Hashable, Sendable {
         sampleRate: Int,
         channels: Int,
         byteCount: Int,
-        durationMilliseconds: Int
+        durationMilliseconds: Int,
+        gaps: [CaptureAudioGap]? = nil,
+        gapsTruncated: Bool? = nil
     ) {
         self.file = file
         self.startMilliseconds = startMilliseconds
@@ -246,6 +261,8 @@ public struct CaptureAudioTrack: Codable, Hashable, Sendable {
         self.channels = channels
         self.byteCount = byteCount
         self.durationMilliseconds = durationMilliseconds
+        self.gaps = gaps
+        self.gapsTruncated = gapsTruncated
     }
 }
 
@@ -320,6 +337,8 @@ public struct Capture: Codable, Hashable, Sendable, Identifiable {
     public let frame: CaptureFrame?
     public let image: CaptureImage?
     public let video: CaptureVideo?
+    /// Active and recent export attempts for this package on the host.
+    public var exports: [CaptureExportStatus]?
 
     public var id: String { captureID }
 
@@ -346,7 +365,8 @@ public struct Capture: Codable, Hashable, Sendable, Identifiable {
         previewLook: String? = nil,
         frame: CaptureFrame? = nil,
         image: CaptureImage?,
-        video: CaptureVideo?
+        video: CaptureVideo?,
+        exports: [CaptureExportStatus]? = nil
     ) {
         self.captureID = captureID
         self.kind = kind
@@ -371,6 +391,7 @@ public struct Capture: Codable, Hashable, Sendable, Identifiable {
         self.frame = frame
         self.image = image
         self.video = video
+        self.exports = exports
     }
 
     /// A file inside the package.
@@ -384,7 +405,7 @@ public struct Capture: Codable, Hashable, Sendable, Identifiable {
         case deviceOS = "deviceOs"
         case applicationID = "applicationId"
         case kind, name, title, formatVersion, writerVersion, deviceName, applicationName, applicationVersion
-        case phase, createdAt, path, foldable, hardwareModel, preview, thumbnail, previewLook, frame, image, video
+        case phase, createdAt, path, foldable, hardwareModel, preview, thumbnail, previewLook, frame, image, video, exports
     }
 }
 
@@ -475,9 +496,13 @@ extension CaptureVideoSound {
     public var summary: String {
         switch self {
         case .recorded(let track):
-            "recorded (\(track.codec), \(String(format: "%.1f", Double(track.durationMilliseconds) / 1000)) s)"
-        case .off: "off"
-        case .unavailable(let reason): "unavailable (\(reason))"
+            let recorded = "recorded (\(track.codec), \(String(format: "%.1f", Double(track.durationMilliseconds) / 1000)) s)"
+            guard let gaps = track.gaps, !gaps.isEmpty else { return recorded }
+            let intervals = gaps.prefix(3).map { "\($0.durationMilliseconds) ms at \($0.startMilliseconds) ms" }
+            let more = gaps.count > intervals.count || track.gapsTruncated == true
+            return recorded + ", audio missing for " + intervals.joined(separator: ", ") + (more ? ", …" : "")
+        case .off: return "off"
+        case .unavailable(let reason): return "unavailable (\(reason))"
         }
     }
 }
@@ -509,6 +534,8 @@ public enum CaptureAspect: String, Codable, Hashable, Sendable, CaseIterable {
 /// background, in a proportion, with a video's touches; or the screen upright as drawn. Unset
 /// fields take the daemon's defaults (framed, light gray, square, touches on, HEVC).
 public struct CaptureExportOptions: Codable, Hashable, Sendable {
+    /// A fresh identifier per export, retained across transport recovery for that attempt.
+    public var exportID: String?
     public var framed: Bool?
     /// `#RRGGBB`, or `none` for an image with nothing behind the device.
     public var background: String?
@@ -541,6 +568,7 @@ public struct CaptureExportOptions: Codable, Hashable, Sendable {
 
 /// A Capture written out, on the daemon's host.
 public struct CaptureExport: Codable, Hashable, Sendable {
+    public let exportID: String?
     public let captureID: String
     public let kind: CaptureKind
     public let path: String
@@ -563,8 +591,10 @@ public struct CaptureExport: Codable, Hashable, Sendable {
         codec: CaptureCodec?,
         durationMilliseconds: Int?,
         frames: Int?,
-        captions: Bool? = nil
+        captions: Bool? = nil,
+        exportID: String? = nil
     ) {
+        self.exportID = exportID
         self.captureID = captureID
         self.kind = kind
         self.path = path
@@ -578,8 +608,48 @@ public struct CaptureExport: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case exportID = "exportId"
         case captureID = "captureId"
         case kind, path, width, height, byteCount, codec, durationMilliseconds, frames, captions
+    }
+}
+
+/// One export attempt. Its file is available only when the host confirms completion.
+public struct CaptureExportStatus: Codable, Hashable, Sendable {
+    public enum Phase: String, Codable, Hashable, Sendable {
+        case rendering, completed, failed, interrupted, unavailable
+    }
+
+    public let exportID: String
+    public let phase: Phase
+    public let startedAt: Date
+    public let progress: Int?
+    public let result: CaptureExport?
+
+    public init(
+        exportID: String,
+        phase: Phase,
+        startedAt: Date,
+        progress: Int? = nil,
+        result: CaptureExport? = nil
+    ) {
+        self.exportID = exportID
+        self.phase = phase
+        self.startedAt = startedAt
+        self.progress = progress
+        self.result = result
+    }
+
+    public var summary: String {
+        let prefix = "Export \(exportID)  \(phase.rawValue)"
+        if phase == .completed, let result { return "\(prefix)  \(result.path)" }
+        if phase == .rendering, let progress { return "\(prefix)  \(progress)%" }
+        return prefix
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case exportID = "exportId"
+        case phase, startedAt, progress, result
     }
 }
 

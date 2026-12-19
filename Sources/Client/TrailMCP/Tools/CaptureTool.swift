@@ -26,7 +26,7 @@ enum CaptureTool {
                 .readOnly(
                     name: "get_capture",
                     title: "Get a Capture",
-                    description: "Reads one Capture by captureId, or by `path` (an absolute path to a `.trailcapture` package anywhere on this Mac). Find ids with list_captures.",
+                    description: "Reads a Capture by captureId or absolute .trailcapture path. Shows audio gaps and recent exports with their IDs, progress and completed files. Find Capture IDs with list_captures.",
                     operations: ["show"],
                     removedProperties: ["applicationId", "deviceSound", "captureIds", "kind", "framed", "background", "aspect", "touches", "touchColor", "codec", "captions"]
                 ),
@@ -135,14 +135,21 @@ enum CaptureTool {
                         )
                     case .list:
                         let result = try await client.listCaptures(deviceID: decoded.deviceID, kind: decoded.kind)
+                        let captures = result.captures.map { capture in
+                            var entry = capture
+                            entry.exports = nil
+                            return entry
+                        }
                         return try respond(
                             text: "\(result.captures.count) Capture(s).",
-                            output: Output(captures: result.captures, metadata: result.metadata)
+                            output: Output(captures: captures, metadata: result.metadata)
                         )
                     case .show:
                         let result = try await client.readCapture(try reference(decoded))
+                        let receipts = result.capture.exports?.prefix(3).map(\.summary) ?? []
                         return try respond(
-                            text: "\(result.capture.captureID) at \(result.capture.path)." + soundText(result.capture),
+                            text: (["\(result.capture.captureID) at \(result.capture.path)." + soundText(result.capture)]
+                                + receipts).joined(separator: " "),
                             output: Output(captures: [result.capture], metadata: result.metadata)
                         )
                     case .import:
@@ -171,6 +178,7 @@ enum CaptureTool {
                         )
                         let output = Output(captures: [], export: result.export, metadata: result.metadata)
                         let text = "Exported \(result.export.captureID) to \(result.export.path)."
+                            + (result.export.exportID.map { " Export \($0) completed." } ?? "")
                             + (result.export.captions == true ? " It shows the screen reader's speech drawn and as subtitles." : "")
                         if result.export.kind == .image, let png = readFile(URL(fileURLWithPath: result.export.path)) {
                             return try TrailMCPResult.image(text: text, png: png, output: try encoded(output))
@@ -380,6 +388,14 @@ enum CaptureTool {
                 "channels": TrailMCPSchema.integer(minimum: 1),
                 "byteCount": TrailMCPSchema.integer(minimum: 0),
                 "durationMilliseconds": TrailMCPSchema.integer(minimum: 0),
+                "gaps": TrailMCPSchema.array(items: TrailMCPSchema.object(
+                    properties: [
+                        "startMilliseconds": TrailMCPSchema.integer(minimum: 0),
+                        "durationMilliseconds": TrailMCPSchema.integer(minimum: 1),
+                    ],
+                    required: ["startMilliseconds", "durationMilliseconds"]
+                )),
+                "gapsTruncated": TrailMCPSchema.boolean(),
             ],
             required: ["file", "startMilliseconds", "codec", "sampleRate", "channels", "byteCount", "durationMilliseconds"]
         )
@@ -455,6 +471,32 @@ enum CaptureTool {
             ],
             required: ["size", "screenRect", "cornerRadii", "contentRotation", "layers"]
         )
+        let export = TrailMCPSchema.object(
+            properties: [
+                "captureId": TrailMCPSchema.string(),
+                "exportId": TrailMCPSchema.string(),
+                "kind": TrailMCPSchema.string(enum: ["image", "video"]),
+                "path": TrailMCPSchema.string(),
+                "width": TrailMCPSchema.integer(minimum: 1),
+                "height": TrailMCPSchema.integer(minimum: 1),
+                "byteCount": TrailMCPSchema.integer(minimum: 0),
+                "codec": TrailMCPSchema.string(enum: ["hevc", "h264"]),
+                "durationMilliseconds": TrailMCPSchema.integer(minimum: 0),
+                "frames": TrailMCPSchema.integer(minimum: 0),
+                "captions": TrailMCPSchema.boolean(),
+            ],
+            required: ["captureId", "kind", "path", "width", "height", "byteCount"]
+        )
+        let receipt = TrailMCPSchema.object(
+            properties: [
+                "exportId": TrailMCPSchema.string(),
+                "phase": TrailMCPSchema.string(enum: ["rendering", "completed", "failed", "interrupted", "unavailable"]),
+                "startedAt": TrailMCPSchema.string(),
+                "progress": TrailMCPSchema.integer(minimum: 0, maximum: 100),
+                "result": export,
+            ],
+            required: ["exportId", "phase", "startedAt"]
+        )
         let capture = TrailMCPSchema.object(
             properties: [
                 "captureId": TrailMCPSchema.string(),
@@ -480,23 +522,9 @@ enum CaptureTool {
                 "frame": frame,
                 "image": image,
                 "video": video,
+                "exports": TrailMCPSchema.array(items: receipt),
             ],
             required: ["captureId", "kind", "name", "formatVersion", "phase", "createdAt", "path", "foldable"]
-        )
-        let export = TrailMCPSchema.object(
-            properties: [
-                "captureId": TrailMCPSchema.string(),
-                "kind": TrailMCPSchema.string(enum: ["image", "video"]),
-                "path": TrailMCPSchema.string(),
-                "width": TrailMCPSchema.integer(minimum: 1),
-                "height": TrailMCPSchema.integer(minimum: 1),
-                "byteCount": TrailMCPSchema.integer(minimum: 0),
-                "codec": TrailMCPSchema.string(enum: ["hevc", "h264"]),
-                "durationMilliseconds": TrailMCPSchema.integer(minimum: 0),
-                "frames": TrailMCPSchema.integer(minimum: 0),
-                "captions": TrailMCPSchema.boolean(),
-            ],
-            required: ["captureId", "kind", "path", "width", "height", "byteCount"]
         )
         return TrailMCPSchema.rootObject(
             properties: [

@@ -562,6 +562,34 @@ struct TrailObserveCommandTests {
         #expect(seen.all.count == cases.count * 2)
     }
 
+    @Test("Observing captures follows progress and completion for the same export")
+    func captureExportProgress() async throws {
+        let started = Date(timeIntervalSince1970: 100)
+        let states = [CaptureExportStatus.Phase.rendering, .completed].map { phase in
+            CaptureListResult(captures: [Capture(
+                captureID: "clip", kind: .video, name: "Example", deviceID: nil, applicationID: nil,
+                phase: .ready, createdAt: started, path: "/tmp/clip.trailcapture", foldable: false,
+                preview: nil, image: nil, video: nil,
+                exports: [.init(
+                    exportID: "export-1", phase: phase, startedAt: started, progress: phase == .rendering ? 55 : 100
+                )]
+            )], metadata: observeMetadata)
+        }
+        let text = ObserveCapture()
+        try await TrailCommand.execute(
+            arguments: ["observe", "captures"],
+            environment: observeEnvironment(capture: text, configure: { observe in
+                observe.captures = {
+                    observeStream([.value(states[0], revision: 1), .value(states[1], revision: 2)])
+                }
+            })
+        )
+        #expect(text.standardOutput.split(separator: "\n").map(String.init) == [
+            "captures rev=1 count=1 newest=clip video ready latestExport=export-1 rendering 55%",
+            "captures rev=2 count=1 newest=clip video ready latestExport=export-1 completed",
+        ])
+    }
+
     @Test("applications, screenGate and captures print their values")
     func applicationsScreenGateAndCaptures() async throws {
         let seen = ObserveSeen()

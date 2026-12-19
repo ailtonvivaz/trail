@@ -331,8 +331,11 @@ extension TrailClient {
     /// PNG, a video as MP4.
     public func exportCapture(_ reference: CaptureReference, options: CaptureExportOptions = .init()) async throws -> CaptureExportResult {
         try validateCaptureReference(reference)
+        var prepared = options
+        if prepared.exportID == nil { prepared.exportID = UUID().uuidString }
+        let request = prepared
         return try await withEnsuredHostEndpoint { host, endpoint in
-            try await host.wireFactory.makeClient(for: endpoint).exportCapture(reference, options: options)
+            try await host.wireFactory.makeClient(for: endpoint).exportCapture(reference, options: request)
         }
     }
 
