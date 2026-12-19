@@ -484,9 +484,20 @@ private struct Pipeline {
         let frameCount = block.frameCount
         guard frameCount > 0, block.channels > 0, block.sampleRate > 0 else { return [] }
         let outChannels = ScreenAudioWriter.outputChannels
-        if block.format == .float32, block.sampleRate == ScreenAudioWriter.outputSampleRate, block.channels == outChannels {
+        if block.sampleRate == ScreenAudioWriter.outputSampleRate, block.channels == outChannels {
+            // No resampling or mixing is needed. Convert the entire packet here so an interruption
+            // cannot strand its last frames in a streaming converter.
+            let count = frameCount * outChannels
             return block.samples.withUnsafeBytes { raw in
-                Array(raw.bindMemory(to: Float.self).prefix(frameCount * outChannels))
+                switch block.format {
+                case .float32:
+                    return Array(raw.bindMemory(to: Float.self).prefix(count))
+                case .int16:
+                    return (0 ..< count).map { index in
+                        let offset = index * MemoryLayout<Int16>.size
+                        return Float(raw.loadUnaligned(fromByteOffset: offset, as: Int16.self)) / 32_768
+                    }
+                }
             }
         }
         guard let inFormat = AVAudioFormat(

@@ -183,6 +183,42 @@ struct ScreenAudioWriterTests {
         #expect(track.durationNanoseconds >= 950_000_000)
     }
 
+    @Test("Interruption preserves the final samples of a stereo Int16 packet")
+    func interruptedPacketKeepsItsTail() async throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let timeline = try ScreenVideoTimeline(
+            url: directory.appendingPathComponent(ScreenVideoRequest.timelineFilename),
+            startedAtMonotonicNanoseconds: Self.zero
+        )
+        let clock = FixedClock(now: Self.zero)
+        let writer = ScreenAudioWriter(directory: directory, timeline: timeline, clock: clock, hostNow: { clock.now() })
+        writer.expectPCM()
+        // The only sound in this 100 ms packet is beyond the first 4,096 frames.
+        var samples = [Int16](repeating: 0, count: 4_800 * 2)
+        for frame in 4_096 ..< 4_800 {
+            let value = Int16(12_000 * sin(2 * Double.pi * 1_000 * Double(frame) / Double(Self.rate)))
+            samples[frame * 2] = value
+            samples[frame * 2 + 1] = value
+        }
+        writer.appendPCM(ScreenAudioPCMBlock(
+            samples: samples.withUnsafeBytes { Data($0) },
+            format: .int16,
+            sampleRate: Self.rate,
+            channels: 2,
+            hostNanoseconds: Self.zero
+        ))
+        writer.markInterrupted()
+        let sound = await writer.finish(endingAtOffset: 1_000_000_000)
+        guard case let .recorded(track) = sound else {
+            Issue.record("expected the interrupted packet, got \(sound)")
+            return
+        }
+        #expect(track.durationNanoseconds == 100_000_000)
+        let url = directory.appendingPathComponent(track.file)
+        #expect(try await rms(of: url, from: 0.090, to: 0.098) > 0.05)
+    }
+
     @Test("An empty replacement stream keeps the previous samples without extending them to the end of the video")
     func replacementWithoutPackets() async throws {
         let directory = try makeTemporaryDirectory()
