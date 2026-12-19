@@ -34,6 +34,18 @@ struct DeviceShellFitTests {
         // Narrow: the room is capped at 6% of the width.
         #expect(DeviceShellFit.height(forWidth: 100, aspect: 0.5, buttonRoom: 18) == (100 - 12) / 0.5)
     }
+
+    @Test("The shell is centered and fits the view, past the buttons' room")
+    func shellRectCentered() {
+        let shell = DeviceDrawnShell(aspect: 0.5, buttonRoom: 18)
+        // Taller than it needs: width-limited (364 wide), centered vertically.
+        let tall = shell.shellRect(in: CGSize(width: 400, height: 1000))
+        #expect(tall.width == 364 && tall.height == 728)
+        #expect(tall.minX == 18 && tall.minY == 136)
+        // Shorter than it needs: height-limited, centered horizontally.
+        let short = shell.shellRect(in: CGSize(width: 400, height: 500))
+        #expect(short.height == 500 && short.width == 250 && short.minX == 75)
+    }
 }
 
 @Suite("Device drawn shell sizing")

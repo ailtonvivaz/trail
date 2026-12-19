@@ -88,7 +88,8 @@ struct DetachedTitle: View {
 
 /// What a device's own window adds around its 2D device (`DeviceCanvasSlots.shellDecoration`): the
 /// shell moves the window; in a see-through window, the strips beside it keep the pointer and its
-/// corners resize the window.
+/// corners resize the window. The device is centered in the space above the controls, so these
+/// follow its real rectangle.
 struct DetachedShellDecoration: ViewModifier {
     let chrome: DetachedChromeModel?
     let shell: CanvasShellContext
@@ -102,24 +103,24 @@ struct DetachedShellDecoration: ViewModifier {
                 .background {
                     Color.clear.contentShape(.rect).gesture(WindowDragGesture())
                 }
-                // A see-through window lets the pointer through wherever nothing draws: the strips
-                // beside the shell (side buttons' hover and their icons) get a 2% fill, so they keep it.
-                .background {
-                    if chrome.transparent {
-                        Color.black.opacity(0.02)
-                            .padding(.horizontal, -DeviceCanvasLayout.buttonIconMargin)
-                            .allowsHitTesting(false)
-                    }
-                }
                 .overlay {
-                    if chrome.transparent {
-                        DetachedResizeCorners(inset: shell.inset)
+                    if chrome.transparent, let drawn = shell.shell {
+                        GeometryReader { proxy in
+                            let rect = drawn.shellRect(in: proxy.size)
+                            // A see-through window lets the pointer through wherever nothing draws:
+                            // the strips beside the shell (side buttons' hover and their icons) get
+                            // a 2% fill, so they keep the pointer.
+                            Color.black.opacity(0.02)
+                                .frame(width: rect.width + DeviceCanvasLayout.buttonIconMargin * 2, height: rect.height)
+                                .position(x: rect.midX, y: rect.midY)
+                                .allowsHitTesting(false)
+                            DetachedResizeCorners(rect: rect)
+                        }
                     }
                 }
-                // The width past the buttons' room: measured with it, so a change of the room alone
-                // (it resolves after the first layout) moves the capsule too.
-                .onGeometryChange(for: CGFloat.self) { [inset = shell.inset.width] in
-                    max(0, $0.size.width - inset * 2)
+                // The capsule is as wide as the device.
+                .onGeometryChange(for: CGFloat.self) { [drawn = shell.shell] in
+                    drawn?.shellRect(in: $0.size).width ?? 0
                 } action: { width in
                     chrome.shellWidth = width
                 }
@@ -133,30 +134,18 @@ struct DetachedShellDecoration: ViewModifier {
 /// where the pointer goes to the window behind. The device's corners resize it instead, keeping its
 /// shape, with the opposite corner held still (as dragging a window's corner does).
 private struct DetachedResizeCorners: View {
-    /// Where the shell's edge is inside the view.
-    let inset: CGSize
+    /// Where the shell is in the view.
+    let rect: CGRect
 
     var body: some View {
-        ZStack {
-            ForEach(Corner.allCases, id: \.self) { corner in
-                ResizeCorner(corner: corner)
-                    .padding(.horizontal, inset.width)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner.alignment)
-            }
+        ForEach(Corner.allCases, id: \.self) { corner in
+            ResizeCorner(corner: corner)
+                .position(x: corner.leading ? rect.minX : rect.maxX, y: corner.top ? rect.minY : rect.maxY)
         }
     }
 
     enum Corner: CaseIterable {
         case topLeading, topTrailing, bottomLeading, bottomTrailing
-
-        var alignment: Alignment {
-            switch self {
-            case .topLeading: .topLeading
-            case .topTrailing: .topTrailing
-            case .bottomLeading: .bottomLeading
-            case .bottomTrailing: .bottomTrailing
-            }
-        }
 
         var pointer: FrameResizePosition {
             switch self {
@@ -183,8 +172,6 @@ private struct DetachedResizeCorners: View {
             // 2%: a fully clear pixel would let the pointer through to the window behind.
             Color.black.opacity(0.02)
                 .frame(width: Self.side, height: Self.side)
-                .offset(x: corner.leading ? -Self.side / 2 : Self.side / 2,
-                        y: corner.top ? -Self.side / 2 : Self.side / 2)
                 .contentShape(.rect)
                 .pointerStyle(.frameResize(position: corner.pointer))
                 .gesture(

@@ -56,10 +56,8 @@ public protocol DeviceCanvasSlots {
 
 /// The 2D device as `shellDecoration` sees it.
 public struct CanvasShellContext {
-    /// The shell's width over its height as held; nil until its artwork resolves.
-    public let aspect: CGFloat?
-    /// Room the view keeps between its edge and the shell's, on each side, for the buttons' icons.
-    public let inset: CGSize
+    /// The shell as held and the room its buttons take; nil until its artwork resolves.
+    public let shell: DeviceDrawnShell?
 }
 
 /// The live 2D screen as a slot sees it: the viewport the picture is fitted in, where it lands,

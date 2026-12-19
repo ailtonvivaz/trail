@@ -27,8 +27,8 @@ public struct DeviceDrawnShell: Equatable, Sendable {
         )
     }
 
-    /// The height the 2D device's view takes in a view `width` wide (`DeviceShellFit`): a window of its
-    /// own is sized from it, so it opens with no room left over under the controls.
+    /// The height the 2D device's view takes in a view `width` wide: a window of its own opens sized
+    /// from it, so it starts with the device filling it.
     public func fittedHeight(forWidth width: CGFloat) -> CGFloat {
         DeviceShellFit.height(forWidth: width, aspect: aspect, buttonRoom: buttonRoom)
     }
@@ -43,6 +43,16 @@ public struct DeviceDrawnShell: Equatable, Sendable {
     public func inset(in size: CGSize) -> CGSize {
         CGSize(width: min(buttonRoom, size.width * 0.06), height: 0)
     }
+
+    /// Where the shell is in a view of `size`: as large as fits past the room, centered.
+    public func shellRect(in size: CGSize) -> CGRect {
+        let inset = inset(in: size)
+        let room = CGSize(width: max(0, size.width - inset.width * 2), height: size.height)
+        let scale = min(room.width / max(aspect, 0.01), room.height)
+        let fitted = CGSize(width: scale * aspect, height: scale)
+        return CGRect(x: (size.width - fitted.width) / 2, y: (size.height - fitted.height) / 2,
+                      width: fitted.width, height: fitted.height)
+    }
 }
 
 extension DeviceCanvasModel {
@@ -52,28 +62,12 @@ extension DeviceCanvasModel {
     }
 }
 
-/// Fits the 2D device's view to the height the shell needs, so what a window of its own has left
-/// over goes under the controls and never as a gap around the device. The view is as wide as it is
-/// offered; the mirror keeps `buttonRoom` (at most 6% of that width) free on each side, so the
-/// shell's width is what is left and its height follows from its aspect.
-struct DeviceShellFit: Layout {
-    let aspect: CGFloat
-    let buttonRoom: CGFloat
-
+/// The height the 2D device's view takes in a view `width` wide: the mirror keeps `buttonRoom` (at most
+/// 6% of that width) free on each side, so the shell's width is what is left and its height follows
+/// from its aspect.
+enum DeviceShellFit {
     static func height(forWidth width: CGFloat, aspect: CGFloat, buttonRoom: CGFloat) -> CGFloat {
         let room = min(buttonRoom, width * 0.06)
         return max(0, (width - room * 2) / max(aspect, 0.01))
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 300
-        let height = Self.height(forWidth: width, aspect: aspect, buttonRoom: buttonRoom)
-        return CGSize(width: width, height: min(height, proposal.height ?? .infinity))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for subview in subviews {
-            subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
-        }
     }
 }

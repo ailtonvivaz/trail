@@ -6,8 +6,7 @@ import TrailMirror
 public struct DeviceCanvasLayout: Equatable {
     public var spacing: CGFloat
     public var padding: EdgeInsets
-    /// A window with no title bar or background of its own around the device: the device takes
-    /// the height that fits it and the controls sit right under it.
+    /// How a window of the device's own draws the canvas; nil in an app's main window.
     public var window: DeviceCanvasWindow?
 
     public init(spacing: CGFloat, padding: EdgeInsets, window: DeviceCanvasWindow? = nil) {
@@ -100,8 +99,6 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
     }
 
     private var isLive: Bool { model.showsLiveScreen }
-    /// A foldable's 3D model fills the canvas, so the device has no height of its own to fit.
-    private var showsThreeD: Bool { model.canvasFoldDriver?.mirror.isThreeDMounted == true }
 
     /// The layout with room beside the shell for its buttons' icons; the 3D model (a foldable)
     /// draws none beside it.
@@ -132,7 +129,7 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
                 slots.header()
 
                 shell
-                    .frame(maxWidth: .infinity, maxHeight: layout.window == nil || showsThreeD ? .infinity : nil)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .onGeometryChange(for: CGRect.self) { proxy in
                         proxy.frame(in: .named(Self.canvasSpace))
                     } action: { frame in
@@ -163,8 +160,6 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
                 }
             }
             .padding(layout.padding)
-            // The device keeps its fitted height: what is left over goes under the controls.
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: layout.window != nil && !showsThreeD ? .top : .center)
         }
         .environment(\.controlPillRegularGlass, layout.window?.regularGlass ?? false)
         .environment(\.mirrorPaused, mirrorPaused)
@@ -178,19 +173,8 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
     }
 
     /// The device with what the app's own window adds around it.
-    @ViewBuilder
     private var shell: some View {
-        let drawn = model.drawnShell
-        let fitted = layout.window != nil && !showsThreeD ? drawn : nil
-        let fit: AnyLayout = fitted.map { AnyLayout(DeviceShellFit(aspect: $0.aspect, buttonRoom: $0.buttonRoom)) }
-            ?? AnyLayout(ZStackLayout())
-        fit {
-            screen
-        }
-            .modifier(slots.shellDecoration(CanvasShellContext(
-                aspect: drawn?.aspect,
-                inset: drawn?.inset(in: screenArea?.size ?? .zero) ?? .zero
-            )))
+        screen.modifier(slots.shellDecoration(CanvasShellContext(shell: model.drawnShell)))
     }
 
     private var screen: some View {
