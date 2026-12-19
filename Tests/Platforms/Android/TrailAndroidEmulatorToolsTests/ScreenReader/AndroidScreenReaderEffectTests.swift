@@ -10,6 +10,25 @@ import TrailTools
 /// phone) moves no focus and says nothing, and the receipt says so instead of a bare success.
 @Suite("Android screen reader receipt effect")
 struct AndroidScreenReaderEffectTests {
+    @Test("A speech timeout after TalkBack dispatch must not invite another command")
+    func receiptTimeout() async {
+        let operation = TrailErrorDetail(key: "operation", value: "android-runner-screen-reader-events")
+        let timeout = TrailError(code: .timeout, message: "Timed out", retryable: true, details: [operation])
+        let expected = TrailError(
+            code: .actionOutcomeUnknown,
+            message: "The TalkBack command was sent, but its result could not be confirmed.",
+            retryable: false,
+            details: [operation],
+            causes: [.timeout]
+        )
+        await #expect(throws: expected) {
+            _ = try await AndroidEmulatorToolsProvider.afterTalkBackDispatch { throw timeout }
+        }
+        await #expect(throws: CancellationError.self) {
+            _ = try await AndroidEmulatorToolsProvider.afterTalkBackDispatch { throw CancellationError() }
+        }
+    }
+
     private static func focus(_ left: Int, viewID: String? = "id/a", text: String? = "A", package: String? = nil) throws
         -> AndroidRunnerScreenReaderEvents.Focus
     {
