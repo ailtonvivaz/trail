@@ -423,7 +423,7 @@ private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAcces
             let generation = 1
             let read: ScreenReaderReadKind
             let utterances: [UtterancePayload]
-            let metadata = ResponseMetadata(protocolVersion: TrailProtocolVersion(major: 0, minor: 1), correlationId: "c1")
+            let metadata = ResponseMetadata(protocolVersion: TrailProtocolVersion(major: 0, minor: 1), correlationID: "c1")
         }
         speechReads.append(since)
         let response = Response(deviceId: deviceID, read: read, utterances: journal.filter { $0.mark > (since ?? 0) })
