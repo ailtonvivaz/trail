@@ -299,7 +299,7 @@ struct AndroidScrcpyInputDriver: Sendable {
         _ shortcut: AndroidTalkBackShortcut,
         keyboards: AndroidScrcpyUHIDKeyboardChannels
     ) async throws {
-        let reports = try AndroidScrcpyUHIDKeyboard.reports(for: shortcut)
+        let reports = try AndroidUHIDKeyboard.reports(for: shortcut)
         let target = try await plugKeyboard(keyboards: keyboards)
         for (index, report) in reports.enumerated() {
             if index > 0 { try await sleep(AndroidScrcpyUHIDKeyboard.reportGapNanoseconds) }

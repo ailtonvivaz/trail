@@ -525,3 +525,20 @@ private func pointerFrame(
         }
     )
 }
+
+@Suite("Emulator TalkBack keyboard")
+struct AndroidEmulatorTalkBackKeyboardTests {
+    @Test("Enhanced navigation holds Meta through the arrow and releases all keys")
+    func enhancedNavigation() throws {
+        let script = try AndroidEmulatorSessionConnection.talkBackKeyboardScript(.enhancedFirst)
+        let events = try script.split(separator: "'").filter { $0.hasPrefix("{") }.map {
+            try #require(JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any])
+        }
+        #expect(events.first?["command"] as? String == "register")
+        #expect(events.first?["descriptor"] as? [UInt8] == Array(AndroidUHIDKeyboard.reportDescriptor))
+        #expect(events.compactMap { $0["report"] as? [Int] } == [
+            [9, 0, 0, 0, 0, 0, 0, 0], [9, 0, 80, 0, 0, 0, 0, 0],
+            [9, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0],
+        ])
+    }
+}
