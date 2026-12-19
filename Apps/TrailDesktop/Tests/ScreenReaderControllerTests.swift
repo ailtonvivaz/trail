@@ -29,15 +29,17 @@ struct ScreenReaderControllerTests {
     }
 
     @MainActor
-    @Test("The next group settles a cut in queued or playing feedback without replaying the journal", arguments: [true, false])
-    func interruptedGroup(playing: Bool) async throws {
-        let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: .talkBack))
-        let controller = ScreenReaderController(deviceID: "android:example", service: service)
+    @Test("The next group settles a cut even when only the topic has milliseconds",
+          arguments: [ScreenReaderKind.voiceOver, .talkBack], [true, false])
+    func interruptedGroup(reader: ScreenReaderKind, playing: Bool) async throws {
+        let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: reader))
+        let controller = ScreenReaderController(deviceID: "example", service: service)
         await controller.activate()
         #expect(await eventually { await service.snapshot().speechSubscriptions == 1 })
         let label = UtterancePayload(text: "Save", timestamp: .now, mark: 4, group: "g1", interrupted: false)
         let role = UtterancePayload(
-            text: "Button", timestamp: .now, mark: 5, group: "g1", interrupted: nil, startedAt: playing ? .now : nil
+            text: "Button", timestamp: Date(timeIntervalSince1970: 1_700_000_000.958),
+            mark: 5, group: "g1", interrupted: nil, startedAt: playing ? .now : nil
         )
         var cut = role
         cut.interrupted = true
@@ -55,18 +57,22 @@ struct ScreenReaderControllerTests {
     }
 
     @MainActor
-    @Test("A restarted reader can reuse a mark and a group without changing the earlier row")
-    func restartedSpeech() async throws {
+    @Test("A restarted reader can reuse a mark and a group without changing the earlier row",
+          arguments: ["First", "Second"])
+    func restartedSpeech(newText: String) async throws {
         let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: .talkBack))
         let controller = ScreenReaderController(deviceID: "android:example", service: service)
         await controller.activate()
         #expect(await eventually { await service.snapshot().speechSubscriptions == 1 })
-        let old = UtterancePayload(text: "First", timestamp: .now, mark: 1, group: "g1", interrupted: nil)
+        let time = Date(timeIntervalSince1970: 1_700_000_000.125)
+        let old = UtterancePayload(text: "First", timestamp: time, mark: 1, group: "g1", interrupted: nil)
         try await service.say(old)
         #expect(await eventually { controller.speech.count == 1 })
-        try await service.say(.init(text: "Second", timestamp: .now, mark: 1, group: "g1", interrupted: true))
+        try await service.say(.init(
+            text: newText, timestamp: time.addingTimeInterval(0.5), mark: 1, group: "g1", interrupted: true
+        ))
         #expect(await eventually { controller.speech.count == 2 })
-        #expect(controller.speech.map(\.phrases) == [["Second"], ["First"]])
+        #expect(controller.speech.map(\.phrases) == [[newText], ["First"]])
         #expect(controller.speech.map(\.interrupted) == [true, false])
         #expect(Set(controller.speech.map(\.id)).count == 2)
         await controller.stop()
@@ -396,8 +402,12 @@ private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAcces
     }
 
     func say(_ phrase: UtterancePayload) throws {
-        let receipt = try decodeCommandResult(command: .next, utterances: [phrase])
-        speechStream?.yield(.value(receipt.utterances[0]))
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let utterance = try decoder.decode(ScreenReaderUtterance.self, from: encoder.encode(phrase))
+        speechStream?.yield(.value(utterance))
     }
 
     func setJournal(_ phrases: [UtterancePayload]) {

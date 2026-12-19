@@ -4,8 +4,15 @@ import TrailClient
 
 private extension ScreenReaderUtterance {
     /// Marks and group identifiers can be reused when the reader restarts.
-    func samePhrase(as other: Self) -> Bool {
-        mark == other.mark && timestamp == other.timestamp && group == other.group && text == other.text
+    func samePhrase(as other: Self, acrossTransports: Bool = false) -> Bool {
+        guard mark == other.mark, group == other.group, text == other.text else { return false }
+        if timestamp == other.timestamp { return true }
+        guard acrossTransports else { return false }
+        // The speech topic includes milliseconds. The same phrase in the command or journal
+        // may have only whole seconds. Never merge two distinct subsecond observations.
+        let lhs = timestamp.timeIntervalSince1970
+        let rhs = other.timestamp.timeIntervalSince1970
+        return lhs == rhs.rounded(.down) || rhs == lhs.rounded(.down)
     }
 }
 
@@ -445,7 +452,8 @@ final class ScreenReaderController {
     }
 
     private func settle(_ update: ScreenReaderUtterance) {
-        guard let pending = pendingSpeech[update.mark], pending.phrase.samePhrase(as: update),
+        guard let pending = pendingSpeech[update.mark],
+              pending.phrase.samePhrase(as: update, acrossTransports: true),
               update.interrupted != nil || update.endedAt != nil else { return }
         pendingSpeech[update.mark] = nil
         if update.interrupted == true, let index = speech.firstIndex(where: { $0.id == pending.rowID }) {
@@ -454,11 +462,9 @@ final class ScreenReaderController {
     }
 
     /// The speech topic publishes a phrase once. Its final timing can come later, when the
-    /// next phrase cuts it short. TalkBack can also drop a queued request before playback.
+    /// next phrase cuts it short. Both readers can publish before playback starts.
     private func readPendingSpeech(through mark: UInt64) {
-        let reportsQueuedSpeech = state?.reader == .talkBack
-        guard let oldest = pendingSpeech.values.lazy.map(\.phrase)
-            .filter({ $0.mark <= mark && (reportsQueuedSpeech || $0.startedAt != nil) }).map(\.mark).min() else { return }
+        guard let oldest = pendingSpeech.keys.min(), oldest <= mark else { return }
         if speechRead != nil {
             readAgainThrough = mark
             return
