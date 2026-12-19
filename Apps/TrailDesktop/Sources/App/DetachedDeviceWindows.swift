@@ -105,6 +105,7 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
         }
         windows[deviceID] = window
         observeShape(of: deviceID, window: window)
+        observeStyle(of: deviceID, window: window, chrome: chrome)
         window.makeKeyAndOrderFront(nil)
     }
 
@@ -142,6 +143,50 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
         state.attachDevice(deviceID)
     }
 
+    /// The canvas keeps room for the buttons' icons only beside a 2D shell that has buttons.
+    private static func sideMargin(for workspace: DeviceWorkspaceController) -> CGFloat {
+        !workspace.isFoldable && workspace.drawnShape.map { $0.buttonRoom > 0 } == true
+            ? DeviceCanvasLayout.buttonIconMargin : DeviceCanvasView.margin
+    }
+
+    /// Another style changes what is around the device (the title bar, or the capsule over it), so the
+    /// window refits the device, keeping its top and left.
+    private func observeStyle(of deviceID: String, window: NSWindow, chrome: DetachedChromeModel) {
+        withObservationTracking {
+            _ = chrome.preferences.style
+        } onChange: { [weak self, weak window, weak chrome] in
+            Task { @MainActor in
+                guard let self, let window, let chrome, self.windows[deviceID] === window else { return }
+                self.observeStyle(of: deviceID, window: window, chrome: chrome)
+                self.refitHeight(window, deviceID: deviceID, chrome: chrome)
+            }
+        }
+    }
+
+    private func refitHeight(_ window: NSWindow, deviceID: String, chrome: DetachedChromeModel) {
+        guard let workspace = state.detachedWorkspaces[deviceID], !workspace.isFoldable,
+              let drawn = workspace.drawnShape else { return }
+        let shell = DeviceDrawnShell(aspect: drawn.aspect, buttonRoom: drawn.buttonRoom)
+        let old = window.frame
+        let content = window.contentRect(forFrameRect: old)
+        let side = Self.sideMargin(for: workspace)
+        let chromeHeight = Self.controlsHeight + chrome.topChrome
+        let minimum = minimums[deviceID]?.size ?? .zero
+        var size = content.size
+        if chrome.usesCapsule {
+            // The capsule has no window around the device: the window follows the device's ratio, so it
+            // keeps its height and takes the width the device has in it.
+            size.width = max(shell.fittedWidth(forHeight: content.height - chromeHeight) + side * 2, minimum.width)
+        }
+        size.height = max(chromeHeight + shell.fittedHeight(forWidth: size.width - side * 2), minimum.height)
+        if let area = (window.screen ?? NSScreen.main)?.visibleFrame {
+            size.width = min(size.width, area.width)
+            size.height = min(size.height, area.height)
+        }
+        let target = NSRect(x: content.minX, y: old.maxY - size.height, width: size.width, height: size.height)
+        window.setFrame(window.frameRect(forContentRect: target), display: true, animate: true)
+    }
+
     private func release(_ deviceID: String) {
         minimums[deviceID] = nil
         accessories[deviceID] = nil
@@ -161,9 +206,7 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
     ) {
         let visibleHeight = (window.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
         let compactRow: CGFloat = workspace.device.platform == .android ? 200 : 170
-        // The canvas keeps room for the buttons' icons only beside a 2D shell that has buttons.
-        let sideMargin = !workspace.isFoldable && workspace.drawnShape.map { $0.buttonRoom > 0 } == true
-            ? DeviceCanvasLayout.buttonIconMargin : DeviceCanvasView.margin
+        let sideMargin = Self.sideMargin(for: workspace)
         let minWidth = max(compactRow + sideMargin * 2, Self.toolbarMinimumWidth)
         window.contentResizeIncrements = NSSize(width: 1, height: 1)
 
