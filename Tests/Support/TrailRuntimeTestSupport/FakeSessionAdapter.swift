@@ -53,9 +53,6 @@ public struct FakeInputFixture: Sendable {
     private let interactivePointerOperation: @Sendable (InteractivePointerEvent) throws -> Void
     /// The device's screen reader as the fake reports it (nil: no reader).
     public var screenReader: ScreenReaderState?
-    /// Answers a request to close the keyboard (recorded as the input `keyboard:dismiss`). Nil: a
-    /// device that cannot close it.
-    public var dismissKeyboard: (@Sendable () -> Bool)?
 
     public init(result: PlatformActionResult) {
         operation = { _ in result }
@@ -599,7 +596,7 @@ public final class FakeSessionAdapter: SessionAdapter, Sendable {
         let outputFixture = await state.outputFixture
         let inputFixture = await state.inputFixture
         if let outputFixture, let inputFixture {
-            let connection = FakeOutputInputDeviceSessionConnection(
+            return FakeOutputInputDeviceSessionConnection(
                 lifecycle: lifecycle,
                 token: token,
                 state: state,
@@ -607,8 +604,6 @@ public final class FakeSessionAdapter: SessionAdapter, Sendable {
                 inputFixture: inputFixture,
                 foldFixture: state.foldFixture
             )
-            guard let dismissKeyboard = inputFixture.dismissKeyboard else { return connection }
-            return FakeKeyboardDeviceSessionConnection(base: connection, dismiss: dismissKeyboard)
         }
         if let foldFixture = state.foldFixture {
             return FakeFoldDeviceSessionConnection(lifecycle: lifecycle, fixture: foldFixture)
@@ -1039,41 +1034,6 @@ private struct FakeOutputInputDeviceSessionConnection: ScreenOutputConnection, S
             state: state,
             fixture: inputFixture
         ).performInteractivePointer(event)
-    }
-}
-
-/// The output and input fake on a device that can close its keyboard.
-private struct FakeKeyboardDeviceSessionConnection: PerceptionOutputConnection, InputConnection,
-    KeyboardDismissingInput
-{
-    let base: FakeOutputInputDeviceSessionConnection
-    let dismiss: @Sendable () -> Bool
-    var elementGrounding: ElementGrounding { base.elementGrounding }
-
-    func ping() async throws {
-        try await base.ping()
-    }
-
-    func shutdown() async -> SessionTeardownReport {
-        await base.shutdown()
-    }
-
-    func capturePerception(_ request: PerceptionRequest) async throws -> PlatformPerceptionObservation {
-        try await base.capturePerception(request)
-    }
-
-    func performInput(_ request: PlatformInputActionRequest) async throws -> PlatformActionResult {
-        try await base.performInput(request)
-    }
-
-    func dismissKeyboard() async throws -> Bool {
-        await base.state.record(
-            .input,
-            deviceID: base.token.deviceID,
-            sessionID: base.token.sessionID,
-            detail: "keyboard:dismiss"
-        )
-        return dismiss()
     }
 }
 

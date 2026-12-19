@@ -2650,9 +2650,9 @@ actor SessionSlot {
             // says, so it has no use for a baseline either.
             let needsPerceptionBaseline = groundsInRuntime
                 || (request.completion.mode != .dispatch && request.completion.signal.includesSemantic)
-            let captureBaseline: @Sendable () async throws -> PerceptionSnapshot? = {
-                guard let perception, let perceptionRequest else { return nil }
-                return try await Self.capturePerceptionSnapshot(
+            let groundingBaseline: PerceptionSnapshot?
+            if needsPerceptionBaseline, let perception, let perceptionRequest {
+                groundingBaseline = try await Self.capturePerceptionSnapshot(
                     output: perception,
                     request: perceptionRequest,
                     deviceID: deviceID,
@@ -2662,12 +2662,10 @@ actor SessionSlot {
                     idGenerator: idGenerator,
                     applicationContext: applicationContext,
                 )
+            } else {
+                groundingBaseline = nil
             }
-            let initialBaseline = try await needsPerceptionBaseline ? captureBaseline() : nil
             let platformRequest: PlatformInputActionRequest
-            // What the action is grounded on and its effect is compared with: the initial read, or the
-            // screen left after the keyboard over the target closed.
-            let groundingBaseline: PerceptionSnapshot?
             if case .element = request.action {
                 guard let applicationID else {
                     throw TrailError(
@@ -2681,41 +2679,21 @@ actor SessionSlot {
                         request,
                         applicationID: applicationID,
                     )
-                    groundingBaseline = initialBaseline
                 } else {
-                    guard let initialBaseline else {
+                    guard let groundingBaseline else {
                         throw TrailError(
                             code: .capabilityUnavailable,
                             message: "Element Input requires Perception output for grounding.",
                         )
                     }
-                    if let keyboardInput = input as? any KeyboardDismissingInput {
-                        let dismissal = KeyboardDismissal(
-                            input: keyboardInput,
-                            deadline: deadline,
-                            clock: clock,
-                            willDismiss: {
-                                if let focus { try await focus.check() }
-                            },
-                            capture: { try await captureBaseline() ?? initialBaseline },
-                        )
-                        let result = try await dismissal.ground(in: initialBaseline) {
-                            try Self.groundedPlatformRequest(request, applicationID: applicationID, in: $0)
-                        }
-                        platformRequest = result.grounded
-                        groundingBaseline = result.snapshot
-                    } else {
-                        platformRequest = try Self.groundedPlatformRequest(
-                            request,
-                            applicationID: applicationID,
-                            in: initialBaseline,
-                        )
-                        groundingBaseline = initialBaseline
-                    }
+                    platformRequest = try Self.groundedPlatformRequest(
+                        request,
+                        applicationID: applicationID,
+                        in: groundingBaseline,
+                    )
                 }
             } else {
                 platformRequest = Self.platformRequest(for: request)
-                groundingBaseline = initialBaseline
             }
             let semanticBaseline = request.completion.signal.includesSemantic
                 ? groundingBaseline

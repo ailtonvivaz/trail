@@ -61,10 +61,6 @@ actor DeviceShell: AndroidCommandExecuting {
     }
     func setUserStorage(_ value: String) { userStorage = value }
 
-    /// The `mInputShown=` line of `dumpsys input_method`; nil when the guest prints none.
-    var inputShownLine: String?
-    func setInputShownLine(_ value: String?) { inputShownLine = value }
-
     func run(_ command: AndroidCommand, timeoutNanoseconds _: UInt64) async throws -> AndroidCommandResult {
         let arguments = command.arguments
         commandLog.append(arguments)
@@ -81,8 +77,6 @@ actor DeviceShell: AndroidCommandExecuting {
             output = answer
         } else if arguments.contains(AndroidApplicationContextProvider.reconcileScript) {
             output = "  topResumedActivity=ActivityRecord{881b55b u0 com.example/.MainActivity} t33}\n"
-        } else if arguments.contains(AndroidKeyboardDismissal.shellScript) {
-            output = inputShownLine.map { $0 + "\n" } ?? ""
         } else if arguments.contains("resolve-activity") {
             output = "priority=0\ncom.motorola.launcher3/.Launcher\n"
         } else if arguments.contains("sys.user.0.ce_available") {
@@ -362,26 +356,6 @@ struct AndroidDeviceSessionConnectionTests {
         }
         #expect(await runner.inputs == actions)
         #expect(await shell.socketCommands.isEmpty)
-        _ = await connection.shutdown()
-    }
-
-    @Test("Closing the keyboard sends one Back, and only while the device says the keyboard is up")
-    func dismissKeyboard() async throws {
-        let shell = DeviceShell()
-        let connection = try makeConnection(shell: shell)
-        let runner = FakeRunner()
-        await connection.activateRunner(runner)
-
-        // Without a keyboard Back leaves the screen: hidden, or no answer at all, sends nothing.
-        for line in ["  mShowRequested=false mInputShown=false", nil] {
-            await shell.setInputShownLine(line)
-            #expect(try await connection.dismissKeyboard() == false)
-        }
-        #expect(await runner.inputs.isEmpty)
-
-        await shell.setInputShownLine("  mShowRequested=true mInputShown=true")
-        #expect(try await connection.dismissKeyboard())
-        #expect(await runner.inputs == [.physical(.back(bestEffort: false))])
         _ = await connection.shutdown()
     }
 
