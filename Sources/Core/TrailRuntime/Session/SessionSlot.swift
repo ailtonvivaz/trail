@@ -608,9 +608,12 @@ actor SessionSlot {
         }
     }
 
-    /// Lets the device go when it stopped outside Trail while no generation ran on it.
+    /// Lets the device go when it stopped outside Trail while no generation ran on it. A physical
+    /// device the user asked to use is unplugged, not stopped: it stays held for its reconnection,
+    /// so another Trail cannot take it in the gap.
     func releaseOwnershipOfStoppedDevice() {
         guard phase == .vacant, ownership != nil else { return }
+        guard deviceID.namespace.environment != .physical || !usageRequested else { return }
         giveOwnershipBack()
     }
 
