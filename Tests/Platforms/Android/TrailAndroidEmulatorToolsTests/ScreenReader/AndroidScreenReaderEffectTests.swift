@@ -10,14 +10,34 @@ import TrailTools
 /// phone) moves no focus and says nothing, and the receipt says so instead of a bare success.
 @Suite("Android screen reader receipt effect")
 struct AndroidScreenReaderEffectTests {
-    private static func focus(_ left: Int, viewID: String? = "id/a", text: String? = "A") throws
+    private static func focus(_ left: Int, viewID: String? = "id/a", text: String? = "A", package: String? = nil) throws
         -> AndroidRunnerScreenReaderEvents.Focus
     {
         var object: [String: Any] = ["left": left, "top": 0, "right": left + 100, "bottom": 50]
         if let viewID { object["viewID"] = viewID }
+        if let package { object["packageName"] = package }
         if let text { object["text"] = text }
         let data = try JSONSerialization.data(withJSONObject: object)
         return try JSONDecoder().decode(AndroidRunnerScreenReaderEvents.Focus.self, from: data)
+    }
+
+    @Test("A focus from another app cannot borrow an element with the same bounds")
+    func focusAcrossApplications() throws {
+        let rect = try ScreenRect(x: 0, y: 0, width: 100, height: 50)
+        let tree = try AccessibilityTreePayload(
+            geometry: ScreenGeometry(
+                viewportInScreenPoints: rect, pixelSize: ScreenPixelSize(width: 100, height: 50), scale: 1
+            ),
+            nodes: [
+                AccessibilityNode(index: 0, depth: 0, frameInScreenPoints: rect, applicationID: "com.example.dialog"),
+                AccessibilityNode(index: 1, depth: 1, frameInScreenPoints: rect, applicationID: "com.example.app"),
+            ],
+            applicationID: "com.example.app"
+        )
+        let old = try Self.focus(0, package: "com.example.previous")
+        let dialog = try Self.focus(0, package: "com.example.dialog")
+        #expect(AndroidEmulatorToolsProvider.cursor(from: old, in: tree) == nil)
+        #expect(AndroidEmulatorToolsProvider.cursor(from: dialog, in: tree)?.elementID == "e0")
     }
 
     private static let phrase = ScreenReaderUtterance(

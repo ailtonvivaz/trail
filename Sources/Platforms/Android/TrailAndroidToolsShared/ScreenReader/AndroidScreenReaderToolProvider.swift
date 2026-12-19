@@ -309,13 +309,14 @@ package extension AndroidToolsBacking {
             events = try await journal(since: since, for: context)
         }
         let utterances = Self.utterances(events.entries)
+        let cursor = try await cursor(from: events.focus, for: context)
         return ScreenReaderCommandProviderPayload(
             path: path,
-            cursor: try await cursor(from: events.focus, for: context),
+            cursor: cursor,
             utterances: utterances,
             effect: Self.effect(
                 focusBefore: before.focus,
-                focusAfter: events.focus,
+                focusAfter: cursor == nil ? nil : events.focus,
                 screenChanged: events.entries.contains { $0.kind == ApplicationAnnouncementKind.screenChanged.rawValue },
                 utterances: utterances
             )
@@ -361,12 +362,26 @@ package extension AndroidToolsBacking {
     ) async throws -> ScreenReaderCursor? {
         guard let focus else { return nil }
         let tree = try await accessibilityTree(for: context)
+        return Self.cursor(from: focus, in: tree)
+    }
+
+    static func cursor(
+        from focus: AndroidRunnerScreenReaderEvents.Focus,
+        in tree: AccessibilityTreePayload
+    ) -> ScreenReaderCursor? {
+        // The journal can outlive the window that reported focus. A dialog may belong to
+        // a different package than the foreground app, so check the visible owners too.
+        if let owner = focus.packageName, let application = tree.applicationID, owner != application,
+           !tree.nodes.contains(where: { $0.applicationID == owner }) {
+            return nil
+        }
         let scale = tree.geometry.scale > 0 ? tree.geometry.scale : 1
         let rect = (
             x: Double(focus.left) / scale, y: Double(focus.top) / scale,
             width: Double(focus.right - focus.left) / scale, height: Double(focus.bottom - focus.top) / scale
         )
         let node = tree.nodes.last { node in
+            if let owner = focus.packageName, let package = node.applicationID, owner != package { return false }
             guard let frame = node.frameInScreenPoints else { return false }
             return abs(frame.x - rect.x) <= 1 && abs(frame.y - rect.y) <= 1
                 && abs(frame.width - rect.width) <= 1 && abs(frame.height - rect.height) <= 1
