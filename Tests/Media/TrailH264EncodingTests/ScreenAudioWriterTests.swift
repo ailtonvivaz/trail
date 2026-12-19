@@ -76,6 +76,102 @@ struct ScreenAudioWriterTests {
         #expect(planner.paddingFrames(upTo: 500_000_000) == 0)
     }
 
+    // MARK: - Confirmed losses
+
+    @Test("A silent stretch before failure and a quiet start after recovery are not lost sound")
+    func silenceAroundFailure() {
+        var losses = ScreenAudioLosses(sampleRate: 1_000)
+        losses.accepted(50 ..< 100)
+        losses.interrupt(at: 200_000_000)
+        losses.interrupt(at: 300_000_000)
+        losses.resume(at: 400_000_000)
+        losses.accepted(500 ..< 600)
+        losses.interrupt(at: 600_000_000)
+        #expect(losses.finish(endingAt: 1_000_000_000) == [
+            ScreenAudioGap(startNanoseconds: 200_000_000, durationNanoseconds: 200_000_000),
+            ScreenAudioGap(startNanoseconds: 600_000_000, durationNanoseconds: 400_000_000)
+        ])
+    }
+
+    @Test("Buffered samples bound a session interruption on both sides")
+    func bufferedSamplesAtHandoff() {
+        var losses = ScreenAudioLosses(sampleRate: 1_000)
+        losses.accepted(0 ..< 100)
+        losses.interrupt(at: 90_000_000)
+        losses.accepted(100 ..< 110)
+        losses.resume(at: 300_000_000)
+        losses.accepted(290 ..< 400)
+        #expect(losses.finish(endingAt: 500_000_000) == [
+            ScreenAudioGap(startNanoseconds: 110_000_000, durationNanoseconds: 180_000_000)
+        ])
+    }
+
+    @Test("Another interruption before PCM returns leaves one continuous loss")
+    func emptyHandoff() {
+        var losses = ScreenAudioLosses(sampleRate: 1_000)
+        losses.expectPCM()
+        losses.accepted(0 ..< 100)
+        losses.interrupt(at: 100_000_000)
+        losses.resume(at: 200_000_000)
+        losses.dropped(210 ..< 220)
+        losses.interrupt(at: 300_000_000)
+        losses.resume(at: 400_000_000)
+        losses.accepted(390 ..< 490)
+        #expect(losses.finish(endingAt: 500_000_000) == [
+            ScreenAudioGap(startNanoseconds: 100_000_000, durationNanoseconds: 290_000_000)
+        ])
+    }
+
+    @Test("A tap whose only samples were discarded cannot report a silent recording")
+    func discardedTap() {
+        var losses = ScreenAudioLosses(sampleRate: 1_000)
+        #expect(losses.permitsSilenceOnly)
+        losses.accepted(100 ..< 200)
+        losses.dropped(100 ..< 200)
+        #expect(!losses.permitsSilenceOnly)
+        #expect(losses.finish(endingAt: 150_000_000) == [
+            ScreenAudioGap(startNanoseconds: 100_000_000, durationNanoseconds: 50_000_000)
+        ])
+    }
+
+    @Test("A source that ends during teardown leaves no gap past the last picture")
+    func interruptionAfterVideo() {
+        var losses = ScreenAudioLosses(sampleRate: Self.rate)
+        losses.accepted(0 ..< 4_800)
+        losses.interrupt(at: 100_000_000)
+        #expect(losses.finish(endingAt: 100_000_000) == nil)
+    }
+
+    @Test("The discarded backlog precedes refused packets on the video's clock")
+    func lossesAtFlush() {
+        var losses = ScreenAudioLosses(sampleRate: Self.rate, startNanoseconds: 70_000_000)
+        losses.dropped(1_440 ..< 1_920)
+        losses.dropped(1_920 ..< 2_400)
+        losses.dropped(480 ..< 960)
+        losses.dropped(960 ..< 1_440)
+        #expect(losses.finish(endingAt: 115_000_000) == [
+            ScreenAudioGap(startNanoseconds: 80_000_000, durationNanoseconds: 35_000_000)
+        ])
+    }
+
+    @Test("The gap limit never turns a healthy interval into a loss")
+    func lossLimit() {
+        var losses = ScreenAudioLosses(sampleRate: 1_000)
+        for index in 0 ..< ScreenAudioLosses.limit {
+            losses.dropped(index * 2 ..< index * 2 + 1)
+        }
+        #expect(!losses.truncated)
+        losses.dropped(3_000 ..< 3_001)
+        #expect(losses.truncated)
+        var clipped = losses
+        _ = clipped.finish(endingAt: 3_000_000_000)
+        #expect(!clipped.truncated)
+        let expected = (0 ..< ScreenAudioLosses.limit).map {
+            ScreenAudioGap(startNanoseconds: UInt64($0) * 2_000_000, durationNanoseconds: 1_000_000)
+        }
+        #expect(losses.finish(endingAt: 4_000_000_000) == expected)
+    }
+
     // MARK: - Magic cookie
 
     @Test("The ASC is wrapped into an ES descriptor that ends with it")
@@ -98,7 +194,7 @@ struct ScreenAudioWriterTests {
             url: directory.appendingPathComponent(ScreenVideoRequest.timelineFilename),
             startedAtMonotonicNanoseconds: Self.zero
         )
-        let clock = FixedClock(now: Self.zero + 10_000_000_000)
+        let clock = AudioClock(now: Self.zero + 10_000_000_000)
         // Host uptime and the recording clock agree to the nanosecond here.
         let hostNow = clock
         let writer = ScreenAudioWriter(
@@ -125,6 +221,8 @@ struct ScreenAudioWriterTests {
         #expect(track.sampleRate == 48_000)
         #expect(track.channels == 2)
         #expect(track.startNanoseconds == 0)
+        #expect(track.gaps == nil)
+        #expect(track.gapsTruncated == nil)
         #expect(track.byteCount > 0)
         // The track covers the whole video: lead-in, gap and tail are silence.
         let tolerance: UInt64 = 60_000_000
@@ -145,7 +243,7 @@ struct ScreenAudioWriterTests {
             url: directory.appendingPathComponent(ScreenVideoRequest.timelineFilename),
             startedAtMonotonicNanoseconds: Self.zero
         )
-        let clock = FixedClock(now: Self.zero + 90_000_000_000)
+        let clock = AudioClock(now: Self.zero + 90_000_000_000)
         let writer = ScreenAudioWriter(directory: directory, timeline: timeline, clock: clock, hostNow: { clock.now() })
 
         // Nothing for 60 s, then 1 s of tone in 100 ms blocks, as a tap delivers it. The video lasts 62 s.
@@ -174,7 +272,7 @@ struct ScreenAudioWriterTests {
             url: directory.appendingPathComponent(ScreenVideoRequest.timelineFilename),
             startedAtMonotonicNanoseconds: Self.zero
         )
-        let writer = ScreenAudioWriter(directory: directory, timeline: timeline, clock: FixedClock(now: Self.zero))
+        let writer = ScreenAudioWriter(directory: directory, timeline: timeline, clock: AudioClock(now: Self.zero))
         let sound = await writer.finish(endingAtOffset: 1_000_000_000)
         guard case let .recorded(track) = sound else {
             Issue.record("expected a recorded track, got \(sound)")
@@ -214,7 +312,7 @@ struct ScreenAudioWriterTests {
             url: directory.appendingPathComponent(ScreenVideoRequest.timelineFilename),
             startedAtMonotonicNanoseconds: Self.zero
         )
-        let clock = FixedClock(now: Self.zero)
+        let clock = AudioClock(now: Self.zero)
         let writer = ScreenAudioWriter(directory: directory, timeline: timeline, clock: clock, hostNow: { clock.now() })
         writer.expectPCM()
         writer.appendPCM(ScreenAudioPCMBlock(
@@ -224,7 +322,9 @@ struct ScreenAudioWriterTests {
             channels: 2,
             hostNanoseconds: Self.zero
         ))
+        clock.set(Self.zero + 200_000_000)
         writer.suspend()
+        clock.set(Self.zero + 500_000_000)
         writer.resume()
         writer.expectPCM()
 
@@ -234,6 +334,49 @@ struct ScreenAudioWriterTests {
             return
         }
         #expect(track.durationNanoseconds == 100_000_000)
+        #expect(track.gaps == [ScreenAudioGap(startNanoseconds: 200_000_000, durationNanoseconds: 800_000_000)])
+    }
+
+    @Test("A session can end before the first sample opens the track", arguments: [
+        (false, false, UInt64(300_000_000)),  // A tap can be quiet after it attaches.
+        (true, false, UInt64(500_000_000)),   // A packet stream must actually resume.
+        (true, true, UInt64(600_000_000)),    // The stream failed before the session ended.
+    ])
+    func interruptedBeforeFirstSample(requiresSamples: Bool, failed: Bool, gapDuration: UInt64) async throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let timeline = try ScreenVideoTimeline(
+            url: directory.appendingPathComponent(ScreenVideoRequest.timelineFilename),
+            startedAtMonotonicNanoseconds: Self.zero
+        )
+        let clock = AudioClock(now: Self.zero)
+        let writer = ScreenAudioWriter(directory: directory, timeline: timeline, clock: clock, hostNow: { clock.now() })
+        if requiresSamples { writer.expectPCM() }
+        if failed {
+            clock.set(Self.zero + 100_000_000)
+            writer.markInterrupted()
+        }
+        clock.set(Self.zero + 200_000_000)
+        writer.suspend()
+        clock.set(Self.zero + 500_000_000)
+        writer.resume()
+        if requiresSamples { writer.expectPCM() }
+        clock.set(Self.zero + 800_000_000)
+        writer.appendPCM(ScreenAudioPCMBlock(
+            samples: Data(repeating: 0, count: 4_800 * 2 * MemoryLayout<Int16>.size),
+            format: .int16,
+            sampleRate: Self.rate,
+            channels: 2,
+            hostNanoseconds: Self.zero + 700_000_000
+        ))
+        let sound = await writer.finish(endingAtOffset: 1_000_000_000)
+        guard case let .recorded(track) = sound else {
+            Issue.record("expected the replacement source's samples, got \(sound)")
+            return
+        }
+        #expect(track.durationNanoseconds == 1_000_000_000)
+        let start: UInt64 = failed ? 100_000_000 : 200_000_000
+        #expect(track.gaps == [ScreenAudioGap(startNanoseconds: start, durationNanoseconds: gapDuration)])
     }
 
     @Test("An abandoned writer reports its reason and leaves no file")
@@ -244,7 +387,7 @@ struct ScreenAudioWriterTests {
             url: directory.appendingPathComponent(ScreenVideoRequest.timelineFilename),
             startedAtMonotonicNanoseconds: Self.zero
         )
-        let writer = ScreenAudioWriter(directory: directory, timeline: timeline, clock: FixedClock(now: Self.zero))
+        let writer = ScreenAudioWriter(directory: directory, timeline: timeline, clock: AudioClock(now: Self.zero))
         writer.abandon(reason: .permissionDenied)
         writer.appendPCM(tone(seconds: 0.1, hostNanoseconds: Self.zero))
         let sound = await writer.finish(endingAtOffset: 1_000_000_000)
@@ -260,22 +403,30 @@ struct ScreenAudioWriterTests {
             url: directory.appendingPathComponent(ScreenVideoRequest.timelineFilename),
             startedAtMonotonicNanoseconds: Self.zero
         )
-        let clock = FixedClock(now: Self.zero + 10_000_000_000)
+        let clock = AudioClock(now: Self.zero + 1_500_000_000)
         let writer = ScreenAudioWriter(directory: directory, timeline: timeline, clock: clock, hostNow: { clock.now() })
 
         writer.appendPCM(tone(seconds: 1, hostNanoseconds: Self.zero))
         writer.suspend()
         writer.markInterrupted()
         writer.abandon(reason: .captureFailed)
+        clock.set(Self.zero + 3_000_000_000)
         writer.resume()
+        clock.set(Self.zero + 5_500_000_000)
         writer.appendPCM(tone(seconds: 1, hostNanoseconds: Self.zero + 4_000_000_000))
-        let sound = await writer.finish(endingAtOffset: 5_000_000_000)
+        writer.markInterrupted()
+        let sound = await writer.finish(endingAtOffset: 6_000_000_000)
 
         guard case let .recorded(track) = sound else {
             Issue.record("expected a recorded track, got \(sound)")
             return
         }
         #expect(track.durationNanoseconds + 60_000_000 >= 5_000_000_000)
+        #expect(track.durationNanoseconds <= 5_060_000_000)
+        #expect(track.gaps == [
+            ScreenAudioGap(startNanoseconds: 1_500_000_000, durationNanoseconds: 1_500_000_000),
+            ScreenAudioGap(startNanoseconds: 5_500_000_000, durationNanoseconds: 500_000_000)
+        ])
         let url = directory.appendingPathComponent("audio.m4a")
         #expect(try await rms(of: url, from: 0.2, to: 0.8) > 0.05)
         #expect(try await rms(of: url, from: 1.5, to: 3.5) < 0.001)
@@ -353,15 +504,10 @@ struct ScreenAudioWriterTests {
     }
 }
 
-/// A clock that stays where it is put.
-private struct FixedClock: RuntimeClock {
-    private let value: UInt64
-
-    init(now: UInt64) {
-        value = now
-    }
-
-    func now() -> UInt64 { value }
-
+private final class AudioClock: RuntimeClock {
+    private let time: Mutex<UInt64>
+    init(now: UInt64) { time = Mutex(now) }
+    func set(_ now: UInt64) { time.withLock { $0 = now } }
+    func now() -> UInt64 { time.withLock { $0 } }
     func sleep(untilMonotonicNanoseconds deadline: UInt64) async throws {}
 }

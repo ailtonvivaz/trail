@@ -1,4 +1,5 @@
 import Foundation
+import TrailRuntime
 
 /// The host's uptime clock in nanoseconds (`mach_absolute_time` converted, not counting sleep), the clock
 /// device audio sources stamp their blocks with. `CLOCK_UPTIME_RAW` is `mach_absolute_time` already in
@@ -81,6 +82,109 @@ package struct ScreenAudioClockMap: Sendable, Equatable {
         let offset = runtime - Int128(zeroNanoseconds)
         guard offset > 0 else { return 0 }
         return UInt64(clamping: offset)
+    }
+}
+
+/// Confirmed intervals without a source or with discarded samples, in video time. A tap may be
+/// quiet for any length of time, so a jump between packet timestamps is never evidence of loss.
+struct ScreenAudioLosses {
+    /// Keep the earliest 1,024 disjoint intervals. Never join across good audio to meet the limit.
+    static let limit = 1_024
+    private let sampleRate: Int
+    private let startNanoseconds: UInt64
+    private var intervals: [Range<UInt64>] = []
+    private var lastSampleEndFrame = 0
+    private var interruptedAt: UInt64?
+    private var resumedAt: UInt64?
+    /// A sparse tap stays idle during silence. A packet stream must supply its own samples.
+    enum PCMSource {
+        case sparse, waiting, received
+    }
+    private(set) var pcmSource = PCMSource.sparse
+    private var discardedSamples = false
+    var permitsSilenceOnly: Bool { pcmSource == .sparse && !discardedSamples }
+    private var firstOmittedStart: UInt64?
+    var truncated: Bool { firstOmittedStart != nil }
+
+    init(sampleRate: Int, startNanoseconds: UInt64 = 0) {
+        self.sampleRate = sampleRate
+        self.startNanoseconds = startNanoseconds
+    }
+
+    mutating func expectPCM() {
+        pcmSource = .waiting
+    }
+
+    /// Sample ranges use the track's presentation clock. Only source buffers reach this method.
+    mutating func accepted(_ frames: Range<Int>) {
+        if resumedAt != nil {
+            // The first packet can cover time before the new source was attached.
+            endInterruption(at: offset(frames.lowerBound))
+        }
+        if pcmSource == .waiting { pcmSource = .received }
+        lastSampleEndFrame = frames.upperBound
+    }
+
+    mutating func interrupt(at offset: UInt64) {
+        if resumedAt != nil { endInterruption(at: offset) }
+        if interruptedAt == nil { interruptedAt = offset }
+    }
+
+    mutating func resume(at offset: UInt64) {
+        guard interruptedAt != nil, resumedAt == nil else { return }
+        resumedAt = offset
+        if pcmSource == .received { pcmSource = .waiting }
+    }
+
+    mutating func dropped(_ frames: Range<Int>) {
+        discardedSamples = true
+        record(start: offset(frames.lowerBound), end: offset(frames.upperBound))
+    }
+
+    mutating func finish(endingAt end: UInt64) -> [ScreenAudioGap]? {
+        endInterruption(at: end)
+        if let firstOmittedStart, firstOmittedStart >= end { self.firstOmittedStart = nil }
+        guard let first = intervals.first, first.lowerBound < end else { return nil }
+        return intervals.prefix { $0.lowerBound < end }.map {
+            ScreenAudioGap(startNanoseconds: $0.lowerBound, durationNanoseconds: min($0.upperBound, end) - $0.lowerBound)
+        }
+    }
+
+    private func offset(_ frame: Int) -> UInt64 {
+        UInt64(clamping: UInt128(startNanoseconds) + UInt128(frame) * 1_000_000_000 / UInt128(sampleRate))
+    }
+
+    private mutating func endInterruption(at end: UInt64) {
+        guard let start = interruptedAt else { return }
+        // The outgoing source may still have delivered samples while it was detaching.
+        let coveredThrough = offset(lastSampleEndFrame)
+        // A sparse tap can be quiet as soon as it attaches. A packet stream only recovers
+        // when samples arrive, even if the replacement stream opens successfully.
+        let until = pcmSource == .sparse ? min(end, resumedAt ?? end) : end
+        record(start: max(start, coveredThrough), end: until)
+        interruptedAt = nil
+        resumedAt = nil
+    }
+
+    private mutating func record(start: UInt64, end: UInt64) {
+        guard start < end else { return }
+        // A timed-out flush can discard queued buffers older than the packets already refused.
+        var first = intervals.endIndex
+        while first > 0, intervals[first - 1].upperBound >= start { first -= 1 }
+        var next = first
+        var merged = start ..< end
+        while next < intervals.endIndex, intervals[next].lowerBound <= merged.upperBound {
+            let interval = intervals[next]
+            merged = min(merged.lowerBound, interval.lowerBound) ..< max(merged.upperBound, interval.upperBound)
+            next += 1
+        }
+        if first == next, intervals.count == Self.limit {
+            let omitted = max(merged.lowerBound, intervals[Self.limit - 1].lowerBound)
+            firstOmittedStart = min(firstOmittedStart ?? omitted, omitted)
+            guard first < Self.limit else { return }
+            intervals.removeLast()
+        }
+        intervals.replaceSubrange(first ..< next, with: CollectionOfOne(merged))
     }
 }
 

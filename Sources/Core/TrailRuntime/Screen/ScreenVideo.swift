@@ -215,6 +215,18 @@ public enum ScreenAudioCodec: String, Codable, Sendable, Hashable {
     case aacEld = "aac-eld"
 }
 
+/// Time on the video clock when the recorder could not collect audio.
+/// Quiet samples from a working source are still recorded sound.
+public struct ScreenAudioGap: Codable, Sendable, Hashable {
+    public let startNanoseconds: UInt64
+    public let durationNanoseconds: UInt64
+
+    public init(startNanoseconds: UInt64, durationNanoseconds: UInt64) {
+        self.startNanoseconds = startNanoseconds
+        self.durationNanoseconds = durationNanoseconds
+    }
+}
+
 /// The sound file of a video, one track for the whole recording.
 public struct ScreenAudioTrack: Codable, Sendable, Hashable {
     /// File name inside the video's folder (`audio.m4a`).
@@ -226,6 +238,8 @@ public struct ScreenAudioTrack: Codable, Sendable, Hashable {
     public let channels: Int
     public let byteCount: UInt64
     public let durationNanoseconds: UInt64
+    public let gaps: [ScreenAudioGap]?
+    public let gapsTruncated: Bool?
 
     public init(
         file: String,
@@ -234,7 +248,9 @@ public struct ScreenAudioTrack: Codable, Sendable, Hashable {
         sampleRate: Int,
         channels: Int,
         byteCount: UInt64,
-        durationNanoseconds: UInt64
+        durationNanoseconds: UInt64,
+        gaps: [ScreenAudioGap]? = nil,
+        gapsTruncated: Bool? = nil
     ) {
         self.file = file
         self.startNanoseconds = startNanoseconds
@@ -243,6 +259,8 @@ public struct ScreenAudioTrack: Codable, Sendable, Hashable {
         self.channels = channels
         self.byteCount = byteCount
         self.durationNanoseconds = durationNanoseconds
+        self.gaps = gaps
+        self.gapsTruncated = gapsTruncated
     }
 }
 
