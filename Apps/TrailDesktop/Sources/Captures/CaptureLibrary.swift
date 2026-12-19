@@ -668,14 +668,14 @@ final class CaptureLibrary {
             let value = try await service.readCapture(path: capture.capture.path)
             return attempt.receipt(in: value)
         }
-        for try await observed in await service.observeCaptures() {
-            try Task.checkCancellation()
-            guard case let .value(captures) = observed,
-                  let value = captures.first(where: { $0.id == capture.id }),
-                  let status = attempt.receipt(in: value) else { return nil }
-            if status.phase != .rendering { return status }
+        // Reconnection markers keep the last listing; only a listing says where the receipt is.
+        let listings = await service.observeCaptures().compactMap { observed -> Capture?? in
+            guard case let .value(captures) = observed else { return nil }
+            return .some(captures.first { $0.id == capture.id })
         }
-        return nil
+        return try await attempt.settledReceipt(in: listings) {
+            try await service.readCapture(path: capture.capture.path)
+        }
     }
 
     /// An image exported in its device frame or raw, as PNG data, for the clipboard or a file.

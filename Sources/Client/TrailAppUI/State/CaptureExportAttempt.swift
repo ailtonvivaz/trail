@@ -27,6 +27,29 @@ public struct CaptureExportAttempt: Equatable, Sendable {
         progress = max(progress ?? 0, Double(percent) / 100)
     }
 
+    /// Follows the package's updates until this attempt's receipt leaves rendering. An element is the
+    /// package as the gallery now lists it, or nil once the gallery no longer has it. The gallery
+    /// coalesces changes, so a listing can predate the receipt: a listing without it is checked with
+    /// one directed `read` of the same package before the attempt is given up as never admitted.
+    @MainActor
+    public func settledReceipt<Updates: AsyncSequence>(
+        in updates: Updates,
+        read: () async throws -> Capture
+    ) async throws -> CaptureExportStatus? where Updates.Element == Capture? {
+        for try await listed in updates {
+            try Task.checkCancellation()
+            guard let listed else { return nil }
+            var status = receipt(in: listed)
+            if status == nil {
+                status = receipt(in: try await read())
+                try Task.checkCancellation()
+            }
+            guard let status else { return nil }
+            if status.phase != .rendering { return status }
+        }
+        return nil
+    }
+
     /// Submit once. If the host may still be writing, only a read of this attempt
     /// can supply the file to the save panel.
     @MainActor

@@ -54,6 +54,53 @@ struct CaptureExportAttemptTests {
         #expect(file.exportID == attempt.id)
     }
 
+    private func listings(_ values: [Capture?]) -> AsyncStream<Capture?> {
+        AsyncStream { continuation in
+            for value in values { continuation.yield(value) }
+            continuation.finish()
+        }
+    }
+
+    private func rendering(_ id: String) -> CaptureExportStatus {
+        .init(exportID: id, phase: .rendering, startedAt: .now, progress: 40)
+    }
+
+    @MainActor
+    @Test("a listing older than the receipt is checked by reading the package and the render is followed to its end")
+    func listingBeforeReceipt() async throws {
+        let attempt = CaptureExportAttempt(capture: capture())
+        var reads = 0
+        let status = try await attempt.settledReceipt(
+            in: listings([capture(), capture([rendering(attempt.id)]), capture([completed(attempt.id)])])
+        ) {
+            reads += 1
+            return capture([rendering(attempt.id)])
+        }
+        #expect(reads == 1)
+        #expect(status?.exportID == attempt.id)
+        #expect(status?.phase == .completed)
+        #expect(status?.result?.exportID == attempt.id)
+    }
+
+    @MainActor
+    @Test("a receipt the package never had, a package that left the gallery or an ended listing gives up")
+    func noReceipt() async throws {
+        let attempt = CaptureExportAttempt(capture: capture())
+        let never = try await attempt.settledReceipt(in: listings([capture([completed(UUID().uuidString)])])) {
+            capture()
+        }
+        #expect(never == nil)
+        var reads = 0
+        let removed = try await attempt.settledReceipt(in: listings([nil])) {
+            reads += 1
+            return capture([completed(attempt.id)])
+        }
+        #expect(removed == nil)
+        #expect(reads == 0)
+        let ended = try await attempt.settledReceipt(in: listings([capture([rendering(attempt.id)])])) { capture() }
+        #expect(ended == nil)
+    }
+
     @MainActor
     @Test("a different file or an interrupted render cannot replace a destination")
     func rejectOtherFile() async {
