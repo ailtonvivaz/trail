@@ -59923,19 +59923,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Shorten or speed up confirmed pauses. Gestures, speech and failures keep their original timing."
+            "value" : "Shorten or speed up confirmed pauses. Gestures, speech, sound and failures keep their original timing."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encurte ou acelere as pausas confirmadas. Os gestos, as falas e as falhas mantêm a duração original."
+            "value" : "Encurte ou acelere as pausas confirmadas. Os gestos, as falas, o som e as falhas mantêm a duração original."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "缩短已确认的停顿片段，或加速播放这些片段。手势、语音和失败片段保留原有时长。"
+            "value" : "缩短已确认的停顿片段，或加速播放这些片段。手势、语音、声音和失败片段保留原有时长。"
           }
         }
       }

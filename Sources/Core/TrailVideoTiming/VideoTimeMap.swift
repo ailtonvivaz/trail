@@ -7,6 +7,11 @@ public struct VideoTimeMap: Hashable, Sendable {
         public let source: Range<UInt64>
         /// Empty for a cut. Its lower bound is the instant playback resumes.
         public let output: Range<UInt64>
+
+        public init(source: Range<UInt64>, output: Range<UInt64>) {
+            self.source = source
+            self.output = output
+        }
     }
 
     public let duration: UInt64

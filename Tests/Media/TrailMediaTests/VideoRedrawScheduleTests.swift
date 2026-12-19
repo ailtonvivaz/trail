@@ -81,9 +81,9 @@ struct VideoRedrawScheduleTests {
     }
 
     @Test("Only gaps longer than 50 milliseconds get an intermediate tick", arguments: [
-        (49 as Int64, [Int64]()),
-        (50, []),
-        (51, [33_333]),
+        (Int64(49), [Int64]()),
+        (Int64(50), [Int64]()),
+        (Int64(51), [Int64(33_333)]),
     ])
     func cadence(gap: Int64, expected: [Int64]) throws {
         let times = try redraws(between: [0, gap], animations: [0..<1_000_000_000])
