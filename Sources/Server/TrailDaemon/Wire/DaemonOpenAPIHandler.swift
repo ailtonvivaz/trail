@@ -742,7 +742,8 @@ struct DaemonOpenAPIHandler: APIProtocol {
             }
             let export = try await application.exportCapture(
                 DaemonWireMapper.captureReference(captureID: request.captureId, path: request.path),
-                options: DaemonWireMapper.captureExportOptions(request)
+                options: DaemonWireMapper.captureExportOptions(request),
+                exportID: request.exportId
             )
             return .ok(.init(
                 headers: .init(xTrailProtocolVersion: context.protocolText),

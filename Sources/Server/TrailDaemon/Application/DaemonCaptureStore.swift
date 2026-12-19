@@ -256,6 +256,7 @@ struct DaemonCaptureStatus: Sendable, Hashable {
     let manifest: DaemonCaptureManifest
     let phase: Phase
     let directory: URL
+    var exports: [DaemonCaptureExportStatus]?
 
     /// A Capture at rest: no daemon records it.
     init(resting manifest: DaemonCaptureManifest, directory: URL) {
@@ -272,7 +273,7 @@ struct DaemonCaptureStatus: Sendable, Hashable {
 }
 
 /// A Capture written out: its file and what it holds.
-struct DaemonCaptureExport: Sendable, Hashable {
+struct DaemonCaptureExport: Codable, Sendable, Hashable {
     let captureID: String
     let kind: DaemonCaptureKind
     let file: URL
@@ -284,6 +285,7 @@ struct DaemonCaptureExport: Sendable, Hashable {
     let frames: UInt64?
     /// True when the video shows the screen reader's speech, drawn and as a subtitle track.
     var captions = false
+    var exportID: String? = nil
 }
 
 /// How a Capture leaves: in its device's frame or as the bare screen, and the frame's look.
@@ -435,14 +437,19 @@ struct DaemonCaptureStore: Sendable {
     }
 
     /// A fresh folder for one export of `captureID`, outside its package.
-    func makeExportFolder(_ captureID: String) throws -> URL {
+    func makeExportFolder(_ captureID: String, exportID: UUID = UUID()) throws -> URL {
         guard DaemonCaptureID.isValid(captureID) else {
             throw TrailError(code: .invalidArgument, message: "Not a Capture id.", details: [.init(key: "captureId", value: captureID)])
         }
-        let folder = exportsDirectory
-            .appendingPathComponent(captureID, isDirectory: true)
-            .appendingPathComponent(DaemonCaptureID.make(at: Date()), isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let parent = exportsDirectory.appendingPathComponent(captureID, isDirectory: true)
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        let folder = parent.appendingPathComponent(exportID.uuidString.lowercased(), isDirectory: true)
+        // The directory itself reserves the attempt, including after its receipt ages out.
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        } catch CocoaError.fileWriteFileExists {
+            throw DaemonCaptureExports.duplicate
+        }
         return folder
     }
 
@@ -450,7 +457,21 @@ struct DaemonCaptureStore: Sendable {
         guard DaemonCaptureID.isValid(captureID) else { return nil }
         let folder = folder(captureID)
         guard FileManager.default.fileExists(atPath: folder.path) else { return nil }
-        return try Self.read(folder)
+        return try Self.readGalleryPackage(folder)
+    }
+
+    /// Only the gallery uses the folder name to resolve a capture by ID. An external copy
+    /// may have any name, but a gallery lookup must read the exact package it requested.
+    private static func readGalleryPackage(_ folder: URL) throws -> DaemonCaptureManifest {
+        let attributes = try FileManager.default.attributesOfItem(atPath: folder.path)
+        guard attributes[.type] as? FileAttributeType == .typeDirectory else {
+            throw TrailError(code: .invalidArgument, message: "The gallery entry is not a capture folder.")
+        }
+        let manifest = try read(folder)
+        guard folder.deletingPathExtension().lastPathComponent == manifest.id else {
+            throw TrailError(code: .invalidArgument, message: "The folder name does not match the capture ID.")
+        }
+        return manifest
     }
 
     /// Every Capture on disk, newest first; a package this reader cannot open is skipped.
@@ -470,7 +491,7 @@ struct DaemonCaptureStore: Sendable {
             .filter { $0.pathExtension == DaemonCaptureFormat.packageExtension }
             .compactMap { package in
                 do {
-                    return try Self.read(package)
+                    return try Self.readGalleryPackage(package)
                 } catch {
                     Self.logger.debug(
                         "Skipping a package this reader cannot open",
@@ -961,7 +982,9 @@ actor DaemonVideoCaptureController {
                     sampleRate: track.sampleRate,
                     channels: track.channels,
                     byteCount: track.byteCount,
-                    durationNanoseconds: track.durationNanoseconds
+                    durationNanoseconds: track.durationNanoseconds,
+                    gaps: track.gaps,
+                    gapsTruncated: track.gapsTruncated
                 ))
             } else {
                 final.video?.sound = media.sound

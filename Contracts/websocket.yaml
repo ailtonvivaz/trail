@@ -1166,7 +1166,7 @@ x-trail-topics:
     payload: "openapi.yaml#/components/schemas/CaptureListResponse (the whole gallery, newest first)"
     source: >-
       re-read when the daemon changes the gallery (a Capture saved, a video started or stopped, a manifest
-      rewritten, an import, a delete; signals within 150 ms are one read) and when a package is added,
+      rewritten, an import, a delete, export progress or completion; signals within 150 ms are one read) and when a package is added,
       removed or renamed in the gallery folder outside Trail (FSEvents on macOS; writes inside a package do
       not count); plus a safety read every 300000 ms on macOS, 30000 ms on a host without folder events
   - name: applications

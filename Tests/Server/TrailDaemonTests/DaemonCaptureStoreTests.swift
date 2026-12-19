@@ -9,6 +9,20 @@ import TrailRuntime
 
 @Suite("Capture package format", .timeLimit(.minutes(1)))
 struct DaemonCaptureStoreTests {
+    @Test("audio interruptions cover the affected milliseconds without overlapping")
+    func audioGapCoverage() throws {
+        let gaps = try DaemonWireMapper.audioGaps([
+            .init(startNanoseconds: 3_900_000, durationNanoseconds: 50_000),
+            .init(startNanoseconds: 1_900_000, durationNanoseconds: 1_900_000),
+            .init(startNanoseconds: 5_000_000, durationNanoseconds: 1_000_000)
+        ])
+        #expect(gaps.map(\.startMilliseconds) == [1, 5])
+        #expect(gaps.map(\.durationMilliseconds) == [3, 1])
+        #expect(throws: TrailError.self) {
+            try DaemonWireMapper.audioGaps([.init(startNanoseconds: .max, durationNanoseconds: 1)])
+        }
+    }
+
     private static let fixtures = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .deletingLastPathComponent()
@@ -132,6 +146,199 @@ struct DaemonCaptureStoreTests {
         #expect(!FileManager.default.fileExists(atPath: folder.path))
         #expect(!FileManager.default.fileExists(atPath: export.path))
         #expect(store.manifests().map(\.id) == [older])
+    }
+
+    @Test("A gallery folder cannot stand in for a different capture ID")
+    func mismatchedGalleryID() throws {
+        let root = try Self.temporaryDirectory()
+        defer { Self.remove(root) }
+        let store = DaemonCaptureStore(directory: root, exportsDirectory: root.appendingPathComponent("exports"))
+        let (id, folder) = try store.makePackage(createdAt: Date())
+        let other = Self.manifest(id: DaemonCaptureID.make(at: Date()))
+        try DaemonCaptureFormat.encoder().encode(other)
+            .write(to: folder.appendingPathComponent(DaemonCaptureFormat.manifestFilename))
+
+        let error = try #require(throws: TrailError.self) { try store.manifest(id) }
+        #expect(error.code == .invalidArgument)
+        #expect(store.manifests() == [])
+        // A standalone package can be named freely.
+        #expect(try DaemonCaptureStore.read(folder).id == other.id)
+    }
+
+    @Test("A gallery entry must be the package itself")
+    func linkedGalleryPackage() throws {
+        let root = try Self.temporaryDirectory()
+        defer { Self.remove(root) }
+        let store = DaemonCaptureStore(
+            directory: root.appendingPathComponent("captures"), exportsDirectory: root.appendingPathComponent("exports")
+        )
+        let (id, folder) = try store.makePackage(createdAt: Date())
+        try store.write(Self.manifest(id: id))
+        let external = root.appendingPathComponent("copy.trailcapture")
+        try FileManager.default.moveItem(at: folder, to: external)
+        try FileManager.default.createSymbolicLink(at: folder, withDestinationURL: external)
+
+        let error = try #require(throws: TrailError.self) { try store.manifest(id) }
+        #expect(error.code == .invalidArgument)
+        #expect(store.manifests() == [])
+    }
+
+    @Test("A different file at the export path never becomes the result of an earlier render")
+    func replacedExport() throws {
+        let root = try Self.temporaryDirectory()
+        defer { Self.remove(root) }
+        let store = DaemonCaptureStore(directory: root, exportsDirectory: root.appendingPathComponent("exports"))
+        let (id, folder) = try store.makePackage(createdAt: Date())
+        let capture = DaemonCaptureStatus(resting: Self.manifest(id: id), directory: folder)
+        var history = DaemonCaptureExports(store: store)
+        let job = try history.begin(capture, exportID: nil)
+        let file = job.folder.appendingPathComponent("Example.png")
+        try Data([42]).write(to: file)
+        let result = DaemonCaptureExport(
+            captureID: id, kind: .image, file: file, width: 1, height: 1, byteCount: 1,
+            codec: nil, durationNanoseconds: nil, frames: nil, exportID: job.exportID
+        )
+        try history.finish(job, result: result)
+        try FileManager.default.moveItem(at: file, to: root.appendingPathComponent("original.png"))
+        try Data([24]).write(to: file)
+
+        let reopened = DaemonCaptureExports(store: store)
+        let receipt = try #require(reopened.includingExports(capture).exports?.first)
+        #expect(receipt.phase == .unavailable)
+        #expect(receipt.result == nil)
+        #expect(receipt.progress == nil)
+    }
+
+    @Test("A replacement package at the original path cannot inherit an active export")
+    func replacedExportSource() throws {
+        let root = try Self.temporaryDirectory()
+        defer { Self.remove(root) }
+        let store = DaemonCaptureStore(directory: root, exportsDirectory: root.appendingPathComponent("exports"))
+        let (id, folder) = try store.makePackage(createdAt: Date())
+        let capture = DaemonCaptureStatus(resting: Self.manifest(id: id), directory: folder)
+        var history = DaemonCaptureExports(store: store)
+        let job = try history.begin(capture, exportID: nil)
+        let file = job.folder.appendingPathComponent("Example.png")
+        try Data([42]).write(to: file)
+        let result = DaemonCaptureExport(
+            captureID: id, kind: .image, file: file, width: 1, height: 1, byteCount: 1,
+            codec: nil, durationNanoseconds: nil, frames: nil, exportID: job.exportID
+        )
+        try FileManager.default.moveItem(at: folder, to: root.appendingPathComponent("original.trailcapture"))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+
+        #expect(history.includingExports(capture).exports == nil)
+        let error = try #require(throws: TrailError.self) { try history.finish(job, result: result) }
+        #expect(error.code == .internal)
+        #expect(!history.isExporting(id))
+        #expect(DaemonCaptureExports(store: store).includingExports(capture).exports == nil)
+    }
+
+    @Test("An export survives a lost reply, belongs to its original package and never reports a moved file")
+    func exportReceipt() throws {
+        let root = try Self.temporaryDirectory()
+        defer { Self.remove(root) }
+        let store = DaemonCaptureStore(directory: root, exportsDirectory: root.appendingPathComponent("exports"))
+        let (id, folder) = try store.makePackage(createdAt: Date())
+        let capture = DaemonCaptureStatus(resting: Self.manifest(id: id), directory: folder)
+        let copy = DaemonCaptureStatus(resting: capture.manifest, directory: root.appendingPathComponent("copy.trailcapture"))
+        let exportID = UUID().uuidString
+        var history = DaemonCaptureExports(store: store)
+        let job = try history.begin(capture, exportID: exportID)
+        let file = job.folder.appendingPathComponent("Example.png")
+        try Data([42]).write(to: file)
+        let result = DaemonCaptureExport(
+            captureID: id, kind: .image, file: file, width: 1, height: 1, byteCount: 1,
+            codec: nil, durationNanoseconds: nil, frames: nil, exportID: exportID
+        )
+        try history.finish(job, result: result)
+
+        let reopened = DaemonCaptureExports(store: store)
+        let receipt = try #require(reopened.includingExports(capture).exports?.first)
+        #expect(receipt.phase == .completed)
+        #expect(receipt.result == result)
+        try FileManager.default.moveItem(at: folder, to: copy.directory)
+        #expect(reopened.includingExports(copy).exports == nil)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        #expect(reopened.includingExports(capture).exports == nil)
+        try FileManager.default.moveItem(at: folder, to: root.appendingPathComponent("replacement.trailcapture"))
+        try FileManager.default.moveItem(at: copy.directory, to: folder)
+        try FileManager.default.moveItem(at: job.folder, to: root.appendingPathComponent("moved"))
+        let unavailable = try #require(reopened.includingExports(capture).exports?.first)
+        #expect(unavailable.phase == .unavailable)
+        #expect(unavailable.result == nil)
+        #expect(throws: DaemonCaptureExports.duplicate) {
+            try history.begin(capture, exportID: exportID.lowercased())
+        }
+    }
+
+    @Test("An interrupted export is terminal even if its writer later returns a file")
+    func interruptedExportCannotBeCompleted() throws {
+        let root = try Self.temporaryDirectory()
+        defer { Self.remove(root) }
+        let store = DaemonCaptureStore(directory: root, exportsDirectory: root.appendingPathComponent("exports"))
+        let (id, folder) = try store.makePackage(createdAt: Date())
+        let capture = DaemonCaptureStatus(resting: Self.manifest(id: id, kind: .video), directory: folder)
+        var history = DaemonCaptureExports(store: store)
+        let job = try history.begin(capture, exportID: nil)
+        job.report(0.80)
+        try history.finish(job, result: nil, interrupted: true)
+        let file = job.folder.appendingPathComponent("Example.mp4")
+        try Data([42]).write(to: file)
+        let late = DaemonCaptureExport(
+            captureID: id, kind: .video, file: file, width: 1, height: 1, byteCount: 1,
+            codec: nil, durationNanoseconds: nil, frames: nil, exportID: job.exportID
+        )
+        #expect(throws: TrailError.self) { try history.finish(job, result: late) }
+        #expect(!history.isExporting(id))
+        let reopened = DaemonCaptureExports(store: store)
+        let receipt = try #require(reopened.includingExports(capture).exports?.first)
+        #expect(receipt.phase == .interrupted)
+        #expect(receipt.result == nil)
+    }
+
+    @Test("Progress is monotonic, a pending file never counts as complete and an export ID is reserved once")
+    func exportInProgress() throws {
+        let root = try Self.temporaryDirectory()
+        defer { Self.remove(root) }
+        let store = DaemonCaptureStore(directory: root, exportsDirectory: root.appendingPathComponent("exports"))
+        let (id, folder) = try store.makePackage(createdAt: Date())
+        let capture = DaemonCaptureStatus(resting: Self.manifest(id: id, kind: .video), directory: folder)
+        var history = DaemonCaptureExports(store: store)
+        let job = try history.begin(capture, exportID: nil)
+        job.report(0.62)
+        job.report(0.10)
+        #expect(history.includingExports(capture).exports?.first?.progress == 62)
+        job.report(1)
+        #expect(history.includingExports(capture).exports?.first?.progress == 99)
+        #expect(throws: DaemonCaptureExports.duplicate) { try history.begin(capture, exportID: job.exportID) }
+        try Data([1]).write(to: job.folder.appendingPathComponent("partial.mp4"))
+        let interrupted = try #require(DaemonCaptureExports(store: store).includingExports(capture).exports?.first)
+        #expect(interrupted.phase == .interrupted)
+        #expect(interrupted.result == nil)
+        try history.finish(job, result: nil)
+        #expect(history.includingExports(capture).exports?.first?.phase == .failed)
+    }
+
+    @Test("Finishing other attempts neither evicts a live export nor permits reuse of an older export folder")
+    func exportRetention() throws {
+        let root = try Self.temporaryDirectory()
+        defer { Self.remove(root) }
+        let store = DaemonCaptureStore(directory: root, exportsDirectory: root.appendingPathComponent("exports"))
+        let (id, folder) = try store.makePackage(createdAt: Date())
+        let capture = DaemonCaptureStatus(resting: Self.manifest(id: id), directory: folder)
+        var history = DaemonCaptureExports(store: store)
+        let live = try history.begin(capture, exportID: nil)
+        var finished: [String] = []
+        for _ in 0...DaemonCaptureExports.recentLimit {
+            let job = try history.begin(capture, exportID: nil)
+            try history.finish(job, result: nil)
+            finished.append(job.exportID)
+        }
+        let receipts = try #require(history.includingExports(capture).exports)
+        #expect(receipts.filter { $0.phase == .rendering }.map(\.exportID) == [live.exportID])
+        #expect(receipts.filter { $0.phase == .failed }.map(\.exportID) == Array(finished.dropFirst().reversed()))
+        #expect(throws: DaemonCaptureExports.duplicate) { try history.begin(capture, exportID: finished[0]) }
     }
 
     @Test("Ids are ULIDs: 26 characters, sorting by time, and never a path")

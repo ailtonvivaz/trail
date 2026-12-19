@@ -10236,6 +10236,14 @@ components:
     CaptureSoundUnavailableReason:
       type: string
       enum: [ios_26_or_earlier, permission_denied, sound_setting_off, android_12_or_earlier, capture_failed]
+    CaptureAudioGap:
+      type: object
+      additionalProperties: false
+      description: A confirmed interruption in audio capture, measured from the start of the video. Recorded silence is not an interruption.
+      required: [startMilliseconds, durationMilliseconds]
+      properties:
+        startMilliseconds: { type: integer, minimum: 0 }
+        durationMilliseconds: { type: integer, minimum: 1 }
     CaptureAudioTrack:
       type: object
       additionalProperties: false
@@ -10258,6 +10266,13 @@ components:
         channels: { type: integer, minimum: 1 }
         byteCount: { type: integer, minimum: 0 }
         durationMilliseconds: { type: integer, minimum: 0 }
+        gaps:
+          type: array
+          items:
+            $ref: "#/components/schemas/CaptureAudioGap"
+        gapsTruncated:
+          type: boolean
+          description: True when more interruptions occurred than the track could retain.
     CaptureVideoSound:
       type: object
       additionalProperties: false
@@ -10443,6 +10458,11 @@ components:
           $ref: "#/components/schemas/CaptureImage"
         video:
           $ref: "#/components/schemas/CaptureVideo"
+        exports:
+          type: array
+          description: Active and recent exports of this package on this host. Reading these receipts never starts an export.
+          items:
+            $ref: "#/components/schemas/CaptureExportStatus"
     CaptureReadRequest:
       type: object
       additionalProperties: false
@@ -10494,6 +10514,9 @@ components:
       additionalProperties: false
       description: Exactly one of `captureId` (in the gallery) and `path` (a package anywhere).
       properties:
+        exportId:
+          type: string
+          description: A UUID chosen before dispatch to identify this attempt if the reply is lost.
         captureId: { type: string, minLength: 1 }
         path:
           type: string
@@ -10522,6 +10545,24 @@ components:
           description: >-
             What the screen reader said during a video, drawn at the bottom of the picture and as a
             subtitle track the player can show (default true; nothing to add when the reader said nothing).
+    CaptureExportStatus:
+      type: object
+      additionalProperties: false
+      required: [exportId, phase, startedAt]
+      properties:
+        exportId: { type: string, minLength: 1 }
+        phase:
+          type: string
+          enum: [rendering, completed, failed, interrupted, unavailable]
+          description: An interrupted export has no confirmed result. An unavailable export completed but its file is no longer at the original path.
+        startedAt: { type: string, format: date-time }
+        progress:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Percentage of the video rendered when known. Only a finished file reaches 100.
+        result:
+          $ref: "#/components/schemas/CaptureExport"
     CaptureExport:
       type: object
       additionalProperties: false
@@ -10544,6 +10585,9 @@ components:
         captions:
           type: boolean
           description: True when the video shows the screen reader's speech, drawn and as a subtitle track.
+        exportId:
+          type: string
+          description: Identifies the export in the capture's recent receipts.
     CaptureExportResponse:
       type: object
       additionalProperties: false

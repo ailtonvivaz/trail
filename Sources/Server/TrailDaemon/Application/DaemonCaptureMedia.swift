@@ -187,12 +187,15 @@ enum DaemonCaptureMedia {
         _ manifest: DaemonCaptureManifest,
         folder: URL,
         options: DaemonCaptureExportOptions,
-        to file: URL
+        to file: URL,
+        progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> DaemonCaptureExport {
         let shell = DaemonCaptureStore.frameArt(manifest, folder: folder).map(deviceShell)
         let style = style(options)
         do {
-            return try await draw(manifest, folder: folder, shell: shell, style: style, options: options, to: file)
+            return try await draw(
+                manifest, folder: folder, shell: shell, style: style, options: options, to: file, progress: progress
+            )
         } catch CaptureExporter.Failure.noFoldModel {
             throw TrailError(
                 code: .capabilityUnavailable,
@@ -215,7 +218,8 @@ enum DaemonCaptureMedia {
         shell: DeviceShell?,
         style: CaptureStyle,
         options: DaemonCaptureExportOptions,
-        to file: URL
+        to file: URL,
+        progress: @escaping @Sendable (Double) -> Void
     ) async throws -> DaemonCaptureExport {
         switch manifest.kind {
         case .image:
@@ -243,7 +247,9 @@ enum DaemonCaptureMedia {
                 throw TrailError(code: .invalidArgument, message: "The video has no recorded frames to export.")
             }
             let codec: VideoCodec = options.codec == .h264 ? .h264 : .hevc
-            try await CaptureExporter.exportFramedVideo(video, shell: shell, style: style, codec: codec, to: file) { _ in }
+            try await CaptureExporter.exportFramedVideo(
+                video, shell: shell, style: style, codec: codec, to: file, progress: progress
+            )
             let size = await videoSize(file)
             return DaemonCaptureExport(
                 captureID: manifest.id,
