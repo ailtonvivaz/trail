@@ -153,6 +153,19 @@ struct TrailClientErrorGuidanceTests {
         #expect(TrailClientError(code: .targetNotFound, message: "x").guidance(for: .mcp)?.contains("matches") == true)
     }
 
+    @Test("An unconfirmed export points to the host's files on both surfaces")
+    func exportTimeout() {
+        let error = TrailClientError(
+            code: .timeout,
+            message: "Raw transport error.",
+            details: [.init(key: "reason", value: "capture_export_timeout")]
+        )
+        let guidance = "The export may still be running. On the Mac running Trail, check "
+            + "capture-exports/<capture ID> in Trail's data folder for a completed file before starting another export."
+        #expect(error.guidance(for: .cli) == guidance)
+        #expect(error.guidance(for: .mcp) == guidance)
+    }
+
     @Test("the loop's errors each have their own short guidance on both surfaces", arguments: [
         TrailClientErrorCode.targetNotFound, .targetAmbiguous, .runnerUnavailable,
         .timeout, .actionOutcomeUnknown, .daemonUnavailable,

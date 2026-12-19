@@ -3992,6 +3992,19 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
                 throw GeneratedModelMapper.clientError(try response.body.json.error)
             }
         } catch {
+            // The transport may stop waiting while the daemon is still writing the export.
+            let cause = (error as? OpenAPIRuntime.ClientError)?.underlyingError ?? error
+            let code = (cause as? URLError)?.code
+            if cause is CancellationError || code == .cancelled {
+                throw normalize(CancellationError())
+            }
+            if code == .timedOut {
+                throw TrailClientError(
+                    code: .timeout,
+                    message: "Timed out waiting for the export to finish.",
+                    details: [.init(key: "reason", value: "capture_export_timeout")]
+                )
+            }
             throw normalize(error)
         }
     }

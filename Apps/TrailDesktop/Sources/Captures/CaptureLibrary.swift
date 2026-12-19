@@ -650,7 +650,9 @@ final class CaptureLibrary {
             try CaptureFilePublisher.save(.file(URL(fileURLWithPath: export.path), consume: true), replacing: url)
             if reveal { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         } catch {
-            lastError = error.localizedDescription
+            lastError = error is TrailClientError
+                ? String(localized: TrailErrorWording.message(for: error))
+                : error.localizedDescription
             DesktopLog.runtime.error("Capture export failed error=\(error: error)")
         }
     }
