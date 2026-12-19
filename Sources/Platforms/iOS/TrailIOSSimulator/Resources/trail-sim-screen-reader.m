@@ -16,6 +16,7 @@
 // Requests (`op`):
 //   status                      {enabled, server, stale}
 //   enabled                     reads the setting without calling the VoiceOver server
+//   restoreAppAccess            {restored}: resume app accessibility for the host tree, leaving VoiceOver off
 //   enable / disable            {enabled, previous}; enable first marks the "VoiceOver gestures"
 //                               alert as read, or it holds the cursor until a reboot
 //   commands {names:[…]}        {supported:[…]}: which VOSCommand names this runtime has
@@ -228,6 +229,21 @@ static NSDictionary *setEnabled(BOOL enabled) {
   return @{@"ok" : @YES, @"enabled" : @(getter() != 0), @"previous" : @(previous)};
 }
 
+static NSDictionary *restoreAppAccess(void) {
+  void *handle = accessibilityLibrary();
+  int (*voiceOver)(void) = voiceOverGetter();
+  int (*enabled)(void) = handle ? dlsym(handle, "_AXSApplicationAccessibilityEnabled") : NULL;
+  void (*setEnabled)(int) = handle ? dlsym(handle, "_AXSApplicationAccessibilitySetEnabled") : NULL;
+  if (!setEnabled && handle) setEnabled = dlsym(handle, "_AXSSetApplicationAccessibilityEnabled");
+  if (!voiceOver || !enabled || !setEnabled) {
+    return failure(@"Application accessibility is not available");
+  }
+  deliverPendingNotifications();
+  if (voiceOver() || enabled()) return @{@"ok": @YES, @"restored": @NO};
+  setEnabled(1);
+  return @{@"ok": @YES, @"restored": @(enabled() != 0)};
+}
+
 static NSDictionary *supportedCommands(NSArray *names) {
   Class cls = NSClassFromString(@"VOSCommand");
   NSMutableArray *supported = [NSMutableArray array];
@@ -344,6 +360,7 @@ static void startRestartWatch(void) {
 static NSDictionary *answerOp(NSDictionary *request) {
   NSString *op = [request[@"op"] isKindOfClass:NSString.class] ? request[@"op"] : @"";
   BOOL settingOnly = [op isEqualToString:@"status"] || [op isEqualToString:@"enabled"]
+      || [op isEqualToString:@"restoreAppAccess"]
       || [op isEqualToString:@"enable"] || [op isEqualToString:@"disable"]
       || [op isEqualToString:@"speechRate"] || [op isEqualToString:@"setSpeechRate"]
       || [op isEqualToString:@"captionPanel"] || [op isEqualToString:@"setCaptionPanel"];
@@ -356,6 +373,7 @@ static NSDictionary *answerOp(NSDictionary *request) {
     }
     if ([op isEqualToString:@"enable"]) return setEnabled(YES);
     if ([op isEqualToString:@"disable"]) return setEnabled(NO);
+    if ([op isEqualToString:@"restoreAppAccess"]) return restoreAppAccess();
     if ([op isEqualToString:@"speechRate"]) return speechRate();
     if ([op isEqualToString:@"setSpeechRate"]) return setSpeechRate(request[@"rate"]);
     if ([op isEqualToString:@"captionPanel"]) return captionPanel();

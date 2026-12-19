@@ -14,10 +14,16 @@ extension IOSSimulatorToolsProvider: AccessibilityToolProvider {
     ) async throws -> AccessibilityTreePayload {
         try requireAccessibilityContext(context)
         let geometry = try await context.access.screenGeometry().geometry
-        let report = try await accessibilityInspector.captureTreeReport(
-            deviceUDID: context.deviceID.nativeIdentifier,
-            geometry: geometry
-        )
+        let report = try await IOSSimulatorAccessibilityRead.recoveringStaleRoot {
+            try await accessibilityInspector.captureTreeReport(
+                deviceUDID: context.deviceID.nativeIdentifier,
+                geometry: geometry
+            )
+        } restore: {
+            try await context.access.withPlatformConnection(as: (any IOSScreenReaderConnection).self) {
+                try await $0.voiceOverController().restoreAppAccess()
+            }
+        }
         // Each node's owner is its guest process's bundle: an alert or remote view from another
         // process stays visible and filterable. One lookup per process, not per node, and the
         // same attribution Perception reads the app with (`IOSAccessibilityTree.attributed`).

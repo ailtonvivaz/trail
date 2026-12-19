@@ -31,7 +31,8 @@ public actor IOSSimulatorVoiceOver {
         // v7: `speechRate`/`setSpeechRate` (v8: by AXSettings; v9: fresh reads). v10: no speech journal, `speech` and
         // `follow` gone (speech comes from VoiceOver's log). v11: `status` says whether the helper is stale.
         // v12: `captionPanel`/`setCaptionPanel`. v13: setting-only read for touch dispatch.
-        version: "v13",
+        // v14: restore application accessibility independently of VoiceOver.
+        version: "v14",
         frameworks: ["Foundation"],
         entitlements: ["com.apple.accessibility.api"],
         deploymentTarget: "17.0"
@@ -129,6 +130,10 @@ public actor IOSSimulatorVoiceOver {
             throw TrailError(code: .protocolMismatch, message: "The VoiceOver helper did not report whether VoiceOver is on.")
         }
         return enabled
+    }
+
+    package func restoreAppAccess() async throws -> Bool {
+        try await request(["op": "restoreAppAccess"])["restored"] as? Bool == true
     }
 
     private func startStatus() async throws -> IOSSimulatorVoiceOverStart.Status {
@@ -476,6 +481,36 @@ extension IOSSimulatorVoiceOver {
                 "VoiceOver restore failed device=\(self.deviceUDID, privacy: .id) moment=\(String(describing: moment), privacy: .private) cause=\(error: error)"
             )
             return false
+        }
+    }
+}
+
+/// Turning off VoiceOver can also turn off application accessibility for subsequently launched
+/// apps. A stale root is the signal to check that setting. Only retry a read, never the input.
+package enum IOSSimulatorAccessibilityRead {
+    package static func recoveringStaleRoot<Value: Sendable>(
+        isolation: isolated (any Actor)? = #isolation,
+        read: () async throws -> Value,
+        restore: () async throws -> Bool
+    ) async throws -> Value {
+        do {
+            return try await read()
+        } catch let stale as TrailError where stale.code == .capabilityUnavailable
+            && stale.details.contains(.init(key: "diagnostic", value: "ios_accessibility_root_stale"))
+        {
+            try Task.checkCancellation()
+            let restored: Bool
+            do {
+                restored = try await restore()
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                IOSSimulatorLog.runtime.debug("Application accessibility could not be restored error=\(error: error)")
+                throw stale
+            }
+            guard restored else { throw stale }
+            try Task.checkCancellation()
+            return try await read()
         }
     }
 }

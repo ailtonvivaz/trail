@@ -58,3 +58,55 @@ struct IOSSimulatorVoiceOverTouchTests {
         try await session.requireVoiceOverTouchAvailable()
     }
 }
+
+@Suite("Simulator accessibility after VoiceOver stops")
+struct IOSSimulatorAccessibilityReadTests {
+    private static let stale = TrailError(
+        code: .capabilityUnavailable,
+        message: "No root frame",
+        details: [.init(key: "diagnostic", value: "ios_accessibility_root_stale")]
+    )
+
+    @Test("Only a successful restoration allows one fresh read", arguments: [true, false])
+    func recovery(_ restored: Bool) async throws {
+        let reads = Mutex(0)
+        let attempts = Mutex(0)
+        do {
+            let value = try await IOSSimulatorAccessibilityRead.recoveringStaleRoot {
+                if reads.withLock({ $0 += 1; return $0 }) == 1 { throw Self.stale }
+                return "fresh"
+            } restore: {
+                attempts.withLock { $0 += 1 }
+                return restored
+            }
+            #expect(restored)
+            #expect(value == "fresh")
+        } catch let error as TrailError {
+            #expect(!restored)
+            #expect(error.details == Self.stale.details)
+        }
+        #expect(reads.withLock { $0 } == (restored ? 2 : 1))
+        #expect(attempts.withLock { $0 } == 1)
+    }
+
+    @Test("A persistently stale root or another failure stays unavailable", arguments: [true, false])
+    func unresolved(_ stale: Bool) async throws {
+        let failure = stale ? Self.stale : TrailError(code: .capabilityUnavailable, message: "No inspector")
+        let attempts = Mutex(0)
+        let reads = Mutex(0)
+        do {
+            let _: Int = try await IOSSimulatorAccessibilityRead.recoveringStaleRoot {
+                reads.withLock { $0 += 1 }
+                throw failure
+            } restore: {
+                attempts.withLock { $0 += 1 }
+                return true
+            }
+            Issue.record("Expected an unavailable tree")
+        } catch let error as TrailError {
+            #expect(error.details == failure.details)
+        }
+        #expect(attempts.withLock { $0 } == (stale ? 1 : 0))
+        #expect(reads.withLock { $0 } == (stale ? 2 : 1))
+    }
+}

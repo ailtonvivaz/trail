@@ -464,7 +464,12 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
         let started = DispatchTime.now().uptimeNanoseconds
         let geometry = try await screenGeometry()
         let geometryDone = DispatchTime.now().uptimeNanoseconds
-        let tree = try await reader.perceptionTree(deviceID: deviceID.nativeIdentifier, geometry: geometry).attributed()
+        let tree = try await IOSSimulatorAccessibilityRead.recoveringStaleRoot {
+            try self.requireAvailable()
+            return try await reader.perceptionTree(deviceID: self.deviceID.nativeIdentifier, geometry: geometry).attributed()
+        } restore: {
+            try await self.voiceOver?.restoreAppAccess() == true
+        }
         let readDone = DispatchTime.now().uptimeNanoseconds
         try requireAvailable()
         let observation = try IOSAccessibilityPerceptionMapper.observation(tree, applicationID: request.applicationID)
