@@ -153,6 +153,27 @@ struct TrailClientInputWireTests {
         }
     }
 
+    @Test("A directed tap can dismiss a system surface without relaxing wait provenance")
+    func dismissedSurface() throws {
+        var result = sampleSynchronizationResult(terminal: .settled)
+        result.terminalSnapshot?.applicationId = "com.example.returned"
+        let output = sampleInputOutput(synchronization: result)
+        guard case let .ok(ok) = output, case let .json(response) = ok.body else {
+            Issue.record("Expected a tap receipt")
+            return
+        }
+        let receipt = try GeneratedModelMapper.actionReceipt(response)
+        #expect(receipt.synchronization?.terminalSnapshot?.applicationID == "com.example.returned")
+        #expect(throws: TrailClientError.self) { try GeneratedModelMapper.synchronizationResult(result) }
+        #expect(throws: TrailClientError.self) {
+            try GeneratedModelMapper.synchronizationResult(result, afterTapOn: "com.example.other")
+        }
+        result.terminalSnapshot?.generation = 4
+        #expect(throws: TrailClientError.self) {
+            try GeneratedModelMapper.synchronizationResult(result, afterTapOn: inputApplicationID)
+        }
+    }
+
     @Test("Synchronized Input and explicit wait carry the same typed policy and result")
     func synchronizationWire() async throws {
         let inputAPI = InputCoreAPIStub(output: sampleInputOutput(

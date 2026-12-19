@@ -172,6 +172,100 @@ struct ApplicationContextTests {
         await context.stop()
     }
 
+    @Test("When a tapped system dialog leaves, completion reads the same agent's app")
+    func systemDialogReturnsToSelection() async throws {
+        let (context, connection, completion) = try await dialogCompletion()
+        await connection.enqueuePull(try observation(app: "app.fixture", generation: 1, sequence: 2, at: 1))
+        let app = try ElementWaitFixture.snapshot([.button(label: "Done")])
+        let read: @Sendable (PerceptionRequest) async throws -> PerceptionSnapshot = { request in
+            if request.applicationID == "com.example.system" {
+                throw TrailError(code: .applicationNotForeground, message: "Dialog closed.", retryable: true)
+            }
+            #expect(request.applicationID == app.applicationID)
+            return app
+        }
+
+        let first = try await completion.capture(read)
+        #expect(first == app)
+        let second = try await completion.capture { request in
+            #expect(request.applicationID == app.applicationID)
+            return app
+        }
+        #expect(second == app)
+        #expect(await context.snapshot().selectedApplicationID == "com.example.other")
+        await context.stop()
+    }
+
+    @Test("A different foreground or generation cannot complete the dialog tap", arguments: [
+        ("com.example.other", UInt64(1)),
+        ("app.fixture", UInt64(2)),
+    ])
+    func unexpectedDialogDestination(app: String, generation: UInt64) async throws {
+        let (context, connection, completion) = try await dialogCompletion()
+        await connection.enqueuePull(try observation(app: app, generation: generation, sequence: 2, at: 1))
+        let gone = TrailError(code: .applicationNotForeground, message: "Dialog closed.", retryable: true)
+        let failure = await #expect(throws: TrailError.self) {
+            try await completion.capture { request in
+                #expect(request.applicationID == "com.example.system")
+                throw gone
+            }
+        }
+        #expect(failure?.code == .applicationContextChanged)
+        #expect(failure?.retryable == false)
+        await context.stop()
+    }
+
+    @Test("A second system surface cannot stand in for the returning app")
+    func anotherDialogCoversSelection() async throws {
+        let (context, connection, completion) = try await dialogCompletion()
+        await connection.enqueuePull(try observation(app: "app.fixture", generation: 1, sequence: 2, at: 1))
+        let covered = try ElementWaitFixture.snapshot([.button(label: "Done")], systemOwner: "com.example.next")
+        let failure = await #expect(throws: TrailError.self) {
+            try await completion.capture { request in
+                if request.applicationID == "com.example.system" {
+                    throw TrailError(code: .applicationNotForeground, message: "Dialog closed.", retryable: true)
+                }
+                return covered
+            }
+        }
+        #expect(failure?.code == .applicationContextChanged)
+        await context.stop()
+    }
+
+    @Test("A crash while reading the system surface is never a dismissal")
+    func dialogCrash() async throws {
+        let (context, connection, completion) = try await dialogCompletion()
+        await connection.enqueuePull(try observation(app: "app.fixture", generation: 1, sequence: 2, at: 1))
+        let crash = TrailError(code: .applicationCrashed, message: "App crashed.")
+        await #expect(throws: crash) {
+            try await completion.capture { request in
+                #expect(request.applicationID == "com.example.system")
+                throw crash
+            }
+        }
+        await context.stop()
+    }
+
+    private func dialogCompletion() async throws -> (
+        SessionApplicationContext, TestApplicationContextConnection, SystemSurfaceCompletion
+    ) {
+        let owner = "com.example.system"
+        let dialog = try ApplicationContextObservation(
+            surface: .systemUI(owner: owner), generation: 1, sequence: 1, observedAtMonotonicNanoseconds: 0
+        )
+        let connection = try TestApplicationContextConnection(initial: dialog)
+        let context = SessionApplicationContext(connection: connection, clock: FakeRuntimeClock(now: 0))
+        try await context.start()
+        let agent = ApplicationSelectionKey.agent(.cli, "client")
+        _ = try await context.select(.identifier("com.example.other"))
+        _ = try await context.select(.identifier("app.fixture"), for: agent)
+        let snapshot = await context.snapshot(for: agent)
+        let focus = try snapshot.focus(requested: owner, reading: false, context: context)
+        let action = InputAction.element(.tap(application: .identifier(owner), query: try ElementQuery(value: "Deny")))
+        let completion = try #require(SystemSurfaceCompletion(focus: focus, action: action, selection: agent))
+        return (context, connection, completion)
+    }
+
     @Test("Awaiting an app in front pulls until it is observed")
     func awaitForegroundPullsUntilObserved() async throws {
         let clock = FakeRuntimeClock(now: 0)
