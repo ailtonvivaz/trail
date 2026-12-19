@@ -76,6 +76,8 @@ final class RemoteDeviceWorkspace {
     }
     /// Watch-only mirror of the Session another Trail on the paired Mac holds on this device.
     private(set) var watchStream: MirrorStreamSession?
+    /// The other Trail let go of the device: the next resume reopens a stream that failed while it held it.
+    private var reopensAfterOtherTrail = false
     /// The fold driver while a foldable's fold is followed (its mirror shows, the Mac said it
     /// folds); nil for any other device, with sample data, or before the Mac said so.
     private(set) var foldDriver: FoldDeviceDriver?
@@ -269,8 +271,10 @@ final class RemoteDeviceWorkspace {
         if device.isActive != previous.isActive {
             if device.isActive { resume() } else { end() }
         } else if previous.heldByOtherTrail != nil, device.heldByOtherTrail == nil, device.isActive {
+            reopensAfterOtherTrail = true
             resume()
         } else if previous.heldByOtherTrail == nil, device.heldByOtherTrail != nil {
+            reopensAfterOtherTrail = false
             end()
         }
     }
@@ -444,7 +448,14 @@ final class RemoteDeviceWorkspace {
             }
             return
         }
-        session.start()
+        // The stream failed with `device_in_use` while the other Trail held the device, and a
+        // failed stream ignores `start`: reopen it once the device is back.
+        if reopensAfterOtherTrail, case .failed = session.state {
+            session.retry()
+        } else {
+            session.start()
+        }
+        reopensAfterOtherTrail = false
         followFold()
         followRotationLock()
     }

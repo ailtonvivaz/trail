@@ -87,25 +87,25 @@ public enum AgentBarFit: Equatable, Sendable {
 public struct AgentControlPill: View {
     /// Who the pill names: the symbol and color it shows them with, and their name.
     public struct Holder: Equatable, Sendable {
-        public var symbolName: String
+        public var systemImage: String
         public var color: MirrorPlatformColor
         public var name: String
 
-        public init(symbolName: String, color: MirrorPlatformColor, name: String) {
-            self.symbolName = symbolName
+        public init(systemImage: String, color: MirrorPlatformColor, name: String) {
+            self.systemImage = systemImage
             self.color = color
             self.name = name
         }
 
         public init(agent: DeviceDriver) {
             let brand = DriverAppearance.brand(for: agent.client)
-            self.init(symbolName: brand.symbolName, color: brand.color, name: agent.client.displayName)
+            self.init(systemImage: brand.symbolName, color: brand.color, name: agent.client.displayName)
         }
 
         /// Another Trail on this Mac, named as the person tells it apart (its worktree or data
         /// folder), with the symbol the device list gives a device another Trail uses.
         public static func otherTrail(named name: String) -> Holder {
-            Holder(symbolName: "person.2.fill", color: .systemOrange, name: name)
+            Holder(systemImage: "person.2.fill", color: .systemOrange, name: name)
         }
     }
 
@@ -157,7 +157,7 @@ public struct AgentControlPill: View {
     }
 
     private var brand: (symbolName: String, color: MirrorPlatformColor) {
-        (holder.symbolName, holder.color)
+        (holder.systemImage, holder.color)
     }
 
     private var agentName: String {
