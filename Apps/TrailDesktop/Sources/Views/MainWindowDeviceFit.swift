@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TrailAppUI
 
 /// What the main window sizes itself from: the device and the shape its shell is drawn in now
 /// (`DeviceWorkspaceController.drawnShape`). A change of it (another device, a turn, a foldable's

@@ -4,10 +4,12 @@ import SwiftUI
 import TrailAppUI
 
 /// One window per detached device (`DesktopAppState.detachDevice`): the device's canvas without
-/// the app pill, sidebar or inspector. Uses a native unified title bar (`window.title`,
-/// `window.subtitle`, traffic lights) paired with an `NSTitlebarAccessoryViewController(.right)`
-/// so trailing controls fold cleanly into `⋯` without AppKit's `»` overflow chevron, and opens
-/// fitted to the device's ideal shape while allowing free resize down to a compact minimum.
+/// the app pill, sidebar or inspector. It is dressed by the person's choice (`DetachedWindowStyle`,
+/// `DetachedWindowBehavior`): the window's own bar or a glass capsule over the device, always shown
+/// or only while the pointer is near. The window's own bar is a unified title bar paired with an
+/// `NSTitlebarAccessoryViewController(.right)` so trailing controls fold cleanly into `⋯` without
+/// AppKit's `»` overflow chevron. It opens fitted to the device's ideal shape and resizes freely
+/// down to a compact minimum.
 @MainActor
 final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
     private let state: DesktopAppState
@@ -15,14 +17,16 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
     private var windows: [String: NSWindow] = [:]
     private var minimums: [String: DetachedWindowMinimum] = [:]
     private var accessories: [String: DetachedTitlebarAccessory] = [:]
+    private var chromes: [String: DetachedChromeModel] = [:]
+    private var autoHides: [String: DetachedChromeAutoHide] = [:]
     /// The shape each window was last fitted to: an observation that fires for a write of the
     /// same value (an agent acting rewrites the workspace's state) must not undo the owner's resize.
     private var shapes: [String: WindowShape] = [:]
 
     /// The title bar's height over the content (`fullSizeContentView`).
     static let titlebarHeight: CGFloat = 52
-    /// Minimum width for traffic lights and trailing controls.
-    private static let toolbarMinimumWidth: CGFloat = 210
+    /// Minimum width for the title and trailing controls.
+    private static let toolbarMinimumWidth: CGFloat = 200
     /// The controls row: pill height plus the detached spacing above and margin under it.
     private static var controlsHeight: CGFloat {
         38 + DeviceCanvasView.detachedControlsSpacing + DeviceCanvasView.detachedBottomMargin
@@ -44,22 +48,32 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
         guard let workspace = state.detachedWorkspaces[deviceID] else { return }
         let minimum = DetachedWindowMinimum()
         minimums[deviceID] = minimum
+        let chrome = DetachedChromeModel()
+        chromes[deviceID] = chrome
+        let focusMainWindow = focusMainWindow
+        let state = state
         let host = NSHostingController(
             rootView: DetachedDeviceView(
                 state: state,
                 deviceID: deviceID,
-                minimum: minimum
+                minimum: minimum,
+                chrome: chrome,
+                onReattach: {
+                    state.attachAndSelectDevice(deviceID)
+                    focusMainWindow()
+                }
             )
             .environment(state.captures)
         )
         // The hosting controller owns the window's minimum: it comes from the view's min frame.
         host.sizingOptions = [.minSize]
-        let window = NSWindow(contentViewController: host)
+        let window = DetachedDeviceWindow(contentViewController: host)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
-        // Empty unified toolbar keeps the 52 pt titlebar height and native title/subtitle while
-        // trailing controls live in `DetachedTitlebarAccessory` so AppKit never collapses `⋯` into `»`.
+        // Empty unified toolbar keeps the 52 pt title bar while trailing controls live in
+        // `DetachedTitlebarAccessory` so AppKit never collapses `⋯` into `»`. The capsule style
+        // drops it (`DetachedChromeAutoHide`).
         window.toolbar = NSToolbar(identifier: "DetachedDevice")
         window.isReleasedWhenClosed = false
         window.delegate = self
@@ -70,14 +84,16 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
         let accessory = DetachedTitlebarAccessory(
             state: state,
             deviceID: deviceID,
+            chrome: chrome,
             window: window,
             focusMainWindow: focusMainWindow
         )
         window.addTitlebarAccessoryViewController(accessory)
         accessories[deviceID] = accessory
+        autoHides[deviceID] = DetachedChromeAutoHide(window: window, model: chrome, accessoryView: accessory.view)
 
         let autosave = "DetachedDevice \(deviceID)"
-        fit(window, workspace: workspace, minimum: minimum, turning: false)
+        fit(window, workspace: workspace, minimum: minimum, chrome: chrome, turning: false)
         window.setFrameAutosaveName(autosave)
         if !window.setFrameUsingName(autosave) {
             if let area = (NSApp.mainWindow?.screen ?? NSScreen.main)?.visibleFrame {
@@ -99,8 +115,7 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
 
     func close(_ deviceID: String) {
         guard let window = windows.removeValue(forKey: deviceID) else { return }
-        minimums[deviceID] = nil
-        accessories[deviceID] = nil
+        release(deviceID)
         window.close()
     }
 
@@ -122,10 +137,16 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
               let deviceID = windows.first(where: { $0.value === window })?.key
         else { return }
         windows[deviceID] = nil
-        minimums[deviceID] = nil
-        accessories[deviceID] = nil
+        release(deviceID)
         // Closing the window is going back: the device returns to the main window.
         state.attachDevice(deviceID)
+    }
+
+    private func release(_ deviceID: String) {
+        minimums[deviceID] = nil
+        accessories[deviceID] = nil
+        chromes[deviceID] = nil
+        autoHides.removeValue(forKey: deviceID)?.stop()
     }
 
     /// Opens fitted to the device's ideal shape, then allows free resize down to the compact
@@ -134,12 +155,14 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
         _ window: NSWindow,
         workspace: DeviceWorkspaceController,
         minimum: DetachedWindowMinimum,
+        chrome: DetachedChromeModel,
         turning: Bool,
         resizesWindow: Bool = true
     ) {
         let visibleHeight = (window.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
         let compactRow: CGFloat = workspace.device.platform == .android ? 200 : 170
-        let minWidth = max(compactRow + DeviceCanvasView.margin * 2, Self.toolbarMinimumWidth)
+        let sideMargin = DeviceCanvasLayout.buttonIconMargin
+        let minWidth = max(compactRow + sideMargin * 2, Self.toolbarMinimumWidth)
         window.contentResizeIncrements = NSSize(width: 1, height: 1)
 
         if workspace.isFoldable {
@@ -159,8 +182,8 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
             ? NSSize(width: long, height: long * upright)
             : NSSize(width: long * upright, height: long)
         let base = NSSize(
-            width: max(shell.width, 300) + DeviceCanvasView.margin * 2,
-            height: shell.height + Self.controlsHeight + Self.titlebarHeight
+            width: max(shell.width, 300) + sideMargin * 2,
+            height: shell.height + Self.controlsHeight + chrome.topChrome
         )
         let minHeight: CGFloat = workspace.screenShowsWide ? 260 : 380
         minimum.size = CGSize(width: minWidth, height: minHeight)
@@ -201,7 +224,8 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
             Task { @MainActor in
                 guard let self, let window, self.windows[deviceID] === window,
                       let workspace = self.state.detachedWorkspaces[deviceID],
-                      let minimum = self.minimums[deviceID]
+                      let minimum = self.minimums[deviceID],
+                      let chrome = self.chromes[deviceID]
                 else { return }
                 window.title = workspace.device.name
                 window.subtitle = workspace.device.runtimeDisplayName ?? ""
@@ -211,7 +235,7 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
                 // Only a turn or a fold changes the window's size; a new shell or a rename only
                 // refreshes the minimum, so a window the owner made smaller stays as they left it.
                 let reshapes = previous.map { $0.wide != current.wide || $0.foldable != current.foldable } ?? true
-                self.fit(window, workspace: workspace, minimum: minimum, turning: true, resizesWindow: reshapes)
+                self.fit(window, workspace: workspace, minimum: minimum, chrome: chrome, turning: true, resizesWindow: reshapes)
             }
         }
         shapes[deviceID] = shape
@@ -226,27 +250,29 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
     }
 }
 
-/// Official AppKit `.right` titlebar accessory for detached device windows: keeps native
-/// `window.title`, `window.subtitle`, and traffic lights while showing `[ pip.exit | ⋯ ]` when
-/// wide (`>= 270 pt`), folding "Return to Main Window" into `⋯` when narrow (`245–269 pt`), and
-/// hiding the truncated title (`< 245 pt`) while surfacing the device header inside `⋯`.
+/// Official AppKit `.right` titlebar accessory for detached device windows: `[ pip.exit | ⋯ ]`, folding
+/// "Return to Main Window" into `⋯` when narrow, so AppKit never collapses `⋯` into its `»` chevron. The
+/// native title is hidden (AppKit leaves it where the traffic lights ended): the title is drawn by
+/// `DetachedDeviceView`, which truncates it and never drops it.
 @MainActor
-private final class DetachedTitlebarAccessory: NSTitlebarAccessoryViewController {
+final class DetachedTitlebarAccessory: NSTitlebarAccessoryViewController {
     @Observable
     final class Model {
         var compact = false
-        var titleHidden = false
     }
 
     private let model = Model()
+    private let chrome: DetachedChromeModel
     private var resizeObserver: (any NSObjectProtocol)?
 
     init(
         state: DesktopAppState,
         deviceID: String,
+        chrome: DetachedChromeModel,
         window: NSWindow,
         focusMainWindow: @escaping () -> Void
     ) {
+        self.chrome = chrome
         super.init(nibName: nil, bundle: nil)
         layoutAttribute = .right
         let reattach: @MainActor () -> Void = {
@@ -258,6 +284,7 @@ private final class DetachedTitlebarAccessory: NSTitlebarAccessoryViewController
                 state: state,
                 deviceID: deviceID,
                 model: model,
+                preferences: chrome.preferences,
                 onReattach: reattach
             )
         )
@@ -288,15 +315,17 @@ private final class DetachedTitlebarAccessory: NSTitlebarAccessoryViewController
 
     private func updateLayout(for window: NSWindow, force: Bool) {
         let width = window.frame.width
-        let shouldCompact = width < 270
-        let shouldHideTitle = width < 245
-        if force || model.titleHidden != shouldHideTitle {
-            model.titleHidden = shouldHideTitle
-            window.titleVisibility = shouldHideTitle ? .hidden : .visible
-        }
+        // The traffic lights are gone: the controls fold into `⋯` only below 200 pt.
+        let shouldCompact = width < 200
+        // The title takes what the controls leave (16 pt in, 8 pt before them) and truncates.
+        let slotWidth: CGFloat = shouldCompact ? 54 : 92
+        let room = width - slotWidth - DetachedTitle.leading - 8
+        if chrome.titleRoom != room { chrome.titleRoom = room }
+        window.titleVisibility = .hidden
         guard force || model.compact != shouldCompact else { return }
         model.compact = shouldCompact
-        let slotWidth: CGFloat = shouldCompact ? 54 : 92
+        // AppKit sizes `.right` accessories from `view.frame.width`: keep it exact so the glass
+        // never clips on the right edge when toggling between one and two buttons.
         view.setFrameSize(NSSize(width: slotWidth, height: max(view.frame.height, DetachedDeviceWindows.titlebarHeight)))
     }
 }
@@ -305,6 +334,7 @@ private struct DetachedTitlebarControls: View {
     @Bindable var state: DesktopAppState
     let deviceID: String
     let model: DetachedTitlebarAccessory.Model
+    let preferences: DetachedWindowPreferences
     let onReattach: @MainActor () -> Void
     @Namespace private var glass
 
@@ -316,15 +346,6 @@ private struct DetachedTitlebarControls: View {
 
     var body: some View {
         if let workspace = state.detachedWorkspaces[deviceID] {
-            let headerTitle: String? = if model.titleHidden {
-                if let runtime = workspace.device.runtimeDisplayName, !runtime.isEmpty {
-                    "\(workspace.device.name) · \(runtime)"
-                } else {
-                    workspace.device.name
-                }
-            } else {
-                nil
-            }
             GlassEffectContainer(spacing: 8) {
                 ControlPill(glass: ("detachedToolbar", glass)) {
                     if !model.compact {
@@ -333,8 +354,8 @@ private struct DetachedTitlebarControls: View {
                     }
                     DeviceActionsMenu(
                         workspace: workspace,
-                        headerTitle: headerTitle,
-                        onReattach: foldedReattach
+                        onReattach: foldedReattach,
+                        windowPreferences: preferences
                     )
                 }
             }
@@ -354,13 +375,17 @@ final class DetachedWindowMinimum {
 }
 
 /// The detached device's canvas. Reads the workspace from the state so a new daemon boot's
-/// workspace replaces the old one in place.
+/// workspace replaces the old one in place. In the capsule style the device starts under the
+/// capsule; in the background style the title sits in the title bar.
 struct DetachedDeviceView: View {
     @Bindable var state: DesktopAppState
     let deviceID: String
     let minimum: DetachedWindowMinimum
+    let chrome: DetachedChromeModel
+    let onReattach: () -> Void
 
     var body: some View {
+        let capsule = chrome.usesCapsule
         Group {
             if let workspace = state.detachedWorkspaces[deviceID] {
                 DetachedDeviceCanvas(workspace: workspace, state: state)
@@ -372,8 +397,31 @@ struct DetachedDeviceView: View {
         // The window adds the title bar's inset on top of the view's minimum.
         .frame(
             minWidth: minimum.size?.width,
-            minHeight: minimum.size.map { $0.height - DetachedDeviceWindows.titlebarHeight }
+            minHeight: minimum.size.map { $0.height - chrome.topChrome }
         )
+        // The capsule has no title bar: the device starts under it.
+        .padding(.top, capsule ? DetachedCapsuleBar.deviceTop : 0)
+        .overlay(alignment: .top) {
+            if capsule, let workspace = state.detachedWorkspaces[deviceID] {
+                DetachedCapsuleBar(workspace: workspace, chrome: chrome, onReattach: onReattach)
+                    .frame(width: chrome.shellWidth > 0 ? chrome.shellWidth : nil)
+                    .padding(.top, DetachedCapsuleBar.top)
+            }
+        }
+        // The background style: the title at the window's leading edge, in the title bar.
+        .overlay(alignment: .topLeading) {
+            if !capsule, let workspace = state.detachedWorkspaces[deviceID] {
+                DetachedTitle(workspace: workspace)
+                    .frame(maxWidth: max(0, chrome.titleRoom), alignment: .leading)
+                    .frame(height: DetachedDeviceWindows.titlebarHeight)
+                    .padding(.leading, DetachedTitle.leading)
+                    .opacity(chrome.titleVisible ? 1 : 0)
+                    // Up into the title bar's strip, above the canvas's safe area.
+                    .ignoresSafeArea(.container, edges: .top)
+            }
+        }
+        .ignoresSafeArea(.container, edges: capsule ? .top : [])
+        .environment(\.detachedChrome, chrome)
     }
 }
 
@@ -411,22 +459,16 @@ struct DeviceButtonsMenu: View {
 /// (`DeviceDetailToolbar`) and in a detached window's. Only the main window's offers Stop Using.
 struct DeviceActionsMenu: View {
     @Bindable var workspace: DeviceWorkspaceController
-    /// Shown at the top of the menu when a mini detached window hides its title bar label.
-    var headerTitle: String? = nil
     /// Provided when a narrow detached window folds Return to Main Window into this menu.
     var onReattach: (() -> Void)? = nil
     /// Stop Using a physical device (it is used, not powered by Trail); nil leaves the item out.
     var onStopUsing: (() -> Void)? = nil
+    /// A detached window's style and behavior, which its menu changes; nil in the main window.
+    var windowPreferences: DetachedWindowPreferences? = nil
 
     var body: some View {
         Menu("input.more", systemImage: "ellipsis") {
-            if let headerTitle {
-                Section(headerTitle) {
-                    if let onReattach {
-                        Button("window.attach", systemImage: "pip.exit", action: onReattach)
-                    }
-                }
-            } else if let onReattach {
+            if let onReattach {
                 Button("window.attach", systemImage: "pip.exit", action: onReattach)
                 Divider()
             }
@@ -448,9 +490,32 @@ struct DeviceActionsMenu: View {
                 Button("command.stop_using", systemImage: "stop.fill", action: onStopUsing)
                     .disabled(!workspace.device.canStopUsing)
             }
+            if let windowPreferences {
+                Divider()
+                DetachedWindowPreferenceMenus(preferences: windowPreferences)
+            }
         }
         .labelStyle(.iconOnly)
         .menuIndicator(.hidden)
         .help(Text("input.more_help"))
+    }
+}
+
+/// The detached window's two choices, as submenus of its `⋯`: the style of its bar and whether the
+/// bar hides while the pointer is away.
+private struct DetachedWindowPreferenceMenus: View {
+    @Bindable var preferences: DetachedWindowPreferences
+
+    var body: some View {
+        Picker("window.style", systemImage: "macwindow", selection: $preferences.style) {
+            Text("window.style.background").tag(DetachedWindowStyle.background)
+            Text("window.style.capsule").tag(DetachedWindowStyle.capsule)
+        }
+        .pickerStyle(.menu)
+        Picker("window.behavior", systemImage: "eye", selection: $preferences.behavior) {
+            Text("window.behavior.always").tag(DetachedWindowBehavior.always)
+            Text("window.behavior.hides").tag(DetachedWindowBehavior.hides)
+        }
+        .pickerStyle(.menu)
     }
 }

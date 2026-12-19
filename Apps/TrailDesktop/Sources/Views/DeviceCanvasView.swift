@@ -15,6 +15,8 @@ struct DeviceCanvasView: View {
     var detached = false
     @Environment(CaptureLibrary.self) private var captures
     @State private var isInstallDropTargeted = false
+    /// How the device's own window is dressed; nil in the main window.
+    @Environment(\.detachedChrome) private var chrome
 
     /// Space around the app pill, the mirror and the device controls.
     static let margin: CGFloat = DeviceCanvasLayout.margin
@@ -29,6 +31,18 @@ struct DeviceCanvasView: View {
 
     private var isLive: Bool { workspace.showsLiveScreen }
 
+    private var layout: DeviceCanvasLayout {
+        guard detached else { return .standard }
+        var layout = DeviceCanvasLayout.compact
+        // The device's own window hides its controls with the rest of its chrome, and over a
+        // see-through window the pills use regular glass.
+        layout.window = DeviceCanvasWindow(
+            controlsHidden: chrome.map { !$0.shown } ?? false,
+            regularGlass: chrome?.usesCapsule ?? false
+        )
+        return layout
+    }
+
     var body: some View {
         DeviceCanvas(
             model: workspace,
@@ -36,9 +50,10 @@ struct DeviceCanvasView: View {
                 workspace: workspace,
                 detached: detached,
                 isInstallDropTargeted: isInstallDropTargeted,
-                isRecording: captures.isRecording(deviceID: workspace.device.id)
+                isRecording: captures.isRecording(deviceID: workspace.device.id),
+                detachedChrome: chrome
             ),
-            layout: detached ? .compact : .standard,
+            layout: layout,
             // The main window shows who else uses the device in its app pill.
             showsPresencePill: detached
         )
@@ -80,7 +95,8 @@ struct DeviceCanvasView: View {
         )) {
             workspace.syncFoldRest()
         }
-        .background(Color(nsColor: .underPageBackgroundColor))
+        // A see-through window shows what is behind it, or its own background (`DetachedChromeAutoHide`).
+        .background(chrome?.transparent == true ? Color.clear : Color(nsColor: .underPageBackgroundColor))
         .background { MirrorWindowVisibility(stream: workspace.canvasStream ?? workspace.stream) }
         .animation(.snappy(duration: 0.2), value: workspace.screenshotExportState)
         .animation(.snappy(duration: 0.2), value: workspace.state)

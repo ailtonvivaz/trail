@@ -17,8 +17,14 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
     var isInstallDropTargeted = false
     /// Whether a video recording is active on this device (Capture never drops while recording).
     var isRecording = false
+    /// How the device's own window is dressed; nil in the main window.
+    var detachedChrome: DetachedChromeModel?
 
     var hasTrailingCapture: Bool { true }
+
+    func shellDecoration(_ shell: CanvasShellContext) -> DetachedShellDecoration {
+        DetachedShellDecoration(chrome: detached ? detachedChrome : nil, shell: shell)
+    }
 
     @ViewBuilder
     func header() -> some View {
