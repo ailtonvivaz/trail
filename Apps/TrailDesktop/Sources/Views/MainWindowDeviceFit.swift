@@ -25,16 +25,20 @@ enum MainWindowDeviceFit {
     /// and the two gaps between them (`DeviceCanvasLayout.standard` spacing).
     static let canvasVerticalChrome: CGFloat = 32 + 38 + 16 + 16
 
+    /// Beside the shell: the canvas's margin, or the wider one a shell with buttons keeps for their icons.
+    static func sideMargin(for shape: DrawnDeviceShape) -> CGFloat {
+        shape.buttonRoom > 0 ? DeviceCanvasLayout.buttonIconMargin : DeviceCanvasView.margin
+    }
+
     /// The detail width where the device is drawn at the scale its portrait gets, for a detail of this
     /// height; never under the detail minimum. In portrait the shell is as tall as the canvas lets it, so
     /// its long side is the available height. Turned sideways the long side is the width: the same
     /// length, not the height times the aspect (an iPhone at 2.2:1 would ask for twice the width and
     /// grow the window far past what the portrait showed). The canvas does not cap the device's size.
     static func idealDetailWidth(forHeight height: CGFloat, shape: DrawnDeviceShape) -> CGFloat {
-        let margins = DeviceCanvasView.margin * 2
-        let deviceHeight = max(0, height - margins - canvasVerticalChrome)
+        let deviceHeight = max(0, height - DeviceCanvasView.margin * 2 - canvasVerticalChrome)
         let deviceWidth = deviceHeight * min(shape.aspect, 1)
-        return max(DeviceCanvasView.minimumWidth, deviceWidth + margins + shape.buttonRoom * 2)
+        return max(DeviceCanvasView.minimumWidth, deviceWidth + sideMargin(for: shape) * 2 + shape.buttonRoom * 2)
     }
 
     /// Grows the main window so the detail gets at least the ideal width for `shape`; never shrinks

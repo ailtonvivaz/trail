@@ -18,6 +18,19 @@ public struct DeviceCanvasLayout: Equatable {
     public static var compactControlsSpacing: CGFloat { 10 }
     public static var compactBottomMargin: CGFloat { 12 }
 
+    /// Beside a 2D shell with hardware buttons: a button's icon (24 pt, its center 22 pt past the
+    /// button) reaches about 34 pt past the shell, so the canvas keeps this much on each side or
+    /// the icon is cut (`speaker.plus` showed only its "+").
+    public static var buttonIconMargin: CGFloat { 36 }
+
+    /// This layout with at least `margin` on each side.
+    public func keepingSides(atLeast margin: CGFloat) -> DeviceCanvasLayout {
+        var layout = self
+        layout.padding.leading = max(padding.leading, margin)
+        layout.padding.trailing = max(padding.trailing, margin)
+        return layout
+    }
+
     /// The canvas in an app's main window.
     public static var standard: DeviceCanvasLayout {
         DeviceCanvasLayout(
@@ -71,7 +84,16 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
 
     private var isLive: Bool { model.showsLiveScreen }
 
+    /// The layout with room beside the shell for its buttons' icons; the 3D model (a foldable)
+    /// draws none beside it.
+    private var effectiveLayout: DeviceCanvasLayout {
+        guard let frame = model.deviceFrame.frame, !frame.screenGeometry.isFoldable,
+              !frame.hardwareButtons.isEmpty else { return layout }
+        return layout.keepingSides(atLeast: DeviceCanvasLayout.buttonIconMargin)
+    }
+
     public var body: some View {
+        let layout = effectiveLayout
         let foldMirror = model.canvasFoldDriver?.mirror
         ZStack {
             // A foldable shows in 3D over the whole canvas, so a pose or a turn is never cut by
