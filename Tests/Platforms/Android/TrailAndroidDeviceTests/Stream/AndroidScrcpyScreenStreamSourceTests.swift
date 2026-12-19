@@ -629,12 +629,23 @@ struct AndroidScrcpyScreenStreamSourceTests {
         )
         await deferred.waitUntilRequested()
 
-        let teardown = Task { await source.stop() }
+        // Stop while the tunnel factory is still suspended. An audit now would miss the tunnel.
+        let pending = await source.stop()
+        #expect(!pending.resourceAbsenceProven)
+        #expect(pending.failures.contains { $0.resource == "android-scrcpy-startup-operation" })
+        #expect(!(await source.recoverAbsence(guestSerial: nil)).resourceAbsenceProven)
+        #expect(await process.recoverCount == 0)
         await deferred.release()
-        let report = await teardown.value
+        try await eventually {
+            let report = await source.stop()
+            return !report.failures.contains { $0.resource == "android-scrcpy-startup-operation" }
+        }
+        let report = await source.stop()
         #expect(!report.resourceAbsenceProven)
         #expect(report.failures.map { $0.resource }.contains("android-scrcpy-tunnel"))
         #expect(await listener.closeCount == 1)
+        #expect(!(await source.recoverAbsence(guestSerial: nil)).resourceAbsenceProven)
+        #expect(await listener.closeCount == 2)
     }
 
     @Test("Absence recovery retries inconclusive process audits and caches success")
