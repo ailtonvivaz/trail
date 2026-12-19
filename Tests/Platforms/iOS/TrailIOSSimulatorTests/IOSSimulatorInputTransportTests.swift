@@ -178,6 +178,16 @@ struct IOSSimulatorInputPlanTests {
         ])
     }
 
+    @Test("A line break in text inserts one newline without submitting the field", arguments: ["\n", "\r", "\r\n"])
+    func lineBreakInText(separator: String) throws {
+        let plan = try IOSSimulatorInputPlan.keyboardPlan(for: "a\(separator)b")
+        #expect(plan == [
+            .init(usage: 0x04),
+            .init(usage: 0x28, modifiers: [.option]),
+            .init(usage: 0x05),
+        ])
+    }
+
     @Test("Text the US keyboard cannot represent is refused typed", arguments: ["🚀", "a–b", "10€", "“ok”", "ñ̃"])
     func unrepresentableText(text: String) {
         #expect(throws: TrailError.self) {
