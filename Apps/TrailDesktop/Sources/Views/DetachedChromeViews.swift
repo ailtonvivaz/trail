@@ -116,8 +116,12 @@ struct DetachedShellDecoration: ViewModifier {
                         DetachedResizeCorners(inset: shell.inset)
                     }
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                    chrome.shellWidth = max(0, width - shell.inset.width * 2)
+                // The width past the buttons' room: measured with it, so a change of the room alone
+                // (it resolves after the first layout) moves the capsule too.
+                .onGeometryChange(for: CGFloat.self) { [inset = shell.inset.width] in
+                    max(0, $0.size.width - inset * 2)
+                } action: { width in
+                    chrome.shellWidth = width
                 }
         } else {
             content

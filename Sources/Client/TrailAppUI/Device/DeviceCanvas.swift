@@ -181,9 +181,12 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
     @ViewBuilder
     private var shell: some View {
         let drawn = model.drawnShell
-        let fitted = layout.window != nil && !showsThreeD ? drawn?.aspect : nil
-        screen
-            .aspectRatio(fitted, contentMode: .fit)
+        let fitted = layout.window != nil && !showsThreeD ? drawn : nil
+        let fit: AnyLayout = fitted.map { AnyLayout(DeviceShellFit(aspect: $0.aspect, buttonRoom: $0.buttonRoom)) }
+            ?? AnyLayout(ZStackLayout())
+        fit {
+            screen
+        }
             .modifier(slots.shellDecoration(CanvasShellContext(
                 aspect: drawn?.aspect,
                 inset: drawn?.inset(in: screenArea?.size ?? .zero) ?? .zero

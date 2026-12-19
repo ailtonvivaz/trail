@@ -23,3 +23,15 @@ struct DeviceCanvasLayoutTests {
         #expect(DeviceDrawnShell(aspect: 0.46, buttonRoom: 0).inset(in: CGSize(width: 600, height: 900)).width == 0)
     }
 }
+
+@Suite("Device shell fit")
+struct DeviceShellFitTests {
+    @Test("The height follows the shell's width after the buttons' room, so no gap is left around it")
+    func heightFromShellWidth() {
+        // 400 wide, 18 pt of room each side: a 364 pt shell at 0.5 is 728 tall.
+        let height = DeviceShellFit.height(forWidth: 400, aspect: 0.5, buttonRoom: 18)
+        #expect(height == 728)
+        // Narrow: the room is capped at 6% of the width.
+        #expect(DeviceShellFit.height(forWidth: 100, aspect: 0.5, buttonRoom: 18) == (100 - 12) / 0.5)
+    }
+}

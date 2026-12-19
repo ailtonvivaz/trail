@@ -138,6 +138,7 @@ final class DetachedChromeAutoHide {
         if applied != key { apply(key, to: window) }
         // AppKit shows them again after some title bar relayouts (full screen, a toolbar swap).
         hideTrafficLights(of: window)
+        hideNativeTitle(of: window)
         guard model.hides else { return }
 
         let near = window.frame.insetBy(dx: -DetachedChromeModel.nearDistance, dy: -DetachedChromeModel.nearDistance)
@@ -226,6 +227,24 @@ final class DetachedChromeAutoHide {
             }
             window?.invalidateShadow()
         }
+    }
+
+    /// `titleVisibility = .hidden` leaves the native title drawn in a see-through window; the title
+    /// bar's own text fields are hidden by hand (`window.title` stays set for Mission Control and
+    /// the Window menu). `DetachedTitle` draws the title.
+    private func hideNativeTitle(of window: NSWindow) {
+        window.titleVisibility = .hidden
+        guard let frameView = window.contentView?.superview else { return }
+        func hide(in view: NSView) {
+            for subview in view.subviews {
+                if let field = subview as? NSTextField, !field.isHidden,
+                   field.stringValue == window.title || field.stringValue == window.subtitle {
+                    field.isHidden = true
+                }
+                hide(in: subview)
+            }
+        }
+        hide(in: frameView)
     }
 
     private func hideTrafficLights(of window: NSWindow) {

@@ -40,3 +40,29 @@ extension DeviceCanvasModel {
         deviceFrame.frame.flatMap { DeviceDrawnShell(frame: $0, heldQuarterTurns: heldQuarterTurns) }
     }
 }
+
+/// Fits the 2D device's view to the height the shell needs, so what a window of its own has left
+/// over goes under the controls and never as a gap around the device. The view is as wide as it is
+/// offered; the mirror keeps `buttonRoom` (at most 6% of that width) free on each side, so the
+/// shell's width is what is left and its height follows from its aspect.
+struct DeviceShellFit: Layout {
+    let aspect: CGFloat
+    let buttonRoom: CGFloat
+
+    static func height(forWidth width: CGFloat, aspect: CGFloat, buttonRoom: CGFloat) -> CGFloat {
+        let room = min(buttonRoom, width * 0.06)
+        return max(0, (width - room * 2) / max(aspect, 0.01))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 300
+        let height = Self.height(forWidth: width, aspect: aspect, buttonRoom: buttonRoom)
+        return CGSize(width: width, height: min(height, proposal.height ?? .infinity))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews {
+            subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        }
+    }
+}
