@@ -2,6 +2,13 @@ import Foundation
 import Observation
 import TrailClient
 
+private extension ScreenReaderUtterance {
+    /// Marks and group identifiers can be reused when the reader restarts.
+    func samePhrase(as other: Self) -> Bool {
+        mark == other.mark && timestamp == other.timestamp && group == other.group && text == other.text
+    }
+}
+
 /// One row of the Speech list: one piece of the reader's feedback, its phrases in order (an
 /// element's name and role; its hint is the next row). Why it spoke is not known.
 struct ScreenReaderSpeechEntry: Identifiable, Hashable, Sendable {
@@ -19,9 +26,8 @@ struct ScreenReaderSpeechEntry: Identifiable, Hashable, Sendable {
 /// The device's real screen reader in the inspector: its state, the element under
 /// its cursor, the commands and what it says. State, cursor and speech come by observation topic
 /// while the tool is open: a switch, a command or a touch made anywhere (CLI,
-/// MCP, another Desktop, the device) shows here without a read. Command receipts add their phrases
-/// at once and move the mark; the same phrases come again by topic and are skipped, so a phrase
-/// never shows twice. Phrases of one group join one row.
+/// MCP, another Desktop, the device) shows here. Command receipts and the speech topic can deliver
+/// the same phrase. Its mark identifies it within one journal, and a group shares one row.
 @MainActor
 @Observable
 final class ScreenReaderController {
@@ -83,7 +89,15 @@ final class ScreenReaderController {
     /// The highest mark the speech topic delivered. A topic mark below it means the device's journal
     /// started over (helper or Runner restarted: marks begin at 1 again); a command receipt repeats
     /// phrases the topic also delivers, so it cannot tell.
-    private var topicMark: UInt64?
+    private var lastTopicPhrase: ScreenReaderUtterance?
+    private var journalID: UInt64 = 0
+    private struct PendingPhrase {
+        let rowID: String
+        let phrase: ScreenReaderUtterance
+    }
+    private var pendingSpeech: [UInt64: PendingPhrase] = [:]
+    private var speechRead: Task<Void, Never>?
+    private var readAgainThrough: UInt64?
     private var lifecycleRevision: UInt64 = 0
     /// Writes the newest released rate; a release during a write only replaces the next value.
     private var speechRateTask: Task<Void, Never>?
@@ -254,6 +268,7 @@ final class ScreenReaderController {
     }
 
     func clearSpeech() {
+        discardPendingSpeech()
         speech.removeAll()
     }
 
@@ -368,33 +383,44 @@ final class ScreenReaderController {
     }
 
     private func resetSpeechMarks() {
+        discardPendingSpeech()
+        journalID &+= 1
         speechMark = nil
-        topicMark = nil
+        lastTopicPhrase = nil
+    }
+
+    private func discardPendingSpeech() {
+        pendingSpeech.removeAll()
+        readAgainThrough = nil
+        speechRead?.cancel()
     }
 
     private func append(_ utterances: [ScreenReaderUtterance], fromTopic: Bool = false) {
         if fromTopic, let last = utterances.last {
-            if let topicMark, last.mark < topicMark {
+            if let previous = lastTopicPhrase,
+               last.mark < previous.mark || (last.mark == previous.mark && !last.samePhrase(as: previous)) {
                 Self.logger.debug(
-                    "screen_reader_speech_journal_restarted mark=\(last.mark, privacy: .public) previous=\(topicMark, privacy: .public)"
+                    "screen_reader_speech_journal_restarted mark=\(last.mark, privacy: .public) previous=\(previous.mark, privacy: .public)"
                 )
                 resetSpeechMarks()
             }
-            topicMark = max(topicMark ?? 0, last.mark)
+            lastTopicPhrase = last
         }
-        let fresh = utterances.filter { mark in speechMark.map { mark.mark > $0 } ?? true }
-        guard let last = fresh.last else { return }
-        speechMark = last.mark
-        for utterance in fresh {
+        let previousMark = speechMark
+        for utterance in utterances {
+            if let speechMark, utterance.mark <= speechMark {
+                settle(utterance)
+                continue
+            }
             // Newest first: a phrase of the newest row's group joins it.
-            if let group = utterance.group, var newest = speech.first, newest.group == group {
+            if speechMark != nil, let group = utterance.group, var newest = speech.first, newest.group == group {
                 newest.phrases.append(utterance.text)
                 newest.interrupted = newest.interrupted || utterance.interrupted == true
                 speech[0] = newest
             } else {
                 speech.insert(
                     ScreenReaderSpeechEntry(
-                        id: "s\(utterance.mark)",
+                        id: "s\(journalID)-\(utterance.mark)",
                         group: utterance.group,
                         phrases: [utterance.text],
                         timestamp: utterance.timestamp,
@@ -404,8 +430,60 @@ final class ScreenReaderController {
                     at: 0
                 )
             }
+            speechMark = utterance.mark
+            if utterance.interrupted == nil, utterance.endedAt == nil {
+                pendingSpeech[utterance.mark] = PendingPhrase(rowID: speech[0].id, phrase: utterance)
+            }
+            // Bound both local state and the portion of the journal a follow-up read can request.
+            pendingSpeech = pendingSpeech.filter { utterance.mark - $0.key < 16 }
         }
         if speech.count > Self.speechLimit { speech.removeLast(speech.count - Self.speechLimit) }
+        // Prefer the command's own result while it is on the way.
+        if let previousMark, !fromTopic || (runningCommand == nil && speechMark != previousMark) {
+            readPendingSpeech(through: previousMark)
+        }
+    }
+
+    private func settle(_ update: ScreenReaderUtterance) {
+        guard let pending = pendingSpeech[update.mark], pending.phrase.samePhrase(as: update),
+              update.interrupted != nil || update.endedAt != nil else { return }
+        pendingSpeech[update.mark] = nil
+        if update.interrupted == true, let index = speech.firstIndex(where: { $0.id == pending.rowID }) {
+            speech[index].interrupted = true
+        }
+    }
+
+    /// The speech topic publishes a phrase once. Its final timing can come later, when the
+    /// next phrase cuts it short. TalkBack can also drop a queued request before playback.
+    private func readPendingSpeech(through mark: UInt64) {
+        let reportsQueuedSpeech = state?.reader == .talkBack
+        guard let oldest = pendingSpeech.values.lazy.map(\.phrase)
+            .filter({ $0.mark <= mark && (reportsQueuedSpeech || $0.startedAt != nil) }).map(\.mark).min() else { return }
+        if speechRead != nil {
+            readAgainThrough = mark
+            return
+        }
+        speechRead = Task { [weak self, service, deviceID] in
+            defer { self?.speechReadFinished() }
+            guard !Task.isCancelled else { return }
+            do {
+                let reading = try await service.readScreenReader(
+                    deviceID: deviceID, .speech, since: oldest > 0 ? oldest - 1 : nil
+                )
+                guard !Task.isCancelled else { return }
+                for update in reading.utterances ?? [] { self?.settle(update) }
+            } catch {
+                Self.logger.debug("screen_reader_speech_timing_unavailable error=\(error: error)")
+            }
+        }
+    }
+
+    private func speechReadFinished() {
+        speechRead = nil
+        if let mark = readAgainThrough {
+            readAgainThrough = nil
+            readPendingSpeech(through: mark)
+        }
     }
 
     private func updateCursor(_ cursor: ScreenReaderCursor?, revision: UInt64) async {
