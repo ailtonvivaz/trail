@@ -82,6 +82,37 @@ struct DesktopMirrorStreamHost: MirrorStreamHosting {
     }
 }
 
+/// Watch-only mirror host: opens `watchScreenStream` through this daemon (which relays from the
+/// Trail holding the device on this Mac) and carries no input.
+struct DesktopWatchStreamHost: MirrorStreamHosting {
+    let service: any DesktopServicing
+
+    func openScreenStream(deviceID: String) async throws -> ScreenStream {
+        try await service.watchScreenStream(deviceID: deviceID)
+    }
+
+    func ensureDaemon() async throws {
+        _ = try await service.ensureDaemon()
+    }
+
+    func performFinite(
+        _ command: ScreenStreamCommand,
+        deviceID: String,
+        after error: any Error
+    ) async throws {
+        throw PresentationError.map(error)
+    }
+
+    func classify(_ error: any Error) -> MirrorStreamFailure {
+        let mapped = PresentationError.map(error)
+        return MirrorStreamFailure(
+            technicalCode: mapped.technicalCode,
+            retryable: mapped.retryable,
+            clientError: error as? TrailClientError
+        )
+    }
+}
+
 extension PresentationError {
     /// How Trail Desktop words a stream failure.
     static func map(_ failure: MirrorStreamFailure) -> PresentationError {

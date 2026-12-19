@@ -81,10 +81,35 @@ public enum AgentBarFit: Equatable, Sendable {
     }
 }
 
-/// Bottom glass pill replacing input controls while a single agent holds exclusive control:
-/// `[ <logo> <Name> is using | Take Over ]`.
+/// Bottom glass pill replacing input controls while someone else holds the device:
+/// `[ <logo> <Name> is using | Take Over ]`. A single agent with exclusive control, or another
+/// Trail on this Mac whose screen this one watches.
 public struct AgentControlPill: View {
-    public let agent: DeviceDriver
+    /// Who the pill names: the symbol and color it shows them with, and their name.
+    public struct Holder: Equatable, Sendable {
+        public var systemImage: String
+        public var color: MirrorPlatformColor
+        public var name: String
+
+        public init(systemImage: String, color: MirrorPlatformColor, name: String) {
+            self.systemImage = systemImage
+            self.color = color
+            self.name = name
+        }
+
+        public init(agent: DeviceDriver) {
+            let brand = DriverAppearance.brand(for: agent.client)
+            self.init(systemImage: brand.symbolName, color: brand.color, name: agent.client.displayName)
+        }
+
+        /// Another Trail on this Mac, named as the person tells it apart (its worktree or data
+        /// folder), with the symbol the device list gives a device another Trail uses.
+        public static func otherTrail(named name: String) -> Holder {
+            Holder(systemImage: "person.2.fill", color: .systemOrange, name: name)
+        }
+    }
+
+    public let holder: Holder
     public var glass: (id: String, namespace: Namespace.ID)?
     /// `false` collapses to `[ <logo> | Take Over ]` with full sentence in the hover tooltip.
     public var showsName = true
@@ -105,7 +130,25 @@ public struct AgentControlPill: View {
         nudge: Int = 0,
         onTakeOver: @escaping () -> Void
     ) {
-        self.agent = agent
+        self.init(
+            holder: Holder(agent: agent),
+            glass: glass,
+            showsName: showsName,
+            showsVerb: showsVerb,
+            nudge: nudge,
+            onTakeOver: onTakeOver
+        )
+    }
+
+    public init(
+        holder: Holder,
+        glass: (id: String, namespace: Namespace.ID)? = nil,
+        showsName: Bool = true,
+        showsVerb: Bool = true,
+        nudge: Int = 0,
+        onTakeOver: @escaping () -> Void
+    ) {
+        self.holder = holder
         self.glass = glass
         self.showsName = showsName
         self.showsVerb = showsVerb
@@ -114,11 +157,11 @@ public struct AgentControlPill: View {
     }
 
     private var brand: (symbolName: String, color: MirrorPlatformColor) {
-        DriverAppearance.brand(for: agent.client)
+        (holder.systemImage, holder.color)
     }
 
     private var agentName: String {
-        agent.client.displayName
+        holder.name
     }
 
     public var body: some View {

@@ -72,11 +72,6 @@ public struct DeviceSurfaceOverlay<Model: DeviceCanvasModel, Slots: DeviceCanvas
             .frame(maxWidth: .infinity)
         case .workspaceFailed, .inputUnavailable:
             retryButton(.retry)
-        case .heldByOtherTrail:
-            Button { perform(.takeOver) } label: {
-                Label("surface.take_over", systemImage: "arrow.left.arrow.right")
-            }
-            .buttonStyle(.glassProminent)
         case let .connectedFree(route):
             VStack(spacing: 12) {
                 slots.useActions(route: route)

@@ -27,7 +27,7 @@ struct FullScreenMirrorView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let geometry = ScreenGeometry(device: device, pose: workspace.flatPose, stream: workspace.stream?.geometry)
+            let geometry = ScreenGeometry(device: device, pose: workspace.flatPose, stream: workspace.canvasStream?.geometry)
             let window = proxy.frame(in: .global)
             let scale = min(
                 window.width / geometry.logicalSize.width,
@@ -74,6 +74,16 @@ struct FullScreenMirrorView: View {
                     .padding(.top, 56)
                     .padding(.horizontal, 16)
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                } else if let watched = workspace.watchedTrailName {
+                    AgentControlPill(
+                        holder: .otherTrail(named: watched),
+                        nudge: workspace.presence.nudgeCount
+                    ) {
+                        workspace.perform(.surface(.takeOver))
+                    }
+                    .padding(.top, 56)
+                    .padding(.horizontal, 16)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                 } else if let agent = workspace.presence.controllingAgent {
                     AgentControlPill(
                         agent: agent,
@@ -100,6 +110,7 @@ struct FullScreenMirrorView: View {
                 }
             }
         }
+        .animation(.smooth, value: workspace.watchedTrailName)
         .animation(.smooth, value: workspace.presence.controllingAgent)
         .animation(.smooth, value: workspace.presence.runningScenario?.id)
         .statusBarHidden()

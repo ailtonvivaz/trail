@@ -18,7 +18,8 @@ struct DeviceSurfaceTests {
     ) -> DeviceSurface? {
         DeviceSurface.resolve(DeviceSurfaceInput(
             hostUnreachable: hostUnreachable, power: power, showsCachedFrame: cached,
-            isTakingOver: takingOver, holder: holder, mirror: mirror, mirrorPaused: paused
+            isTakingOver: takingOver, holder: holder,
+            mirror: mirror, mirrorPaused: paused
         ))
     }
 
@@ -46,8 +47,18 @@ struct DeviceSurfaceTests {
 
     @Test func takeOverBeatsHolderBeatsFailure() {
         #expect(resolve(.failed(failure), takingOver: true, holder: holder) == .takingOver)
-        #expect(resolve(.failed(failure), holder: holder) == .heldByOtherTrail(holder))
+        #expect(resolve(.failed(failure), holder: holder) == nil)
         #expect(resolve(.failed(failure), paused: true) == .workspaceFailed(failure))
+    }
+
+    @Test func deviceHeldByAnotherTrailNeverShowsCard() {
+        #expect(resolve(.failed(failure), holder: holder) == nil)
+        let held = DeviceSurfaceUsage(state: .free, holder: holder)
+        #expect(resolve(.notInUse(held)) == nil)
+        // Take Over and the device's own states still come first.
+        #expect(resolve(.failed(failure), takingOver: true, holder: holder) == .takingOver)
+        #expect(resolve(.notInUse(held), takingOver: true) == .takingOver)
+        #expect(resolve(.stopped, holder: holder) == .off)
     }
 
     @Test func failedUseCarriesItsCodeAndReason() {
@@ -78,7 +89,7 @@ struct DeviceSurfaceTests {
 
     @Test func actionsFollowTheSurface() {
         #expect(DeviceSurface.off.hasActions)
-        #expect(DeviceSurface.heldByOtherTrail(holder).hasActions)
+        #expect(DeviceSurface.connectedFree(.usb).hasActions)
         #expect(DeviceSurface.workspaceFailed(DeviceSurfaceFailure(token: "x", retryable: false)).hasActions == false)
         #expect(DeviceSurface.starting.hasActions == false)
         #expect(DeviceSurface.preparing.isPreparing)

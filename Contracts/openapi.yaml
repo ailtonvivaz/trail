@@ -12370,6 +12370,13 @@ components:
           minLength: 1
           maxLength: 256
           x-trail-maximumUtf8Bytes: 256
+        watch:
+          type: boolean
+          description: >-
+            Watch only: the stream shows the screen of a Session this daemon already has and changes
+            nothing on it. It opens no Session and waits for one, holds no lease (no presence, no agent
+            control, no claim), carries no touches, refuses pointer and commands, and ends when that
+            Session retires. Another Trail on the same Mac uses it to show a device this one holds.
     ScreenStreamRequestKeyframe:
       type: object
       additionalProperties: false

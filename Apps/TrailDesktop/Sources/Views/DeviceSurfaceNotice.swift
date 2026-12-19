@@ -169,26 +169,30 @@ struct DeviceStatusPill: View {
 
     var body: some View {
         Group {
-            switch workspace.state {
-            case .probing, .inputUnavailable:
-                // Covered by the device's notice (`DeviceSurfaceOverlay`), as touch waits for input.
+            if workspace.watchStream != nil {
                 EmptyView()
-            default:
-                // A link may open in any app, so it reports here rather than in the app pill.
-                if workspace.applications.activeOperation?.operation == .openURL {
-                    CanvasStatusPill {
-                        ProgressView().controlSize(.small)
-                        Text("app_pill.busy.open_url")
+            } else {
+                switch workspace.state {
+                case .probing, .inputUnavailable:
+                    // Covered by the device's notice (`DeviceSurfaceOverlay`), as touch waits for input.
+                    EmptyView()
+                default:
+                    // A link may open in any app, so it reports here rather than in the app pill.
+                    if workspace.applications.activeOperation?.operation == .openURL {
+                        CanvasStatusPill {
+                            ProgressView().controlSize(.small)
+                            Text("app_pill.busy.open_url")
+                        }
+                    } else if workspace.biometrics.prompt?.waitsForEnrollmentTouch == true,
+                              !workspace.biometrics.isEnrollingOnDevice {
+                        EnrollmentSensorPill(biometrics: workspace.biometrics)
+                    } else if let crash = workspace.crashes.alert {
+                        AppCrashPill(
+                            crash: crash,
+                            applicationName: workspace.applications.selectedApplication?.name ?? crash.processName,
+                            crashes: workspace.crashes
+                        )
                     }
-                } else if workspace.biometrics.prompt?.waitsForEnrollmentTouch == true,
-                          !workspace.biometrics.isEnrollingOnDevice {
-                    EnrollmentSensorPill(biometrics: workspace.biometrics)
-                } else if let crash = workspace.crashes.alert {
-                    AppCrashPill(
-                        crash: crash,
-                        applicationName: workspace.applications.selectedApplication?.name ?? crash.processName,
-                        crashes: workspace.crashes
-                    )
                 }
             }
         }

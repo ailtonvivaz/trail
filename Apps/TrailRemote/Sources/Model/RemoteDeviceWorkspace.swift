@@ -69,7 +69,15 @@ final class RemoteDeviceWorkspace {
     /// Between the tap on Use and the Mac's answer: the card says Opening.
     var isRequestingUse: Bool { pendingAction == .use }
     /// The action this device waits on the Mac for (set by the store while its request runs).
-    var pendingAction: RemoteDeviceAction?
+    var pendingAction: RemoteDeviceAction? {
+        didSet {
+            if pendingAction != oldValue { syncWatch() }
+        }
+    }
+    /// Watch-only mirror of the Session another Trail on the paired Mac holds on this device.
+    private(set) var watchStream: MirrorStreamSession?
+    /// The other Trail let go of the device: the next resume reopens a stream that failed while it held it.
+    private var reopensAfterOtherTrail = false
     /// The fold driver while a foldable's fold is followed (its mirror shows, the Mac said it
     /// folds); nil for any other device, with sample data, or before the Mac said so.
     private(set) var foldDriver: FoldDeviceDriver?
@@ -127,6 +135,8 @@ final class RemoteDeviceWorkspace {
     /// The stream and the fold winding down; a start waits for it, so a stop that is still
     /// running never closes the stream that started after it.
     @ObservationIgnored private var stopping: Task<Void, Never>?
+    @ObservationIgnored private var watchedHolder: String?
+    @ObservationIgnored private var watchStopTask: Task<Void, Never>?
     /// Touches, turns and keys go through the device's stream channel, as on the Desktop: one
     /// pointer gesture in flight (`ScreenPointerPump`), turns in order (`FoldDrivePump`), text and
     /// keys in order (`ScreenTextPump`).
@@ -235,6 +245,16 @@ final class RemoteDeviceWorkspace {
         device.isActive ? session : nil
     }
 
+    private var shouldWatchOtherTrail: Bool {
+        guard client != nil, !isSample, device.isHostUp, device.heldByOtherTrail != nil,
+              pendingAction != .takeOver
+        else { return false }
+        if let physical = device.physical {
+            return physical.isConnected
+        }
+        return device.state == .started
+    }
+
     /// The catalog changed the device: a cable event is said, the fold model follows the hardware
     /// model, and the stream follows the device starting or stopping for the views still showing it.
     func update(_ device: RemoteDevice) {
@@ -247,8 +267,15 @@ final class RemoteDeviceWorkspace {
         if device.hardwareModel != previous.hardwareModel {
             foldInstance?.foldModel = FoldDeviceModel(hardwareModel: device.hardwareModel)
         }
+        syncWatch()
         if device.isActive != previous.isActive {
             if device.isActive { resume() } else { end() }
+        } else if previous.heldByOtherTrail != nil, device.heldByOtherTrail == nil, device.isActive {
+            reopensAfterOtherTrail = true
+            resume()
+        } else if previous.heldByOtherTrail == nil, device.heldByOtherTrail != nil {
+            reopensAfterOtherTrail = false
+            end()
         }
     }
 
@@ -257,6 +284,7 @@ final class RemoteDeviceWorkspace {
         visibleMirrors.removeAll()
         pictureInPicture?.stop(reason: .deviceStopped)
         geometryTask?.cancel()
+        stopWatchStream()
         end()
         cableNotices.dismiss()
         Task { [deviceFrame] in await deviceFrame.stop() }
@@ -269,11 +297,14 @@ final class RemoteDeviceWorkspace {
         if let hidden {
             guard visibleMirrors.remove(surface) != nil else { return }
             session?.updateVisibility(of: surface, hidden: hidden)
+            watchStream?.updateVisibility(of: surface, hidden: hidden)
         } else {
             guard visibleMirrors.insert(surface).inserted else { return }
             connection.followPhysicalPreferences()
+            syncWatch()
             resume()
             session?.updateVisibility(of: surface, hidden: nil)
+            watchStream?.updateVisibility(of: surface, hidden: nil)
         }
         updateFoldActivity()
     }
@@ -288,6 +319,54 @@ final class RemoteDeviceWorkspace {
 
     func finishVisibilityPause() async {
         await session?.finishVisibilityPause()
+        await watchStream?.finishVisibilityPause()
+    }
+
+    func stopWatchForTakeOver() async {
+        let old = detachWatchStream()
+        let pending = watchStopTask
+        watchStopTask = nil
+        await pending?.value
+        await old?.stop()
+    }
+
+    private func syncWatch() {
+        guard shouldWatchOtherTrail, let holder = device.heldByOtherTrail, let client else {
+            stopWatchStream()
+            return
+        }
+        guard isShown else { return }
+        guard watchedHolder != holder || watchStream == nil else { return }
+        stopWatchStream()
+        screenGeometry = nil
+        let watched = MirrorStreamSession(
+            deviceID: device.id.deviceID,
+            host: RemoteWatchStreamHost(client: client),
+            requiresVisibleSurface: true
+        )
+        for surface in visibleMirrors {
+            watched.updateVisibility(of: surface, hidden: nil)
+        }
+        watchStream = watched
+        watchedHolder = holder
+        watched.start()
+    }
+
+    @discardableResult
+    private func detachWatchStream() -> MirrorStreamSession? {
+        let old = watchStream
+        watchStream = nil
+        watchedHolder = nil
+        return old
+    }
+
+    private func stopWatchStream() {
+        guard let old = detachWatchStream() else { return }
+        let previous = watchStopTask
+        watchStopTask = Task {
+            await previous?.value
+            await old.stop()
+        }
     }
 
     // MARK: - Picture in Picture
@@ -361,7 +440,7 @@ final class RemoteDeviceWorkspace {
     }
 
     private func resume() {
-        guard isShown, device.isActive, let session else { return }
+        guard isShown, device.isActive, device.heldByOtherTrail == nil, let session else { return }
         if let stopping {
             Task { [weak self] in
                 await stopping.value
@@ -369,7 +448,14 @@ final class RemoteDeviceWorkspace {
             }
             return
         }
-        session.start()
+        // The stream failed with `device_in_use` while the other Trail held the device, and a
+        // failed stream ignores `start`: reopen it once the device is back.
+        if reopensAfterOtherTrail, case .failed = session.state {
+            session.retry()
+        } else {
+            session.start()
+        }
+        reopensAfterOtherTrail = false
         followFold()
         followRotationLock()
     }

@@ -120,6 +120,31 @@ protocol TrailClientScreenStreamOpening: Sendable {
         clientKind: TrailClientKind,
         clientInstanceID: String,
     ) async throws -> ScreenStream
+
+    /// A watch-only stream of `deviceID` on `endpoint` (`TrailClient.watchScreenStream`).
+    func openWatching(
+        endpoint: DaemonEndpoint,
+        deviceID: String,
+        clientKind: TrailClientKind,
+        clientInstanceID: String,
+    ) async throws -> ScreenStream
+}
+
+extension TrailClientScreenStreamOpening {
+    func openWatching(
+        endpoint: DaemonEndpoint,
+        deviceID: String,
+        clientKind: TrailClientKind,
+        clientInstanceID: String,
+    ) async throws -> ScreenStream {
+        try await ScreenStreamProtocol.open(
+            endpoint: endpoint,
+            deviceID: deviceID,
+            clientKind: clientKind,
+            clientInstanceID: clientInstanceID,
+            watch: true
+        )
+    }
 }
 
 struct SystemTrailClientScreenStreamOpener: TrailClientScreenStreamOpening {

@@ -68,7 +68,7 @@ struct CanvasScreen<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: View {
                     // own behind the video: nothing is composited over the live screen.
                     // Only under a picture: a black block on the canvas is never shown.
                     if !hasShell, hasPresentedFrame {
-                        let glow = model.presence.ringColor
+                        let glow: MirrorPlatformColor? = model.watchedTrailName != nil ? .systemOrange : model.presence.ringColor
                         let pad = PresenceGlow.defaultPad
                         Group {
                             if let glow {

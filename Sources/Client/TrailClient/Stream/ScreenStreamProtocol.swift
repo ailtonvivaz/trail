@@ -59,6 +59,7 @@ enum ScreenStreamProtocol {
         deviceID: String,
         clientKind: TrailClientKind,
         clientInstanceID: String,
+        watch: Bool = false,
         socketFactory: any ScreenStreamSocketFactory = SystemScreenStreamSocketFactory(),
         clock: any ScreenStreamReconnectClock = ContinuousScreenStreamReconnectClock()
     ) async throws -> ScreenStream {
@@ -67,6 +68,7 @@ enum ScreenStreamProtocol {
             deviceID: deviceID,
             clientKind: clientKind,
             clientInstanceID: clientInstanceID,
+            watch: watch,
             reconnected: false,
             timeoutNanoseconds: reconnectWindowNanoseconds,
             socketFactory: socketFactory
@@ -76,6 +78,7 @@ enum ScreenStreamProtocol {
             deviceID: connected.opened.deviceID,
             clientKind: clientKind,
             clientInstanceID: clientInstanceID,
+            watch: watch,
             socketFactory: socketFactory,
             clock: clock,
             socket: connected.socket,
@@ -89,6 +92,7 @@ enum ScreenStreamProtocol {
         deviceID: String,
         clientKind: TrailClientKind,
         clientInstanceID: String,
+        watch: Bool = false,
         reconnected: Bool,
         timeoutNanoseconds: UInt64,
         socketFactory: any ScreenStreamSocketFactory
@@ -105,6 +109,7 @@ enum ScreenStreamProtocol {
                 deviceID: deviceID,
                 clientKind: clientKind,
                 clientInstanceID: clientInstanceID,
+                watch: watch,
                 reconnected: reconnected
             )
             try Task.checkCancellation()
@@ -287,6 +292,7 @@ enum ScreenStreamProtocol {
         deviceID: String,
         clientKind: TrailClientKind,
         clientInstanceID: String,
+        watch: Bool,
         reconnected: Bool
     ) async throws -> ScreenStreamOpened {
         let requestID = UUID().uuidString.lowercased()
@@ -294,7 +300,8 @@ enum ScreenStreamProtocol {
             requestID: requestID,
             deviceID: deviceID,
             clientKind: clientKind,
-            clientInstanceID: clientInstanceID
+            clientInstanceID: clientInstanceID,
+            watch: watch
         )
         try await socket.send(text: try encode(request))
         try Task.checkCancellation()
@@ -422,6 +429,9 @@ actor ScreenStreamConnectionState {
     private let deviceID: String
     private let clientKind: TrailClientKind
     private let clientInstanceID: String
+    /// A watch-only stream ends with the Session it shows: it never reconnects, its viewer opens
+    /// a new one.
+    private let watch: Bool
     private let socketFactory: any ScreenStreamSocketFactory
     private let clock: any ScreenStreamReconnectClock
     private let fencedSessionID: String
@@ -453,6 +463,7 @@ actor ScreenStreamConnectionState {
         deviceID: String,
         clientKind: TrailClientKind,
         clientInstanceID: String,
+        watch: Bool = false,
         socketFactory: any ScreenStreamSocketFactory,
         clock: any ScreenStreamReconnectClock,
         socket: any ScreenStreamSocket,
@@ -462,6 +473,7 @@ actor ScreenStreamConnectionState {
         self.deviceID = deviceID
         self.clientKind = clientKind
         self.clientInstanceID = clientInstanceID
+        self.watch = watch
         self.socketFactory = socketFactory
         self.clock = clock
         self.socket = socket
@@ -618,7 +630,7 @@ actor ScreenStreamConnectionState {
                     await result.resolve(.failure(ScreenStreamProtocol.normalize(error)))
                 }
                 let normalized = ScreenStreamProtocol.normalize(error)
-                if ScreenStreamProtocol.canReconnect(after: normalized) {
+                if canReconnect(after: normalized) {
                     try enqueuePending(try await beginReconnect(after: normalized))
                 } else {
                     await finish(.failure(normalized))
@@ -1012,7 +1024,7 @@ actor ScreenStreamConnectionState {
             }
             let normalized = ScreenStreamProtocol.normalize(error)
             guard isCurrentReconnect(plan, token: attemptToken),
-                  ScreenStreamProtocol.canReconnect(after: normalized),
+                  canReconnect(after: normalized),
                   plan.attempt < ScreenStreamProtocol.reconnectDelaysNanoseconds.count
             else {
                 await finish(.failure(normalized))
@@ -1049,16 +1061,20 @@ actor ScreenStreamConnectionState {
             return nil
         }
         let normalized = ScreenStreamProtocol.normalize(error)
-        guard case .active = phase, ScreenStreamProtocol.canReconnect(after: normalized) else {
+        guard case .active = phase, canReconnect(after: normalized) else {
             await finish(.failure(normalized))
             throw normalized
         }
         return try await beginReconnect(after: normalized)
     }
 
+    private func canReconnect(after error: TrailClientError) -> Bool {
+        !watch && ScreenStreamProtocol.canReconnect(after: error)
+    }
+
     private func beginReconnect(after error: TrailClientError) async throws -> ScreenStreamEvent {
         guard case .active = phase,
-              ScreenStreamProtocol.canReconnect(after: error),
+              canReconnect(after: error),
               let currentSocket = socket
         else {
             throw terminalOrUnavailable()

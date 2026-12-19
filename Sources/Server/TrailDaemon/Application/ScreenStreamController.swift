@@ -331,7 +331,16 @@ private actor ScreenStreamPointerController {
     }
 }
 
-/// Connection-scoped ownership of one Runtime Session handle and its long-lived screen stream.
+/// Which Session a stream shows: the identity `stream.opened` and every event carry.
+struct ScreenStreamIdentity: Sendable, Hashable {
+    let deviceID: DeviceID
+    let sessionID: String
+    let generation: UInt64
+}
+
+/// Connection-scoped ownership of one long-lived screen stream: either with its own Runtime
+/// Session handle (the mirror, which can also drive the device) or watching a Session it holds no
+/// lease on (`watch`), which only shows the screen.
 final class ScreenStreamController: Sendable {
     typealias CloseObserver = @Sendable (String) async -> Void
 
@@ -339,15 +348,25 @@ final class ScreenStreamController: Sendable {
         var task: Task<ScreenStreamRelease, Never>?
     }
 
+    /// How the stream reaches its Session.
+    private enum Access: Sendable {
+        case owned(SessionHandle, ScreenStreamPointerController)
+        /// No lease: nothing on the Session can be asked through it.
+        case watching
+    }
+
     let connectionID: String
-    let snapshot: SessionSnapshot
+    let identity: ScreenStreamIdentity
     let streamID: String
     /// The codec every chunk carries, announced in `stream.opened`.
     var codec: ScreenStreamCodec { stream.codec }
+    /// A watch-only stream: no touches, no input, no lease.
+    var isWatching: Bool {
+        if case .watching = access { true } else { false }
+    }
 
-    private let handle: SessionHandle
+    private let access: Access
     private let stream: ScreenStream
-    private let pointer: ScreenStreamPointerController
     private let onClose: CloseObserver
     private let closeState = Mutex(CloseState())
 
@@ -358,14 +377,38 @@ final class ScreenStreamController: Sendable {
         onClose: @escaping CloseObserver
     ) {
         self.connectionID = connectionID
-        self.snapshot = openedSession.snapshot
-        self.streamID = stream.streamID
-        self.handle = openedSession.handle
-        self.stream = stream
-        self.pointer = ScreenStreamPointerController(
-            handle: openedSession.handle,
-            namespace: openedSession.snapshot.deviceID.namespace
+        self.identity = ScreenStreamIdentity(
+            deviceID: openedSession.snapshot.deviceID,
+            sessionID: openedSession.snapshot.sessionID,
+            generation: openedSession.snapshot.generation
         )
+        self.streamID = stream.streamID
+        self.access = .owned(
+            openedSession.handle,
+            ScreenStreamPointerController(
+                handle: openedSession.handle,
+                namespace: openedSession.snapshot.deviceID.namespace
+            )
+        )
+        self.stream = stream
+        self.onClose = onClose
+    }
+
+    /// A watch-only stream (`RuntimeCoordinator.watchScreenStream`).
+    init(
+        connectionID: String,
+        watching stream: ScreenStream,
+        onClose: @escaping CloseObserver
+    ) {
+        self.connectionID = connectionID
+        self.identity = ScreenStreamIdentity(
+            deviceID: stream.deviceID,
+            sessionID: stream.sessionID,
+            generation: stream.generation
+        )
+        self.streamID = stream.streamID
+        self.access = .watching
+        self.stream = stream
         self.onClose = onClose
     }
 
@@ -377,20 +420,37 @@ final class ScreenStreamController: Sendable {
         stream.requestKeyframe()
     }
 
-    /// The device's touches from anyone but this stream's own lease (`ScreenStream.touches`).
+    /// The device's touches from anyone but this stream's own lease (`ScreenStream.touches`);
+    /// none on a watch-only stream.
     var touches: AsyncStream<ScreenTouchEvent> { stream.touches }
 
-    /// The stream is host-only: its readiness and liveness pings never start a Runner.
-    func ping() async throws -> SessionPingReceipt {
-        try await handle.access.confirmLeaseReadiness()
+    /// The stream is host-only: its readiness and liveness pings never start a Runner. A watch-only
+    /// stream holds no lease to confirm: the Session it shows ends it when it retires.
+    func ping() async throws {
+        if case let .owned(handle, _) = access {
+            _ = try await handle.access.confirmLeaseReadiness()
+        }
     }
 
     func performInteractivePointer(_ event: InteractivePointerEvent) async throws {
-        try await pointer.perform(event)
+        try await pointer().perform(event)
     }
 
     func performInteractiveCommand(_ command: ScreenStreamInteractiveCommand) async throws {
-        try await pointer.performAtomic(command)
+        try await pointer().performAtomic(command)
+    }
+
+    private func pointer() throws -> ScreenStreamPointerController {
+        switch access {
+        case let .owned(_, pointer):
+            return pointer
+        case .watching:
+            throw TrailError(
+                code: .inputUnsupported,
+                message: "This screen stream only watches the device: it takes no input.",
+                details: [.init(key: "reason", value: "watch_only")]
+            )
+        }
     }
 
     func close(reason: SessionHoldReleaseReason) async -> ScreenStreamRelease {
@@ -401,24 +461,25 @@ final class ScreenStreamController: Sendable {
 
             let connectionID = self.connectionID
             let streamID = self.streamID
-            let deviceID = handle.access.deviceID
-            let sessionID = handle.access.sessionID
-            let generation = handle.access.generation
+            let identity = self.identity
             let stream = self.stream
-            let handle = self.handle
-            let pointer = self.pointer
+            let access = self.access
             let onClose = self.onClose
             let task = Task {
-                await pointer.close()
-                await stream.close()
-                await handle.close()
+                if case let .owned(handle, pointer) = access {
+                    await pointer.close()
+                    await stream.close()
+                    await handle.close()
+                } else {
+                    await stream.close()
+                }
                 await onClose(connectionID)
                 return ScreenStreamRelease(
                     connectionID: connectionID,
                     streamID: streamID,
-                    deviceID: deviceID,
-                    sessionID: sessionID,
-                    generation: generation,
+                    deviceID: identity.deviceID,
+                    sessionID: identity.sessionID,
+                    generation: identity.generation,
                     reason: reason
                 )
             }

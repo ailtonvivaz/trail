@@ -40,8 +40,8 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
     func notice(coveredByDevice: Bool) -> some View {
         ZStack {
             DesktopSurfaceNotice(workspace: workspace, coveredByDevice: coveredByDevice)
-            // An install reports over a live screen whatever the ladder says.
-            if workspace.showsLiveScreen {
+            // An install reports over a live screen whatever the ladder says, except while watching another Trail.
+            if workspace.showsLiveScreen, workspace.watchStream == nil {
                 ApplicationInstallFeedback(workspace: workspace, isTargeted: isInstallDropTargeted)
             }
         }

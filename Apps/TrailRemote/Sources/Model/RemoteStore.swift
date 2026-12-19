@@ -1056,7 +1056,11 @@ final class RemoteStore {
     }
 
     func takeOver(_ device: RemoteDevice) {
-        perform(device, action: .takeOver) { client in _ = try await client.takeOverDevice(deviceID: device.id.deviceID) } sample: {
+        let workspace = workspace(for: device)
+        perform(device, action: .takeOver) { client in
+            await workspace.stopWatchForTakeOver()
+            _ = try await client.takeOverDevice(deviceID: device.id.deviceID)
+        } sample: {
             $0.heldByOtherTrail = nil
         }
     }

@@ -42,11 +42,22 @@ extension DeviceWorkspaceController: DeviceCanvasModel {
 
     // MARK: - Mirror
 
-    /// The Desktop always streams from its own Mac.
-    var canvasStream: MirrorStreamSession? { stream }
+    /// Watching another Trail's screen takes the mirror over; otherwise this daemon's stream.
+    var canvasStream: MirrorStreamSession? { watchStream ?? stream }
     /// Every workspace runs a driver; a device that does not fold keeps its 3D mirror idle.
-    var canvasFoldDriver: FoldDeviceDriver? { foldDriver }
-    var screenGeometry: MirrorScreenGeometry? { geometry }
+    /// While watching another Trail, the mirror stays 2D from that stream's own geometry.
+    var canvasFoldDriver: FoldDeviceDriver? { watchStream == nil ? foldDriver : nil }
+    var screenGeometry: MirrorScreenGeometry? { watchStream == nil ? geometry : nil }
+    var watchedTrailName: String? {
+        guard let holder = watchedHolder else { return nil }
+        if let worktree = holder.executable.flatMap(DesktopWorktree.name(ofExecutable:)) {
+            return worktree
+        }
+        return DeviceSurfaceHolder.folderName(
+            holder.dataHome,
+            home: FileManager.default.homeDirectoryForCurrentUser.path
+        )
+    }
     /// The vision simulation chosen in the Accessibility tools, for every mirror.
     var screenEffect: VisualAccessibilityEffect { VisualAccessibilityFilterState.shared.effect }
 
@@ -95,7 +106,7 @@ extension DeviceWorkspaceController: DeviceCanvasModel {
             showsCachedFrame: foldMirror.showsCachedFrame,
             cachedFrameIsOverdue: foldMirror.cachedFrameIsOverdue,
             isTakingOver: isTakingOver,
-            holder: foreignHolder.map(DeviceSurfaceHolder.init),
+            holder: (foreignHolder ?? catalogHolder).map(DeviceSurfaceHolder.init),
             physicalGuidance: DesktopPhysicalDeviceGuidance(device: device)?.surfaceGuidance,
             mirror: surfaceMirror
         )
@@ -113,9 +124,6 @@ extension DeviceWorkspaceController: DeviceCanvasModel {
             failureDetail: surfaceWorkspaceError?.localizationKey,
             mirrorFailureDetail: surfaceMirrorError?.localizationKey,
             physicalGuidance: DesktopPhysicalDeviceGuidance(device: device),
-            // The holder the ladder names: the one opening reported, else the daemon's usage.
-            holderWorktree: (foreignHolder ?? device.holder)?.executable.flatMap(DesktopWorktree.name(ofExecutable:)),
-            homeDirectory: FileManager.default.homeDirectoryForCurrentUser.path,
             reconnectRoute: surfaceReconnectRoute
         )
     }
@@ -164,7 +172,7 @@ extension DeviceWorkspaceController: DeviceCanvasModel {
             failureCode: device.usage?.failureCode,
             failureReason: device.usage?.failureReason,
             isRequestingUse: isRequestingUse,
-            holder: device.holder.map(DeviceSurfaceHolder.init),
+            holder: catalogHolder.map(DeviceSurfaceHolder.init),
             // Gone with no route that comes back by itself (the daemon's displayState says so).
             disconnectedGuidance: device.displayState == .disconnected
                 ? DesktopPhysicalDeviceGuidance(device: device)?.surfaceGuidance
