@@ -295,8 +295,10 @@ struct ElementWaitTests {
         #expect(run.outcome?.candidateCount == 2)
     }
 
-    @Test("Actionable needs two steady reads and a clear hit-test")
-    func actionableNeedsStabilityAndCoverage() async throws {
+    @Test("Actionable needs two steady reads and a clear hit-test", arguments: [
+        ElementCoverage.covered(cause: "Toast"), .unconfirmed,
+    ])
+    func actionableNeedsStabilityAndCoverage(initial: ElementCoverage) async throws {
         let condition = try ElementWaitCondition(query: ElementQuery(value: "Next"), until: .actionable)
         let sliding = try ElementWaitFixture.snapshot([.button(label: "Next", x: 60)])
         let settled = try ElementWaitFixture.snapshot([.button(label: "Next", x: 10)])
@@ -312,18 +314,18 @@ struct ElementWaitTests {
                 return .init(sighting: .perception(condition.query, in: snapshot), snapshot: snapshot)
             },
             probeCoverage: { _ in
-                // Covered on the first probe (a toast), clear afterwards.
+                // Only the second probe confirms the recipient.
                 let count = probes.withLock { value -> Int in
                     value += 1
                     return value
                 }
-                return count == 1 ? .covered(cause: "Toast") : .clear
+                return count == 1 ? initial : .clear
             }
         )
         #expect(run.terminal == .satisfied)
         #expect(run.outcome?.state == .actionable)
         // sliding → present (no previous read); settled → moving (it moved since); settled →
-        // steady but covered; settled → actionable.
+        // steady but unconfirmed; settled → actionable.
         #expect(run.observationCount == 4)
         #expect(probes.withLock { $0 } == 2)
     }

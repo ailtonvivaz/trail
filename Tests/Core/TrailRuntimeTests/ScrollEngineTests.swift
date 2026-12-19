@@ -35,6 +35,29 @@ struct ScrollEngineTests {
         #expect(await list.swipeCount == 0)
     }
 
+    @Test("A visible row with an unconfirmed hit is read again without a swipe")
+    func unconfirmedHit() async throws {
+        let list = ScrollingList(rows: 30, mode: .iOS)
+        let probes = Mutex(0)
+        let result = try await ScrollEngine.run(
+            ScrollRequest(until: ElementWaitCondition(query: ElementQuery(value: "Row 2"), until: .actionable)),
+            applicationID: ScrollingList.applicationID,
+            deadline: 10_000_000_000,
+            clock: ScrollTestClock(),
+            read: { try await list.snapshot() },
+            swipe: { try await list.swipe($0) },
+            probeCoverage: { _ in
+                probes.withLock { count in
+                    count += 1
+                    return count == 1 ? .unconfirmed : .clear
+                }
+            }
+        )
+        #expect(result.element?.state == .actionable)
+        #expect(probes.withLock { $0 } == 2)
+        #expect(await list.swipeCount == 0)
+    }
+
     @Test("A target below the fold: auto scrolls down inside the list until it is actionable")
     func scrollsDownToTarget() async throws {
         let list = ScrollingList(rows: 40, mode: .iOS)

@@ -227,8 +227,8 @@ enum ScrollEngine {
                         "The element is on screen, but its text is not the one asked for.",
                         reason: "text_mismatch"
                     )
-                case .moving:
-                    // On screen but not steady yet (the swipe's momentum): read again, no swipe.
+                case .moving, .present:
+                    // The target is visible, but its position or touch recipient is still unconfirmed.
                     snapshot = try await readFresh()
                     continue
                 case .covered, .offscreen:
@@ -255,7 +255,7 @@ enum ScrollEngine {
                     }
                 // A system surface over the app (`systemOverlay`) scrolls like not found: the surface's
                 // own long content may be what the agent scrolls.
-                case .notFound, .systemOverlay, .present, .actionable:
+                case .notFound, .systemOverlay, .actionable:
                     break
                 }
                 if case let .found(element, _, _) = ElementQueryResolver.select(condition.query, in: snapshot) {

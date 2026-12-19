@@ -1001,6 +1001,14 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
             )
         }
         guard let occupant else {
+            if Self.missingHitCoverage(for: grounding) == .unconfirmed {
+                throw TapHitTest.notHittableError(
+                    cause: "hit_test_empty",
+                    message: "iOS could not confirm a touch target for this button. Wait for the button to become actionable.",
+                    elementID: grounding.elementID,
+                    actionID: actionID
+                )
+            }
             IOSSimulatorLog.runtime.debug(
                 "Hit-test found nothing accessible at the activation point; tapping anyway. actionId=\(actionID, privacy: .id)"
             )
