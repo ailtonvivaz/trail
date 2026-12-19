@@ -21,7 +21,8 @@ public enum VideoSoundActivity {
     }
 
     /// The audible stretches of `file`, laid at `startNanoseconds` on a recording of `duration`.
-    /// Time the file does not cover counts as audible: nothing proves it silent.
+    /// Time the file does not cover counts as audible: nothing proves it silent. The reader holds
+    /// its thread: call inside `VideoExportQueue.run`.
     public nonisolated(nonsending) static func audibleRanges(
         file: URL, startNanoseconds: UInt64, duration: UInt64
     ) async throws -> [Range<UInt64>] {

@@ -51,7 +51,10 @@ struct VideoSoundActivityTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = try Self.writeSound(in: folder, seconds: [true, false, false, true])
-        let ranges = try await VideoSoundActivity.audibleRanges(file: url, startNanoseconds: 0, duration: 4_000_000_000)
+        // A reader holds its thread: like the daemon, read on an export thread.
+        let ranges = try await VideoExportQueue.run {
+            try await VideoSoundActivity.audibleRanges(file: url, startNanoseconds: 0, duration: 4_000_000_000)
+        }
         #expect(ranges.count == 2)
         let first = try #require(ranges.first)
         let last = try #require(ranges.last)
@@ -69,16 +72,18 @@ struct VideoSoundActivityTests {
         let url = try Self.writeSound(in: folder, seconds: [true, false, false, true])
         let map = VideoTimeMap(duration: 4_000_000_000, sections: [1_500_000_000 ..< 2_500_000_000], accelerated: false)
         let movie = folder.appendingPathComponent("out.m4a")
-        let writer = try AVAssetWriter(outputURL: movie, fileType: .m4a)
-        let audio = try #require(await VideoAudioTrackWriter.attach(
-            file: url, startNanoseconds: 0, endNanoseconds: 4_000_000_000, edits: map.edits, to: writer
-        ))
-        #expect(writer.startWriting())
-        writer.startSession(atSourceTime: .zero)
-        try await audio.drain()
-        writer.endSession(atSourceTime: CMTime(value: 3, timescale: 1))
-        await writer.finishWriting()
-        #expect(writer.status == .completed)
+        try await VideoExportQueue.run {
+            let writer = try AVAssetWriter(outputURL: movie, fileType: .m4a)
+            let audio = try #require(await VideoAudioTrackWriter.attach(
+                file: url, startNanoseconds: 0, endNanoseconds: 4_000_000_000, edits: map.edits, to: writer
+            ))
+            #expect(writer.startWriting())
+            writer.startSession(atSourceTime: .zero)
+            try await audio.drain()
+            writer.endSession(atSourceTime: CMTime(value: 3, timescale: 1))
+            await writer.finishWriting()
+            #expect(writer.status == .completed)
+        }
         let track = try #require(try await AVURLAsset(url: movie).loadTracks(withMediaType: .audio).first)
         let duration = try await track.load(.timeRange).duration.seconds
         #expect(abs(duration - 3) < 0.05)

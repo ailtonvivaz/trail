@@ -14,26 +14,30 @@ struct VideoAudioTrackWriterTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let sound = try writeTone(seconds: 1)
-        let writer = try AVAssetWriter(outputURL: folder.appendingPathComponent("cancel.mp4"), fileType: .mp4)
-        writer.add(AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64,
-        ]))
-        let audio = try #require(await VideoAudioTrackWriter.attach(
-            file: sound, startNanoseconds: 0, endNanoseconds: 8_000_000_000, to: writer
-        ))
-        let subtitles = try #require(VideoCaptionTrackWriter.attach([caption], duration: 8, to: writer))
-        try #require(writer.startWriting())
-        writer.startSession(atSourceTime: .zero)
-        writer.cancelWriting()
-        try #require(writer.status == .cancelled)
+        let output = folder.appendingPathComponent("cancel.mp4")
+        // A reader holds its thread: run where exports run.
+        try await VideoExportQueue.run {
+            let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
+            writer.add(AVAssetWriterInput(mediaType: .video, outputSettings: [
+                AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64,
+            ]))
+            let audio = try #require(await VideoAudioTrackWriter.attach(
+                file: sound, startNanoseconds: 0, endNanoseconds: 8_000_000_000, to: writer
+            ))
+            let subtitles = try #require(VideoCaptionTrackWriter.attach([caption], duration: 8, to: writer))
+            try #require(writer.startWriting())
+            writer.startSession(atSourceTime: .zero)
+            writer.cancelWriting()
+            try #require(writer.status == .cancelled)
 
-        do {
-            try await audio.drain(alongside: subtitles)
-            Issue.record("The audio drain succeeded after cancellation")
-        } catch {
-            #expect(writer.status == .cancelled)
+            do {
+                try await audio.drain(alongside: subtitles)
+                Issue.record("The audio drain succeeded after cancellation")
+            } catch {
+                #expect(writer.status == .cancelled)
+            }
+            #expect(audio.isFinished)
         }
-        #expect(audio.isFinished)
     }
 
     @Test("A sparse panel finishes with a seven-second caption and delayed sound", .timeLimit(.minutes(1)))

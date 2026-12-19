@@ -109,6 +109,8 @@ struct R1ArchitectureContractTests {
             "Crypto", "DequeModule", "Foundation", "Synchronization", "TrailLogging",
             // Pure geometry on Foundation alone: the one fingertip layout the CLI/MCP and the Desktop mirror share.
             "TrailGestureGeometry",
+            // Edit clocks on the standard library alone, shared by the recorder, the exporter and playback.
+            "TrailVideoTiming",
         ]
         var violations: [String] = []
 
