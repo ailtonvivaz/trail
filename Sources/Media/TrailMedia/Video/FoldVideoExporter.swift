@@ -7,8 +7,8 @@ import simd
 /// recorded hinge, held the way it was held, each panel's recorded picture on its screen (the
 /// one going dark keeps drawing while it still drew) and the touches on the lit screen, so they
 /// bend with it. The camera frames the pose of the moment and follows it smoothly, as the mirror
-/// does; poses change with the mirror's easing. 30 fps, one picture at a time from the readers to the GPU to
-/// the writer.
+/// does. Both panels keep their presentation times. The camera and gestures can also
+/// advance while a panel holds its last picture.
 @MainActor
 public enum FoldVideoExporter {
     public static let framesPerSecond: Int32 = 30
@@ -26,6 +26,7 @@ public enum FoldVideoExporter {
         model: FoldDeviceModel,
         style: CaptureStyle,
         codec: VideoCodec,
+        timing: VideoExportTiming = .init(),
         longSide: Double = longSide,
         to url: URL,
         servedModel: URL? = nil,
@@ -36,7 +37,12 @@ public enum FoldVideoExporter {
         guard !timeline.lits.isEmpty, let durationMilliseconds = video.durationMilliseconds else {
             throw FramedVideoExporter.Failure.noMedia
         }
-        let duration = UInt64(durationMilliseconds) * 1_000_000
+        let duration = timing.outputDuration ?? VideoSource.nanoseconds(durationMilliseconds)
+        guard duration > 0, duration <= Int64.max else { throw FramedVideoExporter.Failure.noMedia }
+        guard timing.map == nil else { throw FramedVideoExporter.Failure.writer("fold timing") }
+        guard Set(video.segments.map(\.panel)).isSubset(of: timeline.panels.keys) else {
+            throw FramedVideoExporter.Failure.noMedia
+        }
         // A client passes the model file the daemon served (`servedModel`); the daemon reads its
         // own Xcode.
         guard let loaded = try await model.load(shell: .drawingDefault, served: servedModel) else {
@@ -57,17 +63,20 @@ public enum FoldVideoExporter {
         let captions = VideoCaptionStrips(captions: video.captions, canvas: canvas)
         var camera: FoldCamera?
 
-        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        if FileManager.default.fileExists(atPath: url.path) {
+            // Only the preview renderer owns its unfinished work file.
+            guard longSide == Self.previewLongSide, !timing.requiresAllTracks,
+                  url.lastPathComponent.hasSuffix(".partial.mp4"),
+                  !url.resolvingSymlinksInPath().pathComponents.contains(where: { $0.lowercased().hasSuffix(".trailcapture") })
+            else { throw CocoaError(.fileWriteFileExists) }
+            try FileManager.default.removeItem(at: url)
+        }
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: codec == .h264 ? AVVideoCodecType.h264 : .hevc,
-            AVVideoWidthKey: Int(canvas.width),
-            AVVideoHeightKey: Int(canvas.height),
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: VideoBitRate.average(canvas, preview: longSide < Self.longSide),
-            ],
-        ])
-        input.expectsMediaDataInRealTime = false
+        let input = try timing.bitRate.input(
+            for: writer, canvas: canvas, codec: codec, layout: longSide < Self.longSide ? .preview : .framed,
+            seconds: timing.encodingSeconds(duration: duration),
+            segments: video.segments.map { folder.appendingPathComponent($0.file) }
+        )
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
             kCVPixelBufferWidthKey as String: Int(canvas.width),
@@ -77,47 +86,47 @@ public enum FoldVideoExporter {
         ])
         guard writer.canAdd(input) else { throw FramedVideoExporter.Failure.writer("input") }
         writer.add(input)
-        // The device's sound, if the video has it; one that cannot be used is left out.
-        let audio: VideoAudioTrackWriter?
-        if let source = video.audio, let url = video.audioURL {
-            audio = await VideoAudioTrackWriter.attach(
-                file: url,
-                startNanoseconds: UInt64(max(0, source.startMilliseconds)) * 1_000_000,
-                endNanoseconds: duration,
-                to: writer
-            )
-        } else {
-            audio = nil
+        let parts = captions?.captions ?? []
+        var cursors: [(panel: FoldPanel, cursor: PanelCursor)] = []
+        for (name, panel) in timeline.panels.sorted(by: { $0.key < $1.key }) {
+            let segments = video.segments.filter { $0.panel == name }.sorted { $0.startNanoseconds < $1.startNanoseconds }
+            cursors.append((panel, try await PanelCursor(folder: folder, segments: segments)))
         }
-        // What the screen reader said, drawn on each picture and as a subtitle track the player offers.
-        let subtitles = VideoCaptionTrackWriter.attach(captions?.captions ?? [], duration: Double(duration) / 1e9, to: writer)
-        guard writer.startWriting() else {
-            audio?.cancel()
-            throw FramedVideoExporter.Failure.writer(String(describing: writer.error))
-        }
-        writer.startSession(atSourceTime: .zero)
-
         var textureCache: CVMetalTextureCache?
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, renderer.metalDevice, nil, &textureCache)
         guard let textureCache else { throw FramedVideoExporter.Failure.writer("texture cache") }
+        let tracks = try await VideoExportTracks.start(
+            writer: writer, input: input, video: video, subtitles: parts,
+            duration: duration, timing: timing
+        )
 
-        var cursors: [(panel: FoldPanel, cursor: PanelCursor)] = []
-        for (name, panel) in timeline.panels.sorted(by: { $0.key < $1.key }) {
-            let segments = video.segments.filter { $0.panel == name }.sorted { $0.startMilliseconds < $1.startMilliseconds }
-            cursors.append((panel, try await PanelCursor(folder: folder, segments: segments)))
-        }
         var poser = Poser(timeline: timeline)
-        let ticks = max(1, Int((Double(duration) / 1e9 * Double(framesPerSecond)).rounded(.up)))
+        var schedule = FoldVideoSchedule(
+            timeline: timeline, captions: parts, showsTouches: style.showsTouches, duration: duration
+        )
+        let end = CMTime(value: Int64(duration), timescale: 1_000_000_000)
+        let stop = end.convertScale(VideoExportTiming.timescale, method: .roundHalfAwayFromZero)
+        var next: UInt64? = 0
+        var previous: UInt64 = 0
+        var lastFrame = CMTime.invalid
+        var frames = 0
         do {
-            for tick in 0 ..< ticks {
+            while let t = next {
                 try Task.checkCancellation()
-                let t = UInt64(tick) * 1_000_000_000 / UInt64(framesPerSecond)
                 renderer.apply(poser.pose(at: t))
+                var moving = false
                 if let fitted = FoldCamera.fitting(points: renderer.deviceOutline(), viewSize: canvas, margin: Float(style.padding)) {
-                    camera = camera.map { $0.interpolated(to: fitted, fraction: cameraFollow) } ?? fitted
+                    // Integrate by elapsed time so a 60 Hz panel does not cause a faster pan.
+                    let fraction = min(cameraFollow, 1 - exp(-Double(t - previous) / 250_000_000))
+                    let followed = camera?.interpolated(to: fitted, fraction: fraction) ?? fitted
+                    let pixel = abs(fitted.position.z) / FoldCamera.focalLength(viewHeight: canvas.height)
+                    moving = simd_distance(followed.position, fitted.position) > pixel / 4
+                    camera = moving ? followed : fitted
                 }
                 guard let camera else { throw FramedVideoExporter.Failure.noMedia }
+                previous = t
                 let lit = timeline.lit(at: t)
+                var blanking: UInt64?
                 for index in cursors.indices {
                     let panel = cursors[index].panel
                     // The lit panel shows its first picture from zero: it arrives a moment after
@@ -126,9 +135,13 @@ public enum FoldVideoExporter {
                         renderer.blank(panel)
                         continue
                     }
-                    guard panel == lit?.panel || t - drewAt < companionIdleNanoseconds else {
-                        renderer.blank(panel)
-                        continue
+                    if panel != lit?.panel {
+                        let expires = drewAt + companionIdleNanoseconds
+                        guard t < expires else {
+                            renderer.blank(panel)
+                            continue
+                        }
+                        blanking = min(blanking ?? expires, expires)
                     }
                     let rotation = FoldPresentation.pictureRotation(
                         panel: panel,
@@ -140,7 +153,15 @@ public enum FoldVideoExporter {
                     let touches = style.showsTouches && panel == lit?.panel ? timeline.touchTrails(at: t) : []
                     renderer.show(frame, on: panel, rotation: rotation, touches: touches, touchColor: touchColor)
                 }
+                next = schedule.next(
+                    after: t, panel: cursors.compactMap { $0.cursor.nextTime }.min(),
+                    blanking: blanking, cameraMoving: moving
+                )
+                let frameTime = CMTime(value: Int64(t), timescale: 1_000_000_000)
+                    .convertScale(VideoExportTiming.timescale, method: .roundHalfAwayFromZero)
+                guard frameTime < stop, !lastFrame.isValid || lastFrame < frameTime else { continue }
 
+                try await tracks.waitForVideo()
                 guard let pool = adaptor.pixelBufferPool else { throw FramedVideoExporter.Failure.writer("pool") }
                 var buffer: CVPixelBuffer?
                 CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
@@ -155,32 +176,19 @@ public enum FoldVideoExporter {
                 }
                 try await renderer.render(camera: camera, into: texture)
                 captions?.draw(at: Double(t) / 1e9, on: buffer)
-                let frameTime = CMTime(value: CMTimeValue(tick), timescale: framesPerSecond)
-                let ahead = frameTime + CMTime(seconds: 1, preferredTimescale: 600)
-                while !input.isReadyForMoreMediaData {
-                    audio?.pump(upTo: ahead)
-                    subtitles?.pump()
-                    try await Task.sleep(for: .milliseconds(5))
-                }
                 guard adaptor.append(buffer, withPresentationTime: frameTime) else {
                     throw FramedVideoExporter.Failure.writer(String(describing: writer.error))
                 }
-                audio?.pump(upTo: ahead)
-                subtitles?.pump()
-                if tick % 15 == 0 { progress(Double(tick) / Double(ticks)) }
+                try tracks.wrotePicture(at: frameTime)
+                lastFrame = frameTime
+                frames += 1
+                if frames.isMultiple(of: 15) { progress(Double(t) / Double(duration)) }
             }
-            input.markAsFinished()
-            try await audio?.drain(alongside: subtitles)
-            try await subtitles?.drain()
+            try await tracks.finish(at: end)
         } catch {
-            audio?.cancel()
-            subtitles?.cancel()
-            writer.cancelWriting()
+            tracks.cancel()
             throw error
         }
-        writer.endSession(atSourceTime: CMTime(value: CMTimeValue(ticks), timescale: framesPerSecond))
-        await writer.finishWriting()
-        guard writer.status == .completed else { throw FramedVideoExporter.Failure.writer(String(describing: writer.error)) }
         progress(1)
     }
 
@@ -332,12 +340,15 @@ public enum FoldVideoExporter {
         private var readers: [(reader: AVAssetReader, output: AVAssetReaderTrackOutput, start: UInt64)] = []
         private var index = 0
         private var current: (CVPixelBuffer, UInt64)?
-        private var next: CMSampleBuffer?
+        private var next: (sample: CMSampleBuffer, time: UInt64)?
+        var nextTime: UInt64? { next?.time }
 
         init(folder: URL, segments: [VideoSource.Segment]) async throws {
             for segment in segments {
                 let asset = AVURLAsset(url: folder.appendingPathComponent(segment.file))
-                guard let track = try await asset.loadTracks(withMediaType: .video).first else { continue }
+                guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+                    throw FramedVideoExporter.Failure.noMedia
+                }
                 let reader = try AVAssetReader(asset: asset)
                 let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
                     kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
@@ -345,37 +356,41 @@ public enum FoldVideoExporter {
                     kCVPixelBufferMetalCompatibilityKey as String: true,
                 ])
                 output.alwaysCopiesSampleData = false
+                guard reader.canAdd(output) else { throw FramedVideoExporter.Failure.writer("panel reader") }
                 reader.add(output)
                 guard reader.startReading() else { throw reader.error ?? FramedVideoExporter.Failure.noMedia }
-                readers.append((reader, output, UInt64(segment.startMilliseconds) * 1_000_000))
+                readers.append((reader, output, segment.startNanoseconds))
             }
         }
 
         /// `holdingFirst`: before the first picture, that picture (as drawn at `t`).
         mutating func frame(at t: UInt64, holdingFirst: Bool = false) throws -> (CVPixelBuffer, UInt64)? {
             while true {
-                if next == nil { next = pull() }
-                guard let sample = next else { break }
-                let time = CMSampleBufferGetPresentationTimeStamp(sample)
-                let nanoseconds = UInt64(max(0, time.seconds) * 1e9)
-                guard nanoseconds <= t else { break }
-                if let buffer = CMSampleBufferGetImageBuffer(sample) { current = (buffer, nanoseconds) }
+                if next == nil { next = try pull() }
+                guard let (sample, time) = next, time <= t else { break }
+                guard let buffer = CMSampleBufferGetImageBuffer(sample) else { throw FramedVideoExporter.Failure.noMedia }
+                current = (buffer, time)
                 next = nil
             }
-            if current == nil, holdingFirst, let sample = next, let buffer = CMSampleBufferGetImageBuffer(sample) {
+            if current == nil, holdingFirst, let sample = next?.sample, let buffer = CMSampleBufferGetImageBuffer(sample) {
                 return (buffer, t)
             }
             return current
         }
 
-        private mutating func pull() -> CMSampleBuffer? {
+        private mutating func pull() throws -> (CMSampleBuffer, UInt64)? {
             while index < readers.count {
                 if let sample = readers[index].output.copyNextSampleBuffer() {
-                    let time = UInt64(max(0, CMSampleBufferGetPresentationTimeStamp(sample).seconds) * 1e9)
-                    // The black picture before the segment's first real one.
-                    if time + 1_000_000 < readers[index].start { continue }
-                    return sample
+                    let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+                        .convertScale(1_000_000_000, method: .roundHalfAwayFromZero)
+                    guard pts.isNumeric, pts.value >= 0 else { throw FramedVideoExporter.Failure.noMedia }
+                    let time = UInt64(pts.value)
+                    // Ignore the placeholder, allowing for the recorder's 600 Hz quantization.
+                    if time + 1_666_667 < readers[index].start { continue }
+                    return (sample, time)
                 }
+                let reader = readers[index].reader
+                guard reader.status == .completed else { throw reader.error ?? FramedVideoExporter.Failure.noMedia }
                 index += 1
             }
             return nil

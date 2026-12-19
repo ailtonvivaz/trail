@@ -264,11 +264,13 @@ var targets: [Target] = [
     // Pure gesture geometry shared by the runtime (CLI/MCP) and the clients' mirror (⌥ + 2…5), so a
     // multi-finger gesture lands the same from both; no dependencies.
     .target(name: "TrailGestureGeometry", path: "Sources/Core/TrailGestureGeometry"),
+    .target(name: "TrailVideoTiming", path: "Sources/Core/TrailVideoTiming"),
     .target(
         name: "TrailRuntime",
         dependencies: [
             "TrailLogging",
             "TrailGestureGeometry",
+            "TrailVideoTiming",
             .product(name: "Crypto", package: "swift-crypto"),
             .product(name: "DequeModule", package: "swift-collections"),
         ],
@@ -668,7 +670,7 @@ var targets: [Target] = [
     targets.append(
         .target(
             name: "TrailMedia",
-            dependencies: ["TrailLogging"],
+            dependencies: ["TrailLogging", "TrailVideoTiming"],
             path: "Sources/Media/TrailMedia",
             linkerSettings: [
                 .linkedFramework("AVFoundation"),
@@ -1024,7 +1026,7 @@ var targets: [Target] = [
 // executable depends on TrailKit and nothing else. Declared on every host so `Executables` resolves
 // everywhere: this list is the closure of traild and the CLI that the host builds.
 var trailKitTargets: [String] = [
-    "TrailLogging", "TrailInstallation", "TrailGestureGeometry", "TrailRuntime", "TrailTools", "TrailWorkspace",
+    "TrailLogging", "TrailInstallation", "TrailGestureGeometry", "TrailVideoTiming", "TrailRuntime", "TrailTools", "TrailWorkspace",
     "TrailRemotePairing", "TrailAPITypes", "TrailCoreAPI", "TrailClient", "TrailMCP", "TrailDaemon", "TrailCommandLine",
     "TrailAndroidADB", "TrailAndroidShared", "TrailAndroidToolsShared", "TrailAndroidEmulator",
     "TrailAndroidEmulatorControl", "TrailAndroidEmulatorTools", "TrailAndroidDevice",

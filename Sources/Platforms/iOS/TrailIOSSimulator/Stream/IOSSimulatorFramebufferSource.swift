@@ -81,6 +81,8 @@ protocol IOSSimulatorFramebufferSourcing: Sendable {
     /// panel while the other goes dark); `nil` stops.
     func observeUnselectedFrames(_ handler: (@Sendable (IOSSimulatorFramebuffer) -> Void)?)
     func requestCurrentFrame()
+    /// Reads the live surface on the media queue without emitting a damage or topology signal.
+    func currentRecordingFrame() -> IOSSimulatorFramebuffer?
     func stop()
 }
 
@@ -91,6 +93,7 @@ extension IOSSimulatorFramebufferSourcing {
     ) {}
 
     func observeUnselectedFrames(_ handler: (@Sendable (IOSSimulatorFramebuffer) -> Void)?) {}
+    func currentRecordingFrame() -> IOSSimulatorFramebuffer? { nil }
 }
 
 final class IOSSimulatorFramebufferSource: IOSSimulatorFramebufferSourcing, Sendable {
@@ -345,8 +348,12 @@ final class IOSSimulatorFramebufferSource: IOSSimulatorFramebufferSourcing, Send
         }
     }
 
-    @discardableResult
-    private func emitCurrent() -> Bool {
+    func currentRecordingFrame() -> IOSSimulatorFramebuffer? {
+        dispatchPrecondition(condition: .onQueue(callbackQueue))
+        return readCurrent(reportMissingPanel: false)
+    }
+
+    private func readCurrent(reportMissingPanel: Bool) -> IOSSimulatorFramebuffer? {
         let active = state.withLock { state -> (
             (any IOSSimulatorFramebufferBackendConnection)?,
             [IOSSimulatorFramebufferDescriptor],
@@ -361,15 +368,21 @@ final class IOSSimulatorFramebufferSource: IOSSimulatorFramebufferSourcing, Send
                 state.onUnselectedDamage
             )
         }
-        guard let connection = active.0 else { return false }
+        guard let connection = active.0 else { return nil }
         let frames = active.1.compactMap { connection.currentFrame(for: $0) }
         guard let best = Self.pick(frames, selected: active.2) else {
             // The bound panel is gone (topology changed) or ambiguous: ask for re-resolution
             // instead of streaming another panel.
-            active.3?()
-            return false
+            if reportMissingPanel { active.3?() }
+            return nil
         }
-        guard best.width > 0, best.height > 0 else { return false }
+        guard best.width > 0, best.height > 0 else { return nil }
+        return best
+    }
+
+    @discardableResult
+    private func emitCurrent() -> Bool {
+        guard let best = readCurrent(reportMissingPanel: true) else { return false }
         let callback = state.withLock { state -> (@Sendable (IOSSimulatorFramebuffer) -> Void)? in
             guard !state.stopped else { return nil }
             return state.onFrame

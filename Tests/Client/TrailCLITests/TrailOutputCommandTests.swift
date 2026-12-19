@@ -1,3 +1,4 @@
+import ArgumentParser
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -396,6 +397,86 @@ struct TrailOutputCommandTests {
         #expect(CaptureExportCommand.describe(copy).contains(id))
     }
 
+    @Test("Export keeps the original timing and encoding by default")
+    func originalExport() throws {
+        let command = try CaptureExportCommand.parse(["capture"])
+        #expect(command.options == CaptureExportOptions(framed: true, touches: true, captions: true))
+    }
+
+    @Test("Automatic selection leaves the pause list unset", arguments: [
+        CaptureExportMode.smart, .accelerated, .highlights,
+    ])
+    func automaticExport(mode: CaptureExportMode) throws {
+        let command = try CaptureExportCommand.parse(["capture", "--mode", mode.rawValue, "--compact"])
+        #expect(command.options == CaptureExportOptions(framed: true, touches: true, captions: true, mode: mode, compact: true))
+    }
+
+    @Test("Video export sends every interval and failure on the original clock")
+    func editedExport() throws {
+        let command = try CaptureExportCommand.parse([
+            "capture", "--no-framed", "--no-captions", "--mode", "smart", "--compact", "--sensitivity", "strict",
+            "--confirmed-pauses", "0-8000", "--confirmed-pauses", "10000-20000",
+            "--restored", "4000-6000", "--failures", "18000", "--failures", "20000",
+            "--minimum-pause-milliseconds", "2000", "--context-milliseconds", "500",
+            "--before-failure-milliseconds", "3000",
+        ])
+        #expect(command.options == CaptureExportOptions(
+            framed: false, touches: true, captions: false, mode: .smart,
+            confirmedPauses: [
+                .init(startMilliseconds: 0, endMilliseconds: 8000),
+                .init(startMilliseconds: 10000, endMilliseconds: 20000),
+            ],
+            restored: [.init(startMilliseconds: 4000, endMilliseconds: 6000)],
+            failures: [18000, 20000], minimumPauseMilliseconds: 2000,
+            contextMilliseconds: 500, beforeFailureMilliseconds: 3000, compact: true, sensitivity: .strict
+        ))
+    }
+
+    @Test("Export intervals require two increasing timestamps", arguments: [
+        "", "1", "1-", "-1", "0-0", "2-1", "-1-3", "1-2-3", "0-9223372036854775808",
+    ])
+    func invalidExportInterval(text: String) {
+        #expect(CaptureIntervalArgument(argument: text) == nil)
+    }
+
+    @Test("Video export cannot replace source media through a package directory link")
+    func protectedPackage() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let package = folder.appendingPathComponent("Example.trailcapture")
+        let alias = folder.appendingPathComponent("copy")
+        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: package)
+        let destination = alias.appendingPathComponent("source.mp4")
+        let original = Data("original".utf8)
+        try original.write(to: destination)
+        await #expect(throws: TrailClientError(code: .invalidArgument, message: "Choose an output path outside the Capture package.")) {
+            try await CaptureExportCommand.write(
+                reference: .path(package.path), options: .init(), output: destination.path, force: true,
+                environment: OutputCommandBackend().environment(output: OutputCapture()), json: true
+            )
+        }
+        #expect(try Data(contentsOf: destination) == original)
+    }
+
+    @Test("Edited and compact exports require a fresh file", arguments: [
+        CaptureExportOptions(mode: .smart), .init(mode: .accelerated), .init(mode: .highlights), .init(compact: true),
+    ])
+    func protectedExport(options: CaptureExportOptions) async throws {
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let original = Data("original".utf8)
+        try original.write(to: destination)
+        defer { try? FileManager.default.removeItem(at: destination) }
+        let error = TrailClientError(code: .invalidArgument, message: "Choose a new output path for edited or compact video.")
+        await #expect(throws: error) {
+            try await CaptureExportCommand.write(
+                reference: .id("capture"), options: options, output: destination.path, force: true,
+                environment: OutputCommandBackend().environment(output: OutputCapture()), json: true
+            )
+        }
+        #expect(try Data(contentsOf: destination) == original)
+    }
+
     @Test("An occupied output path is refused before requesting a capture export")
     func occupiedExportDestination() async throws {
         let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -403,28 +484,59 @@ struct TrailOutputCommandTests {
         try original.write(to: destination)
         defer { try? FileManager.default.removeItem(at: destination) }
         // This environment has no export operation. Reaching it would yield an internal error.
-        await #expect(throws: TrailScreenshotFile.alreadyExists(destination)) {
+        let error = await #expect(throws: TrailClientError.self) {
             try await CaptureExportCommand.write(
                 reference: .id("capture"), options: .init(), output: destination.path, force: false,
                 environment: OutputCommandBackend().environment(output: OutputCapture()), json: true
             )
         }
+        #expect(error?.code == .invalidArgument)
         #expect(try Data(contentsOf: destination) == original)
     }
 
-    @Test("Editing the exported copy does not change the gallery file")
-    func independentCopy() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let source = directory.appendingPathComponent("source.mp4")
-        let destination = directory.appendingPathComponent("copy.mp4")
-        let original = Data("original".utf8)
-        try original.write(to: source)
-        try CaptureExportCommand.copy(source, to: destination, force: false)
-        #expect(try Data(contentsOf: destination) == original)
-        try Data("edited".utf8).write(to: destination)
-        #expect(try Data(contentsOf: source) == original)
+    @Test("Delivery keeps source measurements and timing, and reports allocation for the copy", arguments: [true, false])
+    func copiedExportMap(reportsAllocation: Bool) async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appendingPathComponent("export.mp4")
+        let destination = folder.appendingPathComponent("copy.mp4")
+        let data = Data("export".utf8)
+        try data.write(to: source)
+        @Sendable func report(_ file: URL, allocated: Int?) -> CaptureExport {
+            CaptureExport(
+                captureID: "capture", kind: .video, path: file.path, width: 320, height: 640,
+                byteCount: data.count, codec: .hevc, durationMilliseconds: 3000, frames: 90, captions: true,
+                edits: [.init(
+                    sourceStartMilliseconds: 1000, sourceEndMilliseconds: 7000,
+                    outputStartMilliseconds: 1000, outputEndMilliseconds: 1000
+                )],
+                scenarioSteps: [.init(
+                    runID: "run-1", index: 0, tool: "tap", outcome: .passed,
+                    partial: true, effectUncertain: false,
+                    sourceStartMilliseconds: 0, sourceEndMilliseconds: 500,
+                    outputStartMilliseconds: 0, outputEndMilliseconds: 500
+                )],
+                sourceByteCount: 8, allocatedByteCount: allocated, sourceDurationMilliseconds: 9000
+            )
+        }
+        let environment = OutputCommandBackend().environment(
+            output: OutputCapture(),
+            exportCapture: { _, _ in
+                CaptureExportResult(export: report(source, allocated: reportsAllocation ? 1 : nil), metadata: outputMetadata)
+            }
+        )
+        let result = try await CaptureExportCommand.write(
+            reference: .id("capture"), options: .init(mode: .smart), output: destination.path,
+            force: false, environment: environment, json: true
+        )
+        let allocation = try destination.resourceValues(forKeys: [.fileAllocatedSizeKey]).fileAllocatedSize
+        #expect(result == report(destination.standardizedFileURL, allocated: reportsAllocation ? allocation : nil))
+        let text = CaptureExportCommand.describe(result)
+        let summary = try #require(result.sizeSummary)
+        #expect(text.contains(summary + "\nPlayback 9000 ms to 3000 ms (66.7% shorter, 1 edit)."))
+        #expect(text.hasSuffix("\n1 Scenario step, 0 failures."))
+        #expect(try Data(contentsOf: destination) == data)
     }
 
     @Test("screenshot writer refuses replacement unless overwrite is explicit")
@@ -477,6 +589,9 @@ private final class OutputCommandBackend: Sendable {
         capture: Capture? = nil,
         export: CaptureExport? = nil,
         currentDirectory: URL = URL(fileURLWithPath: "/tmp", isDirectory: true),
+        exportCapture: @escaping @Sendable (CaptureReference, CaptureExportOptions) async throws -> CaptureExportResult = { _, _ in
+            throw outputTestError
+        },
         takeDaemonNotice: @escaping @Sendable () -> DaemonCoexistence.Notice? = { nil }
     ) -> TrailCommandEnvironment {
         TrailCommandEnvironment(
@@ -495,9 +610,9 @@ private final class OutputCommandBackend: Sendable {
                 guard let capture else { throw outputTestError }
                 return CaptureListResult(captures: [capture], metadata: outputMetadata)
             },
-            exportCapture: { _, _ in
-                guard let export else { throw outputTestError }
-                return CaptureExportResult(export: export, metadata: outputMetadata)
+            exportCapture: { reference, options in
+                if let export { return CaptureExportResult(export: export, metadata: outputMetadata) }
+                return try await exportCapture(reference, options)
             },
             readCapture: { _ in
                 guard let capture else { throw outputTestError }

@@ -139,19 +139,20 @@ public enum CaptureExporter {
         shell: DeviceShell?,
         style: CaptureStyle,
         codec: VideoCodec,
+        timing: VideoExportTiming = .init(),
         to url: URL,
         progress: @escaping @Sendable (Double) -> Void
     ) async throws {
         let timeline = VideoTimeline.read(video.timelineURL)
         if timeline.foldable || Set(video.segments.map(\.panel)).count > 1 {
             guard let model = video.foldModel, await canDrawFold(model) else { throw Failure.noFoldModel }
-            try await FoldVideoExporter.export(video: video, model: model, style: style, codec: codec, to: url, progress: progress)
+            try await FoldVideoExporter.export(video: video, model: model, style: style, codec: codec, timing: timing, to: url, progress: progress)
             return
         }
         guard let shell,
               let segment = video.segments.min(by: { $0.startMilliseconds < $1.startMilliseconds }),
               let art = DeviceShellArt.render(shell: shell, displayPixels: CGSize(width: segment.width, height: segment.height))
         else { throw Failure.noFrame }
-        try await FramedVideoExporter.export(video: video, art: art, style: style, codec: codec, to: url, progress: progress)
+        try await FramedVideoExporter.export(video: video, art: art, style: style, codec: codec, timing: timing, to: url, progress: progress)
     }
 }

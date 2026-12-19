@@ -8,6 +8,46 @@ import TrailRuntime
 
 @Suite("R5 iOS Simulator framebuffer source")
 struct FramebufferSourceTests {
+    @Test("A recording read sees a new surface without reporting damage or a display change")
+    func recordingRead() throws {
+        let panel = IOSSimulatorFramebufferDescriptor(identifier: "main")
+        let other = IOSSimulatorFramebufferDescriptor(identifier: "other")
+        let connection = FakeFramebufferConnection(
+            descriptors: [panel, other],
+            frames: [
+                panel: try Self.frame(panel, width: 20, height: 40, seed: 1),
+                other: try Self.frame(other, width: 10, height: 10, seed: 2),
+            ]
+        )
+        let queue = DispatchQueue(label: "framebuffer-recording-test")
+        let source = IOSSimulatorFramebufferSource(
+            deviceUDID: "fixture", callbackQueue: queue, backend: FakeFramebufferBackend(connection: connection)
+        )
+        let signals = Mutex<[String]>([])
+        source.select(
+            nativePixelSize: try ScreenPixelSize(width: 20, height: 40),
+            onUnselectedDamage: { signals.withLock { $0.append("display") } }
+        )
+        try queue.sync {
+            try source.start(
+                onFrame: { frame in signals.withLock { $0.append("frame-\(frame.seed)") } },
+                onTerminal: { _ in signals.withLock { $0.append("terminal") } }
+            )
+            defer { source.stop() }
+            let replacement = try Self.frame(panel, width: 20, height: 40, seed: 3)
+            connection.replaceSurface(replacement)
+            let sample = try #require(source.currentRecordingFrame())
+            #expect(sample.surface === replacement.surface)
+            #expect(sample.capturedAtMonotonicNanoseconds == 3)
+
+            // With two matching panels even a private read must decline the frame.
+            connection.replaceSurface(try Self.frame(other, width: 20, height: 40, seed: 4))
+            #expect(source.currentRecordingFrame() == nil)
+            #expect(signals.withLock { $0 } == ["frame-1"])
+        }
+        #expect(queue.sync { source.currentRecordingFrame() } == nil)
+    }
+
     @Test("Initial frame picks the largest display and topology rewire replaces callbacks")
     func selectionRewireAndStop() throws {
         let small = IOSSimulatorFramebufferDescriptor(identifier: "small")
@@ -294,6 +334,10 @@ private final class FakeFramebufferConnection: IOSSimulatorFramebufferBackendCon
                 .map(\.frame)
         }
         callbacks.forEach { $0() }
+    }
+
+    func replaceSurface(_ frame: IOSSimulatorFramebuffer) {
+        state.withLock { $0.frames[frame.descriptor] = frame }
     }
 
     func replaceTopology(

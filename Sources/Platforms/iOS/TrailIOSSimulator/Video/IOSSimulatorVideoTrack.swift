@@ -25,6 +25,7 @@ final class IOSSimulatorVideoTrack: Sendable {
         /// Frames replaced while the encoder was busy, or refused by a writer that was not ready.
         var skippedFrames: UInt64 = 0
         var writtenBytes: UInt64 = 0
+        var identicalFrames = ScreenVideoFrameRuns()
     }
 
     static let maximumInFlight = 2
@@ -42,6 +43,38 @@ final class IOSSimulatorVideoTrack: Sendable {
         var failed = false
         var finished = false
         var statistics = Statistics()
+        var generation: UInt64 = 0
+        var lastConfirmed: UInt64?
+
+        /// In-flight callbacks from before a loss cannot restart a run across it.
+        mutating func interrupt() {
+            generation &+= 1
+            lastConfirmed = nil
+            statistics.identicalFrames.interrupt()
+        }
+
+        mutating func confirm(_ observation: Observation, sample: CMSampleBuffer) {
+            guard observation.generation == generation else { return }
+            let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+            let time = observation.nanoseconds
+            guard pts == CMTime(value: Int64(time), timescale: 1_000_000_000),
+                  lastConfirmed.map({ time > $0 }) ?? true else {
+                interrupt()
+                return
+            }
+            statistics.identicalFrames.observe(
+                at: time, matchingPrevious: observation.matches && lastConfirmed == observation.previous
+            )
+            lastConfirmed = time
+        }
+    }
+
+    /// Only timing and the result of the comparison cross the encoder callback.
+    private struct Observation: Sendable {
+        let generation: UInt64
+        let nanoseconds: UInt64
+        let previous: UInt64?
+        let matches: Bool
     }
 
     /// Safety invariant: the pool buffer is never written again after the transfer that fills it.
@@ -100,6 +133,8 @@ final class IOSSimulatorVideoTrack: Sendable {
             state.statistics.receivedFrames &+= 1
             guard state.inFlight < Self.maximumInFlight else {
                 if state.pending != nil { state.statistics.skippedFrames &+= 1 }
+                // SimulatorKit may redraw the pending surface before it gets copied.
+                state.interrupt()
                 state.pending = frame
                 return false
             }
@@ -124,9 +159,9 @@ final class IOSSimulatorVideoTrack: Sendable {
         // lasts until the end.
         let closing = CMTimeSubtract(stop, CMTime(value: 1, timescale: 1_000))
         if let last, lastPresentation.isValid, closing > lastPresentation {
-            submit(last.value, at: closing)
+            submit(last.value, at: closing, observation: nil)
         }
-        VTCompressionSessionCompleteFrames(sessions.compression, untilPresentationTimeStamp: .invalid)
+        let drainStatus = VTCompressionSessionCompleteFrames(sessions.compression, untilPresentationTimeStamp: .invalid)
         VTCompressionSessionInvalidate(sessions.compression)
         VTPixelTransferSessionInvalidate(sessions.transfer)
         if let file = state.withLock({ $0.file }), file.writer.status == .writing {
@@ -146,6 +181,9 @@ final class IOSSimulatorVideoTrack: Sendable {
             .uint64Value ?? 0
         return state.withLock { state in
             state.statistics.writtenBytes = size
+            if drainStatus != noErr || state.failed || state.file?.writer.status != .completed || size == 0 {
+                state.statistics.identicalFrames = ScreenVideoFrameRuns()
+            }
             return state.statistics
         }
     }
@@ -157,11 +195,12 @@ final class IOSSimulatorVideoTrack: Sendable {
         )
     }
 
-    private func encode(_ frame: IOSSimulatorFramebuffer) {
+    private func encode(_ frame: IOSSimulatorFramebuffer, delayed: Bool = false) {
         let buffer: CVPixelBuffer
         do {
             buffer = try copy(frame)
         } catch {
+            state.withLock { $0.interrupt() }
             IOSSimulatorLog.runtime.debug(
                 "Video frame could not be copied; cause=\(error: error)"
             )
@@ -169,31 +208,51 @@ final class IOSSimulatorVideoTrack: Sendable {
             return
         }
         let time = presentationTime(frame.capturedAtMonotonicNanoseconds)
-        let accepted = state.withLock { state -> Bool in
-            // Two damage callbacks can land on the same instant; the later picture wins.
-            guard !state.lastPresentation.isValid || time > state.lastPresentation else { return false }
+        let accepted = state.withLock { state -> (StablePixelBuffer?, CMTime, UInt64)? in
+            guard !state.lastPresentation.isValid || time > state.lastPresentation else {
+                state.interrupt()
+                return nil
+            }
+            let prior = (state.last, state.lastPresentation, state.generation)
             state.last = StablePixelBuffer(value: buffer)
             state.lastPresentation = time
-            return true
+            return prior
         }
-        guard accepted else {
+        guard let (prior, previousTime, generation) = accepted else {
             completeOne()
             return
         }
-        submit(buffer, at: time)
+        let observation: Observation?
+        if delayed {
+            observation = nil
+        } else {
+            // These two pool buffers are immutable. Comparing outside the lock lets
+            // the output callback keep writing while this queue reads the planes.
+            let previous = previousTime.isValid ? UInt64(previousTime.value) : nil
+            let current = UInt64(time.value)
+            let matches = if let prior, let previous, current - previous <= VideoEditPlan.maximumSampleGap {
+                Self.identicalPixels(prior.value, buffer)
+            } else {
+                false
+            }
+            observation = Observation(generation: generation, nanoseconds: current, previous: previous, matches: matches)
+        }
+        submit(buffer, at: time, observation: observation)
     }
 
-    private func submit(_ buffer: CVPixelBuffer, at time: CMTime) {
+    private func submit(_ buffer: CVPixelBuffer, at time: CMTime, observation: Observation?) {
+        var flags = VTEncodeInfoFlags()
         let status = VTCompressionSessionEncodeFrame(
             sessions.compression,
             imageBuffer: buffer,
             presentationTimeStamp: time,
             duration: .invalid,
             frameProperties: nil,
-            infoFlagsOut: nil
-        ) { [weak self] status, _, sample in
-            self?.encoded(status: status, sample: sample)
+            infoFlagsOut: &flags
+        ) { [weak self] status, flags, sample in
+            self?.encoded(status: status, flags: flags, sample: sample, observation: observation)
         }
+        if status != noErr || flags.contains(.frameDropped) { state.withLock { $0.interrupt() } }
         if status != noErr {
             IOSSimulatorLog.runtime.debug("Video frame was refused by the encoder; osStatus=\(status, privacy: .public)")
             completeOne()
@@ -201,9 +260,10 @@ final class IOSSimulatorVideoTrack: Sendable {
     }
 
     /// Runs on VideoToolbox's output thread.
-    private func encoded(status: OSStatus, sample: CMSampleBuffer?) {
+    private func encoded(status: OSStatus, flags: VTEncodeInfoFlags, sample: CMSampleBuffer?, observation: Observation?) {
         defer { mediaQueue.async { [weak self] in self?.completeOne() } }
         guard status == noErr, let sample else {
+            state.withLock { $0.interrupt() }
             IOSSimulatorLog.runtime.debug("Video frame failed to encode; osStatus=\(status, privacy: .public)")
             return
         }
@@ -213,6 +273,7 @@ final class IOSSimulatorVideoTrack: Sendable {
             do {
                 let input = try Self.input(for: sample, url: url, state: &state)
                 guard input.isReadyForMoreMediaData, input.append(sample) else {
+                    state.interrupt()
                     state.statistics.skippedFrames &+= 1
                     if let error = state.file?.writer.error {
                         state.failed = true
@@ -223,7 +284,13 @@ final class IOSSimulatorVideoTrack: Sendable {
                     return
                 }
                 state.statistics.writtenFrames &+= 1
+                if flags.contains(.frameDropped) {
+                    state.interrupt()
+                } else if let observation {
+                    state.confirm(observation, sample: sample)
+                }
             } catch {
+                state.interrupt()
                 state.failed = true
                 IOSSimulatorLog.runtime.debug(
                     "Video writer could not start; cause=\(error: error)"
@@ -270,7 +337,43 @@ final class IOSSimulatorVideoTrack: Sendable {
             state.inFlight += 1
             return pending
         }
-        if let next { encode(next) }
+        if let next { encode(next, delayed: true) }
+    }
+
+    /// The pool holds NV12 video-range images. Compare all visible Y and interleaved
+    /// CbCr samples, ignoring row padding that the pixel transfer need not initialize.
+    static func identicalPixels(_ lhs: CVPixelBuffer, _ rhs: CVPixelBuffer) -> Bool {
+        guard CVPixelBufferGetPixelFormatType(lhs) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+              CVPixelBufferGetPixelFormatType(rhs) == CVPixelBufferGetPixelFormatType(lhs),
+              CVPixelBufferGetPlaneCount(lhs) == 2, CVPixelBufferGetPlaneCount(rhs) == 2,
+              CVPixelBufferLockBaseAddress(lhs, .readOnly) == kCVReturnSuccess else { return false }
+        defer { CVPixelBufferUnlockBaseAddress(lhs, .readOnly) }
+        guard CVPixelBufferLockBaseAddress(rhs, .readOnly) == kCVReturnSuccess else { return false }
+        defer { CVPixelBufferUnlockBaseAddress(rhs, .readOnly) }
+        for plane in 0..<2 {
+            let width = CVPixelBufferGetWidthOfPlane(lhs, plane)
+            let height = CVPixelBufferGetHeightOfPlane(lhs, plane)
+            let bytes = width * (plane == 0 ? 1 : 2)
+            let leftStride = CVPixelBufferGetBytesPerRowOfPlane(lhs, plane)
+            let rightStride = CVPixelBufferGetBytesPerRowOfPlane(rhs, plane)
+            guard width > 0, height > 0,
+                  CVPixelBufferGetWidthOfPlane(rhs, plane) == width,
+                  CVPixelBufferGetHeightOfPlane(rhs, plane) == height,
+                  leftStride >= bytes, rightStride >= bytes,
+                  let left = CVPixelBufferGetBaseAddressOfPlane(lhs, plane),
+                  let right = CVPixelBufferGetBaseAddressOfPlane(rhs, plane)
+            else { return false }
+            if leftStride == bytes, rightStride == bytes {
+                if memcmp(left, right, bytes * height) != 0 { return false }
+            } else {
+                for row in 0..<height {
+                    if memcmp(left.advanced(by: row * leftStride), right.advanced(by: row * rightStride), bytes) != 0 {
+                        return false
+                    }
+                }
+            }
+        }
+        return true
     }
 
     /// SimulatorKit keeps drawing into the surface: the frame is converted into a pool buffer

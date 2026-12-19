@@ -136,6 +136,10 @@ public struct DeviceSessionAccess: Sendable {
     }
 
     public func performInput(_ request: InputActionRequest) async throws -> ActionReceipt {
+        try await slot.trackingVideoInput(request) { try await preparedInput(request) }
+    }
+
+    private func preparedInput(_ request: InputActionRequest) async throws -> ActionReceipt {
         let reader = try await screenReaderForAction(expecting: request.expectScreenReader)
         let focus: ApplicationFocus?
         if case let .element(action) = request.action {
@@ -306,12 +310,20 @@ public struct DeviceSessionAccess: Sendable {
     public func waitForSynchronization(
         _ request: SynchronizationWaitRequest,
     ) async throws -> SynchronizationResult {
-        if let condition = request.element {
-            let focus = try await operationFocus(request.applicationID)
-            try validateReference(condition.query, applicationID: focus.identifier)
-            return try await waitForElement(request, condition: condition, focus: focus)
+        try await preservingVideoTime {
+            if let condition = request.element {
+                let focus = try await operationFocus(request.applicationID)
+                try validateReference(condition.query, applicationID: focus.identifier)
+                return try await waitForElement(request, condition: condition, focus: focus)
+            }
+            return try await slot.waitForSynchronization(request, lease: lease)
         }
-        return try await slot.waitForSynchronization(request, lease: lease)
+    }
+
+    func preservingVideoTime<Value: Sendable>(
+        _ operation: @Sendable () async throws -> Value
+    ) async rethrows -> Value {
+        try await slot.preservingVideoTime(operation)
     }
 
     /// The Session's clock (see `ElementWaitOperation`).

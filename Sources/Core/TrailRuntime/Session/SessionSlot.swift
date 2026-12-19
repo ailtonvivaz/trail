@@ -245,6 +245,9 @@ actor SessionSlot {
     /// Timelines of the videos recording this device: every input dispatched through the Session
     /// lands on them, whoever sent it.
     private var videoTimelines: [ScreenVideoTimeline] = []
+    private var idleObservation: Task<Void, Never>?
+    private var videoWaitsInFlight = 0
+    private var videoInputsInFlight = 0
     /// Pointer gestures in progress, by gesture id, until they end on a video's timeline.
     private var pointerTraces: [String: PointerTrace] = [:]
 
@@ -934,6 +937,9 @@ actor SessionSlot {
         }
         let mutationSequence = lastStartedMutationSequence
         let snapshotID = idGenerator.makeID(prefix: "snapshot")
+        // The Android Runner shares its request channel with input. On providers
+        // without a preemptible read, only use snapshots already being taken.
+        let passive = output is any ScreenVideoReadinessProviding ? nil : passiveVideoObservation()
         do {
             // Before the read too: an app the context already puts in the background is refused
             // without paying a read.
@@ -952,6 +958,10 @@ actor SessionSlot {
                 applicationContext: context.applicationContext,
             )
             let foreground = clock.now()
+            var surface: ScreenVideoForeground?
+            if passive != nil, let app = context.applicationContext {
+                surface = ScreenVideoForeground(await app.snapshot())
+            }
             try validateCompletedOutput(lease: lease, token: context.token)
             guard runningMutation == nil,
                   lastStartedMutationSequence == mutationSequence
@@ -973,8 +983,15 @@ actor SessionSlot {
                 category: "perception",
                 "snapshot assembly: captureUs=\((captured &- started) / 1_000, privacy: .public) foregroundUs=\((foreground &- captured) / 1_000, privacy: .public) buildUs=\((built &- foreground) / 1_000, privacy: .public)"
             )
+            if let (timeline, window) = passive {
+                timeline.idleEvidence.observe(
+                    window, foreground: surface, snapshot: snapshot,
+                    at: timeline.offset(captured), latency: built &- started
+                )
+            }
             return snapshot
         } catch {
+            if let (timeline, window) = passive { timeline.idleEvidence.interrupt(window) }
             let named = await namingDeviceLock(error, connection: context.connection)
             throw handleOutputFailure(named, token: context.token, owner: owner)
         }
@@ -1662,6 +1679,80 @@ actor SessionSlot {
         )
     }
 
+    /// A wait or scroll is intentional, including the lookup before its first
+    /// swipe. A second client's gesture cannot reopen observation inside it.
+    func preservingVideoTime<Value: Sendable>(
+        _ operation: @Sendable () async throws -> Value
+    ) async rethrows -> Value {
+        videoWaitsInFlight += 1
+        interruptVideoIdle()
+        defer { videoWaitsInFlight -= 1 }
+        return try await operation()
+    }
+
+    /// Suspend optional reads before focus, screen reader and scroll preflight.
+    /// A failed preflight never counts as a successful bounding gesture.
+    func trackingVideoInput(
+        _ request: InputActionRequest,
+        _ operation: @Sendable () async throws -> ActionReceipt
+    ) async rethrows -> ActionReceipt {
+        videoInputsInFlight += 1
+        let gesture = VideoEditPlan.isGesture(request.action.summary.kind)
+        if gesture, videoInputsInFlight == 1 { beginVideoInteraction() } else { interruptVideoIdle() }
+        var completed = false
+        defer {
+            videoInputsInFlight -= 1
+            if gesture { endVideoInteraction(succeeded: completed && !Task.isCancelled) }
+        }
+        let result = try await operation()
+        completed = result.synchronization.map { $0.terminal == .settled && $0.failureCode == nil } ?? true
+        return result
+    }
+
+    private func interruptVideoIdle() {
+        idleObservation?.cancel()
+        idleObservation = nil
+        for timeline in videoTimelines { timeline.idleEvidence.interrupt() }
+    }
+
+    private func beginVideoInteraction() {
+        idleObservation?.cancel()
+        idleObservation = nil
+        for timeline in videoTimelines { timeline.idleEvidence.beginInteraction(at: timeline.offset(clock.now())) }
+    }
+
+    private func passiveVideoObservation() -> (ScreenVideoTimeline, ScreenVideoIdleEvidence.Window)? {
+        for timeline in videoTimelines {
+            if let window = timeline.idleEvidence.observation { return (timeline, window) }
+        }
+        return nil
+    }
+
+    private func endVideoInteraction(succeeded: Bool) {
+        guard !videoTimelines.isEmpty else { return }
+        guard succeeded, videoWaitsInFlight == 0, videoInputsInFlight == 0,
+              pointerTraces.isEmpty, runningMutation == nil, mutationQueue.isEmpty,
+              let context = ready, !context.claims.values.contains(where: { $0.kind == .scenarioRun }),
+              let appContext = context.applicationContext,
+              videoTimelines.count == 1, let timeline = videoTimelines.first,
+              let window = timeline.idleEvidence.interaction else {
+            interruptVideoIdle()
+            return
+        }
+        let sequence = lastStartedMutationSequence
+        let token = context.token
+        let clock = clock
+        let idGenerator = idGenerator
+        let provider = context.connection as? any ScreenVideoReadinessProviding
+        idleObservation?.cancel()
+        idleObservation = Task(priority: .utility) {
+            await ScreenVideoIdleSampler.observe(
+                window, context: appContext, provider: provider, timeline: timeline,
+                token: token, sequence: sequence, clock: clock, ids: idGenerator
+            )
+        }
+    }
+
     /// A person drives through the desktop's mirror; anything else (CLI, MCP, scripts) is an agent.
     private func videoDriver(lease: LeaseIdentity) -> ScreenVideoAction.Driver? {
         videoTimelines.removeAll { $0.isClosed }
@@ -1928,6 +2019,7 @@ actor SessionSlot {
             ownerID: owner.ownerID,
             acquiredAt: acquiredAt,
         )
+        if kind == .scenarioRun { interruptVideoIdle() }
         context.claims[claimID] = claim
         ready = context
         recordLifecycle(
@@ -2627,6 +2719,7 @@ actor SessionSlot {
             lease: lease,
             label: "input.\(request.action.summary.kind.rawValue)",
             retireOnStructuralFailure: true,
+            videoInteraction: true,
         ) { mutationSequence, priorMutationSequence in
             guard clock.now() < deadline else {
                 throw TrailError(
@@ -2938,6 +3031,15 @@ actor SessionSlot {
         lease: LeaseIdentity
     ) async throws {
         let input = try inputConnection(lease: lease)
+        if event.phase == .began { beginVideoInteraction() }
+        var completed = false
+        defer {
+            if !completed || event.phase == .cancelled {
+                interruptVideoIdle()
+            } else if event.phase == .ended {
+                endVideoInteraction(succeeded: true)
+            }
+        }
         recordVideoPointer(event, lease: lease)
         let touchOrigin = self.touchOrigin(lease: lease)
         let touchHub = touchHub
@@ -2945,6 +3047,7 @@ actor SessionSlot {
             lease: lease,
             label: "input.pointer.\(event.phase.rawValue)",
             retireOnStructuralFailure: true,
+            videoInteraction: true,
             // A finger already down when the Run starts still lifts.
             allowedDuringScenarioRun: event.isFinal
         ) { _, _ in
@@ -2964,6 +3067,7 @@ actor SessionSlot {
             try await input.performInteractivePointer(event)
             return .none
         }
+        completed = !Task.isCancelled
     }
 
     func performHardwareButton(
@@ -3108,6 +3212,7 @@ actor SessionSlot {
             lease: lease,
             label: "input.\(request.action.summary.kind.rawValue)",
             retireOnStructuralFailure: true,
+            videoInteraction: true,
         ) { _, _ in
             try await focus?.check()
             if case let .physical(action) = request.action {
@@ -3167,6 +3272,7 @@ actor SessionSlot {
         lease: LeaseIdentity,
         label: String,
         retireOnStructuralFailure: Bool,
+        videoInteraction: Bool = false,
         allowedDuringScenarioRun: Bool = false,
         operation: @Sendable @escaping (UInt64, UInt64) async throws -> SessionMutationValue,
     ) async throws -> SessionMutationCompletion {
@@ -3176,6 +3282,7 @@ actor SessionSlot {
         try validate(lease: lease)
         if !allowedDuringScenarioRun { try requireNoScenarioRun(except: lease) }
         try Task.checkCancellation()
+        if !videoInteraction { interruptVideoIdle() }
         nextMutationSequence &+= 1
         let sequence = nextMutationSequence
         let enqueuedAt = clock.now()
@@ -4251,6 +4358,7 @@ actor SessionSlot {
             RuntimeLog.session.notice("Session retiring", retiringFields)
         }
         guard phase == .ready, let context = ready else { return }
+        interruptVideoIdle()
         if reason.isDeviceDisconnection { deviceLeftSinceLastGeneration = true }
         lastFailure = reason
         deferredInvalidation = nil

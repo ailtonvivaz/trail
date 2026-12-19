@@ -110,6 +110,21 @@ public struct CaptureVideo: Codable, Hashable, Sendable {
     public let captions: [CaptureCaption]
     /// Stretches without pictures, in order, because the device was lost while recording; nil when none.
     public let interruptions: [CaptureInterruption]?
+    /// Default Smart edits for playback. Absent until the recording has been checked.
+    public let idleSections: [CaptureTimeRange]?
+    public let rotateByHeldOrientation: Bool?
+    /// The daemon already kept every stretch with sound out of these sections.
+    public var hasIdleSections: Bool {
+        guard endedAt != nil, let durationMilliseconds, durationMilliseconds <= Int32.max,
+              let idleSections, !idleSections.isEmpty else { return false }
+        var previous = 0
+        for section in idleSections {
+            guard section.startMilliseconds >= previous, section.startMilliseconds < section.endMilliseconds,
+                  section.endMilliseconds <= durationMilliseconds else { return false }
+            previous = section.endMilliseconds
+        }
+        return true
+    }
 
     /// True when the screen reader spoke during the recording.
     public var speech: Bool { !captions.isEmpty }
@@ -121,7 +136,9 @@ public struct CaptureVideo: Codable, Hashable, Sendable {
         segments: [CaptureSegment],
         sound: CaptureVideoSound = .off,
         captions: [CaptureCaption] = [],
-        interruptions: [CaptureInterruption]? = nil
+        interruptions: [CaptureInterruption]? = nil,
+        idleSections: [CaptureTimeRange]? = nil,
+        rotateByHeldOrientation: Bool? = nil
     ) {
         self.endedAt = endedAt
         self.durationMilliseconds = durationMilliseconds
@@ -130,6 +147,8 @@ public struct CaptureVideo: Codable, Hashable, Sendable {
         self.sound = sound
         self.captions = captions
         self.interruptions = interruptions
+        self.idleSections = idleSections
+        self.rotateByHeldOrientation = rotateByHeldOrientation
     }
 }
 
@@ -530,6 +549,100 @@ public enum CaptureAspect: String, Codable, Hashable, Sendable, CaseIterable {
     case landscape
 }
 
+public enum CaptureExportMode: String, Codable, Hashable, Sendable, CaseIterable {
+    case original
+    case smart
+    case accelerated
+    case highlights
+}
+
+public enum CapturePauseSensitivity: String, Codable, Hashable, Sendable, CaseIterable {
+    case balanced
+    case strict
+}
+
+public enum CaptureScenarioOutcome: String, Codable, Hashable, Sendable, CaseIterable {
+    case passed
+    case failed
+    case cancelled
+    case incomplete
+}
+
+/// A recorded step on both video clocks. A run-level event has no step index or tool.
+public struct CaptureScenarioStep: Codable, Hashable, Sendable {
+    public let runID: String
+    public let index: Int?
+    public let tool: String?
+    public let outcome: CaptureScenarioOutcome
+    public let partial: Bool
+    public let effectUncertain: Bool
+    public let sourceStartMilliseconds: Int
+    public let sourceEndMilliseconds: Int
+    public let outputStartMilliseconds: Int
+    public let outputEndMilliseconds: Int
+
+    public init(
+        runID: String,
+        index: Int? = nil,
+        tool: String? = nil,
+        outcome: CaptureScenarioOutcome,
+        partial: Bool,
+        effectUncertain: Bool,
+        sourceStartMilliseconds: Int,
+        sourceEndMilliseconds: Int,
+        outputStartMilliseconds: Int,
+        outputEndMilliseconds: Int
+    ) {
+        self.runID = runID
+        self.index = index
+        self.tool = tool
+        self.outcome = outcome
+        self.partial = partial
+        self.effectUncertain = effectUncertain
+        self.sourceStartMilliseconds = sourceStartMilliseconds
+        self.sourceEndMilliseconds = sourceEndMilliseconds
+        self.outputStartMilliseconds = outputStartMilliseconds
+        self.outputEndMilliseconds = outputEndMilliseconds
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case runID = "runId"
+        case index, tool, outcome, partial, effectUncertain
+        case sourceStartMilliseconds, sourceEndMilliseconds, outputStartMilliseconds, outputEndMilliseconds
+    }
+}
+
+/// A half-open interval on the original video's clock.
+public struct CaptureTimeRange: Codable, Hashable, Sendable {
+    public let startMilliseconds: Int
+    public let endMilliseconds: Int
+
+    public init(startMilliseconds: Int, endMilliseconds: Int) {
+        self.startMilliseconds = startMilliseconds
+        self.endMilliseconds = endMilliseconds
+    }
+}
+
+/// A change of speed, or a cut when the output interval is empty.
+public struct CaptureTimeEdit: Codable, Hashable, Sendable {
+    public let sourceStartMilliseconds: Int
+    public let sourceEndMilliseconds: Int
+    public let outputStartMilliseconds: Int
+    public let outputEndMilliseconds: Int
+
+    public init(
+        sourceStartMilliseconds: Int,
+        sourceEndMilliseconds: Int,
+        outputStartMilliseconds: Int,
+        outputEndMilliseconds: Int
+    ) {
+        self.sourceStartMilliseconds = sourceStartMilliseconds
+        self.sourceEndMilliseconds = sourceEndMilliseconds
+        self.outputStartMilliseconds = outputStartMilliseconds
+        self.outputEndMilliseconds = outputEndMilliseconds
+    }
+}
+
 /// How a Capture leaves: in its device's frame (a foldable always shows its 3D model) on a
 /// background, in a proportion, with a video's touches; or the screen upright as drawn. Unset
 /// fields take the daemon's defaults (framed, light gray, square, touches on, HEVC).
@@ -546,6 +659,16 @@ public struct CaptureExportOptions: Codable, Hashable, Sendable {
     public var codec: CaptureCodec?
     /// A video's screen reader speech, drawn on the picture and as a subtitle track (the daemon's default is true).
     public var captions: Bool?
+    public var mode: CaptureExportMode?
+    public var confirmedPauses: [CaptureTimeRange]?
+    public var restored: [CaptureTimeRange]?
+    /// Failure times in milliseconds on the original video's clock.
+    public var failures: [Int]?
+    public var minimumPauseMilliseconds: Int?
+    public var contextMilliseconds: Int?
+    public var beforeFailureMilliseconds: Int?
+    public var compact: Bool?
+    public var sensitivity: CapturePauseSensitivity?
 
     public init(
         framed: Bool? = nil,
@@ -554,7 +677,16 @@ public struct CaptureExportOptions: Codable, Hashable, Sendable {
         touches: Bool? = nil,
         touchColor: String? = nil,
         codec: CaptureCodec? = nil,
-        captions: Bool? = nil
+        captions: Bool? = nil,
+        mode: CaptureExportMode? = nil,
+        confirmedPauses: [CaptureTimeRange]? = nil,
+        restored: [CaptureTimeRange]? = nil,
+        failures: [Int]? = nil,
+        minimumPauseMilliseconds: Int? = nil,
+        contextMilliseconds: Int? = nil,
+        beforeFailureMilliseconds: Int? = nil,
+        compact: Bool? = nil,
+        sensitivity: CapturePauseSensitivity? = nil
     ) {
         self.framed = framed
         self.background = background
@@ -563,6 +695,15 @@ public struct CaptureExportOptions: Codable, Hashable, Sendable {
         self.touchColor = touchColor
         self.codec = codec
         self.captions = captions
+        self.mode = mode
+        self.confirmedPauses = confirmedPauses
+        self.restored = restored
+        self.failures = failures
+        self.minimumPauseMilliseconds = minimumPauseMilliseconds
+        self.contextMilliseconds = contextMilliseconds
+        self.beforeFailureMilliseconds = beforeFailureMilliseconds
+        self.compact = compact
+        self.sensitivity = sensitivity
     }
 }
 
@@ -580,6 +721,13 @@ public struct CaptureExport: Codable, Hashable, Sendable {
     public let frames: Int?
     /// True when the video shows the screen reader's speech, drawn and as a subtitle track.
     public let captions: Bool?
+    public let edits: [CaptureTimeEdit]?
+    public let scenarioSteps: [CaptureScenarioStep]?
+    /// Logical bytes in distinct recorded video and audio files.
+    public let sourceByteCount: Int?
+    /// Filesystem allocation at `path`. Other files may share these blocks.
+    public let allocatedByteCount: Int?
+    public let sourceDurationMilliseconds: Int?
 
     public init(
         captureID: String,
@@ -592,6 +740,11 @@ public struct CaptureExport: Codable, Hashable, Sendable {
         durationMilliseconds: Int?,
         frames: Int?,
         captions: Bool? = nil,
+        edits: [CaptureTimeEdit]? = nil,
+        scenarioSteps: [CaptureScenarioStep]? = nil,
+        sourceByteCount: Int? = nil,
+        allocatedByteCount: Int? = nil,
+        sourceDurationMilliseconds: Int? = nil,
         exportID: String? = nil
     ) {
         self.exportID = exportID
@@ -605,12 +758,94 @@ public struct CaptureExport: Codable, Hashable, Sendable {
         self.durationMilliseconds = durationMilliseconds
         self.frames = frames
         self.captions = captions
+        self.edits = edits
+        self.scenarioSteps = scenarioSteps
+        self.sourceByteCount = sourceByteCount
+        self.allocatedByteCount = allocatedByteCount
+        self.sourceDurationMilliseconds = sourceDurationMilliseconds
+    }
+
+    /// Compare file sizes independently of playback time and filesystem allocation.
+    public var sizeSummary: String? {
+        guard byteCount >= 0 else { return nil }
+        func bytes(_ count: Int) -> String { count == 1 ? "1 byte" : "\(count) bytes" }
+
+        var parts: [String] = []
+        if let sourceByteCount, sourceByteCount >= 0 {
+            var comparison = "Source media \(bytes(sourceByteCount)), export \(bytes(byteCount))"
+            if sourceByteCount == byteCount {
+                comparison += " (same size)"
+            } else if sourceByteCount > 0 {
+                let percent = Self.percentChange(from: sourceByteCount, to: byteCount)
+                let direction = byteCount < sourceByteCount ? "smaller" : "larger"
+                comparison += " (\(percent) \(direction))"
+            }
+            parts.append(comparison + ".")
+        }
+        if let allocatedByteCount, allocatedByteCount >= 0 {
+            parts.append("\(bytes(allocatedByteCount)) allocated.")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
+    /// Round to the nearest tenth without implying a change of exactly zero or 100%.
+    private static func percentChange(from source: Int, to output: Int) -> String {
+        let difference = abs(output - source)
+        let tenths = (Int128(difference) * 1_000 + Int128(source) / 2) / Int128(source)
+        if tenths == 0 { return "<0.1%" }
+        if tenths == 1_000, difference != source {
+            return difference < source ? ">99.9%" : "<100.1%"
+        }
+        return "\(tenths / 10).\(tenths % 10)%"
+    }
+
+    /// Prefer the reported durations, including for an export with no edits.
+    public var editSummary: String? {
+        guard kind == .video else { return nil }
+        let count = edits?.count ?? 0
+        let editCount = count == 1 ? "1 edit" : "\(count) edits"
+        if let source = sourceDurationMilliseconds, let output = durationMilliseconds {
+            guard source >= 0, output >= 0 else { return nil }
+            if source == output { return "Playback unchanged at \(source) ms." }
+            let direction = output < source ? "shorter" : "longer"
+            let change = source > 0 ? "\(Self.percentChange(from: source, to: output)) \(direction)" : direction
+            let details = count > 0 ? "\(change), \(editCount)" : change
+            return "Playback \(source) ms to \(output) ms (\(details))."
+        }
+
+        // Older exports report only the cumulative clock offset at the last edit.
+        guard let edits else { return nil }
+        guard let last = edits.last else { return "Playback timing is unchanged." }
+        guard last.outputEndMilliseconds >= 0, last.sourceEndMilliseconds >= last.outputEndMilliseconds else { return nil }
+        let saved = last.sourceEndMilliseconds - last.outputEndMilliseconds
+        return "Playback is \(saved) ms shorter after \(editCount)."
+    }
+
+    /// A failure can precede the first step, so count steps and outcomes separately.
+    public var scenarioSummary: String? {
+        guard let scenarioSteps, !scenarioSteps.isEmpty else { return nil }
+        let steps = scenarioSteps.count { $0.index != nil }
+        let failures = scenarioSteps.count { $0.outcome == .failed }
+        let cancellations = scenarioSteps.count { $0.outcome == .cancelled }
+        let incomplete = scenarioSteps.count { $0.outcome == .incomplete }
+        var parts = [
+            steps == 1 ? "1 Scenario step" : "\(steps) Scenario steps",
+            failures == 1 ? "1 failure" : "\(failures) failures",
+        ]
+        if cancellations > 0 {
+            parts.append(cancellations == 1 ? "1 cancellation" : "\(cancellations) cancellations")
+        }
+        if incomplete > 0 {
+            parts.append(incomplete == 1 ? "1 incomplete result" : "\(incomplete) incomplete results")
+        }
+        return parts.joined(separator: ", ") + "."
     }
 
     private enum CodingKeys: String, CodingKey {
         case exportID = "exportId"
         case captureID = "captureId"
-        case kind, path, width, height, byteCount, codec, durationMilliseconds, frames, captions
+        case kind, path, width, height, byteCount, codec, durationMilliseconds, frames, captions, edits, scenarioSteps
+        case sourceByteCount, allocatedByteCount, sourceDurationMilliseconds
     }
 }
 

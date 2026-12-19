@@ -12,6 +12,18 @@ import TrailMedia
 enum DaemonCaptureMedia {
     private static let logger = TrailLogger(.daemon, "captures")
 
+    static func measure(_ export: inout DaemonCaptureExport, video: DaemonCaptureManifest.Video, folder: URL) {
+        export.sourceDurationNanoseconds = video.durationNanoseconds
+        export.sourceByteCount = VideoBitRate.sourceBytes(video.mediaFiles.map { folder.appendingPathComponent($0) })
+        do {
+            let file = URL(fileURLWithPath: export.file.path)
+            let allocation = try file.resourceValues(forKeys: [.fileAllocatedSizeKey]).fileAllocatedSize
+            export.allocatedByteCount = allocation.flatMap(UInt64.init(exactly:))
+        } catch {
+            logger.debug("Export allocation unavailable", ["capture": .id(export.captureID), "error.type": .type(of: error)])
+        }
+    }
+
     /// Draws the preview (the first picture as it will leave, full size) and its thumbnail into
     /// the package's `QuickLook/`; nil when it could not be drawn.
     @MainActor
@@ -181,20 +193,71 @@ enum DaemonCaptureMedia {
         return context.makeImage()
     }
 
-    /// An image, or a video in its device's frame, written to `file`.
-    @MainActor
+    /// One destination and the same track guarantees with or without a frame.
     static func export(
         _ manifest: DaemonCaptureManifest,
         folder: URL,
         options: DaemonCaptureExportOptions,
+        plan: VideoEditPlan? = nil,
         to file: URL,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> DaemonCaptureExport {
-        let shell = DaemonCaptureStore.frameArt(manifest, folder: folder).map(deviceShell)
-        let style = style(options)
         do {
+            if manifest.kind == .video, !options.framed {
+                guard let video = manifest.video else {
+                    throw TrailError(code: .invalidArgument, message: "The video has no recorded frames to export.")
+                }
+                // What the screen reader said, drawn and as a subtitle track, when the export asks for it.
+                let captions = options.captions ? video.captions ?? [] : []
+                let export = try await DaemonVideoPlainExporter.export(
+                    captureID: manifest.id,
+                    video: video,
+                    directory: folder,
+                    codec: options.codec,
+                    rotateByHeldOrientation: manifest.rotateByHeldOrientation,
+                    captions: DaemonVideoCaptions.media(captions),
+                    timing: options.timing(plan, recordedDuration: video.durationNanoseconds),
+                    touchColor: options.touches ? options.touchColor : nil,
+                    to: file,
+                    progress: progress
+                )
+                return DaemonCaptureExport(
+                    captureID: manifest.id,
+                    kind: .video,
+                    file: export.file,
+                    width: export.width,
+                    height: export.height,
+                    byteCount: export.byteCount,
+                    codec: export.codec,
+                    durationNanoseconds: export.durationNanoseconds,
+                    frames: export.frames,
+                    captions: !captions.isEmpty,
+                    edits: plan?.edits
+                )
+            }
+            let shell = DaemonCaptureStore.frameArt(manifest, folder: folder).map(deviceShell)
             return try await draw(
-                manifest, folder: folder, shell: shell, style: style, options: options, to: file, progress: progress
+                manifest, folder: folder, shell: shell, style: style(options), options: options, plan: plan, to: file,
+                progress: progress
+            )
+        } catch VideoExportIssue.audio {
+            throw TrailError(
+                code: .capabilityUnavailable,
+                message: "Trail couldn’t export the recorded audio. The original capture is unchanged.",
+                details: [.init(key: "reason", value: "audio_unavailable")]
+            )
+        } catch VideoExportIssue.captions {
+            throw TrailError(
+                code: .capabilityUnavailable,
+                message: "Trail couldn’t export the subtitles. The original capture is unchanged.",
+                details: [.init(key: "reason", value: "captions_unavailable")]
+            )
+        } catch VideoExportIssue.stalled {
+            throw TrailError(
+                code: .timeout,
+                message: "The video export stopped making progress. Try exporting again.",
+                retryable: true,
+                details: [.init(key: "reason", value: "media_writer_stalled")]
             )
         } catch CaptureExporter.Failure.noFoldModel {
             throw TrailError(
@@ -218,6 +281,7 @@ enum DaemonCaptureMedia {
         shell: DeviceShell?,
         style: CaptureStyle,
         options: DaemonCaptureExportOptions,
+        plan: VideoEditPlan? = nil,
         to file: URL,
         progress: @escaping @Sendable (Double) -> Void
     ) async throws -> DaemonCaptureExport {
@@ -247,8 +311,10 @@ enum DaemonCaptureMedia {
                 throw TrailError(code: .invalidArgument, message: "The video has no recorded frames to export.")
             }
             let codec: VideoCodec = options.codec == .h264 ? .h264 : .hevc
+            let timing = options.timing(plan, recordedDuration: manifest.video?.durationNanoseconds)
             try await CaptureExporter.exportFramedVideo(
-                video, shell: shell, style: style, codec: codec, to: file, progress: progress
+                video, shell: shell, style: style, codec: codec, timing: timing, to: file,
+                progress: progress
             )
             let size = await videoSize(file)
             return DaemonCaptureExport(
@@ -259,9 +325,10 @@ enum DaemonCaptureMedia {
                 height: size.height,
                 byteCount: byteCount(file),
                 codec: options.codec,
-                durationNanoseconds: manifest.video?.durationNanoseconds,
+                durationNanoseconds: plan?.outputDuration ?? manifest.video?.durationNanoseconds,
                 frames: nil,
-                captions: !video.captions.isEmpty
+                captions: !video.captions.isEmpty,
+                edits: plan?.edits
             )
         }
     }
@@ -364,28 +431,37 @@ enum DaemonCaptureMedia {
     /// `captions`: draw the screen reader's speech and carry it as a subtitle track (an export asked for it).
     static func videoSource(_ manifest: DaemonCaptureManifest, folder: URL, captions: Bool = false) -> VideoSource? {
         guard let video = manifest.video, !video.segments.isEmpty else { return nil }
+        return videoSource(
+            video, folder: folder, model: foldModel(manifest),
+            captions: captions ? DaemonVideoCaptions.media(video.captions ?? []) : []
+        )
+    }
+
+    static func videoSource(
+        _ video: DaemonCaptureManifest.Video, folder: URL, model: FoldDeviceModel? = nil, captions: [VideoCaption]
+    ) -> VideoSource {
         return VideoSource(
             folder: folder,
             segments: video.segments.map {
                 .init(
                     file: $0.file,
                     panel: $0.panel,
-                    startMilliseconds: Int($0.startNanoseconds / 1_000_000),
+                    startNanoseconds: $0.startNanoseconds,
                     width: $0.pixelSize.width,
                     height: $0.pixelSize.height
                 )
             },
             timelineFile: video.timeline,
             durationMilliseconds: video.durationNanoseconds.map { Int($0 / 1_000_000) },
-            foldModel: foldModel(manifest),
+            foldModel: model,
             audio: audio(video.sound),
-            captions: captions ? DaemonVideoCaptions.media(video.captions ?? []) : []
+            captions: captions
         )
     }
 
     private static func audio(_ sound: ScreenVideoSound) -> VideoSource.Audio? {
         guard case let .recorded(track) = sound else { return nil }
-        return .init(file: track.file, startMilliseconds: Int(track.startNanoseconds / 1_000_000))
+        return .init(file: track.file, startNanoseconds: track.startNanoseconds)
     }
 
     private static func deviceShell(_ frame: DaemonCaptureFrameArt) -> DeviceShell {

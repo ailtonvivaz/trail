@@ -103,6 +103,15 @@ public struct IOSAccessibilitySurfaceAdapter: IOSAccessibilitySurfaceReading {
     }
 }
 
+extension IOSAccessibilitySurfaceAdapter: IOSVideoReadinessReading {
+    package func videoReadinessTree(
+        deviceID: String, geometry: ScreenGeometry, rootOnly: Bool = false
+    ) async throws -> IOSAccessibilityTree? {
+        guard let bridge = inspector as? IOSSimulatorAccessibilityBridge else { return nil }
+        return try await bridge.videoReadinessTree(deviceID: deviceID, geometry: geometry, rootOnly: rootOnly)
+    }
+}
+
 extension IOSAccessibilitySurfaceAdapter: IOSAccessibilityFieldWriting {
     package func fieldIdentity(
         deviceID: String, geometry: ScreenGeometry, point: NormalizedPoint, editor: IOSFieldEditor

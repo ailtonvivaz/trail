@@ -103,6 +103,8 @@ enum DaemonVideoPlainExporter {
         codec: DaemonVideoCodec,
         rotateByHeldOrientation: Bool = false,
         captions: [VideoCaption] = [],
+        timing: VideoExportTiming = .init(),
+        touchColor: DaemonCaptureExportOptions.Color? = nil,
         to file: URL,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> DaemonVideoExport {
@@ -115,6 +117,8 @@ enum DaemonVideoPlainExporter {
                 codec: codec,
                 rotateByHeldOrientation: rotateByHeldOrientation,
                 captions: captions,
+                timing: timing,
+                touchColor: touchColor,
                 to: file,
                 progress: progress
             )
@@ -128,6 +132,8 @@ enum DaemonVideoPlainExporter {
         codec: DaemonVideoCodec,
         rotateByHeldOrientation: Bool,
         captions: [VideoCaption],
+        timing: VideoExportTiming,
+        touchColor: DaemonCaptureExportOptions.Color?,
         to file: URL,
         progress: @Sendable (Double) -> Void
     ) async throws -> DaemonVideoExport {
@@ -144,7 +150,7 @@ enum DaemonVideoPlainExporter {
             )
         }
         let segments = video.segments.sorted { $0.startNanoseconds < $1.startNanoseconds }
-        guard !segments.isEmpty, let duration = video.durationNanoseconds else {
+        guard !segments.isEmpty, let duration = video.durationNanoseconds, duration <= Int64.max else {
             throw TrailError(
                 code: .invalidArgument,
                 message: "The video has no recorded frames to export.",
@@ -153,168 +159,36 @@ enum DaemonVideoPlainExporter {
         }
         let canvas = canvasSize(segments: segments, timeline: timeline, duration: duration)
 
-        let writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: codec == .hevc ? AVVideoCodecType.hevc : AVVideoCodecType.h264,
-            AVVideoWidthKey: canvas.width,
-            AVVideoHeightKey: canvas.height,
-            AVVideoCompressionPropertiesKey: [
-                // ~8 Mbps for a phone screen; the screen's flat areas need far less.
-                AVVideoAverageBitRateKey: max(2_000_000, canvas.width * canvas.height * 3),
-                AVVideoAllowFrameReorderingKey: false,
-            ],
-        ])
-        input.expectsMediaDataInRealTime = false
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
-            assetWriterInput: input,
-            sourcePixelBufferAttributes: [
-                kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
-                kCVPixelBufferWidthKey as String: canvas.width,
-                kCVPixelBufferHeightKey as String: canvas.height,
-                kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
-            ]
-        )
-        guard writer.canAdd(input) else {
-            throw TrailError(code: .internal, message: "The export writer refused its video input.")
-        }
-        writer.add(input)
-        // The device's sound, if the video has it; one that cannot be used is left out.
-        let audio: VideoAudioTrackWriter?
-        if case let .recorded(track) = video.sound {
-            audio = await VideoAudioTrackWriter.attach(
-                file: directory.appendingPathComponent(track.file),
-                startNanoseconds: track.startNanoseconds,
-                endNanoseconds: duration,
-                to: writer
+        let sizeInPixels = CGSize(width: canvas.width, height: canvas.height)
+        let outputDuration = timing.outputDuration ?? duration
+        let source = DaemonCaptureMedia.videoSource(video, folder: directory, captions: captions)
+        let touches = touchColor.map {
+            DaemonVideoTouches(
+                timelineURL: directory.appendingPathComponent(video.timeline),
+                color: CGColor(srgbRed: $0.red, green: $0.green, blue: $0.blue, alpha: 1),
+                video: video, rotation: timeline
             )
-        } else {
-            audio = nil
         }
-        // What the screen reader said, drawn on the picture and as a subtitle track the player offers.
-        let strips = VideoCaptionStrips(captions: captions, canvas: CGSize(width: canvas.width, height: canvas.height))
-        let changes = changeTimes(strips)
-        var nextChange = 0
-        let subtitles = VideoCaptionTrackWriter.attach(strips?.captions ?? [], duration: Double(duration) / 1e9, to: writer)
-        guard writer.startWriting() else {
-            audio?.cancel()
-            throw writer.error ?? TrailError(code: .internal, message: "The export file could not be opened.")
-        }
-        writer.startSession(atSourceTime: .zero)
-
+        let spoken = timing.subtitles(captions)
+        let strips = VideoCaptionStrips(captions: spoken, canvas: sizeInPixels)
+        let parts = strips?.captions ?? []
+        let redraws = VideoRedrawSchedule(
+            captions: parts, animations: touches?.windows ?? [], timing: timing
+        )
         var transform = try Transform(canvas: canvas)
         defer { transform.invalidate() }
-        var frames: UInt64 = 0
-        var lastTime = CMTime.invalid
-        /// The last picture as the screen showed it, without a caption.
-        var lastPicture: CVPixelBuffer?
-        let end = CMTime(value: CMTimeValue(duration), timescale: 1_000_000_000)
-        do {
-            for segment in segments {
-                try Task.checkCancellation()
-                let reader = try AVAssetReader(asset: AVURLAsset(url: directory.appendingPathComponent(segment.file)))
-                guard let track = try await reader.asset.loadTracks(withMediaType: .video).first else { continue }
-                let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
-                    kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
-                ])
-                output.alwaysCopiesSampleData = false
-                reader.add(output)
-                guard reader.startReading() else {
-                    throw reader.error ?? TrailError(code: .internal, message: "A video segment could not be read.")
-                }
-                while let sample = output.copyNextSampleBuffer() {
-                    try Task.checkCancellation()
-                    guard let source = CMSampleBufferGetImageBuffer(sample) else { continue }
-                    let time = CMSampleBufferGetPresentationTimeStamp(sample)
-                    guard !lastTime.isValid || time > lastTime else { continue }
-                    let at = UInt64(max(0, CMTimeGetSeconds(time)) * 1_000_000_000)
-                    guard let pool = adaptor.pixelBufferPool else {
-                        throw writer.error ?? TrailError(code: .internal, message: "The export writer has no pixel pool.")
-                    }
-                    let picture = try transform.upright(
-                        source,
-                        visibleSize: segment.pixelSize,
-                        quarterTurns: timeline.quarterTurns(at: at),
-                        pool: pool
-                    )
-                    let ahead = time + CMTime(seconds: 1, preferredTimescale: 600)
-                    if let lastPicture, lastTime.isValid {
-                        while nextChange < changes.count, changes[nextChange] < time {
-                            try Task.checkCancellation()
-                            let at = changes[nextChange]
-                            nextChange += 1
-                            guard at > lastTime else { continue }
-                            while !input.isReadyForMoreMediaData {
-                                audio?.pump(upTo: ahead)
-                                subtitles?.pump()
-                                try await Task.sleep(for: .milliseconds(5))
-                            }
-                            let again = try captioned(lastPicture, at: at, strips: strips, pool: pool)
-                            guard adaptor.append(again, withPresentationTime: at) else {
-                                throw writer.error ?? TrailError(code: .internal, message: "The export writer refused a frame.")
-                            }
-                            lastTime = at
-                            frames += 1
-                        }
-                    }
-                    while !input.isReadyForMoreMediaData {
-                        audio?.pump(upTo: ahead)
-                        subtitles?.pump()
-                        try await Task.sleep(for: .milliseconds(5))
-                    }
-                    let shown = try captioned(picture, at: time, strips: strips, pool: pool)
-                    guard adaptor.append(shown, withPresentationTime: time) else {
-                        throw writer.error ?? TrailError(code: .internal, message: "The export writer refused a frame.")
-                    }
-                    audio?.pump(upTo: ahead)
-                    subtitles?.pump()
-                    lastTime = time
-                    lastPicture = picture
-                    frames += 1
-                    if duration > 0 { progress(time.seconds / end.seconds) }
-                }
-                if reader.status == .failed {
-                    throw reader.error ?? TrailError(code: .internal, message: "A video segment stopped reading.")
-                }
-            }
-            // The writer gives the last sample no duration up to the end: the last picture is
-            // drawn again just before it, so the export lasts as long as the video.
-            let closing = CMTimeSubtract(end, CMTime(value: 1, timescale: 1_000))
-            if let lastPicture, lastTime.isValid, closing > lastTime {
-                guard let pool = adaptor.pixelBufferPool else {
-                    throw writer.error ?? TrailError(code: .internal, message: "The export writer has no pixel pool.")
-                }
-                // A caption that comes or goes after the screen's last change, then the closing picture.
-                let times = changes.filter { $0 > lastTime && $0 < closing } + [closing]
-                for at in times {
-                    try Task.checkCancellation()
-                    while !input.isReadyForMoreMediaData {
-                        audio?.pump(upTo: end)
-                        subtitles?.pump()
-                        try await Task.sleep(for: .milliseconds(5))
-                    }
-                    let again = try captioned(lastPicture, at: at, strips: strips, pool: pool)
-                    guard adaptor.append(again, withPresentationTime: at) else { break }
-                    lastTime = at
-                }
-            }
-            input.markAsFinished()
-            try await audio?.drain(alongside: subtitles)
-            try await subtitles?.drain()
-        } catch {
-            audio?.cancel()
-            subtitles?.cancel()
-            writer.cancelWriting()
-            do {
-                try FileManager.default.removeItem(at: file)
-            } catch {
-                logger.debug("Failed export file could not be removed", ["file": .private(file.lastPathComponent)])
-            }
-            throw error
-        }
-        writer.endSession(atSourceTime: lastTime.isValid ? max(end, lastTime) : end)
-        await writer.finishWriting()
-        guard writer.status == .completed else {
-            throw writer.error ?? TrailError(code: .internal, message: "The export did not complete.")
+        let frames = try await VideoExportWriter.write(
+            video: source, canvas: sizeInPixels, codec: codec == .hevc ? .hevc : .h264,
+            layout: .screen, duration: outputDuration, timing: timing,
+            redraws: redraws, subtitles: parts, to: file, progress: progress
+        ) { picture, pool in
+            let size = try ScreenPixelSize(width: picture.segment.width, height: picture.segment.height)
+            let buffer = try transform.upright(
+                picture.panel, visibleSize: size, quarterTurns: timeline.quarterTurns(at: picture.recordedAt), pool: pool
+            )
+            touches?.draw(on: buffer, at: picture.sourceTime, pictureNanoseconds: picture.recordedAt)
+            strips?.draw(at: picture.presentationTime.seconds, on: buffer)
+            return buffer
         }
         let size = try FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber
         logger.debug(
@@ -327,53 +201,10 @@ enum DaemonVideoPlainExporter {
             width: canvas.width,
             height: canvas.height,
             codec: codec,
-            durationNanoseconds: duration,
+            durationNanoseconds: outputDuration,
             frames: frames,
             byteCount: size?.uint64Value ?? 0
         )
-    }
-
-    /// When the drawn caption changes, in whole milliseconds and in order. Rounded up, so the picture
-    /// written at each one is past the change and shows what comes after it, never what came before.
-    private static func changeTimes(_ strips: VideoCaptionStrips?) -> [CMTime] {
-        let milliseconds = Set((strips?.changes ?? []).map { CMTimeValue(($0 * 1_000).rounded(.up)) })
-        return milliseconds.sorted().map { CMTime(value: $0, timescale: 1_000) }
-    }
-
-    /// `picture` with the caption said at `time` drawn on a copy, so `picture` stays as the screen
-    /// showed it; `picture` itself while nothing is said.
-    private static func captioned(
-        _ picture: CVPixelBuffer,
-        at time: CMTime,
-        strips: VideoCaptionStrips?,
-        pool: CVPixelBufferPool
-    ) throws -> CVPixelBuffer {
-        guard let strips, strips.caption(at: time.seconds) != nil else { return picture }
-        var copy: CVPixelBuffer?
-        guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &copy) == kCVReturnSuccess, let copy else {
-            throw TrailError(code: .internal, message: "The export pixel pool is exhausted.", retryable: true)
-        }
-        try copyPixels(from: picture, to: copy)
-        strips.draw(at: time.seconds, on: copy)
-        return copy
-    }
-
-    private static func copyPixels(from source: CVPixelBuffer, to destination: CVPixelBuffer) throws {
-        CVPixelBufferLockBaseAddress(source, .readOnly)
-        CVPixelBufferLockBaseAddress(destination, [])
-        defer {
-            CVPixelBufferUnlockBaseAddress(destination, [])
-            CVPixelBufferUnlockBaseAddress(source, .readOnly)
-        }
-        guard let from = CVPixelBufferGetBaseAddress(source), let to = CVPixelBufferGetBaseAddress(destination) else {
-            throw TrailError(code: .internal, message: "A video frame could not be copied to draw its caption.")
-        }
-        let fromStride = CVPixelBufferGetBytesPerRow(source)
-        let toStride = CVPixelBufferGetBytesPerRow(destination)
-        let rowBytes = min(fromStride, toStride)
-        for row in 0 ..< min(CVPixelBufferGetHeight(source), CVPixelBufferGetHeight(destination)) {
-            memcpy(to.advanced(by: row * toStride), from.advanced(by: row * fromStride), rowBytes)
-        }
     }
 
     /// The upright size the video spent most time in.

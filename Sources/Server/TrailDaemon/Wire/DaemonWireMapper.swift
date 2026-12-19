@@ -3410,7 +3410,62 @@ enum DaemonWireMapper {
         if let touchColor = request.touchColor { options.touchColor = try color(touchColor, field: "touchColor") }
         if let codec = request.codec { options.codec = codec == .h264 ? .h264 : .hevc }
         if let captions = request.captions { options.captions = captions }
+        if let mode = request.mode {
+            options.mode = switch mode {
+            case .original: .original
+            case .smart: .smart
+            case .accelerated: .accelerated
+            case .highlights: .highlights
+            }
+        }
+        guard (request.confirmedPauses?.count ?? 0) <= 1024,
+              (request.restored?.count ?? 0) <= 1024,
+              (request.failures?.count ?? 0) <= 1024 else {
+            throw TrailError(code: .invalidArgument, message: "Each list of video intervals or failures can have up to 1024 entries.")
+        }
+        options.confirmedPauses = try captureRanges(request.confirmedPauses, field: "confirmedPauses")
+        options.restored = try captureRanges(request.restored, field: "restored")
+        options.failures = try (request.failures ?? []).map { try captureTime($0, field: "failures") }
+        options.minimumPause = try request.minimumPauseMilliseconds.map {
+            try captureTime($0, field: "minimumPauseMilliseconds", minimum: 1)
+        }
+        options.context = try request.contextMilliseconds.map {
+            try captureTime($0, field: "contextMilliseconds", minimum: 1)
+        }
+        options.beforeFailure = try request.beforeFailureMilliseconds.map {
+            try captureTime($0, field: "beforeFailureMilliseconds", minimum: 1)
+        }
+        options.compact = request.compact ?? false
+        options.sensitivity = request.sensitivity.map {
+            switch $0 {
+            case .balanced: .balanced
+            case .strict: .strict
+            }
+        }
         return options
+    }
+
+    private static func captureRanges(
+        _ ranges: [Components.Schemas.CaptureTimeRange]?, field: String
+    ) throws -> [Range<UInt64>] {
+        try (ranges ?? []).map { range in
+            guard range.startMilliseconds < range.endMilliseconds else {
+                throw TrailError(code: .invalidArgument, message: "Each interval in \(field) must end after its start.")
+            }
+            let start = try captureTime(range.startMilliseconds, field: field)
+            let end = try captureTime(range.endMilliseconds, field: field)
+            return start..<end
+        }
+    }
+
+    private static func captureTime(_ milliseconds: Int, field: String, minimum: Int = 0) throws -> UInt64 {
+        guard (minimum...Int(Int32.max)).contains(milliseconds) else {
+            throw TrailError(
+                code: .invalidArgument,
+                message: "Use a value from \(minimum) to \(Int32.max) milliseconds for \(field)."
+            )
+        }
+        return UInt64(milliseconds) * 1_000_000
     }
 
     /// `#RRGGBB`.
@@ -3441,7 +3496,43 @@ enum DaemonWireMapper {
             durationMilliseconds: source.durationNanoseconds.map { try exactInt($0 / 1_000_000, field: "durationMilliseconds") },
             frames: source.frames.map { try exactInt($0, field: "frames") },
             captions: source.kind == .video ? source.captions : nil,
+            edits: source.edits?.map { edit in
+                .init(
+                    sourceStartMilliseconds: Int(edit.source.lowerBound / 1_000_000),
+                    sourceEndMilliseconds: Int(edit.source.upperBound / 1_000_000),
+                    outputStartMilliseconds: Int(edit.output.lowerBound / 1_000_000),
+                    outputEndMilliseconds: Int(edit.output.upperBound / 1_000_000)
+                )
+            },
+            scenarioSteps: source.scenarioSteps?.map(captureScenarioStep),
+            sourceByteCount: source.sourceByteCount.map { try exactInt($0, field: "sourceByteCount") },
+            allocatedByteCount: source.allocatedByteCount.map { try exactInt($0, field: "allocatedByteCount") },
+            sourceDurationMilliseconds: source.sourceDurationNanoseconds.map {
+                try exactInt($0 / 1_000_000, field: "sourceDurationMilliseconds")
+            },
             exportId: source.exportID
+        )
+    }
+
+    private static func captureScenarioStep(_ mapped: VideoScenarioStep.Mapped) -> Components.Schemas.CaptureScenarioStep {
+        let step = mapped.step
+        let outcome: Components.Schemas.CaptureScenarioOutcome = switch step.outcome {
+        case .passed: .passed
+        case .failed: .failed
+        case .cancelled: .cancelled
+        case .incomplete: .incomplete
+        }
+        return .init(
+            runId: step.runID,
+            index: step.index,
+            tool: step.tool,
+            outcome: outcome,
+            partial: step.partial,
+            effectUncertain: step.effectUncertain,
+            sourceStartMilliseconds: Int(mapped.source.lowerBound / 1_000_000),
+            sourceEndMilliseconds: Int(mapped.source.upperBound / 1_000_000),
+            outputStartMilliseconds: Int(mapped.output.lowerBound / 1_000_000),
+            outputEndMilliseconds: Int(mapped.output.upperBound / 1_000_000)
         )
     }
 
@@ -3561,7 +3652,17 @@ enum DaemonWireMapper {
                             )
                         }
                     },
-                    interruptions: captureInterruptions(video.interruptions)
+                    interruptions: captureInterruptions(video.interruptions),
+                    idleSections: video.idleSections?.compactMap { interval in
+                        guard let duration = video.durationNanoseconds, interval.upperBound <= duration,
+                              interval.upperBound / 1_000_000 <= Int32.max,
+                              interval.upperBound / 1_000_000 > interval.lowerBound / 1_000_000 else { return nil }
+                        return .init(
+                            startMilliseconds: Int(interval.lowerBound / 1_000_000),
+                            endMilliseconds: Int(interval.upperBound / 1_000_000)
+                        )
+                    },
+                    rotateByHeldOrientation: manifest.rotateByHeldOrientation ? true : nil
                 )
             },
             exports: source.exports?.map { receipt in

@@ -18,7 +18,7 @@ private actor PhysicalInputDispatchState {
 /// applications. On a multi-panel device (iPhone Duo) the host is also the lit-panel authority
 /// (`IOSHostFoldController`): CoreDevice reports which panel is lit and how it is rotated, so
 /// geometry, screenshot, input targeting and the stream's panel are read from it.
-actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputConnection,
+actor IOSSimulatorSessionConnection: ScreenOutputConnection, ScreenVideoReadinessProviding,
     InputConnection, ScreenStreamOutputConnection, VisualOutputConnection,
     ApplicationContextConnection, ApplicationConnection, DeviceFrameOutputConnection,
     DeviceFoldConnection, DeviceOrientationConnection, ScreenVideoConnection
@@ -482,6 +482,42 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
     }
 
     nonisolated var perceptionScope: PerceptionScope { .foregroundSurface }
+
+    func captureVideoReadiness(_ request: PerceptionRequest) async throws -> PlatformPerceptionObservation? {
+        try Task.checkCancellation()
+        try requireAvailable()
+        guard let reader = accessibilitySurface as? any IOSVideoReadinessReading else { return nil }
+        let geometry = try await screenGeometry()
+        try Task.checkCancellation()
+        guard let tree = try await reader.videoReadinessTree(
+            deviceID: deviceID.nativeIdentifier, geometry: geometry, rootOnly: false
+        ), tree.truncationReason == nil else { return nil }
+        try Task.checkCancellation()
+        try requireAvailable()
+        let attributed = tree.attributed()
+        guard !attributed.rootIsViewService, attributed.rootBundleIdentifier == request.applicationID else { return nil }
+        let observation = try IOSAccessibilityPerceptionMapper.observation(attributed, applicationID: request.applicationID)
+        // SimulatorKit sends only damage. Ask the active recorder for a fresh
+        // sample, so an absence of pictures can never stand in for a pause.
+        if !observation.truncated { streamHub.requestRecordingFrame() }
+        return observation
+    }
+
+    func checkVideoResponsiveness(applicationID: String, geometry: ScreenGeometry) async throws -> Bool {
+        try Task.checkCancellation()
+        try requireAvailable()
+        guard let reader = accessibilitySurface as? any IOSVideoReadinessReading,
+              try await screenGeometry() == geometry,
+              let tree = try await reader.videoReadinessTree(
+                  deviceID: deviceID.nativeIdentifier, geometry: geometry, rootOnly: true
+              ) else { return false }
+        let root = tree.attributed()
+        guard !root.rootIsViewService, root.rootBundleIdentifier == applicationID else { return false }
+        try Task.checkCancellation()
+        try requireAvailable()
+        streamHub.requestRecordingFrame()
+        return true
+    }
 
     private func perceptionReader() throws -> any IOSAccessibilitySurfaceReading {
         guard let accessibilitySurface else {

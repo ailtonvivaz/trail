@@ -1642,7 +1642,11 @@ extension GeneratedModelMapper {
                             durationMilliseconds: $0.durationMilliseconds,
                             code: $0.code.rawValue
                         )
-                    }
+                    },
+                    idleSections: video.idleSections?.map {
+                        CaptureTimeRange(startMilliseconds: $0.startMilliseconds, endMilliseconds: $0.endMilliseconds)
+                    },
+                    rotateByHeldOrientation: video.rotateByHeldOrientation
                 )
             },
             exports: try source.exports?.map { receipt in
@@ -1725,7 +1729,40 @@ extension GeneratedModelMapper {
             durationMilliseconds: source.durationMilliseconds,
             frames: source.frames,
             captions: source.captions,
+            edits: source.edits?.map {
+                CaptureTimeEdit(
+                    sourceStartMilliseconds: $0.sourceStartMilliseconds,
+                    sourceEndMilliseconds: $0.sourceEndMilliseconds,
+                    outputStartMilliseconds: $0.outputStartMilliseconds,
+                    outputEndMilliseconds: $0.outputEndMilliseconds
+                )
+            },
+            scenarioSteps: source.scenarioSteps?.map(captureScenarioStep),
+            sourceByteCount: source.sourceByteCount,
+            allocatedByteCount: source.allocatedByteCount,
+            sourceDurationMilliseconds: source.sourceDurationMilliseconds,
             exportID: source.exportId
+        )
+    }
+
+    private static func captureScenarioStep(_ step: Components.Schemas.CaptureScenarioStep) -> CaptureScenarioStep {
+        let outcome: CaptureScenarioOutcome = switch step.outcome {
+        case .passed: .passed
+        case .failed: .failed
+        case .cancelled: .cancelled
+        case .incomplete: .incomplete
+        }
+        return CaptureScenarioStep(
+            runID: step.runId,
+            index: step.index,
+            tool: step.tool,
+            outcome: outcome,
+            partial: step.partial,
+            effectUncertain: step.effectUncertain,
+            sourceStartMilliseconds: step.sourceStartMilliseconds,
+            sourceEndMilliseconds: step.sourceEndMilliseconds,
+            outputStartMilliseconds: step.outputStartMilliseconds,
+            outputEndMilliseconds: step.outputEndMilliseconds
         )
     }
 

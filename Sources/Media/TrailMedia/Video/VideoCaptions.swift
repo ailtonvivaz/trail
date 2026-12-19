@@ -30,6 +30,8 @@ public final class VideoCaptionTrackWriter {
     private let input: AVAssetWriterInput
     private let samples: [CMSampleBuffer]
     private var next = 0
+    var samplesWritten: Int { next }
+    private(set) var dropped = false
     public private(set) var isFinished = false
 
     private init(writer: AVAssetWriter, input: AVAssetWriterInput, samples: [CMSampleBuffer]) {
@@ -78,13 +80,14 @@ public final class VideoCaptionTrackWriter {
     /// limit on the picture's clock would leave the writer waiting for samples never given.
     public func pump() {
         guard !isFinished else { return }
-        while input.isReadyForMoreMediaData {
+        while !Task.isCancelled, input.isReadyForMoreMediaData {
             guard next < samples.count else {
                 input.markAsFinished()
                 isFinished = true
                 return
             }
             guard input.append(samples[next]) else {
+                dropped = true
                 MediaLog.render.debug("Video export captions dropped: writer refused a caption sample")
                 input.markAsFinished()
                 isFinished = true
@@ -96,14 +99,16 @@ public final class VideoCaptionTrackWriter {
 
     /// Writes the rest of the captions, on the caller's actor (the exporter that owns the writer).
     public nonisolated(nonsending) func drain() async throws {
+        var wait = VideoExportWait()
         while !isFinished {
             // A writer that failed or was cancelled never takes another sample.
             guard writer.status == .writing else {
                 isFinished = true
                 throw CaptionTrackError.writer(writer.error)
             }
+            try Task.checkCancellation()
             pump()
-            if !isFinished { try await Task.sleep(for: .milliseconds(5)) }
+            if !isFinished { try await wait.pause(captions: self) }
         }
     }
 

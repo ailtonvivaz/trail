@@ -35,6 +35,7 @@ protocol IOSSimulatorStreamHubbing: Sendable {
     ) throws -> any PlatformScreenVideoRecording
     /// A foldable's hinge reading, for the videos recording now.
     func recordHinge(degrees: Double)
+    func requestRecordingFrame()
     func shutdown()
 }
 
@@ -47,6 +48,7 @@ extension IOSSimulatorStreamHubbing {
     func setUnselectedPanelDrawObserver(_ observer: (@Sendable (ScreenPixelSize) -> Void)?) {}
     func invalidateActiveDisplay() {}
     func recordHinge(degrees: Double) {}
+    func requestRecordingFrame() {}
     func openClip(
         geometry: ScreenGeometry,
         directory: URL,
@@ -125,6 +127,21 @@ final class IOSSimulatorStreamHub: IOSSimulatorStreamHubbing, Sendable {
         let videoRecorders: [IOSSimulatorVideoRecorder]
     }
 
+    /// A private read can only extend the panel the recorder is already receiving.
+    /// A new public frame supersedes a queued request, even within the same epoch.
+    struct RecordingTarget: Equatable, Sendable {
+        let recorderID: UUID
+        let sequence: UInt64
+        let descriptor: IOSSimulatorFramebufferDescriptor
+        let width: Int
+        let height: Int
+
+        func accepts(_ frame: IOSSimulatorFramebuffer, requestedAt: UInt64, current: Self?) -> Bool {
+            current == self && frame.descriptor == descriptor && frame.width == width && frame.height == height
+                && frame.capturedAtMonotonicNanoseconds >= requestedAt
+        }
+    }
+
     private struct State {
         var displayResolver: (@Sendable () async throws -> ScreenGeometry)?
         var unselectedPanelDrawObserver: (@Sendable (ScreenPixelSize) -> Void)?
@@ -148,6 +165,7 @@ final class IOSSimulatorStreamHub: IOSSimulatorStreamHubbing, Sendable {
         var visualOwners: [UUID: VisualOwner] = [:]
         var frameListeners: [UUID: AsyncStream<Void>.Continuation] = [:]
         var videoRecorders: [UUID: IOSSimulatorVideoRecorder] = [:]
+        var recordingTarget: RecordingTarget?
         var latestVisualSample: PlatformVisualSample?
         var latestConfiguration: EncodedScreenChunk?
         var encoder: (any IOSSimulatorH264Encoding)?
@@ -417,10 +435,30 @@ final class IOSSimulatorStreamHub: IOSSimulatorStreamHubbing, Sendable {
         }
     }
 
+    func requestRecordingFrame() {
+        // A busy producer can skip this optional read without holding the Session.
+        guard let pending = state.withLockIfAvailable({ $0.recordingTarget }), let target = pending else { return }
+        let requestedAt = clock.now()
+        mediaQueue.async { [weak self] in
+            guard let self, self.state.withLock({ $0.recordingTarget == target }),
+                  let frame = self.source.currentRecordingFrame() else { return }
+            let recorder = self.state.withLock { state -> IOSSimulatorVideoRecorder? in
+                guard target.accepts(frame, requestedAt: requestedAt, current: state.recordingTarget) else { return nil }
+                return state.videoRecorders[target.recorderID]
+            }
+            // This read reports no damage. Keep it out of visual observations,
+            // the stall watchdog, frame listeners and the mirror encoder.
+            recorder?.record(frame)
+        }
+    }
+
     private func removeVideoRecorder(_ identifier: UUID) {
         mediaQueue.async { [weak self] in
             guard let self else { return }
-            self.state.withLock { _ = $0.videoRecorders.removeValue(forKey: identifier) }
+            self.state.withLock {
+                $0.videoRecorders.removeValue(forKey: identifier)
+                if $0.recordingTarget?.recorderID == identifier { $0.recordingTarget = nil }
+            }
             self.stopSourceIfIdle()
         }
     }
@@ -483,7 +521,10 @@ final class IOSSimulatorStreamHub: IOSSimulatorStreamHubbing, Sendable {
 
     private func applyDisplaySelection(_ geometry: ScreenGeometry) {
         dispatchPrecondition(condition: .onQueue(mediaQueue))
-        let previous = state.withLock { $0.selectedNativeSize }
+        let previous = state.withLock {
+            $0.recordingTarget = nil
+            return $0.selectedNativeSize
+        }
         guard let display = geometry.display, display.isFoldable else {
             state.withLock { $0.selectedNativeSize = nil }
             source.observeUnselectedFrames(nil)
@@ -533,6 +574,7 @@ final class IOSSimulatorStreamHub: IOSSimulatorStreamHubbing, Sendable {
                 return nil
             }
             state.displayResolutionInFlight = true
+            state.recordingTarget = nil
             state.lastDisplayResolutionAt = now
             return resolver
         }
@@ -587,6 +629,7 @@ final class IOSSimulatorStreamHub: IOSSimulatorStreamHubbing, Sendable {
         dispatchPrecondition(condition: .onQueue(mediaQueue))
         let shouldStart = state.withLock { state -> Bool in
             guard !state.sourceRunning else { return false }
+            state.recordingTarget = nil
             state.sourceRunning = true
             return true
         }
@@ -733,6 +776,15 @@ final class IOSSimulatorStreamHub: IOSSimulatorStreamHubbing, Sendable {
                 }
                 state.frameSequence += 1
                 let epoch = try ScreenStreamEpoch(rawValue: state.epochRawValue)
+                state.recordingTarget = nil
+                if state.videoRecorders.count == 1, let id = state.videoRecorders.keys.first,
+                   !state.displayResolutionInFlight, !state.displayResolutionPending,
+                   state.selectedNativeSize == nil, geometry.display?.isFoldable != true {
+                    state.recordingTarget = RecordingTarget(
+                        recorderID: id, sequence: state.frameSequence, descriptor: frame.descriptor,
+                        width: frame.width, height: frame.height
+                    )
+                }
                 return FrameContext(
                     pendingFrame: PendingFrame(
                         frame: frame,
@@ -1268,6 +1320,7 @@ final class IOSSimulatorStreamHub: IOSSimulatorStreamHubbing, Sendable {
             let visualWaiters = state.visualOwners.values.compactMap(\.waiter)
             let encoder = state.encoder
             let sourceRunning = state.sourceRunning
+            state.recordingTarget = nil
             let watchdog = state.watchdog
             state.watchdog = nil
             let frameListeners = Array(state.frameListeners.values)

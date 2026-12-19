@@ -37,17 +37,41 @@ struct VideoDetail: View {
     @AppStorage("clips.h264") private var h264 = false
     @AppStorage("clips.captions") private var captions = true
     @AppStorage("clips.aspect") private var aspect = CaptureStyle.Aspect.square
+    /// The Idle sections choice, kept with the video it was made for: another video opens on
+    /// Skip from its first frame, never on the previous video's choice.
+    @State private var idleChoice: IdleChoice?
     @State private var color = Color(red: 0.96, green: 0.96, blue: 0.97)
     /// Whether the selected foldable can be drawn on its 3D model: the daemon serves the Duo's
     /// (it ships with Xcode 27); the Pixel Fold's is built here from its emulator skin.
     @State private var canDrawFold = true
+
+    private struct IdleChoice {
+        let path: String
+        let mode: CaptureExportMode
+    }
+
+    private var idlePlayback: CaptureExportMode {
+        guard let capture, let idleChoice, idleChoice.path == capture.capture.path else { return .smart }
+        return idleChoice.mode
+    }
+
+    private var idlePlaybackSelection: Binding<CaptureExportMode> {
+        Binding {
+            idlePlayback
+        } set: { mode in
+            if let capture { idleChoice = IdleChoice(path: capture.capture.path, mode: mode) }
+        }
+    }
 
     var body: some View {
         Group {
             if let capture {
                 Form {
                     Section {
-                        VideoPreview(library: library, video: capture, framed: canFrame(capture), style: style)
+                        VideoPreview(
+                            library: library, video: capture, framed: canFrame(capture),
+                            style: style, playback: idlePlayback
+                        )
                     }
                     if capture.capture.phase != .recording {
                         exportSection(capture)
@@ -186,8 +210,8 @@ struct VideoDetail: View {
                         }
                     }
                     ColorPicker("captures.background", selection: $color, supportsOpacity: false)
-                    Toggle("captures.touches", isOn: $touches)
                 }
+                Toggle("captures.touches", isOn: $touches)
                 Picker("captures.codec", selection: $h264) {
                     Text(verbatim: "HEVC").tag(false)
                     Text(verbatim: "H.264").tag(true)
@@ -196,6 +220,14 @@ struct VideoDetail: View {
                 if capture.capture.video?.speech == true {
                     Toggle("captures.captions", isOn: $captions)
                         .help(Text("captures.captions_help"))
+                }
+                if capture.capture.video?.hasIdleSections == true {
+                    Picker("captures.idle_sections", selection: idlePlaybackSelection) {
+                        Text("captures.idle_skip").tag(CaptureExportMode.smart)
+                        Text("captures.idle_keep").tag(CaptureExportMode.original)
+                        Text("captures.idle_speed_up").tag(CaptureExportMode.accelerated)
+                    }
+                    .help(Text("captures.idle_help"))
                 }
                 if let export = library.exports[capture.id] {
                     ProgressView(value: export.progress) {
@@ -246,25 +278,28 @@ struct VideoDetail: View {
         panel.allowedContentTypes = [.mpeg4Movie]
         panel.nameFieldStringValue = capture.fileName
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task { await library.export(capture, options: exportOptions(capture), to: url) }
+        let options = exportOptions(capture)
+        Task { await library.export(capture, options: options, to: url) }
     }
 
     /// What the export section chose, as the daemon takes it.
     private func exportOptions(_ capture: DesktopCapture) -> CaptureExportOptions {
-        CaptureExportOptions(
-            framed: capture.capture.foldable || canFrame(capture),
-            background: style.backgroundHex,
-            aspect: CaptureAspect(rawValue: aspect.rawValue),
-            touches: touches,
-            touchColor: style.touchColor.hex,
-            codec: h264 ? .h264 : .hevc,
-            captions: captions
-        )
+        var options = capture.sharingOptions(playback: idlePlayback)
+        options.framed = capture.capture.foldable || canFrame(capture)
+        options.background = style.backgroundHex
+        options.aspect = CaptureAspect(rawValue: aspect.rawValue)
+        options.touches = touches
+        options.touchColor = style.touchColor.hex
+        options.codec = h264 ? .h264 : .hevc
+        options.captions = captions
+        return options
     }
 
     /// The video's own big window, playing live with the look chosen here (no export first).
     private func quickLook(_ capture: DesktopCapture) {
-        VideoPreviewWindows.toggle(capture, framed: canFrame(capture), style: style, library: library)
+        VideoPreviewWindows.toggle(
+            capture, framed: canFrame(capture), style: style, playback: idlePlayback, library: library
+        )
     }
 }
 
@@ -293,6 +328,7 @@ struct VideoPreview: View {
     let video: DesktopCapture
     let framed: Bool
     let style: CaptureStyle
+    let playback: CaptureExportMode
     /// How tall the picture may grow; it is as wide as it can be within that.
     var maximumHeight = 560.0
 
@@ -301,17 +337,48 @@ struct VideoPreview: View {
     @AppStorage("clips.captions") private var captions = true
     @State private var player: AVPlayer?
     @State private var composition: VideoComposition?
+    @State private var loadedPath: String?
+    @State private var loadedTiming = VideoExportTiming()
     @State private var duration = 0.0
     @State private var still: NSImage?
     /// Whether it has played or been scrubbed: until then the first valid picture covers the player,
     /// as in the grid (a foldable's 3D preview opens on a black screen).
     @State private var started = false
+    /// Where to put the playhead back after a reload. It lives until a new player has it, so a
+    /// reload cancelled by the next one (the idle sections changed twice in a row) keeps it.
+    @State private var resumePoint: ResumePoint?
     /// A foldable's 3D preview being made, and how far.
     @State private var making: Double?
     @State private var cornerRadius = VideoPreview.plainCornerRadius
 
+    private struct ResumePoint {
+        let path: String
+        /// On the recording's clock, so it survives a change of timing.
+        let source: UInt64
+        let playing: Bool
+    }
+
     private var foldable: Bool { video.capture.foldable }
     private var source: VideoSource { VideoSource(video.capture, captions: captions) }
+
+    private struct PlaybackKey: Equatable {
+        let path: String
+        let phase: CapturePhase
+        let poster: String?
+        let framed: Bool
+        let captions: Bool
+        let mode: CaptureExportMode
+        let sections: [CaptureTimeRange]?
+        let plainStyle: CaptureStyle?
+    }
+
+    private var playbackKey: PlaybackKey {
+        PlaybackKey(
+            path: video.capture.path, phase: video.capture.phase, poster: video.capture.preview,
+            framed: framed, captions: captions, mode: playback, sections: video.capture.video?.idleSections,
+            plainStyle: framed || foldable ? nil : style
+        )
+    }
 
     private var backdrop: Color {
         guard case let .color(color) = style.background else { return .clear }
@@ -324,6 +391,7 @@ struct VideoPreview: View {
     /// The proportion the video leaves in: the chosen one in its frame, else the screen's own.
     private var ratio: Double {
         if framed || foldable { return style.aspect.ratio }
+        if let size = composition?.videoComposition?.renderSize, size.height > 0 { return size.width / size.height }
         if let still, still.size.height > 0 { return still.size.width / still.size.height }
         guard let segment = video.capture.video?.segments.first, segment.height > 0 else { return 1 }
         return Double(segment.width) / Double(segment.height)
@@ -356,7 +424,7 @@ struct VideoPreview: View {
                     .id(ObjectIdentifier(player))
             }
         }
-        .task(id: "\(video.id)-\(video.capture.phase.rawValue)-\(video.capture.preview ?? "")-\(framed)-\(captions)") { await load() }
+        .task(id: playbackKey) { await load() }
         .task(id: foldKey) { await makeFoldPreview() }
         .onChange(of: style) { restyle() }
         .onDisappear { player?.pause() }
@@ -419,6 +487,15 @@ struct VideoPreview: View {
     }
 
     private func load() async {
+        if let player, started, loadedPath == video.capture.path {
+            resumePoint = ResumePoint(
+                path: video.capture.path, source: loadedTiming.sourceTime(player.currentTime()),
+                playing: player.rate > 0
+            )
+        } else if resumePoint?.path != video.capture.path {
+            resumePoint = nil
+        }
+        let resume = resumePoint
         player?.pause()
         player = nil
         composition = nil
@@ -427,17 +504,34 @@ struct VideoPreview: View {
         if framed || foldable, let framedStill = library.framedImage(for: video) {
             still = framedStill
         } else {
-            still = await VideosFormat.firstPicture(video)
+            let picture = await VideosFormat.firstPicture(video)
+            guard !Task.isCancelled else { return }
+            still = picture
         }
         guard video.capture.phase != .recording, !foldable else { return }
         do {
-            let made = try await VideoComposition.make(video: source, renderer: renderer())
+            let timing = video.capture.video?.previewTiming(playback) ?? VideoExportTiming()
+            let made = try await VideoComposition.make(
+                video: source, renderer: renderer(), timing: timing, plainStyle: framed ? nil : style,
+                rotateByHeldOrientation: video.capture.video?.rotateByHeldOrientation == true
+            )
             guard !Task.isCancelled else { return }
             let item = AVPlayerItem(asset: made.asset)
             item.videoComposition = made.videoComposition
+            let next = AVPlayer(playerItem: item)
+            if let resume {
+                let time = made.timing.playbackPosition(for: resume.source)
+                await next.seek(to: min(time, made.duration), toleranceBefore: .zero, toleranceAfter: .zero)
+                guard !Task.isCancelled else { return }
+                started = true
+            }
+            loadedTiming = made.timing
+            loadedPath = video.capture.path
             composition = made
             duration = made.duration.seconds
-            player = AVPlayer(playerItem: item)
+            player = next
+            resumePoint = nil
+            if resume?.playing == true { next.play() }
         } catch {
             DesktopLog.runtime.debug("Video preview unavailable error=\(error: error)")
         }

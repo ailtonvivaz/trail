@@ -9,6 +9,34 @@ import TrailRuntimeTestSupport
 
 @Suite("R5 iOS Simulator stream hub")
 struct IOSSimulatorStreamHubTests {
+    @Test("Only a fresh recording sample from the same panel and buffer layout is eligible", arguments: [
+        ("main", 200, 400, UInt64(1_000), true),
+        ("main", 200, 400, 999, true),
+        ("main", 200, 400, 1_001, false),
+        ("other", 200, 400, 1_000, false),
+        ("main", 400, 200, 1_000, false),
+    ])
+    func recordingSample(panel: String, width: Int, height: Int, requestedAt: UInt64, accepted: Bool) throws {
+        let frame = try Fixture().frame(width: 200, height: 400, seed: 1)
+        let target = IOSSimulatorStreamHub.RecordingTarget(
+            recorderID: UUID(), sequence: 1, descriptor: .init(identifier: panel), width: width, height: height
+        )
+        #expect(target.accepts(frame, requestedAt: requestedAt, current: target) == accepted)
+    }
+
+    @Test("A recording read cannot cross a newer public frame, display invalidation or recorder replacement")
+    func recordingTargetChanged() throws {
+        let frame = try Fixture().frame(width: 200, height: 400, seed: 1)
+        let id = UUID()
+        func target(_ recorder: UUID, _ sequence: UInt64) -> IOSSimulatorStreamHub.RecordingTarget {
+            .init(recorderID: recorder, sequence: sequence, descriptor: frame.descriptor, width: 200, height: 400)
+        }
+        let request = target(id, 1)
+        #expect(!request.accepts(frame, requestedAt: 1_000, current: target(id, 2)))
+        #expect(!request.accepts(frame, requestedAt: 1_000, current: nil))
+        #expect(!request.accepts(frame, requestedAt: 1_000, current: target(UUID(), 1)))
+    }
+
     @Test("Source follows owners while the encoder follows video subscribers only")
     func ownerLifecycle() async throws {
         let fixture = Fixture()

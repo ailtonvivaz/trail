@@ -5,6 +5,20 @@ import TrailMirror
 
 // The desktop's wire models handed to TrailMedia, which draws without knowing the client.
 
+extension CaptureVideo {
+    func previewTiming(_ mode: CaptureExportMode) -> VideoExportTiming {
+        guard mode == .smart || mode == .accelerated, hasIdleSections, let idleSections,
+              let durationMilliseconds else { return VideoExportTiming() }
+        return .preview(
+            duration: UInt64(durationMilliseconds) * 1_000_000,
+            sections: idleSections.map {
+                (UInt64($0.startMilliseconds) * 1_000_000)..<(UInt64($0.endMilliseconds) * 1_000_000)
+            },
+            accelerated: mode == .accelerated
+        )
+    }
+}
+
 extension VideoSource {
     /// `captions`: draw what the screen reader said, as the export does when asked to.
     init(_ capture: Capture, captions: Bool = false) {

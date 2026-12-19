@@ -9,15 +9,23 @@ public struct VideoSource: Sendable, Hashable {
         /// The panel it shows (`panel-N`).
         public let panel: String
         /// Where the first real picture lands on the video's clock.
-        public let startMilliseconds: Int
+        public var startMilliseconds: Int { Int(startNanoseconds / 1_000_000) }
+        package let startNanoseconds: UInt64
         /// The panel's native buffer, in pixels.
         public let width: Int
         public let height: Int
 
         public init(file: String, panel: String, startMilliseconds: Int, width: Int, height: Int) {
+            self.init(
+                file: file, panel: panel, startNanoseconds: VideoSource.nanoseconds(startMilliseconds),
+                width: width, height: height
+            )
+        }
+
+        package init(file: String, panel: String, startNanoseconds: UInt64, width: Int, height: Int) {
             self.file = file
             self.panel = panel
-            self.startMilliseconds = startMilliseconds
+            self.startNanoseconds = startNanoseconds
             self.width = width
             self.height = height
         }
@@ -28,11 +36,16 @@ public struct VideoSource: Sendable, Hashable {
         /// File name inside `folder` (`video/audio.m4a`).
         public let file: String
         /// Where the first sample lands on the video's clock.
-        public let startMilliseconds: Int
+        public var startMilliseconds: Int { Int(startNanoseconds / 1_000_000) }
+        package let startNanoseconds: UInt64
 
         public init(file: String, startMilliseconds: Int) {
+            self.init(file: file, startNanoseconds: VideoSource.nanoseconds(startMilliseconds))
+        }
+
+        package init(file: String, startNanoseconds: UInt64) {
             self.file = file
-            self.startMilliseconds = startMilliseconds
+            self.startNanoseconds = startNanoseconds
         }
     }
 
@@ -72,4 +85,9 @@ public struct VideoSource: Sendable, Hashable {
     public var audioURL: URL? { audio.map { folder.appendingPathComponent($0.file) } }
 
     public var timelineURL: URL { folder.appendingPathComponent(timelineFile) }
+
+    static func nanoseconds(_ milliseconds: Int) -> UInt64 {
+        let time = UInt64(max(0, milliseconds)).multipliedReportingOverflow(by: 1_000_000)
+        return time.overflow ? .max : time.partialValue
+    }
 }

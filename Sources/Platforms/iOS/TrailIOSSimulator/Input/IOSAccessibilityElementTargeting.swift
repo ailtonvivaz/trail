@@ -28,6 +28,12 @@ public protocol IOSAccessibilitySurfaceReading: Sendable {
     ) async throws -> IOSAccessibilityCandidate?
 }
 
+/// A best-effort whole Perception tree. A busy or unsupported reader declines
+/// the sample instead of using the interactive reader's timeout and retries.
+package protocol IOSVideoReadinessReading: Sendable {
+    func videoReadinessTree(deviceID: String, geometry: ScreenGeometry, rootOnly: Bool) async throws -> IOSAccessibilityTree?
+}
+
 package struct IOSSimulatorFieldIdentity: Equatable, Sendable {
     package let processID: Int32
     package let objectID: UInt64

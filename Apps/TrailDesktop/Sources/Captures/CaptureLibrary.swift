@@ -34,6 +34,16 @@ struct DesktopCapture: Identifiable, Hashable, Sendable {
     var fileName: String {
         capture.name + (kind == .image ? ".png" : ".mp4")
     }
+
+    /// A sharing preset applies to the exported copy. Captures without verified
+    /// idle sections still benefit from compression at their original speed.
+    func sharingOptions(playback: CaptureExportMode = .smart) -> CaptureExportOptions {
+        guard kind == .video else { return CaptureExportOptions() }
+        return CaptureExportOptions(
+            mode: capture.video?.hasIdleSections == true ? playback : .original,
+            compact: true
+        )
+    }
 }
 
 /// What the canvas toast shows: a capture, or an image capture still on its way with the mirror's picture of the
@@ -160,7 +170,7 @@ final class CaptureLibrary {
             return
         }
         let started = ContinuousClock.now
-        await export(capture, options: CaptureExportOptions(), to: Self.verifyFolder.appendingPathComponent(name), reveal: false)
+        await export(capture, options: capture.sharingOptions(), to: Self.verifyFolder.appendingPathComponent(name), reveal: false)
         DesktopLog.runtime.info(
             "Capture verify export done capture=\(captureID, privacy: .id) ms=\(Int(started.duration(to: .now) / .milliseconds(1)), privacy: .public) error=\(self.lastError ?? "none", privacy: .private)"
         )
@@ -635,27 +645,43 @@ final class CaptureLibrary {
 
     // MARK: Export
 
-    /// Exports through the daemon (the CLI and MCP export the same way) and moves the file to
-    /// `url`; reveals it in Finder unless asked not to.
+    /// A rendered video can also be in use by another client. Deliver an independent
+    /// copy without consuming it or replacing a file created during the render.
     func export(_ capture: DesktopCapture, options: CaptureExportOptions, to url: URL, reveal: Bool = true) async {
         guard let service, exports[capture.id] == nil else { return }
         lastError = nil
         let attempt = CaptureExportAttempt(capture: capture.capture)
         exports[capture.id] = attempt
         defer { exports.removeValue(forKey: capture.id) }
+        var deliveringVideo = capture.kind == .video
         do {
+            if deliveringVideo {
+                try CaptureExportDelivery.validate(destination: url, options: options)
+            }
+            deliveringVideo = false
             let export = try await attempt.run(options: options) { request in
                 try await service.exportCapture(capture.reference, options: request)
             } recover: {
                 try await self.recoverExport(attempt, of: capture, from: service)
             }
-            // `url` came from a save panel that already asked to replace; the previous file stays until the new one is whole.
-            try CaptureFilePublisher.save(.file(URL(fileURLWithPath: export.path), consume: true), replacing: url)
+            if capture.kind == .video {
+                deliveringVideo = true
+                try await Task.detached(priority: .userInitiated) {
+                    _ = try CaptureExportDelivery.publish(export, to: url, options: options)
+                }.value
+            } else {
+                // `url` came from a save panel that already asked to replace; the previous file stays until the new one is whole.
+                try CaptureFilePublisher.save(.file(URL(fileURLWithPath: export.path), consume: true), replacing: url)
+            }
             if reveal { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         } catch {
-            lastError = error is TrailClientError
-                ? String(localized: TrailErrorWording.message(for: error))
-                : error.localizedDescription
+            if capture.kind == .video {
+                lastError = String(localized: Self.videoExportError(error, delivering: deliveringVideo))
+            } else {
+                lastError = error is TrailClientError
+                    ? String(localized: TrailErrorWording.message(for: error))
+                    : error.localizedDescription
+            }
             DesktopLog.runtime.error("Capture export failed error=\(error: error)")
         }
     }
@@ -675,6 +701,17 @@ final class CaptureLibrary {
         }
         return try await attempt.settledReceipt(in: listings) {
             try await service.readCapture(path: capture.capture.path)
+        }
+    }
+
+    static func videoExportError(_ error: any Error, delivering: Bool) -> LocalizedStringResource {
+        let presentation = PresentationError.map(error)
+        if delivering, presentation.kind == .invalidRequest { return "captures.export_new_file" }
+        switch presentation.reason {
+        case "audio_unavailable": return "captures.export_audio_failed"
+        case "captions_unavailable": return "captures.export_captions_failed"
+        case "media_writer_stalled": return "captures.export_stalled"
+        default: return presentation.localizationKey
         }
     }
 

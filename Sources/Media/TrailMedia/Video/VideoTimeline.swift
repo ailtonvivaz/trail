@@ -120,6 +120,11 @@ public struct VideoTimeline: Sendable {
                 }
             case "action":
                 guard let action = event.action else { continue }
+                let length = max(action.durationMilliseconds ?? 0, action.points.last?.ms ?? 0)
+                guard action.points.allSatisfy({ (0...1).contains($0.x) && (0...1).contains($0.y) && $0.ms <= length }) else {
+                    MediaLog.render.debug("Invalid touch path in video timeline, skipping trail")
+                    continue
+                }
                 actions.append(Action(
                     t: event.t,
                     name: action.name,
@@ -208,9 +213,11 @@ public struct VideoTimeline: Sendable {
         uprights.last(where: { $0.t <= t })?.quarterTurns ?? lit(at: t)?.contentRotation ?? 0
     }
 
+    public static let turnSeconds = 0.45
+
     /// The device's angle on screen at `t`, in degrees: a change of hold turns the short way over
     /// `turnSeconds` with the mirror's easing, as `HeldDeviceView` does live.
-    public func heldAngle(at t: UInt64, turnSeconds: Double = 0.45) -> Double {
+    public func heldAngle(at t: UInt64, turnSeconds: Double = VideoTimeline.turnSeconds) -> Double {
         guard var angle = holds.first.map({ Double($0.turns) * 90 }) else { return 0 }
         var previous = holds.first!.turns
         for hold in holds.dropFirst() {

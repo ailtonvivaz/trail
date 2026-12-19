@@ -6,11 +6,13 @@ extension DeviceSessionAccess {
     /// container through the Session's input queue, and judges "reached" with the element wait's
     /// own verdict (`ScrollEngine`).
     public func scroll(_ request: ScrollRequest) async throws -> ScrollResult {
-        let reader = try await screenReaderForAction(expecting: request.expectScreenReader)
-        let focus = try await operationFocus(request.applicationID)
-        var result = try await scrollBody(request, focus: focus)
-        result.screenReader = reader
-        return result
+        try await preservingVideoTime {
+            let reader = try await screenReaderForAction(expecting: request.expectScreenReader)
+            let focus = try await operationFocus(request.applicationID)
+            var result = try await scrollBody(request, focus: focus)
+            result.screenReader = reader
+            return result
+        }
     }
 
     private func scrollBody(_ request: ScrollRequest, focus: ApplicationFocus) async throws -> ScrollResult {

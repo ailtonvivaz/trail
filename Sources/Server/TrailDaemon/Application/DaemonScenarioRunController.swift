@@ -32,16 +32,21 @@ actor DaemonScenarioRunController {
     nonisolated let states: DaemonDeviceStateBoard<ScenarioRun>
     nonisolated let store: ScenarioRunStore
     private let runtimeService: DaemonRuntimeService
+    private let recording: @Sendable (DeviceID, ScenarioRun, UInt64) async -> Void
     private var active: [String: Active] = [:]
     private var starting: [String: Starting] = [:]
     private var runningByDevice: [DeviceID: String] = [:]
     /// Set by `shutdown`: a start still opening its Session gives up instead of running.
     private var closed = false
 
-    init(runtimeService: DaemonRuntimeService, store: ScenarioRunStore, states: DaemonDeviceStateBoard<ScenarioRun>) {
+    init(
+        runtimeService: DaemonRuntimeService, store: ScenarioRunStore, states: DaemonDeviceStateBoard<ScenarioRun>,
+        recording: @escaping @Sendable (DeviceID, ScenarioRun, UInt64) async -> Void = { _, _, _ in }
+    ) {
         self.runtimeService = runtimeService
         self.store = store
         self.states = states
+        self.recording = recording
     }
 
     /// Starts a Run of an already parsed Scenario and returns it as it starts (every step
@@ -121,9 +126,13 @@ actor DaemonScenarioRunController {
         let initial = runner.initialRun(request)
         states.publish(initial, for: deviceID)
         let states = states
+        let recording = recording
         let task = Task<ScenarioRun, Never> {
             let run = await runner.run(request, access: session.handle.access) { run in
+                // Capture every transition directly. Topic subscribers may coalesce updates.
+                let time = ContinuousRuntimeClock().now()
                 states.publish(run, for: deviceID)
+                await recording(deviceID, run, time)
             }
             await session.handle.close()
             await self.finished(runID: runID, deviceID: deviceID)

@@ -3964,21 +3964,9 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
     func exportCapture(_ reference: CaptureReference, options: CaptureExportOptions) async throws -> CaptureExportResult {
         let exportID = options.exportID ?? UUID().uuidString
         do {
-            let (captureID, path) = Self.wire(reference)
             switch try await deviceLifecycleAPI.exportCapture(
                 headers: .init(xTrailProtocolVersion: requestedProtocol.description),
-                body: .json(.init(
-                    exportId: exportID,
-                    captureId: captureID,
-                    path: path,
-                    framed: options.framed,
-                    background: options.background,
-                    aspect: options.aspect.flatMap { Components.Schemas.CaptureAspect(rawValue: $0.rawValue) },
-                    touches: options.touches,
-                    touchColor: options.touchColor,
-                    codec: options.codec.flatMap { Components.Schemas.CaptureCodec(rawValue: $0.rawValue) },
-                    captions: options.captions
-                ))
+                body: .json(Self.wireCaptureExportRequest(reference, options: options, exportID: exportID))
             ) {
             case let .ok(response):
                 try validateProtocolHeader(response.headers.xTrailProtocolVersion)
@@ -4015,6 +4003,44 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
             }
             throw normalize(error)
         }
+    }
+
+    static func wireCaptureExportRequest(
+        _ reference: CaptureReference,
+        options: CaptureExportOptions,
+        exportID: String? = nil
+    ) -> Components.Schemas.CaptureExportRequest {
+        let (captureID, path) = wire(reference)
+        return .init(
+            exportId: exportID,
+            captureId: captureID,
+            path: path,
+            framed: options.framed,
+            background: options.background,
+            aspect: options.aspect.flatMap { Components.Schemas.CaptureAspect(rawValue: $0.rawValue) },
+            touches: options.touches,
+            touchColor: options.touchColor,
+            codec: options.codec.flatMap { Components.Schemas.CaptureCodec(rawValue: $0.rawValue) },
+            captions: options.captions,
+            mode: options.mode.flatMap { Components.Schemas.CaptureExportMode(rawValue: $0.rawValue) },
+            confirmedPauses: options.confirmedPauses?.map(Self.wireCaptureRange),
+            restored: options.restored?.map(Self.wireCaptureRange),
+            failures: options.failures,
+            minimumPauseMilliseconds: options.minimumPauseMilliseconds,
+            contextMilliseconds: options.contextMilliseconds,
+            beforeFailureMilliseconds: options.beforeFailureMilliseconds,
+            compact: options.compact,
+            sensitivity: options.sensitivity.map {
+                switch $0 {
+                case .balanced: .balanced
+                case .strict: .strict
+                }
+            }
+        )
+    }
+
+    private static func wireCaptureRange(_ range: CaptureTimeRange) -> Components.Schemas.CaptureTimeRange {
+        .init(startMilliseconds: range.startMilliseconds, endMilliseconds: range.endMilliseconds)
     }
 
     func readCapture(_ reference: CaptureReference) async throws -> CaptureResult {

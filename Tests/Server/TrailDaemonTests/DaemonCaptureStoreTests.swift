@@ -105,6 +105,26 @@ struct DaemonCaptureStoreTests {
         }
     }
 
+    @Test("The audio file must belong to the package before reading or measuring it")
+    func audioOutsidePackage() throws {
+        let root = try Self.temporaryDirectory()
+        defer { Self.remove(root) }
+        let package = root.appendingPathComponent("sound.trailcapture", isDirectory: true)
+        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+        var manifest = Self.manifest(id: DaemonCaptureID.make(at: Date()), kind: .video)
+        manifest.video = .init(
+            timeline: "timeline.jsonl", endedAt: nil, durationNanoseconds: nil, segments: [],
+            sound: .recorded(.init(
+                file: "../audio.m4a", startNanoseconds: 0, codec: .aac, sampleRate: 48_000,
+                channels: 1, byteCount: 32, durationNanoseconds: 1_000_000_000
+            ))
+        )
+        try DaemonCaptureFormat.encoder().encode(manifest)
+            .write(to: package.appendingPathComponent(DaemonCaptureFormat.manifestFilename))
+        let error = try #require(throws: TrailError.self) { try DaemonCaptureStore.read(package) }
+        #expect(error.code == .invalidArgument)
+    }
+
     @Test("A package holding a symlink is refused, even one no manifest field names")
     func refusesSymlinkedFolder() throws {
         let root = try Self.temporaryDirectory()
@@ -375,6 +395,36 @@ struct DaemonCaptureStoreTests {
         #expect(!DaemonCaptureID.isValid(first.lowercased()))
     }
 
+    @Test("Pause options are the ones original timing would ignore; compact alone is not one")
+    func pauseOptions() {
+        let plain = DaemonCaptureExportOptions()
+        #expect(!plain.hasPauseOptions && !plain.hasVideoEdits)
+
+        var compact = plain
+        compact.compact = true
+        #expect(compact.hasVideoEdits && !compact.hasPauseOptions)
+
+        var smart = plain
+        smart.mode = .smart
+        #expect(smart.hasVideoEdits && !smart.hasPauseOptions)
+
+        let edits: [(String, (inout DaemonCaptureExportOptions) -> Void)] = [
+            ("confirmedPauses", { $0.confirmedPauses = [2_000_000_000 ..< 5_000_000_000] }),
+            ("restored", { $0.restored = [3_000_000_000 ..< 4_000_000_000] }),
+            ("failures", { $0.failures = [6_000_000_000] }),
+            ("minimumPause", { $0.minimumPause = 1_000_000_000 }),
+            ("context", { $0.context = 250_000_000 }),
+            ("beforeFailure", { $0.beforeFailure = 2_000_000_000 }),
+            ("sensitivity", { $0.sensitivity = .strict }),
+        ]
+        for (name, edit) in edits {
+            var options = plain
+            edit(&options)
+            #expect(options.hasPauseOptions, "\(name)")
+            #expect(options.hasVideoEdits, "\(name)")
+        }
+    }
+
     @Test("A video with no end, at rest, is interrupted")
     func interruptedVideo() throws {
         var manifest = Self.manifest(id: DaemonCaptureID.make(at: Date()), kind: .video)
@@ -434,6 +484,85 @@ struct DaemonCaptureStoreTests {
     }
 
     #if canImport(TrailMedia)
+    @Test("An unreadable sound track cannot silently disappear from a compact movie", arguments: [false, true])
+    func unreadableAudio(framed: Bool) async throws {
+        let root = try Self.temporaryDirectory()
+        defer { Self.remove(root) }
+        let file = root.appendingPathComponent("segment.mp4")
+        try await PlainExportFixture.writeSegment(to: file, times: [0, 0.5], seconds: 1)
+        let original = try Data(contentsOf: file)
+        let broken = Data(repeating: 0, count: 128)
+        try broken.write(to: root.appendingPathComponent("audio.m4a"))
+        try Data().write(to: root.appendingPathComponent("timeline.jsonl"))
+        let size = try ScreenPixelSize(width: 160, height: 320)
+        var manifest = Self.manifest(id: DaemonCaptureID.make(at: Date()), kind: .video)
+        manifest.video = .init(
+            timeline: "timeline.jsonl", endedAt: Date(), durationNanoseconds: 1_000_000_000,
+            segments: [.init(
+                panel: "panel-0", file: "segment.mp4", pixelSize: size, codec: "h264", startNanoseconds: 0,
+                frames: 2, skippedFrames: 0, byteCount: UInt64(original.count)
+            )],
+            sound: .recorded(.init(
+                file: "audio.m4a", startNanoseconds: 0, codec: .aac, sampleRate: 48_000,
+                channels: 1, byteCount: UInt64(broken.count), durationNanoseconds: 1_000_000_000
+            ))
+        )
+        manifest.frame = .init(
+            size: size, screenRect: try ScreenRect(x: 0, y: 0, width: 160, height: 320),
+            cornerRadii: try .init(topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 0),
+            contentRotation: 0, layers: []
+        )
+        do {
+            _ = try await DaemonCaptureMedia.export(
+                manifest, folder: root, options: .init(framed: framed, codec: .h264, compact: true),
+                to: root.appendingPathComponent("out.mp4")
+            )
+            Issue.record("The export dropped the sound")
+        } catch let error as TrailError {
+            #expect(error.code == .capabilityUnavailable)
+            #expect(error.details == [.init(key: "reason", value: "audio_unavailable")])
+        }
+        #expect(try Data(contentsOf: file) == original)
+        #expect(try Data(contentsOf: root.appendingPathComponent("audio.m4a")) == broken)
+    }
+
+    @Test("The size comparison counts distinct media on disk and excludes timeline and preview bytes")
+    func measureExport() throws {
+        let root = try Self.temporaryDirectory()
+        defer { Self.remove(root) }
+        for (name, count) in [("segment.mp4", 60), ("audio.m4a", 16), ("timeline.jsonl", 100), ("preview.png", 40), ("out.mp4", 52)] {
+            try Data(repeating: 1, count: count).write(to: root.appendingPathComponent(name))
+        }
+        let size = try ScreenPixelSize(width: 160, height: 320)
+        let video = DaemonCaptureManifest.Video(
+            timeline: "timeline.jsonl", endedAt: Date(), durationNanoseconds: 1_000_000_000,
+            segments: ["segment.mp4", "./segment.mp4"].map {
+                .init(
+                    panel: "panel-0", file: $0, pixelSize: size, codec: "h264", startNanoseconds: 0,
+                    frames: 1, skippedFrames: 0, byteCount: 99
+                )
+            },
+            sound: .recorded(.init(
+                file: "audio.m4a", startNanoseconds: 0, codec: .aac, sampleRate: 48_000,
+                channels: 1, byteCount: 99, durationNanoseconds: 1_000_000_000
+            ))
+        )
+        let file = root.appendingPathComponent("out.mp4")
+        var result = DaemonCaptureExport(
+            captureID: "example", kind: .video, file: file, width: 160, height: 320,
+            byteCount: 52, codec: .hevc, durationNanoseconds: 1_000_000_000, frames: 1
+        )
+        DaemonCaptureMedia.measure(&result, video: video, folder: root)
+        #expect(result.sourceByteCount == 76)
+        #expect(result.sourceDurationNanoseconds == 1_000_000_000)
+        let allocation = try file.resourceValues(forKeys: [.fileAllocatedSizeKey]).fileAllocatedSize
+        #expect(result.allocatedByteCount == allocation.flatMap(UInt64.init(exactly:)))
+        try FileManager.default.removeItem(at: root.appendingPathComponent("audio.m4a"))
+        DaemonCaptureMedia.measure(&result, video: video, folder: root)
+        #expect(result.sourceByteCount == nil)
+        #expect(result.byteCount == 52)
+    }
+
     @Test("Without Xcode 27's model a foldable image leaves as its drawn preview; its video says why it cannot")
     @MainActor
     func foldWithoutModel() async throws {

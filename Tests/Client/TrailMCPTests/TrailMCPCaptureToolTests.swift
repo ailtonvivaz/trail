@@ -90,7 +90,8 @@ struct TrailMCPCaptureToolTests {
             interruptions: [
                 CaptureInterruption(startMilliseconds: 2_000, durationMilliseconds: 3_200, code: "runner_unavailable"),
                 CaptureInterruption(startMilliseconds: 10_000, durationMilliseconds: nil, code: "device_changed"),
-            ]
+            ],
+            idleSections: [CaptureTimeRange(startMilliseconds: 6_000, endMilliseconds: 8_000)]
         ),
         exports: [
             CaptureExportStatus(
@@ -251,6 +252,32 @@ struct TrailMCPCaptureToolTests {
         #expect(captures.count == 2)
         #expect(captures.allSatisfy { $0.objectValue?["exports"] == nil })
         #expect(TrailMCPSchemaConformance.violations(of: output, against: try #require(definition.tool.outputSchema)) == [])
+        let video = try #require(output.objectValue?["captures"]?.arrayValue?.last?.objectValue?["video"])
+        let section = try #require(video.objectValue?["idleSections"]?.arrayValue?.first)
+        #expect(section.objectValue?["startMilliseconds"]?.intValue == 6_000)
+        #expect(section.objectValue?["endMilliseconds"]?.intValue == 8_000)
+    }
+
+    @Test("Smart export can use recorded idle sections without caller-supplied pauses")
+    func automaticPauses() async throws {
+        var handlers = FakeTrailMCPClient.Handlers()
+        handlers.exportCapture = { reference, options in
+            #expect(reference == .id(Self.fullVideo.captureID))
+            #expect(options == CaptureExportOptions(mode: .smart, compact: true))
+            return CaptureExportResult(
+                export: CaptureExport(
+                    captureID: Self.fullVideo.captureID, kind: .video, path: "/tmp/example.mp4",
+                    width: 1080, height: 1920, byteCount: 10000, codec: .hevc,
+                    durationMilliseconds: 10000, frames: 300, edits: []
+                ),
+                metadata: TrailMCPConformanceFixtures.metadata
+            )
+        }
+        let result = try await definition(handlers).handler([
+            "action": "export", "captureId": .string(Self.fullVideo.captureID), "mode": "smart", "compact": true,
+        ])
+        let output = try #require(result.structuredContent)
+        #expect(output.objectValue?["export"]?.objectValue?["edits"] == .array([]))
     }
 
     @Test("a fully populated export carries the style to the daemon and conforms")
@@ -297,6 +324,94 @@ struct TrailMCPCaptureToolTests {
         let output = try #require(result.structuredContent)
         #expect(output.objectValue?["export"]?.objectValue?["exportId"]?.stringValue == Self.exportID)
         #expect(TrailMCPSchemaConformance.violations(of: output, against: try #require(definition.tool.outputSchema)) == [])
+    }
+
+    @Test("transfer_capture accepts editing options and returns both clocks for cuts and Scenario steps")
+    func smartExportConforms() async throws {
+        var handlers = FakeTrailMCPClient.Handlers()
+        let export = CaptureExport(
+            captureID: Self.fullVideo.captureID, kind: .video, path: "/tmp/example.mp4",
+            width: 1080, height: 1920, byteCount: 10000, codec: .hevc,
+            durationMilliseconds: 6000, frames: 60, captions: false,
+            edits: [.init(
+                sourceStartMilliseconds: 1000, sourceEndMilliseconds: 5000,
+                outputStartMilliseconds: 1000, outputEndMilliseconds: 1000
+            )],
+            scenarioSteps: [.init(
+                runID: "run-1", index: 0, tool: "assert_element", outcome: .failed,
+                partial: false, effectUncertain: false,
+                sourceStartMilliseconds: 8500, sourceEndMilliseconds: 9000,
+                outputStartMilliseconds: 4500, outputEndMilliseconds: 5000
+            ), .init(
+                runID: "run-2", outcome: .cancelled, partial: true, effectUncertain: false,
+                sourceStartMilliseconds: 9750, sourceEndMilliseconds: 10000,
+                outputStartMilliseconds: 5750, outputEndMilliseconds: 6000
+            )],
+            sourceByteCount: 8000, allocatedByteCount: 12288, sourceDurationMilliseconds: 10000
+        )
+        handlers.exportCapture = { reference, options in
+            #expect(reference == .id(export.captureID))
+            #expect(options == CaptureExportOptions(
+                captions: false, mode: .smart,
+                confirmedPauses: [.init(startMilliseconds: 500, endMilliseconds: 8000)],
+                restored: [.init(startMilliseconds: 5000, endMilliseconds: 7000)],
+                failures: [9000], minimumPauseMilliseconds: 2000, contextMilliseconds: 500,
+                beforeFailureMilliseconds: 3000, compact: true, sensitivity: .balanced
+            ))
+            return CaptureExportResult(export: export, metadata: TrailMCPConformanceFixtures.metadata)
+        }
+        let tool = try #require(CaptureTool.definitions(
+            client: FakeTrailMCPClient(handlers: handlers), environmentDeviceID: nil
+        ).first { $0.tool.name == "transfer_capture" })
+        let input: [String: Value] = [
+            "action": "export", "captureId": .string(export.captureID),
+            "captions": false, "mode": "smart", "compact": true, "sensitivity": "balanced",
+            "confirmedPauses": .array([.object(["startMilliseconds": 500, "endMilliseconds": 8000])]),
+            "restored": .array([.object(["startMilliseconds": 5000, "endMilliseconds": 7000])]),
+            "failures": .array([9000]), "minimumPauseMilliseconds": 2000,
+            "contextMilliseconds": 500, "beforeFailureMilliseconds": 3000,
+        ]
+        #expect(TrailMCPSchemaConformance.violations(of: .object(input), against: tool.tool.inputSchema) == [])
+        let result = try await tool.handler(input)
+        let output = try #require(result.structuredContent)
+        #expect(TrailMCPSchemaConformance.violations(of: output, against: try #require(tool.tool.outputSchema)) == [])
+        struct Response: Decodable { let export: CaptureExport }
+        let response = try JSONDecoder().decode(Response.self, from: JSONEncoder().encode(output))
+        #expect(response.export == export)
+        let text = result.content.compactMap { content -> String? in
+            if case let .text(text, _, _) = content { return text }
+            return nil
+        }.joined()
+        let summary = try #require(export.sizeSummary)
+        #expect(text.contains(summary + "\nPlayback 10000 ms to 6000 ms (40.0% shorter, 1 edit)."))
+        #expect(text.contains("1 Scenario step, 1 failure, 1 cancellation."))
+    }
+
+    @Test("Capture reads reject export sensitivity")
+    func sensitivityOnRead() async throws {
+        let tool = try definition(.init())
+        await #expect(throws: TrailMCPArgumentError(message: "Unknown argument: sensitivity.")) {
+            try await tool.handler(["action": "show", "captureId": .string(Self.fullVideo.captureID), "sensitivity": "strict"])
+        }
+    }
+
+    @Test("An interval with a misspelled field is rejected before export")
+    func unknownIntervalField() async throws {
+        let tool = try definition(.init())
+        await #expect(throws: TrailMCPArgumentError(message: "Unknown argument: restored[0].duration.")) {
+            try await tool.handler([
+                "action": "export", "captureId": .string(Self.fullVideo.captureID), "mode": "smart",
+                "restored": .array([.object(["startMilliseconds": 0, "endMilliseconds": 1000, "duration": 1200])]),
+            ])
+        }
+    }
+
+    @Test("Timing options belong only to export")
+    func timingOnImport() async throws {
+        let tool = try definition(.init())
+        await #expect(throws: TrailMCPArgumentError(message: "Argument mode requires action export.")) {
+            try await tool.handler(["action": "import", "path": "/tmp/example.trailcapture", "mode": "smart"])
+        }
     }
 
     @Test("stopping a video that lost its device says where and why, and conforms")

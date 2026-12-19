@@ -277,6 +277,9 @@ public struct ScreenVideoSegment: Codable, Sendable, Hashable {
     /// Frames replaced while the encoder was busy, or refused by a writer that was not ready.
     public let skippedFrames: UInt64
     public let byteCount: UInt64
+    /// Equal input pictures confirmed by the writer, before lossy compression.
+    /// Nil means the recorder could not measure this. An empty list is conclusive.
+    public let identicalFrames: [ScreenVideoFrameRun]?
 
     public init(
         panel: String,
@@ -286,7 +289,8 @@ public struct ScreenVideoSegment: Codable, Sendable, Hashable {
         startNanoseconds: UInt64,
         frames: UInt64,
         skippedFrames: UInt64,
-        byteCount: UInt64
+        byteCount: UInt64,
+        identicalFrames: [ScreenVideoFrameRun]? = nil
     ) {
         self.panel = panel
         self.file = file
@@ -296,6 +300,7 @@ public struct ScreenVideoSegment: Codable, Sendable, Hashable {
         self.frames = frames
         self.skippedFrames = skippedFrames
         self.byteCount = byteCount
+        self.identicalFrames = identicalFrames
     }
 }
 
@@ -482,6 +487,7 @@ public struct ScreenVideoAction: Codable, Sendable, Hashable {
 public final class ScreenVideoTimeline: Sendable {
     public let url: URL
     public let startedAtMonotonicNanoseconds: UInt64
+    public let idleEvidence = ScreenVideoIdleEvidence()
 
     /// Safety invariant: the handle is only used under the mutex.
     private struct File: @unchecked Sendable {
@@ -521,6 +527,7 @@ public final class ScreenVideoTimeline: Sendable {
         do {
             line = try encoder.encode(event) + Data([0x0A])
         } catch {
+            idleEvidence.invalidate()
             RuntimeLog.debug(category: "session", "Video event could not be encoded; cause=\(error: error)")
             return
         }
@@ -528,6 +535,7 @@ public final class ScreenVideoTimeline: Sendable {
             do {
                 try file.handle?.write(contentsOf: line)
             } catch {
+                idleEvidence.invalidate()
                 RuntimeLog.debug(category: "session", "Video event could not be written; cause=\(error: error)")
             }
         }
@@ -543,10 +551,12 @@ public final class ScreenVideoTimeline: Sendable {
             do {
                 try file.handle?.close()
             } catch {
+                idleEvidence.invalidate()
                 RuntimeLog.debug(category: "session", "Video timeline did not close cleanly; cause=\(error: error)")
             }
             file = File(handle: nil)
         }
+        idleEvidence.close()
     }
 }
 

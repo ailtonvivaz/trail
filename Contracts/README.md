@@ -3,8 +3,8 @@
 `openapi.yaml` is the canonical source for the REST routes, errors and shared JSON payloads.
 `websocket.yaml` describes the persistent lifecycles of Session hold, log follow, screen stream and
 Network events and the multiplexed `/v0/observations` channel, references the common OpenAPI schemas and specifies the binary `TRS1` envelope.
-The current protocol is **0.4** (`ProtocolVersion.current` in the daemon, `TrailProtocolVersion.current` in the
-client; `info.version` 0.4.0 in both contracts). Rotating any device over REST
+The current protocol is **0.5** (`ProtocolVersion.current` in the daemon, `TrailProtocolVersion.current` in the
+client; `info.version` 0.5.0 in both contracts). Rotating any device over REST
 (`/v0/device-orientation-changes`) and the `orientation` command of the screen stream are the same rotation and
 apply to any device, foldable or not.
 
@@ -68,6 +68,19 @@ Protocol:
   `generation` and `stoppedAt` → `endedAt`; error `unsupported_capture_format` for a package of a newer format;
 - a package can also be addressed by path: `/v0/captures/read` and `/v0/capture-exports` accept `captureId`
   or `path` (exactly one), `/v0/capture-imports` copies a package into the gallery keeping the id;
+- video exports default to `original` timing. In `smart`, `accelerated` and `highlights`, the recorder
+  must have observed that the foreground app was ready between completed interactions for a pause
+  to qualify automatically. `video.idleSections` lists the ranges skipped by default in Smart after preview analysis. A nonempty `confirmedPauses`
+  list replaces those candidates and works with older recordings that lack this evidence. The exporter
+  checks the timeline and recorded frames in both cases. It preserves speech, gestures and uncertain intervals.
+  The caller can supply restored intervals and failure times on the source clock. Each edit identifies the corresponding
+  source and exported intervals in milliseconds. The default `balanced` sensitivity tolerates slight
+  compression noise during a pause. `strict` requires identical pixels. When a video includes
+  Scenario activity, `scenarioSteps` reports outcomes on both clocks, even in original mode.
+  A compact video encoding is independent of timing. Compare `sourceByteCount` (distinct video and
+  audio files) to `byteCount` (the export) for logical size and `sourceDurationMilliseconds` to
+  `durationMilliseconds` for playback time. The filesystem may share blocks included in
+  `allocatedByteCount` with other files.
 - `Capture.frame` (2D frame stored in the package: geometry + one PNG per layer), so the client
   can draw the frame without the device;
 - `/v0/device-restarts` (`restartDevice`): retires the Session like stop and

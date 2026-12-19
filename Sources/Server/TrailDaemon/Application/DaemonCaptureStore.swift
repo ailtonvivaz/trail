@@ -2,6 +2,7 @@ import Foundation
 import TrailInstallation
 import TrailRuntime
 import TrailTools
+import TrailWorkspace
 
 enum DaemonCaptureKind: String, Codable, Sendable, Hashable {
     case image
@@ -181,6 +182,21 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
         var captions: [ScreenVideoCaption]?
         /// In order; nil when nothing was lost.
         var interruptions: [Interruption]?
+        /// Scenario results observed while this video was recording, on its own clock.
+        var scenarioSteps: [VideoScenarioStep]?
+        /// Fresh readiness observations between successful interactions. Only
+        /// the times are retained. An export also checks the pictures and events.
+        var observedPauses: [Range<UInt64>]?
+        /// Default Smart edits for live playback, produced with the poster.
+        /// Never used as evidence for an export.
+        var idleSections: [Range<UInt64>]?
+
+        /// The media that contributes to playback, excluding artwork, previews and event data.
+        var mediaFiles: [String] {
+            var files = segments.map(\.file)
+            if case let .recorded(track) = sound { files.append(track.file) }
+            return files
+        }
 
         init(
             timeline: String,
@@ -199,7 +215,8 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case timeline, endedAt, durationNanoseconds, segments, sound, captions, interruptions
+            case timeline, endedAt, durationNanoseconds, segments, sound, captions, interruptions, scenarioSteps
+            case observedPauses, idleSections
         }
 
         init(from decoder: any Decoder) throws {
@@ -211,6 +228,9 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
             sound = try container.decodeIfPresent(ScreenVideoSound.self, forKey: .sound) ?? .off
             captions = try container.decodeIfPresent([ScreenVideoCaption].self, forKey: .captions)
             interruptions = try container.decodeIfPresent([Interruption].self, forKey: .interruptions)
+            scenarioSteps = try container.decodeIfPresent([VideoScenarioStep].self, forKey: .scenarioSteps)
+            observedPauses = try container.decodeIfPresent([Range<UInt64>].self, forKey: .observedPauses)
+            idleSections = try container.decodeIfPresent([Range<UInt64>].self, forKey: .idleSections)
         }
     }
 
@@ -229,6 +249,8 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
     var view: DaemonCaptureView?
     var frame: Frame?
     var preview: Preview?
+
+    var rotateByHeldOrientation: Bool { device.platform == "ios" && device.kind == "physical" }
 
     /// The name a copy of the Capture takes: its title, else the app and the device, never a date.
     var displayName: String {
@@ -276,7 +298,7 @@ struct DaemonCaptureStatus: Sendable, Hashable {
 struct DaemonCaptureExport: Codable, Sendable, Hashable {
     let captureID: String
     let kind: DaemonCaptureKind
-    let file: URL
+    var file: URL
     let width: Int
     let height: Int
     let byteCount: UInt64
@@ -285,6 +307,11 @@ struct DaemonCaptureExport: Codable, Sendable, Hashable {
     let frames: UInt64?
     /// True when the video shows the screen reader's speech, drawn and as a subtitle track.
     var captions = false
+    var edits: [VideoEditPlan.Edit]? = nil
+    var scenarioSteps: [VideoScenarioStep.Mapped]? = nil
+    var sourceByteCount: UInt64? = nil
+    var allocatedByteCount: UInt64? = nil
+    var sourceDurationNanoseconds: UInt64? = nil
     var exportID: String? = nil
 }
 
@@ -312,6 +339,27 @@ struct DaemonCaptureExportOptions: Sendable, Hashable {
     var codec: DaemonVideoCodec = .hevc
     /// A video's screen reader speech, drawn on the picture and as a subtitle track.
     var captions = true
+    var mode: VideoEditPlan.Mode = .original
+    /// All times use the recording's monotonic nanosecond clock.
+    var confirmedPauses: [Range<UInt64>] = []
+    var restored: [Range<UInt64>] = []
+    var failures: [UInt64] = []
+    var minimumPause: UInt64?
+    var context: UInt64?
+    var beforeFailure: UInt64?
+    var compact = false
+    var sensitivity: VideoEditPlan.Sensitivity?
+
+    var hasVideoEdits: Bool {
+        mode != .original || compact || hasPauseOptions
+    }
+
+    /// Options that only shape how pauses are edited. Original keeps the full timing, so
+    /// they would have no effect there.
+    var hasPauseOptions: Bool {
+        !confirmedPauses.isEmpty || !restored.isEmpty || !failures.isEmpty
+            || minimumPause != nil || context != nil || beforeFailure != nil || sensitivity != nil
+    }
 }
 
 /// A Capture id: a ULID (26 Crockford base-32 characters), sorting by creation time, free of
@@ -587,7 +635,7 @@ struct DaemonCaptureStore: Sendable {
     private static func validateFiles(_ manifest: DaemonCaptureManifest, in package: URL) throws {
         var files: [String] = []
         if let image = manifest.image { files.append(image.file) }
-        if let video = manifest.video { files.append(video.timeline); files += video.segments.map(\.file) }
+        if let video = manifest.video { files.append(video.timeline); files += video.mediaFiles }
         if let frame = manifest.frame { files += frame.layers.map(\.file) }
         if let preview = manifest.preview {
             files.append(preview.file)
@@ -664,6 +712,7 @@ actor DaemonVideoCaptureController {
     private var manifest: DaemonCaptureManifest
     /// What the screen reader says while the video records; finished before the timeline closes.
     private var speech: DaemonVideoSpeechRecorder?
+    private var scenarios = DaemonVideoScenarios()
     private var stopped: DaemonCaptureManifest?
 
     /// The video on one Session, and the lease that keeps it.
@@ -742,6 +791,10 @@ actor DaemonVideoCaptureController {
             directory: videoFolder,
             sound: sound
         )
+        // Sound does not stop the search for pauses: the plan keeps every stretch with sound.
+        if !base.device.foldable, let applicationID = base.app?.id {
+            recording.video.timeline.idleEvidence.enable(applicationID: applicationID)
+        }
         var manifest = base
         manifest.video = .init(
             timeline: "\(DaemonCaptureFormat.videoFolder)/\(ScreenVideoRequest.timelineFilename)",
@@ -791,6 +844,13 @@ actor DaemonVideoCaptureController {
         // never starts following.
         speech = recorder
         await recorder.start(batches)
+    }
+
+    func recordScenario(_ run: ScenarioRun, at time: UInt64, joining: Bool = false) {
+        guard stopped == nil, !stopRequested else { return }
+        let timeline = recording.video.timeline
+        guard joining || time >= timeline.startedAtMonotonicNanoseconds else { return }
+        scenarios.observe(run, at: timeline.offset(time), joining: joining)
     }
 
     /// Puts a client's 3D views on the timeline, each at its time on the video's clock (now less
@@ -974,6 +1034,8 @@ actor DaemonVideoCaptureController {
                 final.video?.endedAt = Date()
             }
             final.video?.durationNanoseconds = media.durationNanoseconds
+            let steps = scenarios.steps(through: media.durationNanoseconds)
+            final.video?.scenarioSteps = steps.isEmpty ? nil : steps
             if case .recorded(let track) = media.sound {
                 final.video?.sound = .recorded(ScreenAudioTrack(
                     file: "\(DaemonCaptureFormat.videoFolder)/\(track.file)",
@@ -999,13 +1061,20 @@ actor DaemonVideoCaptureController {
                     startNanoseconds: segment.startNanoseconds,
                     frames: segment.frames,
                     skippedFrames: segment.skippedFrames,
-                    byteCount: segment.byteCount
+                    byteCount: segment.byteCount,
+                    identicalFrames: segment.identicalFrames
                 )
             }
             // What the reader said, as captions, read once from the timeline now that it is closed.
             if spoke, let video = final.video {
                 let captions = DaemonVideoCaptions.read(video, directory: directory)
                 final.video?.captions = captions.isEmpty ? nil : captions
+            }
+            // Pauses are visual evidence. Whether a pause with sound is silent is decided when
+            // the plan reads the sound, never here.
+            if !interrupted {
+                let pauses = recording.video.timeline.idleEvidence.intervals
+                if !pauses.isEmpty { final.video?.observedPauses = pauses }
             }
             stopped = final
             do {

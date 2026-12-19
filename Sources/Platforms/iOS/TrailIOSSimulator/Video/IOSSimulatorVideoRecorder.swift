@@ -206,7 +206,8 @@ final class IOSSimulatorVideoRecorder: PlatformScreenVideoRecording, Sendable {
                 startNanoseconds: closed.startNanoseconds,
                 frames: closed.statistics.writtenFrames,
                 skippedFrames: closed.statistics.skippedFrames,
-                byteCount: closed.statistics.writtenBytes
+                byteCount: closed.statistics.writtenBytes,
+                identicalFrames: closed.statistics.identicalFrames.runs
             ))
         }
         segments.sort { ($0.startNanoseconds, $0.file) < ($1.startNanoseconds, $1.file) }

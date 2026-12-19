@@ -1,7 +1,4 @@
 import ArgumentParser
-#if canImport(Darwin)
-import Darwin
-#endif
 import Foundation
 import TrailClient
 
@@ -105,6 +102,19 @@ struct CaptureExportFlags: ParsableArguments {
 extension CaptureAspect: ExpressibleByArgument {}
 extension CaptureCodec: ExpressibleByArgument {}
 extension CaptureKind: ExpressibleByArgument {}
+extension CaptureExportMode: ExpressibleByArgument {}
+extension CapturePauseSensitivity: ExpressibleByArgument {}
+
+struct CaptureIntervalArgument: ExpressibleByArgument {
+    let range: CaptureTimeRange
+
+    init?(argument: String) {
+        let bounds = argument.split(separator: "-", omittingEmptySubsequences: false)
+        guard bounds.count == 2, let start = Int(bounds[0]), let end = Int(bounds[1]),
+              start >= 0, start < end else { return nil }
+        range = CaptureTimeRange(startMilliseconds: start, endMilliseconds: end)
+    }
+}
 
 struct CaptureImageCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
@@ -337,7 +347,20 @@ struct CaptureExportCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "export",
         abstract: "Export a Capture: an image as PNG, a video as MP4, framed or not.",
-        discussion: "Framed puts the device's frame around the screen (a foldable always shows its 3D model) on the background, in the proportion, with a video's touches. Without --output the file stays beside the gallery, named after the Capture."
+        discussion: """
+        Without --output the file stays beside the gallery, named after the Capture. Foldable videos require a frame.
+        Video times are milliseconds from the original start. Ranges exclude the end.
+        Smart, Accelerated and Highlights look for idle sections between completed interactions.
+        Automatic selection requires fresh evidence that the foreground app was ready.
+        Older recordings without this evidence keep their timing unless you supply confirmed pauses.
+        In both cases, Trail checks the timeline and recorded frames before editing.
+        Preserve loading, hangs, errors and gaps. A still screen alone cannot confirm a pause.
+        Sound is never cut: with recorded sound, only silent stretches of a still pause are edited.
+        Trail keeps the full duration of gestures and screen reader speech even with --no-captions.
+        Pause options (--confirmed-pauses, --restored, --failures, --sensitivity and the millisecond
+        settings) need --mode smart, accelerated or highlights.
+        Use --json for the source and output times of edits and recorded Scenario steps.
+        """
     )
 
     @Argument(help: "A Capture id (or a unique start of one), or the path of a .trailcapture package.")
@@ -346,10 +369,51 @@ struct CaptureExportCommand: AsyncParsableCommand {
     @Option(name: .long, help: "Copy the export to this path.")
     var output: String?
 
-    @Flag(name: .long, help: "Replace an existing output file.")
+    @Flag(name: .long, help: "Replace an existing output file for an image or a full-size original video.")
     var force = false
 
     @OptionGroup var style: CaptureExportFlags
+
+    @Option(help: "Keep original timing (default), trim pauses (smart), play them at 4× (accelerated) or keep less of each pause (highlights).")
+    var mode: CaptureExportMode?
+
+    @Option(help: "Replace automatic selection with confirmed pauses by a person or agent, e.g. 2000-15000 ms. Repeat for each pause.")
+    var confirmedPauses: [CaptureIntervalArgument] = []
+
+    @Option(help: "When checking a pause, allow slight compression noise (balanced, default) or require identical pixels (strict).")
+    var sensitivity: CapturePauseSensitivity?
+
+    @Option(help: "Keep this range at original speed, e.g. 5000-8000. Repeat for each range.")
+    var restored: [CaptureIntervalArgument] = []
+
+    @Option(help: "Failure time in milliseconds. Repeat for each failure.")
+    var failures: [Int] = []
+
+    @Option(help: "Shortest pause to consider editing (default 2000 ms).")
+    var minimumPauseMilliseconds: Int?
+
+    @Option(help: "Time to keep at each end of a pause (default 500 ms per side). Highlights keeps half of it.")
+    var contextMilliseconds: Int?
+
+    @Option(help: "Time to keep before each failure (default 10000 ms).")
+    var beforeFailureMilliseconds: Int?
+
+    @Flag(help: "Use a smaller video encoding profile with any playback mode.")
+    var compact = false
+
+    var options: CaptureExportOptions {
+        var options = style.options
+        options.mode = mode
+        if !confirmedPauses.isEmpty { options.confirmedPauses = confirmedPauses.map(\.range) }
+        if !restored.isEmpty { options.restored = restored.map(\.range) }
+        if !failures.isEmpty { options.failures = failures }
+        options.minimumPauseMilliseconds = minimumPauseMilliseconds
+        options.contextMilliseconds = contextMilliseconds
+        options.beforeFailureMilliseconds = beforeFailureMilliseconds
+        if compact { options.compact = true }
+        options.sensitivity = sensitivity
+        return options
+    }
 
     @Flag(name: .long, help: "Emit one stable JSON result envelope.")
     var json = false
@@ -358,7 +422,7 @@ struct CaptureExportCommand: AsyncParsableCommand {
         let argument = capture
         let output = output
         let force = force
-        let options = style.options
+        let options = self.options
         let json = json
         try await runCommand(command: "capture.export", json: json) { environment, printer in
             let export = try await Self.write(
@@ -390,55 +454,14 @@ struct CaptureExportCommand: AsyncParsableCommand {
         let destination = try output.map { try absoluteOutputURL($0, relativeTo: environment.currentDirectory) }
         // Avoid rendering a new gallery file for a known conflict. Publication still enforces
         // exclusive creation if another writer claims the path during rendering.
-        if let destination, !force, FileManager.default.fileExists(atPath: destination.path) {
-            throw TrailScreenshotFile.alreadyExists(destination)
+        if let destination {
+            try CaptureExportDelivery.validate(destination: destination, options: options, overwrite: force)
         }
         let result = try await withTrailProgress(environment: environment, json: json, stage: "Exporting…") {
             try await environment.exportCapture(reference, options)
         }
-        let export = result.export
-        guard let destination else { return export }
-        try copy(URL(fileURLWithPath: export.path), to: destination, force: force)
-        return CaptureExport(
-            captureID: export.captureID,
-            kind: export.kind,
-            path: destination.path,
-            width: export.width,
-            height: export.height,
-            byteCount: export.byteCount,
-            codec: export.codec,
-            durationMilliseconds: export.durationMilliseconds,
-            frames: export.frames,
-            captions: export.captions,
-            exportID: export.exportID
-        )
-    }
-
-    static func copy(_ source: URL, to destination: URL, force: Bool) throws {
-        #if canImport(Darwin)
-        // A same-volume clone shares the blocks until either file changes. It never replaces
-        // an existing destination. Other volumes and replacements use the atomic writer.
-        let descriptor = open(source.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
-        if descriptor >= 0 {
-            defer { _ = close(descriptor) }
-            var info = stat()
-            if fstat(descriptor, &info) == 0, info.st_mode & Darwin.S_IFMT == Darwin.S_IFREG,
-               fclonefileat(descriptor, AT_FDCWD, destination.path, 0) == 0 {
-                return
-            }
-        }
-        #endif
-        let data: Data
-        do {
-            data = try Data(contentsOf: source, options: .mappedIfSafe)
-        } catch {
-            throw TrailClientError(
-                code: .internal,
-                message: "The export could not be read to copy it.",
-                details: [.init(key: "path", value: source.path)]
-            )
-        }
-        try TrailScreenshotFile.write(data, to: destination, overwrite: force)
+        guard let destination else { return result.export }
+        return try CaptureExportDelivery.publish(result.export, to: destination, options: options, overwrite: force)
     }
 
     static func describe(_ export: CaptureExport) -> String {
@@ -447,7 +470,10 @@ struct CaptureExportCommand: AsyncParsableCommand {
         if let duration = export.durationMilliseconds { line += String(format: "  %.1f s", Double(duration) / 1000) }
         line += "  \(ByteCountFormatter.string(fromByteCount: Int64(export.byteCount), countStyle: .file))"
         var text = "\(export.path)\n\(line)" + receiptLine(export)
+        if let summary = export.sizeSummary { text += "\n" + summary }
+        if let summary = export.editSummary { text += "\n" + summary }
         if export.captions == true { text += "\nScreen reader captions: drawn and subtitle track" }
+        if let summary = export.scenarioSummary { text += "\n" + summary }
         return text
     }
 

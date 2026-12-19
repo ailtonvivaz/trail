@@ -31,7 +31,7 @@ public final class VideoCaptionStrips: @unchecked Sendable {
     public let captions: [VideoCaption]
     public let canvas: CGSize
     private let lock = NSLock()
-    private var strips: [Int: Strip?] = [:]
+    private var strips: [String: Strip?] = [:]
 
     /// Nil when there is nothing to draw.
     public init?(captions: [VideoCaption], canvas: CGSize) {
@@ -60,9 +60,10 @@ public final class VideoCaptionStrips: @unchecked Sendable {
         guard let index = caption(at: seconds) else { return nil }
         lock.lock()
         defer { lock.unlock() }
-        if let kept = strips[index] { return kept }
-        let made = Self.strip(captions[index].text, canvas: canvas)
-        strips[index] = made
+        let text = captions[index].text
+        if let kept = strips[text] { return kept }
+        let made = Self.strip(text, canvas: canvas)
+        strips[text] = made
         return made
     }
 
@@ -75,6 +76,12 @@ public final class VideoCaptionStrips: @unchecked Sendable {
 
     /// Draws the caption said at `seconds` on a 32BGRA picture of the canvas's size, in place.
     public func draw(at seconds: Double, on buffer: CVPixelBuffer) {
+        draw(at: seconds, on: buffer, inCorner: false)
+    }
+
+    /// Keep the editing indicator away from the centered speech and the bottom
+    /// edge of the device frame. Identical indicators share the same image.
+    func draw(at seconds: Double, on buffer: CVPixelBuffer, inCorner: Bool) {
         guard let strip = strip(at: seconds) else { return }
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
@@ -93,7 +100,12 @@ public final class VideoCaptionStrips: @unchecked Sendable {
             MediaLog.render.debug("Video caption not drawn: the picture is not 32BGRA")
             return
         }
-        context.draw(strip.image, in: strip.frame)
+        var frame = strip.frame
+        if inCorner {
+            let inset = (min(canvas.width, canvas.height) * 0.018).rounded()
+            frame.origin = CGPoint(x: max(0, canvas.width - frame.width - inset), y: inset)
+        }
+        context.draw(strip.image, in: frame)
     }
 
     /// `image` (the canvas, y up) with the caption said at `seconds` over it. Blended in sRGB, as

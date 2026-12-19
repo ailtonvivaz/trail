@@ -394,6 +394,9 @@ private let deviceModelStore: DaemonDeviceModelStore
             if phase == .accepting { microphoneTimelines.replace(with: videos.mapValues(\.timeline)) }
         }
     }
+    #if canImport(TrailMedia)
+    private var videoExports = DaemonVideoExportReuse()
+    #endif
     /// One reader of each device's speech journal, shared by the screen reader topics and the
     /// video recordings (which keep what the reader says on their timeline).
     private(set) lazy var screenReaderSpeechFollower = ObservationTopicRegistry.makeScreenReaderSpeechFollower(
@@ -1963,6 +1966,9 @@ private let deviceModelStore: DaemonDeviceModelStore
             )
             videos[deviceID] = controller
             watchUnexpectedTermination(controller, deviceID: deviceID)
+            if let run = scenarioRunStates.latest(for: deviceID), !run.isFinished {
+                await controller.recordScenario(run, at: 0, joining: true)
+            }
             await recordScreenReaderSpeech(controller, deviceID: deviceID)
             let status = await controller.status()
             fillApplication(status.manifest, deviceID: deviceID, owner: owner, video: controller)
@@ -2116,6 +2122,16 @@ private let deviceModelStore: DaemonDeviceModelStore
                 details: [.init(key: "captureId", value: captureID)]
             )
         }
+        if manifest.kind == .image, options.hasVideoEdits {
+            throw TrailError(code: .invalidArgument, message: "Video export options require a video capture.")
+        }
+        if options.mode == .original, options.hasPauseOptions {
+            throw TrailError(
+                code: .invalidArgument,
+                message: "Pause options apply only with the smart, accelerated or highlights mode; original keeps the full timing.",
+                details: [.init(key: "mode", value: "original")]
+            )
+        }
         try Task.checkCancellation()
         let job = try captureExports.begin(status, exportID: exportID)
         // The daemon owns an admitted render. Losing the HTTP response never cancels it.
@@ -2124,7 +2140,7 @@ private let deviceModelStore: DaemonDeviceModelStore
             var result: DaemonCaptureExport
             do {
                 try Task.checkCancellation()
-                result = try await Self.renderCapture(status, options: options, job: job)
+                result = try await self.renderCapture(status, options: options, job: job)
                 try Task.checkCancellation()
                 result.exportID = job.exportID
             } catch {
@@ -2146,50 +2162,44 @@ private let deviceModelStore: DaemonDeviceModelStore
         return try await task.value
     }
 
-    private static func renderCapture(
+    private func renderCapture(
         _ status: DaemonCaptureStatus,
         options: DaemonCaptureExportOptions,
         job: DaemonCaptureExportJob
     ) async throws -> DaemonCaptureExport {
         let manifest = status.manifest
-        let captureID = manifest.id
         let file = job.folder
             .appendingPathComponent("\(manifest.displayName).\(manifest.kind == .image ? "png" : "mp4")")
-        if manifest.kind == .video, !options.framed {
-            guard let video = manifest.video else {
-                throw TrailError(code: .invalidArgument, message: "The video has no recorded frames to export.")
-            }
-            // What the screen reader said, drawn and as a subtitle track, when the export asks for it.
-            let captions = options.captions ? video.captions ?? [] : []
-            let export = try await DaemonVideoPlainExporter.export(
-                captureID: captureID,
-                video: video,
-                directory: status.directory,
-                codec: options.codec,
-                rotateByHeldOrientation: manifest.device.platform == "ios" && manifest.device.kind == "physical",
-                captions: DaemonVideoCaptions.media(captions),
-                to: file,
-                progress: job.report
-            )
-            return DaemonCaptureExport(
-                captureID: captureID,
-                kind: .video,
-                file: export.file,
-                width: export.width,
-                height: export.height,
-                byteCount: export.byteCount,
-                codec: export.codec,
-                durationNanoseconds: export.durationNanoseconds,
-                frames: export.frames,
-                captions: !captions.isEmpty
+        #if canImport(TrailMedia)
+        let request = DaemonVideoExportReuse.request(for: status, options: options, store: captureStore)
+        if let request, let existing = videoExports.existing(request) {
+            try Task.checkCancellation()
+            // A clone of the intact render: this attempt keeps its own file and receipt.
+            try FileManager.default.copyItem(at: existing.file, to: file)
+            var reused = existing
+            reused.file = file
+            job.report(1)
+            return reused
+        }
+        var plan: VideoEditPlan?
+        if let video = manifest.video, manifest.kind == .video {
+            plan = try await DaemonVideoEdits.plan(
+                video, directory: status.directory, options: options, foldable: manifest.device.foldable
             )
         }
-        #if canImport(TrailMedia)
-        return try await DaemonCaptureMedia.export(
-            manifest, folder: status.directory, options: options, to: file, progress: job.report
+        var result = try await DaemonCaptureMedia.export(
+            manifest, folder: status.directory, options: options, plan: plan, to: file, progress: job.report
         )
+        if manifest.kind == .video, let video = manifest.video {
+            DaemonCaptureMedia.measure(&result, video: video, folder: status.directory)
+            if let duration = video.durationNanoseconds, let steps = video.scenarioSteps, !steps.isEmpty {
+                result.scenarioSteps = (plan ?? VideoEditPlan(duration: duration)).mappedSteps(steps)
+            }
+            if let request { videoExports.remember(result, for: request) }
+        }
+        return result
         #else
-        throw TrailError(code: .capabilityUnavailable, message: "Framed exports need macOS.")
+        throw TrailError(code: .capabilityUnavailable, message: "Capture exports need macOS.")
         #endif
     }
 
@@ -2211,6 +2221,9 @@ private let deviceModelStore: DaemonDeviceModelStore
             }
             do {
                 try store.delete(captureID)
+                #if canImport(TrailMedia)
+                videoExports.forget(captureID)
+                #endif
                 deleted.append(captureID)
             } catch {
                 Self.captureLogger.debug(
@@ -2358,8 +2371,30 @@ private let deviceModelStore: DaemonDeviceModelStore
     #if canImport(TrailMedia)
     /// The preview, its thumbnail and, for a video, the card Quick Look shows.
     private func redrawPreview(_ manifest: DaemonCaptureManifest, folder: URL) async {
-        guard let preview = await DaemonCaptureMedia.drawPreview(manifest, folder: folder) else { return }
-        updateCapture(manifest.id) { $0.preview = preview }
+        if let preview = await DaemonCaptureMedia.drawPreview(manifest, folder: folder) {
+            updateCapture(manifest.id) { $0.preview = preview }
+        }
+        guard let video = manifest.video, video.endedAt != nil, video.observedPauses?.isEmpty == false,
+              video.idleSections == nil else { return }
+        do {
+            // Only the small source ranges go over the gallery observation. The
+            // client composes them over the captured panels without an MP4 cache.
+            let plan = try await DaemonVideoEdits.plan(
+                video, directory: folder, options: .init(mode: .smart), foldable: manifest.device.foldable
+            )
+            let sections = plan?.edits.map(\.source) ?? []
+            updateCapture(manifest.id) { current in
+                guard current.video?.durationNanoseconds == video.durationNanoseconds,
+                      current.video?.segments == video.segments,
+                      current.video?.observedPauses == video.observedPauses else { return }
+                current.video?.idleSections = sections
+            }
+        } catch {
+            Self.captureLogger.debug(
+                "Video preview keeps its original timing",
+                ["capture": .id(manifest.id), "error.type": .type(of: error)]
+            )
+        }
     }
     #endif
 
@@ -4329,7 +4364,11 @@ private let deviceModelStore: DaemonDeviceModelStore
         let controller = DaemonScenarioRunController(
             runtimeService: runtimeService,
             store: scenarioRunStore,
-            states: scenarioRunStates
+            states: scenarioRunStates,
+            recording: { [weak self] deviceID, run, time in
+                guard let video = await self?.videos[deviceID] else { return }
+                await video.recordScenario(run, at: time)
+            }
         )
         scenarioRunController = controller
         return controller

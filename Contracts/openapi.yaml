@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Trail Local API
-  version: 0.4.0
+  version: 0.5.0
   description: >-
     CLI and MCP use @session:<clientInstanceId>:<selector> for a default device.
     The daemon binds that default to a canonical device for its lifetime.
@@ -944,10 +944,14 @@ paths:
     post:
       operationId: exportCapture
       description: >-
-        Exports a Capture: an image as PNG, a video as MP4. Framed puts the device's frame around
-        the screen (a foldable always shows its 3D model) on a background, in a proportion, with the
-        touches for a video; unframed is the screen upright as the interface draws it (not for a
-        foldable's video). Written beside the gallery (never into the package), named after the Capture.
+        Exports an image as PNG or a video as MP4 beside the gallery, leaving the source package intact.
+        Framed exports place the screen inside the device on a background. Unframed exports show the
+        upright screen. Foldable videos require the 3D device frame. Videos keep their original timing
+        by default. Other modes check pauses identified by the recorder or supplied by the caller.
+        Sound is never cut: with recorded sound, only silent stretches of a pause are edited.
+        The response reports each change.
+        Repeating an edited or compact gallery export can return the same file while the request,
+        source files and exported movie remain unchanged.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -10320,6 +10324,17 @@ components:
             was lost while recording. Absent when nothing was lost.
           items:
             $ref: "#/components/schemas/CaptureInterruption"
+        idleSections:
+          type: array
+          description: >-
+            The parts of the original video that Smart skips with default settings.
+            Available after the recorder's readiness observations and actual frames have
+            been checked. Absent when unknown. Each export rechecks the evidence.
+          items:
+            $ref: "#/components/schemas/CaptureTimeRange"
+        rotateByHeldOrientation:
+          type: boolean
+          description: Use the device's held orientation to rotate the native panel during playback.
     CaptureInterruption:
       type: object
       additionalProperties: false
@@ -10509,6 +10524,84 @@ components:
     CaptureAspect:
       type: string
       enum: [square, portrait, fourByFive, landscape]
+    CaptureExportMode:
+      type: string
+      enum: [original, smart, accelerated, highlights]
+      description: >-
+        Original keeps the full video and is the default. Smart trims idle sections,
+        Accelerated plays them at 4×, and Highlights can trim more of each pause.
+        Automatic selection requires fresh evidence that the foreground app was ready between
+        completed interactions, supported by the timeline and recorded frames.
+        Recorded gestures, screen reader speech and uncertain intervals keep their original
+        timing. Recorded sound is never cut or sped up: only silent stretches of a pause qualify.
+        Pause options (`confirmedPauses`, `restored`, `failures`, `sensitivity` and the
+        millisecond settings) need a mode other than original; with original the export
+        fails with `invalid_argument`.
+    CapturePauseSensitivity:
+      type: string
+      enum: [balanced, strict]
+      description: >-
+        How to check the picture during a candidate pause. Balanced (default) tolerates slight
+        compression noise. Strict requires identical pixels.
+    CaptureScenarioOutcome:
+      type: string
+      enum: [passed, failed, cancelled, incomplete]
+    CaptureScenarioStep:
+      type: object
+      additionalProperties: false
+      description: >-
+        A Scenario step or a run-level event observed during recording. Times are milliseconds
+        from the start of the original and exported videos. Both intervals exclude the end.
+      required:
+        - runId
+        - outcome
+        - partial
+        - effectUncertain
+        - sourceStartMilliseconds
+        - sourceEndMilliseconds
+        - outputStartMilliseconds
+        - outputEndMilliseconds
+      properties:
+        runId: { type: string, minLength: 1 }
+        index:
+          type: integer
+          minimum: 0
+          description: Zero-based step index. Absent for a run-level event.
+        tool:
+          type: string
+          description: Tool name without arguments. Absent for a run-level event.
+        outcome:
+          $ref: "#/components/schemas/CaptureScenarioOutcome"
+        partial:
+          type: boolean
+          description: True when the video covers only part of the step.
+        effectUncertain:
+          type: boolean
+          description: True when the action may have reached the device.
+        sourceStartMilliseconds: { type: integer, minimum: 0 }
+        sourceEndMilliseconds: { type: integer, minimum: 0 }
+        outputStartMilliseconds: { type: integer, minimum: 0 }
+        outputEndMilliseconds: { type: integer, minimum: 0 }
+    CaptureTimeRange:
+      type: object
+      additionalProperties: false
+      description: A nonempty range on the original video clock, including the start and excluding the end.
+      required: [startMilliseconds, endMilliseconds]
+      properties:
+        startMilliseconds: { type: integer, minimum: 0, maximum: 2147483647 }
+        endMilliseconds: { type: integer, minimum: 1, maximum: 2147483647 }
+    CaptureTimeEdit:
+      type: object
+      additionalProperties: false
+      description: >-
+        One changed interval on the original and exported video clocks, each excluding the end.
+        Equal output bounds indicate a cut. Other changed intervals play faster.
+      required: [sourceStartMilliseconds, sourceEndMilliseconds, outputStartMilliseconds, outputEndMilliseconds]
+      properties:
+        sourceStartMilliseconds: { type: integer, minimum: 0 }
+        sourceEndMilliseconds: { type: integer, minimum: 0 }
+        outputStartMilliseconds: { type: integer, minimum: 0 }
+        outputEndMilliseconds: { type: integer, minimum: 0 }
     CaptureExportRequest:
       type: object
       additionalProperties: false
@@ -10543,8 +10636,54 @@ components:
         captions:
           type: boolean
           description: >-
-            What the screen reader said during a video, drawn at the bottom of the picture and as a
-            subtitle track the player can show (default true; nothing to add when the reader said nothing).
+            Show screen reader speech at the bottom of the picture and include a subtitle track
+            (default true). Turning captions off still preserves the time spent speaking.
+        mode:
+          $ref: "#/components/schemas/CaptureExportMode"
+        confirmedPauses:
+          type: array
+          maxItems: 1024
+          description: >-
+            Confirmed pauses by a person or an agent. A nonempty list replaces automatic selection.
+            When omitted or empty, only pauses identified by the recorder qualify. Older captures
+            without this evidence keep their original timing unless the caller supplies pauses.
+            Trail rechecks the timeline and frames in either case. Exclude loading, hangs, errors
+            and missing evidence. An unchanged screen alone cannot confirm a pause.
+          items:
+            $ref: "#/components/schemas/CaptureTimeRange"
+        restored:
+          type: array
+          maxItems: 1024
+          description: Intervals to keep at original speed even inside a selected pause.
+          items:
+            $ref: "#/components/schemas/CaptureTimeRange"
+        failures:
+          type: array
+          maxItems: 1024
+          description: Failure times in milliseconds from the start of the original video.
+          items: { type: integer, minimum: 0, maximum: 2147483647 }
+        minimumPauseMilliseconds:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: Shortest pause to consider for an edit (default 2000 ms).
+        contextMilliseconds:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: >-
+            Time to keep at each end of an eligible pause (default 500 ms per side).
+            Highlights keeps half of it, still protecting gestures and speech.
+        beforeFailureMilliseconds:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: Time to keep before each failure (default 10000 ms).
+        compact:
+          type: boolean
+          description: Use a smaller video encoding profile independently of the playback mode (default false).
+        sensitivity:
+          $ref: "#/components/schemas/CapturePauseSensitivity"
     CaptureExportStatus:
       type: object
       additionalProperties: false
@@ -10580,11 +10719,42 @@ components:
         byteCount: { type: integer, minimum: 0 }
         codec:
           $ref: "#/components/schemas/CaptureCodec"
-        durationMilliseconds: { type: integer, minimum: 0 }
+        durationMilliseconds:
+          type: integer
+          minimum: 0
+          description: Playback duration of the exported video after any edits.
         frames: { type: integer, minimum: 0 }
         captions:
           type: boolean
           description: True when the video shows the screen reader's speech, drawn and as a subtitle track.
+        edits:
+          type: array
+          description: >-
+            Changed intervals in source order. Unlisted time plays at original speed.
+            Omitted for images and original timing mode. Empty if no pause could be shortened.
+          items:
+            $ref: "#/components/schemas/CaptureTimeEdit"
+        scenarioSteps:
+          type: array
+          description: Scenario activity recorded with the video, including when playback timing is unchanged.
+          items:
+            $ref: "#/components/schemas/CaptureScenarioStep"
+        sourceByteCount:
+          type: integer
+          minimum: 0
+          description: >-
+            Total logical bytes of the distinct recorded video and audio files. Excludes frame
+            artwork, previews and capture metadata.
+        allocatedByteCount:
+          type: integer
+          minimum: 0
+          description: >-
+            Bytes the filesystem reports as allocated for the file at path. Blocks may be shared
+            with other files, so this value cannot predict how much space deleting a file would free.
+        sourceDurationMilliseconds:
+          type: integer
+          minimum: 0
+          description: Recorded video duration before any edits, when known.
         exportId:
           type: string
           description: Identifies the export in the capture's recent receipts.

@@ -132,6 +132,7 @@ public extension IOSSimulatorAccessibilityInspecting {
 public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspecting {
     public static let shared = IOSSimulatorAccessibilityBridge()
 
+    private nonisolated let readiness = IOSVideoReadinessGate()
     private let delegate = AccessibilityTranslationDelegate()
     private var frameworks: IOSSimulatorPrivateFrameworks?
     private var accessibilityHandle: UnsafeMutableRawPointer?
@@ -144,29 +145,73 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
 
     public init() {}
 
-    public func captureTree(
+    public nonisolated func captureTree(
         deviceUDID: String,
         geometry: ScreenGeometry
     ) async throws -> [AccessibilityNode] {
         try await captureTreeReport(deviceUDID: deviceUDID, geometry: geometry).nodes
     }
 
-    public func captureTreeReport(
+    public nonisolated func captureTreeReport(
         deviceUDID: String,
         geometry: ScreenGeometry
     ) async throws -> IOSSimulatorAccessibilityTreeReport {
-        try await readTree(deviceUDID: deviceUDID, geometry: geometry)
+        try await readiness.interactive {
+            try await readTree(deviceUDID: deviceUDID, geometry: geometry)
+        }
     }
 
-    public func capturePerceptionTreeReport(
+    public nonisolated func capturePerceptionTreeReport(
         deviceUDID: String,
         geometry: ScreenGeometry
     ) async throws -> IOSSimulatorAccessibilityTreeReport {
-        try await readTree(
-            deviceUDID: deviceUDID,
-            geometry: geometry,
-            view: Self.perceptionView
-        )
+        try await readiness.interactive {
+            try await readTree(deviceUDID: deviceUDID, geometry: geometry, view: Self.perceptionView)
+        }
+    }
+
+    nonisolated func videoReadinessTree(
+        deviceID: String, geometry: ScreenGeometry, rootOnly: Bool = false
+    ) async throws -> IOSAccessibilityTree? {
+        try await readiness.sample {
+            await self.readVideoTree(deviceID: deviceID, geometry: geometry, rootOnly: rootOnly)
+        }
+    }
+
+    private func readVideoTree(deviceID: String, geometry: ScreenGeometry, rootOnly: Bool) async -> IOSAccessibilityTree? {
+        // The video traversal never waits for a stale root. Keep the root
+        // attributes and the next interactive read independent of each other.
+        let previous = (readingDeviceUDID, readingView, captureRequests)
+        defer { (readingDeviceUDID, readingView, captureRequests) = previous }
+        readingView = Self.perceptionView
+        do {
+            if rootOnly {
+                try IOSVideoReadinessBudget.current?.check()
+                let device = try resolveBootedDevice(udid: deviceID)
+                let translator = try resolveTranslator()
+                Self.clearTranslatorCache(translator)
+                let token = UUID().uuidString.lowercased()
+                guard let root = try resolveRoot(
+                    translator: translator, device: device, token: token, clientType: readingView.clientType
+                ) else { return nil }
+                defer { delegate.unregister(token: token) }
+                var cache: [ObjectIdentifier: CapturedElement] = [:]
+                guard try !isStale(root, token: token, cache: &cache),
+                      let pid = cache[ObjectIdentifier(root)]?.processID else { return nil }
+                try IOSVideoReadinessBudget.current?.check()
+                // Never expose a partial read as a Perception tree.
+                return IOSAccessibilityTree(
+                    geometry: geometry, nodes: [], rootProcessID: pid, truncationReason: "root_only"
+                )
+            }
+            let report = try await readTree(deviceUDID: deviceID, geometry: geometry, view: Self.perceptionView)
+            guard report.truncationReason == nil, report.nodes.count == report.processIDs.count else { return nil }
+            try IOSVideoReadinessBudget.current?.check()
+            return IOSAccessibilitySurfaceAdapter.tree(report, geometry: geometry)
+        } catch {
+            Self.log.debug("Video accessibility sample unavailable: \(error: error)")
+            return nil
+        }
     }
 
     /// The view the Perception reads. `TRAIL_AX_PERCEPTION_VIEW=assistive` in the daemon's
@@ -191,8 +236,12 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
         _ use: (IOSSimulatorAccessibilityTreeReport, [ObjectIdentifier: CapturedElement].Values, String) throws -> Result
     ) async throws -> Result {
         try Task.checkCancellation()
+        let budget = IOSVideoReadinessBudget.current
+        try budget?.check()
         let device = try resolveBootedDevice(udid: deviceUDID)
+        try budget?.check()
         let translator = try resolveTranslator()
+        try budget?.check()
         Self.clearTranslatorCache(translator)
         var cache: [ObjectIdentifier: CapturedElement] = [:]
 
@@ -219,6 +268,9 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
         let staleDeadline = clock.now + Self.staleRootGrace
         var attempt = 0
         while try isStale(root, token: token, cache: &cache) {
+            if budget != nil {
+                throw unavailable("The iOS Simulator accessibility root is not ready.", code: "ios_accessibility_root_stale")
+            }
             guard clock.now < staleDeadline else { break }
             if attempt > 0 {
                 try await Task.sleep(for: Self.staleRootRetryInterval)
@@ -363,30 +415,34 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
     static let staleRootGrace: Duration = .seconds(3)
     static let staleRootRetryInterval: Duration = .milliseconds(250)
 
-    public func perceptionHitTest(
+    public nonisolated func perceptionHitTest(
         deviceUDID: String,
         pointInScreenPoints: CGPoint,
         geometry: ScreenGeometry
     ) async throws -> AccessibilityNode? {
-        try hitTest(
-            deviceUDID: deviceUDID,
-            pointsInScreenPoints: [pointInScreenPoints],
-            geometry: geometry,
-            view: Self.perceptionView
-        ).first ?? nil
+        try await readiness.interactive {
+            try await hitTest(
+                deviceUDID: deviceUDID,
+                pointsInScreenPoints: [pointInScreenPoints],
+                geometry: geometry,
+                view: Self.perceptionView
+            ).first ?? nil
+        }
     }
 
-    public func hitTest(
+    public nonisolated func hitTest(
         deviceUDID: String,
         pointsInScreenPoints: [CGPoint],
         geometry: ScreenGeometry
     ) async throws -> [AccessibilityNode?] {
-        try hitTest(
-            deviceUDID: deviceUDID,
-            pointsInScreenPoints: pointsInScreenPoints,
-            geometry: geometry,
-            view: .assistive
-        )
+        try await readiness.interactive {
+            try await hitTest(
+                deviceUDID: deviceUDID,
+                pointsInScreenPoints: pointsInScreenPoints,
+                geometry: geometry,
+                view: .assistive
+            )
+        }
     }
 
     private func hitTest(
@@ -464,6 +520,7 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
         foreign: inout [NSObject]
     ) throws {
         try Task.checkCancellation()
+        try IOSVideoReadinessBudget.current?.check()
         guard depth <= AccessibilityLimits.maximumDepth else {
             truncation = truncation ?? "depth_limit"
             return
@@ -667,6 +724,7 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
+                if IOSVideoReadinessBudget.current != nil { throw error }
                 Self.log.debug(
                     "Probe at the centre of an empty \(element.role ?? "?", privacy: .private) failed; reading on without it: \(error: error)"
                 )
@@ -719,6 +777,7 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
         let budgetBefore = remainingProbeCount
         let displayID = Self.hitTestDisplayID(for: geometry)
         probing: for (index, point) in points.enumerated() {
+            try IOSVideoReadinessBudget.current?.check()
             if insideKnownChild[index] || recoveredFrames.contains(where: { Self.contains($0, point) }) {
                 continue
             }
@@ -826,6 +885,7 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
             return try ScreenRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
         } catch {
             // The children's frames gave no valid box: the indicator rule uses the parent's edge.
+            if IOSVideoReadinessBudget.current != nil { throw error }
             Self.log.debug(
                 "Content frame of \(children.count, privacy: .public) children rejected: \(error: error)"
             )
@@ -839,6 +899,7 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
         depth: Int,
         cache: inout [ObjectIdentifier: CapturedElement]
     ) throws -> CapturedElement {
+        try IOSVideoReadinessBudget.current?.check()
         let identity = ObjectIdentifier(element)
         if let existing = cache[identity] { return existing }
         let requestsAtStart = delegate.requestStatistics().count
@@ -860,6 +921,7 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
             mainAttributes.append("AXRoleDescription")
         }
         let attributes = try accessibilityAttributes(mainAttributes, of: element)
+        try IOSVideoReadinessBudget.current?.check()
         let requestsAfterBatch = delegate.requestStatistics().count
         let role = attributes["AXRole"] as? String
         let subrole = attributes["AXSubrole"] as? String
@@ -994,20 +1056,18 @@ public actor IOSSimulatorAccessibilityBridge: IOSSimulatorAccessibilityInspectin
         clientType: Int? = nil
     ) throws -> NSObject? {
         delegate.register(token: token, device: device, clientType: clientType)
+        var resolved = false
+        defer { if !resolved { delegate.unregister(token: token) } }
         guard let translation = try frontmostTranslation(translator: translator, token: token)
-        else {
-            delegate.unregister(token: token)
-            return nil
-        }
+        else { return nil }
+        try IOSVideoReadinessBudget.current?.check()
         try setBridgeToken(token, on: translation)
         guard let element = try platformElement(
             translator: translator,
             translation: translation,
             token: token
-        ) else {
-            delegate.unregister(token: token)
-            return nil
-        }
+        ) else { return nil }
+        resolved = true
         return element
     }
 
@@ -1441,10 +1501,16 @@ enum IOSSimulatorAccessibilityHitTestBatch {
 }
 
 extension IOSSimulatorAccessibilityBridge: IOSSimulatorHostAccessibilitySettingsControlling {
-    public func readHostSetting(
+    public nonisolated func readHostSetting(
         _ key: AccessibilitySettingKey,
         deviceUDID: String
     ) async throws -> String {
+        try await readiness.interactive {
+            try await readSetting(key, deviceUDID: deviceUDID)
+        }
+    }
+
+    private func readSetting(_ key: AccessibilitySettingKey, deviceUDID: String) throws -> String {
         guard key.isFastHostSetting else {
             throw TrailError(
                 code: .invalidArgument,
@@ -1474,11 +1540,17 @@ extension IOSSimulatorAccessibilityBridge: IOSSimulatorHostAccessibilitySettings
         }
     }
 
-    public func setHostSetting(
+    public nonisolated func setHostSetting(
         _ key: AccessibilitySettingKey,
         value: String,
         deviceUDID: String
     ) async throws {
+        try await readiness.interactive {
+            try await setSetting(key, value: value, deviceUDID: deviceUDID)
+        }
+    }
+
+    private func setSetting(_ key: AccessibilitySettingKey, value: String, deviceUDID: String) throws {
         try AccessibilitySettingsCatalog.validate(
             key: key,
             value: value,
@@ -1675,7 +1747,7 @@ private final class AccessibilityTranslationDelegate: NSObject, @unchecked Senda
     }
 
     private let lock = NSLock()
-    private var devicesByToken: [String: (device: NSObject, clientType: Int?)] = [:]
+    private var devicesByToken: [String: (device: NSObject, clientType: Int?, budget: IOSVideoReadinessBudget?)] = [:]
     private let statistics = OSAllocatedUnfairLock(initialState: RequestStatistics())
 
     func requestStatistics() -> RequestStatistics {
@@ -1686,7 +1758,7 @@ private final class AccessibilityTranslationDelegate: NSObject, @unchecked Senda
     /// `clientType`: what every request of this token but a hit-test is sent as (`nil`: the
     /// translator's own). See `IOSAccessibilityTreeView`.
     func register(token: String, device: NSObject, clientType: Int? = nil) {
-        lock.withLock { devicesByToken[token] = (device, clientType) }
+        lock.withLock { devicesByToken[token] = (device, clientType, IOSVideoReadinessBudget.current) }
     }
 
     func unregister(token: String) {
@@ -1698,6 +1770,7 @@ private final class AccessibilityTranslationDelegate: NSObject, @unchecked Senda
         let registration = lock.withLock { devicesByToken[token] }
         let device = registration?.device
         let clientType = registration?.clientType
+        let budget = registration?.budget
         let queue = callbackQueue
         let statistics = statistics
         let block: ResponseBlock = { request in
@@ -1708,7 +1781,10 @@ private final class AccessibilityTranslationDelegate: NSObject, @unchecked Senda
             guard let implementation = class_getMethodImplementation(
                 Swift.type(of: device),
                 selector
-            ) else { return Self.emptyResponse() }
+            ) else {
+                budget?.finish()
+                return Self.emptyResponse()
+            }
             typealias SendFn = @convention(c) (
                 AnyObject,
                 Selector,
@@ -1726,15 +1802,38 @@ private final class AccessibilityTranslationDelegate: NSObject, @unchecked Senda
                 group.leave()
             }
             if let clientType { Self.apply(clientType: clientType, to: request) }
-            let started = DispatchTime.now().uptimeNanoseconds
+            let started = DispatchTime.now()
+            let deadline = budget?.requestDeadline(at: started)
+            if budget != nil, deadline == nil {
+                group.leave()
+                return Self.emptyResponse()
+            }
             send(device, selector, request, queue, completion)
-            _ = group.wait(timeout: .now() + 10)
-            let waited = DispatchTime.now().uptimeNanoseconds - started
+            let result = group.wait(timeout: deadline ?? (.now() + 10))
+            let finished = DispatchTime.now()
+            let waited = finished.uptimeNanoseconds - started.uptimeNanoseconds
             statistics.withLock {
                 $0.count += 1
                 $0.nanoseconds += waited
             }
-            return responseLock.withLock { response } ?? Self.emptyResponse()
+            let answer = responseLock.withLock { response }
+            if let budget, let deadline {
+                guard budget.requestDeadline(at: finished) != nil else { return Self.emptyResponse() }
+                guard result == .success, finished < deadline else {
+                    Self.log.debug("Video accessibility round trip exceeded its budget after \(waited / 1_000, privacy: .public) µs")
+                    budget.finish()
+                    return Self.emptyResponse()
+                }
+                // The translator handles missing optional attributes and empty
+                // hit tests. The finished tree still has to pass Perception's
+                // completeness and readiness checks.
+                guard let answer, !(answer is NSError) else {
+                    Self.log.debug("Video accessibility request returned no response")
+                    budget.finish()
+                    return Self.emptyResponse()
+                }
+            }
+            return answer ?? Self.emptyResponse()
         }
         return block as AnyObject
     }
@@ -1827,9 +1926,17 @@ enum IOSSimulatorAccessibilityTranslatorCache {
 }
 
 extension IOSSimulatorAccessibilityBridge: IOSAccessibilityFieldWriting {
-    package func fieldIdentity(
+    package nonisolated func fieldIdentity(
         deviceID: String, geometry: ScreenGeometry, point: NormalizedPoint, editor: IOSFieldEditor
     ) async throws -> IOSSimulatorFieldIdentity {
+        try await readiness.interactive {
+            try await readFieldIdentity(deviceID: deviceID, geometry: geometry, point: point, editor: editor)
+        }
+    }
+
+    private func readFieldIdentity(
+        deviceID: String, geometry: ScreenGeometry, point: NormalizedPoint, editor: IOSFieldEditor
+    ) throws -> IOSSimulatorFieldIdentity {
         let viewport = geometry.viewportInScreenPoints
         let location = CGPoint(x: viewport.x + point.x * viewport.width, y: viewport.y + point.y * viewport.height)
         var identity: IOSSimulatorFieldIdentity?
@@ -1845,7 +1952,17 @@ extension IOSSimulatorAccessibilityBridge: IOSAccessibilityFieldWriting {
         return identity
     }
 
-    package func focusedFieldIdentity(
+    package nonisolated func focusedFieldIdentity(
+        deviceID: String, geometry: ScreenGeometry, applicationID: String, editor: IOSFieldEditor
+    ) async throws -> Result<IOSSimulatorFieldIdentity, IOSFocusMiss> {
+        try await readiness.interactive {
+            try await readFocusedFieldIdentity(
+                deviceID: deviceID, geometry: geometry, applicationID: applicationID, editor: editor
+            )
+        }
+    }
+
+    private func readFocusedFieldIdentity(
         deviceID: String, geometry: ScreenGeometry, applicationID: String, editor: IOSFieldEditor
     ) async throws -> Result<IOSSimulatorFieldIdentity, IOSFocusMiss> {
         try await withTree(deviceUDID: deviceID, geometry: geometry, view: Self.perceptionView) { report, objects, _ in
