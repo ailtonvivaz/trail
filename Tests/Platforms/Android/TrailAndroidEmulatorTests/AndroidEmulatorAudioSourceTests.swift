@@ -10,8 +10,8 @@ import TrailScreenRecording
 @Suite("Android Emulator sound source")
 struct AndroidEmulatorAudioSourceTests {
     // Regression: an Emulator stream that sent nothing produced a "recorded" track that was all silence.
-    @Test("Stopping before the first packet makes the sound unavailable")
-    func stoppingWithoutPacketsIsUnavailable() async throws {
+    @Test("No packets means unavailable regardless of when the stream stops", arguments: [true, false])
+    func stoppingWithoutPacketsIsUnavailable(stopFirst: Bool) async throws {
         let directory = makeSetupTempDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let writer = try makeWriter(directory: directory)
@@ -21,14 +21,18 @@ struct AndroidEmulatorAudioSourceTests {
 
         source.begin()
         source.attach(writer)
-        await source.stop()
+        if stopFirst { await source.stop() }
 
+        // On a normal recording stop the writer closes before the recorder detaches the source.
         let sound = await writer.finish(endingAtOffset: 1_000_000_000)
+        await source.stop()
         #expect(sound == .unavailable(.captureFailed))
+        #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent(ScreenAudioWriter.fileName).path))
     }
 
-    @Test("Audio reaches the writer when the guest starts playing after the stream opens", .timeLimit(.minutes(1)))
-    func packetsAfterQuietStartAreWritten() async throws {
+    @Test("Only packets delivered to the recording count, including silent PCM",
+          .timeLimit(.minutes(1)), arguments: [true, false], [UInt8(0), 0x10])
+    func packetsAfterQuietStartAreWritten(attached: Bool, sample: UInt8) async throws {
         let directory = makeSetupTempDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let writer = try makeWriter(directory: directory)
@@ -47,15 +51,19 @@ struct AndroidEmulatorAudioSourceTests {
         var demand = requests.makeAsyncIterator()
         source.begin()
         _ = await demand.next()
-        source.attach(writer)
+        if attached { source.attach(writer) }
 
-        // Once the guest plays, the next read request signals that its first packet reached the writer.
-        guest.yield(.init(pcm: Data(repeating: 0x10, count: 19_200), timestampMicroseconds: 0))
-        guest.finish()
+        // The next read request signals that the source handled the packet.
+        guest.yield(.init(pcm: Data(repeating: sample, count: 19_200), timestampMicroseconds: 0))
         _ = await demand.next()
+        if !attached { source.attach(writer) }
         await source.stop()
 
         let sound = await writer.finish(endingAtOffset: 1_000_000_000)
+        guard attached else {
+            #expect(sound == .unavailable(.captureFailed))
+            return
+        }
         guard case .recorded = sound else {
             Issue.record("Expected the guest's audio to be recorded, got \(sound)")
             return

@@ -141,6 +141,7 @@ final class AndroidScrcpyAudioSource: Sendable {
 
     /// Hands over the recording's sound file. A source that already failed abandons it at once.
     func attach(_ sink: ScreenAudioWriter) {
+        sink.expectPCM()
         let alreadyFailed = state.withLock { state -> Bool in
             state.sink = sink
             return state.failed

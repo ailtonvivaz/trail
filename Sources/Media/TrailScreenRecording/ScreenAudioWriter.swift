@@ -118,6 +118,12 @@ package final class ScreenAudioWriter: Sendable {
         pipeline = Mutex(Pipeline(url: directory.appendingPathComponent(Self.fileName)))
     }
 
+    /// Call when attaching a source that sends PCM even for silence. If it delivers no samples,
+    /// the recording ends at the previous source's last sample or reports unavailable.
+    package func expectPCM() {
+        pipeline.withLock { $0.pcmSource = .waiting }
+    }
+
     /// Appends a block of interleaved PCM.
     package func appendPCM(_ block: ScreenAudioPCMBlock) {
         let offset = offset(forHost: block.hostNanoseconds)
@@ -197,7 +203,7 @@ package final class ScreenAudioWriter: Sendable {
                 break
             }
         }
-        let closing = pipeline.withLock { $0.beginFinish(endOffsetNanoseconds: endOffsetNanoseconds) }
+        let closing = pipeline.withLock { $0.beginFinish() }
         switch closing {
         case let .done(sound):
             return sound
@@ -248,6 +254,7 @@ private struct Pipeline {
         private var waiting: [Entry] = []
         private var waitingSoundFrames = 0
         private var overflowLogged = false
+        private(set) var appendedSourceBuffer = false
 
         init(writer: AVAssetWriter, input: AVAssetWriterInput, maxFrames: Int, silenceFormat: CMAudioFormatDescription? = nil) {
             self.writer = writer
@@ -257,6 +264,7 @@ private struct Pipeline {
         }
 
         var isEmpty: Bool { waiting.isEmpty }
+        var hasSourceBuffer: Bool { appendedSourceBuffer || waitingSoundFrames > 0 }
 
         /// Hands the oldest waiting entries to the input while it takes them. A silence entry goes over in
         /// `Pipeline.silenceChunkFrames` pieces, so a long gap never becomes one huge buffer.
@@ -265,6 +273,7 @@ private struct Pipeline {
                 switch first {
                 case let .buffer(buffer, frames):
                     try append(buffer)
+                    appendedSourceBuffer = true
                     waiting.removeFirst()
                     waitingSoundFrames -= frames
                 case let .silence(startFrame, frames):
@@ -285,6 +294,7 @@ private struct Pipeline {
             try drain()
             if waiting.isEmpty, input.isReadyForMoreMediaData {
                 try append(buffer)
+                appendedSourceBuffer = true
                 return true
             }
             guard waitingSoundFrames + frames <= maxFrames else {
@@ -350,8 +360,6 @@ private struct Pipeline {
         var planner = ScreenAudioGapPlanner(sampleRate: ScreenAudioWriter.outputSampleRate)
         var converter: AVAudioConverter?
         var converterKey: ConverterKey?
-        /// Whether a block from the source (not only silence) was written.
-        var wroteSound = false
 
         init(writer: AVAssetWriter, input: AVAssetWriterInput, format: CMAudioFormatDescription) {
             self.writer = writer
@@ -420,6 +428,11 @@ private struct Pipeline {
     private var mode = Mode.idle
     /// Set by `markInterrupted()`: no more input, and the file ends at the last sample.
     private var interrupted = false
+    /// A sparse tap stays idle during silence. A packet stream must supply its own samples.
+    enum PCMSource {
+        case sparse, waiting, received
+    }
+    var pcmSource = PCMSource.sparse
     /// Between two recordings of the same video (`suspend()`).
     var suspended = false
 
@@ -445,8 +458,9 @@ private struct Pipeline {
             }
             guard !interrupted else { return }
             let frames = try convert(block, track: track)
+            guard !frames.isEmpty else { return }
             try writeSilence(frames: track.planner.silenceFrames(beforeBlockAt: offsetNanoseconds), track: track)
-            _ = try writeSound(frames, track: track)
+            if try writeSound(frames, track: track), pcmSource == .waiting { pcmSource = .received }
         } catch {
             fail(stage: "append-pcm", error: error)
         }
@@ -547,7 +561,6 @@ private struct Pipeline {
         }
         guard try track.queue.offer(buffer, frames: frames, label: "pcm") else { return false }
         track.planner.didWrite(frames: frames)
-        track.wroteSound = true
         return true
     }
 
@@ -629,7 +642,7 @@ private struct Pipeline {
             abandon(reason: .captureFailed)
             return
         case let .pcm(track):
-            guard track.wroteSound else {
+            guard track.queue.hasSourceBuffer else {
                 abandon(reason: .captureFailed)
                 return
             }
@@ -653,8 +666,8 @@ private struct Pipeline {
     mutating func flush(endOffsetNanoseconds: UInt64) -> FlushState {
         switch mode {
         case .idle:
-            // Nothing arrived: a silent simulator. The track is silence for the whole video.
-            guard endOffsetNanoseconds > 0 else { return .complete }
+            // Only a sparse tap can be silent for the entire video without delivering samples.
+            guard pcmSource == .sparse, endOffsetNanoseconds > 0 else { return .complete }
             do {
                 mode = .pcm(try openPCM())
             } catch {
@@ -665,11 +678,12 @@ private struct Pipeline {
         case let .pcm(track):
             do {
                 try track.queue.drain()
-                if !interrupted {
+                let needsPadding = !interrupted && pcmSource != .waiting
+                if needsPadding {
                     try writeSilence(frames: track.planner.paddingFrames(upTo: endOffsetNanoseconds), track: track)
                     try track.queue.drain()
                 }
-                let padded = interrupted || track.planner.paddingFrames(upTo: endOffsetNanoseconds) == 0
+                let padded = !needsPadding || track.planner.paddingFrames(upTo: endOffsetNanoseconds) == 0
                 return padded && track.queue.isEmpty ? .complete : .waiting
             } catch {
                 fail(stage: "flush", error: error)
@@ -702,34 +716,26 @@ private struct Pipeline {
         }
     }
 
-    /// Pads, marks the input finished and hands the writer over to be closed outside the lock.
-    mutating func beginFinish(endOffsetNanoseconds: UInt64) -> Closing {
+    /// Marks the input finished and hands the writer over to be closed outside the lock.
+    mutating func beginFinish() -> Closing {
         switch mode {
         case .ended(let sound):
             return .done(sound)
         case .closing:
             return .done(.unavailable(.captureFailed))
         case .idle:
-            // Nothing arrived: a silent simulator. The track is silence for the whole video.
-            guard endOffsetNanoseconds > 0 else {
-                MediaLog.recording.debug("Screen audio finished before any sound or video time; nothing to write")
-                mode = .ended(.unavailable(.captureFailed))
-                return .done(.unavailable(.captureFailed))
-            }
-            do {
-                let track = try openPCM()
-                mode = .pcm(track)
-            } catch {
-                fail(stage: "open-silent", error: error)
-                return .done(endedSound)
-            }
-            return beginFinish(endOffsetNanoseconds: endOffsetNanoseconds)
+            MediaLog.recording.debug("Screen audio ended without any source samples or padding")
+            return .done(finalize(.unavailable(.captureFailed)))
         case let .pcm(track):
             do {
                 // `flush` did this already; what is left here is what the bounded wait gave up on.
                 try track.queue.drain()
             } catch {
                 fail(stage: "pad", error: error)
+                return .done(endedSound)
+            }
+            if pcmSource != .sparse && !track.queue.appendedSourceBuffer {
+                fail(stage: "close", error: SoundError(description: "no PCM samples were accepted"))
                 return .done(endedSound)
             }
             track.input.markAsFinished()
