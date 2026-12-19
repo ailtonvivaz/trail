@@ -35,6 +35,6 @@ protocol DaemonMicrophoneDriverControlling: Sendable {
     func status() async -> DaemonMicrophoneDriverStatus
     func install() async throws -> DaemonMicrophoneDriverStatus
     func remove() async throws -> DaemonMicrophoneDriverStatus
-    /// Whether the booted simulator with this UDID started before Core Audio last restarted.
-    func lostSound(udid: String) -> Bool
+    /// The booted simulators that started before Core Audio last restarted.
+    func simulatorsWithoutSound(udids: Set<String>) -> Set<String>
 }

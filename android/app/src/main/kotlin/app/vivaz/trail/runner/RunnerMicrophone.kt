@@ -17,6 +17,25 @@ import java.util.concurrent.TimeUnit
 /** What the device's microphone is doing now. [recordings] counts the recordings since the set. */
 internal data class RunnerMicrophoneState(val active: Boolean, val recording: Boolean, val recordings: Int)
 
+/** One policy can serve several selections. Only the current capture spans a change of audio. */
+internal class RunnerMicrophoneRecordings {
+  @Volatile private var current = RunnerMicrophoneState(true, false, 0)
+
+  fun state(): RunnerMicrophoneState = current
+
+  @Synchronized
+  fun replaceAudio() {
+    current = current.copy(recordings = if (current.recording) 1 else 0)
+  }
+
+  @Synchronized
+  fun update(recording: Boolean): Boolean {
+    if (current.recording == recording) return false
+    current = RunnerMicrophoneState(true, recording, current.recordings + if (recording) 1 else 0)
+    return true
+  }
+}
+
 /** What the device's microphone is doing after a set or clear. */
 internal data class RunnerMicrophoneResult(
   /** True while the device's recordings read what the Runner plays. */
@@ -54,6 +73,7 @@ internal class RunnerMicrophone(
     val track: AudioTrack,
     val writer: Thread,
     val callback: AudioManager.AudioRecordingCallback,
+    val recordings: RunnerMicrophoneRecordings,
   )
 
   private val audio = context.getSystemService(AudioManager::class.java)
@@ -69,13 +89,11 @@ internal class RunnerMicrophone(
   private var queuedBytes = 0
   /** Bumped on each recording start; the writer restarts the audio when it changes. */
   @Volatile private var generation = 0
-  @Volatile private var recording = false
-  @Volatile private var recordings = 0
   /** Called when recording starts or stops on the device, and when a clear ends a recording. */
   @Volatile var onRecordingChange: (() -> Unit)? = null
 
   @Synchronized
-  fun state(): RunnerMicrophoneState = RunnerMicrophoneState(session != null, recording, recordings)
+  fun state(): RunnerMicrophoneState = session?.recordings?.state() ?: RunnerMicrophoneState(false, false, 0)
 
   /** Replaces the audio of an earlier set. [packageName] is the app being tested; it must exist. */
   @Synchronized
@@ -92,8 +110,10 @@ internal class RunnerMicrophone(
     this.live = live
     dropLive()
     generation += 1
-    if (session != null) return RunnerMicrophoneResult(active = true)
-    recordings = 0
+    session?.let {
+      it.recordings.replaceAudio()
+      return RunnerMicrophoneResult(active = true)
+    }
     val started = start() ?: return RunnerMicrophoneResult(false, RunnerMicrophoneResult.REASON_ROUTING_REFUSED)
     session = started
     return RunnerMicrophoneResult(active = true)
@@ -156,10 +176,7 @@ internal class RunnerMicrophone(
     } catch (error: ReflectiveOperationException) {
       Log.d(LOG_TAG, "Could not unregister the microphone policy", error)
     }
-    if (recording) {
-      recording = false
-      onRecordingChange?.invoke()
-    }
+    if (active.recordings.state().recording) onRecordingChange?.invoke()
     return RunnerMicrophoneResult(active = false)
   }
 
@@ -200,10 +217,11 @@ internal class RunnerMicrophone(
       unregister(policy!!)
       return null
     }
-    val callback = recordingCallback()
+    val recordings = RunnerMicrophoneRecordings()
+    val callback = recordingCallback(recordings)
     adoptRouting { audio.registerAudioRecordingCallback(callback, callbacks) }
-    val writer = Thread({ write(track) }, "TrailRunnerMicrophoneWriter").apply { start() }
-    return Session(policy!!, track, writer, callback)
+    val writer = Thread({ write(track, recordings) }, "TrailRunnerMicrophoneWriter").apply { start() }
+    return Session(policy!!, track, writer, callback, recordings)
   }
 
   private fun register(): Pair<Any, Any>? {
@@ -247,26 +265,23 @@ internal class RunnerMicrophone(
     }
   }
 
-  private fun recordingCallback() = object : AudioManager.AudioRecordingCallback() {
+  private fun recordingCallback(recordings: RunnerMicrophoneRecordings) = object : AudioManager.AudioRecordingCallback() {
     override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) {
       val now = configs.isNotEmpty()
-      if (now == recording) return
-      recording = now
-      if (now) {
-        generation += 1
-        recordings += 1
-      }
+      if (!recordings.update(now)) return
+      if (now) generation += 1
       onRecordingChange?.invoke()
     }
   }
 
   /** Runs on its own thread; [AudioTrack.write] blocks at the playback rate. */
-  private fun write(track: AudioTrack) {
+  private fun write(track: AudioTrack, recordings: RunnerMicrophoneRecordings) {
     val silence = ByteArray(CHUNK_BYTES)
     var played = generation
     var position = 0
     try {
       while (!Thread.currentThread().isInterrupted) {
+        val recording = recordings.state().recording
         if (generation != played) {
           played = generation
           position = 0

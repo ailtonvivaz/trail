@@ -10,7 +10,7 @@ Replace the path with an approved absolute path. Open the app’s camera with pe
 
 ## Microphone
 
-Simulate audio only: a file, speech or silence. Never select the Mac's microphone. Use `trail microphone get` for supported sources. On iOS Simulator, if file, speech and silence are missing, ask the user to run `trail microphone driver install`; it needs an administrator.
+Simulate a file, speech or silence. Never select the Mac's microphone. Check supported sources with `trail microphone get`. Only iOS Simulator needs Trail Microphone. If Trail reports a missing driver, ask the user to run `trail microphone driver install` with administrator approval. If the simulator lost sound, ask before restarting it with `trail devices restart <device>`.
 
 ```sh
 trail microphone set speech --app com.example.app --text "Hello"

@@ -64,9 +64,4 @@ enum HostProcesses {
     static func isLaunchdSim(_ pid: pid_t, udid: String) -> Bool {
         name(of: pid) == "launchd_sim" && arguments(of: pid).contains(udid)
     }
-
-    /// The first process with this name.
-    static func pid(named target: String) -> pid_t? {
-        allPIDs().first { name(of: $0) == target }
-    }
 }

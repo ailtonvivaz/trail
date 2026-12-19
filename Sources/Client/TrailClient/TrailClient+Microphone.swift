@@ -194,7 +194,8 @@ extension OpenAPIWireClient {
         clientInstanceID: String
     ) async throws -> MicrophoneDriverState {
         do {
-            switch try await api.getMicrophoneDriver(
+            // Reading the report can overlap a restart and wait for CoreSimulator discovery.
+            switch try await deviceLifecycleAPI.getMicrophoneDriver(
                 headers: .init(xTrailProtocolVersion: requestedProtocol.description),
                 body: .json(.init(
                     clientKind: .init(rawValue: clientKind.rawValue) ?? .unknown,

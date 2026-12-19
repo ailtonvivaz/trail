@@ -7,10 +7,32 @@ import Foundation
 public enum IOSSimulatorSound {
     /// True when the simulator booted before Core Audio last started. False when either is unknown.
     public static func lostSound(udid: String) -> Bool {
-        guard let coreAudio = HostProcesses.pid(named: "coreaudiod").flatMap(HostProcesses.startTime(of:)),
-              let simulator = HostProcesses.launchdSimPID(udid: udid).flatMap(HostProcesses.startTime(of:))
-        else { return false }
-        return lostSound(simulatorBoot: simulator, coreAudioStart: coreAudio)
+        simulatorsWithoutSound(udids: [udid]).contains(udid)
+    }
+
+    /// Check all the open simulators against the same Core Audio start time in one process scan.
+    public static func simulatorsWithoutSound(udids: Set<String>) -> Set<String> {
+        guard !udids.isEmpty else { return [] }
+        var coreAudio: Date?
+        var boots: [String: Date] = [:]
+        for pid in HostProcesses.allPIDs() {
+            switch HostProcesses.name(of: pid) {
+            case "coreaudiod":
+                coreAudio = HostProcesses.startTime(of: pid)
+            case "launchd_sim":
+                let arguments = HostProcesses.arguments(of: pid)
+                if let udid = udids.first(where: { arguments.contains("/\($0)/data/") }) {
+                    boots[udid] = HostProcesses.startTime(of: pid)
+                }
+            default:
+                continue
+            }
+            if coreAudio != nil, boots.count == udids.count { break }
+        }
+        guard let coreAudio else { return [] }
+        return Set(boots.compactMap { udid, boot in
+            lostSound(simulatorBoot: boot, coreAudioStart: coreAudio) ? udid : nil
+        })
     }
 
     static func lostSound(simulatorBoot: Date, coreAudioStart: Date) -> Bool {

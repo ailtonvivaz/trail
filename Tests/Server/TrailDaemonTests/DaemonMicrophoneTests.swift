@@ -183,7 +183,9 @@ struct DaemonMicrophoneTests {
 
         init(silenced: Set<String> = []) { self.silenced = silenced }
 
-        nonisolated func lostSound(udid: String) -> Bool { silenced.contains(udid) }
+        nonisolated func simulatorsWithoutSound(udids: Set<String>) -> Set<String> {
+            silenced.intersection(udids)
+        }
 
         func status() -> DaemonMicrophoneDriverStatus { current }
 
@@ -212,6 +214,19 @@ struct DaemonMicrophoneTests {
         #expect(try await app.sessionSnapshots().isEmpty)
         let report = DaemonMicrophoneDriverReport(status: .notLoaded, openSimulators: [], simulatorsWithoutSound: [])
         #expect(DaemonWireMapper.microphoneDriver(report).status == .notLoaded)
+        _ = await app.beginShutdown().value
+    }
+
+    @Test("Reading the simulator microphone driver does not wait for Android discovery")
+    func driverDiscoversOnlySimulators() async throws {
+        let android = FakeSessionAdapter(adapterID: "fake-android", namespace: .androidEmulator)
+        let ios = FakeSessionAdapter()
+        let service = try DaemonRuntimeService(daemonBootID: "boot", adapters: [android, ios])
+        let app = DaemonApplication(runtimeService: service, microphoneDriver: FakeDriver())
+
+        _ = try await app.microphoneDriverStatus()
+        #expect(await ios.recordedEvents().map(\.stage) == [.discovery])
+        #expect(await android.recordedEvents().isEmpty)
         _ = await app.beginShutdown().value
     }
 

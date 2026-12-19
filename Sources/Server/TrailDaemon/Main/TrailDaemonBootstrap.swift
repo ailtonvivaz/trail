@@ -687,8 +687,8 @@ private struct MicrophoneDriverAdapter: DaemonMicrophoneDriverControlling {
         Self.map(try await driver.remove())
     }
 
-    func lostSound(udid: String) -> Bool {
-        IOSSimulatorSound.lostSound(udid: udid)
+    func simulatorsWithoutSound(udids: Set<String>) -> Set<String> {
+        IOSSimulatorSound.simulatorsWithoutSound(udids: udids)
     }
 
     private static func map(_ status: TrailMicrophoneDriver.Status) -> DaemonMicrophoneDriverStatus {
@@ -742,4 +742,3 @@ private final class FileIOSNetworkHeartbeatLease: IOSNetworkHeartbeatLease {
     }
 }
 #endif
-

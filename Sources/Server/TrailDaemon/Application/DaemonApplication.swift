@@ -3213,10 +3213,16 @@ private let deviceModelStore: DaemonDeviceModelStore
             logPhase("discovery")
             // One at a time: two simulators restarting together took longer than in sequence and starved the
             // daemon's other requests.
-            for simulator in silenced {
+            for (index, simulator) in silenced.enumerated() {
+                Self.microphoneDriverLogger.debug(
+                    "Restarting a simulator without sound",
+                    ["index": .public(index + 1), "count": .public(silenced.count),
+                     "device": .private(simulator.deviceID.rawValue)]
+                )
+                // A failed restart can spend the entire boot timeout. Charge it to this simulator.
+                defer { logPhase("restart") }
                 do {
                     _ = try await restartDevice(deviceID: simulator.deviceID)
-                    logPhase("restart")
                 } catch {
                     Self.microphoneDriverLogger.debug(
                         "Could not restart a simulator without sound",
@@ -3245,13 +3251,13 @@ private let deviceModelStore: DaemonDeviceModelStore
         _ driver: any DaemonMicrophoneDriverControlling,
         status: DaemonMicrophoneDriverStatus
     ) async -> DaemonMicrophoneDriverReport {
-        let open = await runtimeService.discoverDevices().devices
-            .filter { $0.deviceID.namespace == .iOSSimulator && $0.observedState == .started }
+        let open = await runtimeService.openSimulators()
             .map { DaemonMicrophoneDriverSimulator(deviceID: $0.deviceID, name: $0.name) }
+        let silenced = driver.simulatorsWithoutSound(udids: Set(open.map { $0.deviceID.nativeIdentifier }))
         return DaemonMicrophoneDriverReport(
             status: status,
             openSimulators: open,
-            simulatorsWithoutSound: open.filter { driver.lostSound(udid: $0.deviceID.nativeIdentifier) }
+            simulatorsWithoutSound: open.filter { silenced.contains($0.deviceID.nativeIdentifier) }
         )
     }
 

@@ -11,7 +11,12 @@ enum MicrophoneTool {
                 tool: Tool(
                     name: "get_microphone",
                     title: "Read microphone",
-                    description: "Reads the simulated microphone sources (file, speech, silence) and recent recordings. They need Trail Microphone on the Mac: if none is listed, ask the user to run trail microphone driver install. unsupportedReason restartRequired: the simulator lost sound when the Mac's sound restarted; restarting it (stop_device, operation restart) fixes it. Agents never use the Mac's own microphone.",
+                    description: """
+                        Lists simulated sources (file, speech, silence) and recent recordings. Only iOS Simulator needs \
+                        Trail Microphone. If unsupportedReason is driverRequired, ask the user to run trail microphone \
+                        driver install. For restartRequired, restore sound with stop_device (operation restart) after \
+                        the user agrees. Never use the Mac's microphone.
+                        """,
                     inputSchema: TrailMCPSchema.rootObject(properties: TrailMCPToolSupport.inputProperties()),
                     annotations: TrailMCPToolSupport.readOnlyAnnotations(title: "Read microphone"),
                     outputSchema: outputSchema
@@ -28,10 +33,9 @@ enum MicrophoneTool {
                     name: "set_microphone",
                     title: "Set microphone",
                     description: """
-                        Simulates the microphone with a file, speech or silence. applicationId names the app whose \
-                        recordings play it from the start; on iOS Simulator the choice covers the entire simulator. \
-                        The app still needs its own microphone permission. Use off to restore the previous input; retry \
-                        off if the source is releasing.
+                        Simulates the microphone with a file, speech or silence for the entire simulator or emulator. \
+                        Each recording starts playback from the beginning. applicationId names the app under test. \
+                        It still needs microphone permission. Use off to restore the previous input. Retry off if the source is releasing.
                         """,
                     inputSchema: TrailMCPSchema.rootObject(properties: selectionProperties, required: ["source"]),
                     annotations: TrailMCPToolSupport.mutatingAnnotations(

@@ -216,6 +216,14 @@ struct DaemonRuntimeService: Sendable {
         await deviceCatalog.snapshot(forceRefresh: true)
     }
 
+    /// A host audio change only affects booted iOS simulators. Discovery of physical devices
+    /// and Android emulators can wait on unrelated transports while Core Audio restarts.
+    func openSimulators() async -> [DeviceDescriptor] {
+        let simulators = adapters.filter { $0.namespace == .iOSSimulator }
+        let snapshot = await DeviceDiscovery(providers: simulators).discover()
+        return snapshot.devices.filter { $0.deviceID.namespace == .iOSSimulator && $0.observedState == .started }
+    }
+
     /// The device as last discovered, without discovering again.
     func knownDevice(_ deviceID: DeviceID) async -> DeviceDescriptor? {
         await deviceCatalog.snapshot().devices.first { $0.deviceID == deviceID }

@@ -197,4 +197,3 @@ struct TrailDaemonRunnerSourcesTests {
         )?.path == "/tmp/driver")
     }
 }
-
