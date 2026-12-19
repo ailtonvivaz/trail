@@ -182,6 +182,8 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
     let model: Model
     let hasCapture: Bool
     let isRecording: Bool
+    /// A detached window with the pointer away: the pills materialize out, leaving the row's space.
+    let hidden: Bool
     /// Gets the glass namespace of the container, so the app's pills can name their glass in it.
     let trailing: (Namespace.ID) -> Trailing
     @Environment(\.canvasDensity) private var density
@@ -199,11 +201,13 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
         model: Model,
         hasCapture: Bool = false,
         isRecording: Bool = false,
+        hidden: Bool = false,
         @ViewBuilder trailing: @escaping (Namespace.ID) -> Trailing
     ) {
         self.model = model
         self.hasCapture = hasCapture
         self.isRecording = isRecording
+        self.hidden = hidden
         self.trailing = trailing
     }
 
@@ -253,55 +257,58 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
             }
             .overlay {
                 GlassEffectContainer(spacing: 8) {
-                    HStack(spacing: 8) {
-                        if let runningScenario {
-                            ScenarioControlPill(
-                                run: runningScenario,
-                                glass: ("system", glass),
-                                isStopping: model.presence.isStoppingScenario,
-                                nudge: model.presence.nudgeCount,
-                                open: model.openScenario.map { open in { open(runningScenario) } },
-                                stop: { model.presence.stopScenario() }
-                            )
-                            // A bar's text stops growing where the system's bars do.
-                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                            if fit.showsNormalCapture {
-                                trailing(glass)
-                            }
-                        } else if let agent = controllingAgent {
-                            AgentControlPill(
-                                holder: agent,
-                                glass: ("system", glass),
-                                showsName: fit.agent.showsName,
-                                showsVerb: fit.agent.showsVerb,
-                                nudge: model.presence.nudgeCount
-                            ) {
-                                if watchedTrail != nil {
-                                    model.perform(.surface(.takeOver))
-                                } else {
-                                    model.presence.takeOver()
+                    if !hidden {
+                        HStack(spacing: 8) {
+                            if let runningScenario {
+                                ScenarioControlPill(
+                                    run: runningScenario,
+                                    glass: ("system", glass),
+                                    isStopping: model.presence.isStoppingScenario,
+                                    nudge: model.presence.nudgeCount,
+                                    open: model.openScenario.map { open in { open(runningScenario) } },
+                                    stop: { model.presence.stopScenario() }
+                                )
+                                // A bar's text stops growing where the system's bars do.
+                                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                                if fit.showsNormalCapture {
+                                    trailing(glass)
                                 }
-                            }
-                            if fit.agent.showsCapture {
-                                trailing(glass)
-                            }
-                        } else {
-                            systemPill
-                                .disabled(!controls.acceptsInput)
-                            if controls.canRotate {
-                                rotationPill(controls)
+                            } else if let agent = controllingAgent {
+                                AgentControlPill(
+                                    holder: agent,
+                                    glass: ("system", glass),
+                                    showsName: fit.agent.showsName,
+                                    showsVerb: fit.agent.showsVerb,
+                                    nudge: model.presence.nudgeCount
+                                ) {
+                                    if watchedTrail != nil {
+                                        model.perform(.surface(.takeOver))
+                                    } else {
+                                        model.presence.takeOver()
+                                    }
+                                }
+                                if fit.agent.showsCapture {
+                                    trailing(glass)
+                                }
+                            } else {
+                                systemPill
                                     .disabled(!controls.acceptsInput)
-                            }
-                            if showsPoses, !shown.isEmpty {
-                                bodyPill(controls, poses: shown, fit: fit.fold)
-                                    .disabled(!controls.acceptsInput)
-                            }
-                            if fit.showsNormalCapture {
-                                trailing(glass)
+                                if controls.canRotate {
+                                    rotationPill(controls)
+                                        .disabled(!controls.acceptsInput)
+                                }
+                                if showsPoses, !shown.isEmpty {
+                                    bodyPill(controls, poses: shown, fit: fit.fold)
+                                        .disabled(!controls.acceptsInput)
+                                }
+                                if fit.showsNormalCapture {
+                                    trailing(glass)
+                                }
                             }
                         }
                     }
                 }
+                .environment(\.controlPillMaterializes, hidden)
             }
             .animation(.smooth(duration: 0.25), value: fit)
             .animation(.smooth, value: controls.foldability)

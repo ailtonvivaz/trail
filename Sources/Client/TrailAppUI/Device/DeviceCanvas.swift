@@ -6,10 +6,14 @@ import TrailMirror
 public struct DeviceCanvasLayout: Equatable {
     public var spacing: CGFloat
     public var padding: EdgeInsets
+    /// A window with no title bar or background of its own around the device: the device takes
+    /// the height that fits it and the controls sit right under it.
+    public var window: DeviceCanvasWindow?
 
-    public init(spacing: CGFloat, padding: EdgeInsets) {
+    public init(spacing: CGFloat, padding: EdgeInsets, window: DeviceCanvasWindow? = nil) {
         self.spacing = spacing
         self.padding = padding
+        self.window = window
     }
 
     /// Space around the header, the mirror and the device controls.
@@ -48,6 +52,19 @@ public struct DeviceCanvasLayout: Equatable {
     }
 }
 
+/// How a device's own window draws the canvas.
+public struct DeviceCanvasWindow: Equatable {
+    /// The pointer is away: the controls leave (they materialize out).
+    public var controlsHidden: Bool
+    /// The window is see-through: the pills use regular glass, readable on any desktop.
+    public var regularGlass: Bool
+
+    public init(controlsHidden: Bool = false, regularGlass: Bool = false) {
+        self.controlsHidden = controlsHidden
+        self.regularGlass = regularGlass
+    }
+}
+
 /// One layout for every device state, so the shell never moves or resizes between off,
 /// booting and live: the app's header, the device (2D, or 3D over the whole canvas for a
 /// foldable) with the ladder's notices, the status pill and the cable notice over it, and the
@@ -83,6 +100,8 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
     }
 
     private var isLive: Bool { model.showsLiveScreen }
+    /// A foldable's 3D model fills the canvas, so the device has no height of its own to fit.
+    private var showsThreeD: Bool { model.canvasFoldDriver?.mirror.isThreeDMounted == true }
 
     /// The layout with room beside the shell for its buttons' icons; the 3D model (a foldable)
     /// draws none beside it.
@@ -112,8 +131,8 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
             VStack(spacing: layout.spacing) {
                 slots.header()
 
-                screen
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                shell
+                    .frame(maxWidth: .infinity, maxHeight: layout.window == nil || showsThreeD ? .infinity : nil)
                     .onGeometryChange(for: CGRect.self) { proxy in
                         proxy.frame(in: .named(Self.canvasSpace))
                     } action: { frame in
@@ -124,7 +143,8 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
                 DeviceControls(
                     model: model,
                     hasCapture: slots.hasTrailingCapture,
-                    isRecording: slots.isRecording
+                    isRecording: slots.isRecording,
+                    hidden: layout.window?.controlsHidden ?? false
                 ) { glass in
                     slots.trailingPills(glass: glass)
                 }
@@ -143,7 +163,10 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
                 }
             }
             .padding(layout.padding)
+            // The device keeps its fitted height: what is left over goes under the controls.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: layout.window != nil && !showsThreeD ? .top : .center)
         }
+        .environment(\.controlPillRegularGlass, layout.window?.regularGlass ?? false)
         .environment(\.mirrorPaused, mirrorPaused)
         .deviceSurfaceDelay(isActive: model.canvasMirrorIsDown, after: DeviceSurfaceTiming.mirrorPauseDelay, isDue: $mirrorPaused)
         .animation(.smooth(duration: 0.3), value: mirrorPaused)
@@ -152,6 +175,19 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
             .easeInOut(duration: FoldMirrorController.fadeDuration),
             value: foldMirror?.threeDOpacity
         )
+    }
+
+    /// The device with what the app's own window adds around it.
+    @ViewBuilder
+    private var shell: some View {
+        let drawn = model.drawnShell
+        let fitted = layout.window != nil && !showsThreeD ? drawn?.aspect : nil
+        screen
+            .aspectRatio(fitted, contentMode: .fit)
+            .modifier(slots.shellDecoration(CanvasShellContext(
+                aspect: drawn?.aspect,
+                inset: drawn?.inset(in: screenArea?.size ?? .zero) ?? .zero
+            )))
     }
 
     private var screen: some View {

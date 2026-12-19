@@ -28,18 +28,30 @@ public struct ControlPill<Content: View>: View {
     }
 }
 
+extension EnvironmentValues {
+    /// The pills come and go as material (`.materialize`) instead of morphing: a detached window's
+    /// chrome hiding while the pointer is away.
+    @Entry public var controlPillMaterializes = false
+    /// The pills' glass: `.clear` everywhere but over a window with no background of its own,
+    /// where it is `.regular`, readable on any desktop.
+    @Entry public var controlPillRegularGlass = false
+}
+
 /// A glass pill of density-sized controls; a pill with a slider keeps the same height as the others.
 struct ControlPillControlGroupStyle: ControlGroupStyle {
     var glass: (id: String, namespace: Namespace.ID)?
     var axis: Axis = .horizontal
     @Environment(\.canvasDensity) private var density
+    @Environment(\.controlPillMaterializes) private var materializes
+    @Environment(\.controlPillRegularGlass) private var regularGlass
 
     @ViewBuilder
     func makeBody(configuration: Configuration) -> some View {
         let pill = stack(configuration)
         .buttonStyle(ControlPillButtonStyle())
         .padding(4)
-        .glassEffect(.clear)
+        .glassEffect(regularGlass ? .regular : .clear)
+        .glassEffectTransition(materializes ? .materialize : .matchedGeometry)
         if let glass {
             pill.glassEffectID(glass.id, in: glass.namespace)
         } else {

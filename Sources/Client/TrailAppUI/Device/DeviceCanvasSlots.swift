@@ -19,6 +19,7 @@ public protocol DeviceCanvasSlots {
     associatedtype TrailingPills: View = EmptyView
     associatedtype ScreenInput: View = EmptyView
     associatedtype FoldInput: View = EmptyView
+    associatedtype ShellDecoration: ViewModifier = EmptyModifier
 
     /// Above the device (the Desktop: the app pill).
     @ViewBuilder func header() -> Header
@@ -48,6 +49,17 @@ public protocol DeviceCanvasSlots {
     @ViewBuilder func screenInput(_ screen: CanvasScreenContext) -> ScreenInput
     /// The layer that takes input over the 3D mirror of a foldable, as big as the canvas.
     @ViewBuilder func foldInput(_ fold: CanvasFoldContext) -> FoldInput
+    /// Around the 2D device, for what a window of its own adds to it (the Desktop: dragging the
+    /// window by the shell, and resizing it by the device's corners).
+    func shellDecoration(_ shell: CanvasShellContext) -> ShellDecoration
+}
+
+/// The 2D device as `shellDecoration` sees it.
+public struct CanvasShellContext {
+    /// The shell's width over its height as held; nil until its artwork resolves.
+    public let aspect: CGFloat?
+    /// Room the view keeps between its edge and the shell's, on each side, for the buttons' icons.
+    public let inset: CGSize
 }
 
 /// The live 2D screen as a slot sees it: the viewport the picture is fitted in, where it lands,
@@ -81,6 +93,10 @@ public struct CanvasFoldContext {
 public struct DeviceControlsOverhang: PreferenceKey {
     public static let defaultValue: CGFloat = 0
     public static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+extension DeviceCanvasSlots where ShellDecoration == EmptyModifier {
+    public func shellDecoration(_ shell: CanvasShellContext) -> EmptyModifier { EmptyModifier() }
 }
 
 extension DeviceCanvasSlots {

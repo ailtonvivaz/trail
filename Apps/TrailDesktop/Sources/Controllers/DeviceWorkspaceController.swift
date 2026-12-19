@@ -176,16 +176,8 @@ final class DeviceWorkspaceController {
     /// `HeldDeviceView` lays out) and the room its hardware buttons take beside it. The one source
     /// the main window sizes itself from; nil until the device's shell has resolved.
     var drawnShape: DrawnDeviceShape? {
-        guard let frame = deviceFrame.frame, frame.frameSize.width > 0, frame.frameSize.height > 0 else { return nil }
-        let shellTurns = frame.screenGeometry.isFoldable ? 0 : frame.screenGeometry.contentRotation.rawValue
-        let net = ((heldQuarterTurns ?? shellTurns) - shellTurns + 4) % 4
-        let size = frame.frameSize
-        let aspect = net.isMultiple(of: 2) ? size.width / size.height : size.height / size.width
-        return DrawnDeviceShape(
-            deviceID: device.id,
-            aspect: aspect,
-            buttonRoom: frame.horizontalButtonRoom(netQuarterTurns: net)
-        )
+        guard let shell = drawnShell else { return nil }
+        return DrawnDeviceShape(deviceID: device.id, aspect: shell.aspect, buttonRoom: shell.buttonRoom)
     }
 
     /// Whether the lit screen shows wider than tall on the canvas, however the interface is
