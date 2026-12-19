@@ -1,6 +1,7 @@
 import Foundation
 @preconcurrency import AVFoundation
 import Testing
+import TrailClient
 @testable import TrailMirror
 
 @Suite("Mirror stream lifecycle")
@@ -45,6 +46,26 @@ struct ScreenStreamLifecycleTests {
         #expect(!ScreenStreamPresentationState.connecting(attempt: 1).acceptsInput)
         #expect(!ScreenStreamPresentationState.reconnecting(attempt: 1).acceptsInput)
         #expect(!ScreenStreamPresentationState.closed.acceptsInput)
+    }
+
+    @MainActor
+    @Test("Losing the stream acknowledgment recovers the daemon without repeating input")
+    func lostCommandAcknowledgment() async {
+        let host = CommandHost()
+        let session = MirrorStreamSession(deviceID: "ios:first", host: host)
+        await #expect(throws: CommandHost.lostReply) {
+            try await session.sendCommand(.type("X"), over: host)
+        }
+        #expect(await host.events == [.stream(.type("X")), .ensureDaemon])
+    }
+
+    @MainActor
+    @Test("A command issued before the stream opens uses the finite route once")
+    func commandBeforeOpening() async throws {
+        let host = CommandHost()
+        let session = MirrorStreamSession(deviceID: "ios:first", host: host)
+        try await session.sendCommand(.back)
+        #expect(await host.events == [.ensureDaemon, .finite(.back)])
     }
 
     @MainActor
@@ -99,6 +120,34 @@ struct ScreenStreamLifecycleTests {
 
         bridge.detach(mounted)
         #expect(!bridge.isCurrentTarget(generation: 3))
+    }
+}
+
+private actor CommandHost: MirrorStreamHosting, MirrorCommandStream {
+    enum Event: Equatable {
+        case stream(ScreenStreamCommand)
+        case ensureDaemon
+        case finite(ScreenStreamCommand)
+    }
+
+    static let lostReply = TrailClientError(code: .daemonUnavailable, message: "Lost reply.", retryable: true)
+    private(set) var events: [Event] = []
+
+    func openScreenStream(deviceID _: String) async throws -> ScreenStream {
+        throw Self.lostReply
+    }
+
+    func sendCommand(_ command: ScreenStreamCommand) async throws {
+        events.append(.stream(command))
+        throw Self.lostReply
+    }
+
+    func ensureDaemon() async throws {
+        events.append(.ensureDaemon)
+    }
+
+    func performFinite(_ command: ScreenStreamCommand, deviceID _: String, after _: any Error) async throws {
+        events.append(.finite(command))
     }
 }
 
