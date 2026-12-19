@@ -27,6 +27,17 @@ public struct DeviceDrawnShell: Equatable, Sendable {
         )
     }
 
+    /// The height the 2D device's view takes in a view `width` wide (`DeviceShellFit`): a window of its
+    /// own is sized from it, so it opens with no room left over under the controls.
+    public func fittedHeight(forWidth width: CGFloat) -> CGFloat {
+        DeviceShellFit.height(forWidth: width, aspect: aspect, buttonRoom: buttonRoom)
+    }
+
+    /// The view width whose fitted height is `height`.
+    public func fittedWidth(forHeight height: CGFloat) -> CGFloat {
+        height * aspect + buttonRoom * 2
+    }
+
     /// What the view keeps between its edge and the shell's, beside the shell, in a view `size`
     /// wide: the mirror caps the room at 6% of the width (`DeviceShellView`).
     public func inset(in size: CGSize) -> CGSize {

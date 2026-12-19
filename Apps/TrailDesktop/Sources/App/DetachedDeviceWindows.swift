@@ -177,24 +177,25 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
             return
         }
 
-        let frameSize = workspace.deviceFrame.frame?.frameSize ?? CGSize(width: 300, height: 640)
-        let upright = frameSize.width / max(frameSize.height, 1)
-        let long: CGFloat = 640
-        let shell = workspace.screenShowsWide
-            ? NSSize(width: long, height: long * upright)
-            : NSSize(width: long * upright, height: long)
-        let base = NSSize(
-            width: max(shell.width, 300) + sideMargin * 2,
-            height: shell.height + Self.controlsHeight + chrome.topChrome
+        // The device takes the height its width gives it (`DeviceShellFit`) and the controls sit under
+        // it: the window is as tall as that and no taller, so no room is left over.
+        let upright = workspace.deviceFrame.frame.map { $0.frameSize.width / max($0.frameSize.height, 1) } ?? 300.0 / 640
+        let held = workspace.drawnShape ?? DrawnDeviceShape(
+            deviceID: workspace.device.id,
+            aspect: workspace.screenShowsWide ? 1 / upright : upright,
+            buttonRoom: 0
         )
+        let shell = DeviceDrawnShell(aspect: held.aspect, buttonRoom: held.buttonRoom)
+        let chromeHeight = Self.controlsHeight + chrome.topChrome
         let minHeight: CGFloat = workspace.screenShowsWide ? 260 : 380
         minimum.size = CGSize(width: minWidth, height: minHeight)
         guard resizesWindow else { return }
 
-        let scale = visibleHeight * 0.8 / max(base.width, base.height)
+        let targetHeight = visibleHeight * 0.8
+        let width = max(shell.fittedWidth(forHeight: targetHeight - chromeHeight) + sideMargin * 2, minWidth)
         let size = NSSize(
-            width: max(base.width * scale, minWidth),
-            height: max(base.height * scale, minHeight)
+            width: width,
+            height: max(chromeHeight + shell.fittedHeight(forWidth: width - sideMargin * 2), minHeight)
         )
         guard turning else {
             window.setContentSize(size)
@@ -236,7 +237,10 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
                 guard let current = self.shapes[deviceID], current != previous else { return }
                 // Only a turn or a fold changes the window's size; a new shell or a rename only
                 // refreshes the minimum, so a window the owner made smaller stays as they left it.
-                let reshapes = previous.map { $0.wide != current.wide || $0.foldable != current.foldable } ?? true
+                // The window is sized from the shell, so it also fits once the first shell resolves.
+                let reshapes = previous.map {
+                    $0.wide != current.wide || $0.foldable != current.foldable || ($0.frame == nil && current.frame != nil)
+                } ?? true
                 self.fit(window, workspace: workspace, minimum: minimum, chrome: chrome, turning: true, resizesWindow: reshapes)
             }
         }

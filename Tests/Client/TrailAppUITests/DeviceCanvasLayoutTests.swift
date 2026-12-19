@@ -35,3 +35,13 @@ struct DeviceShellFitTests {
         #expect(DeviceShellFit.height(forWidth: 100, aspect: 0.5, buttonRoom: 18) == (100 - 12) / 0.5)
     }
 }
+
+@Suite("Device drawn shell sizing")
+struct DeviceDrawnShellSizingTests {
+    @Test("A width and the height it gives agree both ways")
+    func widthAndHeightAgree() {
+        let shell = DeviceDrawnShell(aspect: 0.5, buttonRoom: 18)
+        let width = shell.fittedWidth(forHeight: 700)
+        #expect(abs(shell.fittedHeight(forWidth: width) - 700) < 0.001)
+    }
+}
