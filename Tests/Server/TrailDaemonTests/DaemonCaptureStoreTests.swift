@@ -209,6 +209,29 @@ struct DaemonCaptureStoreTests {
         #expect(receipt.progress == nil)
     }
 
+    @Test("A render whose file cannot be confirmed ends with a failed receipt, not a render left open")
+    func unconfirmedExport() throws {
+        let root = try Self.temporaryDirectory()
+        defer { Self.remove(root) }
+        let store = DaemonCaptureStore(directory: root, exportsDirectory: root.appendingPathComponent("exports"))
+        let (id, folder) = try store.makePackage(createdAt: Date())
+        let capture = DaemonCaptureStatus(resting: Self.manifest(id: id), directory: folder)
+        var history = DaemonCaptureExports(store: store)
+        let job = try history.begin(capture, exportID: nil)
+        let missing = DaemonCaptureExport(
+            captureID: id, kind: .image, file: job.folder.appendingPathComponent("Example.png"), width: 1, height: 1,
+            byteCount: 1, codec: nil, durationNanoseconds: nil, frames: nil, exportID: job.exportID
+        )
+
+        let error = try #require(throws: TrailError.self) { try history.finish(job, result: missing) }
+        #expect(error.code == .internal)
+        #expect(!history.isExporting(id))
+        let receipt = try #require(DaemonCaptureExports(store: store).includingExports(capture).exports?.first)
+        #expect(receipt.exportID == job.exportID)
+        #expect(receipt.phase == .failed)
+        #expect(receipt.result == nil)
+    }
+
     @Test("A replacement package at the original path cannot inherit an active export")
     func replacedExportSource() throws {
         let root = try Self.temporaryDirectory()

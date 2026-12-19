@@ -182,7 +182,19 @@ struct DaemonCaptureExports: Sendable {
             package: package.path, source: source, kind: capture.manifest.kind,
             capturedAt: capture.manifest.createdAt, reservation: reservation, status: status
         ), at: 0)
-        try save(receipts, for: captureID)
+        do {
+            try save(receipts, for: captureID)
+        } catch {
+            // Without its receipt the reserved folder would refuse a retry with the same export ID.
+            do {
+                try FileManager.default.removeItem(at: folder)
+            } catch let cleanup {
+                Self.logger.debug(
+                    "Unreceipted export folder kept", ["capture": .id(captureID), "error.type": .type(of: cleanup)]
+                )
+            }
+            throw error
+        }
         active[folder] = job
         changes.notifyAll()
         return job
@@ -206,6 +218,10 @@ struct DaemonCaptureExports: Sendable {
             guard package.path == receipt.package, let source = receipt.source, Identity(at: package) == source,
                   result.kind == receipt.kind, result.exportID == job.exportID, result.captureID == job.captureID,
                   let output = Self.outputIdentity(result, in: job.folder, reservation: receipt.reservation) else {
+                // The render ended: its receipt is terminal even when the file cannot be confirmed.
+                receipt.status.phase = .failed
+                receipts.insert(receipt, at: 0)
+                try save(receipts, for: job.captureID)
                 throw TrailError(code: .internal, message: "The exported file could not be confirmed.")
             }
             receipt.output = output
