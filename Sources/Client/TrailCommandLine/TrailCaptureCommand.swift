@@ -1,4 +1,7 @@
 import ArgumentParser
+#if canImport(Darwin)
+import Darwin
+#endif
 import Foundation
 import TrailClient
 
@@ -376,23 +379,18 @@ struct CaptureExportCommand: AsyncParsableCommand {
         environment: TrailCommandEnvironment,
         json: Bool
     ) async throws -> CaptureExport {
+        let destination = try output.map { try absoluteOutputURL($0, relativeTo: environment.currentDirectory) }
+        // Avoid rendering a new gallery file for a known conflict. Publication still enforces
+        // exclusive creation if another writer claims the path during rendering.
+        if let destination, !force, FileManager.default.fileExists(atPath: destination.path) {
+            throw TrailScreenshotFile.alreadyExists(destination)
+        }
         let result = try await withTrailProgress(environment: environment, json: json, stage: "Exporting…") {
             try await environment.exportCapture(reference, options)
         }
         let export = result.export
-        guard let output else { return export }
-        let destination = try absoluteOutputURL(output, relativeTo: environment.currentDirectory)
-        let data: Data
-        do {
-            data = try Data(contentsOf: URL(fileURLWithPath: export.path))
-        } catch {
-            throw TrailClientError(
-                code: .internal,
-                message: "The export could not be read to copy it.",
-                details: [.init(key: "path", value: export.path)]
-            )
-        }
-        try environment.writeFile(data, destination, force)
+        guard let destination else { return export }
+        try copy(URL(fileURLWithPath: export.path), to: destination, force: force)
         return CaptureExport(
             captureID: export.captureID,
             kind: export.kind,
@@ -405,6 +403,33 @@ struct CaptureExportCommand: AsyncParsableCommand {
             frames: export.frames,
             captions: export.captions
         )
+    }
+
+    static func copy(_ source: URL, to destination: URL, force: Bool) throws {
+        #if canImport(Darwin)
+        // A same-volume clone shares the blocks until either file changes. It never replaces
+        // an existing destination. Other volumes and replacements use the atomic writer.
+        let descriptor = open(source.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        if descriptor >= 0 {
+            defer { _ = close(descriptor) }
+            var info = stat()
+            if fstat(descriptor, &info) == 0, info.st_mode & Darwin.S_IFMT == Darwin.S_IFREG,
+               fclonefileat(descriptor, AT_FDCWD, destination.path, 0) == 0 {
+                return
+            }
+        }
+        #endif
+        let data: Data
+        do {
+            data = try Data(contentsOf: source, options: .mappedIfSafe)
+        } catch {
+            throw TrailClientError(
+                code: .internal,
+                message: "The export could not be read to copy it.",
+                details: [.init(key: "path", value: source.path)]
+            )
+        }
+        try TrailScreenshotFile.write(data, to: destination, overwrite: force)
     }
 
     static func describe(_ export: CaptureExport) -> String {
