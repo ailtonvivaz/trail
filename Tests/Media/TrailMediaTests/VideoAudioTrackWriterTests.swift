@@ -69,8 +69,11 @@ struct VideoAudioTrackWriterTests {
             let duration = try await asset.load(.duration)
             #expect(duration == CMTime(value: 8, timescale: 1))
 
+            // Frame reordering makes the writer add an edit list. Undecoded samples carry media
+            // time; decoded pictures come in presentation time.
             var frames: [CMTime] = []
-            try Self.read(asset, video) { frames.append(CMSampleBufferGetPresentationTimeStamp($0)) }
+            let decoded: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+            try Self.read(asset, video, settings: decoded) { frames.append(CMSampleBufferGetPresentationTimeStamp($0)) }
             let expected = [0, 1, 4, 60, 62].map { CMTime(value: Int64($0), timescale: 8) }
             #expect(frames.filter { $0 < CMTime(value: 7999, timescale: 1000) }.sorted() == expected)
 

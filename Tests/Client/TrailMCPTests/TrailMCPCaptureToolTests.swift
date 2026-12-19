@@ -383,7 +383,7 @@ struct TrailMCPCaptureToolTests {
             return nil
         }.joined()
         let summary = try #require(export.sizeSummary)
-        #expect(text.contains(summary + "\nPlayback 10000 ms to 6000 ms (40.0% shorter, 1 edit)."))
+        #expect(text.contains(summary + " Playback 10000 ms to 6000 ms (40.0% shorter, 1 edit)."))
         #expect(text.contains("1 Scenario step, 1 failure, 1 cancellation."))
     }
 

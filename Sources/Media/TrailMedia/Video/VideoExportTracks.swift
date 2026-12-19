@@ -29,6 +29,8 @@ struct VideoExportTracks {
             // Edits come only from a plan that kept every stretch with sound. Anything else
             // that maps time (an unknown mapping) cannot carry the sound with it.
             guard timing.map == nil || timing.map is VideoTimeMap else { throw VideoExportIssue.audio }
+            // Sound inside a segment's own movie was never checked for silence.
+            guard video.audio != nil || timing.edits.isEmpty else { throw VideoExportIssue.audio }
             audio = await VideoAudioTrackWriter.attach(
                 file: video.folder.appendingPathComponent(source.file),
                 startNanoseconds: source.startNanoseconds,

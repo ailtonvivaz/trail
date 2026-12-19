@@ -10,6 +10,16 @@ public enum VideoSoundActivity {
     static let paddingNanoseconds: UInt64 = 100_000_000
     private static let analysisSampleRate = 16_000.0
 
+    /// True when a recorded movie carries its own sound track. That sound was never checked
+    /// for silence, so a recording with it keeps its timing.
+    public nonisolated(nonsending) static func hasSound(in files: [URL]) async throws -> Bool {
+        for file in files {
+            try Task.checkCancellation()
+            if try await !AVURLAsset(url: file).loadTracks(withMediaType: .audio).isEmpty { return true }
+        }
+        return false
+    }
+
     /// The audible stretches of `file`, laid at `startNanoseconds` on a recording of `duration`.
     /// Time the file does not cover counts as audible: nothing proves it silent.
     public nonisolated(nonsending) static func audibleRanges(

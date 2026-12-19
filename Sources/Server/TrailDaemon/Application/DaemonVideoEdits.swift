@@ -96,6 +96,10 @@ enum DaemonVideoEdits {
                         let length = min(duration - start, gap.durationNanoseconds)
                         protected.append(start ..< start + length)
                     }
+                } else if try await VideoSoundActivity.hasSound(
+                    in: segments.map { directory.appendingPathComponent($0.file) }
+                ) {
+                    protected.append(0 ..< duration)
                 }
                 for interruption in video.interruptions ?? [] {
                     let start = min(duration, interruption.startNanoseconds)

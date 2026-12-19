@@ -87,7 +87,8 @@ public struct VideoComposition {
                 )
             }
         }
-        let playback = complete
+        // Sound inside a segment's own movie was never checked for silence: it keeps its timing.
+        let playback = complete && (video.audio != nil || sound == nil)
             ? apply(timing, to: track, sound: soundTrack, hasSound: sound != nil)
             : VideoExportTiming()
         let duration = track.timeRange.end

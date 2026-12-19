@@ -113,7 +113,7 @@ public enum TrailSkill {
         "list_captures": "trail capture list",
         "get_capture": "trail capture show",
         "capture_screen": "trail capture image|video",
-        "transfer_capture": "trail capture import <path> | trail capture export <capture> [--mode <mode>] [--confirmed-pauses <start-end>] [--sensitivity balanced|strict] [--compact]",
+        "transfer_capture": "trail capture import|export [--mode <mode>] [--confirmed-pauses <start-end>] [--sensitivity balanced|strict] [--compact]",
         "delete_capture": "trail capture delete",
         "get_capture_settings": "trail capture settings",
         "set_capture_settings": "trail capture settings --device-sound on|off",
