@@ -3,6 +3,15 @@ extension SynchronizationEngine {
     struct ElementRead: Sendable {
         let sighting: ElementSighting
         let snapshot: PerceptionSnapshot?
+
+        /// The omitted part of the tree could contain the requested match, even if all the
+        /// candidates we did see were offscreen.
+        var inconclusiveMiss: Bool {
+            guard let snapshot,
+                  snapshot.truncated || snapshot.omittedElementCount > 0 || snapshot.projection != .canonical
+            else { return false }
+            return sighting.selection == .notFound || sighting.onScreenCandidateCount == 0
+        }
     }
 
     struct ElementWaitRun: Sendable {
@@ -70,13 +79,24 @@ extension SynchronizationEngine {
             let current: ElementRead
             do {
                 current = try await read()
+                if current.inconclusiveMiss {
+                    lastSnapshot = current.snapshot
+                    throw TrailError(
+                        code: .capabilityUnavailable,
+                        message: "An incomplete screen read cannot rule out a matching element.",
+                        retryable: true
+                    )
+                }
             } catch is CancellationError {
                 throw CancellationError()
             } catch let error as TrailError
                 where error.code == .timeout && clock.now() >= deadline
             {
+                lastReadError = error.code
                 return finish(.timedOut, at: clock.now())
             } catch let error as TrailError where error.isAbandonedRunnerRead {
+                lastReadError = error.code
+                previousFrame = nil
                 // The read outlived its own deadline but the Runner is still finishing it (a
                 // screen in transition answers slowly): nothing failed, the screen is just not
                 // readable yet. The next read waits its turn behind the late one.
@@ -95,12 +115,15 @@ extension SynchronizationEngine {
                     "element_wait_read_transient until=\(condition.until, privacy: .public) code=\(error.code, privacy: .public)"
                 )
                 lastReadError = error.code
+                previousFrame = nil
                 let now = clock.now()
                 let nextPoll = now.addingReportingOverflow(policy.pollIntervalNanoseconds)
                 let wake = min(deadline, nextPoll.overflow ? UInt64.max : nextPoll.partialValue)
                 if wake > now { try await clock.sleep(untilMonotonicNanoseconds: wake) }
                 continue
             } catch let error as TrailError where error.code == .observationStale {
+                lastReadError = error.code
+                previousFrame = nil
                 // A mutation (someone's tap) ran during the read: the read says nothing about
                 // the element, and the screen changing is what this wait waits through. Read
                 // again at the next poll.
@@ -127,6 +150,7 @@ extension SynchronizationEngine {
             // can take longer than the rest of the wait, and it is the freshest answer there is. No
             // other read starts after it (the loop's guard).
             observationCount += 1
+            lastReadError = nil
             if let snapshot = current.snapshot { lastSnapshot = snapshot }
 
             let sighting = current.sighting

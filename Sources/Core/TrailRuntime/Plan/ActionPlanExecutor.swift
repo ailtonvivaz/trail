@@ -457,8 +457,11 @@ public struct ActionPlanExecutor: Sendable {
     /// The wait could not read the screen (app gone, Session lost): a runtime failure with its own
     /// code, never an unmet condition.
     static func runtimeFailure(_ result: SynchronizationResult) -> Failure? {
-        guard result.terminal == .failed else { return nil }
-        let code = result.failureCode ?? .internal
+        // A timeout can retain an older sighting when the last read failed.
+        let unreadable = result.mode == .element && result.terminal == .timedOut
+            && (result.element == nil || result.failureCode != nil)
+        guard result.terminal == .failed || unreadable else { return nil }
+        let code = result.failureCode ?? (unreadable ? .timeout : .internal)
         return Failure(code: code.rawValue, message: "The wait could not read the screen (\(code.rawValue)).")
     }
 

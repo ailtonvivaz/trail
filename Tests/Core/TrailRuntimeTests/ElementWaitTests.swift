@@ -371,6 +371,30 @@ struct ElementWaitTests {
         #expect(run.observationCount == 1)
     }
 
+    @Test("A gap in the reads breaks the proof of a steady frame", arguments: [
+        TrailError(code: .observationStale, message: "Screen changed during the read."),
+        TrailError(code: .runnerUnavailable, message: "Read interrupted.", retryable: true),
+    ])
+    func interruptedStability(error: TrailError) async throws {
+        let condition = try ElementWaitCondition(query: ElementQuery(value: "Next"), until: .actionable)
+        let snapshot = try ElementWaitFixture.snapshot([.button(label: "Next")])
+        let clock = ElementWaitClock()
+        let run = try await SynchronizationEngine.observeElement(
+            condition: condition,
+            policy: try InputCompletionPolicy(mode: .element, timeoutMilliseconds: 300, pollIntervalMilliseconds: 100),
+            deadline: 300_000_000,
+            clock: clock,
+            read: {
+                if clock.now() == 100_000_000 { throw error }
+                return .init(sighting: .perception(condition.query, in: snapshot), snapshot: snapshot)
+            },
+            probeCoverage: { _ in .clear }
+        )
+        #expect(run.terminal == .timedOut)
+        #expect(run.outcome?.state == .present)
+        #expect(run.lastReadError == nil)
+    }
+
     @Test("A read made stale by a concurrent mutation is read again, not a failure")
     func staleReadRetries() async throws {
         let condition = try ElementWaitCondition(query: ElementQuery(value: "Next"), until: .appears)
@@ -465,6 +489,74 @@ struct ElementWaitTests {
         #expect(run.lastReadError == .capabilityUnavailable)
         #expect(run.failureCode == nil)
         #expect(run.outcome == nil)
+    }
+
+    @Test("A truncated tree cannot establish absence", arguments: [ElementWaitUntil.disappears, .appears, .actionable])
+    func truncatedMiss(until: ElementWaitUntil) async throws {
+        let partial = try ElementWaitFixture.snapshot([.button(label: "Other")], truncated: true)
+        let run = try await observeSnapshots([partial], until: until)
+        #expect(run.terminal == .timedOut)
+        #expect(run.lastReadError == .capabilityUnavailable)
+        #expect(run.outcome == nil)
+        #expect(run.lastSnapshot == partial)
+    }
+
+    @Test("A partial tree with only an offscreen match waits for a complete read of the screen")
+    func truncatedOffscreenMatch() async throws {
+        let partial = try ElementWaitFixture.snapshot([.button(label: "Done", y: 900)], truncated: true)
+        let complete = try ElementWaitFixture.snapshot([.button(label: "Done")])
+        let run = try await observeSnapshots([partial, complete], until: .disappears)
+        #expect(run.terminal == .timedOut)
+        #expect(run.lastReadError == nil)
+        #expect(run.outcome?.state == .present)
+    }
+
+    @Test("A complete read can confirm disappearance after a partial one")
+    func completeAfterTruncation() async throws {
+        let partial = try ElementWaitFixture.snapshot([.button(label: "Other")], truncated: true)
+        let complete = try ElementWaitFixture.snapshot([.button(label: "Other")])
+        let run = try await observeSnapshots([partial, complete], until: .disappears)
+        #expect(run.terminal == .satisfied)
+        #expect(run.lastSnapshot == complete)
+        #expect(run.outcome?.state == .notFound)
+    }
+
+    @Test("An on-screen match still establishes presence in a truncated tree")
+    func truncatedHit() async throws {
+        let partial = try ElementWaitFixture.snapshot([.button(label: "Done")], truncated: true)
+        let run = try await observeSnapshots([partial], until: .appears)
+        #expect(run.terminal == .satisfied)
+        #expect(run.outcome?.state == .present)
+    }
+
+    @Test("A failed final read keeps the last completed sighting and reports the read error")
+    func incompleteAfterMiss() async throws {
+        let complete = try ElementWaitFixture.snapshot([.button(label: "Other")])
+        let partial = try ElementWaitFixture.snapshot([.button(label: "Other")], truncated: true)
+        let run = try await observeSnapshots([complete, partial], until: .appears)
+        #expect(run.terminal == .timedOut)
+        #expect(run.outcome?.state == .notFound)
+        #expect(run.observationCount == 1)
+        #expect(run.lastReadError == .capabilityUnavailable)
+    }
+
+    private func observeSnapshots(
+        _ snapshots: [PerceptionSnapshot],
+        until: ElementWaitUntil
+    ) async throws -> SynchronizationEngine.ElementWaitRun {
+        let condition = try ElementWaitCondition(query: ElementQuery(value: "Done"), until: until)
+        let script = ElementSnapshotScript(snapshots)
+        return try await SynchronizationEngine.observeElement(
+            condition: condition,
+            policy: try InputCompletionPolicy(mode: .element, timeoutMilliseconds: 300, pollIntervalMilliseconds: 100),
+            deadline: 300_000_000,
+            clock: ElementWaitClock(),
+            read: {
+                let snapshot = try await script.next()
+                return .init(sighting: .perception(condition.query, in: snapshot), snapshot: snapshot)
+            },
+            probeCoverage: { _ in nil }
+        )
     }
 
     @Test("A session-ending retryable error still fails fast")
@@ -666,7 +758,8 @@ enum ElementWaitFixture {
     static func snapshot(
         _ nodes: [Node],
         id: String = "snapshot",
-        systemOwner: String? = nil
+        systemOwner: String? = nil,
+        truncated: Bool = false
     ) throws -> PerceptionSnapshot {
         let applicationID = "app.fixture"
         let geometry = try ScreenGeometry(
@@ -700,7 +793,9 @@ enum ElementWaitFixture {
             observation: PlatformPerceptionObservation(
                 applicationID: applicationID,
                 geometry: geometry,
-                nodes: platformNodes
+                nodes: platformNodes,
+                truncated: truncated,
+                truncationReason: truncated ? "node_limit" : nil
             ),
             request: PerceptionRequest(applicationID: applicationID),
             snapshotID: id,

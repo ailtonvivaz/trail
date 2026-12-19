@@ -44,6 +44,34 @@ struct ActionPlanExecutorTests {
         _ = await fixture.runtime.shutdown()
     }
 
+    @Test("An assertion reports the read failure even after an earlier miss", arguments: [
+        (TrailErrorCode?.none, false, TrailErrorCode.timeout),
+        (.some(.capabilityUnavailable), false, .capabilityUnavailable),
+        (.some(.runnerUnavailable), true, .runnerUnavailable),
+    ])
+    func unreadableAssertion(cause: TrailErrorCode?, earlierMiss: Bool, expected: TrailErrorCode) throws {
+        let unreadable = SynchronizationResult(
+            mode: .element,
+            terminal: .timedOut,
+            changed: false,
+            observationCount: earlierMiss ? 1 : 0,
+            timing: SynchronizationTiming(firstChangeNanoseconds: nil, settleNanoseconds: nil, totalNanoseconds: 200_000_000),
+            failureCode: cause,
+            element: earlierMiss ? ElementWaitOutcome(
+                until: .appears, satisfied: false, state: .notFound, matchedBy: nil, candidateCount: 0, element: nil
+            ) : nil
+        )
+        let outcome = try ActionPlanExecutor.verdict(
+            of: unreadable,
+            request: Self.elementWait("Continue"),
+            unmetCode: ActionPlanStepResult.Code.assertionFailed
+        )
+        #expect(outcome.failure == ActionPlanExecutor.Failure(
+            code: expected.rawValue,
+            message: "The wait could not read the screen (\(expected.rawValue))."
+        ))
+    }
+
     @Test("An element step waits for its target and fails with the wait's reason before any input")
     func implicitWait() async throws {
         let fixture = try Self.makeFixture()
