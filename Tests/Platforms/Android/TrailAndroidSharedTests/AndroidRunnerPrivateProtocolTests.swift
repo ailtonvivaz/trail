@@ -57,7 +57,7 @@ struct AndroidRunnerPrivateProtocolTests {
 
         #expect(AndroidRunnerHandshakeExpectation.product == "app.vivaz.trail.runner")
         #expect(AndroidRunnerHandshakeExpectation.platform == "android-emulator")
-        #expect(AndroidRunnerPrivateProtocol.version == ProtocolVersion(major: 0, minor: 1))
+        #expect(AndroidRunnerPrivateProtocol.version == ProtocolVersion(major: 0, minor: 2))
         #expect(
             AndroidRunnerArtifactIdentities.approved.protocolMajor
                 == AndroidRunnerPrivateProtocol.version.major,
@@ -74,8 +74,21 @@ struct AndroidRunnerPrivateProtocolTests {
             for: slashBearingClaims,
             secret: fixture.secret,
         )
-        #expect(canonicalAuthentication == "b7lwNE3hglXcgsX+V+xTv1VrwN6hf+AddKJTdH7USAM=")
-        #expect(slashBearingAuthentication == "4Q9QVRW824GupmsfOEXo3eubpAgc/0NfyVR7Q9hIThw=")
+        #expect(canonicalAuthentication == "59uel/queqovo5E/c5ZKXXKXyLUKaThyLc5NFENg5A0=")
+        #expect(slashBearingAuthentication == "WzDLd3cvr7VlaTCKTqTd66qSZci2QgTV9GfMJ5jjfyc=")
+    }
+
+    @Test("A screen reader batch without its monotonic sample cannot be placed on the host timeline")
+    func missingJournalTime() throws {
+        let body = Data("""
+            {"version":{"major":0,"minor":2},"type":"runner.screen-reader.events-result","requestID":"r1",
+             "payload":{"runnerInstanceID":"runner-1","entries":[],"next":0}}
+            """.utf8)
+        #expect(throws: AndroidRunnerPrivateProtocolError.malformedFrame) {
+            try AndroidRunnerPrivateProtocol.screenReaderEvents(
+                from: body, requestID: "r1", runnerInstanceID: "runner-1"
+            )
+        }
     }
 
     @Test("Accepts an exactly matching authenticated handshake")
@@ -215,7 +228,7 @@ struct AndroidRunnerPrivateProtocolTests {
 
         let wrongVersion = try fixture.handshakeBody(
             claims: fixture.validClaims,
-            envelopeVersion: ProtocolVersion(major: 0, minor: 2),
+            envelopeVersion: ProtocolVersion(major: 0, minor: 3),
         )
         #expect(captureProtocolError {
             _ = try AndroidRunnerPrivateProtocol.validateHandshake(
@@ -1234,6 +1247,7 @@ struct AndroidRunnerPrivateProtocolTests {
             "payload.claims.daemonBootID",
             "payload.claims.sessionID",
             "payload.claims.generationOrdinal",
+            "payload.elapsedRealtimeMs",
             "maximumControlBytes: \(AndroidRunnerPrivateProtocol.maximumControlFrameSize)",
             "maximumPerceptionResponseBytes: \(AndroidRunnerPrivateProtocol.maximumPerceptionFrameSize)",
             "maximumToolBytes: \(AndroidRunnerPrivateProtocol.maximumToolFrameSize)",
@@ -1468,7 +1482,7 @@ private struct Fixture {
             protocolVersion: mismatch == .protocolMajor
                 ? ProtocolVersion(major: 2, minor: 0)
                 : mismatch == .protocolMinor
-                ? ProtocolVersion(major: 0, minor: 2)
+                ? ProtocolVersion(major: 0, minor: 3)
                 : valid.protocolVersion,
             buildIdentity: mismatch == .buildIdentity ? "wrong-build" : valid.buildIdentity,
             artifactGeneration: mismatch == .artifactGeneration

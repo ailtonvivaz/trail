@@ -12,7 +12,7 @@ val runnerPackage = "app.vivaz.trail.runner"
 val runnerVersionCode = 1
 val runnerVersionName = "1.0.0"
 val protocolMajor = 0
-val protocolMinor = 1
+val protocolMinor = 2
 
 fun runnerInputFingerprint(root: File, buildInputs: Collection<File>): String {
   val digest = MessageDigest.getInstance("SHA-256")

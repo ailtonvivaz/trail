@@ -12,7 +12,7 @@ internal object RunnerProtocol {
   const val PRODUCT = "app.vivaz.trail.runner"
   const val PLATFORM = "android-emulator"
   const val MAJOR = 0
-  const val MINOR = 1
+  const val MINOR = 2
   const val MAXIMUM_CONTROL_BYTES = 1_048_576
   const val MAXIMUM_PERCEPTION_BYTES = 8_388_608
   const val MAXIMUM_TOOL_BYTES = 8_388_608

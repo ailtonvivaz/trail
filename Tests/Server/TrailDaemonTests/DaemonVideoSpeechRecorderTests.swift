@@ -101,6 +101,18 @@ struct DaemonVideoSpeechRecorderTests {
         #expect(device.written.withLock { $0 }.compactMap(\.speech?.text) == ["New"])
     }
 
+    @Test("a first and only phrase dropped while queued creates no caption")
+    func droppedBeforeAnyPlayback() async {
+        let device = Device()
+        let recorder = device.recorder()
+        let dropped = Self.phrase("Old", mark: 1, asked: 0.5, interrupted: true)
+        device.set([dropped])
+        await recorder.take([dropped])
+        let count = await recorder.finish()
+        #expect(count == 0)
+        #expect(device.written.withLock { $0 }.isEmpty)
+    }
+
     @Test("a device that tells no timing writes a phrase when the next piece of feedback comes")
     func noTiming() async {
         let device = Device()

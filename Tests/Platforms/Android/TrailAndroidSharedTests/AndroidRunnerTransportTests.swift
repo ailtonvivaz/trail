@@ -132,8 +132,8 @@ struct AndroidRunnerTransportTests {
 
     @Test("The Runner's ui.changed push is a signal, never a response, wherever it lands")
     func separatesUIChangedPush() async throws {
-        let push = Data(#"{"version":{"major":0,"minor":1},"type":"runner.ui.changed","payload":{"runnerInstanceID":"runner-1"}}"#.utf8)
-        let response = Data(#"{"version":{"major":0,"minor":1},"type":"runner.pong","requestID":"r1","payload":{"runnerInstanceID":"runner-1"}}"#.utf8)
+        let push = Data(#"{"version":{"major":0,"minor":2},"type":"runner.ui.changed","payload":{"runnerInstanceID":"runner-1"}}"#.utf8)
+        let response = Data(#"{"version":{"major":0,"minor":2},"type":"runner.pong","requestID":"r1","payload":{"runnerInstanceID":"runner-1"}}"#.utf8)
         let socket = ScriptedAndroidRunnerSocket(
             initialInbound: [
                 try AndroidRunnerPrivateProtocol.frame(body: push),
@@ -158,7 +158,7 @@ struct AndroidRunnerTransportTests {
 
     @Test("The Runner's regional.changed push is its own signal, never a response")
     func separatesRegionalChangedPush() async throws {
-        let push = Data(#"{"version":{"major":0,"minor":1},"type":"runner.regional.changed","payload":{"runnerInstanceID":"runner-1"}}"#.utf8)
+        let push = Data(#"{"version":{"major":0,"minor":2},"type":"runner.regional.changed","payload":{"runnerInstanceID":"runner-1"}}"#.utf8)
         let withRequest = Data(#"{"type":"runner.regional.changed","requestID":"r1","payload":{}}"#.utf8)
         #expect(AndroidRunnerPrivateProtocol.push(in: push) == .regionalChanged)
         #expect(AndroidRunnerPrivateProtocol.push(in: withRequest) == nil)
@@ -180,7 +180,7 @@ struct AndroidRunnerTransportTests {
 
     @Test("The Runner's settings.changed push is its own signal, never a response")
     func separatesSettingsChangedPush() async throws {
-        let push = Data(#"{"version":{"major":0,"minor":1},"type":"runner.settings.changed","payload":{"runnerInstanceID":"runner-1"}}"#.utf8)
+        let push = Data(#"{"version":{"major":0,"minor":2},"type":"runner.settings.changed","payload":{"runnerInstanceID":"runner-1"}}"#.utf8)
         let withRequest = Data(#"{"type":"runner.settings.changed","requestID":"r1","payload":{}}"#.utf8)
         #expect(AndroidRunnerPrivateProtocol.push(in: push) == .settingsChanged)
         #expect(AndroidRunnerPrivateProtocol.push(in: withRequest) == nil)
@@ -212,11 +212,11 @@ struct AndroidRunnerTransportTests {
         for (push, name) in cases {
             #expect(push.subscription.request == "runner.\(name).subscribe")
             #expect(push.subscription.answer == "runner.\(name).subscribed")
-            let body = Data(#"{"version":{"major":0,"minor":1},"type":"runner.\#(name).changed","payload":{"runnerInstanceID":"runner-1"}}"#.utf8)
+            let body = Data(#"{"version":{"major":0,"minor":2},"type":"runner.\#(name).changed","payload":{"runnerInstanceID":"runner-1"}}"#.utf8)
             #expect(AndroidRunnerPrivateProtocol.push(in: body) == push)
         }
 
-        let hinge = Data(#"{"version":{"major":0,"minor":1},"type":"runner.hinge.changed","payload":{"runnerInstanceID":"runner-1"}}"#.utf8)
+        let hinge = Data(#"{"version":{"major":0,"minor":2},"type":"runner.hinge.changed","payload":{"runnerInstanceID":"runner-1"}}"#.utf8)
         let socket = ScriptedAndroidRunnerSocket(
             initialInbound: [try AndroidRunnerPrivateProtocol.frame(body: hinge)],
         )

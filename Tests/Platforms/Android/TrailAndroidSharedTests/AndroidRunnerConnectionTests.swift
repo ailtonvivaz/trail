@@ -7,6 +7,76 @@ import TrailRuntimeTestSupport
 
 @Suite("Android Runner connection")
 struct AndroidRunnerConnectionTests {
+    @Test("Journal entries use the host clock and keep their start when the final timing arrives")
+    func speechTimebase() throws {
+        var timebase = AndroidRunnerJournalTimebase()
+        let first = try timebase.map(
+            journal(now: 5_000, start: 4_900),
+            at: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+        let update = try timebase.map(
+            journal(now: 5_400, start: 4_900, playback: 5_010, end: 5_200),
+            at: Date(timeIntervalSince1970: 1_700_000_000.420)
+        )
+        #expect(first.entries.first?.timeMs == 1_699_999_999_900)
+        #expect(first.entries.first?.endTimeMs == nil)
+        #expect(update.entries.first?.timeMs == first.entries.first?.timeMs)
+        #expect(first.entries.first?.startTimeMs == nil)
+        #expect(update.entries.first?.startTimeMs == 1_700_000_000_010)
+        #expect(update.entries.first?.endTimeMs == 1_700_000_000_200)
+    }
+
+    @Test("An announcement after the device clock changes uses a fresh host time sample")
+    func announcementTimebase() throws {
+        var timebase = AndroidRunnerJournalTimebase()
+        _ = try timebase.map(journal(now: 500, start: 200), at: Date(timeIntervalSince1970: 1_700_000_000))
+        let result = try timebase.map(
+            journal(now: 1_000, start: 1_000, mark: 2, kind: "announcement"),
+            at: Date(timeIntervalSince1970: 1_700_000_002)
+        )
+        #expect(result.entries.first?.timeMs == 1_700_000_002_000)
+    }
+
+    @Test("Invalid Runner clock readings are refused before conversion", arguments: [
+        (Int64.min, 0, 0), (Int64.max, 0, 0), (500, -1, 0),
+        (500, 501, 501), (500, 200, 199), (500, 200, Int64.max)
+    ] as [(Int64, Int64, Int64)])
+    func invalidSpeechTime(now: Int64, start: Int64, end: Int64) {
+        var timebase = AndroidRunnerJournalTimebase()
+        #expect(throws: AndroidRunnerPrivateProtocolError.malformedFrame) {
+            try timebase.map(
+                journal(now: now, start: start, end: end),
+                at: Date(timeIntervalSince1970: 1_700_000_000)
+            )
+        }
+    }
+
+    @Test("Playback fits between the request and the end", arguments: [Int64.min, 199, 401, Int64.max])
+    func invalidPlaybackStart(_ playback: Int64) {
+        var timebase = AndroidRunnerJournalTimebase()
+        #expect(throws: AndroidRunnerPrivateProtocolError.malformedFrame) {
+            try timebase.map(
+                journal(now: 500, start: 200, playback: playback, end: 400),
+                at: Date(timeIntervalSince1970: 1_700_000_000)
+            )
+        }
+    }
+
+    private func journal(
+        now: Int64, start: Int64, playback: Int64? = nil, end: Int64? = nil,
+        mark: UInt64 = 1, kind: String = "utterance"
+    ) -> AndroidRunnerJournalBatch {
+        AndroidRunnerJournalBatch(
+            runnerInstanceID: "runner-1", elapsedRealtimeMs: now,
+            entries: [.init(
+                mark: mark, kind: kind, text: "Save", timeMs: start,
+                group: nil, priority: nil, packageName: nil,
+                interrupted: end == nil ? nil : false, startTimeMs: playback, endTimeMs: end
+            )],
+            next: mark, focus: nil
+        )
+    }
+
     @Test("Open authenticates, performs a functional ping, and shuts down once")
     func lifecycle() async throws {
         let clock = FakeRuntimeClock()

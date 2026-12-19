@@ -1,10 +1,8 @@
 package app.vivaz.trail.runner
 
 /**
- * How fast [TrailSpeechService] speaks a phrase. TalkBack sends its speech rate with every
- * request (`SynthesisRequest.speechRate`, 100 = normal), so the phrase forwarded to the device's
- * own voice and the paced queue both follow the rate the person picked in the screen reader;
- * otherwise the sound and TalkBack's cuts would stay at the normal rate.
+ * TalkBack supplies a speech rate with every request (100 = normal). The forwarded voice
+ * drives the queue. Only a device with no voice needs a synthetic duration.
  */
 internal object TrailSpeechPacing {
   const val NORMAL_RATE = 100
@@ -24,10 +22,37 @@ internal object TrailSpeechPacing {
   /** The multiplier `TextToSpeech.setSpeechRate` takes (1.0 = normal). */
   fun forwardedRate(requestRate: Int): Float = effectiveRate(requestRate) / NORMAL_RATE.toFloat()
 
+  fun forwardedVolume(requestVolume: Float): Float? =
+    requestVolume.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+
+  /** A missing engine callback must not hold TalkBack's queue indefinitely. */
+  fun watchdogMs(characters: Int, requestRate: Int): Int =
+    (durationMs(characters, requestRate) * 3 + 2_000).coerceIn(5_000, 26_000)
+
   /** How long the queue holds a phrase of [characters] at [requestRate]. */
   fun durationMs(characters: Int, requestRate: Int): Int {
     val atNormal = characters.toLong() * MS_PER_CHARACTER_AT_NORMAL_RATE
     val scaled = atNormal * NORMAL_RATE / effectiveRate(requestRate)
     return scaled.coerceIn(MIN_DURATION_MS.toLong(), MAX_DURATION_MS.toLong()).toInt()
+  }
+}
+
+/** Callbacks for a flushed request may arrive while the next request is playing. */
+internal class TrailSpeechPlayback(val mark: Long) {
+  val id = "trail-$mark"
+  @Volatile var finished = false
+    private set
+
+  @Synchronized
+  fun started(requestID: String?) {
+    if (!finished && id == requestID) RunnerScreenReaderJournal.markStarted(mark)
+  }
+
+  @Synchronized
+  fun finish(requestID: String?, interrupted: Boolean) {
+    if (finished || id != requestID) return
+    if (interrupted) RunnerScreenReaderJournal.markInterrupted(mark)
+    else RunnerScreenReaderJournal.markCompleted(mark)
+    finished = true
   }
 }

@@ -1,9 +1,27 @@
 package app.vivaz.trail.runner
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TrailSpeechPacingTest {
+  @Test
+  fun `forwarding preserves mute and the requested volume without forcing absent values`() {
+    assertNull(TrailSpeechPacing.forwardedVolume(Float.NaN))
+    assertNull(TrailSpeechPacing.forwardedVolume(Float.POSITIVE_INFINITY))
+    assertEquals(0f, TrailSpeechPacing.forwardedVolume(-1f))
+    assertEquals(0f, TrailSpeechPacing.forwardedVolume(0f))
+    assertEquals(0.75f, TrailSpeechPacing.forwardedVolume(0.75f))
+    assertEquals(1f, TrailSpeechPacing.forwardedVolume(1.1f))
+  }
+
+  @Test
+  fun `voice watchdog leaves room for playback and bounds a missing callback`() {
+    assertTrue(TrailSpeechPacing.watchdogMs(11, 100) > TrailSpeechPacing.durationMs(11, 100))
+    assertEquals(26_000, TrailSpeechPacing.watchdogMs(Int.MAX_VALUE, 1))
+  }
+
   @Test
   fun `paces a phrase at 65 ms a character at the normal rate`() {
     assertEquals(650, TrailSpeechPacing.durationMs(characters = 10, requestRate = 100))

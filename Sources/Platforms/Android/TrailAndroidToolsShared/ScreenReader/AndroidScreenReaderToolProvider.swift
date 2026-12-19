@@ -14,6 +14,10 @@ package enum TalkBackCommandPath: Sendable {
     case systemBack
 }
 
+package enum TalkBackFeedback: Equatable {
+    case speaking, ended(UInt64), followedByAnotherGroup
+}
+
 package extension AndroidToolsBacking {
 
     static func talkBackPath(
@@ -310,19 +314,22 @@ package extension AndroidToolsBacking {
         let clock = ContinuousClock()
         let started = clock.now
         var endedAt: ContinuousClock.Instant?
-        while clock.now - started < .milliseconds(6_000) {
+        var lastMark: UInt64?
+        waitForFeedback: while clock.now - started < .milliseconds(6_000) {
             let spoken = Self.spokenUtterances(events.entries)
             if spoken.isEmpty {
                 if clock.now - started >= silence { break }
             } else {
-                let group = spoken[0].group
-                let phrases = spoken.filter { $0.group == group }
-                let others = group == nil || spoken.contains { $0.group != group }
-                if others { break }
-                if phrases.allSatisfy({ $0.interrupted != nil }) {
-                    if let endedAt, clock.now - endedAt >= .milliseconds(500) { break }
-                    if endedAt == nil { endedAt = clock.now }
-                } else {
+                switch Self.feedback(spoken) {
+                case .followedByAnotherGroup:
+                    break waitForFeedback
+                case let .ended(mark):
+                    if mark != lastMark || endedAt == nil {
+                        lastMark = mark
+                        endedAt = clock.now
+                    }
+                    if let endedAt, clock.now - endedAt >= .milliseconds(500) { break waitForFeedback }
+                case .speaking:
                     endedAt = nil
                 }
             }
@@ -342,6 +349,20 @@ package extension AndroidToolsBacking {
                 utterances: utterances
             )
         )
+    }
+
+    /// An earlier hint may enter the journal after the command starts and be cut off by the
+    /// new feedback. A cut group does not complete the receipt while its replacement is playing.
+    static func feedback(_ spoken: [AndroidRunnerScreenReaderEvents.Entry]) -> TalkBackFeedback {
+        var remaining = spoken[...]
+        while let first = remaining.first {
+            let phrases = remaining.prefix { $0.mark == first.mark || (first.group != nil && $0.group == first.group) }
+            guard let last = phrases.last, phrases.allSatisfy({ $0.interrupted != nil }) else { return .speaking }
+            remaining = remaining.dropFirst(phrases.count)
+            if remaining.isEmpty { return .ended(last.mark) }
+            if last.interrupted == false { return .followedByAnotherGroup }
+        }
+        return .speaking
     }
 
     /// How long a receipt waits for the first phrase: 1 s, 3 s for a command that may open a
@@ -434,8 +455,7 @@ package extension AndroidToolsBacking {
         entries.filter { $0.kind == "utterance" && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
-    /// Trail's speech engine is TalkBack's voice: it gets a phrase when the voice begins it, so the
-    /// phrase's time is also when it was begun.
+    /// TalkBack can queue a request before the device voice begins playback, or drop it while queued.
     static func utterances(_ entries: [AndroidRunnerScreenReaderEvents.Entry]) -> [ScreenReaderUtterance] {
         spokenUtterances(entries).map { entry in
             let time = Date(timeIntervalSince1970: Double(entry.timeMs) / 1_000)
@@ -445,7 +465,7 @@ package extension AndroidToolsBacking {
                 mark: ScreenReaderSpeechMark(entry.mark),
                 group: entry.group,
                 interrupted: entry.interrupted,
-                startedAt: time,
+                startedAt: entry.startTimeMs.map { Date(timeIntervalSince1970: Double($0) / 1_000) },
                 endedAt: entry.endTimeMs.map { Date(timeIntervalSince1970: Double($0) / 1_000) }
             )
         }
