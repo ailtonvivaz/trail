@@ -189,6 +189,12 @@ enum IOSSimulatorInputPlan {
         let composed = text.precomposedStringWithCanonicalMapping
         plan.reserveCapacity(composed.unicodeScalars.count)
         for (offset, character) in composed.enumerated() {
+            // SwiftUI can submit a vertical text field on Return. Option-Return inserts a
+            // line break without leaving the field. Treat CRLF as one break before splitting scalars.
+            if character == "\n" || character == "\r" || character == "\r\n" {
+                plan.append(keystroke(for: .return, modifiers: [.option]))
+                continue
+            }
             for scalar in character.unicodeScalars {
                 guard let strokes = keystrokes(for: scalar) else {
                     throw untypeable(character, offset: offset)
@@ -263,7 +269,6 @@ enum IOSSimulatorInputPlan {
             return Keystroke(usage: 0x1E + UInt32(byte - 49), shifted: false)
         }
         if byte == 48 { return Keystroke(usage: 0x27, shifted: false) }
-        if byte == 10 || byte == 13 { return Keystroke(usage: 0x28, shifted: false) }
         if byte == 9 { return Keystroke(usage: 0x2B, shifted: false) }
         let punctuation: [UInt8: (UInt32, Bool)] = [
             32: (0x2C, false), 45: (0x2D, false), 95: (0x2D, true),
