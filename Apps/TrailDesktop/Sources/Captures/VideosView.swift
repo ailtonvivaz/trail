@@ -76,7 +76,26 @@ struct VideoDetail: View {
                         ))
                         if capture.capture.phase != .recording, let sound = capture.capture.video?.sound {
                             LabeledContent("captures.info.sound") {
-                                Text(sound.localizedState)
+                                if case let .recorded(track) = sound, let gaps = track.gaps, !gaps.isEmpty {
+                                    VStack(alignment: .trailing) {
+                                        Text("captures.info.interrupted")
+                                        ForEach(gaps.prefix(3), id: \.self) { gap in
+                                            Text(gap.localizedStretch)
+                                        }
+                                        if gaps.count > 3 {
+                                            DisclosureGroup("captures.more") {
+                                                ForEach(gaps.dropFirst(3), id: \.self) { gap in
+                                                    Text(gap.localizedStretch)
+                                                }
+                                            }
+                                        }
+                                        if track.gapsTruncated == true {
+                                            Text("app_data.truncated")
+                                        }
+                                    }
+                                } else {
+                                    Text(sound.localizedState)
+                                }
                             }
                         }
                     }
@@ -178,8 +197,12 @@ struct VideoDetail: View {
                     Toggle("captures.captions", isOn: $captions)
                         .help(Text("captures.captions_help"))
                 }
-                if library.exports[capture.id] != nil {
-                    ProgressView { Text("captures.exporting") }
+                if let export = library.exports[capture.id] {
+                    ProgressView(value: export.progress) {
+                        Text("captures.exporting")
+                    } currentValueLabel: {
+                        if let progress = export.progress { Text(progress, format: .percent.precision(.fractionLength(0))) }
+                    }
                 }
             }
             if let error = library.lastError {
@@ -680,6 +703,18 @@ extension CaptureInterruption {
         guard let durationMilliseconds else { return "captures.info.interrupted.ended \(start)" }
         let length = Duration.milliseconds(durationMilliseconds).formatted(
             .units(allowed: [.seconds], width: .narrow, fractionalPart: .show(length: 1))
+        )
+        return "captures.info.interrupted.gap \(length) \(start)"
+    }
+}
+
+extension CaptureAudioGap {
+    var localizedStretch: LocalizedStringResource {
+        let start = Duration.milliseconds(startMilliseconds).formatted(
+            .time(pattern: .minuteSecond(padMinuteToLength: 1, fractionalSecondsLength: 3))
+        )
+        let length = Duration.milliseconds(durationMilliseconds).formatted(
+            .units(allowed: [.seconds, .milliseconds], width: .narrow)
         )
         return "captures.info.interrupted.gap \(length) \(start)"
     }

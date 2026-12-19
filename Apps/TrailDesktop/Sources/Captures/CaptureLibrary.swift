@@ -70,16 +70,11 @@ enum GallerySurface {
 @MainActor
 @Observable
 final class CaptureLibrary {
-    /// An export running for a Capture: what share is written.
-    struct Export: Equatable {
-        var progress: Double
-    }
-
     private(set) var images: [DesktopCapture] = []
     private(set) var videos: [DesktopCapture] = []
     /// The video recording on each device, by device id.
     private(set) var recording: [String: String] = [:]
-    private(set) var exports: [String: Export] = [:]
+    private(set) var exports: [String: CaptureExportAttempt] = [:]
     private(set) var lastError: String?
     /// What the canvas toast announces; cleared when it leaves.
     private(set) var toast: CaptureToast?
@@ -186,6 +181,9 @@ final class CaptureLibrary {
                     guard case let .value(captures) = observed else { continue }
                     guard let self else { return }
                     self.all = captures
+                    for capture in captures where self.exports[capture.id] != nil {
+                        self.exports[capture.id]?.receive(capture)
+                    }
                     self.publish()
                 }
             } catch is CancellationError {
@@ -642,10 +640,15 @@ final class CaptureLibrary {
     func export(_ capture: DesktopCapture, options: CaptureExportOptions, to url: URL, reveal: Bool = true) async {
         guard let service, exports[capture.id] == nil else { return }
         lastError = nil
-        exports[capture.id] = Export(progress: 0)
+        let attempt = CaptureExportAttempt(capture: capture.capture)
+        exports[capture.id] = attempt
         defer { exports.removeValue(forKey: capture.id) }
         do {
-            let export = try await service.exportCapture(capture.reference, options: options)
+            let export = try await attempt.run(options: options) { request in
+                try await service.exportCapture(capture.reference, options: request)
+            } recover: {
+                try await self.recoverExport(attempt, of: capture, from: service)
+            }
             // `url` came from a save panel that already asked to replace; the previous file stays until the new one is whole.
             try CaptureFilePublisher.save(.file(URL(fileURLWithPath: export.path), consume: true), replacing: url)
             if reveal { NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -655,6 +658,24 @@ final class CaptureLibrary {
                 : error.localizedDescription
             DesktopLog.runtime.error("Capture export failed error=\(error: error)")
         }
+    }
+
+    private func recoverExport(
+        _ attempt: CaptureExportAttempt, of capture: DesktopCapture, from service: any DesktopCaptureServicing
+    ) async throws -> CaptureExportStatus? {
+        // A package opened outside the gallery is not part of the captures topic.
+        guard capture.inGallery else {
+            let value = try await service.readCapture(path: capture.capture.path)
+            return attempt.receipt(in: value)
+        }
+        for try await observed in await service.observeCaptures() {
+            try Task.checkCancellation()
+            guard case let .value(captures) = observed,
+                  let value = captures.first(where: { $0.id == capture.id }),
+                  let status = attempt.receipt(in: value) else { return nil }
+            if status.phase != .rendering { return status }
+        }
+        return nil
     }
 
     /// An image exported in its device frame or raw, as PNG data, for the clipboard or a file.
