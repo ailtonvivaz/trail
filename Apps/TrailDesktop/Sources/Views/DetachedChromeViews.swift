@@ -100,8 +100,12 @@ struct DetachedShellDecoration: ViewModifier {
                 // Behind the device, never around it: a window drag on a parent takes the clicks of
                 // everything inside (side buttons, screen). The shell's artwork takes no hits, so a
                 // press on the bezel falls through to this layer and moves the window.
+                // A foldable has no drawn shell: its 3D scene lies under this view and takes the touches
+                // and the hinge drags, so a layer here would swallow them.
                 .background {
-                    Color.clear.contentShape(.rect).gesture(WindowDragGesture())
+                    if shell.shell != nil {
+                        Color.clear.contentShape(.rect).gesture(WindowDragGesture())
+                    }
                 }
                 .overlay {
                     if chrome.transparent, let drawn = shell.shell {
