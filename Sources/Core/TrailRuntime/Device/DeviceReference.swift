@@ -92,6 +92,26 @@ public struct DeviceReferenceCatalog: Sendable {
         from devices: [DeviceDescriptor],
         scope: DeviceSelectionScope = .started
     ) throws -> DeviceDescriptor {
+        do {
+            return try match(selector, from: devices, scope: scope)
+        } catch let missing as TrailError where scope == .started && missing.code == .deviceNotFound {
+            // A selector that names a known device that is not started (an unplugged phone, a
+            // stopped simulator) says so, whatever form it takes, as a canonical ID already does.
+            let known: DeviceDescriptor
+            do {
+                known = try match(selector, from: devices, scope: .discovered)
+            } catch let other as TrailError where other.code == .deviceNotFound || other.code == .deviceAmbiguous {
+                throw missing
+            }
+            return try requireStarted(known, selector: selector)
+        }
+    }
+
+    private func match(
+        _ selector: String,
+        from devices: [DeviceDescriptor],
+        scope: DeviceSelectionScope
+    ) throws -> DeviceDescriptor {
         guard !selector.isEmpty else {
             throw invalidSelector(selector, reason: "empty")
         }

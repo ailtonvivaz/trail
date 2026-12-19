@@ -129,6 +129,30 @@ struct DeviceUsageTests {
         _ = await fixture.runtime.shutdown()
     }
 
+    @Test("An unplugged device in use keeps its ownership through the stopped-device watch")
+    func unpluggedKeepsOwnership() async throws {
+        let fixture = try await Fixture.make()
+        _ = try await fixture.use()
+
+        await fixture.adapter.setLivePowerState(.unavailable, of: fixture.deviceID)
+        await fixture.runtime.invalidateSession(
+            deviceID: fixture.deviceID,
+            reason: TrailError(code: .deviceChanged, message: "The cable came out.", retryable: true)
+        )
+        try await Fixture.eventually { await fixture.runtime.deviceUsage()[fixture.deviceID]?.state == .reconnecting }
+        try await fixture.waitForNoSession()
+
+        // Unplugged is not stopped: the power watch that lets go of a stopped device leaves a used one held.
+        await fixture.runtime.retireSessionsOfStoppedDevices()
+        #expect(fixture.registry.owns(fixture.deviceID))
+        #expect(await fixture.runtime.deviceUsage()[fixture.deviceID]?.requested == true)
+
+        // Released by the user, the device goes.
+        await fixture.runtime.releaseDevice(deviceID: fixture.deviceID)
+        #expect(!fixture.registry.owns(fixture.deviceID))
+        _ = await fixture.runtime.shutdown()
+    }
+
     @Test("Without a request nothing reopens a lost Session")
     func nothingReopensWithoutRequest() async throws {
         let fixture = try await Fixture.make()

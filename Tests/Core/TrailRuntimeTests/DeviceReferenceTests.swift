@@ -60,7 +60,7 @@ struct DeviceReferenceTests {
     }
 
     @Test(
-        "The lifecycle scope names a stopped device; the Session scope does not",
+        "The lifecycle scope names a stopped device; the Session scope refuses it as not started",
         arguments: ["canonical", "reference", "name", "platform"]
     )
     func lifecycleScopeAdmitsStoppedDevices(kind: String) throws {
@@ -81,9 +81,12 @@ struct DeviceReferenceTests {
         }
 
         #expect(try catalog.resolve(selector, from: [stopped, android], scope: .discovered) == stopped)
-        #expect(throws: TrailError.self) {
+        // Any form of the selector says the device is there but not started, never that it is unknown.
+        let error = #expect(throws: TrailError.self) {
             _ = try catalog.resolve(selector, from: [stopped, android])
         }
+        #expect(error?.code == .deviceNotReady)
+        #expect(error?.details.contains(.init(key: "deviceId", value: stopped.deviceID.rawValue)) == true)
     }
 
     @Test("A missing canonical ID cannot select another device by name")
