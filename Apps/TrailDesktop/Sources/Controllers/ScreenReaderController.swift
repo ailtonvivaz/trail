@@ -49,6 +49,9 @@ final class ScreenReaderController {
     /// last said it (TalkBack does not report it, so it is unknown until the first change).
     private(set) var rotorOption: String?
     private(set) var runningCommand: ScreenReaderCommand?
+    /// A second navigation click can arrive while the first receipt is collecting speech.
+    /// Keep only the latest direction. Never defer an activation onto a different item.
+    private var pendingNavigation: ScreenReaderCommand?
     /// The reader's speech rate on the device, in its own scale; nil where it cannot be read or set.
     private(set) var speechRate: ScreenReaderSpeechRate?
     /// The rate the slider was released on while the device applies it.
@@ -192,6 +195,7 @@ final class ScreenReaderController {
 
     func setEnabled(_ enabled: Bool) {
         guard pendingEnabled == nil, state?.enabled != enabled else { return }
+        pendingNavigation = nil
         pendingEnabled = enabled
         lastError = nil
         let revision = lifecycleRevision
@@ -211,13 +215,27 @@ final class ScreenReaderController {
     }
 
     func perform(_ command: ScreenReaderCommand) {
-        guard isEnabled, runningCommand == nil else { return }
+        guard isEnabled, pendingEnabled == nil else { return }
+        if let runningCommand {
+            let navigation: Set<ScreenReaderCommand> = [.first, .previous, .next, .last]
+            if navigation.contains(runningCommand), navigation.contains(command) {
+                pendingNavigation = command
+            }
+            return
+        }
         runningCommand = command
         lastError = nil
         lastCommandHadNoEffect = false
         let revision = lifecycleRevision
         Task {
-            defer { if revision == self.lifecycleRevision { self.runningCommand = nil } }
+            defer {
+                if revision == lifecycleRevision {
+                    runningCommand = nil
+                    let next = pendingNavigation
+                    pendingNavigation = nil
+                    if let next, lastError == nil { perform(next) }
+                }
+            }
             do {
                 let receipt = try await service.performScreenReaderCommand(deviceID: deviceID, command: command)
                 guard revision == lifecycleRevision else { return }
@@ -261,6 +279,7 @@ final class ScreenReaderController {
             availability = Self.unavailability(error) ?? .failed(PresentationError.map(error))
             await stopFollowing()
         case let .stale(error):
+            pendingNavigation = nil
             Self.logger.debug("screen_reader_state_stale error=\(error: error)")
         case .current, .gap:
             break
@@ -334,6 +353,7 @@ final class ScreenReaderController {
     }
 
     private func stopFollowing() async {
+        pendingNavigation = nil
         let speech = speechTask
         let cursor = cursorTask
         speechTask = nil
