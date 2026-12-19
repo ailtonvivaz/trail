@@ -181,7 +181,12 @@ struct DaemonMicrophoneTests {
         /// UDIDs of the simulators that booted before Core Audio last restarted.
         nonisolated let silenced: Set<String>
 
-        init(silenced: Set<String> = []) { self.silenced = silenced }
+        let duringInstall: @Sendable () async -> Void
+
+        init(silenced: Set<String> = [], duringInstall: @escaping @Sendable () async -> Void = {}) {
+            self.silenced = silenced
+            self.duringInstall = duringInstall
+        }
 
         nonisolated func simulatorsWithoutSound(udids: Set<String>) -> Set<String> {
             silenced.intersection(udids)
@@ -189,7 +194,8 @@ struct DaemonMicrophoneTests {
 
         func status() -> DaemonMicrophoneDriverStatus { current }
 
-        func install() throws -> DaemonMicrophoneDriverStatus {
+        func install() async throws -> DaemonMicrophoneDriverStatus {
+            await duringInstall()
             calls.append("install")
             current = .installed
             return current
@@ -227,6 +233,83 @@ struct DaemonMicrophoneTests {
         _ = try await app.microphoneDriverStatus()
         #expect(await ios.recordedEvents().map(\.stage) == [.discovery])
         #expect(await android.recordedEvents().isEmpty)
+        _ = await app.beginShutdown().value
+    }
+
+    @Test("A simulator that opens while the driver prompt is up is reported but never restarted",
+          arguments: [true, false])
+    func newSimulatorDuringAuthorization(explicitConfirmation: Bool) async throws {
+        let first = try DeviceDescriptor(
+            deviceID: deviceID, platform: .iOS, environment: .simulator, name: "iPhone", runtime: "iOS",
+            observedState: .started, bootIdentity: "first", observedMonotonicNanoseconds: 1
+        )
+        let other = try DeviceDescriptor(
+            deviceID: DeviceID(namespace: .iOSSimulator, nativeIdentifier: "OTHER"), platform: .iOS,
+            environment: .simulator, name: first.name, runtime: "iOS",
+            observedState: .started, bootIdentity: "other", observedMonotonicNanoseconds: 1
+        )
+        let adapter = FakeSessionAdapter(devices: [first])
+        let service = try DaemonRuntimeService(
+            daemonBootID: "boot", adapters: [adapter], clock: FakeRuntimeClock(now: 1_000), idGenerator: FakeIDGenerator()
+        )
+        let driver = FakeDriver(silenced: [other.deviceID.nativeIdentifier]) {
+            await adapter.setDevices([first, other])
+        }
+        let app = DaemonApplication(runtimeService: service, microphoneDriver: driver)
+        let report = try await app.changeMicrophoneDriver(
+            .install, restartSimulators: true,
+            confirmedSimulatorIDs: explicitConfirmation ? [first.deviceID.rawValue] : nil
+        )
+        #expect(report.simulatorsWithoutSound.map(\.deviceID) == [other.deviceID])
+        #expect(await adapter.recordedEvents().allSatisfy { $0.stage != .start && $0.stage != .stop })
+        _ = await app.beginShutdown().value
+    }
+
+    @Test("A stale confirmation stops before asking for a password or interrupting audio")
+    func staleDriverConfirmation() async throws {
+        let driver = FakeDriver()
+        let app = DaemonApplication(runtimeService: runtime, microphoneDriver: driver)
+        for restart in [true, false] {
+            do {
+                _ = try await app.changeMicrophoneDriver(.install, restartSimulators: restart, confirmedSimulatorIDs: [])
+                Issue.record("Unexpected driver change")
+            } catch let error as TrailError {
+                #expect(error.code == .confirmationRequired)
+            }
+        }
+        #expect(await driver.calls.isEmpty)
+        _ = await app.beginShutdown().value
+    }
+
+    @Test("A simulator another Trail holds blocks the driver change before authorization")
+    func occupiedSimulator() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func registry(_ pid: Int32) -> FileDeviceOwnershipRegistry {
+            FileDeviceOwnershipRegistry(
+                directory: directory, dataHome: directory.appendingPathComponent(String(pid)),
+                executable: directory.appendingPathComponent("traild"), buildIdentity: "uuid:test",
+                processID: pid, processIsAlive: { _ in true }
+            )
+        }
+        let other = registry(101)
+        let held = try other.acquire(deviceID)
+        defer { held.release() }
+        let adapter = FakeSessionAdapter(devices: await runtime.openSimulators())
+        let service = try DaemonRuntimeService(
+            daemonBootID: "boot", adapters: [adapter], clock: FakeRuntimeClock(now: 1_000),
+            idGenerator: FakeIDGenerator(), ownership: registry(202)
+        )
+        let driver = FakeDriver()
+        let app = DaemonApplication(runtimeService: service, microphoneDriver: driver)
+        do {
+            _ = try await app.changeMicrophoneDriver(.install, restartSimulators: true)
+            Issue.record("Unexpected driver change")
+        } catch let error as TrailError {
+            #expect(error.code == .deviceInUse)
+        }
+        #expect(await driver.calls.isEmpty)
         _ = await app.beginShutdown().value
     }
 

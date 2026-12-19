@@ -28,14 +28,15 @@ public extension TrailClient {
 
     /// Installs or removes Trail Microphone. Shows the macOS administrator prompt and restarts
     /// Core Audio, which interrupts sound on the Mac for a moment and leaves open simulators without
-    /// sound; `restartSimulators` restarts those afterwards.
+    /// sound. Pass the IDs shown at confirmation so the daemon can reject a stale list.
     func changeMicrophoneDriver(
         _ action: MicrophoneDriverAction,
-        restartSimulators: Bool = false
+        restartSimulators: Bool = false,
+        confirmedSimulatorIDs: [String]? = nil
     ) async throws -> MicrophoneDriverState {
         try await withEnsuredHostWire { wire in
             try await wire.changeMicrophoneDriver(
-                action, restartSimulators: restartSimulators,
+                action, restartSimulators: restartSimulators, confirmedSimulatorIDs: confirmedSimulatorIDs,
                 clientKind: clientKind, clientInstanceID: clientInstanceID
             )
         }
@@ -181,6 +182,7 @@ extension TrailClientWire {
     func changeMicrophoneDriver(
         _ action: MicrophoneDriverAction,
         restartSimulators: Bool,
+        confirmedSimulatorIDs: [String]? = nil,
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> MicrophoneDriverState {
@@ -215,6 +217,7 @@ extension OpenAPIWireClient {
     func changeMicrophoneDriver(
         _ action: MicrophoneDriverAction,
         restartSimulators: Bool,
+        confirmedSimulatorIDs: [String]? = nil,
         clientKind: TrailClientKind,
         clientInstanceID: String
     ) async throws -> MicrophoneDriverState {
@@ -227,7 +230,8 @@ extension OpenAPIWireClient {
                     clientKind: .init(rawValue: clientKind.rawValue) ?? .unknown,
                     clientInstanceId: clientInstanceID,
                     action: action == .install ? .install : .remove,
-                    restartSimulators: restartSimulators ? true : nil
+                    restartSimulators: restartSimulators ? true : nil,
+                    confirmedSimulatorIds: confirmedSimulatorIDs
                 ))
             ) {
             case let .ok(response):

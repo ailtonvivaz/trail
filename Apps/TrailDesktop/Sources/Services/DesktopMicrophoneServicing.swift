@@ -24,7 +24,8 @@ protocol DesktopMicrophoneServicing: Sendable {
     /// the daemon restarts the simulators the change left without sound.
     func changeMicrophoneDriver(
         _ action: MicrophoneDriverAction,
-        restartSimulators: Bool
+        restartSimulators: Bool,
+        confirmedSimulatorIDs: [String]
     ) async throws -> MicrophoneDriverState
 }
 
@@ -66,7 +67,8 @@ extension DesktopMicrophoneServicing {
 
     func changeMicrophoneDriver(
         _ action: MicrophoneDriverAction,
-        restartSimulators: Bool
+        restartSimulators: Bool,
+        confirmedSimulatorIDs: [String]
     ) async throws -> MicrophoneDriverState {
         throw DesktopMicrophoneUnavailable()
     }
@@ -125,8 +127,11 @@ extension TrailDesktopService: DesktopMicrophoneServicing {
 
     func changeMicrophoneDriver(
         _ action: MicrophoneDriverAction,
-        restartSimulators: Bool
+        restartSimulators: Bool,
+        confirmedSimulatorIDs: [String]
     ) async throws -> MicrophoneDriverState {
-        try await client.changeMicrophoneDriver(action, restartSimulators: restartSimulators)
+        try await client.changeMicrophoneDriver(
+            action, restartSimulators: restartSimulators, confirmedSimulatorIDs: confirmedSimulatorIDs
+        )
     }
 }

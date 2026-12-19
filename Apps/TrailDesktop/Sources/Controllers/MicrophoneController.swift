@@ -111,7 +111,8 @@ final class MicrophoneController {
     /// administrator password and interrupts the Mac's sound.
     var driverChange: MicrophoneDriverChange?
     /// The simulators open when the confirmation was prepared; they lose sound with the change.
-    private(set) var driverOpenSimulators: [String] = []
+    private var confirmationSimulators: [MicrophoneDriverState.Simulator] = []
+    var driverOpenSimulators: [String] { confirmationSimulators.map(\.name) }
     /// Installed, but Core Audio has not loaded it yet (a restart of the Mac may be needed).
     private(set) var driverNotLoaded = false
     /// The switch turns on once the installed driver shows up in the state.
@@ -402,7 +403,7 @@ final class MicrophoneController {
         Task { [weak self] in
             do {
                 let driver = try await service.microphoneDriver()
-                self?.driverOpenSimulators = driver.openSimulators.map(\.name)
+                self?.confirmationSimulators = driver.openSimulators
                 self?.driverChange = .installing(over: driver.status)
             } catch is CancellationError {
                 DesktopLog.application.debug("Microphone driver read cancelled")
@@ -425,9 +426,12 @@ final class MicrophoneController {
         isInstallingDriver = true
         pendingSimulating = true
         let service = self.service
+        let confirmedIDs = confirmationSimulators.map(\.deviceID)
         Task { [weak self] in
             do {
-                let status = try await service.changeMicrophoneDriver(.install, restartSimulators: restartSimulators)
+                let status = try await service.changeMicrophoneDriver(
+                    .install, restartSimulators: restartSimulators, confirmedSimulatorIDs: confirmedIDs
+                )
                 guard let self else { return }
                 isInstallingDriver = false
                 guard status.status == .installed else {

@@ -66,6 +66,8 @@ struct TrailMicrophoneDriverTests {
         #expect(!rig.executor.commands.contains { $0.arguments.contains("clang") })
         let script = try #require(rig.executor.commands.first { $0.executable == "/usr/bin/osascript" })
         #expect(script.arguments.joined().contains("ditto --noqtn"))
+        #expect(script.arguments.joined().contains("chmod -R u=rwX,go=rX"))
+        #expect(script.arguments.joined().contains("chmod 755"))
         // `launchctl kickstart` is refused under System Integrity Protection.
         #expect(script.arguments.joined().contains("/usr/bin/killall coreaudiod"))
         #expect(!script.arguments.joined().contains("kickstart"))

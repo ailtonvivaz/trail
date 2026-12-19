@@ -100,7 +100,8 @@ struct TrailClientMicrophoneWireTests {
         let api = MicrophoneAPIStub(driverStatus: .installed)
         let wire = OpenAPIWireClient(api: api)
         let installed = try await wire.changeMicrophoneDriver(
-            .install, restartSimulators: true, clientKind: .cli, clientInstanceID: "test-install"
+            .install, restartSimulators: true, confirmedSimulatorIDs: ["ios-simulator:A"],
+            clientKind: .cli, clientInstanceID: "test-install"
         )
         let simulator = MicrophoneDriverState.Simulator(deviceID: "ios-simulator:A", name: "iPhone A")
         #expect(installed == MicrophoneDriverState(
@@ -111,6 +112,7 @@ struct TrailClientMicrophoneWireTests {
         )
         #expect(await api.driverActions == [.install, .remove])
         #expect(await api.driverRestarts == [true, nil])
+        #expect(await api.driverConfirmations == [["ios-simulator:A"], nil])
     }
 
     @Test("Saving a loop returns its assigned identifier and the same collection the app observes")
@@ -183,6 +185,7 @@ private actor MicrophoneAPIStub: APIProtocol {
     private(set) var driverRead: Operations.GetMicrophoneDriver.Input?
     private(set) var driverActions: [Components.Schemas.MicrophoneDriverChangeRequest.ActionPayload] = []
     private(set) var driverRestarts: [Bool?] = []
+    private(set) var driverConfirmations: [[String]?] = []
 
     init(driverStatus: Components.Schemas.MicrophoneDriverState.StatusPayload = .missing) {
         self.driverStatus = driverStatus
@@ -205,6 +208,7 @@ private actor MicrophoneAPIStub: APIProtocol {
         case let .json(body):
             driverActions.append(body.action)
             driverRestarts.append(body.restartSimulators)
+            driverConfirmations.append(body.confirmedSimulatorIds)
         }
         let simulator = Components.Schemas.MicrophoneDriverSimulator(deviceId: "ios-simulator:A", name: "iPhone A")
         return .ok(.init(

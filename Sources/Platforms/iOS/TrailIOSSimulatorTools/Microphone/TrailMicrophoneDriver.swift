@@ -177,6 +177,10 @@ public actor TrailMicrophoneDriver {
                 "[ -z \"$(/usr/bin/find \"$T/b\" ! -type f ! -type d)\" ]",
                 "[ \"$(cd \"$T/b\" && /usr/bin/find . -type f -exec /usr/bin/shasum -a 256 {} + | LC_ALL=C /usr/bin/sort -k2)\" = \(Self.quoted(manifest)) ]",
                 "/usr/sbin/chown -R root:wheel \"$T/b\"",
+                // A private build may be owner-only. Core Audio must load the root-owned copy,
+                // and clients need to read its version after installation.
+                "/bin/chmod -R u=rwX,go=rX \"$T/b\"",
+                "/bin/chmod 755 \"$T/b/Contents/MacOS/\(Self.executableName)\"",
                 "/bin/mkdir -p \(Self.quoted(installDirectory.path))",
                 // Copy beside the installed driver first, so a failed copy keeps the old one.
                 "/bin/rm -rf \(Self.quoted(incoming.path))",

@@ -2017,7 +2017,7 @@ paths:
   /v0/microphone-driver-changes:
     post:
       operationId: changeMicrophoneDriver
-      description: Installs or removes Trail Microphone. Shows the macOS administrator prompt and restarts Core Audio, which interrupts sound on the Mac for a moment and leaves open simulators without sound until they restart (restartSimulators restarts them).
+      description: Installs or removes Trail Microphone. Shows the macOS administrator prompt and restarts Core Audio, which interrupts sound on the Mac for a moment and leaves open simulators without sound until they restart (restartSimulators applies only to simulators already open when requested).
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -13948,7 +13948,11 @@ components:
           description: install builds and installs the driver, or updates an older one. remove uninstalls it.
         restartSimulators:
           type: boolean
-          description: After the change, restart every open simulator that lost sound with it. Changing the driver restarts Core Audio, and an open iOS Simulator has no sound until it restarts. Defaults to false.
+          description: Restart only simulators open at request time that lost sound and are not held by another Trail. Defaults to false.
+        confirmedSimulatorIds:
+          type: array
+          items: { type: string }
+          description: IDs shown in the confirmation. If another simulator is already open, the change requires a new confirmation. An empty list confirms none. When omitted the daemon takes a snapshot before authorization.
     MicrophoneDriverSimulator:
       type: object
       additionalProperties: false

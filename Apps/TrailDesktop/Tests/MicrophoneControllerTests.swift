@@ -97,6 +97,24 @@ struct MicrophoneControllerTests {
         await controller.stop()
     }
 
+    @Test("Platforms sends the simulators shown at confirmation even if the live list changes")
+    func confirmedSimulators() async throws {
+        let service = FakeMicrophoneService()
+        let first = MicrophoneDriverState.Simulator(deviceID: "first", name: "iPhone")
+        let other = MicrophoneDriverState.Simulator(deviceID: "other", name: "iPhone")
+        service.driverBeforeChange = .init(status: .outdated, openSimulators: [first])
+        let controller = MicrophoneDriverController(service: service)
+        await controller.follow()
+        controller.confirmChange()
+        service.driverBeforeChange = .init(status: .outdated, openSimulators: [first, other])
+        await controller.follow()
+        #expect(controller.state?.openSimulators == [first, other])
+        #expect(controller.openSimulatorNames == [first.name])
+        controller.perform(.update, restartSimulators: true)
+        try await waitUntil { !controller.isWorking }
+        #expect(service.confirmations == [["first"]])
+    }
+
     @Test("After an install that restarts the simulator, the switch turns on once its sources arrive")
     func turnsOnAfterRestart() async throws {
         let service = FakeMicrophoneService()
@@ -106,8 +124,12 @@ struct MicrophoneControllerTests {
         try await waitUntil { controller.needsDriver }
 
         var sent = service.setEvents.makeAsyncIterator()
+        service.driverBeforeChange = .init(status: .missing, openSimulators: [.init(deviceID: "device", name: "iPhone")])
+        controller.setSimulating(true)
+        try await waitUntil { controller.driverChange != nil }
         controller.installDriverAndSimulate(restartSimulators: true)
         try await waitUntil { !controller.isInstallingDriver }
+        #expect(service.confirmations == [["device"]])
         #expect(controller.pendingSimulating == true, "The switch keeps its intent while the simulator boots.")
 
         service.send(state(sources: ["file", "speech", "silence"]))
@@ -238,14 +260,29 @@ private final class FakeMicrophoneService: DesktopMicrophoneServicing, @unchecke
         AsyncThrowingStream { $0.yield(.value(MicrophonePresetCollection(applicationID: applicationID, presets: []))) }
     }
 
+    var driverBeforeChange = MicrophoneDriverState(status: .missing)
+    private var recordedConfirmations: [[String]] = []
+    var confirmations: [[String]] { lock.withLock { recordedConfirmations } }
+
+    func microphoneDriver() async throws -> MicrophoneDriverState { driverBeforeChange }
+
+    func microphoneDriverChanges() async -> AsyncThrowingStream<DesktopObserved<MicrophoneDriverState>, any Error> {
+        AsyncThrowingStream {
+            $0.yield(.value(driverBeforeChange))
+            $0.finish()
+        }
+    }
+
     /// What a driver change answers; set it before the change.
     var driverAfterChange = MicrophoneDriverState(status: .installed)
 
     func changeMicrophoneDriver(
         _ action: MicrophoneDriverAction,
-        restartSimulators: Bool
+        restartSimulators: Bool,
+        confirmedSimulatorIDs: [String]
     ) async throws -> MicrophoneDriverState {
-        driverAfterChange
+        lock.withLock { recordedConfirmations.append(confirmedSimulatorIDs) }
+        return driverAfterChange
     }
 
     private let lock = NSLock()

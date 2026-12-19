@@ -3180,11 +3180,30 @@ private let deviceModelStore: DaemonDeviceModelStore
     /// fails leaves that simulator listed without sound.
     func changeMicrophoneDriver(
         _ action: DaemonMicrophoneDriverAction,
-        restartSimulators: Bool = false
+        restartSimulators: Bool = false,
+        confirmedSimulatorIDs: [String]? = nil
     ) async throws -> DaemonMicrophoneDriverReport {
         try requireAdmission()
         let driver = try requireMicrophoneDriver()
         defer { microphoneDriverSignal.notifyAll() }
+        // The confirmation, authorization prompt and restart can be minutes apart. A fresh
+        // report may narrow the restart list, but must never add a simulator to it.
+        let open = await runtimeService.openSimulators()
+        let initialIDs = Set(open.map(\.deviceID))
+        if let confirmedSimulatorIDs, !Set(initialIDs.map(\.rawValue)).isSubset(of: confirmedSimulatorIDs) {
+            throw TrailError(
+                code: .confirmationRequired,
+                message: "Another simulator opened. Review the open simulators and confirm the driver change again.",
+                retryable: false
+            )
+        }
+        if initialIDs.contains(where: { runtimeService.foreignHolder(of: $0) != nil }) {
+            throw TrailError(
+                code: .deviceInUse,
+                message: "Another Trail is using a simulator. Changing the driver would interrupt its audio.",
+                retryable: false
+            )
+        }
         let clock = ContinuousClock()
         var phaseStart = clock.now
         // Each phase can wait on the system (the password, Core Audio, CoreSimulator), so its duration is logged.
@@ -3210,10 +3229,17 @@ private let deviceModelStore: DaemonDeviceModelStore
         logPhase("driver")
         if restartSimulators {
             let silenced = await microphoneDriverReport(driver, status: status).simulatorsWithoutSound
+                .filter { initialIDs.contains($0.deviceID) }
             logPhase("discovery")
             // One at a time: two simulators restarting together took longer than in sequence and starved the
             // daemon's other requests.
             for (index, simulator) in silenced.enumerated() {
+                guard runtimeService.foreignHolder(of: simulator.deviceID) == nil else {
+                    Self.microphoneDriverLogger.debug(
+                        "Skipped simulator held by another Trail", ["device": .private(simulator.deviceID.rawValue)]
+                    )
+                    continue
+                }
                 Self.microphoneDriverLogger.debug(
                     "Restarting a simulator without sound",
                     ["index": .public(index + 1), "count": .public(silenced.count),

@@ -20,6 +20,8 @@ final class MicrophoneDriverController {
     private(set) var work: Work?
     /// The change waiting for the person's confirmation.
     var pendingChange: MicrophoneDriverChange?
+    /// Keep the names and IDs together while the live observation continues to change.
+    private var confirmationSimulators: [MicrophoneDriverState.Simulator] = []
     /// The last action's error. Cleared by the next action.
     private(set) var presentedError: PresentationError?
 
@@ -39,7 +41,7 @@ final class MicrophoneDriverController {
 
     var isWorking: Bool { work != nil }
 
-    var openSimulatorNames: [String] { state?.openSimulators.map(\.name) ?? [] }
+    var openSimulatorNames: [String] { confirmationSimulators.map(\.name) }
 
     var simulatorsWithoutSound: [MicrophoneDriverState.Simulator] { state?.simulatorsWithoutSound ?? [] }
 
@@ -82,16 +84,20 @@ final class MicrophoneDriverController {
 
     func confirmChange() {
         presentedError = nil
+        confirmationSimulators = state?.openSimulators ?? []
         pendingChange = offeredChange
     }
 
     func perform(_ change: MicrophoneDriverChange, restartSimulators: Bool) {
         guard let service, work == nil else { return }
         presentedError = nil
+        let confirmedIDs = confirmationSimulators.map(\.deviceID)
         work = .change(change, restartingSimulators: restartSimulators)
         Task { [weak self] in
             do {
-                let driver = try await service.changeMicrophoneDriver(change.action, restartSimulators: restartSimulators)
+                let driver = try await service.changeMicrophoneDriver(
+                    change.action, restartSimulators: restartSimulators, confirmedSimulatorIDs: confirmedIDs
+                )
                 self?.state = driver
             } catch is CancellationError {
                 DesktopLog.application.debug("Microphone driver change cancelled change=\(change.logName, privacy: .public)")
