@@ -29,6 +29,14 @@ internal object TrailSpeechPacing {
   fun watchdogMs(characters: Int, requestRate: Int): Int =
     (durationMs(characters, requestRate) * 3 + 2_000).coerceIn(5_000, 26_000)
 
+  /**
+   * Whether a phrase whose stream ended without a callback from the device voice played to its end.
+   * Without a voice the paced stream is the speech, so reaching its length completes it; with a voice
+   * only the voice's own callback completes it, and a stop, an error or the watchdog interrupts it.
+   */
+  fun pacedStreamCompleted(forwarded: Boolean, stopped: Boolean, elapsedMs: Long, limitMs: Int): Boolean =
+    !forwarded && !stopped && elapsedMs >= limitMs
+
   /** How long the queue holds a phrase of [characters] at [requestRate]. */
   fun durationMs(characters: Int, requestRate: Int): Int {
     val atNormal = characters.toLong() * MS_PER_CHARACTER_AT_NORMAL_RATE

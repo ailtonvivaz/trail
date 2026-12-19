@@ -1,6 +1,7 @@
 package app.vivaz.trail.runner
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,6 +21,14 @@ class TrailSpeechPacingTest {
   fun `voice watchdog leaves room for playback and bounds a missing callback`() {
     assertTrue(TrailSpeechPacing.watchdogMs(11, 100) > TrailSpeechPacing.durationMs(11, 100))
     assertEquals(26_000, TrailSpeechPacing.watchdogMs(Int.MAX_VALUE, 1))
+  }
+
+  @Test
+  fun `a paced stream without a device voice completes at its length and only a stop or early end interrupts it`() {
+    assertTrue(TrailSpeechPacing.pacedStreamCompleted(forwarded = false, stopped = false, elapsedMs = 650, limitMs = 650))
+    assertFalse(TrailSpeechPacing.pacedStreamCompleted(forwarded = false, stopped = true, elapsedMs = 650, limitMs = 650))
+    assertFalse(TrailSpeechPacing.pacedStreamCompleted(forwarded = false, stopped = false, elapsedMs = 120, limitMs = 650))
+    assertFalse(TrailSpeechPacing.pacedStreamCompleted(forwarded = true, stopped = false, elapsedMs = 9_000, limitMs = 5_000))
   }
 
   @Test

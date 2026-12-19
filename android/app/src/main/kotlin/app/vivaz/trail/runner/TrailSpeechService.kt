@@ -137,6 +137,8 @@ class TrailSpeechService : TextToSpeechService() {
       }
       if (forwarded && !playback.finished && elapsedMs >= limit) {
         Log.d(TAG, "device voice timed out mark=${playback.mark}")
+      } else if (TrailSpeechPacing.pacedStreamCompleted(forwarded, stopped, elapsedMs, limit)) {
+        playback.finish(playback.id, interrupted = false)
       }
     } catch (error: Exception) {
       Log.d(TAG, "speech pacing ended early", error)
