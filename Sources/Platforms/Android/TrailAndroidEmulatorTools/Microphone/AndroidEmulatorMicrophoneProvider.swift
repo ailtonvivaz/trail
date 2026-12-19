@@ -33,7 +33,7 @@ public actor AndroidEmulatorMicrophoneProvider: MicrophoneProvider {
     }
 
     static let sources = ["file", "speech", "silence"]
-    private static let logger = TrailLogger(.tools, "android-microphone")
+    private static let logger = TrailLogger(.android, "microphone")
     private let prepare: Prepare
     private let host: HostMicrophone?
     private let connect: Connect
@@ -311,7 +311,7 @@ final class LiveMicrophone: Sendable {
         func set() { value.withLock { $0 = true } }
     }
 
-    private static let logger = TrailLogger(.tools, "android-microphone")
+    private static let logger = TrailLogger(.android, "microphone")
     /// About half a second of capture buffers.
     private static let backlog = 24
     private let host: HostMicrophone
