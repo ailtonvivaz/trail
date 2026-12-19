@@ -337,15 +337,21 @@ struct ScreenAudioWriterTests {
         var sum = 0.0
         var count = 0
         while let buffer = try await provider.next() {
-            guard let block = buffer.withUnsafeSampleBuffer({ CMSampleBufferGetDataBuffer($0) }) else { continue }
-            let length = CMBlockBufferGetDataLength(block)
-            var floats = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
-            let status = floats.withUnsafeMutableBytes { raw in
-                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: raw.baseAddress!)
+            buffer.withUnsafeSampleBuffer { sample in
+                guard let block = CMSampleBufferGetDataBuffer(sample) else { return }
+                let length = CMBlockBufferGetDataLength(block)
+                guard length > 0, length.isMultiple(of: MemoryLayout<Float>.size) else {
+                    Issue.record("Expected complete Float32 samples")
+                    return
+                }
+                var floats = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
+                let status = floats.withUnsafeMutableBytes { raw in
+                    CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: raw.baseAddress!)
+                }
+                #expect(status == kCMBlockBufferNoErr)
+                for sample in floats { sum += Double(sample) * Double(sample) }
+                count += floats.count
             }
-            #expect(status == kCMBlockBufferNoErr)
-            for sample in floats { sum += Double(sample) * Double(sample) }
-            count += floats.count
         }
         #expect(reader.status == .completed)
         guard count > 0 else { return 0 }
