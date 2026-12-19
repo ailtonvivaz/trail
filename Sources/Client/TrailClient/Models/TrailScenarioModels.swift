@@ -146,6 +146,7 @@ public struct TrailScenarioRun: Codable, Sendable, Hashable {
         public let code: String?
         public let message: String?
         public let durationMilliseconds: Int64?
+        public let effectUncertain: Bool?
         public let resolved: Resolved?
         public let evidence: Evidence?
     }
