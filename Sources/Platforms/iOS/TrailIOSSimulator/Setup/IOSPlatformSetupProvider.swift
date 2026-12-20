@@ -242,7 +242,7 @@ public struct IOSPlatformSetupProvider: PlatformSetupProvider {
         )
 
         let installedRuntimes = facts.runtimes?.runtimes ?? []
-        let systems = IOSSetupCatalog.systems(installed: installedRuntimes, index: facts.index, match: facts.match)
+        let systems = IOSSetupCatalog.systems(installed: installedRuntimes, index: facts.index, match: facts.match, types: facts.types)
 
         // Default detection is ready as soon as any available iOS simulator exists, whatever iOS
         // runtime it runs on. Explicit requests (a build, version, model or name) plan for that
@@ -266,7 +266,7 @@ public struct IOSPlatformSetupProvider: PlatformSetupProvider {
                 }
             }
             let catalog = PlatformSetupCatalog(
-                models: IOSSetupCatalog.models(candidates: candidates, types: facts.types),
+                models: IOSSetupCatalog.allModels(types: facts.types, fallback: candidates),
                 systems: systems
             )
             return PlatformSetupEntry(
@@ -309,12 +309,7 @@ public struct IOSPlatformSetupProvider: PlatformSetupProvider {
             if !unresolvedRequest {
                 IOSSimulatorLog.runtime.debug("No iphoneos runtime build matched the SDK; assuming the runtime is missing.")
             }
-            let models = IOSSetupCatalog.models(
-                candidates: facts.types?.devicetypes.map {
-                    IOSSetupProbe.DeviceTypeRef(name: $0.name, identifier: $0.identifier, productFamily: $0.productFamily)
-                } ?? [],
-                types: facts.types
-            )
+            let models = IOSSetupCatalog.allModels(types: facts.types)
             return PlatformSetupEntry(
                 platform: .iOS,
                 status: .needsAction,
@@ -345,7 +340,7 @@ public struct IOSPlatformSetupProvider: PlatformSetupProvider {
             candidates = IOSSetupProbe.deviceTypes(types, supportedBy: version)
         }
         let catalog = PlatformSetupCatalog(
-            models: IOSSetupCatalog.models(candidates: candidates, types: facts.types),
+            models: IOSSetupCatalog.allModels(types: facts.types, fallback: candidates),
             systems: systems
         )
         let defaultType = IOSSetupProbe.defaultDeviceType(candidates)

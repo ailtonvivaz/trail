@@ -105,7 +105,7 @@ enum SetupTool {
                     name: "get_platform_setup",
                     title: "Get platform setup",
                     description:
-                        "Same as `trail setup status|catalog|license|detect`. `status`: what each platform needs before it has a device (state codes, plan, running job, free disk); also how to follow a running job. `catalog` (needs `platform`): the models and systems a new device can be made from (installed, download size, unsupported reason). `license` (needs `platform`, `id`): the text of a license listed in `status`; show it, and pass the ids the person accepts as `acceptLicenses` to start_platform_setup. `detect` checks the host again now and returns the fresh status. Change things with start_platform_setup and cancel_platform_setup.",
+                        "Same as `trail setup status|catalog|license|detect`. `status`: what each platform needs before it has a device (state codes, plan, running job, free disk); also how to follow a running job. `catalog` (needs `platform`): the models and systems a new device can be made from (installed, download size, unsupported reason, and per system the `modelIds` it runs: pick the system, then one of its models). `license` (needs `platform`, `id`): the text of a license listed in `status`; show it, and pass the ids the person accepts as `acceptLicenses` to start_platform_setup. `detect` checks the host again now and returns the fresh status. Change things with start_platform_setup and cancel_platform_setup.",
                     inputSchema: TrailMCPSchema.rootObject(
                         properties: [
                             "operation": TrailMCPSchema.string(enum: Operation.allCases.map(\.rawValue)),

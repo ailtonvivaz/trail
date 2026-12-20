@@ -4941,6 +4941,14 @@ components:
         unsupportedReason:
           description: Why the toolchain cannot run this system (needs another Xcode); absent when it can.
           $ref: "#/components/schemas/PlatformSetupReason"
+        modelIds:
+          description: >-
+            The ids of the catalog `models` this system can run; absent when every model works on it.
+            A device is made from a system and one of these models.
+          type: array
+          items:
+            type: string
+            minLength: 1
     PlatformSetupCatalog:
       description: What a new-device sheet offers, newest first.
       type: object

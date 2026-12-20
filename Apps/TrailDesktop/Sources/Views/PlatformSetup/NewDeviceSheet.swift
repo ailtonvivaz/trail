@@ -1,4 +1,5 @@
 import SwiftUI
+import TrailAppUI
 import TrailClient
 
 /// Which platform the sidebar `+` menu's "New …" sheet creates a device for.
@@ -15,30 +16,18 @@ struct NewDeviceSheet: View {
     let platform: DevicePlatform
 
     @Environment(\.dismiss) private var dismiss
-    @State private var name: String
-    @State private var model: String
-    @State private var systemID: String
-    @State private var nameEdited = false
+    @State private var form: NewDeviceForm
     @State private var showsLicense = false
 
     init(controller: PlatformSetupController, platform: DevicePlatform) {
         self.controller = controller
         self.platform = platform
-        let catalog = controller.entry(for: platform)?.catalog
-        let firstModel = catalog?.models.first
-        let systems = catalog?.systems ?? []
-        let firstSystem = systems.first { $0.installed && $0.unsupportedReason == nil }
-            ?? systems.first { $0.unsupportedReason == nil }
-            ?? systems.first
-        _model = State(initialValue: firstModel?.id ?? "")
-        _name = State(initialValue: firstModel?.name ?? "")
-        _systemID = State(initialValue: firstSystem?.version ?? "")
+        _form = State(initialValue: NewDeviceForm(catalog: controller.entry(for: platform)?.catalog))
     }
 
     private var entry: TrailPlatformSetupEntry? { controller.entry(for: platform) }
-    private var models: [TrailPlatformSetupModel] { entry?.catalog?.models ?? [] }
-    private var systems: [TrailPlatformSetupSystem] { entry?.catalog?.systems ?? [] }
-    private var selectedSystem: TrailPlatformSetupSystem? { systems.first { $0.version == systemID } }
+    private var systems: [TrailPlatformSetupSystem] { form.catalog.systems }
+    private var selectedSystem: TrailPlatformSetupSystem? { form.selectedSystem }
 
     /// The selected system needs a download first.
     private var needsDownload: Bool {
@@ -52,28 +41,28 @@ struct NewDeviceSheet: View {
 
     private var canCreate: Bool {
         guard let system = selectedSystem else { return false }
-        return !model.isEmpty && system.unsupportedReason == nil
-            && !name.trimmingCharacters(in: .whitespaces).isEmpty
+        return !form.model.isEmpty && system.unsupportedReason == nil
+            && !form.name.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
                 Section {
-                    TextField(
-                        "new_device.field.name",
-                        text: Binding(get: { name }, set: { name = $0; nameEdited = true })
-                    )
-                    Picker(modelTitle, selection: $model) {
-                        ForEach(models, id: \.id) { Text(verbatim: $0.name).tag($0.id) }
-                    }
-                    Picker(systemTitle, selection: $systemID) {
+                    Picker(systemTitle, selection: Binding(get: { form.systemID }, set: { form.selectSystem($0) })) {
                         ForEach(systems, id: \.version) { system in
                             Text(systemLabel(system))
                                 .tag(system.version)
                                 .disabled(system.unsupportedReason != nil)
                         }
                     }
+                    Picker(modelTitle, selection: Binding(get: { form.model }, set: { form.selectModel($0) })) {
+                        ForEach(form.models, id: \.id) { Text(verbatim: $0.name).tag($0.id) }
+                    }
+                    TextField(
+                        "new_device.field.name",
+                        text: Binding(get: { form.name }, set: { form.writeName($0) })
+                    )
                 } header: {
                     Text(sheetTitle)
                 } footer: {
@@ -98,9 +87,6 @@ struct NewDeviceSheet: View {
             .padding(20)
         }
         .frame(width: 460)
-        .onChange(of: model) { _, new in
-            if !nameEdited, let item = models.first(where: { $0.id == new }) { name = item.name }
-        }
         .sheet(isPresented: $showsLicense) {
             PlatformLicenseSheet(controller: controller, platform: platform, licenseIDs: pendingLicenseIDs)
         }
@@ -195,16 +181,16 @@ struct NewDeviceSheet: View {
     private func confirm() {
         guard canCreate, let system = selectedSystem else { return }
         let licenses = needsDownload ? pendingLicenseIDs : []
-        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        let trimmed = form.name.trimmingCharacters(in: .whitespaces)
         switch platform {
         case .ios:
             controller.addDevice(
-                platform: platform, model: model, build: system.build, systemVersion: system.version,
+                platform: platform, model: form.model, build: system.build, systemVersion: system.version,
                 name: trimmed, acceptedLicenses: licenses
             )
         case .android:
             controller.addDevice(
-                platform: platform, model: model, systemVersion: system.build ?? system.version,
+                platform: platform, model: form.model, systemVersion: system.build ?? system.version,
                 name: trimmed, acceptedLicenses: licenses
             )
         }

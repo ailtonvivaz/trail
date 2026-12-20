@@ -241,7 +241,8 @@ enum SetupText {
         let option = entry.platform == .ios ? "--build" : "--api"
         lines.append("\(name) systems (\(option)):")
         lines += catalog.systems.map { system in
-            let label = system.build.map { "\($0)  \(system.version)" } ?? system.version
+            var label = system.build.map { "\($0)  \(system.version)" } ?? system.version
+            if let ids = system.modelIDs { label += "  (\(ids.count) of \(catalog.models.count) models: \(ids.joined(separator: ",")))" }
             if system.installed { return "  \(label)  installed" }
             if let reason = system.unsupportedReason { return "  \(label)  unavailable: \(unsupportedText(reason))" }
             return "  \(label)  \(system.downloadBytes.map { "\(bytes($0)) download" } ?? "not installed")"

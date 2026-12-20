@@ -450,4 +450,18 @@ struct IOSPlatformSetupDetectionTests {
         #expect(await second.downloadable(forBuild: "24B114")?.fileSize == 8_321_588_736)
         #expect(await second.downloadable(forBuild: "nope") == nil)
     }
+
+    @Test("A system lists only the models its version runs; the catalog lists every model")
+    func modelsPerSystem() throws {
+        let types = try JSONDecoder().decode(
+            IOSSetupProbe.DeviceTypeList.self, from: Data(Samples.deviceTypes.utf8)
+        )
+        let prefix = "com.apple.CoreSimulator.SimDeviceType."
+        #expect(IOSSetupCatalog.allModels(types: types).count == 4)
+        #expect(IOSSetupCatalog.modelIDs(version: "27.2", runtime: nil, types: types)?.sorted() == [
+            "iPad-Pro", "iPhone-17-Pro", "iPhone-18-Pro", "iPhone-18-Pro-Max",
+        ].map { prefix + $0 })
+        #expect(IOSSetupCatalog.modelIDs(version: "26.4", runtime: nil, types: types) == [prefix + "iPhone-17-Pro"])
+        #expect(IOSSetupCatalog.modelIDs(version: "26.4", runtime: nil, types: nil) == nil)
+    }
 }
