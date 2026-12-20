@@ -609,6 +609,7 @@ var targets: [Target] = [
             "TrailClient",
             "TrailWorkspace",
             "TrailAPITypes",
+            "TrailVideoTiming",
             .product(name: "Hummingbird", package: "hummingbird"),
             "TrailRuntime",
             "TrailRuntimeTestSupport",
@@ -771,7 +772,7 @@ var targets: [Target] = [
     targets.append(
         .testTarget(
             name: "TrailMediaTests",
-            dependencies: ["TrailMedia"],
+            dependencies: ["TrailMedia", "TrailVideoTiming"],
             path: "Tests/Media/TrailMediaTests",
         ),
     )

@@ -37,6 +37,8 @@ struct VideoDetail: View {
     @AppStorage("clips.h264") private var h264 = false
     @AppStorage("clips.captions") private var captions = true
     @AppStorage("clips.aspect") private var aspect = CaptureStyle.Aspect.square
+    /// What the pauses become, kept for the next videos like the other export choices.
+    @AppStorage("clips.pauses") private var pauses = CapturePauses.skip
     @State private var color = Color(red: 0.96, green: 0.96, blue: 0.97)
     /// Whether the selected foldable can be drawn on its 3D model: the daemon serves the Duo's
     /// (it ships with Xcode 27); the Pixel Fold's is built here from its emulator skin.
@@ -47,7 +49,9 @@ struct VideoDetail: View {
             if let capture {
                 Form {
                     Section {
-                        VideoPreview(library: library, video: capture, framed: canFrame(capture), style: style)
+                        VideoPreview(
+                            library: library, video: capture, framed: canFrame(capture), style: style, pauses: pauses
+                        )
                     }
                     if capture.capture.phase != .recording {
                         exportSection(capture)
@@ -197,6 +201,13 @@ struct VideoDetail: View {
                     Toggle("captures.captions", isOn: $captions)
                         .help(Text("captures.captions_help"))
                 }
+                // Always offered, even when a video has no pause: the choice carries over to the next.
+                Picker("captures.pauses", selection: $pauses) {
+                    Text("captures.pauses_skip").tag(CapturePauses.skip)
+                    Text("captures.pauses_keep").tag(CapturePauses.keep)
+                    Text("captures.pauses_speed_up").tag(CapturePauses.speedUp)
+                }
+                .help(Text("captures.pauses_help"))
                 if let export = library.exports[capture.id] {
                     ProgressView(value: export.progress) {
                         Text("captures.exporting")
@@ -258,13 +269,14 @@ struct VideoDetail: View {
             touches: touches,
             touchColor: style.touchColor.hex,
             codec: h264 ? .h264 : .hevc,
-            captions: captions
+            captions: captions,
+            pauses: pauses
         )
     }
 
     /// The video's own big window, playing live with the look chosen here (no export first).
     private func quickLook(_ capture: DesktopCapture) {
-        VideoPreviewWindows.toggle(capture, framed: canFrame(capture), style: style, library: library)
+        VideoPreviewWindows.toggle(capture, framed: canFrame(capture), style: style, pauses: pauses, library: library)
     }
 }
 
@@ -293,6 +305,8 @@ struct VideoPreview: View {
     let video: DesktopCapture
     let framed: Bool
     let style: CaptureStyle
+    /// What the pauses become, as the export will play them.
+    let pauses: CapturePauses
     /// How tall the picture may grow; it is as wide as it can be within that.
     var maximumHeight = 560.0
 
@@ -306,12 +320,20 @@ struct VideoPreview: View {
     /// Whether it has played or been scrubbed: until then the first valid picture covers the player,
     /// as in the grid (a foldable's 3D preview opens on a black screen).
     @State private var started = false
+    /// The video the player plays, so a reload of the same one (pauses chosen anew) keeps its place.
+    @State private var loadedID: String?
     /// A foldable's 3D preview being made, and how far.
     @State private var making: Double?
     @State private var cornerRadius = VideoPreview.plainCornerRadius
 
     private var foldable: Bool { video.capture.foldable }
-    private var source: VideoSource { VideoSource(video.capture, captions: captions) }
+    private var source: VideoSource { VideoSource(video.capture, captions: captions, pauses: pauses) }
+
+    /// What the movie's time depends on: a new one makes it again.
+    private var timingKey: String {
+        let stretches = video.capture.video?.stillStretches.map { "\($0.count)-\($0.first?.startMilliseconds ?? -1)" } ?? "none"
+        return "\(pauses.rawValue)-\(stretches)"
+    }
 
     private var backdrop: Color {
         guard case let .color(color) = style.background else { return .clear }
@@ -356,7 +378,9 @@ struct VideoPreview: View {
                     .id(ObjectIdentifier(player))
             }
         }
-        .task(id: "\(video.id)-\(video.capture.phase.rawValue)-\(video.capture.preview ?? "")-\(framed)-\(captions)") { await load() }
+        .task(id: "\(video.id)-\(video.capture.phase.rawValue)-\(video.capture.preview ?? "")-\(framed)-\(captions)-\(timingKey)") {
+            await load()
+        }
         .task(id: foldKey) { await makeFoldPreview() }
         .onChange(of: style) { restyle() }
         .onDisappear { player?.pause() }
@@ -419,6 +443,16 @@ struct VideoPreview: View {
     }
 
     private func load() async {
+        // The same video made again (new pauses, new captions) goes on from the same moment of the recording.
+        let resume: (source: UInt64, playing: Bool)? = if let player, started, loadedID == video.id {
+            (
+                composition?.timeMap?.sourceNanoseconds(player.currentTime())
+                    ?? UInt64(max(0, player.currentTime().seconds) * 1_000_000_000),
+                player.rate > 0
+            )
+        } else {
+            nil
+        }
         player?.pause()
         player = nil
         composition = nil
@@ -435,9 +469,19 @@ struct VideoPreview: View {
             guard !Task.isCancelled else { return }
             let item = AVPlayerItem(asset: made.asset)
             item.videoComposition = made.videoComposition
+            let next = AVPlayer(playerItem: item)
+            if let resume {
+                let output = made.timeMap?.outputNanoseconds(resume.source) ?? resume.source
+                let time = CMTime(value: CMTimeValue(clamping: output), timescale: 1_000_000_000)
+                await next.seek(to: min(time, made.duration), toleranceBefore: .zero, toleranceAfter: .zero)
+                guard !Task.isCancelled else { return }
+                started = true
+            }
             composition = made
+            loadedID = video.id
             duration = made.duration.seconds
-            player = AVPlayer(playerItem: item)
+            player = next
+            if resume?.playing == true { next.play() }
         } catch {
             DesktopLog.runtime.debug("Video preview unavailable error=\(error: error)")
         }
@@ -454,7 +498,7 @@ struct VideoPreview: View {
     private var foldKey: String {
         guard foldable, video.capture.phase != .recording else { return "" }
         // The version changes when the 3D export draws differently, so old previews go.
-        return "\(video.id)-v5-\(Self.stableHash(String(describing: style)))-\(captions && video.capture.video?.speech == true)"
+        return "\(video.id)-v5-\(Self.stableHash(String(describing: style)))-\(captions && video.capture.video?.speech == true)-\(timingKey)"
     }
 
     /// The 3D can't be drawn while playing, so a small export of it plays: made once per look,

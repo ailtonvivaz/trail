@@ -2,12 +2,25 @@ import Foundation
 import TrailClient
 import TrailMedia
 import TrailMirror
+import TrailVideoTiming
 
 // The desktop's wire models handed to TrailMedia, which draws without knowing the client.
 
+extension CapturePauses {
+    /// The same choice in the shared timing rule.
+    var handling: StillStretchHandling {
+        switch self {
+        case .skip: .skip
+        case .keep: .keep
+        case .speedUp: .speedUp
+        }
+    }
+}
+
 extension VideoSource {
-    /// `captions`: draw what the screen reader said, as the export does when asked to.
-    init(_ capture: Capture, captions: Bool = false) {
+    /// `captions`: draw what the screen reader said, as the export does when asked to. `pauses`: what
+    /// the still stretches the daemon found become, as the export does.
+    init(_ capture: Capture, captions: Bool = false, pauses: CapturePauses = .keep) {
         self.init(
             folder: URL(fileURLWithPath: capture.path, isDirectory: true),
             segments: (capture.video?.segments ?? []).map {
@@ -27,7 +40,18 @@ extension VideoSource {
                     end: Double($0.endMilliseconds) / 1_000,
                     wholeEnd: $0.wholeEndMilliseconds.map { Double($0) / 1_000 }
                 )
-            } : []
+            } : [],
+            timeMap: capture.video.flatMap { video -> VideoTimeMap? in
+                guard let duration = video.durationMilliseconds, let stretches = video.stillStretches else { return nil }
+                return VideoTimeMap(
+                    duration: UInt64(max(0, duration)) * 1_000_000,
+                    stillStretches: stretches.map {
+                        let start = UInt64(max(0, $0.startMilliseconds)) * 1_000_000
+                        return start ..< start + UInt64(max(0, $0.durationMilliseconds)) * 1_000_000
+                    },
+                    handling: pauses.handling
+                )
+            }
         )
     }
 }

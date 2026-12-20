@@ -18,14 +18,14 @@ extension VideoTimeMap {
     }
 
     /// The source instant an output picture shows.
-    package func sourceNanoseconds(_ output: CMTime) -> UInt64 {
+    public func sourceNanoseconds(_ output: CMTime) -> UInt64 {
         guard output.isNumeric else { return 0 }
         let nanoseconds = UInt64(max(0, output.convertScale(1_000_000_000, method: .roundHalfAwayFromZero).value))
         return sourceTime(min(nanoseconds, outputDuration)) ?? nanoseconds
     }
 
     /// Where a source instant lands in the output; an instant that was removed lands at the join.
-    package func outputNanoseconds(_ source: UInt64) -> UInt64 {
+    public func outputNanoseconds(_ source: UInt64) -> UInt64 {
         if let output = outputTime(min(source, duration)) { return output }
         return edits.last { $0.source.lowerBound <= source }?.output.lowerBound ?? source
     }

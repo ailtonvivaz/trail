@@ -396,6 +396,16 @@ struct TrailOutputCommandTests {
         #expect(CaptureExportCommand.describe(copy).contains(id))
     }
 
+    @Test("--pauses takes skip, keep or speed-up and leaves the default to the daemon")
+    func pausesFlag() throws {
+        #expect(try CaptureExportFlags.parse([]).options.pauses == nil)
+        #expect(try CaptureExportFlags.parse(["--pauses", "skip"]).options.pauses == .skip)
+        #expect(try CaptureExportFlags.parse(["--pauses", "keep"]).options.pauses == .keep)
+        #expect(try CaptureExportFlags.parse(["--pauses", "speed-up"]).options.pauses == .speedUp)
+        // The wire spelling is not a command-line value.
+        #expect((try? CaptureExportFlags.parse(["--pauses", "speedUp"])) == nil)
+    }
+
     @Test("An occupied output path is refused before requesting a capture export")
     func occupiedExportDestination() async throws {
         let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
