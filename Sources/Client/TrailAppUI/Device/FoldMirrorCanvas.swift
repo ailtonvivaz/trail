@@ -16,9 +16,21 @@ struct FoldMirrorCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vie
     let contentRect: CGRect?
     /// A cached scene of a device not live yet shows no presence ring, as the 2D mirror.
     let isLive: Bool
+    /// In a see-through window of its own: the device open fills a room of this shape (width over
+    /// height) in `contentRect`, so the window never resizes on a fold. Nil: the model fits the rect.
+    var reservedAspect: CGFloat? = nil
+    /// Set while its window turns: the room held at this size, centered on `contentRect`.
+    var reservedPin: CGSize? = nil
     @State private var touch = TouchTrail()
     @State private var pointer = MirrorPointer()
+    /// How much the camera's rect is grown so the drawn model just fills the room
+    /// (`correctReservedFit`): the camera keeps a margin, and the model is smaller than its outline.
+    @State private var reservedFit: CGFloat = 1.15
+    /// This view's frame in the canvas, to bring the canvas's pointer into it.
+    @State private var canvasFrame: CGRect = .zero
     @Environment(\.mirrorPaused) private var mirrorPaused
+    /// The pointer over the whole canvas in a window of the device's own; nil elsewhere.
+    @Environment(MirrorCanvasHover.self) private var canvasHover: MirrorCanvasHover?
 
     /// How long the picture kept from the last visit shows sharp before it reads as not live: a
     /// return to the device usually gets its live video in under a second (measured 0.75 s).
@@ -74,13 +86,43 @@ struct FoldMirrorCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vie
                 }
             }
             .onContinuousHover { phase in
+                guard canvasHover == nil else { return }
                 if case .active(let location) = phase { pointer.location = location } else { pointer.location = nil }
             }
+            // In a window of the device's own the pointer comes from the whole canvas: the button
+            // icons in the gap under a pill keep it there.
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(MirrorCanvasHover.space)) } action: {
+                canvasFrame = $0
+            }
+            .onChange(of: canvasHover?.location) { _, location in
+                pointer.location = location.map { CGPoint(x: $0.x - canvasFrame.minX, y: $0.y - canvasFrame.minY) }
+            }
+            // The model's corners as drawn, for a see-through window's resize corners.
+            .onChange(of: CornersKey(outline: foldMirror.drawnDeviceOutline, frame: canvasFrame), initial: true) { _, key in
+                guard let canvasHover else { return }
+                let corners = MirrorCanvasCorner.allCases.reduce(into: [MirrorCanvasCorner: CGPoint]()) { corners, corner in
+                    if let point = corner.farthest(of: key.outline) {
+                        corners[corner] = CGPoint(x: key.frame.minX + point.x, y: key.frame.minY + point.y)
+                    }
+                }
+                canvasHover.foldDeviceCorners = corners.isEmpty ? nil : corners
+            }
+            .onDisappear { canvasHover?.foldDeviceCorners = nil }
             .onChange(of: proxy.size, initial: true) { _, size in
                 foldMirror.layoutChanged(viewSize: size, contentRect: paddedContentRect(size: size))
             }
             .onChange(of: contentRect) { _, rect in
                 foldMirror.layoutChanged(viewSize: proxy.size, contentRect: paddedContentRect(size: proxy.size, rect: rect))
+            }
+            .onChange(of: ReservedShape(aspect: reservedAspect, pin: reservedPin), initial: true) { old, shape in
+                foldMirror.framesAnimationEnd = shape.pin != nil
+                // A turn ending: the view is still the turn's square here and takes its own size
+                // next, which frames it (framed now, the square would show it too large for a frame).
+                guard !(old.pin != nil && shape.pin == nil) else { return }
+                foldMirror.layoutChanged(viewSize: proxy.size, contentRect: paddedContentRect(size: proxy.size))
+            }
+            .task(id: ReservedFitKey(outline: foldMirror.buttonDeviceOutline, size: proxy.size, area: contentRect, aspect: reservedAspect)) {
+                await correctReservedFit(size: proxy.size)
             }
             // The vision simulation, or the paused mirror's blur over the last frame. The picture
             // kept from the last visit stays sharp while the live video is expected any moment
@@ -115,14 +157,63 @@ struct FoldMirrorCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vie
         )
     }
 
-    /// Space for the icons between the model and the bars, limited on short windows.
+    /// Space for the icons between the model and the bars, limited on short windows. In a
+    /// see-through window, the room kept for the device open, grown by `reservedFit`.
     private func paddedContentRect(size: CGSize, rect: CGRect? = nil) -> CGRect? {
         guard let area = rect ?? contentRect else { return nil }
+        if let box = reservedBox(in: area) {
+            if reservedPin == nil { foldMirror.reservedBox = box }
+            let grown = box.insetBy(dx: -box.width * (reservedFit - 1) / 2, dy: -box.height * (reservedFit - 1) / 2)
+            // Turning, the view is a larger square: the rect stays inside the view the canvas will
+            // have once the window has turned, so the device is framed the same on the way as when
+            // it lands.
+            return reservedPin == nil ? grown : grown.intersection(box.insetBy(dx: -DeviceCanvasLayout.buttonIconMargin, dy: 0))
+        }
+        foldMirror.reservedBox = nil
         let inset = min(18, area.height * 0.06)
         // Beside the model too: a side button's icon sits 22 pt past the edge and is 24 pt wide,
         // so a model framed to the canvas's side cut its icon off.
         let sideInset = min(18, area.width * 0.06)
         return area.insetBy(dx: sideInset, dy: inset)
+    }
+
+    /// The room kept for the device open: fitted to `area`, or held at its size while the window
+    /// turns; nil outside a see-through window.
+    private func reservedBox(in area: CGRect) -> CGRect? {
+        guard let reservedAspect else { return nil }
+        if let reservedPin {
+            return CGRect(x: area.midX - reservedPin.width / 2, y: area.midY - reservedPin.height / 2,
+                          width: reservedPin.width, height: reservedPin.height)
+        }
+        return DeviceCanvasLayout.foldReservedRect(in: area, bounds: area, horizontalInset: 0, aspect: reservedAspect)
+    }
+
+    /// Once the model stops moving, scales the camera's rect so its drawn outline meets the room's
+    /// edge.
+    private func correctReservedFit(size: CGSize) async {
+        do {
+            try await Task.sleep(for: .milliseconds(250))
+        } catch {
+            AppUILog.canvas.debug("Fold reserved fit superseded before it measured")
+            return
+        }
+        // Turning, the model is on its way: the fit waits for it to land.
+        guard reservedPin == nil, let area = contentRect, let box = reservedBox(in: area) else { return }
+        let outline = foldMirror.buttonDeviceOutline
+        guard outline.count > 2 else { return }
+        let xs = outline.map(\.x), ys = outline.map(\.y)
+        guard let minX = xs.min(), let maxX = xs.max(), let minY = ys.min(), let maxY = ys.max(),
+              maxX - minX > 1, maxY - minY > 1 else { return }
+        // An outline from another layout (the window still resizing) is not centered on the room.
+        let center = CGPoint(x: (maxX + minX) / 2, y: (maxY + minY) / 2)
+        guard abs(center.x - box.midX) < box.width * 0.1, abs(center.y - box.midY) < box.height * 0.1 else {
+            AppUILog.canvas.debug("Fold reserved fit skipped: the outline is off the room's center")
+            return
+        }
+        let ratio = min(box.width / (maxX - minX), box.height / (maxY - minY))
+        guard abs(ratio - 1) > 0.005 else { return }
+        reservedFit = min(max(reservedFit * ratio, 0.9), 1.6)
+        foldMirror.layoutChanged(viewSize: size, contentRect: paddedContentRect(size: size))
     }
 
     /// Keep the icon's full hit target clear of the folding grip. Search along the body edge,
@@ -158,6 +249,23 @@ struct FoldMirrorCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vie
         }
         return base
     }
+}
+
+private struct CornersKey: Equatable {
+    let outline: [CGPoint]
+    let frame: CGRect
+}
+
+private struct ReservedShape: Equatable {
+    let aspect: CGFloat?
+    let pin: CGSize?
+}
+
+private struct ReservedFitKey: Equatable {
+    let outline: [CGPoint]
+    let size: CGSize
+    let area: CGRect?
+    let aspect: CGFloat?
 }
 
 /// The remote clients' cursors and names over the 3D mirror: each projected from the lit screen

@@ -12,6 +12,7 @@ struct DeviceMirrorFrame<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vi
     /// and the shell, bars and layout never rebuild.
     let isLive: Bool
     @Environment(\.mirrorPaused) private var mirrorPaused
+    @Environment(\.heldDeviceUpright) private var upright
 
     private var foldMirror: FoldMirrorController? { model.canvasFoldDriver?.mirror }
 
@@ -55,7 +56,7 @@ struct DeviceMirrorFrame<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vi
             if let frame = model.deviceFrame.frame,
                model.screenGeometry?.fitsSameDevice(as: frame.screenGeometry) ?? true {
                 let shellTurns = frame.screenGeometry.isFoldable ? 0 : frame.screenGeometry.contentRotation.rawValue
-                HeldDeviceView(shellTurns: shellTurns, heldTurns: model.heldQuarterTurns) {
+                HeldDeviceView(shellTurns: shellTurns, heldTurns: model.heldQuarterTurns, upright: upright) {
                     DeviceShellView(
                         frame: frame,
                         onHardwareButton: isLive ? { [model] button, phase in

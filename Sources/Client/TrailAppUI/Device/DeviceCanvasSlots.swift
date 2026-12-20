@@ -20,6 +20,7 @@ public protocol DeviceCanvasSlots {
     associatedtype ScreenInput: View = EmptyView
     associatedtype FoldInput: View = EmptyView
     associatedtype ShellDecoration: ViewModifier = EmptyModifier
+    associatedtype WindowBar: View = EmptyView
 
     /// Above the device (the Desktop: the app pill).
     @ViewBuilder func header() -> Header
@@ -52,12 +53,26 @@ public protocol DeviceCanvasSlots {
     /// Around the 2D device, for what a window of its own adds to it (the Desktop: dragging the
     /// window by the shell, and resizing it by the device's corners).
     func shellDecoration(_ shell: CanvasShellContext) -> ShellDecoration
+    /// Over the device in a window of its own that draws its bar in the canvas
+    /// (`DeviceCanvasWindow.hasBar`; the Desktop: the capsule), `windowBarTop` from the top.
+    @ViewBuilder func windowBar() -> WindowBar
 }
 
 /// The 2D device as `shellDecoration` sees it.
-public struct CanvasShellContext {
-    /// The shell as held and the room its buttons take; nil until its artwork resolves.
+public struct CanvasShellContext: Sendable {
+    /// The shell as held and the room its buttons take; nil until its artwork resolves, and for a
+    /// foldable, which the 3D scene draws.
     public let shell: DeviceDrawnShell?
+    /// The decorated view is the device's slot padded by these: in a window of its own the device's
+    /// frame reaches past its slot, so what hangs past it (its resize corners) takes the pointer.
+    public var slotInsets = EdgeInsets()
+
+    /// The device's slot in the decorated view of `size`.
+    public func slot(in size: CGSize) -> CGRect {
+        CGRect(x: slotInsets.leading, y: slotInsets.top,
+               width: max(0, size.width - slotInsets.leading - slotInsets.trailing),
+               height: max(0, size.height - slotInsets.top - slotInsets.bottom))
+    }
 }
 
 /// The live 2D screen as a slot sees it: the viewport the picture is fitted in, where it lands,
@@ -95,6 +110,10 @@ public struct DeviceControlsOverhang: PreferenceKey {
 
 extension DeviceCanvasSlots where ShellDecoration == EmptyModifier {
     public func shellDecoration(_ shell: CanvasShellContext) -> EmptyModifier { EmptyModifier() }
+}
+
+extension DeviceCanvasSlots where WindowBar == EmptyView {
+    public func windowBar() -> EmptyView { EmptyView() }
 }
 
 extension DeviceCanvasSlots {

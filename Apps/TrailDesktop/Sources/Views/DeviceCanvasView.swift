@@ -38,7 +38,12 @@ struct DeviceCanvasView: View {
         // see-through window the pills use regular glass.
         layout.window = DeviceCanvasWindow(
             controlsHidden: chrome.map { !$0.shown } ?? false,
-            regularGlass: chrome?.usesCapsule ?? false
+            regularGlass: chrome?.usesCapsule ?? false,
+            hasBar: chrome?.usesCapsule ?? false,
+            // A see-through window keeps the room for a foldable open, so a fold never resizes it.
+            foldReservedAspect: chrome?.transparent == true ? chrome?.foldReservedAspect : nil,
+            turnSlot: chrome?.turnLayout?.slot,
+            turnUpright: chrome?.turnLayout?.upright
         )
         return layout
     }

@@ -1,25 +1,32 @@
 import AppKit
 import SwiftUI
 import TrailAppUI
+import TrailMirror
 
-/// The capsule over the device, as wide as the shell: the device's name and system, back to the main
-/// window and `⋯`. No traffic lights: closing a detached window is going back to the main one (the
-/// button beside the name, or ⌘W). The name and the empty middle drag the window.
+/// The capsule over the device, as wide as the shell up to `maxWidth`: the device's name and system,
+/// back to the main window and `⋯`. No traffic lights: closing a detached window is going back to the
+/// main one (the button beside the name, or ⌘W). The name and the empty middle drag the window.
 struct DetachedCapsuleBar: View {
     @Bindable var workspace: DeviceWorkspaceController
     let chrome: DetachedChromeModel
     let onReattach: () -> Void
     @State private var width: CGFloat = 0
     @Namespace private var glass
+    @Environment(MirrorCanvasHover.self) private var canvasHover: MirrorCanvasHover?
 
     /// Narrower than this, back to the main window folds into `⋯`. The name never leaves: it only truncates.
     static let compactWidth: CGFloat = 100
-    /// Below the native title bar's 28 pt, which would take the clicks.
-    static let top: CGFloat = 30
+    /// As wide as the shell up to this: a phone upright keeps it shell-wide, a wide device (held
+    /// sideways, a tablet, a foldable open) gets it centered.
+    static let maxWidth: CGFloat = 360
+    /// The same margins as the controls at the bottom: 12 pt from the window's edge and its gap from
+    /// the device. The title bar under it is hidden (no buttons, no title), so the capsule's buttons
+    /// take the clicks there.
+    static var top: CGFloat { DeviceCanvasLayout.windowBarTop }
     /// The bottom pills' height: 30 pt controls and 4 pt of glass around them.
-    static let height: CGFloat = 38
-    /// Where the device starts: under the capsule and a 6 pt gap.
-    static let deviceTop: CGFloat = top + height + 6
+    static var height: CGFloat { DeviceCanvasLayout.windowBarHeight }
+    /// Where the device starts: under the capsule and its gap, wider when that edge has buttons.
+    static func deviceTop(gap: CGFloat) -> CGFloat { top + height + gap }
 
     private var compact: Bool { width > 0 && width < Self.compactWidth }
 
@@ -37,7 +44,9 @@ struct DetachedCapsuleBar: View {
                     // The pill's 30 pt row, so the whole height of the middle drags.
                     .frame(height: 30)
                     .contentShape(.rect)
-                    .gesture(WindowDragGesture())
+                    // Its drag area takes the click before any view drawn over it, so it goes away
+                    // while the top edge's button icons are out.
+                    .modifier(CapsuleWindowDrag(enabled: canvasHover?.revealedAbove.isEmpty ?? true))
                     .layoutPriority(-1)
                     if !compact {
                         Button("window.attach", systemImage: "pip.exit", action: onReattach)
@@ -56,6 +65,19 @@ struct DetachedCapsuleBar: View {
         .environment(\.controlPillMaterializes, true)
         .environment(\.controlPillRegularGlass, true)
         .frame(height: Self.height)
+    }
+}
+
+/// The capsule's middle drags the window, unless the top edge's button icons are out over it.
+private struct CapsuleWindowDrag: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.gesture(WindowDragGesture())
+        } else {
+            content
+        }
     }
 }
 
@@ -86,13 +108,16 @@ struct DetachedTitle: View {
     }
 }
 
-/// What a device's own window adds around its 2D device (`DeviceCanvasSlots.shellDecoration`): the
+/// What a device's own window adds around its device (`DeviceCanvasSlots.shellDecoration`): the 2D
 /// shell moves the window; in a see-through window, the strips beside it keep the pointer and its
-/// corners resize the window. The device is centered in the space above the controls, so these
-/// follow its real rectangle.
+/// corners resize the window. The decorated view is the device's slot padded past it
+/// (`CanvasShellContext.slotInsets`), so the corners hanging past the device take the pointer.
 struct DetachedShellDecoration: ViewModifier {
     let chrome: DetachedChromeModel?
     let shell: CanvasShellContext
+    @Environment(MirrorCanvasHover.self) private var canvasHover: MirrorCanvasHover?
+    /// This view's frame in the canvas, to bring what the canvas publishes into it.
+    @State private var canvasFrame: CGRect = .zero
 
     func body(content: Content) -> some View {
         if let chrome {
@@ -105,54 +130,140 @@ struct DetachedShellDecoration: ViewModifier {
                 .background {
                     if shell.shell != nil {
                         Color.clear.contentShape(.rect).gesture(WindowDragGesture())
+                            .padding(shell.slotInsets)
                     }
                 }
-                .overlay {
-                    if chrome.transparent, let drawn = shell.shell {
+                .overlay(alignment: .topLeading) {
+                    if chrome.transparent {
                         GeometryReader { proxy in
-                            let rect = drawn.shellRect(in: proxy.size)
-                            // A see-through window lets the pointer through wherever nothing draws:
-                            // the strips beside the shell (side buttons' hover and their icons) get
-                            // a 2% fill, so they keep the pointer.
-                            Color.black.opacity(0.02)
-                                .frame(width: rect.width + DeviceCanvasLayout.buttonIconMargin * 2, height: rect.height)
-                                .position(x: rect.midX, y: rect.midY)
-                                .allowsHitTesting(false)
-                            DetachedResizeCorners(rect: rect)
+                            let slot = shell.slot(in: proxy.size)
+                            if let drawn = shell.shell {
+                                let rect = drawn.shellRect(in: slot.size).offsetBy(dx: slot.minX, dy: slot.minY)
+                                // A see-through window lets the pointer through wherever nothing draws:
+                                // the strips beside the shell (side buttons' hover and their icons, the
+                                // gaps over and under it) get an all-but-clear fill, so they keep it.
+                                Color.pointerCatcher
+                                    .frame(width: rect.width + DeviceCanvasLayout.buttonIconMargin * 2,
+                                           height: rect.height + gapRoom(drawn))
+                                    .position(x: rect.midX, y: rect.midY)
+                                    .allowsHitTesting(false)
+                            }
+                            DetachedResizeCorners(points: cornerPoints(slot: slot, size: proxy.size),
+                                                  screen: screenCutout, outward: shell.shell == nil)
                         }
                     }
                 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(MirrorCanvasHover.space)) } action: {
+                    canvasFrame = $0
+                }
                 // The capsule is as wide as the device.
-                .onGeometryChange(for: CGFloat.self) { [drawn = shell.shell] in
-                    drawn?.shellRect(in: $0.size).width ?? 0
+                .onGeometryChange(for: CGFloat.self) { [drawn = shell.shell, shell] in
+                    drawn?.shellRect(in: shell.slot(in: $0.size).size).width ?? 0
                 } action: { width in
                     chrome.shellWidth = width
+                }
+                // A turn holds the slot as laid out.
+                .onGeometryChange(for: CGSize.self) { [shell] in shell.slot(in: $0.size).size } action: { size in
+                    chrome.slotSize = size
                 }
         } else {
             content
         }
     }
+
+    /// The gaps over and under the shell on an edge with buttons, where their icons stand.
+    private func gapRoom(_ drawn: DeviceDrawnShell) -> CGFloat {
+        (drawn.topButtons ? DeviceCanvasLayout.pillGapWithButtons : 0)
+            + (drawn.bottomButtons ? DeviceCanvasLayout.pillGapWithButtons : 0)
+    }
+
+    /// The device's corners in this view: the 2D body as drawn (the frame keeps room past it for the
+    /// caps), else the 3D model's farthest points, which follow its pose.
+    private func cornerPoints(slot: CGRect, size: CGSize) -> [MirrorCanvasCorner: CGPoint] {
+        if shell.shell == nil {
+            return canvasHover?.foldDeviceCorners?.mapValues {
+                CGPoint(x: $0.x - canvasFrame.minX, y: $0.y - canvasFrame.minY)
+            } ?? [:]
+        }
+        let body: CGRect
+        if let area = canvasHover?.bodyArea {
+            body = area.offsetBy(dx: -canvasFrame.minX, dy: -canvasFrame.minY)
+        } else if let drawn = shell.shell {
+            body = drawn.shellRect(in: slot.size).offsetBy(dx: slot.minX, dy: slot.minY)
+        } else {
+            return [:]
+        }
+        return [
+            .topLeading: CGPoint(x: body.minX, y: body.minY), .topTrailing: CGPoint(x: body.maxX, y: body.minY),
+            .bottomLeading: CGPoint(x: body.minX, y: body.maxY), .bottomTrailing: CGPoint(x: body.maxX, y: body.maxY),
+        ]
+    }
+
+    /// The 2D screen in this view, cut out of the corners.
+    private var screenCutout: MirrorCanvasHover.ScreenArea? {
+        guard shell.shell != nil, let area = canvasHover?.screenArea else { return nil }
+        return MirrorCanvasHover.ScreenArea(rect: area.rect.offsetBy(dx: -canvasFrame.minX, dy: -canvasFrame.minY),
+                                            radius: area.radius)
+    }
 }
 
 /// A see-through detached window has no edge to grab: its frame lies in the transparent margin,
 /// where the pointer goes to the window behind. The device's corners resize it instead, keeping its
-/// shape, with the opposite corner held still (as dragging a window's corner does).
+/// shape, with the opposite corner held still (as dragging a window's corner does). Only the device's
+/// room scales; the margins around it stay (`DetachedDeviceWindow.fixedMargins`).
 private struct DetachedResizeCorners: View {
-    /// Where the shell is in the view.
-    let rect: CGRect
+    /// The device's corners in this view.
+    let points: [MirrorCanvasCorner: CGPoint]
+    /// The device's screen in this view: a corner is centered on the device's corner and cut around
+    /// it, so it takes the bezel and the outside but never a gesture on the screen.
+    let screen: MirrorCanvasHover.ScreenArea?
+    /// No screen to cut out (a 3D model): the corner stands wholly outside the device's corner.
+    let outward: Bool
 
     var body: some View {
-        ForEach(Corner.allCases, id: \.self) { corner in
-            ResizeCorner(corner: corner)
-                .position(x: corner.leading ? rect.minX : rect.maxX, y: corner.top ? rect.minY : rect.maxY)
+        ZStack(alignment: .topLeading) {
+            ForEach(MirrorCanvasCorner.allCases, id: \.self) { corner in
+                if let point = points[corner] {
+                    let shift = outward ? ResizeCorner.side / 2 : 0
+                    let center = CGPoint(x: point.x + (corner.leading ? -1 : 1) * shift,
+                                         y: point.y + (corner.top ? -1 : 1) * shift)
+                    ResizeCorner(corner: corner, cutout: screen.map { area in
+                        MirrorCanvasHover.ScreenArea(
+                            rect: area.rect.offsetBy(dx: ResizeCorner.side / 2 - center.x,
+                                                     dy: ResizeCorner.side / 2 - center.y),
+                            radius: area.radius
+                        )
+                    })
+                    .position(center)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// A resize corner's square less the device's screen.
+    private struct CornerSquare: Shape {
+        let cutout: MirrorCanvasHover.ScreenArea?
+
+        func path(in rect: CGRect) -> Path {
+            let square = Path(rect)
+            guard let cutout else { return square }
+            return square.subtracting(Path(roundedRect: cutout.rect, cornerRadius: cutout.radius, style: .continuous))
         }
     }
 
-    enum Corner: CaseIterable {
-        case topLeading, topTrailing, bottomLeading, bottomTrailing
+    private struct ResizeCorner: View {
+        let corner: MirrorCanvasCorner
+        /// The screen in this square's own space, cut out of it.
+        let cutout: MirrorCanvasHover.ScreenArea?
+        @State private var window: NSWindow?
+        @State private var start: (frame: NSRect, mouse: NSPoint)?
 
-        var pointer: FrameResizePosition {
-            switch self {
+        /// Centered on the device's corner.
+        static let side: CGFloat = 44
+
+        private var pointer: FrameResizePosition {
+            switch corner {
             case .topLeading: .topLeading
             case .topTrailing: .topTrailing
             case .bottomLeading: .bottomLeading
@@ -160,24 +271,14 @@ private struct DetachedResizeCorners: View {
             }
         }
 
-        var leading: Bool { self == .topLeading || self == .bottomLeading }
-        var top: Bool { self == .topLeading || self == .topTrailing }
-    }
-
-    private struct ResizeCorner: View {
-        let corner: Corner
-        @State private var window: NSWindow?
-        @State private var start: (frame: NSRect, mouse: NSPoint)?
-
-        /// Square over the corner, half on the bezel and half past it.
-        private static let side: CGFloat = 28
-
         var body: some View {
-            // 2%: a fully clear pixel would let the pointer through to the window behind.
-            Color.black.opacity(0.02)
+            let shape = CornerSquare(cutout: cutout)
+            // The shape before any offset: the pointer is taken where the square is drawn.
+            shape
+                .fill(Color.pointerCatcher)
                 .frame(width: Self.side, height: Self.side)
-                .contentShape(.rect)
-                .pointerStyle(.frameResize(position: corner.pointer))
+                .contentShape(shape)
+                .pointerStyle(.frameResize(position: pointer))
                 .gesture(
                     DragGesture(minimumDistance: 1, coordinateSpace: .global)
                         .onChanged { _ in resize() }
@@ -195,21 +296,28 @@ private struct DetachedResizeCorners: View {
             guard let start else { return }
             let dx = mouse.x - start.mouse.x, dy = mouse.y - start.mouse.y
             let frame = start.frame
+            let margins = (window as? DetachedDeviceWindow)?.fixedMargins ?? .zero
+            let inner = CGSize(width: max(1, frame.width - margins.width), height: max(1, frame.height - margins.height))
             // Growth along each axis, outward from the corner (screen y grows upward).
-            let widthRatio = (frame.width + (corner.leading ? -dx : dx)) / frame.width
-            let heightRatio = (frame.height + (corner.top ? dy : -dy)) / frame.height
-            var ratio = abs(widthRatio - 1) > abs(heightRatio - 1) ? widthRatio : heightRatio
-            let minimum = window.minSize
-            ratio = max(ratio, minimum.width / frame.width, minimum.height / frame.height)
-            if let area = window.screen?.visibleFrame {
-                ratio = min(ratio, area.width / frame.width, area.height / frame.height)
-            }
-            let size = NSSize(width: (frame.width * ratio).rounded(), height: (frame.height * ratio).rounded())
+            let widthRatio = (inner.width + (corner.leading ? -dx : dx)) / inner.width
+            let heightRatio = (inner.height + (corner.top ? dy : -dy)) / inner.height
+            let ratio = abs(widthRatio - 1) > abs(heightRatio - 1) ? widthRatio : heightRatio
+            let size = DetachedWindowZoom.scaledSize(
+                frame.size, by: ratio, margins: margins,
+                floor: (window as? DetachedDeviceWindow)?.scaleFloor ?? window.minSize,
+                ceiling: window.screen?.visibleFrame.size
+            )
             let origin = NSPoint(x: corner.leading ? frame.maxX - size.width : frame.minX,
                                  y: corner.top ? frame.minY : frame.maxY - size.height)
             window.setFrame(NSRect(origin: origin, size: size), display: true)
         }
     }
+}
+
+extension Color {
+    /// The least a see-through window can draw and still keep the pointer: the window server lets it
+    /// through a fully clear pixel. 1.5 of 255, too faint to see over any wallpaper.
+    static let pointerCatcher = Color.black.opacity(1.5 / 255)
 }
 
 /// The window the view is in, once it has one.

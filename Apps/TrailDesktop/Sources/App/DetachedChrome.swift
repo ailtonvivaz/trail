@@ -58,11 +58,37 @@ final class DetachedChromeModel {
     var shown = true
     /// Width left for the title between the window's edge and its controls.
     var titleRoom: CGFloat = 0
-    /// The device's width on screen: the capsule is as wide.
+    /// The device's width on screen: the capsule is as wide, up to its own maximum.
     var shellWidth: CGFloat = 0
+    /// The window turning with its device: the canvas laid out at `size`, centered in the window and
+    /// moved by `offset` (in the capsule style the window is as large as before and after together,
+    /// so nothing clips while the device turns), and the device's slot held at its size after the
+    /// turn, so it never shrinks on the way.
+    var turnLayout: TurnLayout?
+    /// A foldable's window is turned: its room for the device open is taller than wide. The window
+    /// sets it when it turns, so the room and the window change together.
+    var foldWindowTurned = false
+    /// Back to the main window (the capsule's button and its `⋯`).
+    @ObservationIgnored var onReattach: () -> Void = {}
+
+    /// The device's slot as laid out now (`DetachedShellDecoration`): a turn holds it.
+    @ObservationIgnored var slotSize: CGSize = .zero
+
+    struct TurnLayout: Equatable {
+        var size: CGSize?
+        var offset: CGSize = .zero
+        var slot: CGSize
+        /// The device's own upright size, kept through the turn: it only turns.
+        var upright: CGSize?
+    }
 
     init(preferences: DetachedWindowPreferences = .shared) {
         self.preferences = preferences
+    }
+
+    /// The shape of the room a see-through window keeps for a foldable open, width over height.
+    var foldReservedAspect: CGFloat {
+        foldWindowTurned ? 1 / DeviceCanvasLayout.foldWindowAspect : DeviceCanvasLayout.foldWindowAspect
     }
 
     var usesCapsule: Bool { preferences.style == .capsule }
@@ -82,9 +108,10 @@ final class DetachedChromeModel {
     static let showDuration: Double = 0.5
     static let hideDuration: Double = 1
 
-    /// The device's height clear of the title bar (background style) or the capsule over it.
-    var topChrome: CGFloat {
-        usesCapsule ? DetachedCapsuleBar.deviceTop : DetachedDeviceWindows.titlebarHeight
+    /// The device's height clear of the title bar (background style) or the capsule over it and its
+    /// gap (`topGap`, wider when the device's top edge has buttons).
+    func topChrome(gap: CGFloat) -> CGFloat {
+        usesCapsule ? DetachedCapsuleBar.deviceTop(gap: gap) : DetachedDeviceWindows.titlebarHeight
     }
 }
 
@@ -101,6 +128,9 @@ final class DetachedChromeAutoHide {
     private weak var window: NSWindow?
     private let model: DetachedChromeModel
     private let accessoryView: NSView
+    /// The title bar's `⋯` (background style). Out of the window while the bar is not shown: hidden,
+    /// its container still takes the pointer in the title bar, over the capsule's buttons.
+    private let accessory: NSTitlebarAccessoryViewController?
     private var timer: Timer?
     private var awaySince: ContinuousClock.Instant?
     private var applied: DetachedChromeStyleKey?
@@ -117,6 +147,7 @@ final class DetachedChromeAutoHide {
         self.window = window
         self.model = model
         self.accessoryView = accessoryView
+        accessory = window.titlebarAccessoryViewControllers.first { $0.view === accessoryView }
         tick()
         // Common modes: the poll keeps running while a menu is tracked or the window is resized.
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
@@ -163,7 +194,13 @@ final class DetachedChromeAutoHide {
         awaySince = nil
         // A style that always shows has nothing hidden; the others start from the pointer's place.
         if !model.hides { model.shown = true }
+        // The capsule draws from the window's top: no title bar inset at all, so the canvas stands
+        // in the same place whether it fills the window or is laid out at a size inside it (a turn).
+        (window.contentViewController as? NSHostingController<DetachedDeviceView>)?.safeAreaRegions = model.usesCapsule ? [] : .all
         window.isOpaque = !model.transparent
+        // A see-through window has no edge to grab (its frame lies in the margin): only the device's
+        // corners and ⌘+/⌘− resize it, keeping its shape. A window with a background resizes by its edge.
+        if model.transparent { window.styleMask.remove(.resizable) } else { window.styleMask.insert(.resizable) }
         backgroundFade?.cancel()
         backgroundAlpha = !model.transparent || (model.restoresBackground && model.shown) ? 1 : 0
         window.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(backgroundAlpha)
@@ -257,15 +294,32 @@ final class DetachedChromeAutoHide {
         // No traffic lights in any style: closing a detached window is going back to the main one
         // (the button beside the title, or ⌘W). The title bar keeps only the title and `⋯`.
         hideTrafficLights(of: window)
-        // Hidden once faded out: an invisible button must not take a click.
-        if alpha > 0 { accessoryView.isHidden = false }
+        // Hidden once faded out: an invisible button must not take a click. The accessory leaves
+        // the window too: its container stays in the title bar and takes the pointer there (the
+        // capsule's buttons sit under it).
+        if alpha > 0 {
+            accessoryView.isHidden = false
+            attachAccessory(true, to: window)
+        }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
             (duration > 0 ? accessoryView.animator() : accessoryView).alphaValue = alpha
-        } completionHandler: { [model, accessoryView] in
+        } completionHandler: { [weak self, model, accessoryView, weak window] in
             MainActor.assumeIsolated {
-                accessoryView.isHidden = !(model.shown && model.showsTitlebar)
+                let shown = model.shown && model.showsTitlebar
+                accessoryView.isHidden = !shown
+                if let window { self?.attachAccessory(shown, to: window) }
             }
+        }
+    }
+
+    private func attachAccessory(_ attached: Bool, to window: NSWindow) {
+        guard let accessory else { return }
+        let index = window.titlebarAccessoryViewControllers.firstIndex { $0 === accessory }
+        if attached, index == nil {
+            window.addTitlebarAccessoryViewController(accessory)
+        } else if !attached, let index {
+            window.removeTitlebarAccessoryViewController(at: index)
         }
     }
 }
@@ -273,6 +327,19 @@ final class DetachedChromeAutoHide {
 /// A device's window takes the first click: a side button or the screen pressed while another window
 /// is in front acts at once, as the Simulator's does, instead of only bringing the window forward.
 final class DetachedDeviceWindow: NSWindow {
+    /// What stays the same size around the device when the window is scaled (its corners, ⌘+/⌘−):
+    /// the gaps beside it (width) and the room above and below it (height). Only the device's room
+    /// scales.
+    var fixedMargins: CGSize = .zero
+    /// The smallest the window may get from its corners and ⌘−. Kept here: AppKit drops a
+    /// foldable's `contentMinSize` at its first layout, which left a corner drag no floor.
+    var minimumSize: CGSize = .zero
+
+    /// The floor for a scale: the window's own minimum or `minimumSize`, whichever is larger.
+    var scaleFloor: CGSize {
+        CGSize(width: max(minSize.width, minimumSize.width), height: max(minSize.height, minimumSize.height))
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown, !isKeyWindow { makeKey() }
         super.sendEvent(event)
@@ -291,8 +358,9 @@ final class DetachedDeviceWindow: NSWindow {
     }
 }
 
-/// ⌘+ and ⌘− in a detached window: the window a step bigger or smaller, keeping its shape, its top
-/// edge and its center (as the Simulator's sizes do).
+/// ⌘+ and ⌘− in a detached window: the device a step bigger or smaller, keeping its shape, its top
+/// edge and its center (as the Simulator's sizes do); the margins around it stay.
+@MainActor
 enum DetachedWindowZoom {
     static let step: CGFloat = 1.15
 
@@ -310,16 +378,28 @@ enum DetachedWindowZoom {
 
     static func scale(_ window: NSWindow, by factor: CGFloat) {
         let frame = window.frame
-        var ratio = max(factor, window.minSize.width / frame.width, window.minSize.height / frame.height)
-        if let area = window.screen?.visibleFrame {
-            ratio = min(ratio, area.width / frame.width, area.height / frame.height)
-        }
-        let size = NSSize(width: (frame.width * ratio).rounded(), height: (frame.height * ratio).rounded())
+        // Only the device's room scales; the gaps around it stay (`fixedMargins`).
+        let margins = (window as? DetachedDeviceWindow)?.fixedMargins ?? .zero
+        let size = scaledSize(frame.size, by: factor, margins: margins,
+                              floor: (window as? DetachedDeviceWindow)?.scaleFloor ?? window.minSize,
+                              ceiling: window.screen?.visibleFrame.size)
         var origin = NSPoint(x: frame.midX - size.width / 2, y: frame.maxY - size.height)
         if let area = window.screen?.visibleFrame {
             origin.x = min(max(origin.x, area.minX), area.maxX - size.width)
             origin.y = min(max(origin.y, area.minY), area.maxY - size.height)
         }
         window.setFrame(NSRect(origin: origin, size: size), display: true, animate: true)
+    }
+
+    /// `size` with the room inside `margins` scaled by `factor`, never under `floor` nor over
+    /// `ceiling` (the device keeps its shape either way).
+    nonisolated static func scaledSize(_ size: CGSize, by factor: CGFloat, margins: CGSize, floor: CGSize, ceiling: CGSize?) -> CGSize {
+        let inner = CGSize(width: max(1, size.width - margins.width), height: max(1, size.height - margins.height))
+        var ratio = max(factor, (floor.width - margins.width) / inner.width, (floor.height - margins.height) / inner.height)
+        if let ceiling {
+            ratio = min(ratio, (ceiling.width - margins.width) / inner.width, (ceiling.height - margins.height) / inner.height)
+        }
+        return CGSize(width: (inner.width * ratio + margins.width).rounded(),
+                      height: (inner.height * ratio + margins.height).rounded())
     }
 }

@@ -26,6 +26,16 @@ struct DesktopCanvasSlots: DeviceCanvasSlots {
         DetachedShellDecoration(chrome: detached ? detachedChrome : nil, shell: shell)
     }
 
+    /// The capsule over the device, in a see-through window of its own.
+    @ViewBuilder
+    func windowBar() -> some View {
+        if detached, let chrome = detachedChrome, chrome.usesCapsule {
+            DetachedCapsuleBar(workspace: workspace, chrome: chrome, onReattach: chrome.onReattach)
+                .frame(width: chrome.shellWidth > 0 ? min(chrome.shellWidth, DetachedCapsuleBar.maxWidth) : nil)
+                .frame(maxWidth: DetachedCapsuleBar.maxWidth)
+        }
+    }
+
     @ViewBuilder
     func header() -> some View {
         if !detached {
