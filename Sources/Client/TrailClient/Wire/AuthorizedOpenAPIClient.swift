@@ -3977,7 +3977,8 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
                     touches: options.touches,
                     touchColor: options.touchColor,
                     codec: options.codec.flatMap { Components.Schemas.CaptureCodec(rawValue: $0.rawValue) },
-                    captions: options.captions
+                    captions: options.captions,
+                    pauses: options.pauses.flatMap { Components.Schemas.CapturePauses(rawValue: $0.rawValue) }
                 ))
             ) {
             case let .ok(response):

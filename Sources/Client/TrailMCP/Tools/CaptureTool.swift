@@ -21,14 +21,14 @@ enum CaptureTool {
                     title: "List Captures",
                     description: "Lists the Captures in the gallery the desktop shows, newest first. Filter by deviceId or kind (image, video). Read one with get_capture.",
                     operations: ["list"],
-                    removedProperties: ["applicationId", "deviceSound", "captureId", "captureIds", "path", "framed", "background", "aspect", "touches", "touchColor", "codec", "captions"]
+                    removedProperties: ["applicationId", "deviceSound", "captureId", "captureIds", "path", "framed", "background", "aspect", "touches", "touchColor", "codec", "captions", "pauses"]
                 ),
                 .readOnly(
                     name: "get_capture",
                     title: "Get a Capture",
                     description: "Reads a Capture by captureId or absolute .trailcapture path. Shows audio gaps and recent exports with their IDs, progress and completed files. Find Capture IDs with list_captures.",
                     operations: ["show"],
-                    removedProperties: ["applicationId", "deviceSound", "captureIds", "kind", "framed", "background", "aspect", "touches", "touchColor", "codec", "captions"]
+                    removedProperties: ["applicationId", "deviceSound", "captureIds", "kind", "framed", "background", "aspect", "touches", "touchColor", "codec", "captions", "pauses"]
                 ),
                 .mutating(
                     name: "capture_screen",
@@ -37,12 +37,12 @@ enum CaptureTool {
                     operations: ["image", "start_video", "stop_video"],
                     destructive: false,
                     idempotent: false,
-                    removedProperties: ["captureIds", "kind", "path", "framed", "background", "aspect", "touches", "touchColor", "codec", "captions"]
+                    removedProperties: ["captureIds", "kind", "path", "framed", "background", "aspect", "touches", "touchColor", "codec", "captions", "pauses"]
                 ),
                 .mutating(
                     name: "transfer_capture",
                     title: "Import or export a Capture",
-                    description: "`import` copies the package at `path` into the gallery, keeping its id (`imported` false when it was already there); `export` writes a Capture (by captureId or `path`) as PNG (image) or MP4 (video) and returns its file: `framed` (default true) puts the device's frame around the screen (a foldable always shows its 3D model) on `background` (#RRGGBB, or none for an image), in `aspect` (square, portrait, fourByFive, landscape), with a video's `touches` (default true) in `touchColor`, encoded with `codec` (hevc or h264), with the screen reader's speech drawn and as subtitles (`captions`, default true); unframed is the screen upright as drawn (not for a foldable's video).",
+                    description: "`import` copies the package at `path` into the gallery, keeping its id (`imported` false when it was already there); `export` writes a Capture (by captureId or `path`) as PNG (image) or MP4 (video) and returns its file: `framed` (default true) puts the device's frame around the screen (a foldable always shows its 3D model) on `background` (#RRGGBB, or none for an image), in `aspect` (square, portrait, fourByFive, landscape), with a video's `touches` (default true) in `touchColor`, encoded with `codec` (hevc or h264), with the screen reader's speech drawn and as subtitles (`captions`, default true), a video's still, silent stretches of 2 s or more skipped (`pauses`: skip default, keep, speedUp at 4×; 0.5 s kept at each end, sound never cut); unframed is the screen upright as drawn (not for a foldable's video).",
                     operations: ["import", "export"],
                     destructive: false,
                     idempotent: false,
@@ -55,7 +55,7 @@ enum CaptureTool {
                     operations: ["delete"],
                     destructive: true,
                     idempotent: true,
-                    removedProperties: ["applicationId", "deviceSound", "captureId", "path", "kind", "framed", "background", "aspect", "touches", "touchColor", "codec", "captions"]
+                    removedProperties: ["applicationId", "deviceSound", "captureId", "path", "kind", "framed", "background", "aspect", "touches", "touchColor", "codec", "captions", "pauses"]
                 ),
             ]
         )
@@ -70,7 +70,7 @@ enum CaptureTool {
                 tool: Tool(
                     name: toolName,
                     title: "Capture",
-                    description: "Keeps the device in the gallery the desktop shows. Action `image` captures the screen and returns it; `start_video` records the screen until `stop_video` (by captureId; one video per device, it keeps recording across calls); `list` returns Captures newest first (filter by deviceId, kind); `show` reads one Capture by captureId or by `path` (an absolute path to a `.trailcapture` package anywhere on this Mac); `import` copies the package at `path` into the gallery, keeping its id (`imported` false when it was already there); `export` writes a Capture (by captureId or `path`) as PNG (image) or MP4 (video) and returns its file: `framed` (default true) puts the device's frame around the screen (a foldable always shows its 3D model) on `background` (#RRGGBB, or none for an image), in `aspect` (square, portrait, fourByFive, landscape), with a video's `touches` (default true) in `touchColor`, encoded with `codec` (hevc or h264), with the screen reader's speech drawn and as subtitles (`captions`, default true); unframed is the screen upright as drawn (not for a foldable's video). `delete` removes captureIds. To only look at the screen without saving, use take_screenshot.",
+                    description: "Keeps the device in the gallery the desktop shows. Action `image` captures the screen and returns it; `start_video` records the screen until `stop_video` (by captureId; one video per device, it keeps recording across calls); `list` returns Captures newest first (filter by deviceId, kind); `show` reads one Capture by captureId or by `path` (an absolute path to a `.trailcapture` package anywhere on this Mac); `import` copies the package at `path` into the gallery, keeping its id (`imported` false when it was already there); `export` writes a Capture (by captureId or `path`) as PNG (image) or MP4 (video) and returns its file: `framed` (default true) puts the device's frame around the screen (a foldable always shows its 3D model) on `background` (#RRGGBB, or none for an image), in `aspect` (square, portrait, fourByFive, landscape), with a video's `touches` (default true) in `touchColor`, encoded with `codec` (hevc or h264), with the screen reader's speech drawn and as subtitles (`captions`, default true), a video's still, silent stretches of 2 s or more skipped (`pauses`: skip default, keep, speedUp at 4×; 0.5 s kept at each end, sound never cut); unframed is the screen upright as drawn (not for a foldable's video). `delete` removes captureIds. To only look at the screen without saving, use take_screenshot.",
                     inputSchema: inputSchema,
                     annotations: nil,
                     outputSchema: outputSchema
@@ -173,7 +173,8 @@ enum CaptureTool {
                                 touches: decoded.touches,
                                 touchColor: decoded.touchColor,
                                 codec: decoded.codec,
-                                captions: decoded.captions
+                                captions: decoded.captions,
+                                pauses: decoded.pauses
                             )
                         )
                         let output = Output(captures: [], export: result.export, metadata: result.metadata)
@@ -287,9 +288,10 @@ enum CaptureTool {
         let touchColor: String?
         let codec: CaptureCodec?
         let captions: Bool?
+        let pauses: CapturePauses?
 
         private enum CodingKeys: String, CodingKey {
-            case action, path, kind, framed, background, aspect, touches, touchColor, codec, captions, deviceSound
+            case action, path, kind, framed, background, aspect, touches, touchColor, codec, captions, pauses, deviceSound
             case deviceID = "deviceId"
             case applicationID = "applicationId"
             case captureID = "captureId"
@@ -339,6 +341,7 @@ enum CaptureTool {
                 "touchColor": TrailMCPSchema.string(description: "#RRGGBB."),
                 "codec": TrailMCPSchema.string(enum: ["hevc", "h264"]),
                 "captions": TrailMCPSchema.boolean(),
+                "pauses": TrailMCPSchema.string(enum: ["skip", "keep", "speedUp"]),
             ]),
             required: ["action"]
         )
@@ -433,6 +436,13 @@ enum CaptureTool {
                         "code": TrailMCPSchema.string(),
                     ],
                     required: ["startMilliseconds", "code"]
+                )),
+                "stillStretches": TrailMCPSchema.array(items: TrailMCPSchema.object(
+                    properties: [
+                        "startMilliseconds": TrailMCPSchema.integer(minimum: 0),
+                        "durationMilliseconds": TrailMCPSchema.integer(minimum: 0),
+                    ],
+                    required: ["startMilliseconds", "durationMilliseconds"]
                 )),
             ],
             required: ["timeline", "segments", "sound"]

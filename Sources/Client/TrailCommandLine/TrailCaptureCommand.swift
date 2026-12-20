@@ -89,6 +89,12 @@ struct CaptureExportFlags: ParsableArguments {
     @Flag(inversion: .prefixedNo, help: "A video's screen reader speech, drawn at the bottom and as subtitles the player can show.")
     var captions = true
 
+    @Option(
+        name: .long,
+        help: "A video's pauses, where the screen stands still in silence for 2 s or more: skip (default), keep, or speed-up (4×). Half a second at each end always plays; sound is never cut."
+    )
+    var pauses: CapturePauses?
+
     var options: CaptureExportOptions {
         CaptureExportOptions(
             framed: framed,
@@ -97,7 +103,8 @@ struct CaptureExportFlags: ParsableArguments {
             touches: touches,
             touchColor: touchColor,
             codec: codec,
-            captions: captions
+            captions: captions,
+            pauses: pauses
         )
     }
 }
@@ -105,6 +112,20 @@ struct CaptureExportFlags: ParsableArguments {
 extension CaptureAspect: ExpressibleByArgument {}
 extension CaptureCodec: ExpressibleByArgument {}
 extension CaptureKind: ExpressibleByArgument {}
+
+/// `skip`, `keep` or `speed-up` on the command line (`speedUp` on the wire and in MCP).
+extension CapturePauses: ExpressibleByArgument {
+    public init?(argument: String) {
+        switch argument {
+        case "skip": self = .skip
+        case "keep": self = .keep
+        case "speed-up": self = .speedUp
+        default: return nil
+        }
+    }
+
+    public static var allValueStrings: [String] { ["skip", "keep", "speed-up"] }
+}
 
 struct CaptureImageCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
