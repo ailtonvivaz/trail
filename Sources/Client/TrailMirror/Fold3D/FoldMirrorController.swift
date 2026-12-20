@@ -350,6 +350,8 @@ public final class FoldMirrorController {
         restingFold = nil
         bump()
         reconcile()
+        // A model that failed while the device was stopped (`device_not_ready`) loads now.
+        retryModel()
     }
 
     /// The workspace starts its stream over (a retry after it failed) and keeps the scene on screen:
@@ -503,7 +505,9 @@ public final class FoldMirrorController {
     public func retryModel() {
         guard active, loadFailed, renderer == nil else { return }
         loadFailed = false
+        waitingForThreeD = true
         MirrorLog.fold.debug("Fold mirror retries its model")
+        loadTask?.cancel()
         loadTask = Task { [weak self] in
             await self?.load()
         }
