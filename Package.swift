@@ -693,7 +693,7 @@ var targets: [Target] = [
     targets.append(
         .target(
             name: "TrailScreenRecording",
-            dependencies: ["TrailLogging", "TrailRuntime"],
+            dependencies: ["TrailLogging", "TrailRuntime", "TrailVideoTiming"],
             path: "Sources/Media/TrailScreenRecording",
             linkerSettings: [
                 .linkedFramework("Accelerate"),

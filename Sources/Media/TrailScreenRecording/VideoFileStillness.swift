@@ -4,6 +4,7 @@ import CoreMedia
 import CoreVideo
 import Foundation
 import TrailRuntime
+import TrailVideoTiming
 
 /// Finds the still stretches of a video from its files, for one recorded without them (an older
 /// recording, one brought from elsewhere): decodes the pictures small and compares each with the
@@ -134,13 +135,15 @@ package enum VideoFileStillness {
                     block, atOffset: 0, dataLength: bytes.count, destination: bytes.baseAddress!
                 )
             }
-            let start = startNanoseconds + UInt64(pts.value)
+            let start = startNanoseconds.saturatingAdd(UInt64(pts.value))
             let channels = Int(description.mChannelsPerFrame)
             let frames = channels > 0 ? samples.count / channels : 0
             guard status == kCMBlockBufferNoErr else {
                 // Sound that could not be read is sound nobody can prove silent.
                 stillness.soundUnknown(
-                    start ..< start + UInt64(frames) * 1_000_000_000 / UInt64(max(1, Int(description.mSampleRate)))
+                    start ..< start.saturatingAdd(
+                        UInt64(frames) * 1_000_000_000 / UInt64(max(1, Int(description.mSampleRate)))
+                    )
                 )
                 continue
             }

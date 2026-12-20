@@ -101,6 +101,14 @@ public struct VideoActivity: Hashable, Sendable {
     }
 }
 
+extension UInt64 {
+    /// `self + other`, or the largest value when that overflows: times read from a file never trap.
+    public func saturatingAdd(_ other: UInt64) -> UInt64 {
+        let (sum, overflow) = addingReportingOverflow(other)
+        return overflow ? .max : sum
+    }
+}
+
 extension Array {
     /// The first index whose element satisfies `belongs`, for an array where every element that
     /// satisfies it comes after every one that does not.

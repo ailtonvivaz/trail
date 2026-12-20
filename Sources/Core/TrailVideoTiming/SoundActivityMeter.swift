@@ -29,7 +29,7 @@ public struct SoundActivityMeter: Sendable {
                 // A sample that is not a number cannot prove silence.
                 level = max(level, sample.isFinite ? sample.magnitude : .infinity)
             }
-            observe(level, at: startNanoseconds + UInt64(frame) * 1_000_000_000 / UInt64(sampleRate))
+            observe(level, at: startNanoseconds.saturatingAdd(UInt64(frame) * 1_000_000_000 / UInt64(sampleRate)))
         }
     }
 
@@ -44,7 +44,7 @@ public struct SoundActivityMeter: Sendable {
             for channel in 0 ..< channels {
                 level = max(level, Float(samples[frame * channels + channel].magnitude) / 32_768)
             }
-            observe(level, at: startNanoseconds + UInt64(frame) * 1_000_000_000 / UInt64(sampleRate))
+            observe(level, at: startNanoseconds.saturatingAdd(UInt64(frame) * 1_000_000_000 / UInt64(sampleRate)))
         }
     }
 
@@ -75,10 +75,11 @@ public struct SoundActivityMeter: Sendable {
             peak = 0
         }
         guard let current, peak >= Self.threshold else { return }
-        activity.mark(Self.widened((current * Self.window) ..< ((current + 1) * Self.window)))
+        let start = current * Self.window
+        activity.mark(Self.widened(start ..< start.saturatingAdd(Self.window)))
     }
 
     private static func widened(_ range: Range<UInt64>) -> Range<UInt64> {
-        (range.lowerBound - min(range.lowerBound, slack)) ..< (range.upperBound + slack)
+        (range.lowerBound - min(range.lowerBound, slack)) ..< range.upperBound.saturatingAdd(slack)
     }
 }

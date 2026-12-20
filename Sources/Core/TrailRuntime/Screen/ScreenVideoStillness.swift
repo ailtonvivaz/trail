@@ -57,7 +57,7 @@ public final class ScreenVideoStillness: Sendable {
             if case .recorded(let track) = sound {
                 if track.gapsTruncated == true { return [] }
                 for gap in track.gaps ?? [] {
-                    meter.markUnknown(gap.startNanoseconds ..< gap.startNanoseconds + gap.durationNanoseconds)
+                    meter.markUnknown(gap.startNanoseconds ..< gap.startNanoseconds.saturatingAdd(gap.durationNanoseconds))
                 }
             }
             return StillStretches.find(duration: duration, picture: state.picture, sound: meter.finish())

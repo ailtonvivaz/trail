@@ -3,6 +3,7 @@
 import Foundation
 import Synchronization
 import TrailRuntime
+import TrailVideoTiming
 
 /// Measures the sound of a source that already encodes (the iPhone's AAC-ELD): decodes each unit to
 /// PCM only to tell sound from silence; the file keeps the stream's own bytes. A unit that cannot be
@@ -61,7 +62,7 @@ package final class EncodedSoundMeter: Sendable {
             }
         }
         if !measured {
-            stillness.soundUnknown(startNanoseconds ..< startNanoseconds + unitDuration)
+            stillness.soundUnknown(startNanoseconds ..< startNanoseconds.saturatingAdd(unitDuration))
         }
     }
 

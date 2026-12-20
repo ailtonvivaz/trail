@@ -1,4 +1,5 @@
 import Foundation
+import TrailVideoTiming
 import Synchronization
 
 /// Platform capability of a Session that can record its screen into a video: every panel as its
@@ -178,8 +179,9 @@ public struct ScreenVideoStretch: Codable, Sendable, Hashable {
         self.init(startNanoseconds: range.lowerBound, durationNanoseconds: range.upperBound - range.lowerBound)
     }
 
+    /// Saturates instead of trapping: a manifest from elsewhere may hold any numbers.
     public var range: Range<UInt64> {
-        startNanoseconds ..< startNanoseconds + durationNanoseconds
+        startNanoseconds ..< startNanoseconds.saturatingAdd(durationNanoseconds)
     }
 }
 

@@ -594,7 +594,11 @@ struct DaemonCaptureStore: Sendable {
     private static func validateFiles(_ manifest: DaemonCaptureManifest, in package: URL) throws {
         var files: [String] = []
         if let image = manifest.image { files.append(image.file) }
-        if let video = manifest.video { files.append(video.timeline); files += video.segments.map(\.file) }
+        if let video = manifest.video {
+            files.append(video.timeline)
+            files += video.segments.map(\.file)
+            if case let .recorded(track) = video.sound { files.append(track.file) }
+        }
         if let frame = manifest.frame { files += frame.layers.map(\.file) }
         if let preview = manifest.preview {
             files.append(preview.file)
