@@ -134,19 +134,25 @@ public struct ScreenVideoMedia: Codable, Sendable, Hashable {
     public let durationNanoseconds: UInt64
     /// What became of the device's sound: recorded, not asked for, or asked for and unavailable.
     public let sound: ScreenVideoSound
+    /// Where the picture stood still and the sound was silent for at least
+    /// `StillStretches.minimumDuration`, found while recording; nil when the recorder could not tell
+    /// (the video is then read from its files when an edit needs it).
+    public let stillStretches: [ScreenVideoStretch]?
 
     public init(
         segments: [ScreenVideoSegment],
         durationNanoseconds: UInt64,
-        sound: ScreenVideoSound = .off
+        sound: ScreenVideoSound = .off,
+        stillStretches: [ScreenVideoStretch]? = nil
     ) {
         self.segments = segments
         self.durationNanoseconds = durationNanoseconds
         self.sound = sound
+        self.stillStretches = stillStretches
     }
 
     private enum CodingKeys: String, CodingKey {
-        case segments, durationNanoseconds, sound
+        case segments, durationNanoseconds, sound, stillStretches
     }
 
     public init(from decoder: any Decoder) throws {
@@ -154,6 +160,26 @@ public struct ScreenVideoMedia: Codable, Sendable, Hashable {
         segments = try container.decode([ScreenVideoSegment].self, forKey: .segments)
         durationNanoseconds = try container.decode(UInt64.self, forKey: .durationNanoseconds)
         sound = try container.decodeIfPresent(ScreenVideoSound.self, forKey: .sound) ?? .off
+        stillStretches = try container.decodeIfPresent([ScreenVideoStretch].self, forKey: .stillStretches)
+    }
+}
+
+/// A span of a video's clock.
+public struct ScreenVideoStretch: Codable, Sendable, Hashable {
+    public let startNanoseconds: UInt64
+    public let durationNanoseconds: UInt64
+
+    public init(startNanoseconds: UInt64, durationNanoseconds: UInt64) {
+        self.startNanoseconds = startNanoseconds
+        self.durationNanoseconds = durationNanoseconds
+    }
+
+    public init(_ range: Range<UInt64>) {
+        self.init(startNanoseconds: range.lowerBound, durationNanoseconds: range.upperBound - range.lowerBound)
+    }
+
+    public var range: Range<UInt64> {
+        startNanoseconds ..< startNanoseconds + durationNanoseconds
     }
 }
 

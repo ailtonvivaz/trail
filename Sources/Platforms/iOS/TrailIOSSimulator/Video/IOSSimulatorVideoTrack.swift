@@ -16,6 +16,9 @@ import VideoToolbox
 /// encoder, and a frame that arrives while the encoder is full replaces the one waiting (the
 /// skipped ones are counted, never queued).
 ///
+/// Each picture is compared with the one before it as it goes to the encoder; one that differs, or
+/// one that could not be compared, is reported to `stillness`.
+///
 /// Media-queue confined: `append` and `finish` run on the queue given at init.
 final class IOSSimulatorVideoTrack: Sendable {
     struct Statistics: Sendable, Hashable {
@@ -71,6 +74,7 @@ final class IOSSimulatorVideoTrack: Sendable {
     private let startNanoseconds: UInt64
     private let mediaQueue: DispatchQueue
     private let sessions: Sessions
+    private let stillness: ScreenVideoStillness
     private let state = Mutex(State())
 
     init(
@@ -78,13 +82,15 @@ final class IOSSimulatorVideoTrack: Sendable {
         width: Int,
         height: Int,
         startNanoseconds: UInt64,
-        mediaQueue: DispatchQueue
+        mediaQueue: DispatchQueue,
+        stillness: ScreenVideoStillness
     ) throws {
         self.url = url
         self.width = width
         self.height = height
         self.startNanoseconds = startNanoseconds
         self.mediaQueue = mediaQueue
+        self.stillness = stillness
         sessions = try Self.makeSessions(width: width, height: height)
     }
 
@@ -95,17 +101,20 @@ final class IOSSimulatorVideoTrack: Sendable {
     /// Hands the frame to the encoder, or keeps it as the next one while the encoder is full.
     func append(_ frame: IOSSimulatorFramebuffer) {
         dispatchPrecondition(condition: .onQueue(mediaQueue))
-        let admitted = state.withLock { state -> Bool in
-            guard !state.failed, !state.finished else { return false }
+        let (admitted, replaced) = state.withLock { state -> (Bool, IOSSimulatorFramebuffer?) in
+            guard !state.failed, !state.finished else { return (false, nil) }
             state.statistics.receivedFrames &+= 1
             guard state.inFlight < Self.maximumInFlight else {
-                if state.pending != nil { state.statistics.skippedFrames &+= 1 }
+                let replaced = state.pending
+                if replaced != nil { state.statistics.skippedFrames &+= 1 }
                 state.pending = frame
-                return false
+                return (false, replaced)
             }
             state.inFlight += 1
-            return true
+            return (true, nil)
         }
+        // A picture nobody compared may have differed.
+        if let replaced { stillness.pictureChanged(at: videoTime(replaced)) }
         if admitted { encode(frame) }
     }
 
@@ -150,6 +159,10 @@ final class IOSSimulatorVideoTrack: Sendable {
         }
     }
 
+    private func videoTime(_ frame: IOSSimulatorFramebuffer) -> UInt64 {
+        frame.capturedAtMonotonicNanoseconds &- min(frame.capturedAtMonotonicNanoseconds, startNanoseconds)
+    }
+
     private func presentationTime(_ nanoseconds: UInt64) -> CMTime {
         CMTime(
             value: CMTimeValue(nanoseconds &- min(nanoseconds, startNanoseconds)),
@@ -162,6 +175,7 @@ final class IOSSimulatorVideoTrack: Sendable {
         do {
             buffer = try copy(frame)
         } catch {
+            stillness.pictureChanged(at: videoTime(frame))
             IOSSimulatorLog.runtime.debug(
                 "Video frame could not be copied; cause=\(error: error)"
             )
@@ -169,16 +183,24 @@ final class IOSSimulatorVideoTrack: Sendable {
             return
         }
         let time = presentationTime(frame.capturedAtMonotonicNanoseconds)
-        let accepted = state.withLock { state -> Bool in
+        let previous = state.withLock { state -> StablePixelBuffer?? in
             // Two damage callbacks can land on the same instant; the later picture wins.
-            guard !state.lastPresentation.isValid || time > state.lastPresentation else { return false }
-            state.last = StablePixelBuffer(value: buffer)
-            state.lastPresentation = time
-            return true
+            guard !state.lastPresentation.isValid || time > state.lastPresentation else { return .none }
+            defer {
+                state.last = StablePixelBuffer(value: buffer)
+                state.lastPresentation = time
+            }
+            return .some(state.last)
         }
-        guard accepted else {
+        guard let previous else {
+            stillness.pictureChanged(at: videoTime(frame))
             completeOne()
             return
+        }
+        // Both pool buffers are never written again; comparing outside the lock leaves the
+        // encoder's output callback free.
+        if previous.map({ !Self.identicalPixels($0.value, buffer) }) ?? true {
+            stillness.pictureChanged(at: videoTime(frame))
         }
         submit(buffer, at: time)
     }
@@ -195,6 +217,7 @@ final class IOSSimulatorVideoTrack: Sendable {
             self?.encoded(status: status, sample: sample)
         }
         if status != noErr {
+            stillness.pictureChanged(at: UInt64(max(0, time.convertScale(1_000_000_000, method: .default).value)))
             IOSSimulatorLog.runtime.debug("Video frame was refused by the encoder; osStatus=\(status, privacy: .public)")
             completeOne()
         }
@@ -230,6 +253,41 @@ final class IOSSimulatorVideoTrack: Sendable {
                 )
             }
         }
+    }
+
+    /// Whether two 4:2:0 pool buffers hold the same picture, byte for byte. The simulator's pixels
+    /// reach the pool through a deterministic conversion, so a still screen compares equal.
+    static func identicalPixels(_ lhs: CVPixelBuffer, _ rhs: CVPixelBuffer) -> Bool {
+        guard CVPixelBufferGetPixelFormatType(lhs) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+              CVPixelBufferGetPixelFormatType(rhs) == CVPixelBufferGetPixelFormatType(lhs),
+              CVPixelBufferGetPlaneCount(lhs) == 2, CVPixelBufferGetPlaneCount(rhs) == 2,
+              CVPixelBufferLockBaseAddress(lhs, .readOnly) == kCVReturnSuccess else { return false }
+        defer { CVPixelBufferUnlockBaseAddress(lhs, .readOnly) }
+        guard CVPixelBufferLockBaseAddress(rhs, .readOnly) == kCVReturnSuccess else { return false }
+        defer { CVPixelBufferUnlockBaseAddress(rhs, .readOnly) }
+        for plane in 0 ..< 2 {
+            let width = CVPixelBufferGetWidthOfPlane(lhs, plane)
+            let height = CVPixelBufferGetHeightOfPlane(lhs, plane)
+            let bytes = width * (plane == 0 ? 1 : 2)
+            let leftStride = CVPixelBufferGetBytesPerRowOfPlane(lhs, plane)
+            let rightStride = CVPixelBufferGetBytesPerRowOfPlane(rhs, plane)
+            guard width > 0, height > 0,
+                  CVPixelBufferGetWidthOfPlane(rhs, plane) == width,
+                  CVPixelBufferGetHeightOfPlane(rhs, plane) == height,
+                  leftStride >= bytes, rightStride >= bytes,
+                  let left = CVPixelBufferGetBaseAddressOfPlane(lhs, plane),
+                  let right = CVPixelBufferGetBaseAddressOfPlane(rhs, plane)
+            else { return false }
+            if leftStride == bytes, rightStride == bytes {
+                if memcmp(left, right, bytes * height) != 0 { return false }
+            } else {
+                for row in 0 ..< height
+                where memcmp(left.advanced(by: row * leftStride), right.advanced(by: row * rightStride), bytes) != 0 {
+                    return false
+                }
+            }
+        }
+        return true
     }
 
     /// The writer starts on the first encoded sample: the passthrough input needs its format.
