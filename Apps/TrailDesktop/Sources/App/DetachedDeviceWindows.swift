@@ -149,41 +149,46 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
             ? DeviceCanvasLayout.buttonIconMargin : DeviceCanvasView.margin
     }
 
-    /// Another style changes what is around the device (the title bar, or the capsule over it), so the
-    /// window refits the device, keeping its top and left.
+    /// Another style changes what is around the device (the title bar, or the capsule over it): the device
+    /// keeps its size and its place, and the window grows or shrinks around it, animated.
     private func observeStyle(of deviceID: String, window: NSWindow, chrome: DetachedChromeModel) {
+        let capsuleBefore = chrome.usesCapsule
         withObservationTracking {
             _ = chrome.preferences.style
         } onChange: { [weak self, weak window, weak chrome] in
             Task { @MainActor in
                 guard let self, let window, let chrome, self.windows[deviceID] === window else { return }
                 self.observeStyle(of: deviceID, window: window, chrome: chrome)
-                self.refitHeight(window, deviceID: deviceID, chrome: chrome)
+                self.refit(window, deviceID: deviceID, chrome: chrome, capsuleBefore: capsuleBefore)
             }
         }
     }
 
-    private func refitHeight(_ window: NSWindow, deviceID: String, chrome: DetachedChromeModel) {
+    private func refit(_ window: NSWindow, deviceID: String, chrome: DetachedChromeModel, capsuleBefore: Bool) {
         guard let workspace = state.detachedWorkspaces[deviceID], !workspace.isFoldable,
-              let drawn = workspace.drawnShape else { return }
+              let drawn = workspace.drawnShape, chrome.usesCapsule != capsuleBefore else { return }
         let shell = DeviceDrawnShell(aspect: drawn.aspect, buttonRoom: drawn.buttonRoom)
         let old = window.frame
         let content = window.contentRect(forFrameRect: old)
         let side = Self.sideMargin(for: workspace)
-        let chromeHeight = Self.controlsHeight + chrome.topChrome
+        let oldTop = capsuleBefore ? DetachedCapsuleBar.deviceTop : Self.titlebarHeight
+        // The device's width in the window now: the width left, or what the height left allows.
+        let availableHeight = max(0, content.height - Self.controlsHeight - oldTop)
+        let deviceWidth = min(content.width - side * 2, shell.fittedWidth(forHeight: availableHeight))
+        var size = NSSize(
+            width: deviceWidth + side * 2,
+            height: Self.controlsHeight + chrome.topChrome + shell.fittedHeight(forWidth: deviceWidth)
+        )
         let minimum = minimums[deviceID]?.size ?? .zero
-        var size = content.size
-        if chrome.usesCapsule {
-            // The capsule has no window around the device: the window follows the device's ratio, so it
-            // keeps its height and takes the width the device has in it.
-            size.width = max(shell.fittedWidth(forHeight: content.height - chromeHeight) + side * 2, minimum.width)
-        }
-        size.height = max(chromeHeight + shell.fittedHeight(forWidth: size.width - side * 2), minimum.height)
+        size.width = max(size.width, minimum.width)
+        size.height = max(size.height, minimum.height)
         if let area = (window.screen ?? NSScreen.main)?.visibleFrame {
             size.width = min(size.width, area.width)
             size.height = min(size.height, area.height)
         }
-        let target = NSRect(x: content.minX, y: old.maxY - size.height, width: size.width, height: size.height)
+        // The device stays where it is: the window's top moves by what the top chrome changed.
+        let top = old.maxY + chrome.topChrome - oldTop
+        let target = NSRect(x: content.midX - size.width / 2, y: top - size.height, width: size.width, height: size.height)
         window.setFrame(window.frameRect(forContentRect: target), display: true, animate: true)
     }
 
