@@ -228,6 +228,11 @@ public struct TrailPlatformSetupSystem: Codable, Hashable, Sendable {
     /// The catalog models this system can run; nil when every model works on it.
     public var modelIDs: [String]?
 
+    private enum CodingKeys: String, CodingKey {
+        case version, build, installed, downloadBytes, unsupportedReason
+        case modelIDs = "modelIds"
+    }
+
     public init(
         version: String,
         build: String? = nil,

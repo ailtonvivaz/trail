@@ -8,24 +8,43 @@ import TrailClient
 /// when the model changes. A write that leaves the text as it is (a text field committing on focus
 /// loss) is not a name of their own.
 public struct NewDeviceForm: Equatable, Sendable {
-    public let catalog: TrailPlatformSetupCatalog
+    public private(set) var catalog: TrailPlatformSetupCatalog
     public private(set) var systemID: String
     public private(set) var model: String
     public private(set) var name: String
     private var hasCustomName = false
 
     public init(catalog: TrailPlatformSetupCatalog?) {
-        let catalog = catalog ?? TrailPlatformSetupCatalog()
-        self.catalog = catalog
+        self.catalog = catalog ?? TrailPlatformSetupCatalog()
+        systemID = ""
+        model = ""
+        name = ""
+        chooseDefaults()
+    }
+
+    /// The daemon sent a newer catalog (it loaded, a system finished installing). The choices stay
+    /// when the catalog still has them; a system or model that is gone falls back to a default.
+    public mutating func update(catalog newCatalog: TrailPlatformSetupCatalog?) {
+        let newCatalog = newCatalog ?? TrailPlatformSetupCatalog()
+        guard newCatalog != catalog else { return }
+        catalog = newCatalog
+        if !catalog.systems.contains(where: { $0.version == systemID }) {
+            chooseDefaults()
+        } else if !models.contains(where: { $0.id == model }) {
+            selectModel(models.first?.id ?? "")
+        } else if !hasCustomName {
+            name = modelName
+        }
+    }
+
+    private mutating func chooseDefaults() {
         let systems = catalog.systems
         let first = systems.first { $0.installed && $0.unsupportedReason == nil }
             ?? systems.first { $0.unsupportedReason == nil }
             ?? systems.first
         systemID = first?.version ?? ""
-        model = ""
-        name = ""
         model = models.first?.id ?? ""
-        name = modelName
+        if !hasCustomName || name.isEmpty { name = modelName }
     }
 
     public var selectedSystem: TrailPlatformSetupSystem? {
@@ -37,7 +56,8 @@ public struct NewDeviceForm: Equatable, Sendable {
     public var models: [TrailPlatformSetupModel] {
         guard let ids = selectedSystem?.modelIDs else { return catalog.models }
         let allowed = Set(ids)
-        return catalog.models.filter { allowed.contains($0.id) }
+        let supported = catalog.models.filter { allowed.contains($0.id) }
+        return supported.isEmpty ? catalog.models : supported
     }
 
     /// Picks a system. The model stays when the system runs it, else the first model it runs.

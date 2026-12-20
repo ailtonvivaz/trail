@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import TrailClient
 @testable import TrailAppUI
@@ -88,5 +89,32 @@ struct NewDeviceFormTests {
     func noCatalog() {
         let form = NewDeviceForm(catalog: nil)
         #expect(form.systemID.isEmpty && form.model.isEmpty && form.name.isEmpty && form.models.isEmpty)
+    }
+
+    @Test("a catalog that arrives after the sheet opened fills the form")
+    func catalogArrivesLater() {
+        var form = NewDeviceForm(catalog: nil)
+        form.update(catalog: catalog)
+        #expect(form.systemID == "27.2" && form.model == "pro" && form.name == "iPhone 18 Pro")
+    }
+
+    @Test("an update keeps the choices the new catalog still has")
+    func updateKeepsChoices() {
+        var form = NewDeviceForm(catalog: catalog)
+        form.selectSystem("16.4")
+        form.selectModel("old")
+        form.writeName("Mine")
+        var installed = catalog
+        installed.systems[1].installed = true
+        form.update(catalog: installed)
+        #expect(form.systemID == "16.4" && form.model == "old" && form.name == "Mine")
+        #expect(form.selectedSystem?.installed == true)
+    }
+
+    @Test("the system list encodes modelIds, the contract's key")
+    func wireKey() throws {
+        let data = try JSONEncoder().encode(catalog.systems[0])
+        let text = String(decoding: data, as: UTF8.self)
+        #expect(text.contains("\"modelIds\""))
     }
 }

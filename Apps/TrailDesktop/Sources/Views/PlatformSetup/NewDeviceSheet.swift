@@ -87,6 +87,7 @@ struct NewDeviceSheet: View {
             .padding(20)
         }
         .frame(width: 460)
+        .onChange(of: entry?.catalog) { _, catalog in form.update(catalog: catalog) }
         .sheet(isPresented: $showsLicense) {
             PlatformLicenseSheet(controller: controller, platform: platform, licenseIDs: pendingLicenseIDs)
         }

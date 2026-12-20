@@ -242,7 +242,7 @@ enum SetupText {
         lines.append("\(name) systems (\(option)):")
         lines += catalog.systems.map { system in
             var label = system.build.map { "\($0)  \(system.version)" } ?? system.version
-            if let ids = system.modelIDs { label += "  (\(ids.count) of \(catalog.models.count) models: \(ids.joined(separator: ",")))" }
+            if let ids = system.modelIDs { label += "  (\(ids.count) of \(catalog.models.count) models)" }
             if system.installed { return "  \(label)  installed" }
             if let reason = system.unsupportedReason { return "  \(label)  unavailable: \(unsupportedText(reason))" }
             return "  \(label)  \(system.downloadBytes.map { "\(bytes($0)) download" } ?? "not installed")"
