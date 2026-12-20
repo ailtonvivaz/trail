@@ -225,14 +225,23 @@ public struct TrailPlatformSetupSystem: Codable, Hashable, Sendable {
     public var downloadBytes: Int64?
     /// Why the toolchain cannot run it (needs another Xcode); nil when it can.
     public var unsupportedReason: TrailPlatformSetupReason?
+    /// The catalog models this system can run; nil when every model works on it.
+    public var modelIDs: [String]?
+
+    private enum CodingKeys: String, CodingKey {
+        case version, build, installed, downloadBytes, unsupportedReason
+        case modelIDs = "modelIds"
+    }
 
     public init(
         version: String,
         build: String? = nil,
         installed: Bool,
         downloadBytes: Int64? = nil,
-        unsupportedReason: TrailPlatformSetupReason? = nil
+        unsupportedReason: TrailPlatformSetupReason? = nil,
+        modelIDs: [String]? = nil
     ) {
+        self.modelIDs = modelIDs
         self.version = version
         self.build = build
         self.installed = installed
@@ -488,7 +497,8 @@ enum PlatformSetupWireMapper {
                     build: system.build,
                     installed: system.installed,
                     downloadBytes: system.downloadBytes,
-                    unsupportedReason: reason
+                    unsupportedReason: reason,
+                    modelIDs: system.modelIds
                 )
             }
         )

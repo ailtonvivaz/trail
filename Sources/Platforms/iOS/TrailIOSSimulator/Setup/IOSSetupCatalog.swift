@@ -42,13 +42,43 @@ enum IOSSetupCatalog {
         }.map(\.0)
     }
 
+    /// Every iPhone and iPad type the host knows, newest first: the models of the catalog. Which
+    /// of them a system runs is `PlatformSetupSystem.modelIDs`.
+    /// `fallback` stands in when the host listed no types.
+    static func allModels(
+        types: IOSSetupProbe.DeviceTypeList?,
+        fallback: [IOSSetupProbe.DeviceTypeRef] = []
+    ) -> [PlatformSetupModel] {
+        let known = (types?.devicetypes ?? []).map {
+            IOSSetupProbe.DeviceTypeRef(name: $0.name, identifier: $0.identifier, productFamily: $0.productFamily)
+        }
+        return models(candidates: known.isEmpty ? fallback : known, types: types)
+    }
+
+    /// The ids of the iPhone and iPad types a system runs: an installed runtime's own list, else
+    /// the host's types filtered by the version. Nil when neither is known (every model is offered).
+    static func modelIDs(
+        version: String,
+        runtime: IOSSetupProbe.RuntimeList.Runtime?,
+        types: IOSSetupProbe.DeviceTypeList?
+    ) -> [String]? {
+        var supported = runtime?.supportedDeviceTypes ?? []
+        if supported.isEmpty, let types { supported = IOSSetupProbe.deviceTypes(types, supportedBy: version) }
+        let ids = supported.compactMap { type -> String? in
+            guard let family = type.productFamily, family == "iPhone" || family == "iPad" else { return nil }
+            return type.identifier
+        }
+        return ids.isEmpty ? nil : ids
+    }
+
     /// Installed iOS runtimes plus the downloadable releases of the recent generations, newest
     /// first. A downloadable newer than the Xcode's SDK is marked `xcode_unsupported` (it needs a
     /// newer Xcode); nothing else about support is derivable, so nothing else is marked.
     static func systems(
         installed: [IOSSetupProbe.RuntimeList.Runtime],
         index: [SimulatorDownloadable],
-        match: IOSSetupProbe.Match?
+        match: IOSSetupProbe.Match?,
+        types: IOSSetupProbe.DeviceTypeList? = nil
     ) -> [PlatformSetupSystem] {
         var systems: [PlatformSetupSystem] = []
         var seenBuilds = Set<String>()
@@ -56,7 +86,10 @@ enum IOSSetupCatalog {
             guard let version = runtime.version, let build = runtime.buildversion,
                   seenBuilds.insert(build).inserted
             else { continue }
-            systems.append(PlatformSetupSystem(version: version, build: build, installed: true))
+            systems.append(PlatformSetupSystem(
+                version: version, build: build, installed: true,
+                modelIDs: modelIDs(version: version, runtime: runtime, types: types)
+            ))
         }
 
         let releases = releaseDownloadables(index, match: match)
@@ -76,7 +109,8 @@ enum IOSSetupCatalog {
                 build: entry.build,
                 installed: false,
                 downloadBytes: entry.fileSize,
-                unsupportedReason: newerThanXcode ? .xcodeUnsupported : nil
+                unsupportedReason: newerThanXcode ? .xcodeUnsupported : nil,
+                modelIDs: modelIDs(version: version, runtime: nil, types: types)
             ))
         }
         return systems.sorted {

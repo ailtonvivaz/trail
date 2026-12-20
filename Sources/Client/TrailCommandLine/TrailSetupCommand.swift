@@ -148,7 +148,8 @@ struct SetupCatalogCommand: AsyncParsableCommand {
         discussion: """
             The ids it prints are what `trail setup start <platform> --model` takes; systems are picked \
             with --build (iOS runtime build) or --api (Android API level). Starting with --model, \
-            --build/--api or --name adds one more device, even when the platform is ready.
+            --build/--api or --name adds one more device, even when the platform is ready. A system \
+            lists the models it runs (`modelIds` in --json); pick the system first, then one of its models.
             """
     )
 

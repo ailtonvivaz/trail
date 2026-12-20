@@ -83,7 +83,8 @@ enum DaemonPlatformSetupWire {
                     build: $0.build,
                     installed: $0.installed,
                     downloadBytes: $0.downloadBytes,
-                    unsupportedReason: $0.unsupportedReason.map { value($0.rawValue) }
+                    unsupportedReason: $0.unsupportedReason.map { value($0.rawValue) },
+                    modelIds: $0.modelIDs
                 )
             }
         )
