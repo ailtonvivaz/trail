@@ -1685,7 +1685,7 @@ actor SessionSlot {
         _ operation: @Sendable () async throws -> Value
     ) async rethrows -> Value {
         videoWaitsInFlight += 1
-        interruptVideoIdle()
+        interruptVideoIdle("wait")
         defer { videoWaitsInFlight -= 1 }
         return try await operation()
     }
@@ -1698,7 +1698,11 @@ actor SessionSlot {
     ) async rethrows -> ActionReceipt {
         videoInputsInFlight += 1
         let gesture = VideoEditPlan.isGesture(request.action.summary.kind)
-        if gesture, videoInputsInFlight == 1 { beginVideoInteraction() } else { interruptVideoIdle() }
+        if gesture, videoInputsInFlight == 1 {
+            beginVideoInteraction()
+        } else {
+            interruptVideoIdle("input.\(request.action.summary.kind.rawValue)")
+        }
         var completed = false
         defer {
             videoInputsInFlight -= 1
@@ -1709,7 +1713,11 @@ actor SessionSlot {
         return result
     }
 
-    private func interruptVideoIdle() {
+    /// `reason` names what ended the search for a pause, for the debug log.
+    private func interruptVideoIdle(_ reason: String) {
+        if videoTimelines.contains(where: { $0.idleEvidence.observation != nil || $0.idleEvidence.interaction != nil }) {
+            RuntimeLog.debug(category: "session", "Video pause search interrupted; reason=\(reason, privacy: .private)")
+        }
         idleObservation?.cancel()
         idleObservation = nil
         for timeline in videoTimelines { timeline.idleEvidence.interrupt() }
@@ -1736,7 +1744,11 @@ actor SessionSlot {
               videoTimelines.count == 1, let timeline = videoTimelines.first,
               let window = timeline.idleEvidence.interaction,
               window.applicationID == nil || context.applicationContext != nil else {
-            interruptVideoIdle()
+            interruptVideoIdle(
+                "end succeeded=\(succeeded) waits=\(videoWaitsInFlight) inputs=\(videoInputsInFlight) " +
+                    "traces=\(pointerTraces.count) running=\(runningMutation != nil) queued=\(mutationQueue.count) " +
+                    "timelines=\(videoTimelines.count) window=\(videoTimelines.first?.idleEvidence.interaction != nil)"
+            )
             return
         }
         let appContext = context.applicationContext
@@ -2020,7 +2032,7 @@ actor SessionSlot {
             ownerID: owner.ownerID,
             acquiredAt: acquiredAt,
         )
-        if kind == .scenarioRun { interruptVideoIdle() }
+        if kind == .scenarioRun { interruptVideoIdle("scenario") }
         context.claims[claimID] = claim
         ready = context
         recordLifecycle(
@@ -3036,7 +3048,7 @@ actor SessionSlot {
         var completed = false
         defer {
             if !completed || event.phase == .cancelled {
-                interruptVideoIdle()
+                interruptVideoIdle("pointer.\(event.phase.rawValue) completed=\(completed)")
             } else if event.phase == .ended {
                 endVideoInteraction(succeeded: true)
             }
@@ -3283,7 +3295,7 @@ actor SessionSlot {
         try validate(lease: lease)
         if !allowedDuringScenarioRun { try requireNoScenarioRun(except: lease) }
         try Task.checkCancellation()
-        if !videoInteraction { interruptVideoIdle() }
+        if !videoInteraction { interruptVideoIdle("mutation.\(label)") }
         nextMutationSequence &+= 1
         let sequence = nextMutationSequence
         let enqueuedAt = clock.now()
@@ -4359,7 +4371,7 @@ actor SessionSlot {
             RuntimeLog.session.notice("Session retiring", retiringFields)
         }
         guard phase == .ready, let context = ready else { return }
-        interruptVideoIdle()
+        interruptVideoIdle("retire")
         if reason.isDeviceDisconnection { deviceLeftSinceLastGeneration = true }
         lastFailure = reason
         deferredInvalidation = nil

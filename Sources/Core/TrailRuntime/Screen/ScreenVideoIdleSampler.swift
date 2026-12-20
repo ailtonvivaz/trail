@@ -81,6 +81,7 @@ enum ScreenVideoIdleSampler {
     ) async {
         let evidence = timeline.idleEvidence
         guard !Task.isCancelled, evidence.listen(window, at: timeline.offset(clock.now())) else {
+            RuntimeLog.debug(category: "session", "Video pause search could not start listening; cancelled=\(Task.isCancelled, privacy: .public)")
             evidence.interrupt(window)
             return
         }
