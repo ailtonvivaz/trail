@@ -11,6 +11,71 @@ public final class MirrorPointer {
     public init() {}
 }
 
+/// The pointer over a whole device canvas in a window of the device's own, in the canvas's named
+/// space (`space`), with what lies there: the window's pills, the buttons out over them, and where
+/// the device's screen and corners are drawn. The hardware buttons read the pointer here, so their
+/// icons keep it past the device's own view (in the gap between the device and a pill), and a pill
+/// under the pointer wins over the buttons. Nil in an app's main window.
+@MainActor
+@Observable
+public final class MirrorCanvasHover {
+    public nonisolated static let space = "deviceCanvas"
+
+    public var location: CGPoint?
+    /// Buttons out on the device's bottom and top edges as seen on screen (by raw value): the pill
+    /// over the device lets their icons take the pointer.
+    public var revealedBelow: Set<String> = []
+    public var revealedAbove: Set<String> = []
+    /// The window's pills (its bar over the device, the controls under it), by area: a pill under
+    /// the pointer takes it, whatever is drawn over it.
+    public var chromeRects: [String: CGRect] = [:]
+    /// Where each button's icon sits in its control's space, and the way it faces.
+    public var iconSpots: [String: IconSpot] = [:]
+    /// The 2D device's screen as drawn now: a resize corner never takes it.
+    public var screenArea: ScreenArea?
+    /// The 2D device's body as drawn now (its frame less the room the caps slide out into).
+    public var bodyArea: CGRect?
+    /// A 3D model's corners as drawn now (the outline's farthest point toward each corner).
+    public var foldDeviceCorners: [MirrorCanvasCorner: CGPoint]?
+
+    public init() {}
+
+    /// The pointer is on one of the window's pills.
+    public var overChrome: Bool {
+        guard let location else { return false }
+        return chromeRects.values.contains { $0.contains(location) }
+    }
+
+    public struct ScreenArea: Equatable, Sendable {
+        public var rect: CGRect
+        public var radius: CGFloat
+
+        public init(rect: CGRect, radius: CGFloat) {
+            self.rect = rect
+            self.radius = radius
+        }
+    }
+
+    public struct IconSpot: Equatable, Sendable {
+        public var rect: CGRect
+        public var outward: CGVector
+    }
+}
+
+/// A corner of the device as drawn on a canvas.
+public enum MirrorCanvasCorner: CaseIterable, Hashable, Sendable {
+    case topLeading, topTrailing, bottomLeading, bottomTrailing
+
+    public var leading: Bool { self == .topLeading || self == .bottomLeading }
+    public var top: Bool { self == .topLeading || self == .topTrailing }
+
+    /// The corner of `points` farthest toward this corner.
+    public func farthest(of points: [CGPoint]) -> CGPoint? {
+        let sx: CGFloat = leading ? -1 : 1, sy: CGFloat = top ? -1 : 1
+        return points.max { sx * $0.x + sy * $0.y < sx * $1.x + sy * $1.y }
+    }
+}
+
 /// What a hardware button on a mirror is doing, for whoever draws its cap.
 public enum HardwareButtonControlState: Equatable, Sendable {
     case rest
@@ -127,11 +192,14 @@ extension HardwareButtonHoverBand {
 }
 
 /// Sizes of a hardware button's icon, in view points, shared by the control and the mirror layout.
-enum HardwareButtonControlMetrics {
+public enum HardwareButtonControlMetrics {
     static let iconGap: CGFloat = 22
     static let iconSide: CGFloat = 24
     /// Room the mirror keeps past an edge with buttons, 2D and 3D alike (`FoldMirrorView`).
     static let edgeMargin: CGFloat = 18
+    /// Past the farthest button icon (its center sits about 40 pt out of the shell): a view takes
+    /// the pointer only inside its ancestors' frames, so a device's frame reaches this far past it.
+    public static let buttonRoom: CGFloat = 64
 
     /// The 2D frame's margin for buttons on `sides`: `edgeMargin` on both ends of each axis that
     /// has a button, so the device stays centred, and none on an axis without one (an iPhone in
@@ -211,12 +279,15 @@ public struct HardwareButtonControl<Cap: View>: View {
     @State private var isPressed = false
     @State private var iconHovered = false
     @Environment(\.heldDeviceTurnDegrees) private var heldDeviceTurnDegrees
+    @Environment(MirrorCanvasHover.self) private var canvasHover: MirrorCanvasHover?
 
     /// From the button's outer edge to its icon's center, and the icon's square hit area.
     private static var iconGap: CGFloat { HardwareButtonControlMetrics.iconGap }
     private static var iconSide: CGFloat { HardwareButtonControlMetrics.iconSide }
     /// How far a hidden icon sits back toward the device: it slides out from behind it.
     private static var iconTuck: CGFloat { 12 }
+    /// Around an icon over a pill, how far the pointer may stray before the pill takes it back.
+    private static var iconSlack: CGFloat { 4 }
 
     private var state: HardwareButtonControlState {
         guard onEdge != nil else { return .rest }
@@ -240,9 +311,36 @@ public struct HardwareButtonControl<Cap: View>: View {
             }
             // Never reveal over the screen/body; only the strips outside the device edges.
             let limit = near ? hideDistance : revealDistance
+            // Over a window's pill, what is under the pointer wins: the buttons stay out only on
+            // one of their icons (reached from the strip between the device and the pill), and
+            // anywhere else on the pill they go in and the pill takes the pointer.
+            if let canvasHover, canvasHover.overChrome {
+                near = near && canvasHover.iconSpots.values.contains {
+                    $0.outward == outward && $0.rect.insetBy(dx: -Self.iconSlack, dy: -Self.iconSlack).contains(pointer)
+                }
+                return
+            }
             near = bands.contains { $0.contains(pointer, depth: limit) }
         }
         .onChange(of: state, initial: true) { _, state in onState?(state) }
+        // Tells the canvas when this button is out on the screen's top or bottom edge (its
+        // outward direction turned by the hold), for the pills over and under the device.
+        .onChange(of: near) { publishEdge() }
+        // A turn moves the button to another edge on screen.
+        .onChange(of: heldDeviceTurnDegrees) { publishEdge() }
+        .onDisappear {
+            canvasHover?.iconSpots[button.rawValue] = nil
+            canvasHover?.revealedBelow.remove(button.rawValue)
+            canvasHover?.revealedAbove.remove(button.rawValue)
+        }
+    }
+
+    private func publishEdge() {
+        guard let canvasHover else { return }
+        let radians = heldDeviceTurnDegrees * .pi / 180
+        let down = outward.dx * sin(radians) + outward.dy * cos(radians)
+        if near && down > 0.5 { canvasHover.revealedBelow.insert(button.rawValue) } else { canvasHover.revealedBelow.remove(button.rawValue) }
+        if near && down < -0.5 { canvasHover.revealedAbove.insert(button.rawValue) } else { canvasHover.revealedAbove.remove(button.rawValue) }
     }
 
     private var bands: [HardwareButtonHoverBand] {
@@ -297,6 +395,14 @@ public struct HardwareButtonControl<Cap: View>: View {
             .onHover { iconHovered = $0 }
             .gesture(press(onEdge))
             .position(center)
+            .onChange(of: center, initial: true) { _, center in
+                guard let canvasHover else { return }
+                let side = Self.iconSide
+                canvasHover.iconSpots[button.rawValue] = MirrorCanvasHover.IconSpot(
+                    rect: CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side),
+                    outward: outward
+                )
+            }
             .offset(x: outward.dx * tuck, y: outward.dy * tuck)
             .opacity(shown ? 1 : 0)
             .allowsHitTesting(shown)
