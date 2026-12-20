@@ -59,6 +59,13 @@ public final class FoldMetalHostView: NSView {
         wantsLayer = true
         layer = metalLayer
         FoldMetalLayerSetup.configure(metalLayer)
+        // Every frame lands with the Core Animation transaction: a frame for a new size shows
+        // together with the window's and the view's new size, never inside the old one.
+        metalLayer.presentsWithTransaction = true
+        // A frame drawn for the old size shows at its own size, centered, until the next one: the
+        // view grows around the device (a window turning), so nothing moves or stretches for a frame.
+        layerContentsPlacement = .center
+        metalLayer.contentsGravity = .center
     }
 
     @available(*, unavailable)
@@ -171,13 +178,18 @@ public final class FoldMetalHostView: NSView {
               metalLayer.drawableSize.width >= 1, metalLayer.drawableSize.height >= 1
         else { return }
         let started = CACurrentMediaTime()
-        metalLayer.presentsWithTransaction = true
         let presented = controller.drawFrame(into: metalLayer, now: started, inTransaction: true)
-        metalLayer.presentsWithTransaction = false
         presentedInWindow = presented
         MirrorLog.stream.debug(
             "Fold mirror first frame with the view presented=\(presented, privacy: .public) mainThreadMs=\(Int((CACurrentMediaTime() - started) * 1_000), privacy: .public)"
         )
+    }
+
+    /// A frame set during an animation (no layout pass): the drawable follows at once, so the
+    /// picture is never drawn for one size and shown stretched to another.
+    override public func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        updateDrawableSize()
     }
 
     /// Draw-only: input goes to the SwiftUI surface above.
