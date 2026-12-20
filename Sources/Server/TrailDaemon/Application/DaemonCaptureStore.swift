@@ -985,7 +985,9 @@ actor DaemonVideoCaptureController {
                 final.video?.endedAt = Date()
             }
             final.video?.durationNanoseconds = media.durationNanoseconds
-            final.video?.stillStretches = media.stillStretches
+            if let video = final.video {
+                final.video?.stillStretches = DaemonStillStretches.excludingInterruptions(media.stillStretches, of: video)
+            }
             if case .recorded(let track) = media.sound {
                 final.video?.sound = .recorded(ScreenAudioTrack(
                     file: "\(DaemonCaptureFormat.videoFolder)/\(track.file)",

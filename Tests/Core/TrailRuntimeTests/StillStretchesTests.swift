@@ -42,6 +42,15 @@ struct StillStretchesTests {
         #expect(stretches == [0 ..< 5 * second])
     }
 
+    @Test("Time nobody saw splits a stretch; a piece shorter than two seconds is dropped")
+    func excluding() {
+        let left = StillStretches.excluding(
+            [(3 * second) ..< (6 * second)], from: [0 ..< (10 * second), (20 * second) ..< (22 * second)]
+        )
+        #expect(left == [0 ..< 3 * second, (6 * second) ..< (10 * second), (20 * second) ..< (22 * second)])
+        #expect(StillStretches.excluding([(1 * second) ..< (9 * second)], from: [0 ..< (10 * second)]) == [])
+    }
+
     @Test("An edit keeps half a second at each end of a stretch")
     func editableMargins() {
         let editable = StillStretches.editable([(1 * second) ..< (4 * second), (10 * second) ..< (11 * second)])

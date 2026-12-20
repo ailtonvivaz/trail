@@ -27,6 +27,7 @@ package final class EncodedPictureWatcher: Sendable {
     private let stillness: ScreenVideoStillness
     private let decoder: Decoder?
     private let anchor = Mutex<Picture?>(nil)
+    private let closed = Mutex(false)
 
     package init(formatDescription: CMVideoFormatDescription, stillness: ScreenVideoStillness) {
         self.stillness = stillness
@@ -78,12 +79,18 @@ package final class EncodedPictureWatcher: Sendable {
         }
     }
 
-    /// Waits for the pictures in the decoder and closes it.
+    /// Waits for the pictures in the decoder and closes it. Later calls do nothing.
     package func finish() {
-        guard let decoder else { return }
+        guard let decoder, closed.withLock({ closed in defer { closed = true }; return !closed }) else { return }
         VTDecompressionSessionWaitForAsynchronousFrames(decoder.session)
         VTDecompressionSessionInvalidate(decoder.session)
         anchor.withLock { $0 = nil }
+    }
+
+    /// A track dropped without `finish` (its recording failed first) still gives the hardware decoder back.
+    deinit {
+        guard let decoder, !closed.withLock({ $0 }) else { return }
+        VTDecompressionSessionInvalidate(decoder.session)
     }
 
     private func decoded(status: OSStatus, image: CVImageBuffer?, at nanoseconds: UInt64) {

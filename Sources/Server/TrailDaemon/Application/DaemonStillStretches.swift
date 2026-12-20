@@ -15,13 +15,35 @@ enum DaemonStillStretches {
     private static let logger = TrailLogger(.daemon, "captures")
 
     /// The time map an export of `video` plays through, `handling` its still stretches. Nil when the
-    /// video plays as recorded.
+    /// video plays as recorded. Built from whole milliseconds, as clients receive the video, so a live
+    /// preview cuts at the very instants the export does.
     static func timeMap(
         _ video: DaemonCaptureManifest.Video, stretches: [ScreenVideoStretch]?, handling: StillStretchHandling
     ) -> VideoTimeMap? {
         guard let duration = video.durationNanoseconds, let stretches else { return nil }
-        let map = VideoTimeMap(duration: duration, stillStretches: stretches.map(\.range), handling: handling)
+        func millisecond(_ nanoseconds: UInt64) -> UInt64 { nanoseconds / 1_000_000 * 1_000_000 }
+        let map = VideoTimeMap(
+            duration: millisecond(duration),
+            stillStretches: stretches.map {
+                let start = millisecond($0.startNanoseconds)
+                return start ..< start.saturatingAdd(millisecond($0.durationNanoseconds))
+            },
+            handling: handling
+        )
         return map.edits.isEmpty ? nil : map
+    }
+
+    /// `stretches` less the stretches the device was lost: those hold the last picture, they were not
+    /// seen still, and an edit never removes them.
+    static func excludingInterruptions(
+        _ stretches: [ScreenVideoStretch]?, of video: DaemonCaptureManifest.Video
+    ) -> [ScreenVideoStretch]? {
+        guard let stretches, let interruptions = video.interruptions, !interruptions.isEmpty else { return stretches }
+        let end = video.durationNanoseconds ?? .max
+        let lost = interruptions.map {
+            $0.startNanoseconds ..< max($0.startNanoseconds, $0.durationNanoseconds.map($0.startNanoseconds.saturatingAdd) ?? end)
+        }
+        return StillStretches.excluding(lost, from: stretches.map(\.range)).map(ScreenVideoStretch.init)
     }
 
     /// Reads the still stretches of a stopped video from its files. Nil when the video cannot be read
@@ -40,11 +62,12 @@ enum DaemonStillStretches {
             nil
         }
         do {
-            return try await VideoExportQueue.run {
+            let found = try await VideoExportQueue.run {
                 try await VideoFileStillness.stretches(
                     segments: segments, sound: sound, report: video.sound, durationNanoseconds: duration
                 )
             }
+            return excludingInterruptions(found, of: video)
         } catch {
             logger.debug(
                 "Still stretches not read; the video plays as recorded",
@@ -76,6 +99,9 @@ extension DaemonApplication {
         stillStretchReads[captureID] = nil
         if let found {
             updateCapture(captureID) { $0.video?.stillStretches = found }
+        } else {
+            // Not read again on every listing; an export still tries.
+            stillStretchFailures.insert(captureID)
         }
         return found
     }
@@ -88,6 +114,7 @@ extension DaemonApplication {
             $0.phase != .recording && $0.manifest.kind == .video
                 && $0.manifest.video?.durationNanoseconds != nil && $0.manifest.video?.stillStretches == nil
                 && stillStretchReads[$0.manifest.id] == nil && !stillStretchBacklog.contains($0.manifest.id)
+                && !stillStretchFailures.contains($0.manifest.id)
         }
         guard !missing.isEmpty else { return }
         stillStretchBacklog.formUnion(missing.map(\.manifest.id))

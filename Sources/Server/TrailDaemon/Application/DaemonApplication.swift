@@ -64,6 +64,8 @@ private let deviceModelStore: DaemonDeviceModelStore
     /// Captures waiting in the background read (`readMissingStillStretches`), and that read.
     var stillStretchBacklog: Set<String> = []
     var stillStretchBackfill: Task<Void, Never>?
+    /// Captures whose files could not be read for their still stretches, for this daemon's life.
+    var stillStretchFailures: Set<String> = []
     /// Language, region, time zone and time changed through the daemon, per device, for the
     /// `regional` topic.
     private let regionalSignal = ChangeSignal<DeviceID>()

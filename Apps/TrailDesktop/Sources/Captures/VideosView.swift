@@ -331,8 +331,9 @@ struct VideoPreview: View {
 
     /// What the movie's time depends on: a new one makes it again.
     private var timingKey: String {
-        let stretches = video.capture.video?.stillStretches.map { "\($0.count)-\($0.first?.startMilliseconds ?? -1)" } ?? "none"
-        return "\(pauses.rawValue)-\(stretches)"
+        let stretches = video.capture.video?.stillStretches
+            .map { $0.map { "\($0.startMilliseconds)+\($0.durationMilliseconds)" }.joined(separator: ",") } ?? "none"
+        return "\(pauses.rawValue)-\(Self.stableHash(stretches))"
     }
 
     private var backdrop: Color {

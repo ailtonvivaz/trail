@@ -30,6 +30,20 @@ public enum StillStretches {
         return stretches
     }
 
+    /// `stretches` less the time nobody saw (the device was lost, the picture only held): what is
+    /// left of each stretch, where it still lasts `minimumDuration`.
+    public static func excluding(_ unknown: [Range<UInt64>], from stretches: [Range<UInt64>]) -> [Range<UInt64>] {
+        var pieces = stretches
+        for gap in unknown where !gap.isEmpty {
+            pieces = pieces.flatMap { piece -> [Range<UInt64>] in
+                guard gap.lowerBound < piece.upperBound, gap.upperBound > piece.lowerBound else { return [piece] }
+                return [piece.lowerBound ..< max(piece.lowerBound, gap.lowerBound), min(piece.upperBound, gap.upperBound) ..< piece.upperBound]
+                    .filter { !$0.isEmpty }
+            }
+        }
+        return pieces.filter { $0.upperBound - $0.lowerBound >= minimumDuration }
+    }
+
     /// What an edit removes or speeds up: each stretch less `margin` at both ends. A stretch shorter
     /// than `minimumDuration` is left alone.
     public static func editable(_ stretches: [Range<UInt64>]) -> [Range<UInt64>] {
