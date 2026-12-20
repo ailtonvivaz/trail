@@ -29,8 +29,9 @@ public struct DeviceCanvasLayout: Equatable {
     /// In a window of the device's own: the gap between the device and a pill (the bar over it, the
     /// controls under it).
     public static var pillGap: CGFloat { 10 }
-    /// The same on an edge with hardware buttons: their icons fit between the device and the pill.
-    public static var pillGapWithButtons: CGFloat { 32 }
+    /// The same on an edge with hardware buttons: their icons (24 pt, up to 34 pt past the body)
+    /// fit between the device and the pill with room to spare.
+    public static var pillGapWithButtons: CGFloat { 40 }
     /// A window's bar over the device (the Desktop's capsule): 12 pt from the window's edge, as the
     /// controls are from the bottom, and 38 pt tall, as they are.
     public static var windowBarTop: CGFloat { 12 }

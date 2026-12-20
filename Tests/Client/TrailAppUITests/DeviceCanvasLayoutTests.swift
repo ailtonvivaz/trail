@@ -63,16 +63,16 @@ struct DeviceCanvasWindowLayoutTests {
     @Test("An edge with buttons gets the wide gap; a foldable gets it on both edges")
     func pillGaps() {
         let sideways = DeviceDrawnShell(aspect: 2.1, buttonRoom: 0, verticalButtonRoom: 18, topButtons: true, bottomButtons: true)
-        #expect(DeviceCanvasLayout.pillGaps(shell: sideways, foldable: false) == (top: 32, bottom: 32))
+        #expect(DeviceCanvasLayout.pillGaps(shell: sideways, foldable: false) == (top: 40, bottom: 40))
         let upright = DeviceDrawnShell(aspect: 0.46, buttonRoom: 18)
         #expect(DeviceCanvasLayout.pillGaps(shell: upright, foldable: false) == (top: 10, bottom: 10))
-        #expect(DeviceCanvasLayout.pillGaps(shell: nil, foldable: true) == (top: 32, bottom: 32))
+        #expect(DeviceCanvasLayout.pillGaps(shell: nil, foldable: true) == (top: 40, bottom: 40))
     }
 
     @Test("The capsule's room is the bar, its 12 pt margin and the gap; a title bar keeps none in the canvas")
     func topInset() {
-        #expect(DeviceCanvasWindow(hasBar: true).topInset(gap: 32) == CGFloat(12 + 38 + 32))
-        #expect(DeviceCanvasWindow().topInset(gap: 32) == 0)
+        #expect(DeviceCanvasWindow(hasBar: true).topInset(gap: 40) == CGFloat(12 + 38 + 40))
+        #expect(DeviceCanvasWindow().topInset(gap: 40) == 0)
     }
 
     @Test("The room for a foldable open keeps its shape, centered, at least the inset from the sides")
