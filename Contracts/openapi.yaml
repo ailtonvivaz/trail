@@ -10345,11 +10345,10 @@ components:
         durationMilliseconds: { type: integer, minimum: 0 }
     CapturePauses:
       type: string
-      enum: [skip, keep, speedUp]
+      enum: [skip, keep]
       description: >-
         What a video export does with its still stretches: `skip` removes each one, `keep` plays the
-        whole video, `speedUp` plays each one four times as fast. Half a second at both ends always
-        plays, and sound is never removed.
+        whole video. Half a second at both ends always plays, and sound is never removed.
     CaptureInterruption:
       type: object
       additionalProperties: false

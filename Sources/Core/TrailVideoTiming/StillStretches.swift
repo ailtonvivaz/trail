@@ -61,8 +61,6 @@ public enum StillStretchHandling: Hashable, Sendable, CaseIterable {
     case skip
     /// Plays the whole video at its own pace.
     case keep
-    /// Plays each stretch, margins aside, at `VideoTimeMap.acceleration` times its speed.
-    case speedUp
 }
 
 /// The moments a video shows activity (the picture changing, or sound), as spans on the video's
@@ -149,8 +147,6 @@ extension VideoTimeMap {
             self.init(duration: duration)
         case .skip:
             self.init(duration: duration, sections: StillStretches.editable(stillStretches))
-        case .speedUp:
-            self.init(duration: duration, sections: StillStretches.editable(stillStretches), accelerated: true)
         }
     }
 }

@@ -60,13 +60,12 @@ struct DaemonCaptureCaptionsWireTests {
         #expect(try DaemonWireMapper.capture(DaemonCaptureStatus(resting: manifest, directory: URL(fileURLWithPath: "/tmp"))).video?.captions == nil)
     }
 
-    @Test("an export skips pauses unless it asks to keep them or speed them up")
+    @Test("an export skips pauses unless it asks to keep them")
     func pausesOption() throws {
         let id = "01J0000000000000000000000A"
         #expect(try DaemonWireMapper.captureExportOptions(.init(captureId: id)).pauses == .skip)
         #expect(try DaemonWireMapper.captureExportOptions(.init(captureId: id, pauses: .skip)).pauses == .skip)
         #expect(try DaemonWireMapper.captureExportOptions(.init(captureId: id, pauses: .keep)).pauses == .keep)
-        #expect(try DaemonWireMapper.captureExportOptions(.init(captureId: id, pauses: .speedUp)).pauses == .speedUp)
     }
 
     @Test("a video keeps its still stretches in its manifest and serves them in milliseconds")

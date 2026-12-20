@@ -12,7 +12,6 @@ extension CapturePauses {
         switch self {
         case .skip: .skip
         case .keep: .keep
-        case .speedUp: .speedUp
         }
     }
 }

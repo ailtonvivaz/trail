@@ -57,10 +57,9 @@ struct StillStretchesTests {
         #expect(editable == [(1_500 * millisecond) ..< (3_500 * millisecond)])
     }
 
-    @Test("Skip removes the editable part; speed up plays it at four times", arguments: [
+    @Test("Skip removes the editable part; keep plays the whole video", arguments: [
         (StillStretchHandling.keep, UInt64(10 * second)),
         (.skip, UInt64(10 * second - 3 * second)),
-        (.speedUp, UInt64(10 * second - 3 * second + 750 * millisecond)),
     ])
     func handling(handling: StillStretchHandling, outputDuration: UInt64) {
         let map = VideoTimeMap(duration: 10 * second, stillStretches: [(2 * second) ..< (6 * second)], handling: handling)

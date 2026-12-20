@@ -267,7 +267,7 @@ struct TrailMCPCaptureToolTests {
                 touchColor: "#FF0000",
                 codec: .h264,
                 captions: false,
-                pauses: .speedUp
+                pauses: .keep
             ))
             return CaptureExportResult(
                 export: CaptureExport(
@@ -296,7 +296,7 @@ struct TrailMCPCaptureToolTests {
             "touchColor": "#FF0000",
             "codec": "h264",
             "captions": false,
-            "pauses": "speedUp",
+            "pauses": "keep",
         ])
         let output = try #require(result.structuredContent)
         #expect(output.objectValue?["export"]?.objectValue?["exportId"]?.stringValue == Self.exportID)

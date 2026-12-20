@@ -3414,7 +3414,6 @@ enum DaemonWireMapper {
             options.pauses = switch pauses {
             case .skip: .skip
             case .keep: .keep
-            case .speedUp: .speedUp
             }
         }
         return options

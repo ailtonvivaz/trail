@@ -149,12 +149,11 @@ public struct CaptureStillStretch: Codable, Hashable, Sendable {
     }
 }
 
-/// What a video export does with its still stretches: remove them, keep them, or play them four times
-/// as fast. Half a second at both ends always plays, and sound is never removed.
+/// What a video export does with its still stretches: remove them or keep them. Half a second at both
+/// ends always plays, and sound is never removed.
 public enum CapturePauses: String, Codable, Hashable, Sendable, CaseIterable {
     case skip
     case keep
-    case speedUp
 }
 
 /// A stretch of a video without pictures: the device's connection or its screen stream was lost there.

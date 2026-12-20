@@ -205,7 +205,6 @@ struct VideoDetail: View {
                 Picker("captures.pauses", selection: $pauses) {
                     Text("captures.pauses_skip").tag(CapturePauses.skip)
                     Text("captures.pauses_keep").tag(CapturePauses.keep)
-                    Text("captures.pauses_speed_up").tag(CapturePauses.speedUp)
                 }
                 .help(Text("captures.pauses_help"))
                 if let export = library.exports[capture.id] {

@@ -91,7 +91,7 @@ struct CaptureExportFlags: ParsableArguments {
 
     @Option(
         name: .long,
-        help: "A video's pauses, where the screen stands still in silence for 2 s or more: skip (default), keep, or speed-up (4×). Half a second at each end always plays; sound is never cut."
+        help: "A video's pauses, where the screen stands still in silence for 2 s or more: skip (default) or keep. Half a second at each end always plays; sound is never cut."
     )
     var pauses: CapturePauses?
 
@@ -113,19 +113,7 @@ extension CaptureAspect: ExpressibleByArgument {}
 extension CaptureCodec: ExpressibleByArgument {}
 extension CaptureKind: ExpressibleByArgument {}
 
-/// `skip`, `keep` or `speed-up` on the command line (`speedUp` on the wire and in MCP).
-extension CapturePauses: ExpressibleByArgument {
-    public init?(argument: String) {
-        switch argument {
-        case "skip": self = .skip
-        case "keep": self = .keep
-        case "speed-up": self = .speedUp
-        default: return nil
-        }
-    }
-
-    public static var allValueStrings: [String] { ["skip", "keep", "speed-up"] }
-}
+extension CapturePauses: ExpressibleByArgument {}
 
 struct CaptureImageCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(

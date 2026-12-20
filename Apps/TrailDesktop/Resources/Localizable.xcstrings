@@ -11754,29 +11754,6 @@
         }
       }
     },
-    "captures.pauses_speed_up" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Speed Up (4×)"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Acelerar (4×)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加速（4×）"
-          }
-        }
-      }
-    },
     "captures.play" : {
       "extractionState" : "manual",
       "localizations" : {
