@@ -505,7 +505,9 @@ public final class FoldMirrorController {
     public func retryModel() {
         guard active, loadFailed, renderer == nil else { return }
         loadFailed = false
+        waitingForThreeD = true
         MirrorLog.fold.debug("Fold mirror retries its model")
+        loadTask?.cancel()
         loadTask = Task { [weak self] in
             await self?.load()
         }

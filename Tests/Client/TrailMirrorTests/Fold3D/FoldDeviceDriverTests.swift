@@ -26,6 +26,11 @@ struct FoldDeviceDriverTests {
         mirror.endOfflineRest()
 
         #expect(await eventually { loads.count == 2 })
+
+        // Already out of the rest: a second call does not load again.
+        mirror.endOfflineRest()
+        await Task.yield()
+        #expect(loads.count == 2)
     }
 
     @Test("A pose shows on the click, then its reading, then continues to its tuned hinge")
