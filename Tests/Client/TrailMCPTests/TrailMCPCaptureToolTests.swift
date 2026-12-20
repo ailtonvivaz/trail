@@ -266,6 +266,7 @@ struct TrailMCPCaptureToolTests {
                 touches: false,
                 touchColor: "#FF0000",
                 codec: .h264,
+                captions: false,
                 pauses: .speedUp
             ))
             return CaptureExportResult(
@@ -294,6 +295,7 @@ struct TrailMCPCaptureToolTests {
             "touches": false,
             "touchColor": "#FF0000",
             "codec": "h264",
+            "captions": false,
             "pauses": "speedUp",
         ])
         let output = try #require(result.structuredContent)

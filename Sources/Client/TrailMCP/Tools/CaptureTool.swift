@@ -81,7 +81,7 @@ enum CaptureTool {
                         from: arguments,
                         allowedKeys: [
                             "action", "deviceId", "applicationId", "deviceSound", "captureId", "captureIds", "path", "kind",
-                            "framed", "background", "aspect", "touches", "touchColor", "codec",
+                            "framed", "background", "aspect", "touches", "touchColor", "codec", "captions", "pauses",
                         ]
                     )
                     switch decoded.action {

@@ -36,12 +36,43 @@ struct VideoTimeMapEditingTests {
         ])
     }
 
-    @Test("Removing a stretch from a composition shortens every track by it")
-    func composition() throws {
+    @Test("Removing a stretch from a composition shortens every track by it", .timeLimit(.minutes(1)))
+    func composition() async throws {
+        let movie = try await Self.movie(seconds: 10)
+        defer { try? FileManager.default.removeItem(at: movie) }
+        let asset = AVURLAsset(url: movie)
+        let source = try #require(try await asset.loadTracks(withMediaType: .video).first)
         let composition = AVMutableComposition()
         let track = try #require(composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
-        track.insertEmptyTimeRange(CMTimeRange(start: .zero, duration: VideoTimeMap.time(10 * second)))
+        try track.insertTimeRange(CMTimeRange(start: .zero, duration: VideoTimeMap.time(10 * second)), of: source, at: .zero)
         skip.apply(to: composition)
         #expect(composition.duration == VideoTimeMap.time(7 * second))
+        withExtendedLifetime(asset) {}
+    }
+
+    /// Writes `seconds` of a small gray picture, one frame per second.
+    private static func movie(seconds: Int) async throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("time-map-\(UUID().uuidString).mov")
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64,
+        ])
+        input.expectsMediaDataInRealTime = false
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+        writer.add(input)
+        #expect(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &buffer)
+        let picture = try #require(buffer)
+        for frame in 0..<seconds {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(adaptor.append(picture, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 1)))
+        }
+        input.markAsFinished()
+        writer.endSession(atSourceTime: CMTime(value: CMTimeValue(seconds), timescale: 1))
+        await writer.finishWriting()
+        #expect(writer.status == .completed, "\(String(describing: writer.error))")
+        return url
     }
 }
