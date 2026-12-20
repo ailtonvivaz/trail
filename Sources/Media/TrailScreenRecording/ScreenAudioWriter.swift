@@ -119,6 +119,7 @@ package final class ScreenAudioWriter: Sendable {
     private let pipeline: Mutex<Pipeline>
     private let finishing = Mutex<Task<ScreenVideoSound, Never>?>(nil)
     private let stillness: ScreenVideoStillness?
+    private let encodedSound: EncodedSoundMeter?
 
     /// - Parameters:
     ///   - directory: The recording's folder; the file is `audio.m4a` in it.
@@ -134,6 +135,7 @@ package final class ScreenAudioWriter: Sendable {
         stillness: ScreenVideoStillness? = nil
     ) {
         self.stillness = stillness
+        encodedSound = stillness.map(EncodedSoundMeter.init)
         url = directory.appendingPathComponent(Self.fileName)
         clockMap = ScreenAudioClockMap(zeroNanoseconds: timeline.startedAtMonotonicNanoseconds)
         recordingClock = clock
@@ -158,6 +160,7 @@ package final class ScreenAudioWriter: Sendable {
     package func appendEncoded(_ unit: ScreenAudioEncodedUnit) {
         let offset = offset(forHost: unit.hostNanoseconds)
         pipeline.withLock { $0.appendEncoded(unit, offsetNanoseconds: offset) }
+        encodedSound?.measure(unit, startNanoseconds: offset)
     }
 
     /// The source cannot deliver (permission refused, OS too old): drops the file and makes `finish` report

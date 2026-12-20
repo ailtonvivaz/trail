@@ -272,7 +272,8 @@ package enum EncodedVideoFormatDescription {
 /// Writes one passthrough H.264 or HEVC segment into a fragmented MP4 without decoding or
 /// re-encoding: every access unit is written directly on the video's monotonic clock, with a
 /// one-sample lookahead so each sample (including a still screen's lone keyframe) carries its
-/// exact variable-frame-rate duration.
+/// exact variable-frame-rate duration. With `stillness`, each unit is also decoded small to tell
+/// when the picture changes (`EncodedPictureWatcher`).
 ///
 /// Confined to its owning recorder actor; never accessed concurrently.
 package final class EncodedScreenVideoTrack {
@@ -299,6 +300,8 @@ package final class EncodedScreenVideoTrack {
     private let format: EncodedVideoFormatDescription.Configured
     private let writer: AVAssetWriter
     private let input: AVAssetWriterInput
+    private let stillness: ScreenVideoStillness?
+    private let watcher: EncodedPictureWatcher?
 
     private var pending: PendingSample?
     private var lastAcceptedPresentation: CMTime = .invalid
@@ -312,7 +315,8 @@ package final class EncodedScreenVideoTrack {
         codec: ScreenStreamCodec,
         configurationData: Data,
         visibleSize: ScreenPixelSize?,
-        startNanoseconds: UInt64
+        startNanoseconds: UInt64,
+        stillness: ScreenVideoStillness? = nil
     ) throws {
         let format = try EncodedVideoFormatDescription.make(
             codec: codec,
@@ -350,6 +354,8 @@ package final class EncodedScreenVideoTrack {
         self.format = format
         self.writer = writer
         self.input = input
+        self.stillness = stillness
+        watcher = stillness.map { EncodedPictureWatcher(formatDescription: format.formatDescription, stillness: $0) }
     }
 
     /// Admits one compressed AVCC access unit; flushes the previously held sample with its exact
@@ -358,19 +364,35 @@ package final class EncodedScreenVideoTrack {
     package func append(payload: Data, isKeyframe: Bool, capturedAtMonotonicNanoseconds: UInt64) -> TrailError? {
         guard !finished else { return failedError }
         if let failedError { return failedError }
+        let time = presentationTime(capturedAtMonotonicNanoseconds)
         guard EncodedVideoFormatDescription.containsOnlyBoundedNALUnits(
             payload,
             headerLength: format.nalUnitHeaderLength
         ) else {
             statistics.skippedFrames &+= 1
+            stillness?.pictureChanged(at: UInt64(time.value))
             MediaLog.recording.debug("Skipped malformed AVCC access unit in video recording")
             return nil
         }
 
-        let time = presentationTime(capturedAtMonotonicNanoseconds)
         guard !lastAcceptedPresentation.isValid || time > lastAcceptedPresentation else {
             statistics.skippedFrames &+= 1
+            stillness?.pictureChanged(at: UInt64(time.value))
             return nil
+        }
+        if let watcher {
+            do {
+                watcher.watch(
+                    try makeSampleBuffer(
+                        PendingSample(payload: payload, isKeyframe: isKeyframe, presentationTime: time),
+                        duration: .invalid
+                    ),
+                    at: UInt64(time.value)
+                )
+            } catch {
+                stillness?.pictureChanged(at: UInt64(time.value))
+                MediaLog.recording.debug("Picture watcher sample could not be built; cause=\(error: error)")
+            }
         }
 
         if let previous = pending {
@@ -389,6 +411,7 @@ package final class EncodedScreenVideoTrack {
     nonisolated(nonsending) package func finish(stopNanoseconds: UInt64) async -> Statistics {
         guard !finished else { return statistics }
         finished = true
+        watcher?.finish()
 
         let stop = presentationTime(stopNanoseconds)
         if failedError == nil, let last = pending {

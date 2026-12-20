@@ -695,9 +695,12 @@ var targets: [Target] = [
             dependencies: ["TrailLogging", "TrailRuntime"],
             path: "Sources/Media/TrailScreenRecording",
             linkerSettings: [
+                .linkedFramework("Accelerate"),
                 .linkedFramework("AVFoundation"),
                 .linkedFramework("CoreGraphics"),
                 .linkedFramework("CoreMedia"),
+                .linkedFramework("CoreVideo"),
+                .linkedFramework("VideoToolbox"),
             ],
         ),
     )

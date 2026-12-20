@@ -15,12 +15,15 @@ package final class EncodedScreenVideoContinuation: ScreenVideoContinuation, Sen
 
     package let timeline: ScreenVideoTimeline
     package let audioSink: ScreenAudioWriter?
+    /// Told of every picture that changes and every block of sound, across the recorders that go on with the video.
+    package let stillness: ScreenVideoStillness
     private let recorded = Mutex(Recorded())
     private let finishing = Mutex<Task<ScreenVideoMedia, Never>?>(nil)
 
-    fileprivate init(timeline: ScreenVideoTimeline, audioSink: ScreenAudioWriter?) {
+    fileprivate init(timeline: ScreenVideoTimeline, audioSink: ScreenAudioWriter?, stillness: ScreenVideoStillness) {
         self.timeline = timeline
         self.audioSink = audioSink
+        self.stillness = stillness
     }
 
     package var endNanoseconds: UInt64 { recorded.withLock { $0.endNanoseconds } }
@@ -42,7 +45,10 @@ package final class EncodedScreenVideoContinuation: ScreenVideoContinuation, Sen
                 return ScreenVideoMedia(
                     segments: state.segments,
                     durationNanoseconds: state.endNanoseconds,
-                    sound: sound ?? .off
+                    sound: sound ?? .off,
+                    stillStretches: self.stillness.stretches(
+                        durationNanoseconds: state.endNanoseconds, sound: sound ?? .off
+                    )
                 )
             }
             current = task
@@ -92,6 +98,7 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
         private let directory: URL
         private let timeline: ScreenVideoTimeline
         private let clock: any RuntimeClock
+        private let stillness: ScreenVideoStillness
         private let tracksChunkGeometry: Bool
         private let uprightQuarterTurns: @Sendable (ScreenGeometry) -> Int
 
@@ -112,10 +119,12 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
             timeline: ScreenVideoTimeline,
             clock: any RuntimeClock,
             recorded: EncodedScreenVideoContinuation.Recorded,
+            stillness: ScreenVideoStillness,
             tracksChunkGeometry: Bool,
             uprightQuarterTurns: @escaping @Sendable (ScreenGeometry) -> Int
         ) {
             self.recorded = recorded
+            self.stillness = stillness
             self.directory = directory
             self.timeline = timeline
             self.clock = clock
@@ -250,7 +259,8 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
                 codec: configuration.codec,
                 configurationData: configuration.payload,
                 visibleSize: keyframe.geometry.pixelSize ?? configuration.geometry.pixelSize,
-                startNanoseconds: timeline.startedAtMonotonicNanoseconds
+                startNanoseconds: timeline.startedAtMonotonicNanoseconds,
+                stillness: stillness
             )
             let at = timeline.offset(keyframe.capturedAtMonotonicNanoseconds)
             activeTrack = track
@@ -407,9 +417,13 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
                     url: directory.appendingPathComponent(ScreenVideoRequest.timelineFilename),
                     startedAtMonotonicNanoseconds: syncPoint.keyframe.capturedAtMonotonicNanoseconds
                 )
+                let stillness = ScreenVideoStillness()
                 video = EncodedScreenVideoContinuation(
                     timeline: timeline,
-                    audioSink: sound ? ScreenAudioWriter(directory: directory, timeline: timeline, clock: clock) : nil
+                    audioSink: sound
+                        ? ScreenAudioWriter(directory: directory, timeline: timeline, clock: clock, stillness: stillness)
+                        : nil,
+                    stillness: stillness
                 )
             }
             writer = Writer(
@@ -417,6 +431,7 @@ package final class EncodedScreenVideoRecorder: PlatformScreenVideoRecording, Se
                 timeline: video.timeline,
                 clock: clock,
                 recorded: video.state,
+                stillness: video.stillness,
                 tracksChunkGeometry: geometryUpdates == nil,
                 uprightQuarterTurns: uprightQuarterTurns
             )
