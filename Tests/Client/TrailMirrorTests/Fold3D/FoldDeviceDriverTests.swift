@@ -8,6 +8,26 @@ import TrailMedia
 @MainActor
 @Suite("Fold device driver")
 struct FoldDeviceDriverTests {
+    @Test("A model that failed to load while the device was stopped loads again when the device goes live")
+    func modelRetriesWhenDeviceLeavesOfflineRest() async {
+        // Regression test: a foldable shown before it boots stayed 2D until the app reopened.
+        let loads = LoadCounter()
+        let mirror = FoldMirrorController(
+            stream: MirrorStreamSession(deviceID: "ios:duo", host: NoStreamHost()),
+            modelSource: { _, _, _ in
+                loads.count += 1
+                throw NotStartedError()
+            }
+        )
+        mirror.activate(model: .iPhoneDuo, deviceID: "ios:duo", showsCachedPose: false)
+        mirror.restOffline(panel: .cover)
+        #expect(await eventually { loads.count == 1 })
+
+        mirror.endOfflineRest()
+
+        #expect(await eventually { loads.count == 2 })
+    }
+
     @Test("A pose shows on the click, then its reading, then continues to its tuned hinge")
     func optimisticPose() async throws {
         let rig = Rig()
@@ -605,3 +625,10 @@ private func eventually(
     }
     return await condition()
 }
+
+@MainActor
+private final class LoadCounter {
+    var count = 0
+}
+
+private struct NotStartedError: Error {}

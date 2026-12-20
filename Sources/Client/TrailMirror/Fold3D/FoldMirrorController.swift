@@ -350,6 +350,8 @@ public final class FoldMirrorController {
         restingFold = nil
         bump()
         reconcile()
+        // A model that failed while the device was stopped (`device_not_ready`) loads now.
+        retryModel()
     }
 
     /// The workspace starts its stream over (a retry after it failed) and keeps the scene on screen:
