@@ -1284,6 +1284,19 @@ public final class FoldMirrorController {
         return CGAffineTransform(scaleX: ringPixels, y: ringPixels).concatenating(viewToDevice.inverted())
     }
 
+    /// The whole body's bounds as last drawn, in view points: the screens' outline
+    /// (`buttonDeviceOutline`) leaves the body's edges out. Costly (every vertex): for a fit
+    /// once the model has stopped, not per frame.
+    public func drawnBodyBounds() -> CGRect? {
+        guard isThreeDMounted, let renderer, let renderedCamera else { return nil }
+        let points = renderer.bodyOutline().compactMap { renderedCamera.project($0, viewSize: viewSize) }
+        guard let minX = points.map(\.x).min(), let maxX = points.map(\.x).max(),
+              let minY = points.map(\.y).min(), let maxY = points.map(\.y).max(),
+              maxX - minX > 1, maxY - minY > 1
+        else { return nil }
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
     public func normalizedDevicePoint(atViewPoint point: CGPoint) -> CGPoint? {
         guard isThreeDMounted, let renderer, let renderedCamera, let geometry,
               let panel = geometry.foldPanel, panel == shownPanel

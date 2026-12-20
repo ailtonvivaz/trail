@@ -23,9 +23,10 @@ struct FoldMirrorCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vie
     var reservedPin: CGSize? = nil
     @State private var touch = TouchTrail()
     @State private var pointer = MirrorPointer()
-    /// How much the camera's rect is grown so the drawn model just fills the room
-    /// (`correctReservedFit`): the camera keeps a margin, and the model is smaller than its outline.
-    @State private var reservedFit: CGFloat = 1.15
+    /// How much the camera's rect is grown so the drawn body just fills the room
+    /// (`correctReservedFit`): the camera keeps a margin around what it frames. Starts where the
+    /// iPhone Duo settles open in either hold, so a turn lands without a visible correction.
+    @State private var reservedFit: CGFloat = 1.05
     /// This view's frame in the canvas, to bring the canvas's pointer into it.
     @State private var canvasFrame: CGRect = .zero
     @Environment(\.mirrorPaused) private var mirrorPaused
@@ -188,7 +189,7 @@ struct FoldMirrorCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vie
         return DeviceCanvasLayout.foldReservedRect(in: area, bounds: area, horizontalInset: 0, aspect: reservedAspect)
     }
 
-    /// Once the model stops moving, scales the camera's rect so its drawn outline meets the room's
+    /// Once the model stops moving, scales the camera's rect so the drawn body meets the room's
     /// edge.
     private func correctReservedFit(size: CGSize) async {
         do {
@@ -199,11 +200,10 @@ struct FoldMirrorCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: Vie
         }
         // Turning, the model is on its way: the fit waits for it to land.
         guard reservedPin == nil, let area = contentRect, let box = reservedBox(in: area) else { return }
-        let outline = foldMirror.buttonDeviceOutline
-        guard outline.count > 2 else { return }
-        let xs = outline.map(\.x), ys = outline.map(\.y)
-        guard let minX = xs.min(), let maxX = xs.max(), let minY = ys.min(), let maxY = ys.max(),
-              maxX - minX > 1, maxY - minY > 1 else { return }
+        // The screens' outline is there only while the model stands still; the body, edges and all,
+        // is what has to fit the room.
+        guard foldMirror.buttonDeviceOutline.count > 2, let body = foldMirror.drawnBodyBounds() else { return }
+        let minX = body.minX, maxX = body.maxX, minY = body.minY, maxY = body.maxY
         // An outline from another layout (the window still resizing) is not centered on the room.
         let center = CGPoint(x: (maxX + minX) / 2, y: (maxY + minY) / 2)
         guard abs(center.x - box.midX) < box.width * 0.1, abs(center.y - box.midY) < box.height * 0.1 else {
