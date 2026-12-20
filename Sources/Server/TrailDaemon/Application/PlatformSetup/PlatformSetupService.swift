@@ -189,6 +189,7 @@ actor PlatformSetupService {
         // Another start may have won while detection ran.
         if let job = runningJob(platform) { return try join(job, requested: requested, platform: platform) }
 
+        try Self.refuseUnsupportedModel(model, entry: entry, platform: platform)
         let plan = entry.plan
         guard !plan.isEmpty else {
             throw TrailError(
@@ -287,6 +288,29 @@ actor PlatformSetupService {
                 details: [.init(key: "platform", value: platform.rawValue)]
             )
         }
+    }
+
+    /// A model the planned system does not run: the catalog's `modelIds` for that system say so.
+    /// Nothing is refused when the catalog does not list the system or lists no models for it.
+    private static func refuseUnsupportedModel(
+        _ model: String?,
+        entry: PlatformSetupEntry,
+        platform: DevicePlatform
+    ) throws {
+        guard let model, let build = entry.system?.build,
+              let system = entry.catalog?.systems.first(where: { $0.build == build }),
+              let supported = system.modelIDs, !supported.contains(model)
+        else { return }
+        throw TrailError(
+            code: .invalidArgument,
+            message: "\(system.version) does not run the model \(model). Pick one from the catalog's modelIds for that system.",
+            details: [
+                .init(key: "platform", value: platform.rawValue),
+                .init(key: "model", value: model),
+                .init(key: "system", value: system.version),
+                .init(key: "supportedModels", value: supported.joined(separator: ",")),
+            ]
+        )
     }
 
     /// The text of a license the platform lists; the provider answers `target_not_found` for an

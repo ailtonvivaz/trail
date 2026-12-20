@@ -698,3 +698,19 @@ struct PlatformSetupConfirmationSummaryTests {
         ) == "Setting up iOS creates a simulator: iPhone 18 Pro.")
     }
 }
+
+@Test("A model the planned system does not run is refused with the models it runs")
+func refusesModelTheSystemDoesNotRun() async {
+    var entry = missingEntry()
+    entry.system = PlatformSystemFact(name: "iOS", version: "26.4", build: "23E246", installed: false)
+    entry.catalog = PlatformSetupCatalog(
+        models: [PlatformSetupModel(id: "new", name: "New"), PlatformSetupModel(id: "old", name: "Old")],
+        systems: [PlatformSetupSystem(version: "26.4", build: "23E246", installed: false, modelIDs: ["old"])]
+    )
+    let harness = makeHarness(entry: entry)
+    let refused = await refusal { try await harness.service.start(platform: .iOS, confirm: true, model: "new") }
+    #expect(refused?.code == .invalidArgument)
+    #expect(detail(refused, "supportedModels") == "old")
+    let allowed = await refusal { try await harness.service.start(platform: .iOS, confirm: true, model: "old") }
+    #expect(allowed == nil)
+}
