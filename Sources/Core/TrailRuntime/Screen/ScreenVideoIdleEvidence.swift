@@ -6,6 +6,8 @@ import Synchronization
 public protocol ScreenVideoReadinessProviding: PerceptionOutputConnection {
     func captureVideoReadiness(_ request: PerceptionRequest) async throws -> PlatformPerceptionObservation?
     func checkVideoResponsiveness(applicationID: String, geometry: ScreenGeometry) async throws -> Bool
+    /// Asks the recorder for a fresh picture, so a still screen leaves evidence of being still.
+    func requestVideoFrame() async
 }
 
 /// A return to the same app after a change of foreground is a different surface.
@@ -27,12 +29,14 @@ struct ScreenVideoForeground: Equatable, Sendable {
 /// Only completed intervals cross from the Session to the recording. A lost
 /// event or an incomplete timeline invalidates automatic editing for this video.
 public final class ScreenVideoIdleEvidence: Sendable {
+    /// Without an application, only the recorder's pictures and the sound can confirm a pause.
     struct Window: Equatable, Sendable {
-        let applicationID: String
+        let applicationID: String?
         let revision: UInt64
     }
 
     private struct State {
+        var enabled = false
         var applicationID: String?
         var revision: UInt64 = 0
         var foreground: ScreenVideoForeground?
@@ -40,7 +44,7 @@ public final class ScreenVideoIdleEvidence: Sendable {
         var finished = false
 
         var window: Window? {
-            applicationID.map { Window(applicationID: $0, revision: revision) }
+            enabled ? Window(applicationID: applicationID, revision: revision) : nil
         }
 
         mutating func interrupt() {
@@ -52,16 +56,19 @@ public final class ScreenVideoIdleEvidence: Sendable {
 
     private let state = Mutex(State())
 
-    public func enable(applicationID: String) {
+    /// With an application, its reads must also show it idle and responding. Without one,
+    /// a pause rests on identical pictures, silence and the absence of any other activity.
+    public func enable(applicationID: String?) {
         state.withLock {
-            guard !$0.finished, $0.applicationID == nil, !applicationID.isEmpty else { return }
-            $0.applicationID = applicationID
+            guard !$0.finished, !$0.enabled else { return }
+            $0.enabled = true
+            $0.applicationID = applicationID.flatMap { $0.isEmpty ? nil : $0 }
         }
     }
 
     func beginInteraction(at time: UInt64) {
         state.withLock {
-            guard $0.applicationID != nil else { return }
+            guard $0.enabled else { return }
             $0.revision &+= 1
             $0.sections.beginInteraction(at: time)
         }
@@ -75,7 +82,7 @@ public final class ScreenVideoIdleEvidence: Sendable {
     func arm(_ window: Window, foreground: ScreenVideoForeground) -> Bool {
         state.withLock {
             guard $0.window == window, $0.sections.isInteracting else { return false }
-            guard window.applicationID == foreground.applicationID,
+            guard let applicationID = window.applicationID, applicationID == foreground.applicationID,
                   $0.foreground == nil || $0.foreground == foreground else {
                 $0.interrupt()
                 return false
@@ -86,12 +93,21 @@ public final class ScreenVideoIdleEvidence: Sendable {
         }
     }
 
+    /// The gesture finished; from `time` only pictures and sound can confirm the pause.
+    func listen(_ window: Window, at time: UInt64) -> Bool {
+        state.withLock {
+            guard $0.window == window, window.applicationID == nil, $0.sections.isInteracting else { return false }
+            $0.sections.endInteraction(succeeded: true, listeningSince: time)
+            return $0.sections.isObserving
+        }
+    }
+
     func observe(
         _ window: Window, foreground: ScreenVideoForeground?,
         snapshot: PerceptionSnapshot, at time: UInt64, latency: UInt64
     ) {
         state.withLock {
-            guard $0.window == window, $0.sections.isObserving else { return }
+            guard $0.window == window, window.applicationID != nil, $0.sections.isObserving else { return }
             guard let foreground, $0.foreground == foreground,
                   window.applicationID == snapshot.applicationID else {
                 $0.interrupt()
@@ -124,6 +140,7 @@ public final class ScreenVideoIdleEvidence: Sendable {
 
     func close() {
         state.withLock {
+            $0.enabled = false
             $0.applicationID = nil
             $0.interrupt()
             $0.finished = true

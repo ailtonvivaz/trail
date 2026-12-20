@@ -503,6 +503,10 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, ScreenVideoReadines
         return observation
     }
 
+    func requestVideoFrame() {
+        streamHub.requestRecordingFrame()
+    }
+
     func checkVideoResponsiveness(applicationID: String, geometry: ScreenGeometry) async throws -> Bool {
         try Task.checkCancellation()
         try requireAvailable()

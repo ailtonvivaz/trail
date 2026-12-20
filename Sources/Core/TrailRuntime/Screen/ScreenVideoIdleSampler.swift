@@ -3,19 +3,23 @@
 enum ScreenVideoIdleSampler {
     static func observe(
         _ window: ScreenVideoIdleEvidence.Window,
-        context: SessionApplicationContext, provider: (any ScreenVideoReadinessProviding)?,
+        context: SessionApplicationContext?, provider: (any ScreenVideoReadinessProviding)?,
         timeline: ScreenVideoTimeline, token: GenerationToken, sequence: UInt64,
         clock: any RuntimeClock, ids: any RuntimeIDGenerator
     ) async {
         let evidence = timeline.idleEvidence
-        guard let foreground = ScreenVideoForeground(await context.snapshot()), !Task.isCancelled,
+        guard let applicationID = window.applicationID else {
+            await listen(window, provider: provider, timeline: timeline, clock: clock)
+            return
+        }
+        guard let context, let foreground = ScreenVideoForeground(await context.snapshot()), !Task.isCancelled,
               evidence.arm(window, foreground: foreground) else {
             evidence.interrupt(window)
             return
         }
         guard let provider else { return }
         do {
-            let request = try PerceptionRequest(applicationID: window.applicationID)
+            let request = try PerceptionRequest(applicationID: applicationID)
             // No reads while scrolling or tapping in quick succession. Bound the
             // work for a long recording left unattended after its last action.
             var geometry: ScreenGeometry?
@@ -31,7 +35,7 @@ enum ScreenVideoIdleSampler {
                 // complete, matching tree at each end can authorize an edit.
                 if !index.isMultiple(of: 3), let geometry {
                     guard try await provider.checkVideoResponsiveness(
-                        applicationID: window.applicationID, geometry: geometry
+                        applicationID: applicationID, geometry: geometry
                     ), ScreenVideoForeground(await context.snapshot()) == foreground else { break }
                     let end = clock.now()
                     guard end >= start, end - start <= 400_000_000 else { break }
@@ -67,5 +71,31 @@ enum ScreenVideoIdleSampler {
             RuntimeLog.debug(category: "session", "Video readiness unavailable; cause=\(error: error)")
         }
         evidence.interrupt(window)
+    }
+
+    /// Without an app, no tree is read: the recorder only gets fresh pictures, so a still
+    /// screen leaves identical ones. The exporter keeps any stretch with sound or activity.
+    private static func listen(
+        _ window: ScreenVideoIdleEvidence.Window, provider: (any ScreenVideoReadinessProviding)?,
+        timeline: ScreenVideoTimeline, clock: any RuntimeClock
+    ) async {
+        let evidence = timeline.idleEvidence
+        guard !Task.isCancelled, evidence.listen(window, at: timeline.offset(clock.now())) else {
+            evidence.interrupt(window)
+            return
+        }
+        guard let provider else { return }
+        do {
+            for _ in 0..<100 {
+                try await clock.sleep(for: .milliseconds(600))
+                try Task.checkCancellation()
+                guard evidence.observation == window else { return }
+                await provider.requestVideoFrame()
+            }
+        } catch is CancellationError where Task.isCancelled {
+            return
+        } catch {
+            RuntimeLog.debug(category: "session", "Video pictures unavailable; cause=\(error: error)")
+        }
     }
 }

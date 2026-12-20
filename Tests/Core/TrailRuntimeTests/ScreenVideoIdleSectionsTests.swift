@@ -398,3 +398,69 @@ private extension ScreenVideoIdleSectionsTests.Reading {
         )
     }
 }
+
+@Suite("ScreenVideoIdleEvidence without an app")
+struct ScreenVideoIdleEvidenceWithoutAppTests {
+    private let evidence = ScreenVideoIdleEvidence()
+
+    init() {
+        evidence.enable(applicationID: nil)
+    }
+
+    @Test("The time between two completed gestures becomes a candidate for the pictures to confirm")
+    func betweenGestures() throws {
+        let first = try gesture(at: 0, listening: 100)
+        #expect(first.applicationID == nil)
+        _ = try gesture(at: 5_000, listening: 5_100)
+        _ = try gesture(at: 9_000, listening: 9_200)
+        evidence.close()
+        #expect(evidence.intervals == [100..<5_000, 5_100..<9_000])
+    }
+
+    @Test("An interruption, an overlapping gesture or a late window leave no candidate")
+    func interrupted() throws {
+        let window = try gesture(at: 0, listening: 100)
+        evidence.interrupt(window)
+        #expect(evidence.observation == nil)
+        _ = try gesture(at: 3_000, listening: 3_100)
+        evidence.beginInteraction(at: 4_000)
+        let open = try #require(evidence.interaction)
+        // A second gesture before the first one ends has no unambiguous end.
+        evidence.beginInteraction(at: 4_100)
+        #expect(evidence.interaction == nil)
+        #expect(!evidence.listen(open, at: 4_200))
+        evidence.close()
+        #expect(evidence.intervals == [])
+    }
+
+    @Test("Only a window without an app listens, and only a window with one arms")
+    func modes() throws {
+        let window = try gesture(at: 0, listening: 100)
+        #expect(evidence.observation == window)
+        let other = ScreenVideoIdleEvidence()
+        other.enable(applicationID: "com.example.app")
+        other.beginInteraction(at: 0)
+        let app = try #require(other.interaction)
+        #expect(!other.listen(app, at: 100))
+        #expect(other.observation == nil)
+    }
+
+    @Test("A start before the last confirmed span cannot reach back into it")
+    func noOverlap() {
+        var sections = ScreenVideoIdleSections()
+        sections.beginInteraction(at: 0)
+        sections.endInteraction(succeeded: true, listeningSince: 100)
+        sections.beginInteraction(at: 5_000)
+        sections.endInteraction(succeeded: true, listeningSince: 4_000)
+        sections.beginInteraction(at: 6_000)
+        sections.endInteraction(succeeded: true)
+        #expect(sections.intervals == [100..<5_000])
+    }
+
+    private func gesture(at time: UInt64, listening start: UInt64) throws -> ScreenVideoIdleEvidence.Window {
+        evidence.beginInteraction(at: time)
+        let window = try #require(evidence.interaction)
+        try #require(evidence.listen(window, at: start))
+        return window
+    }
+}

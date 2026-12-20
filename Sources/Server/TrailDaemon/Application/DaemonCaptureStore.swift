@@ -792,8 +792,9 @@ actor DaemonVideoCaptureController {
             sound: sound
         )
         // Sound does not stop the search for pauses: the plan keeps every stretch with sound.
-        if !base.device.foldable, let applicationID = base.app?.id {
-            recording.video.timeline.idleEvidence.enable(applicationID: applicationID)
+        // Without an app, identical pictures and silence alone confirm a pause.
+        if !base.device.foldable {
+            recording.video.timeline.idleEvidence.enable(applicationID: base.app?.id)
         }
         var manifest = base
         manifest.video = .init(

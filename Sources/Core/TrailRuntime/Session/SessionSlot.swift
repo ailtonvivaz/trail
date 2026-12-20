@@ -1733,12 +1733,13 @@ actor SessionSlot {
         guard succeeded, videoWaitsInFlight == 0, videoInputsInFlight == 0,
               pointerTraces.isEmpty, runningMutation == nil, mutationQueue.isEmpty,
               let context = ready, !context.claims.values.contains(where: { $0.kind == .scenarioRun }),
-              let appContext = context.applicationContext,
               videoTimelines.count == 1, let timeline = videoTimelines.first,
-              let window = timeline.idleEvidence.interaction else {
+              let window = timeline.idleEvidence.interaction,
+              window.applicationID == nil || context.applicationContext != nil else {
             interruptVideoIdle()
             return
         }
+        let appContext = context.applicationContext
         let sequence = lastStartedMutationSequence
         let token = context.token
         let clock = clock

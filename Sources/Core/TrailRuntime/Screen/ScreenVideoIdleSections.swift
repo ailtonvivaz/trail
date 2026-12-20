@@ -6,6 +6,9 @@ public struct ScreenVideoIdleSections: Sendable {
     private enum Phase: Sendable {
         case disarmed
         case observing(Series?)
+        /// Without an app to read, the time since the last gesture. Only the recorder's
+        /// identical pictures can confirm it.
+        case listening(since: UInt64)
         case interacting(Range<UInt64>?)
     }
 
@@ -41,8 +44,10 @@ public struct ScreenVideoIdleSections: Sendable {
     }
 
     var isObserving: Bool {
-        if case .observing = phase { return true }
-        return false
+        switch phase {
+        case .observing, .listening: true
+        default: false
+        }
     }
 
     public mutating func beginInteraction(at time: UInt64? = nil) {
@@ -53,18 +58,29 @@ public struct ScreenVideoIdleSections: Sendable {
         case .observing(let series?) where series.count >= 3 &&
             (time.map { $0 > series.lastResponse && $0 - series.lastResponse <= VideoEditPlan.maximumSampleGap } ?? true):
             phase = .interacting(series.start..<series.end)
+        case .listening(let since) where time.map({ $0 > since }) == true:
+            phase = .interacting(since..<(time ?? since))
         default:
             phase = .interacting(nil)
         }
     }
 
-    public mutating func endInteraction(succeeded: Bool) {
+    /// `listeningSince` starts a span confirmed only by pictures, for a recording without an app.
+    public mutating func endInteraction(succeeded: Bool, listeningSince: UInt64? = nil) {
         guard case .interacting(let candidate) = phase, succeeded else {
             interrupt()
             return
         }
         if let candidate { intervals.append(candidate) }
-        phase = intervals.count < 1_024 ? .observing(nil) : .disarmed
+        guard intervals.count < 1_024 else {
+            phase = .disarmed
+            return
+        }
+        if let listeningSince, listeningSince >= (intervals.last?.upperBound ?? 0) {
+            phase = .listening(since: listeningSince)
+        } else {
+            phase = .observing(nil)
+        }
     }
 
     public mutating func interrupt() {
@@ -72,7 +88,7 @@ public struct ScreenVideoIdleSections: Sendable {
     }
 
     mutating func discardObservations() {
-        if isObserving { phase = .observing(nil) }
+        if case .observing = phase { phase = .observing(nil) }
     }
 
     /// A fresh response can bridge two complete reads. It cannot establish a
