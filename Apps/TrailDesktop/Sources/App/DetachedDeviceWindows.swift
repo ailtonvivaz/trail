@@ -143,15 +143,6 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
         state.attachDevice(deviceID)
     }
 
-    /// The shape of the foldable's screen in its current pose (width over height): what the mirror
-    /// last reported, or the pose's usual shape before it has.
-    private static func foldAspect(of workspace: DeviceWorkspaceController) -> CGFloat {
-        if let geometry = workspace.geometry, geometry.pixelWidth > 0, geometry.pixelHeight > 0 {
-            return CGFloat(geometry.pixelWidth) / CGFloat(geometry.pixelHeight)
-        }
-        return workspace.screenShowsWide ? 1.4 : 0.7
-    }
-
     /// The canvas keeps room for the buttons' icons only beside a 2D shell that has buttons.
     private static func sideMargin(for workspace: DeviceWorkspaceController) -> CGFloat {
         !workspace.isFoldable && workspace.drawnShape.map { $0.buttonRoom > 0 } == true
@@ -220,28 +211,12 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
         window.contentResizeIncrements = NSSize(width: 1, height: 1)
 
         if workspace.isFoldable {
-            let floor = CGSize(width: max(minWidth, 260), height: 420)
-            minimum.size = floor
-            guard resizesWindow else { return }
-            // Each pose has its own shape (the cover tall, the inner panel wide): the window takes the
-            // pose's shape inside the box that is `side` on its long edge, so a fold or an unfold
-            // refits it.
-            let side = visibleHeight * 0.72
-            let chromeHeight = Self.controlsHeight + chrome.topChrome
-            let aspect = Self.foldAspect(of: workspace)
-            let pad = Self.sideMargin(for: workspace) * 2
-            var size = aspect >= 1
-                ? NSSize(width: side + pad, height: chromeHeight + side / aspect)
-                : NSSize(width: (side - chromeHeight) * aspect + pad, height: side)
-            size.width = max(size.width, floor.width)
-            size.height = max(size.height, floor.height)
-            guard turning else {
-                window.setContentSize(size)
-                return
+            minimum.size = CGSize(width: max(minWidth, 260), height: 420)
+            if !turning, resizesWindow {
+                // The box every pose fits in, so a pose never resizes the window.
+                let side = visibleHeight * 0.72
+                window.setContentSize(NSSize(width: side, height: side))
             }
-            let old = window.frame
-            let content = NSRect(x: old.midX - size.width / 2, y: old.maxY - size.height, width: size.width, height: size.height)
-            window.setFrame(window.frameRect(forContentRect: content), display: true, animate: true)
             return
         }
 

@@ -15,10 +15,11 @@ public struct DeviceDrawnShell: Equatable, Sendable {
         self.buttonRoom = buttonRoom
     }
 
-    /// `frame` held at `heldQuarterTurns` (nil: as it was drawn); nil until the shell has a size.
+    /// `frame` held at `heldQuarterTurns` (nil: as it was drawn); nil until the shell has a size, and for
+    /// a foldable, which the 3D scene draws.
     public init?(frame: MirrorDeviceFrame, heldQuarterTurns: Int?) {
-        guard frame.frameSize.width > 0, frame.frameSize.height > 0 else { return nil }
-        let shellTurns = frame.screenGeometry.isFoldable ? 0 : frame.screenGeometry.contentRotation.rawValue
+        guard frame.frameSize.width > 0, frame.frameSize.height > 0, !frame.screenGeometry.isFoldable else { return nil }
+        let shellTurns = frame.screenGeometry.contentRotation.rawValue
         let net = ((heldQuarterTurns ?? shellTurns) - shellTurns + 4) % 4
         let size = frame.frameSize
         self.init(
