@@ -253,6 +253,9 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
             }
             .padding(layout.padding)
         }
+        // A window of the device's own: the canvas takes the whole window, its content centered, so
+        // the bar stays at the window's top while a turn holds the device's slot at its size after.
+        .frame(maxWidth: window == nil ? nil : .infinity, maxHeight: window == nil ? nil : .infinity)
         // The window's bar, over the canvas: the top edge's button icons fit in the gap under it,
         // and while they are out it lets them take the pointer.
         .overlay(alignment: .top) {

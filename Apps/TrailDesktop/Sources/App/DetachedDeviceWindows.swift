@@ -834,18 +834,6 @@ struct DetachedDeviceView: View {
             minWidth: minimum.size?.width,
             minHeight: minimum.size.map { $0.height - (capsule ? 0 : DetachedDeviceWindows.titlebarHeight) }
         )
-        // The background style: the title at the window's leading edge, in the title bar.
-        .overlay(alignment: .topLeading) {
-            if !capsule, let workspace = state.detachedWorkspaces[deviceID] {
-                DetachedTitle(workspace: workspace)
-                    .frame(maxWidth: max(0, chrome.titleRoom), alignment: .leading)
-                    .frame(height: DetachedDeviceWindows.titlebarHeight)
-                    .padding(.leading, DetachedTitle.leading)
-                    .opacity(chrome.titleVisible ? 1 : 0)
-                    // Up into the title bar's strip, above the canvas's safe area.
-                    .ignoresSafeArea(.container, edges: .top)
-            }
-        }
         // Turning, the canvas sits inside a larger window, away from its top: reaching up into the
         // title bar's safe area then would stretch it to the window's top (the pills and the device
         // would move with that and jump back once the window is the canvas's size).
@@ -858,6 +846,20 @@ struct DetachedDeviceView: View {
         // the window once it shrinks.
         .frame(minWidth: turn == nil ? nil : 0, maxWidth: .infinity,
                minHeight: turn == nil ? nil : 0, maxHeight: .infinity)
+        // The background style: the title at the window's leading edge, in the title bar. Over the
+        // window, not the canvas: a turn lays the canvas out at a size of its own, and the title
+        // would move with it.
+        .overlay(alignment: .topLeading) {
+            if !capsule, let workspace = state.detachedWorkspaces[deviceID] {
+                DetachedTitle(workspace: workspace)
+                    .frame(maxWidth: max(0, chrome.titleRoom), alignment: .leading)
+                    .frame(height: DetachedDeviceWindows.titlebarHeight)
+                    .padding(.leading, DetachedTitle.leading)
+                    .opacity(chrome.titleVisible ? 1 : 0)
+                    // Up into the title bar's strip, above the canvas's safe area.
+                    .ignoresSafeArea(.container, edges: .top)
+            }
+        }
         .ignoresSafeArea(.container, edges: capsule ? .top : [])
         .environment(\.detachedChrome, chrome)
         .environment(captures)
