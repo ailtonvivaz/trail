@@ -232,19 +232,33 @@ private struct DesktopFoldInput: View {
     @Bindable var workspace: DeviceWorkspaceController
     let fold: CanvasFoldContext
     @State private var rolling = false
+    /// The device's own window: a drag off the lit screen moves it (the 3D model has no bezel to grab).
+    @Environment(\.detachedChrome) private var chrome
+    @State private var windowDrag = DetachedWindowDrag()
 
     private var driver: FoldDeviceDriver { fold.driver }
+
+    private var backgroundDrag: MirrorBackgroundDrag {
+        guard chrome != nil else {
+            return MirrorBackgroundDrag(
+                began: { driver.beginTurn(.pan) },
+                changed: { driver.turned(pan: $0) },
+                ended: { driver.endTurn(.pan) }
+            )
+        }
+        return MirrorBackgroundDrag(
+            began: { windowDrag.begin() },
+            changed: { _ in windowDrag.move() },
+            ended: { windowDrag.end() }
+        )
+    }
 
     var body: some View {
         Color.clear
             .mirrorInputSurface(
                 workspace: workspace,
                 touch: fold.touch,
-                backgroundDrag: MirrorBackgroundDrag(
-                    began: { driver.beginTurn(.pan) },
-                    changed: { driver.turned(pan: $0) },
-                    ended: { driver.endTurn(.pan) }
-                ),
+                backgroundDrag: backgroundDrag,
                 touchPointerShape: { driver.mirror.touchRingViewShape(at: $0) },
                 viewPoint: { driver.mirror.viewPoint(forNormalizedDevicePoint: $0) },
                 screenAspect: { driver.mirror.screenAspectRatio }
@@ -291,4 +305,28 @@ private struct DesktopFoldInput: View {
         }
         return highlights
     }
+}
+
+/// Moves the key window by the pointer's own travel: a drag inside the window it moves reports its
+/// translation in a space that moves with it, so the screen's pointer position is what counts.
+@MainActor
+final class DetachedWindowDrag {
+    private var start: (mouse: NSPoint, origin: NSPoint)?
+
+    func begin() -> Bool {
+        guard let window = NSApp.keyWindow else { return false }
+        start = (NSEvent.mouseLocation, window.frame.origin)
+        return true
+    }
+
+    func move() {
+        guard let start, let window = NSApp.keyWindow else { return }
+        let mouse = NSEvent.mouseLocation
+        window.setFrameOrigin(NSPoint(
+            x: start.origin.x + mouse.x - start.mouse.x,
+            y: start.origin.y + mouse.y - start.mouse.y
+        ))
+    }
+
+    func end() { start = nil }
 }
