@@ -2,9 +2,9 @@
 #
 # A 660x400 window without toolbar or sidebar: the app on the left, the Applications link on the right,
 # 128 pt icons and 13 pt labels over a contour-map background (Scripts/dmg-background.tiff, a 1x and a 2x
-# representation). The background carries no text, because an image cannot be localized. It draws a
-# plate under each label so the name reads in light and dark Finder appearances; the plates sit at the
-# label positions these settings produce. The volume uses the app's own icon.
+# representation). The background carries no text, because an image cannot be localized. Finder draws
+# the labels in black over a background image, in light and dark alike, so the background has a light
+# amber plate under each label; the plates sit at the label positions these settings produce. The volume uses the app's own icon.
 # dmgbuild writes the Finder layout (.DS_Store) directly, so building it never opens a Finder window.
 #
 # `defines` comes from the command line: -D app=<path to Trail.app> -D background=<path to the TIFF>.
