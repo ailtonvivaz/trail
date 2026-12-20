@@ -425,6 +425,9 @@ if ! "$DMGBUILD_VENV/bin/dmgbuild" --help >/dev/null 2>&1 \
   python3 -m venv "$DMGBUILD_VENV"
   "$DMGBUILD_VENV/bin/pip" install --quiet --disable-pip-version-check "dmgbuild==$DMGBUILD_VERSION"
 fi
+for needed in "$ROOT_DIR/Scripts/dmg-background.tiff" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"; do
+  [[ -f "$needed" ]] || { echo "missing $needed (the DMG window and volume icon need it)" >&2; exit 1; }
+done
 "$DMGBUILD_VENV/bin/dmgbuild" \
   -s "$ROOT_DIR/Scripts/dmg-settings.py" \
   -D app="$APP_BUNDLE" \
