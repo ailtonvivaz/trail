@@ -71,10 +71,13 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
                 captures: state.captures
             )
         )
-        // The hosting controller owns the window's minimum: it comes from the view's min frame. A
-        // foldable's window takes its own (`fit`): SwiftUI's grows with the width.
-        host.sizingOptions = workspace.isFoldable ? [] : [.minSize]
-        let window = DetachedDeviceWindow(contentViewController: host)
+        // The window's size and minimum are this class's alone (`fit`, `turn`, `applyMinimum`). A
+        // hosting view that is the window's content view animates the window to the view's ideal
+        // size whenever the view changes inside an animation (a turn), whatever its sizing options:
+        // down to a sliver. Inside a plain container it only fills the window.
+        host.sizingOptions = []
+        let container = DetachedContentController(host: host)
+        let window = DetachedDeviceWindow(contentViewController: container)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
@@ -100,11 +103,26 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
         autoHides[deviceID] = DetachedChromeAutoHide(window: window, model: chrome, accessoryView: accessory.view)
 
         let autosave = "DetachedDevice \(deviceID)"
+        // It opens on the main window's screen (not the key screen: the app may be in the background),
+        // and is fitted to that screen.
+        let screen = Self.mainScreen()
+        if let area = screen?.visibleFrame {
+            window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2, y: area.midY - window.frame.height / 2))
+        }
         fit(window, workspace: workspace, minimum: minimum, chrome: chrome, resizesWindow: true)
+        let fitted = window.frame.size
         window.setFrameAutosaveName(autosave)
-        // A foldable's window always opens shaped for the device open, centered.
-        if workspace.isFoldable || !window.setFrameUsingName(autosave) {
-            if let area = (NSApp.mainWindow?.screen ?? NSScreen.main)?.visibleFrame {
+        // A foldable's window always opens shaped for the device open, centered. A saved frame
+        // smaller than the window's minimum is not restored: the window opens fitted.
+        let floor = window.minSize
+        let restored = !workspace.isFoldable && window.setFrameUsingName(autosave)
+        if restored, window.frame.width < floor.width || window.frame.height < floor.height {
+            let saved = window.frame
+            window.setFrame(NSRect(x: saved.midX - fitted.width / 2, y: saved.maxY - fitted.height,
+                                   width: fitted.width, height: fitted.height), display: false)
+        }
+        if !restored {
+            if let area = screen?.visibleFrame {
                 let size = window.frame.size
                 window.setFrameOrigin(NSPoint(x: area.midX - size.width / 2, y: area.midY - size.height / 2))
             } else {
@@ -116,6 +134,14 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
         observeHold(of: deviceID, window: window)
         observeStyle(of: deviceID, window: window, chrome: chrome)
         window.makeKeyAndOrderFront(nil)
+    }
+
+    /// The screen of the app's main window: the main window when it is key, else the first visible
+    /// window that is not a device's own; the key screen only when there is none.
+    private static func mainScreen() -> NSScreen? {
+        let main = NSApp.mainWindow.flatMap { $0 is DetachedDeviceWindow ? nil : $0 }
+            ?? NSApp.windows.first { $0.isVisible && !($0 is DetachedDeviceWindow) && $0.styleMask.contains(.titled) }
+        return main?.screen ?? NSScreen.main
     }
 
     /// The device's own window, when it has one.
@@ -207,11 +233,11 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
     }
 
     /// Sets the window's minimum everywhere it is read: the view's min frame, the corners' and
-    /// ⌘−'s floor, and a foldable's window directly.
+    /// ⌘−'s floor, and the window itself (a foldable's as its content, as it always was).
     private func applyMinimum(_ size: CGSize, to window: NSWindow, deviceID: String, foldable: Bool) {
         minimums[deviceID]?.size = size
         (window as? DetachedDeviceWindow)?.minimumSize = size
-        if foldable { window.contentMinSize = size }
+        if foldable { window.contentMinSize = size } else { window.minSize = size }
     }
 
     private static func foldTurned(_ workspace: DeviceWorkspaceController) -> Bool {
@@ -667,6 +693,9 @@ final class DetachedTitlebarAccessory: NSTitlebarAccessoryViewController {
                 onReattach: reattach
             )
         )
+        // Sized by hand (`updateLayout`). With SwiftUI's default options its own height becomes the
+        // window's minimum, under the one `DetachedDeviceWindows` sets.
+        hosting.sizingOptions = []
         view = hosting
         updateLayout(for: window, force: true)
         resizeObserver = NotificationCenter.default.addObserver(
@@ -743,6 +772,31 @@ private struct DetachedTitlebarControls: View {
             .padding(.trailing, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
         }
+    }
+}
+
+/// A device window's content: a plain view the device's hosting view fills, so the window's size
+/// stays `DetachedDeviceWindows`'s (see where it is made).
+final class DetachedContentController: NSViewController {
+    let host: NSHostingController<DetachedDeviceView>
+
+    init(host: NSHostingController<DetachedDeviceView>) {
+        self.host = host
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is unavailable")
+    }
+
+    override func loadView() {
+        let container = NSView()
+        addChild(host)
+        host.view.frame = container.bounds
+        host.view.autoresizingMask = [.width, .height]
+        container.addSubview(host.view)
+        view = container
     }
 }
 

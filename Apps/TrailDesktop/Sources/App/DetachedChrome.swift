@@ -196,7 +196,7 @@ final class DetachedChromeAutoHide {
         if !model.hides { model.shown = true }
         // The capsule draws from the window's top: no title bar inset at all, so the canvas stands
         // in the same place whether it fills the window or is laid out at a size inside it (a turn).
-        (window.contentViewController as? NSHostingController<DetachedDeviceView>)?.safeAreaRegions = model.usesCapsule ? [] : .all
+        (window.contentViewController as? DetachedContentController)?.host.safeAreaRegions = model.usesCapsule ? [] : .all
         window.isOpaque = !model.transparent
         // A see-through window has no edge to grab (its frame lies in the margin): only the device's
         // corners and ⌘+/⌘− resize it, keeping its shape. A window with a background resizes by its edge.
