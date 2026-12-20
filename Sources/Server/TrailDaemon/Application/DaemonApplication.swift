@@ -3,6 +3,7 @@ import TrailInstallation
 import Synchronization
 import TrailRuntime
 import TrailTools
+import TrailVideoTiming
 import TrailWorkspace
 #if canImport(TrailIOSSimulatorTools)
 import TrailIOSSimulatorTools
@@ -58,6 +59,11 @@ private let deviceModelStore: DaemonDeviceModelStore
     private let capturesSignal = ChangeSignal<Int>()
     private lazy var captureExports = DaemonCaptureExports(store: captureStore, changes: capturesSignal)
     private var captureExportTasks: [URL: Task<DaemonCaptureExport, any Error>] = [:]
+    /// Still-stretch reads running, per Capture (`stillStretches(_:)`).
+    var stillStretchReads: [String: Task<[ScreenVideoStretch]?, Never>] = [:]
+    /// Captures waiting in the background read (`readMissingStillStretches`), and that read.
+    var stillStretchBacklog: Set<String> = []
+    var stillStretchBackfill: Task<Void, Never>?
     /// Language, region, time zone and time changed through the daemon, per device, for the
     /// `regional` topic.
     private let regionalSignal = ChangeSignal<DeviceID>()
@@ -1790,7 +1796,7 @@ private let deviceModelStore: DaemonDeviceModelStore
         ))
     }
 
-    private var captureStore: DaemonCaptureStore {
+    var captureStore: DaemonCaptureStore {
         DaemonCaptureStore(
             directory: TrailPaths(dataHome: productDataDirectory).captures,
             exportsDirectory: productDataDirectory.appendingPathComponent("capture-exports", isDirectory: true)
@@ -2124,7 +2130,15 @@ private let deviceModelStore: DaemonDeviceModelStore
             var result: DaemonCaptureExport
             do {
                 try Task.checkCancellation()
-                result = try await Self.renderCapture(status, options: options, job: job)
+                let timeMap: VideoTimeMap? = if let video = manifest.video, options.pauses != .keep {
+                    DaemonStillStretches.timeMap(
+                        video, stretches: await self.stillStretches(status), handling: options.pauses
+                    )
+                } else {
+                    nil
+                }
+                try Task.checkCancellation()
+                result = try await Self.renderCapture(status, options: options, timeMap: timeMap, job: job)
                 try Task.checkCancellation()
                 result.exportID = job.exportID
             } catch {
@@ -2149,6 +2163,7 @@ private let deviceModelStore: DaemonDeviceModelStore
     private static func renderCapture(
         _ status: DaemonCaptureStatus,
         options: DaemonCaptureExportOptions,
+        timeMap: VideoTimeMap?,
         job: DaemonCaptureExportJob
     ) async throws -> DaemonCaptureExport {
         let manifest = status.manifest
@@ -2168,6 +2183,7 @@ private let deviceModelStore: DaemonDeviceModelStore
                 codec: options.codec,
                 rotateByHeldOrientation: manifest.device.platform == "ios" && manifest.device.kind == "physical",
                 captions: DaemonVideoCaptions.media(captions),
+                timeMap: timeMap,
                 to: file,
                 progress: job.report
             )
@@ -2186,7 +2202,7 @@ private let deviceModelStore: DaemonDeviceModelStore
         }
         #if canImport(TrailMedia)
         return try await DaemonCaptureMedia.export(
-            manifest, folder: status.directory, options: options, to: file, progress: job.report
+            manifest, folder: status.directory, options: options, timeMap: timeMap, to: file, progress: job.report
         )
         #else
         throw TrailError(code: .capabilityUnavailable, message: "Framed exports need macOS.")
@@ -2231,8 +2247,10 @@ private let deviceModelStore: DaemonDeviceModelStore
             active[status.manifest.id] = status
         }
         let store = captureStore
-        return store.manifests()
+        let statuses = store.manifests()
             .map { active[$0.id] ?? DaemonCaptureStatus(resting: $0, directory: store.folder($0.id)) }
+        readMissingStillStretches(statuses)
+        return statuses
             .filter {
                 (deviceID == nil || $0.manifest.device.id == deviceID?.rawValue) && (kind == nil || $0.manifest.kind == kind)
             }
@@ -2302,7 +2320,7 @@ private let deviceModelStore: DaemonDeviceModelStore
 
     /// Rewrites a Capture's manifest at rest with `change`; the manifest as written.
     @discardableResult
-    private func updateCapture(_ captureID: String, _ change: (inout DaemonCaptureManifest) -> Void) -> DaemonCaptureManifest? {
+    func updateCapture(_ captureID: String, _ change: (inout DaemonCaptureManifest) -> Void) -> DaemonCaptureManifest? {
         let store = captureStore
         do {
             guard var manifest = try store.manifest(captureID) else { return nil }

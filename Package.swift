@@ -127,6 +127,7 @@ var daemonDependencies: [Target.Dependency] = [
     "TrailAndroidShared",
     "TrailAndroidToolsShared",
     "TrailRuntime",
+    "TrailVideoTiming",
     "TrailTools",
 "TrailRemotePairing",
     "TrailWorkspace",
@@ -175,7 +176,7 @@ var daemonTestPlatformDependencies: [Target.Dependency] = []
 #if os(macOS)
     daemonTestPlatformDependencies.append(contentsOf: ["TrailIOSDevice", "TrailIOSSimulator"])
     daemonDependencies.append(contentsOf: [
-        "TrailIOSSimulator", "TrailIOSSimulatorTools", "TrailMedia", "TrailIOSDevice", "TrailIOSDeviceTools",
+        "TrailIOSSimulator", "TrailIOSSimulatorTools", "TrailMedia", "TrailScreenRecording", "TrailIOSDevice", "TrailIOSDeviceTools",
         "TrailLocationMapKit", "TrailMicrophoneAudio",
     ])
     if trailIDeviceIsBuilt {

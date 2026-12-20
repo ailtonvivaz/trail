@@ -2,6 +2,7 @@ import AVFoundation
 import CoreVideo
 import Metal
 import simd
+import TrailVideoTiming
 
 /// Exports a foldable's video in 3D, as the 3D mirror shows the device: the model folded to the
 /// recorded hinge, held the way it was held, each panel's recorded picture on its screen (the
@@ -37,6 +38,8 @@ public enum FoldVideoExporter {
             throw FramedVideoExporter.Failure.noMedia
         }
         let duration = UInt64(durationMilliseconds) * 1_000_000
+        // The movie runs on the edited clock; each picture shows the recording at its source instant.
+        let outputDuration = video.timeMap?.outputDuration ?? duration
         // A client passes the model file the daemon served (`servedModel`); the daemon reads its
         // own Xcode.
         guard let loaded = try await model.load(shell: .drawingDefault, served: servedModel) else {
@@ -84,13 +87,17 @@ public enum FoldVideoExporter {
                 file: url,
                 startNanoseconds: UInt64(max(0, source.startMilliseconds)) * 1_000_000,
                 endNanoseconds: duration,
+                timeMap: video.timeMap,
                 to: writer
             )
         } else {
             audio = nil
         }
         // What the screen reader said, drawn on each picture and as a subtitle track the player offers.
-        let subtitles = VideoCaptionTrackWriter.attach(captions?.captions ?? [], duration: Double(duration) / 1e9, to: writer)
+        let spoken = captions?.captions ?? []
+        let subtitles = VideoCaptionTrackWriter.attach(
+            video.timeMap?.captions(spoken) ?? spoken, duration: Double(outputDuration) / 1e9, to: writer
+        )
         guard writer.startWriting() else {
             audio?.cancel()
             throw FramedVideoExporter.Failure.writer(String(describing: writer.error))
@@ -107,11 +114,12 @@ public enum FoldVideoExporter {
             cursors.append((panel, try await PanelCursor(folder: folder, segments: segments)))
         }
         var poser = Poser(timeline: timeline)
-        let ticks = max(1, Int((Double(duration) / 1e9 * Double(framesPerSecond)).rounded(.up)))
+        let ticks = max(1, Int((Double(outputDuration) / 1e9 * Double(framesPerSecond)).rounded(.up)))
         do {
             for tick in 0 ..< ticks {
                 try Task.checkCancellation()
-                let t = UInt64(tick) * 1_000_000_000 / UInt64(framesPerSecond)
+                let output = UInt64(tick) * 1_000_000_000 / UInt64(framesPerSecond)
+                let t = video.timeMap.map { $0.sourceNanoseconds(VideoTimeMap.time(output)) } ?? output
                 renderer.apply(poser.pose(at: t))
                 if let fitted = FoldCamera.fitting(points: renderer.deviceOutline(), viewSize: canvas, margin: Float(style.padding)) {
                     camera = camera.map { $0.interpolated(to: fitted, fraction: cameraFollow) } ?? fitted

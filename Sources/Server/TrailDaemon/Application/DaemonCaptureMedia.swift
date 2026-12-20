@@ -7,6 +7,7 @@ import CoreGraphics
 import CoreText
 import simd
 import TrailMedia
+import TrailVideoTiming
 
 /// Draws a Capture's preview and exports with TrailMedia, the code the desktop draws with.
 enum DaemonCaptureMedia {
@@ -187,6 +188,7 @@ enum DaemonCaptureMedia {
         _ manifest: DaemonCaptureManifest,
         folder: URL,
         options: DaemonCaptureExportOptions,
+        timeMap: VideoTimeMap? = nil,
         to file: URL,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> DaemonCaptureExport {
@@ -194,7 +196,8 @@ enum DaemonCaptureMedia {
         let style = style(options)
         do {
             return try await draw(
-                manifest, folder: folder, shell: shell, style: style, options: options, to: file, progress: progress
+                manifest, folder: folder, shell: shell, style: style, options: options, timeMap: timeMap, to: file,
+                progress: progress
             )
         } catch CaptureExporter.Failure.noFoldModel {
             throw TrailError(
@@ -218,6 +221,7 @@ enum DaemonCaptureMedia {
         shell: DeviceShell?,
         style: CaptureStyle,
         options: DaemonCaptureExportOptions,
+        timeMap: VideoTimeMap?,
         to file: URL,
         progress: @escaping @Sendable (Double) -> Void
     ) async throws -> DaemonCaptureExport {
@@ -243,7 +247,7 @@ enum DaemonCaptureMedia {
                 frames: nil
             )
         case .video:
-            guard let video = videoSource(manifest, folder: folder, captions: options.captions) else {
+            guard let video = videoSource(manifest, folder: folder, captions: options.captions)?.edited(timeMap) else {
                 throw TrailError(code: .invalidArgument, message: "The video has no recorded frames to export.")
             }
             let codec: VideoCodec = options.codec == .h264 ? .h264 : .hevc
@@ -259,7 +263,7 @@ enum DaemonCaptureMedia {
                 height: size.height,
                 byteCount: byteCount(file),
                 codec: options.codec,
-                durationNanoseconds: manifest.video?.durationNanoseconds,
+                durationNanoseconds: video.timeMap?.outputDuration ?? manifest.video?.durationNanoseconds,
                 frames: nil,
                 captions: !video.captions.isEmpty
             )

@@ -83,6 +83,7 @@ import AVFoundation
 import CoreMedia
 import CoreVideo
 import TrailMedia
+import TrailVideoTiming
 import VideoToolbox
 
 /// Exports a single-display video without frame: the screen upright as the interface draws it.
@@ -103,6 +104,7 @@ enum DaemonVideoPlainExporter {
         codec: DaemonVideoCodec,
         rotateByHeldOrientation: Bool = false,
         captions: [VideoCaption] = [],
+        timeMap: VideoTimeMap? = nil,
         to file: URL,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> DaemonVideoExport {
@@ -115,6 +117,7 @@ enum DaemonVideoPlainExporter {
                 codec: codec,
                 rotateByHeldOrientation: rotateByHeldOrientation,
                 captions: captions,
+                timeMap: timeMap.flatMap { $0.edits.isEmpty ? nil : $0 },
                 to: file,
                 progress: progress
             )
@@ -128,6 +131,7 @@ enum DaemonVideoPlainExporter {
         codec: DaemonVideoCodec,
         rotateByHeldOrientation: Bool,
         captions: [VideoCaption],
+        timeMap: VideoTimeMap?,
         to file: URL,
         progress: @Sendable (Double) -> Void
     ) async throws -> DaemonVideoExport {
@@ -144,14 +148,18 @@ enum DaemonVideoPlainExporter {
             )
         }
         let segments = video.segments.sorted { $0.startNanoseconds < $1.startNanoseconds }
-        guard !segments.isEmpty, let duration = video.durationNanoseconds else {
+        guard !segments.isEmpty, let sourceDuration = video.durationNanoseconds else {
             throw TrailError(
                 code: .invalidArgument,
                 message: "The video has no recorded frames to export.",
                 details: [.init(key: "captureId", value: captureID)]
             )
         }
-        let canvas = canvasSize(segments: segments, timeline: timeline, duration: duration)
+        let canvas = canvasSize(segments: segments, timeline: timeline, duration: sourceDuration)
+        // The movie runs on the edited clock: a picture inside a removed stretch is left out (the
+        // stretch is still, so the picture before it stays right), one inside a sped-up stretch
+        // plays sooner.
+        let duration = timeMap?.outputDuration ?? sourceDuration
 
         let writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -184,14 +192,18 @@ enum DaemonVideoPlainExporter {
             audio = await VideoAudioTrackWriter.attach(
                 file: directory.appendingPathComponent(track.file),
                 startNanoseconds: track.startNanoseconds,
-                endNanoseconds: duration,
+                endNanoseconds: sourceDuration,
+                timeMap: timeMap,
                 to: writer
             )
         } else {
             audio = nil
         }
         // What the screen reader said, drawn on the picture and as a subtitle track the player offers.
-        let strips = VideoCaptionStrips(captions: captions, canvas: CGSize(width: canvas.width, height: canvas.height))
+        let strips = VideoCaptionStrips(
+            captions: timeMap?.captions(captions) ?? captions,
+            canvas: CGSize(width: canvas.width, height: canvas.height)
+        )
         let changes = changeTimes(strips)
         var nextChange = 0
         let subtitles = VideoCaptionTrackWriter.attach(strips?.captions ?? [], duration: Double(duration) / 1e9, to: writer)
@@ -224,9 +236,16 @@ enum DaemonVideoPlainExporter {
                 while let sample = output.copyNextSampleBuffer() {
                     try Task.checkCancellation()
                     guard let source = CMSampleBufferGetImageBuffer(sample) else { continue }
-                    let time = CMSampleBufferGetPresentationTimeStamp(sample)
+                    let recorded = CMSampleBufferGetPresentationTimeStamp(sample)
+                    let at = UInt64(max(0, CMTimeGetSeconds(recorded)) * 1_000_000_000)
+                    let time: CMTime
+                    if let timeMap {
+                        guard let output = timeMap.outputTime(min(at, timeMap.duration)) else { continue }
+                        time = CMTime(value: CMTimeValue(clamping: output), timescale: 1_000_000_000)
+                    } else {
+                        time = recorded
+                    }
                     guard !lastTime.isValid || time > lastTime else { continue }
-                    let at = UInt64(max(0, CMTimeGetSeconds(time)) * 1_000_000_000)
                     guard let pool = adaptor.pixelBufferPool else {
                         throw writer.error ?? TrailError(code: .internal, message: "The export writer has no pixel pool.")
                     }

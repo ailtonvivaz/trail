@@ -83,14 +83,20 @@ public enum FramedVideoExporter {
             audio = await VideoAudioTrackWriter.attach(
                 file: url,
                 startNanoseconds: UInt64(max(0, source.startMilliseconds)) * 1_000_000,
-                endNanoseconds: UInt64(max(0, composition.duration.seconds) * 1_000_000_000),
+                endNanoseconds: composition.timeMap?.duration
+                    ?? UInt64(max(0, composition.duration.seconds) * 1_000_000_000),
+                timeMap: composition.timeMap,
                 to: writer
             )
         } else {
             audio = nil
         }
         // What the screen reader said, drawn on the picture above and as a subtitle track the player offers.
-        let subtitles = VideoCaptionTrackWriter.attach(renderer.captionParts, duration: composition.duration.seconds, to: writer)
+        let subtitles = VideoCaptionTrackWriter.attach(
+            composition.timeMap?.captions(renderer.captionParts) ?? renderer.captionParts,
+            duration: composition.duration.seconds,
+            to: writer
+        )
         guard reader.startReading() else {
             audio?.cancel()
             throw Failure.writer(String(describing: reader.error))
