@@ -39,7 +39,8 @@ struct VideoTrackLiveTests {
                         width: frame.width,
                         height: frame.height,
                         startNanoseconds: start,
-                        mediaQueue: queue
+                        mediaQueue: queue,
+                        stillness: ScreenVideoStillness()
                     )
                 }
                 track?.append(frame)

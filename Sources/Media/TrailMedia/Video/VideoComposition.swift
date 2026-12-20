@@ -1,10 +1,13 @@
 import AVFoundation
 import CoreImage
+import TrailVideoTiming
 
 /// A single-display video as one movie: its segments laid end to end at their start times on one
 /// track, played through `VideoCompositor` at a constant frame rate so turns and touches animate
 /// even where the screen stood still. The inspector plays it; the export reads it. Without a
-/// renderer it is the raw screen, with the video's captions drawn on it when it has some.
+/// renderer it is the raw screen, with the video's captions drawn on it when it has some. With a
+/// time map (`VideoSource.timeMap`) every track plays edited, and each picture is drawn for the
+/// source instant it shows.
 public struct VideoComposition {
     public static let framesPerSecond: Int32 = 30
     /// The join of two segments of a continuous recording is shorter than this.
@@ -51,7 +54,7 @@ public struct VideoComposition {
         guard !track.segments.isEmpty else { throw FramedVideoExporter.Failure.noMedia }
         // The recorder ends each segment on its last picture at the stop, so the track already
         // runs the video's length; an empty stretch would play black.
-        let duration = track.timeRange.end
+        let sourceDuration = track.timeRange.end
         // The device's sound plays on the same timeline, cut at the video's end. A sound that
         // cannot be read is left out; the video still plays.
         if let audio = video.audio {
@@ -59,7 +62,7 @@ public struct VideoComposition {
                 try await VideoAudio.insert(
                     file: folder.appendingPathComponent(audio.file),
                     startNanoseconds: UInt64(max(0, audio.startMilliseconds)) * 1_000_000,
-                    before: duration,
+                    before: sourceDuration,
                     into: composition
                 )
             } catch {
@@ -68,12 +71,17 @@ public struct VideoComposition {
                 )
             }
         }
+        video.timeMap?.apply(to: composition)
+        let duration = video.timeMap == nil ? sourceDuration : track.timeRange.end
         let visibleSize = video.segments.min(by: { $0.startMilliseconds < $1.startMilliseconds })
             .map { CGSize(width: $0.width, height: $0.height) }
         let drawing: AVVideoComposition? = if let renderer {
-            videoComposition(trackID: track.trackID, renderer: renderer, duration: duration, visibleSize: visibleSize)
+            videoComposition(
+                trackID: track.trackID, renderer: renderer, duration: duration, visibleSize: visibleSize,
+                timeMap: video.timeMap
+            )
         } else if let visibleSize, let captions = VideoCaptionStrips(captions: video.captions, canvas: visibleSize) {
-            plainComposition(trackID: track.trackID, captions: captions, duration: duration)
+            plainComposition(trackID: track.trackID, captions: captions, duration: duration, timeMap: video.timeMap)
         } else {
             nil
         }
@@ -82,23 +90,29 @@ public struct VideoComposition {
             videoComposition: drawing,
             duration: duration,
             trackID: track.trackID,
-            visibleSize: visibleSize
+            visibleSize: visibleSize,
+            timeMap: video.timeMap
         )
     }
 
     private let visibleSize: CGSize?
+    /// How the movie's time maps to the recording's; nil when it plays as recorded.
+    public let timeMap: VideoTimeMap?
 
     /// The same movie drawn another way (a new background, the touches off): the player swaps it
     /// in place.
     public func restyled(_ renderer: CaptureFrameRenderer) -> AVVideoComposition {
-        Self.videoComposition(trackID: trackID, renderer: renderer, duration: duration, visibleSize: visibleSize)
+        Self.videoComposition(
+            trackID: trackID, renderer: renderer, duration: duration, visibleSize: visibleSize, timeMap: timeMap
+        )
     }
 
     /// The raw screen at its visible size with the captions over it.
     private static func plainComposition(
         trackID: CMPersistentTrackID,
         captions: VideoCaptionStrips,
-        duration: CMTime
+        duration: CMTime,
+        timeMap: VideoTimeMap?
     ) -> AVVideoComposition {
         AVVideoComposition(configuration: .init(
             customVideoCompositorClass: VideoCompositor.self,
@@ -106,7 +120,8 @@ public struct VideoComposition {
             instructions: [VideoCompositionInstruction(
                 trackID: trackID,
                 timeRange: CMTimeRange(start: .zero, duration: duration),
-                captions: captions
+                captions: captions,
+                timeMap: timeMap
             )],
             renderSize: captions.canvas
         ))
@@ -116,7 +131,8 @@ public struct VideoComposition {
         trackID: CMPersistentTrackID,
         renderer: CaptureFrameRenderer,
         duration: CMTime,
-        visibleSize: CGSize?
+        visibleSize: CGSize?,
+        timeMap: VideoTimeMap?
     ) -> AVVideoComposition {
         AVVideoComposition(configuration: .init(
             customVideoCompositorClass: VideoCompositor.self,
@@ -125,7 +141,8 @@ public struct VideoComposition {
                 trackID: trackID,
                 timeRange: CMTimeRange(start: .zero, duration: duration),
                 renderer: renderer,
-                visibleSize: visibleSize
+                visibleSize: visibleSize,
+                timeMap: timeMap
             )],
             renderSize: renderer.canvas
         ))
@@ -145,25 +162,32 @@ public final class VideoCompositionInstruction: NSObject, AVVideoCompositionInst
     public let visibleSize: CGSize?
     /// Drawn over the raw screen when there is no renderer.
     public let captions: VideoCaptionStrips?
+    /// Turns the movie's time into the recording's, which the renderer and the captions draw on.
+    public let timeMap: VideoTimeMap?
 
     public init(
         trackID: CMPersistentTrackID,
         timeRange: CMTimeRange,
         renderer: CaptureFrameRenderer,
-        visibleSize: CGSize? = nil
+        visibleSize: CGSize? = nil,
+        timeMap: VideoTimeMap? = nil
     ) {
         self.trackID = trackID
         self.timeRange = timeRange
         self.renderer = renderer
         self.visibleSize = visibleSize
+        self.timeMap = timeMap
         captions = nil
         requiredSourceTrackIDs = [NSNumber(value: trackID)]
     }
 
     /// The raw screen at `captions.canvas`, with the captions over it.
-    public init(trackID: CMPersistentTrackID, timeRange: CMTimeRange, captions: VideoCaptionStrips) {
+    public init(
+        trackID: CMPersistentTrackID, timeRange: CMTimeRange, captions: VideoCaptionStrips, timeMap: VideoTimeMap? = nil
+    ) {
         self.trackID = trackID
         self.timeRange = timeRange
+        self.timeMap = timeMap
         renderer = nil
         visibleSize = captions.canvas
         self.captions = captions
@@ -216,7 +240,8 @@ public final class VideoCompositor: NSObject, AVVideoCompositing, Sendable {
             request.finish(with: FramedVideoExporter.Failure.writer("instruction"))
             return
         }
-        let t = UInt64(max(0, request.compositionTime.seconds) * 1_000_000_000)
+        let t = instruction.timeMap?.sourceNanoseconds(request.compositionTime)
+            ?? UInt64(max(0, request.compositionTime.seconds) * 1_000_000_000)
         let screen = request.sourceReadOnlyPixelBuffer(byTrackID: instruction.trackID)?
             .withUnsafeBuffer { buffer -> CIImage in
                 let image = CIImage(cvPixelBuffer: buffer)

@@ -110,6 +110,9 @@ public struct CaptureVideo: Codable, Hashable, Sendable {
     public let captions: [CaptureCaption]
     /// Stretches without pictures, in order, because the device was lost while recording; nil when none.
     public let interruptions: [CaptureInterruption]?
+    /// Where the picture stood still and the sound was silent for at least two seconds, in order; nil
+    /// until the daemon knows (it reads a video recorded without them in the background).
+    public let stillStretches: [CaptureStillStretch]?
 
     /// True when the screen reader spoke during the recording.
     public var speech: Bool { !captions.isEmpty }
@@ -121,7 +124,8 @@ public struct CaptureVideo: Codable, Hashable, Sendable {
         segments: [CaptureSegment],
         sound: CaptureVideoSound = .off,
         captions: [CaptureCaption] = [],
-        interruptions: [CaptureInterruption]? = nil
+        interruptions: [CaptureInterruption]? = nil,
+        stillStretches: [CaptureStillStretch]? = nil
     ) {
         self.endedAt = endedAt
         self.durationMilliseconds = durationMilliseconds
@@ -130,7 +134,26 @@ public struct CaptureVideo: Codable, Hashable, Sendable {
         self.sound = sound
         self.captions = captions
         self.interruptions = interruptions
+        self.stillStretches = stillStretches
     }
+}
+
+/// A stretch of a video where the picture stood still and the sound was silent.
+public struct CaptureStillStretch: Codable, Hashable, Sendable {
+    public let startMilliseconds: Int
+    public let durationMilliseconds: Int
+
+    public init(startMilliseconds: Int, durationMilliseconds: Int) {
+        self.startMilliseconds = startMilliseconds
+        self.durationMilliseconds = durationMilliseconds
+    }
+}
+
+/// What a video export does with its still stretches: remove them or keep them. Half a second at both
+/// ends always plays, and sound is never removed.
+public enum CapturePauses: String, Codable, Hashable, Sendable, CaseIterable {
+    case skip
+    case keep
 }
 
 /// A stretch of a video without pictures: the device's connection or its screen stream was lost there.
@@ -546,6 +569,8 @@ public struct CaptureExportOptions: Codable, Hashable, Sendable {
     public var codec: CaptureCodec?
     /// A video's screen reader speech, drawn on the picture and as a subtitle track (the daemon's default is true).
     public var captions: Bool?
+    /// A video's still stretches (the daemon's default is `skip`).
+    public var pauses: CapturePauses?
 
     public init(
         framed: Bool? = nil,
@@ -554,7 +579,8 @@ public struct CaptureExportOptions: Codable, Hashable, Sendable {
         touches: Bool? = nil,
         touchColor: String? = nil,
         codec: CaptureCodec? = nil,
-        captions: Bool? = nil
+        captions: Bool? = nil,
+        pauses: CapturePauses? = nil
     ) {
         self.framed = framed
         self.background = background
@@ -563,6 +589,7 @@ public struct CaptureExportOptions: Codable, Hashable, Sendable {
         self.touchColor = touchColor
         self.codec = codec
         self.captions = captions
+        self.pauses = pauses
     }
 }
 

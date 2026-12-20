@@ -1,4 +1,5 @@
 import AVFoundation
+import TrailVideoTiming
 
 /// The device's sound of a video as the movie and the exports use it: one file on the video's
 /// clock, laid at its start and cut at the video's end. A sound that cannot be read is dropped
@@ -51,6 +52,7 @@ public final class VideoAudioTrackWriter {
         file: URL,
         startNanoseconds: UInt64,
         endNanoseconds: UInt64,
+        timeMap: VideoTimeMap? = nil,
         to writer: AVAssetWriter
     ) async -> VideoAudioTrackWriter? {
         let name = file.lastPathComponent
@@ -62,6 +64,7 @@ public final class VideoAudioTrackWriter {
                 before: CMTime(value: CMTimeValue(endNanoseconds), timescale: 1_000_000_000),
                 into: composition
             )
+            timeMap?.apply(to: composition)
             let tracks = try await composition.loadTracks(withMediaType: .audio)
             let reader = try AVAssetReader(asset: composition)
             let output = AVAssetReaderAudioMixOutput(audioTracks: tracks, audioSettings: [

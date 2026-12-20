@@ -1,4 +1,5 @@
 import Foundation
+import TrailVideoTiming
 
 /// A recorded video as the export reads it: one file per panel stretch, laid on the video's
 /// clock, and the timeline beside them.
@@ -50,6 +51,10 @@ public struct VideoSource: Sendable, Hashable {
     /// What the screen reader said, drawn on the picture and written as a subtitle track; empty when
     /// it said nothing.
     public let captions: [VideoCaption]
+    /// How the movie's time runs: nil plays the recording as it was; a map removes or speeds up
+    /// its still stretches (`VideoTimeMap(duration:stillStretches:handling:)`). Every exporter and
+    /// the live player follow it.
+    public let timeMap: VideoTimeMap?
 
     public init(
         folder: URL,
@@ -58,7 +63,8 @@ public struct VideoSource: Sendable, Hashable {
         durationMilliseconds: Int?,
         foldModel: FoldDeviceModel?,
         audio: Audio? = nil,
-        captions: [VideoCaption] = []
+        captions: [VideoCaption] = [],
+        timeMap: VideoTimeMap? = nil
     ) {
         self.folder = folder
         self.segments = segments
@@ -67,6 +73,21 @@ public struct VideoSource: Sendable, Hashable {
         self.foldModel = foldModel
         self.audio = audio
         self.captions = captions
+        self.timeMap = timeMap.flatMap { $0.edits.isEmpty ? nil : $0 }
+    }
+
+    /// The same video played through `timeMap`.
+    public func edited(_ timeMap: VideoTimeMap?) -> VideoSource {
+        VideoSource(
+            folder: folder,
+            segments: segments,
+            timelineFile: timelineFile,
+            durationMilliseconds: durationMilliseconds,
+            foldModel: foldModel,
+            audio: audio,
+            captions: captions,
+            timeMap: timeMap
+        )
     }
 
     public var audioURL: URL? { audio.map { folder.appendingPathComponent($0.file) } }

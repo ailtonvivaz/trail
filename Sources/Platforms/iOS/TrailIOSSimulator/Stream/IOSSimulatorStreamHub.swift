@@ -377,9 +377,10 @@ final class IOSSimulatorStreamHub: IOSSimulatorStreamHubbing, Sendable {
                 url: directory.appendingPathComponent(ScreenVideoRequest.timelineFilename),
                 startedAtMonotonicNanoseconds: clock.now()
             )
+            let stillness = ScreenVideoStillness()
             let audio = soundOfUDID.map { _ in
                 (
-                    sink: ScreenAudioWriter(directory: directory, timeline: timeline, clock: clock),
+                    sink: ScreenAudioWriter(directory: directory, timeline: timeline, clock: clock, stillness: stillness),
                     tap: IOSSimulatorAudioTap()
                 )
             }
@@ -388,6 +389,7 @@ final class IOSSimulatorStreamHub: IOSSimulatorStreamHubbing, Sendable {
                 timeline: timeline,
                 mediaQueue: mediaQueue,
                 audio: audio,
+                stillness: stillness,
                 detach: { [weak self] in self?.removeVideoRecorder(identifier) }
             )
             state.withLock { state in

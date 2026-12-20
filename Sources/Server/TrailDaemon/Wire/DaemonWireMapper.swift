@@ -3410,6 +3410,12 @@ enum DaemonWireMapper {
         if let touchColor = request.touchColor { options.touchColor = try color(touchColor, field: "touchColor") }
         if let codec = request.codec { options.codec = codec == .h264 ? .h264 : .hevc }
         if let captions = request.captions { options.captions = captions }
+        if let pauses = request.pauses {
+            options.pauses = switch pauses {
+            case .skip: .skip
+            case .keep: .keep
+            }
+        }
         return options
     }
 
@@ -3561,7 +3567,17 @@ enum DaemonWireMapper {
                             )
                         }
                     },
-                    interruptions: captureInterruptions(video.interruptions)
+                    interruptions: captureInterruptions(video.interruptions),
+                    stillStretches: try video.stillStretches.map { stretches in
+                        try stretches.map {
+                            try .init(
+                                startMilliseconds: exactInt($0.startNanoseconds / 1_000_000, field: "stillStretches.startMilliseconds"),
+                                durationMilliseconds: exactInt(
+                                    $0.durationNanoseconds / 1_000_000, field: "stillStretches.durationMilliseconds"
+                                )
+                            )
+                        }
+                    }
                 )
             },
             exports: source.exports?.map { receipt in

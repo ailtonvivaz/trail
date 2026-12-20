@@ -1,6 +1,7 @@
 import Foundation
 import TrailInstallation
 import TrailRuntime
+import TrailVideoTiming
 import TrailTools
 
 enum DaemonCaptureKind: String, Codable, Sendable, Hashable {
@@ -181,6 +182,9 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
         var captions: [ScreenVideoCaption]?
         /// In order; nil when nothing was lost.
         var interruptions: [Interruption]?
+        /// Where the picture stood still and the sound was silent (`StillStretches`), in order: found while
+        /// recording, or read from the files once for a video recorded without it. Nil until known.
+        var stillStretches: [ScreenVideoStretch]?
 
         init(
             timeline: String,
@@ -199,7 +203,7 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case timeline, endedAt, durationNanoseconds, segments, sound, captions, interruptions
+            case timeline, endedAt, durationNanoseconds, segments, sound, captions, interruptions, stillStretches
         }
 
         init(from decoder: any Decoder) throws {
@@ -211,6 +215,7 @@ struct DaemonCaptureManifest: Codable, Sendable, Hashable {
             sound = try container.decodeIfPresent(ScreenVideoSound.self, forKey: .sound) ?? .off
             captions = try container.decodeIfPresent([ScreenVideoCaption].self, forKey: .captions)
             interruptions = try container.decodeIfPresent([Interruption].self, forKey: .interruptions)
+            stillStretches = try container.decodeIfPresent([ScreenVideoStretch].self, forKey: .stillStretches)
         }
     }
 
@@ -312,6 +317,8 @@ struct DaemonCaptureExportOptions: Sendable, Hashable {
     var codec: DaemonVideoCodec = .hevc
     /// A video's screen reader speech, drawn on the picture and as a subtitle track.
     var captions = true
+    /// What a video's still stretches become (`StillStretches`).
+    var pauses: StillStretchHandling = .skip
 }
 
 /// A Capture id: a ULID (26 Crockford base-32 characters), sorting by creation time, free of
@@ -587,7 +594,11 @@ struct DaemonCaptureStore: Sendable {
     private static func validateFiles(_ manifest: DaemonCaptureManifest, in package: URL) throws {
         var files: [String] = []
         if let image = manifest.image { files.append(image.file) }
-        if let video = manifest.video { files.append(video.timeline); files += video.segments.map(\.file) }
+        if let video = manifest.video {
+            files.append(video.timeline)
+            files += video.segments.map(\.file)
+            if case let .recorded(track) = video.sound { files.append(track.file) }
+        }
         if let frame = manifest.frame { files += frame.layers.map(\.file) }
         if let preview = manifest.preview {
             files.append(preview.file)
@@ -974,6 +985,9 @@ actor DaemonVideoCaptureController {
                 final.video?.endedAt = Date()
             }
             final.video?.durationNanoseconds = media.durationNanoseconds
+            if let video = final.video {
+                final.video?.stillStretches = DaemonStillStretches.excludingInterruptions(media.stillStretches, of: video)
+            }
             if case .recorded(let track) = media.sound {
                 final.video?.sound = .recorded(ScreenAudioTrack(
                     file: "\(DaemonCaptureFormat.videoFolder)/\(track.file)",

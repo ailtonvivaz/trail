@@ -118,18 +118,24 @@ package final class ScreenAudioWriter: Sendable {
     private let hostNow: @Sendable () -> UInt64
     private let pipeline: Mutex<Pipeline>
     private let finishing = Mutex<Task<ScreenVideoSound, Never>?>(nil)
+    private let stillness: ScreenVideoStillness?
+    private let encodedSound: EncodedSoundMeter?
 
     /// - Parameters:
     ///   - directory: The recording's folder; the file is `audio.m4a` in it.
     ///   - timeline: The video's timeline, whose zero is the recording's zero.
     ///   - clock: The recording clock the timeline's zero is on.
     ///   - hostNow: Host uptime in nanoseconds; injectable for tests.
+    ///   - stillness: Told how loud each block of sound is, on the video's clock.
     package init(
         directory: URL,
         timeline: ScreenVideoTimeline,
         clock: any RuntimeClock = ContinuousRuntimeClock(),
-        hostNow: @escaping @Sendable () -> UInt64 = ScreenAudioHostTime.now
+        hostNow: @escaping @Sendable () -> UInt64 = ScreenAudioHostTime.now,
+        stillness: ScreenVideoStillness? = nil
     ) {
+        self.stillness = stillness
+        encodedSound = stillness.map(EncodedSoundMeter.init)
         url = directory.appendingPathComponent(Self.fileName)
         clockMap = ScreenAudioClockMap(zeroNanoseconds: timeline.startedAtMonotonicNanoseconds)
         recordingClock = clock
@@ -147,12 +153,14 @@ package final class ScreenAudioWriter: Sendable {
     package func appendPCM(_ block: ScreenAudioPCMBlock) {
         let offset = offset(forHost: block.hostNanoseconds)
         pipeline.withLock { $0.appendPCM(block, offsetNanoseconds: offset) }
+        stillness?.measureSound(block, startNanoseconds: offset)
     }
 
     /// Appends one AAC-ELD access unit.
     package func appendEncoded(_ unit: ScreenAudioEncodedUnit) {
         let offset = offset(forHost: unit.hostNanoseconds)
         pipeline.withLock { $0.appendEncoded(unit, offsetNanoseconds: offset) }
+        encodedSound?.measure(unit, startNanoseconds: offset)
     }
 
     /// The source cannot deliver (permission refused, OS too old): drops the file and makes `finish` report
@@ -1070,5 +1078,29 @@ package enum ScreenAudioMagicCookie {
         descriptor += config
         descriptor += slConfig
         return Data([0x03, UInt8(descriptor.count)]) + descriptor
+    }
+}
+
+extension ScreenVideoStillness {
+    /// Measures a block of the recording's sound whose first frame is at `startNanoseconds`.
+    package func measureSound(_ block: ScreenAudioPCMBlock, startNanoseconds: UInt64) {
+        block.samples.withUnsafeBytes { raw in
+            switch block.format {
+            case .float32:
+                measureSound(
+                    raw.bindMemory(to: Float.self),
+                    channels: block.channels,
+                    sampleRate: block.sampleRate,
+                    startNanoseconds: startNanoseconds
+                )
+            case .int16:
+                measureSound(
+                    raw.bindMemory(to: Int16.self),
+                    channels: block.channels,
+                    sampleRate: block.sampleRate,
+                    startNanoseconds: startNanoseconds
+                )
+            }
+        }
     }
 }

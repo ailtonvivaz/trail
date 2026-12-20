@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TrailVideoTiming
 import TrailAPITypes
 import TrailRuntime
 @testable import TrailDaemon
@@ -57,5 +58,41 @@ struct DaemonCaptureCaptionsWireTests {
 
         manifest.video?.captions = nil
         #expect(try DaemonWireMapper.capture(DaemonCaptureStatus(resting: manifest, directory: URL(fileURLWithPath: "/tmp"))).video?.captions == nil)
+    }
+
+    @Test("an export skips pauses unless it asks to keep them")
+    func pausesOption() throws {
+        let id = "01J0000000000000000000000A"
+        #expect(try DaemonWireMapper.captureExportOptions(.init(captureId: id)).pauses == .skip)
+        #expect(try DaemonWireMapper.captureExportOptions(.init(captureId: id, pauses: .skip)).pauses == .skip)
+        #expect(try DaemonWireMapper.captureExportOptions(.init(captureId: id, pauses: .keep)).pauses == .keep)
+    }
+
+    @Test("a video keeps its still stretches in its manifest and serves them in milliseconds")
+    func stillStretches() throws {
+        var manifest = DaemonCaptureManifest(
+            formatVersion: DaemonCaptureFormat.current,
+            writer: .init(name: "Trail", version: "0.1.0", build: nil),
+            id: "01J0000000000000000000000A",
+            kind: .video,
+            title: nil,
+            createdAt: Date(timeIntervalSince1970: 1_800_000_000),
+            device: .init(id: nil, platform: "ios", kind: "simulator", name: "iPhone 17 Pro", os: "iOS 27.0", foldable: false),
+            app: nil, screen: nil, image: nil, video: nil, fold: nil, view: nil, frame: nil, preview: nil
+        )
+        manifest.video = .init(timeline: "video/timeline.jsonl", endedAt: Date(), durationNanoseconds: 9_000_000_000, segments: [])
+        manifest.video?.stillStretches = [
+            ScreenVideoStretch(startNanoseconds: 1_000_000_000, durationNanoseconds: 3_500_000_000),
+        ]
+        let stored = try JSONDecoder().decode(DaemonCaptureManifest.self, from: JSONEncoder().encode(manifest))
+        #expect(stored.video?.stillStretches == manifest.video?.stillStretches)
+
+        let wire = try DaemonWireMapper.capture(DaemonCaptureStatus(resting: stored, directory: URL(fileURLWithPath: "/tmp")))
+        let stretches = try #require(wire.video?.stillStretches)
+        #expect(stretches.map(\.startMilliseconds) == [1_000])
+        #expect(stretches.map(\.durationMilliseconds) == [3_500])
+
+        manifest.video?.stillStretches = nil
+        #expect(try DaemonWireMapper.capture(DaemonCaptureStatus(resting: manifest, directory: URL(fileURLWithPath: "/tmp"))).video?.stillStretches == nil)
     }
 }

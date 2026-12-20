@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Trail Local API
-  version: 0.4.0
+  version: 0.5.0
   description: >-
     CLI and MCP use @session:<clientInstanceId>:<selector> for a default device.
     The daemon binds that default to a canonical device for its lifetime.
@@ -10328,6 +10328,27 @@ components:
             was lost while recording. Absent when nothing was lost.
           items:
             $ref: "#/components/schemas/CaptureInterruption"
+        stillStretches:
+          type: array
+          description: >-
+            Where the picture stood still and the sound was silent for at least two seconds, in order,
+            found while recording or read once from the files. An export skips or speeds up each one
+            but half a second at both ends (`CaptureExportRequest.pauses`). Absent until known.
+          items:
+            $ref: "#/components/schemas/CaptureStillStretch"
+    CaptureStillStretch:
+      type: object
+      additionalProperties: false
+      required: [startMilliseconds, durationMilliseconds]
+      properties:
+        startMilliseconds: { type: integer, minimum: 0 }
+        durationMilliseconds: { type: integer, minimum: 0 }
+    CapturePauses:
+      type: string
+      enum: [skip, keep]
+      description: >-
+        What a video export does with its still stretches: `skip` removes each one, `keep` plays the
+        whole video. Half a second at both ends always plays, and sound is never removed.
     CaptureInterruption:
       type: object
       additionalProperties: false
@@ -10553,6 +10574,8 @@ components:
           description: >-
             What the screen reader said during a video, drawn at the bottom of the picture and as a
             subtitle track the player can show (default true; nothing to add when the reader said nothing).
+        pauses:
+          $ref: "#/components/schemas/CapturePauses"
     CaptureExportStatus:
       type: object
       additionalProperties: false

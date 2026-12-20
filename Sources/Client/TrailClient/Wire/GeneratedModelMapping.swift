@@ -1642,6 +1642,9 @@ extension GeneratedModelMapper {
                             durationMilliseconds: $0.durationMilliseconds,
                             code: $0.code.rawValue
                         )
+                    },
+                    stillStretches: video.stillStretches?.map {
+                        CaptureStillStretch(startMilliseconds: $0.startMilliseconds, durationMilliseconds: $0.durationMilliseconds)
                     }
                 )
             },

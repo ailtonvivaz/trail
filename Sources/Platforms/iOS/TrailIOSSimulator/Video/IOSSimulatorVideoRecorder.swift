@@ -40,6 +40,8 @@ final class IOSSimulatorVideoRecorder: PlatformScreenVideoRecording, Sendable {
     private let detach: @Sendable () -> Void
     /// The simulator's sound, when the recording asked for it: the writer owns `audio.m4a`, the tap feeds it.
     private let audio: (sink: ScreenAudioWriter, tap: IOSSimulatorAudioTap)?
+    /// Told of every picture that changes and every block of sound, to find the still stretches.
+    private let stillness: ScreenVideoStillness
     private let state = Mutex(State())
     /// Serializes `stop` callers so a second one waits for the first's media.
     private let stopping = Mutex<Task<ScreenVideoMedia, Never>?>(nil)
@@ -49,9 +51,11 @@ final class IOSSimulatorVideoRecorder: PlatformScreenVideoRecording, Sendable {
         timeline: ScreenVideoTimeline,
         mediaQueue: DispatchQueue,
         audio: (sink: ScreenAudioWriter, tap: IOSSimulatorAudioTap)? = nil,
+        stillness: ScreenVideoStillness = ScreenVideoStillness(),
         detach: @escaping @Sendable () -> Void
     ) {
         self.audio = audio
+        self.stillness = stillness
         self.directory = directory
         self.timeline = timeline
         self.mediaQueue = mediaQueue
@@ -98,7 +102,8 @@ final class IOSSimulatorVideoRecorder: PlatformScreenVideoRecording, Sendable {
                     width: frame.width,
                     height: frame.height,
                     startNanoseconds: timeline.startedAtMonotonicNanoseconds,
-                    mediaQueue: mediaQueue
+                    mediaQueue: mediaQueue,
+                    stillness: stillness
                 )
                 state.panels[key] = Panel(name: name, track: track, segment: segment, startNanoseconds: at)
                 IOSSimulatorLog.runtime.debug(
@@ -217,7 +222,12 @@ final class IOSSimulatorVideoRecorder: PlatformScreenVideoRecording, Sendable {
         } else {
             sound = .off
         }
-        let media = ScreenVideoMedia(segments: segments, durationNanoseconds: duration, sound: sound)
+        let media = ScreenVideoMedia(
+            segments: segments,
+            durationNanoseconds: duration,
+            sound: sound,
+            stillStretches: stillness.stretches(durationNanoseconds: duration, sound: sound)
+        )
         IOSSimulatorLog.runtime.debug(
             "Video stopped segments=\(segments.count, privacy: .public) duration=\(media.durationNanoseconds / 1_000_000, privacy: .public)ms"
         )
