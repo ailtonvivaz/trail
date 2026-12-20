@@ -1,119 +1,306 @@
 {
-  "features" : [
+  "features": [
     "refractivity"
   ],
-  "fill" : {
-    "solid" : "srgb:0.07059,0.07843,0.09412,1.00000"
-  },
-  "groups" : [
+  "fill-specializations": [
     {
-      "blur-material" : 0.01,
-      "hidden" : false,
-      "layers" : [
+      "value": {
+        "linear-gradient": [
+          "srgb:0.22745,0.24314,0.27451,1.00000",
+          "srgb:0.13333,0.14510,0.16863,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "solid": "srgb:0.07059,0.07843,0.09412,1.00000"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "blur-material": null,
+      "hidden": false,
+      "layers": [
         {
-          "glass" : true,
-          "image-name" : "signpost-arrow-left.svg",
-          "name" : "signpost-arrow-left",
-          "position" : {
-            "scale" : 1,
-            "translation-in-points" : [
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:1.00000,0.70588,0.29020,0.72000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:1.00000,0.70588,0.29020,0.72000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "linear-gradient": [
+                  "gray:1.0,0.55",
+                  "gray:0.9,0.55"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            }
+          ],
+          "glass": true,
+          "image-name": "signpost-arrow-left.svg",
+          "name": "signpost-arrow-left",
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
               -0.00037384483823643677,
               -160
             ]
           }
         }
       ],
-      "refractivity" : {
-        "depth" : 0.3,
-        "enabled" : true,
-        "strength" : -0.15
+      "refractivity": {
+        "depth": 0.5,
+        "enabled": true,
+        "strength": 0.35
       },
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
       },
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.5
-      }
+      "translucency": {
+        "enabled": true,
+        "value": 0.5
+      },
+      "blend-mode-specializations": [
+        {
+          "value": "normal"
+        },
+        {
+          "appearance": "dark",
+          "value": "normal"
+        },
+        {
+          "appearance": "tinted",
+          "value": "screen"
+        }
+      ],
+      "specular": "outside"
     },
     {
-      "blur-material" : 0.01,
-      "hidden" : false,
-      "layers" : [
+      "blur-material": null,
+      "hidden": false,
+      "layers": [
         {
-          "image-name" : "signpost-arrow-right.svg",
-          "name" : "signpost-arrow-right",
-          "position" : {
-            "scale" : 1,
-            "translation-in-points" : [
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:1.00000,0.70588,0.29020,0.72000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:1.00000,0.70588,0.29020,0.72000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "linear-gradient": [
+                  "gray:1.0,0.55",
+                  "gray:0.9,0.55"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            }
+          ],
+          "image-name": "signpost-arrow-right.svg",
+          "name": "signpost-arrow-right",
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
               -0.000110196848254418,
               96
             ]
-          }
+          },
+          "glass": true
         }
       ],
-      "refractivity" : {
-        "depth" : 0.3,
-        "enabled" : true,
-        "strength" : -0.15
+      "refractivity": {
+        "depth": 0.5,
+        "enabled": true,
+        "strength": 0.35
       },
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
       },
-      "specular" : true,
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.5
+      "specular": "outside",
+      "translucency": {
+        "enabled": true,
+        "value": 0.5
+      },
+      "blend-mode-specializations": [
+        {
+          "value": "normal"
+        },
+        {
+          "appearance": "dark",
+          "value": "normal"
+        },
+        {
+          "appearance": "tinted",
+          "value": "screen"
+        }
+      ]
+    },
+    {
+      "blur-material": null,
+      "hidden": false,
+      "layers": [
+        {
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "srgb:0.54118,0.35294,0.13333,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.54118,0.35294,0.13333,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "linear-gradient": [
+                  "gray:0.45,1",
+                  "gray:0.30000000000000004,1"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            }
+          ],
+          "image-name": "signpost-pole.svg",
+          "name": "signpost-pole"
+        }
+      ],
+      "refractivity": {
+        "depth": 0.3,
+        "enabled": false,
+        "strength": -0.15
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.15
       }
     },
     {
-      "blur-material" : 0.5,
-      "hidden" : false,
-      "layers" : [
+      "blend-mode": "plus-lighter",
+      "layers": [
         {
-          "image-name" : "signpost-pole.svg",
-          "name" : "signpost-pole"
+          "fill-specializations": [
+            {
+              "value": "automatic"
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "srgb:1.00000,0.78431,0.40392,1.00000",
+                  "srgb:0.96078,0.58824,0.16471,1.00000"
+                ],
+                "orientation": {
+                  "start": {
+                    "x": 0.5,
+                    "y": 0
+                  },
+                  "stop": {
+                    "x": 0.5,
+                    "y": 1
+                  }
+                }
+              }
+            }
+          ],
+          "glass": true,
+          "image-name": "topo-contours.png",
+          "name": "topo-contours",
+          "opacity": 0.5
         }
       ],
-      "refractivity" : {
-        "depth" : 0.3,
-        "enabled" : false,
-        "strength" : -0.15
-      },
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
-      },
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.5
-      }
-    },
-    {
-      "layers" : [
+      "lighting": "individual",
+      "opacity-specializations": [
         {
-          "glass" : true,
-          "image-name" : "blueprint-grid.svg",
-          "name" : "blueprint-grid"
+          "value": 0.3
+        },
+        {
+          "appearance": "dark",
+          "value": 0.6
+        },
+        {
+          "appearance": "tinted",
+          "value": 0.65
         }
       ],
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
+      "shadow": {
+        "kind": "none",
+        "opacity": 0.5
       },
-      "specular" : true,
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.5
+      "specular": false,
+      "translucency": {
+        "enabled": true,
+        "value": 0.5
       }
     }
   ],
-  "supported-platforms" : {
-    "circles" : [
+  "supported-platforms": {
+    "circles": [
       "watchOS"
     ],
-    "squares" : "shared"
+    "squares": "shared"
   }
 }

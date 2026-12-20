@@ -416,7 +416,7 @@ printf '%s\n' "${dsyms[@]}" | grep -x 'TrailKit.framework.dSYM' >/dev/null || {
 echo "$OUTPUT_DSYMS (${dsyms[*]})"
 
 say "Building the disk image"
-# dmgbuild (MIT) lays the window out like the old Tauri DMG without opening Finder; the layout is
+# dmgbuild (MIT) lays the window out without opening Finder; the layout is
 # in scripts/dmg-settings.py. It lives in a private venv, pinned, created on first use.
 DMGBUILD_VERSION="2.0.0"
 DMGBUILD_VENV="${TRAIL_DMGBUILD_VENV:-$HOME/.cache/trail-dmgbuild/venv}"
@@ -425,9 +425,13 @@ if ! "$DMGBUILD_VENV/bin/dmgbuild" --help >/dev/null 2>&1 \
   python3 -m venv "$DMGBUILD_VENV"
   "$DMGBUILD_VENV/bin/pip" install --quiet --disable-pip-version-check "dmgbuild==$DMGBUILD_VERSION"
 fi
+for needed in "$ROOT_DIR/Scripts/dmg-background.tiff" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"; do
+  [[ -f "$needed" ]] || { echo "missing $needed (the DMG window and volume icon need it)" >&2; exit 1; }
+done
 "$DMGBUILD_VENV/bin/dmgbuild" \
   -s "$ROOT_DIR/Scripts/dmg-settings.py" \
   -D app="$APP_BUNDLE" \
+  -D background="$ROOT_DIR/Scripts/dmg-background.tiff" \
   "$APP_NAME" \
   "$OUTPUT_DMG"
 
