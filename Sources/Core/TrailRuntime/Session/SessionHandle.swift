@@ -428,15 +428,19 @@ public struct DeviceSessionAccess: Sendable {
 
     /// `changesDevice` false: only waits its turn behind the changes before it (a read that must
     /// see them), so it also runs while a Scenario owns the device.
+    /// `videoGesture` names an action a recording keeps as a gesture (a screen reader command):
+    /// it bounds a still stretch instead of ending the search for one.
     package func performOrderedMutation(
         label: String,
         changesDevice: Bool = true,
+        videoGesture: String? = nil,
         operation: @Sendable @escaping () async throws -> Void,
     ) async throws -> SessionMutationReceipt {
         try await slot.performOrderedMutation(
             lease: lease,
             label: label,
             changesDevice: changesDevice,
+            videoGesture: videoGesture,
             operation: operation,
         )
     }

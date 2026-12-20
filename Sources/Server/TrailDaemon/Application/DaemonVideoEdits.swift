@@ -75,6 +75,7 @@ enum DaemonVideoEdits {
                 }
 
                 var protected: [Range<UInt64>] = []
+                var soundShowsSpeech = false
                 for caption in video.captions ?? [] {
                     guard caption.start < caption.end else { return unchanged }
                     protected.append(caption.start ..< caption.end)
@@ -91,6 +92,9 @@ enum DaemonVideoEdits {
                     if sound.gapsTruncated == true {
                         protected.append(0 ..< duration)
                     }
+                    // The device's sound carries the screen reader's voice, so its audible
+                    // ranges keep a speech whose end the reader never reported.
+                    soundShowsSpeech = true
                     for gap in sound.gaps ?? [] {
                         let start = min(duration, gap.startNanoseconds)
                         let length = min(duration - start, gap.durationNanoseconds)
@@ -116,7 +120,7 @@ enum DaemonVideoEdits {
                         minimumPause: options.minimumPause ?? VideoEditPlan.defaultMinimumPause,
                         context: options.context ?? VideoEditPlan.defaultContext,
                         beforeFailure: options.beforeFailure ?? VideoEditPlan.defaultBeforeFailure,
-                        protected: protected, events: events, hasAudio: false, scenarioSteps: video.scenarioSteps ?? [],
+                        protected: protected, events: events, hasAudio: false, soundShowsSpeech: soundShowsSpeech, scenarioSteps: video.scenarioSteps ?? [],
                         visualActivity: visualActivity
                     )
                 }

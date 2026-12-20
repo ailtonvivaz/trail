@@ -348,7 +348,7 @@ public extension TrailToolbox {
         let clock = ContinuousClock()
         let started = clock.now
         let produced = Mutex<ScreenReaderCommandProviderPayload?>(nil)
-        _ = try await access.performOrderedMutation(label: label) {
+        _ = try await access.performOrderedMutation(label: label, videoGesture: VideoEditPlan.screenReaderAction) {
             let payload = try await operation(provider, context)
             produced.withLock { $0 = payload }
         }

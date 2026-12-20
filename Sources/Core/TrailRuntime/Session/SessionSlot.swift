@@ -2079,17 +2079,41 @@ actor SessionSlot {
         lease: LeaseIdentity,
         label: String,
         changesDevice: Bool = true,
+        videoGesture: String? = nil,
         operation: @Sendable @escaping () async throws -> Void,
     ) async throws -> SessionMutationReceipt {
+        guard let videoGesture else {
+            return try await enqueueMutation(
+                lease: lease,
+                label: label,
+                retireOnStructuralFailure: false,
+                allowedDuringScenarioRun: !changesDevice,
+            ) { _, _ in
+                try await operation()
+                return .none
+            }.receipt
+        }
+        videoInputsInFlight += 1
+        if videoInputsInFlight == 1 { beginVideoInteraction() } else { interruptVideoIdle("input.\(videoGesture)") }
+        if let driver = videoDriver(lease: lease) {
+            appendVideoAction(ScreenVideoAction(name: videoGesture, driver: driver, points: []), at: clock.now())
+        }
+        var completed = false
+        defer {
+            videoInputsInFlight -= 1
+            endVideoInteraction(succeeded: completed && !Task.isCancelled)
+        }
         let completion = try await enqueueMutation(
             lease: lease,
             label: label,
             retireOnStructuralFailure: false,
+            videoInteraction: true,
             allowedDuringScenarioRun: !changesDevice,
         ) { _, _ in
             try await operation()
             return .none
         }
+        completed = true
         return completion.receipt
     }
 

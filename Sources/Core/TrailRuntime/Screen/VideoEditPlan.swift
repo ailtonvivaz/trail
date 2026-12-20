@@ -42,6 +42,9 @@ public struct VideoEditPlan: Hashable, Sendable {
         }
     }
 
+    /// A command to the screen reader (move, activate, escape) bounds a pause like a gesture.
+    public static let screenReaderAction = "screenReader"
+
     /// An automatic interval belongs to a single pair of consecutive gestures.
     /// A missing action from a partial timeline must not join two such pairs.
     public static func boundedByGestures(
@@ -51,6 +54,7 @@ public struct VideoEditPlan: Hashable, Sendable {
         func gesture(_ event: ScreenVideoEvent?) -> Bool {
             guard let event, event.t <= duration, let action = event.action else { return false }
             if action.name == "touch" { return !action.points.isEmpty }
+            if action.name == screenReaderAction { return true }
             return InputActionKind(rawValue: action.name).map(isGesture) == true
         }
         for pause in pauses {
@@ -79,6 +83,7 @@ public struct VideoEditPlan: Hashable, Sendable {
         protected: [Range<UInt64>],
         events: [ScreenVideoEvent],
         hasAudio: Bool,
+        soundShowsSpeech: Bool = false,
         scenarioSteps: [VideoScenarioStep] = [],
         visualActivity: [Range<UInt64>] = []
     ) {
@@ -125,7 +130,7 @@ public struct VideoEditPlan: Hashable, Sendable {
         }
         for run in runs.values { preserve(run) }
         for event in events {
-            guard let range = Self.activity(event, duration: duration) else {
+            guard let range = Self.activity(event, duration: duration, soundShowsSpeech: soundShowsSpeech) else {
                 timeMap = VideoTimeMap(duration: duration)
                 return
             }
@@ -179,7 +184,11 @@ public struct VideoEditPlan: Hashable, Sendable {
     }
 
     /// A point event splits a pause even when its duration is zero.
-    private static func activity(_ event: ScreenVideoEvent, duration: UInt64) -> Range<UInt64>? {
+    /// `soundShowsSpeech`: the recorded sound holds the voice and its audible ranges are
+    /// protected, so a speech event with no known end protects only its start.
+    private static func activity(
+        _ event: ScreenVideoEvent, duration: UInt64, soundShowsSpeech: Bool
+    ) -> Range<UInt64>? {
         let start = min(duration, event.t)
         let end: UInt64
         switch event.kind {
@@ -191,8 +200,9 @@ public struct VideoEditPlan: Hashable, Sendable {
             end = start + min(duration - start, length.partialValue)
         case .speech:
             guard let speech = event.speech else { return nil }
-            // An estimate for drawing a caption cannot prove when the voice stopped.
-            end = speech.endT.flatMap { $0 > start ? min(duration, $0) : nil } ?? duration
+            // An estimate for drawing a caption cannot prove when the voice stopped; only the
+            // recorded sound can, and its audible ranges already keep the voice.
+            end = speech.endT.flatMap { $0 > start ? min(duration, $0) : nil } ?? (soundShowsSpeech ? start : duration)
         case .geometry, .segment, .microphone, .fold, .view:
             end = start
         }

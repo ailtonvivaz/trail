@@ -244,6 +244,33 @@ struct VideoEditPlanTests {
         ])
     }
 
+    @Test("With the voice in the recorded sound, speech without an end protects only its start")
+    func speechInSound() {
+        let result = VideoEditPlan(
+            duration: 20 * second, mode: .smart, confirmedPauses: [0..<20 * second], restored: [], failures: [],
+            minimumPause: 5 * second, context: second, beforeFailure: 4 * second, protected: [],
+            events: [ScreenVideoEvent(t: 6 * second, kind: .speech, speech: .init(text: "Next"))],
+            hasAudio: false, soundShowsSpeech: true
+        )
+        #expect(result.edits.map(\.source) == [second..<(5 * second), (7 * second)..<(19 * second)])
+    }
+
+    @Test("A screen reader command bounds a pause like a gesture")
+    func screenReaderBound() {
+        let command = ScreenVideoAction(name: VideoEditPlan.screenReaderAction, driver: .human)
+        let events = [
+            ScreenVideoEvent(t: second, kind: .action, action: command),
+            ScreenVideoEvent(t: 10 * second, kind: .action, action: command),
+        ]
+        #expect(VideoEditPlan.boundedByGestures([2 * second..<9 * second], events: events, duration: 20 * second))
+        let unknown = events.map {
+            ScreenVideoEvent(t: $0.t, kind: .action, action: .init(name: "speechRate", driver: .human))
+        }
+        #expect(!VideoEditPlan.boundedByGestures([2 * second..<9 * second], events: unknown, duration: 20 * second))
+        let result = plan(pauses: [2 * second..<9 * second], events: events)
+        #expect(result.edits.map(\.source) == [3 * second..<8 * second])
+    }
+
     @Test("An incomplete record prevents edits", arguments: [
         ScreenVideoEvent(t: 0, kind: .speech),
         ScreenVideoEvent(t: 0, kind: .action),
