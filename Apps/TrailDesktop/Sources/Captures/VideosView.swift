@@ -37,30 +37,20 @@ struct VideoDetail: View {
     @AppStorage("clips.h264") private var h264 = false
     @AppStorage("clips.captions") private var captions = true
     @AppStorage("clips.aspect") private var aspect = CaptureStyle.Aspect.square
-    /// The Idle sections choice, kept with the video it was made for: another video opens on
-    /// Skip from its first frame, never on the previous video's choice.
-    @State private var idleChoice: IdleChoice?
+    /// The Idle sections choice, kept for the next videos like the other export choices.
+    @AppStorage("clips.idle") private var idleChoice = CaptureExportMode.smart
     @State private var color = Color(red: 0.96, green: 0.96, blue: 0.97)
     /// Whether the selected foldable can be drawn on its 3D model: the daemon serves the Duo's
     /// (it ships with Xcode 27); the Pixel Fold's is built here from its emulator skin.
     @State private var canDrawFold = true
 
-    private struct IdleChoice {
-        let path: String
-        let mode: CaptureExportMode
-    }
-
+    /// Only Skip, Keep and Speed up are offered; another stored value plays as Skip.
     private var idlePlayback: CaptureExportMode {
-        guard let capture, let idleChoice, idleChoice.path == capture.capture.path else { return .smart }
-        return idleChoice.mode
+        idleChoice == .accelerated || idleChoice == .original ? idleChoice : .smart
     }
 
     private var idlePlaybackSelection: Binding<CaptureExportMode> {
-        Binding {
-            idlePlayback
-        } set: { mode in
-            if let capture { idleChoice = IdleChoice(path: capture.capture.path, mode: mode) }
-        }
+        Binding { idlePlayback } set: { idleChoice = $0 }
     }
 
     var body: some View {
@@ -221,14 +211,13 @@ struct VideoDetail: View {
                     Toggle("captures.captions", isOn: $captions)
                         .help(Text("captures.captions_help"))
                 }
-                if capture.capture.video?.hasIdleSections == true {
-                    Picker("captures.idle_sections", selection: idlePlaybackSelection) {
-                        Text("captures.idle_skip").tag(CaptureExportMode.smart)
-                        Text("captures.idle_keep").tag(CaptureExportMode.original)
-                        Text("captures.idle_speed_up").tag(CaptureExportMode.accelerated)
-                    }
-                    .help(Text("captures.idle_help"))
+                // Always offered, even when a video has no still stretch: the choice carries over.
+                Picker("captures.idle_sections", selection: idlePlaybackSelection) {
+                    Text("captures.idle_skip").tag(CaptureExportMode.smart)
+                    Text("captures.idle_keep").tag(CaptureExportMode.original)
+                    Text("captures.idle_speed_up").tag(CaptureExportMode.accelerated)
                 }
+                .help(Text("captures.idle_help"))
                 if let export = library.exports[capture.id] {
                     ProgressView(value: export.progress) {
                         Text("captures.exporting")
