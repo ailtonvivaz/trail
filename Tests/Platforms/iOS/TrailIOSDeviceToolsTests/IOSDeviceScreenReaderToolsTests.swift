@@ -560,6 +560,22 @@ struct IOSDeviceScreenReaderToolsTests {
         #expect(keySender.sent == [IOSDeviceVoiceOverKeys.chord(for: command)])
     }
 
+    // On a physical iPhone, Next pressed while VoiceOver still read waited for it to go quiet: the command read its
+    // speech inside the device call, holding the device's order.
+    @Test("Sending a command returns once its chord is sent, before any wait for speech", .timeLimit(.minutes(1)))
+    func sendReturnsBeforeSpeechWait() async throws {
+        let keySender = FakeKeyChordSender()
+        let neverQuiet = IOSDeviceScreenReaderTiming(quiet: .seconds(600), wait: .seconds(600), navigatingWait: .seconds(600))
+
+        let sent = try await IOSDeviceToolsProvider.sendScreenReaderCommand(
+            .next, controller: FakeVoiceOver(enabled: true), keySender: keySender, reader: FakeSpeechReader(), timing: neverQuiet
+        )
+
+        #expect(keySender.sent == [IOSDeviceVoiceOverKeys.chord(for: .next)])
+        #expect(sent.path == .keyboard)
+        #expect(sent.reader != nil)
+    }
+
     @Test("The receipt has the speech after the key and the cursor with its frame normalized by the screen, no element id, and says the focus moved")
     func receiptWithSpeechAndCursor() async throws {
         let reader = FakeSpeechReader(cursor: cursor(20, 50, 360, 40, label: "Before"))
