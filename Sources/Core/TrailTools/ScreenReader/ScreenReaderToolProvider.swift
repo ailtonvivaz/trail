@@ -16,15 +16,17 @@ public protocol ScreenReaderToolProvider: ToolProvider {
         for context: ToolSessionContext
     ) async throws -> ScreenReaderState
 
+    /// Sends the command in the device's mutation order; the returned receipt waits for the speech after it.
     func performScreenReaderCommand(
         _ command: ScreenReaderCommand,
         for context: ToolSessionContext
-    ) async throws -> ScreenReaderCommandProviderPayload
+    ) async throws -> ScreenReaderCommandDispatch
 
+    /// Moves the cursor in the device's mutation order; the returned receipt waits for the speech after it.
     func moveScreenReaderCursor(
         to target: ScreenReaderCursorTarget,
         for context: ToolSessionContext
-    ) async throws -> ScreenReaderCommandProviderPayload
+    ) async throws -> ScreenReaderCommandDispatch
 
     func screenReaderCursor(for context: ToolSessionContext) async throws -> ScreenReaderCursor?
 
@@ -340,25 +342,28 @@ public extension TrailToolbox {
         label: String,
         using access: DeviceSessionAccess,
         operation: @escaping @Sendable (any ScreenReaderToolProvider, ToolSessionContext) async throws
-            -> ScreenReaderCommandProviderPayload
+            -> ScreenReaderCommandDispatch
     ) async throws -> ScreenReaderCommandResult {
         try Task.checkCancellation()
         let context = ToolSessionContext(access: access)
         let provider = try screenReaderProvider(for: context)
         let clock = ContinuousClock()
         let started = clock.now
-        let produced = Mutex<ScreenReaderCommandProviderPayload?>(nil)
+        let produced = Mutex<ScreenReaderCommandDispatch?>(nil)
+        // Only sending the command holds the device's order: the wait for its speech does not, so the
+        // next command or touch reaches the reader while it still speaks, as a person's would.
         _ = try await access.performOrderedMutation(label: label) {
-            let payload = try await operation(provider, context)
-            produced.withLock { $0 = payload }
+            let dispatch = try await operation(provider, context)
+            produced.withLock { $0 = dispatch }
         }
-        let elapsed = started.duration(to: clock.now)
-        guard let payload = produced.withLock({ $0 }) else {
+        guard let dispatch = produced.withLock({ $0 }) else {
             throw TrailError(
                 code: .actionOutcomeUnknown,
                 message: "The screen reader command finished without a receipt."
             )
         }
+        let payload = try await dispatch.receipt()
+        let elapsed = started.duration(to: clock.now)
         try Self.validateSpeechMarks(payload.utterances.map(\.mark), since: nil, next: nil)
         return ScreenReaderCommandResult(
             deviceID: context.deviceID,

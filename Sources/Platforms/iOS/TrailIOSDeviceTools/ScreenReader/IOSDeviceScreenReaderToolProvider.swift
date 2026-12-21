@@ -75,10 +75,12 @@ extension IOSDeviceToolsProvider: ScreenReaderToolProvider {
         }
     }
 
+    /// The physical iPhone's speech reader lives inside the connection call, so its receipt is read there, in
+    /// the device's order.
     public func performScreenReaderCommand(
         _ command: ScreenReaderCommand,
         for context: ToolSessionContext
-    ) async throws -> ScreenReaderCommandProviderPayload {
+    ) async throws -> ScreenReaderCommandDispatch {
         try Task.checkCancellation()
         try requireIOSDevice(context)
         let operation = ScreenReaderOperation.command(command)
@@ -91,13 +93,13 @@ extension IOSDeviceToolsProvider: ScreenReaderToolProvider {
             )
             return await reading.withViewport(connection)
         }
-        return Self.payload(from: reading, effectKnown: !Self.changesOnlyTheRotor(command))
+        return .sent(Self.payload(from: reading, effectKnown: !Self.changesOnlyTheRotor(command)))
     }
 
     public func moveScreenReaderCursor(
         to target: ScreenReaderCursorTarget,
         for context: ToolSessionContext
-    ) async throws -> ScreenReaderCommandProviderPayload {
+    ) async throws -> ScreenReaderCommandDispatch {
         try Task.checkCancellation()
         try requireIOSDevice(context)
         // An element is resolved to its point by the shared rule, from the tree, before any device input.
@@ -116,7 +118,7 @@ extension IOSDeviceToolsProvider: ScreenReaderToolProvider {
             )
             return await reading.withViewport(connection)
         }
-        return Self.payload(from: reading)
+        return .sent(Self.payload(from: reading))
     }
 
     public func screenReaderCursor(for context: ToolSessionContext) async throws -> ScreenReaderCursor? {
