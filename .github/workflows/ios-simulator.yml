@@ -55,12 +55,19 @@ jobs:
           TRAIL_IOS_INTEGRATION_DEVICE_OWNED: "1"
           # The reboot test wedges CoreSimulator on the hosted runner; it still runs locally.
           TRAIL_IOS_INTEGRATION_SKIP_REBOOT: "1"
-        run: script -q /dev/null swift test --skip-build --filter IOSSimulatorIntegrationTests
-
-      # When the test step is killed at its deadline, shows what was still running.
-      - name: Show what is still running
-        if: always()
-        run: pgrep -fl -i 'swift|xctest|trail|simctl|CoreSimulator|launchd_sim' || true
+        run: |
+          # Every minute, a bounded snapshot of the processes and of whether simctl answers, so the
+          # log shows what was running when the step hangs or is killed at its deadline.
+          (
+            while sleep 60; do
+              echo "--- monitor $(date -u +%H:%M:%S) ---"
+              perl -e 'alarm 20; exec @ARGV' ps -axo pid,ppid,stat,etime,command 2>&1 \
+                | grep -Ei 'swift|xctest|trail|simctl|CoreSimulator' | grep -v grep || true
+              perl -e 'alarm 20; exec @ARGV' xcrun simctl list devices booted >/dev/null 2>&1 \
+                && echo "simctl answers" || echo "simctl did not answer"
+            done
+          ) &
+          script -q /dev/null swift test --skip-build --filter IOSSimulatorIntegrationTests
 
       - name: Delete the CI-owned iPhone Simulator
         if: always()
