@@ -218,36 +218,39 @@ struct FoldDeviceDriverTests {
 
     @Test("The watch reads only while shown, ready and with nothing in flight")
     func watchGates() async throws {
-        let rig = Rig(poll: .milliseconds(10))
+        // The test fires the watch's ticks: on a timer, a tick could start a read between two
+        // checks of the gates and make them look closed (or open) for the wrong reason.
+        let rig = Rig(ticked: true)
+        let ticks = try #require(rig.ticks)
         await rig.service.setReading(MirrorDeviceFold(pose: .book, panel: .inner, hingeAngleDegrees: 130))
         rig.start()
         #expect(await eventually { rig.driver.fold?.pose == .book })
         #expect(rig.driver.acceptsFoldReading)
         // It follows a change made elsewhere.
         await rig.service.setReading(MirrorDeviceFold(pose: .laptop, panel: .inner, hingeAngleDegrees: 110))
+        await ticks.fire()
         #expect(await eventually { rig.driver.fold?.pose == .laptop })
 
-        func readsStop(_ why: String) async -> Bool {
-            for _ in 0 ..< 5 { await Task.yield() }
-            try? await Task.sleep(for: .milliseconds(30))
-            let before = await rig.service.foldReads()
-            try? await Task.sleep(for: .milliseconds(60))
-            let stopped = await rig.service.foldReads() == before
-            if !stopped { Issue.record("reads went on \(why)") }
-            return stopped
+        // A tick that passes the gates starts its read before the watch waits for the next one.
+        func tickStartsRead() async -> Bool {
+            await ticks.fire()
+            return rig.driver.isReadingFold
         }
+        let readsBefore = await rig.service.foldReads()
         rig.host.isOperationInFlight = true
         #expect(!rig.driver.acceptsFoldReading)
-        #expect(await readsStop("during an operation"))
+        #expect(!(await tickStartsRead()), "during an operation")
         rig.host.isOperationInFlight = false
         rig.driver.isActive = false
-        #expect(await readsStop("while hidden"))
+        #expect(!(await tickStartsRead()), "while hidden")
         rig.driver.isActive = true
         rig.host.acceptsFoldInput = false
-        #expect(await readsStop("before readiness"))
+        #expect(!(await tickStartsRead()), "before readiness")
+        #expect(await rig.service.foldReads() == readsBefore)
         rig.host.acceptsFoldInput = true
-        let before = await rig.service.foldReads()
-        #expect(await eventually { await rig.service.foldReads() > before })
+        // The read may already be over when the tick returns: count it instead.
+        await ticks.fire()
+        #expect(await eventually { await rig.service.foldReads() == readsBefore + 1 })
         await rig.driver.stop()
     }
 
@@ -405,7 +408,14 @@ private final class Rig {
     private let foldable: Bool
 
     /// The watch polls every `poll`: rarely unless a test follows it, so reads stay countable.
-    init(foldable: Bool = true, uptime: Double = 0, poll: Duration = .seconds(60), observed: Bool = false) {
+    /// `ticked` replaces the timer with ticks the test fires (`ticks`).
+    init(
+        foldable: Bool = true,
+        uptime: Double = 0,
+        poll: Duration = .seconds(60),
+        observed: Bool = false,
+        ticked: Bool = false
+    ) {
         self.foldable = foldable
         let service = FakeFoldService()
         let host = FakeFoldHost()
@@ -413,7 +423,13 @@ private final class Rig {
         self.service = service
         self.host = host
         self.commands = commands
-        source = observed ? ObservedFoldStateSource() : PollingFoldStateSource(interval: poll)
+        source = if observed {
+            ObservedFoldStateSource()
+        } else if ticked {
+            TickedFoldStateSource()
+        } else {
+            PollingFoldStateSource(interval: poll)
+        }
         let mirror = FoldMirrorController(
             stream: MirrorStreamSession(deviceID: "ios:duo", host: NoStreamHost()),
             modelSource: { _, _, _ in nil }
@@ -437,6 +453,8 @@ private final class Rig {
         driver.host = host
     }
 
+    var ticks: FoldWatchTicks? { (source as? TickedFoldStateSource)?.ticks }
+
     func start() {
         var geometry = Self.geometry(physicalOrientation: nil)
         geometry.isFoldable = foldable
@@ -459,6 +477,64 @@ private final class Rig {
             isFoldable: true,
             foldPanel: .inner
         )
+    }
+}
+
+/// The polling watch, on ticks the test fires instead of a timer.
+@MainActor
+private final class TickedFoldStateSource: FoldStateSource {
+    let ticks = FoldWatchTicks()
+    private let polling = PollingFoldStateSource()
+
+    func start(following driver: FoldDeviceDriver) {
+        polling.start(following: driver) { [ticks] in try await ticks.next() }
+    }
+
+    func stop() { polling.stop() }
+}
+
+/// The watch's timer, fired by the test. `fire()` returns once the watch has handled the tick
+/// and waits for the next one: a read the tick started is then in flight or already over.
+@MainActor
+private final class FoldWatchTicks {
+    private var pending: CheckedContinuation<Void, any Error>?
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    /// The watch waits here for its next tick; cancelling the watch ends the wait.
+    func next() async throws {
+        try Task.checkCancellation()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                pending = continuation
+                resumeWaiters()
+            }
+        } onCancel: {
+            Task { @MainActor in self.cancel() }
+        }
+    }
+
+    func fire() async {
+        await untilWatchWaits()
+        let tick = pending
+        pending = nil
+        tick?.resume()
+        await untilWatchWaits()
+    }
+
+    private func untilWatchWaits() async {
+        guard pending == nil else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    private func cancel() {
+        pending?.resume(throwing: CancellationError())
+        pending = nil
+    }
+
+    private func resumeWaiters() {
+        let waiting = waiters
+        waiters.removeAll()
+        for waiter in waiting { waiter.resume() }
     }
 }
 
