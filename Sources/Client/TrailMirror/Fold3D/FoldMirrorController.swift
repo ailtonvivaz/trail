@@ -71,6 +71,9 @@ public final class FoldMirrorController {
     public private(set) var edgeGrip: FoldEdgeGrip?
     public private(set) var buttonAnchors: [FoldButtonAnchor] = []
     public private(set) var buttonDeviceOutline: [CGPoint] = []
+    /// The device's outline as drawn, in every pose and through animations (`buttonDeviceOutline`
+    /// empties while the buttons are off): a device's own window hangs its resize corners on it.
+    public private(set) var drawnDeviceOutline: [CGPoint] = []
     @ObservationIgnored private var buttonStates: [FoldButton: HardwareButtonControlState] = [:]
     @ObservationIgnored private var buttonPushes: [FoldButton: Float] = [:]
     @ObservationIgnored private var buttonTargets: [FoldButton: Float] = [:]
@@ -161,6 +164,12 @@ public final class FoldMirrorController {
     // Presentation state
     @ObservationIgnored private var displayed: FoldPose?
     @ObservationIgnored private var animation: Animation?
+    /// While the device's own window turns with it, the camera frames the device where the
+    /// animation ends: the device keeps one size as it turns instead of the camera refitting each
+    /// frame's outline.
+    @ObservationIgnored public var framesAnimationEnd = false
+    /// The room a see-through window keeps for the device open, as laid out now; nil elsewhere.
+    @ObservationIgnored public var reservedBox: CGRect?
     @ObservationIgnored private var shareAnimation: ShareAnimation?
     @ObservationIgnored private var renderedCamera: FoldCamera?
     /// Set when this tick placed a new video frame on the lit panel, or a companion frame on the
@@ -854,8 +863,9 @@ public final class FoldMirrorController {
     /// keeps the caps visible against the shell; hover lifts them a little past it, discreet as
     /// Device Hub. A closed device seen edge-on shows
     /// the caps barely.
-    static let buttonRestPush: Float = -0.045
-    static let buttonRevealedPush: Float = -0.075
+    /// Slid out, a cap still touches the body: a longer travel would leave a see-through line between them.
+    static let buttonRestPush: Float = -0.025
+    static let buttonRevealedPush: Float = -0.055
 
     private func buttonPush(for rig: FoldButtonRig) -> Float {
         switch buttonStates[rig.button] ?? .rest {
@@ -863,6 +873,14 @@ public final class FoldMirrorController {
         case .revealed: Self.buttonRevealedPush
         case .pressed: max(rig.pressDepth, 0.05)
         }
+    }
+
+    /// The middle of the box around `points`.
+    private static func outlineCenter(_ points: [SIMD3<Float>]) -> SIMD3<Float> {
+        guard let first = points.first else { return .zero }
+        let lower = points.reduce(first) { simd_min($0, $1) }
+        let upper = points.reduce(first) { simd_max($0, $1) }
+        return (lower + upper) / 2
     }
 
     /// The model's front no longer faces the camera (within 5°).
@@ -892,8 +910,9 @@ public final class FoldMirrorController {
     /// Called on every vsync while the 3D view is on screen. Re-derives the target (so a
     /// tuning edit can never be missed), advances the sweep, places a new video frame, and
     /// renders iff the scene revision moved since the last drawn frame; otherwise it is ~free.
-    /// Draws the scene when it changed; true when a frame was presented. `inTransaction`: the
-    /// layer presents with the current Core Animation transaction (its view's first frame).
+    /// Draws the scene when it changed; true when a frame was presented. `inTransaction`: drawn
+    /// now even unchanged, presented with the current Core Animation transaction (its view's first
+    /// frame). A layer that `presentsWithTransaction` presents every frame that way.
     @discardableResult
     public func drawFrame(into layer: CAMetalLayer, now: CFTimeInterval, inTransaction: Bool = false) -> Bool {
         guard let renderer, viewSize.width >= 1, viewSize.height >= 1 else { return false }
@@ -943,11 +962,21 @@ public final class FoldMirrorController {
         uploadCompanionIfNeeded(renderer, now: now)
         if case let .fadingIn(until) = phase, now >= until { phase = .threeD }
         guard revision != renderedRevision || inTransaction else { return false }
+        // The view took a new size its layout has not handed over yet (or the other way round): a
+        // frame now would be framed for one size and drawn at another. The last frame stays
+        // (centered, at its own size) until both agree.
+        let scale = layer.contentsScale
+        guard abs(layer.drawableSize.width - viewSize.width * scale) <= 2 * scale,
+              abs(layer.drawableSize.height - viewSize.height * scale) <= 2 * scale
+        else { return false }
         let drawing = revision
 
+        let framesEnd = framesAnimationEnd ? animation?.to : nil
+        if let framesEnd { renderer.apply(framesEnd) }
+        let framed = renderer.deviceOutline()
         renderer.apply(pose)
-        guard let camera = FoldCamera.fitting(
-            points: renderer.deviceOutline(),
+        guard var camera = FoldCamera.fitting(
+            points: framed,
             viewSize: viewSize,
             contentRect: contentRect
         ) else {
@@ -955,6 +984,16 @@ public final class FoldMirrorController {
             renderedRevision = drawing
             return false
         }
+        // Framed where the animation ends, the camera keeps that distance (the device's size) but
+        // follows the outline's center: a model turned about its hinge (closed, one panel) stays in
+        // the middle instead of swinging around that edge.
+        if framesEnd != nil {
+            let shift = Self.outlineCenter(renderer.deviceOutline()) - Self.outlineCenter(framed)
+            camera.position.x += shift.x
+            camera.position.y += shift.y
+        }
+        let outline = renderer.deviceOutline().compactMap { camera.project($0, viewSize: viewSize) }
+        if outline != drawnDeviceOutline { drawnDeviceOutline = outline }
         // A model tilted away from the camera (the tent's x 90°/y −150°, or turned by hand) splits
         // its edges in perspective: no 3D buttons then, for now; the menus
         // still offer them. Holding it in landscape only turns it in the view's plane.
@@ -962,7 +1001,7 @@ public final class FoldMirrorController {
             buttonAnchors = []
             buttonDeviceOutline = []
         } else {
-            buttonDeviceOutline = renderer.deviceOutline().compactMap { camera.project($0, viewSize: viewSize) }
+            buttonDeviceOutline = outline
             let placements = renderer.buttonPlacements()
             if buttonVisibilityPose != pose || buttonVisibilityCamera != camera {
                 visibleButtons = Set(placements.compactMap { placement in
@@ -1033,7 +1072,7 @@ public final class FoldMirrorController {
         guard let drawable = layer.nextDrawable() else { return false }
         do {
             let encodeStart = CACurrentMediaTime()
-            try renderer.render(camera: camera, into: drawable, inTransaction: inTransaction)
+            try renderer.render(camera: camera, into: drawable, inTransaction: inTransaction || layer.presentsWithTransaction)
             frameCost.record(cpuMilliseconds: (CACurrentMediaTime() - encodeStart) * 1_000)
             renderedCamera = camera
             renderedRevision = drawing
@@ -1114,9 +1153,14 @@ public final class FoldMirrorController {
         renderer.show(
             frame,
             on: panel,
-            // The live frame is upright on every device: the reported turn brings it to the panel.
+            // The reported turn brings the upright frame to the panel; an iOS frame under an
+            // upside-down interface is its native buffer, turned back as it is written.
             rotation: FoldPresentation.textureRotation(
                 panel: panel,
+                contentRotation: frameRotation,
+                device: renderer.model.device
+            ),
+            pictureIsHalfTurned: FoldPresentation.pictureIsHalfTurned(
                 contentRotation: frameRotation,
                 device: renderer.model.device
             ),
@@ -1144,6 +1188,10 @@ public final class FoldMirrorController {
             on: panel,
             rotation: FoldPresentation.textureRotation(
                 panel: panel,
+                contentRotation: contentRotation,
+                device: renderer.model.device
+            ),
+            pictureIsHalfTurned: FoldPresentation.pictureIsHalfTurned(
                 contentRotation: contentRotation,
                 device: renderer.model.device
             ),
@@ -1243,6 +1291,19 @@ public final class FoldMirrorController {
         guard abs(viewToDevice.a * viewToDevice.d - viewToDevice.b * viewToDevice.c) > 1e-9 else { return nil }
         let ringPixels = TouchTrail.ringDiameter * TouchTrail.unit(width: width, height: height)
         return CGAffineTransform(scaleX: ringPixels, y: ringPixels).concatenating(viewToDevice.inverted())
+    }
+
+    /// The whole body's bounds as last drawn, in view points: the screens' outline
+    /// (`buttonDeviceOutline`) leaves the body's edges out. Costly (every vertex): for a fit
+    /// once the model has stopped, not per frame.
+    public func drawnBodyBounds() -> CGRect? {
+        guard isThreeDMounted, let renderer, let renderedCamera else { return nil }
+        let points = renderer.bodyOutline().compactMap { renderedCamera.project($0, viewSize: viewSize) }
+        guard let minX = points.map(\.x).min(), let maxX = points.map(\.x).max(),
+              let minY = points.map(\.y).min(), let maxY = points.map(\.y).max(),
+              maxX - minX > 1, maxY - minY > 1
+        else { return nil }
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
     public func normalizedDevicePoint(atViewPoint point: CGPoint) -> CGPoint? {

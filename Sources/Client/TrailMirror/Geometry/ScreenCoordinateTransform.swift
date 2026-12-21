@@ -6,12 +6,16 @@ public struct ScreenCoordinateTransform: Hashable, Sendable {
     public let sourceSize: CGSize
     public let viewportSize: CGSize
     public let rotation: ScreenContentRotation
+    /// The frame is the upright screen turned half way (an iOS panel's native buffer under an
+    /// upside-down interface): device points, which are upright, turn half way to meet it.
+    public let frameIsHalfTurned: Bool
     public let fittedRect: CGRect
 
     public init?(
         sourceSize: CGSize,
         viewportSize: CGSize,
-        rotation: ScreenContentRotation = .none
+        rotation: ScreenContentRotation = .none,
+        frameIsHalfTurned: Bool = false
     ) {
         guard sourceSize.width > 0,
               sourceSize.height > 0,
@@ -26,6 +30,7 @@ public struct ScreenCoordinateTransform: Hashable, Sendable {
         self.sourceSize = sourceSize
         self.viewportSize = viewportSize
         self.rotation = rotation
+        self.frameIsHalfTurned = frameIsHalfTurned
         let oriented = rotation.swapsAxes
             ? CGSize(width: sourceSize.height, height: sourceSize.width)
             : sourceSize
@@ -47,11 +52,11 @@ public struct ScreenCoordinateTransform: Hashable, Sendable {
             x: (point.x - fittedRect.minX) / fittedRect.width,
             y: (point.y - fittedRect.minY) / fittedRect.height
         )
-        return inverseRotate(displayed)
+        return halfTurnedIfNeeded(inverseRotate(displayed))
     }
 
     public func viewPoint(fromNormalizedDevicePoint point: CGPoint) -> CGPoint {
-        let displayed = rotate(point)
+        let displayed = rotate(halfTurnedIfNeeded(point))
         return CGPoint(
             x: fittedRect.minX + displayed.x * fittedRect.width,
             y: fittedRect.minY + displayed.y * fittedRect.height
@@ -95,6 +100,11 @@ public struct ScreenCoordinateTransform: Hashable, Sendable {
               normalized.width.isFinite, normalized.height.isFinite
         else { return nil }
         return normalized
+    }
+
+    /// Between a frame point and an upright device point: the same both ways.
+    private func halfTurnedIfNeeded(_ point: CGPoint) -> CGPoint {
+        frameIsHalfTurned ? CGPoint(x: 1 - point.x, y: 1 - point.y) : point
     }
 
     private func rotate(_ point: CGPoint) -> CGPoint {
@@ -157,6 +167,20 @@ public enum ScreenOrientationReconciler {
             }
         }
         return rotation
+    }
+
+    /// Whether the streamed frame is the upright screen turned half way: an iOS panel's frame is
+    /// laid out upright only when the interface turns a quarter (its shape changes), so under an
+    /// upside-down interface it is the panel's native buffer. Android streams its interface upright.
+    public static func frameIsHalfTurned(
+        stream: MirrorStreamGeometry,
+        screen: MirrorScreenGeometry?,
+        isAndroid: Bool
+    ) -> Bool {
+        guard !isAndroid, let screen,
+              stream.width == screen.pixelWidth, stream.height == screen.pixelHeight
+        else { return false }
+        return (stream.contentRotation ?? screen.contentRotation) == .clockwise180
     }
 
     public static func rotation(

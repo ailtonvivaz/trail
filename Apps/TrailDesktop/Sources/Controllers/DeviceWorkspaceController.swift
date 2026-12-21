@@ -176,16 +176,9 @@ final class DeviceWorkspaceController {
     /// `HeldDeviceView` lays out) and the room its hardware buttons take beside it. The one source
     /// the main window sizes itself from; nil until the device's shell has resolved.
     var drawnShape: DrawnDeviceShape? {
-        guard let frame = deviceFrame.frame, frame.frameSize.width > 0, frame.frameSize.height > 0 else { return nil }
-        let shellTurns = frame.screenGeometry.isFoldable ? 0 : frame.screenGeometry.contentRotation.rawValue
-        let net = ((heldQuarterTurns ?? shellTurns) - shellTurns + 4) % 4
-        let size = frame.frameSize
-        let aspect = net.isMultiple(of: 2) ? size.width / size.height : size.height / size.width
-        return DrawnDeviceShape(
-            deviceID: device.id,
-            aspect: aspect,
-            buttonRoom: frame.horizontalButtonRoom(netQuarterTurns: net)
-        )
+        guard let shell = drawnShell else { return nil }
+        return DrawnDeviceShape(deviceID: device.id, aspect: shell.aspect, buttonRoom: shell.buttonRoom,
+                                hasButtons: shell.buttonRoom > 0 || shell.topButtons || shell.bottomButtons)
     }
 
     /// Whether the lit screen shows wider than tall on the canvas, however the interface is
@@ -602,18 +595,24 @@ final class DeviceWorkspaceController {
         return false
     }
 
+    /// Whether the device's controls take a press. A touch on the mirror is left out: the pointer
+    /// pump is not observed, so a control turned off by a touch would stay off once it lifts, and
+    /// the mouse can't press a control while it holds the screen anyway. An operation started under
+    /// a touch is still refused (`runInputOperation`), and typed text waits for it (`pointerIsDown`).
     var acceptsInput: Bool {
         isReady
             && !biometrics.isEnrollingOnDevice
             && operationTask == nil
             && !foldDriver.isRefreshingGeometry
             && cameraColdBootTask == nil
-            && !pointerPump.isActive
     }
 
+    /// A touch on the mirror is down, or its last frames are still on their way to the device.
+    var pointerIsDown: Bool { pointerPump.isActive }
+
     /// Whether the mirror's screen takes the pointer's touches: the device is ready and the stream
-    /// open. Unlike `acceptsInput` it ignores short holds (an operation, a geometry refresh, the
-    /// gesture itself), so the touch pointer doesn't blink on every key typed or drag.
+    /// open. Unlike `acceptsInput` it ignores short holds (an operation, a geometry refresh), so the
+    /// touch pointer doesn't blink on every key typed.
     var mirrorTakesTouches: Bool {
         isReady
             && !biometrics.isEnrollingOnDevice
@@ -629,7 +628,6 @@ final class DeviceWorkspaceController {
         if operationTask != nil { blockers.append("operationTask") }
         if foldDriver.isRefreshingGeometry { blockers.append("geometryRefreshTask") }
         if cameraColdBootTask != nil { blockers.append("cameraColdBootTask") }
-        if pointerPump.isActive { blockers.append("pointerActive") }
         return blockers
     }
 

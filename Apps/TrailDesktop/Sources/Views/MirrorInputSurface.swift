@@ -404,7 +404,7 @@ struct MirrorInputSurface: ViewModifier {
         through pump: ScreenTextPump,
         expectedDeviceID: String
     ) async throws {
-        while !workspace.acceptsInput {
+        while !workspace.acceptsInput || workspace.pointerIsDown {
             guard pump.isAccepting,
                   workspace.isReady,
                   workspace.device.id == expectedDeviceID

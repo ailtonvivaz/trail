@@ -80,6 +80,13 @@ struct FoldDeviceModelTests {
         ) == .clockwise90)
     }
 
+    @Test("A Duo's live frame under an upside-down interface is its native buffer; an Android frame stays upright")
+    func duoHalfTurnedFrame() {
+        let turns: [ScreenContentRotation] = [.none, .clockwise90, .clockwise180, .counterClockwise90]
+        #expect(turns.filter { FoldPresentation.pictureIsHalfTurned(contentRotation: $0, device: .iPhoneDuo) } == [.clockwise180])
+        #expect(turns.allSatisfy { !FoldPresentation.pictureIsHalfTurned(contentRotation: $0, device: .pixel9ProFold) })
+    }
+
     @Test("A video's panel keeps the rotation it last reported")
     func timelineContentRotation() {
         var timeline = VideoTimeline.still(panel: .inner, contentRotation: 0, holding: "portrait", hingeAngle: 180)

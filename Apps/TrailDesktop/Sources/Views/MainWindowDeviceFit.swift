@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TrailAppUI
 
 /// What the main window sizes itself from: the device and the shape its shell is drawn in now
 /// (`DeviceWorkspaceController.drawnShape`). A change of it (another device, a turn, a foldable's
@@ -10,6 +11,9 @@ struct DrawnDeviceShape: Equatable {
     let aspect: CGFloat
     /// Room kept past each side of the shell for its hardware buttons.
     let buttonRoom: CGFloat
+    /// The shell has hardware buttons on any edge: the canvas then keeps
+    /// `DeviceCanvasLayout.buttonIconMargin` on each side, wherever they face.
+    var hasButtons: Bool = false
 }
 
 /// The detail column's last size, read once by the window fit. A plain reference: writing it
@@ -25,16 +29,21 @@ enum MainWindowDeviceFit {
     /// and the two gaps between them (`DeviceCanvasLayout.standard` spacing).
     static let canvasVerticalChrome: CGFloat = 32 + 38 + 16 + 16
 
+    /// Beside the shell: the canvas's margin, or the wider one a shell with buttons keeps for their
+    /// icons (`DeviceCanvas` keeps it whatever edge they face).
+    static func sideMargin(for shape: DrawnDeviceShape) -> CGFloat {
+        shape.hasButtons ? DeviceCanvasLayout.buttonIconMargin : DeviceCanvasView.margin
+    }
+
     /// The detail width where the device is drawn at the scale its portrait gets, for a detail of this
     /// height; never under the detail minimum. In portrait the shell is as tall as the canvas lets it, so
     /// its long side is the available height. Turned sideways the long side is the width: the same
     /// length, not the height times the aspect (an iPhone at 2.2:1 would ask for twice the width and
     /// grow the window far past what the portrait showed). The canvas does not cap the device's size.
     static func idealDetailWidth(forHeight height: CGFloat, shape: DrawnDeviceShape) -> CGFloat {
-        let margins = DeviceCanvasView.margin * 2
-        let deviceHeight = max(0, height - margins - canvasVerticalChrome)
+        let deviceHeight = max(0, height - DeviceCanvasView.margin * 2 - canvasVerticalChrome)
         let deviceWidth = deviceHeight * min(shape.aspect, 1)
-        return max(DeviceCanvasView.minimumWidth, deviceWidth + margins + shape.buttonRoom * 2)
+        return max(DeviceCanvasView.minimumWidth, deviceWidth + sideMargin(for: shape) * 2 + shape.buttonRoom * 2)
     }
 
     /// Grows the main window so the detail gets at least the ideal width for `shape`; never shrinks

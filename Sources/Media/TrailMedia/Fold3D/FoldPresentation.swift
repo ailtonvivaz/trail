@@ -271,6 +271,17 @@ public enum FoldPresentation {
         return ScreenContentRotation(rawValue: turns) ?? .none
     }
 
+    /// Whether the live frame under `contentRotation` is the upright frame turned half way. An
+    /// iOS panel's frame is laid out upright only when the interface turns a quarter (the shape
+    /// changes); turned half way it keeps the panel's native buffer, the interface upside down in
+    /// it. The turn still holds for the upright points (touches, highlights, input).
+    public static func pictureIsHalfTurned(
+        contentRotation: ScreenContentRotation,
+        device: FoldDeviceModel
+    ) -> Bool {
+        !device.picturesAreUpright && contentRotation == .clockwise180
+    }
+
     /// Quarter turns that bring a picture of `panel` that is not the live lit frame (the
     /// companion stream, a recorded segment) onto its texture. A device whose pictures are all
     /// upright (`picturesAreUpright`, Android) turns by the content rotation the panel reported

@@ -18,6 +18,11 @@ public struct DeviceShellView<Display: View, Fallback: View>: View {
     let fallback: () -> Fallback
     /// Read only by the buttons: a pointer move never re-renders the shell or the live screen.
     @State private var pointer = MirrorPointer()
+    /// The pointer over the whole canvas in a window of the device's own; nil elsewhere.
+    @Environment(MirrorCanvasHover.self) private var canvasHover: MirrorCanvasHover?
+    @Environment(\.heldDeviceTurnDegrees) private var turnDegrees
+    /// This view's frame in the canvas, to bring the canvas's pointer into it.
+    @State private var canvasFrame: CGRect = .zero
 
     public init(
         frame: MirrorDeviceFrame,
@@ -58,7 +63,7 @@ public struct DeviceShellView<Display: View, Fallback: View>: View {
                         artwork(layer, layout: layout)
                     }
 
-                    displayContent(layout: layout)
+                    displayContent(layout: layout, size: proxy.size)
 
                     ForEach(frame.overlays) { layer in
                         artwork(layer, layout: layout)
@@ -103,8 +108,17 @@ public struct DeviceShellView<Display: View, Fallback: View>: View {
                     }
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                // In a window of the device's own the pointer comes from the canvas: the hover
+                // strips and the icons reach past this view (into the gap under a pill).
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(MirrorCanvasHover.space)) } action: {
+                    canvasFrame = $0
+                }
+                .onChange(of: canvasHover?.location) { _, location in
+                    pointer.location = location.map { shellPoint($0, size: proxy.size) }
+                }
                 // Tracks the pointer only: hover never takes a click from the screen under it.
                 .onContinuousHover(coordinateSpace: .local) { phase in
+                    guard canvasHover == nil else { return }
                     switch phase {
                     case let .active(location): pointer.location = location
                     case .ended: pointer.location = nil
@@ -115,6 +129,31 @@ public struct DeviceShellView<Display: View, Fallback: View>: View {
                 fallback()
             }
         }
+    }
+
+    /// A canvas point in this view's own (unturned) space: around its center, turned back by the
+    /// hold (a held-sideways iPhone is the portrait shell turned a quarter).
+    private func shellPoint(_ point: CGPoint, size: CGSize) -> CGPoint {
+        let dx = point.x - canvasFrame.midX, dy = point.y - canvasFrame.midY
+        let radians = -turnDegrees * .pi / 180
+        let x = dx * cos(radians) - dy * sin(radians)
+        let y = dx * sin(radians) + dy * cos(radians)
+        return CGPoint(x: x + size.width / 2, y: y + size.height / 2)
+    }
+
+    /// A rect in this view's own space (`size`) on the canvas: turned by the hold about the view's
+    /// center, which is the center of its frame there.
+    private func canvasRect(_ rect: CGRect, size: CGSize) -> CGRect {
+        let radians = turnDegrees * .pi / 180
+        let corners = [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
+                       CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.maxX, y: rect.maxY)].map { point in
+            let dx = point.x - size.width / 2, dy = point.y - size.height / 2
+            return CGPoint(x: canvasFrame.midX + dx * cos(radians) - dy * sin(radians),
+                           y: canvasFrame.midY + dx * sin(radians) + dy * cos(radians))
+        }
+        let xs = corners.map(\.x), ys = corners.map(\.y)
+        return CGRect(x: xs.min() ?? 0, y: ys.min() ?? 0,
+                      width: (xs.max() ?? 0) - (xs.min() ?? 0), height: (ys.max() ?? 0) - (ys.min() ?? 0))
     }
 
     private func displayShape(layout: DeviceMirrorLayout) -> UnevenRoundedRectangle {
@@ -156,11 +195,26 @@ public struct DeviceShellView<Display: View, Fallback: View>: View {
     }
 
     @ViewBuilder
-    private func displayContent(layout: DeviceMirrorLayout) -> some View {
+    private func displayContent(layout: DeviceMirrorLayout, size: CGSize) -> some View {
         let shape = displayShape(layout: layout)
+        let radius = max(frame.cornerRadii.topLeft, frame.cornerRadii.topRight,
+                         frame.cornerRadii.bottomLeft, frame.cornerRadii.bottomRight) * layout.scale
         let content = display(layout.displayRect.size)
             .frame(width: layout.displayRect.width, height: layout.displayRect.height)
             .clipShape(shape)
+            // Where the screen and the body are on the canvas: a window's resize corners sit on the
+            // body's corners and keep clear of the screen.
+            .onChange(of: PublishedAreas(frame: canvasFrame, size: size, turn: turnDegrees,
+                                         display: layout.displayRect, body: layout.frameRect), initial: true) { _, areas in
+                guard let canvasHover else { return }
+                let inset = frame.bodyInsetShare * max(areas.body.width, areas.body.height)
+                canvasHover.screenArea = MirrorCanvasHover.ScreenArea(rect: canvasRect(areas.display, size: areas.size), radius: radius)
+                canvasHover.bodyArea = canvasRect(areas.body.insetBy(dx: inset, dy: inset), size: areas.size)
+            }
+            .onDisappear {
+                canvasHover?.screenArea = nil
+                canvasHover?.bodyArea = nil
+            }
 
         if frame.masks.isEmpty {
             content
@@ -183,6 +237,14 @@ public struct DeviceShellView<Display: View, Fallback: View>: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
+}
+
+private struct PublishedAreas: Equatable {
+    let frame: CGRect
+    let size: CGSize
+    let turn: Double
+    let display: CGRect
+    let body: CGRect
 }
 
 /// The side of the device a button sits on. The buttons of one side come out together, as a
@@ -225,10 +287,23 @@ private struct DeviceFrameButtonCap: View {
 
     private static let haloOpacity = 0.45
     private static let haloRadius: CGFloat = 0.75
+    private static let revealShortfall: CGFloat = 1
+
+    /// Out, the cap stops 1 pt short of the artwork's place, so it still touches the body: the full
+    /// travel left a 1 pt see-through line between them.
+    private var capRect: CGRect {
+        let rest = layout.rect(forFrameRect: artwork.restRect)
+        guard revealed else { return rest }
+        let place = layout.rect(forFrameRect: artwork.revealedRect)
+        let dx = rest.midX - place.midX, dy = rest.midY - place.midY
+        let length = (dx * dx + dy * dy).squareRoot()
+        guard length > Self.revealShortfall else { return place }
+        return place.offsetBy(dx: dx / length * Self.revealShortfall, dy: dy / length * Self.revealShortfall)
+    }
 
     var body: some View {
         let travel = layout.rect(forFrameRect: artwork.well?.rect ?? artwork.restRect.union(artwork.revealedRect))
-        let place = layout.rect(forFrameRect: revealed ? artwork.revealedRect : artwork.restRect)
+        let place = capRect
         let cap = DeviceFrameInlineImageView(image: pressed ? (artwork.pressedImage ?? artwork.image) : artwork.image)
             .frame(width: place.width, height: place.height)
             // Device Hub rims the cap with light so it reads off the window: DeviceKit's cap art
@@ -267,6 +342,37 @@ private struct DeviceFrameInlineImageView: View {
 }
 
 extension MirrorDeviceFrame {
+    /// Whether the shell's top and bottom edges on screen carry hardware buttons, shown after
+    /// `netQuarterTurns` clockwise quarter turns from its drawing (on its side, an iPhone has them
+    /// on both).
+    public func verticalButtonEdges(netQuarterTurns: Int) -> (top: Bool, bottom: Bool) {
+        // A clockwise quarter turn takes each side to the next one in this order.
+        let order: [DeviceFrameButtonSide] = [.top, .right, .bottom, .left]
+        let turns = (netQuarterTurns % 4 + 4) % 4
+        let onScreen = hardwareButtons.compactMap { button -> DeviceFrameButtonSide? in
+            let side = DeviceFrameButtonSide(button.rect, in: frameSize)
+            return order.firstIndex(of: side).map { order[($0 + turns) % 4] }
+        }
+        return (onScreen.contains(.top), onScreen.contains(.bottom))
+    }
+
+    /// How far in from the frame's edge the body is, as a share of the frame's longer side: the
+    /// frame keeps room past the body for the caps to slide out, and the body starts where the
+    /// nearest cap at rest lies.
+    public var bodyInsetShare: CGFloat {
+        let size = frameSize
+        guard size.width > 0, size.height > 0 else { return 0 }
+        let room = hardwareButtons.compactMap { $0.artwork?.restRect }.map { rest in
+            switch DeviceFrameButtonSide(rest, in: size) {
+            case .left: rest.minX
+            case .right: size.width - rest.maxX
+            case .top: rest.minY
+            case .bottom: size.height - rest.maxY
+            }
+        }.min() ?? 0
+        return max(0, room) / max(size.width, size.height)
+    }
+
     /// Room the 2D mirror keeps free on each side of the shell for its hardware buttons' icons,
     /// for a shell shown after `netQuarterTurns` clockwise quarter turns from its drawing: the
     /// buttons on the frame's left/right edges face left/right on an even turn, top/bottom on an

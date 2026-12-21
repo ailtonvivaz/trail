@@ -10,11 +10,21 @@ public struct HeldDeviceView<Content: View>: View {
     let shellTurns: Int
     /// Clockwise quarter turns of the device on screen; nil shows the shell as drawn.
     let heldTurns: Int?
+    /// The device's own upright size, held while a window of its own turns with it: it keeps its
+    /// size and only turns. Nil: its frame moves from the slot as laid out before the turn to after,
+    /// in the turn's animation.
+    let upright: CGSize?
     @ViewBuilder let content: () -> Content
 
-    public init(shellTurns: Int, heldTurns: Int?, @ViewBuilder content: @escaping () -> Content) {
+    public init(
+        shellTurns: Int,
+        heldTurns: Int?,
+        upright: CGSize? = nil,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
         self.shellTurns = shellTurns
         self.heldTurns = heldTurns
+        self.upright = upright
         self.content = content
     }
 
@@ -35,7 +45,7 @@ public struct HeldDeviceView<Content: View>: View {
 
     public var body: some View {
         GeometryReader { proxy in
-            let native = (shown ?? target).isMultiple(of: 2) ? proxy.size : Self.swapped(proxy.size)
+            let native = upright ?? ((shown ?? target).isMultiple(of: 2) ? proxy.size : Self.swapped(proxy.size))
             let shell = shellTurns.isMultiple(of: 2) ? native : Self.swapped(native)
             let turn = angle ?? Double(target) * 90
             content()
@@ -43,11 +53,17 @@ public struct HeldDeviceView<Content: View>: View {
                 // glyph inside (a hardware button's icon) turns back by it to stay upright.
                 .environment(\.heldDeviceTurnDegrees, turn - Double(shellTurns) * 90)
                 .frame(width: shell.width, height: shell.height)
+                // A turned view takes the pointer only inside its own frame: the room around it
+                // keeps the button icons outside the shell hoverable and clickable at every turn.
+                .padding(Self.buttonRoom)
                 .rotationEffect(.degrees(Double(-shellTurns) * 90))
+                .padding(-Self.buttonRoom)
                 // A new shell for the same hold replaces the old one where it stands.
                 .transaction(value: shellTurns) { $0.animation = nil }
                 .frame(width: native.width, height: native.height)
+                .padding(Self.buttonRoom)
                 .rotationEffect(.degrees(turn))
+                .padding(-Self.buttonRoom)
                 .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .onChange(of: Hold(turns: target, known: heldTurns != nil), initial: true) { old, hold in
@@ -65,6 +81,8 @@ public struct HeldDeviceView<Content: View>: View {
             }
         }
     }
+
+    private static var buttonRoom: CGFloat { HardwareButtonControlMetrics.buttonRoom }
 
     private static func swapped(_ size: CGSize) -> CGSize {
         CGSize(width: size.height, height: size.width)

@@ -184,6 +184,11 @@ struct CanvasScreen<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: View {
                 shellTurns: pictureShellTurns,
                 isAndroid: isAndroid,
                 isFoldable: model.foldability
+            ),
+            frameIsHalfTurned: ScreenOrientationReconciler.frameIsHalfTurned(
+                stream: streamGeometry,
+                screen: model.screenGeometry,
+                isAndroid: isAndroid
             )
         )
     }

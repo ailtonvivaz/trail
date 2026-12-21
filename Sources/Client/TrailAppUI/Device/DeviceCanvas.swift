@@ -6,10 +6,13 @@ import TrailMirror
 public struct DeviceCanvasLayout: Equatable {
     public var spacing: CGFloat
     public var padding: EdgeInsets
+    /// How a window of the device's own draws the canvas; nil in an app's main window.
+    public var window: DeviceCanvasWindow?
 
-    public init(spacing: CGFloat, padding: EdgeInsets) {
+    public init(spacing: CGFloat, padding: EdgeInsets, window: DeviceCanvasWindow? = nil) {
         self.spacing = spacing
         self.padding = padding
+        self.window = window
     }
 
     /// Space around the header, the mirror and the device controls.
@@ -17,6 +20,74 @@ public struct DeviceCanvasLayout: Equatable {
     /// A device in its own window (Device Hub): pills 10 pt under the shell, 12 pt above the edge.
     public static var compactControlsSpacing: CGFloat { 10 }
     public static var compactBottomMargin: CGFloat { 12 }
+
+    /// Beside a 2D shell with hardware buttons: a button's icon (24 pt, its center 22 pt past the
+    /// button) reaches about 34 pt past the shell, so the canvas keeps this much on each side or
+    /// the icon is cut.
+    public static var buttonIconMargin: CGFloat { 36 }
+
+    /// In a window of the device's own: the gap between the device and a pill (the bar over it, the
+    /// controls under it).
+    public static var pillGap: CGFloat { 10 }
+    /// The same on an edge with hardware buttons: their icons (24 pt, up to 34 pt past the body)
+    /// fit between the device and the pill with room to spare.
+    public static var pillGapWithButtons: CGFloat { 40 }
+    /// A window's bar over the device (the Desktop's capsule): 12 pt from the window's edge, as the
+    /// controls are from the bottom, and 38 pt tall, as they are.
+    public static var windowBarTop: CGFloat { 12 }
+    public static var windowBarHeight: CGFloat { 38 }
+    /// Past the device's slot, where its button icons still take the pointer.
+    public static var buttonRoom: CGFloat { HardwareButtonControlMetrics.buttonRoom }
+    /// A foldable's see-through window is shaped for the device open, about this wide over tall
+    /// (3D body included), so it never resizes on a fold or an unfold.
+    public static var foldWindowAspect: CGFloat { 1.4 }
+
+    /// The gaps over and under the device in a window of its own: wider on an edge whose buttons
+    /// stick out. A foldable's 3D model brings its buttons to the top edge in most poses and to any
+    /// edge once turned, and its window never resizes on a fold: both.
+    /// A 2D shell's slot already keeps `verticalButtonRoom` over and under it for those buttons, so
+    /// that much of the wide gap is in the slot: the device is the same distance from the pill as a
+    /// foldable's model, whose room has none.
+    public static func pillGaps(shell: DeviceDrawnShell?, foldable: Bool) -> (top: CGFloat, bottom: CGFloat) {
+        let top = foldable || shell?.topButtons == true
+        let bottom = foldable || shell?.bottomButtons == true
+        let wide = pillGapWithButtons - (foldable ? 0 : shell?.verticalButtonRoom ?? 0)
+        return (top ? wide : pillGap, bottom ? wide : pillGap)
+    }
+
+    /// Held a quarter turn from how its pose stands (the tent and the laptop stand turned already),
+    /// a foldable open is taller than wide: its window turns with it. Orientations are the
+    /// protocol's (`landscapeLeft`…), `holding` how the device is held and `stands` its pose's own.
+    public static func foldTurned(holding: String?, stands: String?) -> Bool {
+        func quarter(_ orientation: String?) -> Int {
+            switch orientation {
+            case "landscapeLeft": 1
+            case "portraitUpsideDown": 2
+            case "landscapeRight": 3
+            default: 0
+            }
+        }
+        return (quarter(holding) - quarter(stands)) % 2 != 0
+    }
+
+    /// The room kept for a foldable open in a see-through window: its shape (`aspect`, width over
+    /// height) fitted and centered in `area`, at least `horizontalInset` in from `bounds`' sides.
+    public static func foldReservedRect(in area: CGRect, bounds: CGRect, horizontalInset: CGFloat, aspect: CGFloat) -> CGRect {
+        let minX = max(area.minX, bounds.minX + horizontalInset)
+        let maxX = min(area.maxX, bounds.maxX - horizontalInset)
+        let room = CGSize(width: max(0, maxX - minX), height: max(0, area.height))
+        let width = min(room.width, room.height * aspect)
+        let height = width / max(aspect, 0.01)
+        return CGRect(x: (minX + maxX - width) / 2, y: area.midY - height / 2, width: width, height: height)
+    }
+
+    /// This layout with at least `margin` on each side.
+    public func keepingSides(atLeast margin: CGFloat) -> DeviceCanvasLayout {
+        var layout = self
+        layout.padding.leading = max(padding.leading, margin)
+        layout.padding.trailing = max(padding.trailing, margin)
+        return layout
+    }
 
     /// The canvas in an app's main window.
     public static var standard: DeviceCanvasLayout {
@@ -32,6 +103,46 @@ public struct DeviceCanvasLayout: Equatable {
             spacing: compactControlsSpacing,
             padding: EdgeInsets(top: 0, leading: margin, bottom: compactBottomMargin, trailing: margin)
         )
+    }
+}
+
+/// How a device's own window draws the canvas.
+public struct DeviceCanvasWindow: Equatable {
+    /// The pointer is away: the controls leave (they materialize out).
+    public var controlsHidden: Bool
+    /// The window is see-through: the pills use regular glass, readable on any desktop.
+    public var regularGlass: Bool
+    /// The window draws its bar over the device inside the canvas (`DeviceCanvasSlots.windowBar`).
+    public var hasBar: Bool
+    /// A see-through window: a foldable open fills the room kept for it at this shape (width over
+    /// height), so the window never resizes on a fold. Nil: the 3D model fits the canvas.
+    public var foldReservedAspect: CGFloat?
+    /// The window is turning with its device: the device's slot is held at this size after the
+    /// turn while the window changes around it.
+    public var turnSlot: CGSize?
+    /// The device's own upright size held through the turn (`HeldDeviceView`): it only turns. Nil
+    /// while turning: the slot's, upright.
+    public var turnUpright: CGSize?
+
+    public init(
+        controlsHidden: Bool = false,
+        regularGlass: Bool = false,
+        hasBar: Bool = false,
+        foldReservedAspect: CGFloat? = nil,
+        turnSlot: CGSize? = nil,
+        turnUpright: CGSize? = nil
+    ) {
+        self.controlsHidden = controlsHidden
+        self.regularGlass = regularGlass
+        self.hasBar = hasBar
+        self.foldReservedAspect = foldReservedAspect
+        self.turnSlot = turnSlot
+        self.turnUpright = turnUpright
+    }
+
+    /// The room over the device: the bar and its gap; nothing without a bar (a title bar separates).
+    public func topInset(gap: CGFloat) -> CGFloat {
+        hasBar ? DeviceCanvasLayout.windowBarTop + DeviceCanvasLayout.windowBarHeight + gap : 0
     }
 }
 
@@ -54,8 +165,8 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
     /// The mirror is down long enough to say so: blurred, untouchable, with a notice.
     @State private var mirrorPaused = false
     @State private var controlsOverhang: CGFloat = 0
-
-    private static var canvasSpace: String { "deviceCanvas" }
+    /// The pointer over the canvas and what lies under it, in a window of the device's own.
+    @State private var hover = MirrorCanvasHover()
 
     public init(
         model: Model,
@@ -71,8 +182,28 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
 
     private var isLive: Bool { model.showsLiveScreen }
 
+    /// The layout with room beside the shell for its buttons' icons; the 3D model (a foldable)
+    /// draws none beside it. A window of the device's own keeps that room beside any device, so
+    /// its gaps stay the same whatever is in it.
+    private var effectiveLayout: DeviceCanvasLayout {
+        if layout.window != nil { return layout.keepingSides(atLeast: DeviceCanvasLayout.buttonIconMargin) }
+        guard let frame = model.deviceFrame.frame, !frame.screenGeometry.isFoldable,
+              !frame.hardwareButtons.isEmpty else { return layout }
+        return layout.keepingSides(atLeast: DeviceCanvasLayout.buttonIconMargin)
+    }
+
+    /// The device folds: its 3D model stands in for the 2D shell.
+    private var isFoldable: Bool {
+        model.canvasFoldDriver != nil
+            && (model.screenGeometry?.isFoldable ?? model.deviceFrame.frame?.screenGeometry.isFoldable ?? false)
+    }
+
     public var body: some View {
+        let layout = effectiveLayout
+        let window = layout.window
         let foldMirror = model.canvasFoldDriver?.mirror
+        let gaps = DeviceCanvasLayout.pillGaps(shell: model.drawnShell, foldable: isFoldable)
+        let topInset = window?.topInset(gap: gaps.top) ?? 0
         ZStack {
             // A foldable shows in 3D over the whole canvas, so a pose or a turn is never cut by
             // the screen area; the bars and notices sit over it.
@@ -81,28 +212,30 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
             if let driver = model.canvasFoldDriver, let foldMirror,
                isLive || foldMirror.showsCachedFrame || foldMirror.restsOffline,
                foldMirror.isThreeDMounted {
-                FoldMirrorCanvas(model: model, slots: slots, driver: driver, contentRect: screenArea, isLive: isLive)
+                foldCanvas(driver: driver, window: window)
                     .opacity(foldMirror.threeDOpacity)
                     // Touching a picture that is not live would act blind.
                     .allowsHitTesting(isLive && foldMirror.threeDOpacity >= 0.5 && !mirrorPaused)
                     .environment(\.mirrorTakesInput, isLive && foldMirror.threeDOpacity >= 0.5 && !mirrorPaused)
             }
             VStack(spacing: layout.spacing) {
+                // A window's bar over the device: its room, inside the canvas, so the device's
+                // frame reaches over it and the top edge's button icons fit in the gap under it.
+                if topInset > 0 {
+                    Color.clear.frame(height: max(0, topInset - layout.spacing))
+                }
                 slots.header()
 
-                screen
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .onGeometryChange(for: CGRect.self) { proxy in
-                        proxy.frame(in: .named(Self.canvasSpace))
-                    } action: { frame in
-                        screenArea = frame
-                    }
+                shell(window: window, bottomGap: gaps.bottom)
+                    // The bottom edge's button icons draw over the controls under the device.
+                    .zIndex(window == nil ? 0 : 1)
 
                 // Each pill gates itself on input; DeviceControls morphs into AgentControlPill in Watch mode.
                 DeviceControls(
                     model: model,
                     hasCapture: slots.hasTrailingCapture,
-                    isRecording: slots.isRecording
+                    isRecording: slots.isRecording,
+                    hidden: layout.window?.controlsHidden ?? false
                 ) { glass in
                     slots.trailingPills(glass: glass)
                 }
@@ -119,17 +252,97 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
                 .overlay(alignment: .top) {
                     CanvasToastHost(toast: model.canvasToast, spacing: layout.spacing + controlsOverhang)
                 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(MirrorCanvasHover.space)) } action: { rect in
+                    if window != nil { hover.chromeRects["bottom"] = rect }
+                }
             }
             .padding(layout.padding)
         }
+        // A window of the device's own: the canvas takes the whole window, its content centered, so
+        // the bar stays at the window's top while a turn holds the device's slot at its size after.
+        .frame(maxWidth: window == nil ? nil : .infinity, maxHeight: window == nil ? nil : .infinity)
+        // The window's bar, over the canvas: the top edge's button icons fit in the gap under it,
+        // and while they are out it lets them take the pointer.
+        .overlay(alignment: .top) {
+            if window?.hasBar == true {
+                slots.windowBar()
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(MirrorCanvasHover.space)) } action: {
+                        hover.chromeRects["top"] = $0
+                    }
+                    .onDisappear { hover.chromeRects["top"] = nil }
+                    .allowsHitTesting(hover.revealedAbove.isEmpty)
+                    .padding(.top, DeviceCanvasLayout.windowBarTop)
+            }
+        }
+        // In a window of the device's own the buttons read the pointer over the whole canvas.
+        .onContinuousHover(coordinateSpace: .named(MirrorCanvasHover.space)) { phase in
+            guard window != nil else { return }
+            switch phase {
+            case let .active(location): hover.location = location
+            case .ended: hover.location = nil
+            }
+        }
+        .environment(window == nil ? nil : hover)
+        .environment(\.heldDeviceUpright, window?.turnUpright ?? window?.turnSlot.map {
+            CGSize(width: min($0.width, $0.height), height: max($0.width, $0.height))
+        })
+        .environment(\.controlPillRegularGlass, layout.window?.regularGlass ?? false)
         .environment(\.mirrorPaused, mirrorPaused)
         .deviceSurfaceDelay(isActive: model.canvasMirrorIsDown, after: DeviceSurfaceTiming.mirrorPauseDelay, isDue: $mirrorPaused)
         .animation(.smooth(duration: 0.3), value: mirrorPaused)
-        .coordinateSpace(.named(Self.canvasSpace))
+        .coordinateSpace(.named(MirrorCanvasHover.space))
         .animation(
             .easeInOut(duration: FoldMirrorController.fadeDuration),
             value: foldMirror?.threeDOpacity
         )
+    }
+
+    /// The device with what the app's own window adds around it. In a window of its own the device
+    /// keeps the gap over its controls, and its frame reaches `buttonRoom` past its slot (without
+    /// moving it), so its button icons there take the pointer: a view takes it only inside its
+    /// ancestors' frames.
+    private func shell(window: DeviceCanvasWindow?, bottomGap: CGFloat) -> some View {
+        let turnSlot = window?.turnSlot
+        let room = window == nil ? 0 : DeviceCanvasLayout.buttonRoom
+        let extra = window == nil ? 0 : max(0, bottomGap - layout.spacing)
+        let insets = EdgeInsets(top: room, leading: room, bottom: room + extra, trailing: room)
+        return screen
+            // Turning in its own window: held at its size after the turn while the window changes,
+            // laid out at most at that size and less when the canvas is smaller (it spills over), so
+            // the pills move with the canvas, not with the turned device.
+            .frame(width: turnSlot?.width, height: turnSlot?.height)
+            .frame(minWidth: turnSlot == nil ? nil : 0, maxWidth: turnSlot?.width ?? .infinity,
+                   minHeight: turnSlot == nil ? nil : 0, maxHeight: turnSlot?.height ?? .infinity)
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named(MirrorCanvasHover.space))
+            } action: { frame in
+                screenArea = frame
+            }
+            .padding(insets)
+            .modifier(slots.shellDecoration(CanvasShellContext(shell: model.drawnShell, slotInsets: insets)))
+            .padding(-room)
+    }
+
+    /// The 3D mirror over the canvas. Turning in a window of its own, it holds one size, a square
+    /// the device fits in at any angle centered on the device's slot, so its picture never
+    /// stretches while the window changes around it.
+    @ViewBuilder
+    private func foldCanvas(driver: FoldDeviceDriver, window: DeviceCanvasWindow?) -> some View {
+        if let pin = window?.turnSlot, let area = screenArea {
+            let side = hypot(pin.width, pin.height)
+            FoldMirrorCanvas(
+                model: model, slots: slots, driver: driver,
+                contentRect: area.offsetBy(dx: side / 2 - area.midX, dy: side / 2 - area.midY),
+                isLive: isLive, reservedAspect: window?.foldReservedAspect, reservedPin: pin
+            )
+            .frame(width: side, height: side)
+            .position(x: area.midX, y: area.midY)
+        } else {
+            FoldMirrorCanvas(
+                model: model, slots: slots, driver: driver, contentRect: screenArea, isLive: isLive,
+                reservedAspect: window?.foldReservedAspect, reservedPin: nil
+            )
+        }
     }
 
     private var screen: some View {
@@ -146,6 +359,9 @@ public struct DeviceCanvas<Model: DeviceCanvasModel, Slots: DeviceCanvasSlots>: 
 extension EnvironmentValues {
     /// The mirror is down (`DeviceCanvas`): the last frame blurs, in 2D and 3D.
     @Entry public var mirrorPaused = false
+    /// A window of the device's own turning with it: the device's upright size, held so it keeps
+    /// its size and only turns (`HeldDeviceView`).
+    @Entry public var heldDeviceUpright: CGSize?
     /// This mirror surface is the one that takes input now. The 2D mirror stays mounted, hidden and
     /// untouchable, under a foldable's 3D one: hit testing keeps its gestures out, but a surface that
     /// listens to the window's events itself (the multi-finger layer) asks this.
