@@ -177,6 +177,12 @@ extension VideoTimeline.Action {
         max(durationMilliseconds, points.last?.ms ?? 0) * 1_000_000
     }
 
+    /// When each finger of the action goes down, in nanoseconds after it starts: a double tap
+    /// plays its path twice.
+    public var fingerStarts: [UInt64] {
+        name == "doubleTap" ? [0, UInt64(TouchTrail.doubleTapGapSeconds * 1e9)] : [0]
+    }
+
     /// The recorded points as a touch path (`TouchTrail.replaying`).
     public var touchPath: [TouchTrail.PathPoint] {
         points.map { TouchTrail.PathPoint(point: CGPoint(x: $0.x, y: $0.y), seconds: Double($0.ms) / 1000) }

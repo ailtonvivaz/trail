@@ -38,18 +38,23 @@ public struct TouchTrailMoment: Equatable, Sendable {
 
 extension VideoTimeline {
     /// The touches showing `t` nanoseconds into the video, rebuilt from each action's recorded
-    /// path as the mirror drew it live: the trail behind the finger, then the lift.
+    /// path as the mirror drew it live: the trail behind the finger, then the lift. A double tap
+    /// is two taps, the second `TouchTrail.doubleTapGapSeconds` after the first.
     public func touchTrails(at t: UInt64) -> [TouchTrailMoment] {
         let tail = UInt64(TouchTrail.tailSeconds * 1e9)
-        return actions.compactMap { action -> TouchTrailMoment? in
-            guard !action.points.isEmpty, t >= action.t, t <= action.t + action.lengthNanoseconds + tail else { return nil }
-            let seconds = Double(t - action.t) / 1e9
-            let trail = TouchTrail.replaying(
-                action.touchPath,
-                duration: Double(action.durationMilliseconds) / 1000,
-                at: seconds
-            )
-            return TouchTrailMoment(trail: trail, time: seconds, uprightQuarterTurns: uprightQuarterTurns(at: action.t))
+        return actions.flatMap { action -> [TouchTrailMoment] in
+            guard !action.points.isEmpty else { return [] }
+            return action.fingerStarts.compactMap { start -> TouchTrailMoment? in
+                let down = action.t + start
+                guard t >= down, t <= down + action.lengthNanoseconds + tail else { return nil }
+                let seconds = Double(t - down) / 1e9
+                let trail = TouchTrail.replaying(
+                    action.touchPath,
+                    duration: Double(action.durationMilliseconds) / 1000,
+                    at: seconds
+                )
+                return TouchTrailMoment(trail: trail, time: seconds, uprightQuarterTurns: uprightQuarterTurns(at: action.t))
+            }
         }
     }
 }

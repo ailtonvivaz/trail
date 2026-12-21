@@ -26,7 +26,7 @@ public struct MirrorRemoteTouchSet: Equatable {
     /// More touches than this at once is noise: the oldest goes.
     public static let maximumCount = 8
     /// The second tap of a double tap, after the first.
-    public static let doubleTapGapSeconds = 0.15
+    public static let doubleTapGapSeconds = TouchTrail.doubleTapGapSeconds
     /// A pointer whose mirror went away mid-gesture stops showing after this long without a phase.
     public static let abandonedPointerSeconds = 5.0
 
