@@ -165,11 +165,13 @@ public final class FoldSceneRenderer {
 
     // MARK: Screens
 
-    /// Writes an upright frame of the lit panel onto that panel's screen.
+    /// Writes an upright frame of the lit panel onto that panel's screen; one turned half way
+    /// (`pictureIsHalfTurned`) is turned back as it is written.
     public func show(
         _ pixelBuffer: CVPixelBuffer,
         on panel: FoldPanel,
         rotation: ScreenContentRotation,
+        pictureIsHalfTurned: Bool = false,
         highlights: [FoldScreenHighlight] = [],
         touches: [TouchTrailMoment] = [],
         touchColor: CGColor? = nil,
@@ -186,6 +188,7 @@ public final class FoldSceneRenderer {
             let retained = try textureWriter.encode(
                 pixelBuffer,
                 rotation: rotation,
+                pictureIsHalfTurned: pictureIsHalfTurned,
                 highlights: highlights,
                 touches: touches,
                 touchColor: touchColor,

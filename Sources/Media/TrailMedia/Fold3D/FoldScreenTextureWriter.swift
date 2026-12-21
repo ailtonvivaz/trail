@@ -58,11 +58,15 @@ public final class FoldScreenTextureWriter {
     }
 
     /// Encodes the write of `pixelBuffer` (BGRA, upright) turned by `rotation` into `target`.
-    /// `touches` are drawn over it in `touchColor` (the accent color when nil).
+    /// `touches` are drawn over it in `touchColor` (the accent color when nil). A picture that is
+    /// the upright frame turned half way (`pictureIsHalfTurned`, an iOS panel's native buffer
+    /// under an upside-down interface) is sampled turned back; the touches and highlights, in
+    /// upright coordinates, are not.
     /// The returned CoreVideo texture must stay alive until `commandBuffer` completes.
     public func encode(
         _ pixelBuffer: CVPixelBuffer,
         rotation: ScreenContentRotation,
+        pictureIsHalfTurned: Bool = false,
         highlights: [FoldScreenHighlight] = [],
         touches: [TouchTrailMoment] = [],
         touchColor: CGColor? = nil,
@@ -135,6 +139,8 @@ public final class FoldScreenTextureWriter {
         let m = colorMatrix.map(Float.init)
         var matrixRows: [Float] = [m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0]
         encoder.setBytes(&matrixRows, length: MemoryLayout<Float>.stride * matrixRows.count, index: 4)
+        var halfTurned: UInt32 = pictureIsHalfTurned ? 1 : 0
+        encoder.setBytes(&halfTurned, length: MemoryLayout<UInt32>.stride, index: 5)
         encoder.setTexture(
             touchTexture(
                 touches,
@@ -255,13 +261,14 @@ public final class FoldScreenTextureWriter {
         constant uint &markCount [[buffer(2)]],
         constant float4 &tint [[buffer(3)]],
         constant float4 *colorRows [[buffer(4)]],
+        constant uint &halfTurned [[buffer(5)]],
         uint2 gid [[thread_position_in_grid]])
     {
         if (gid.x >= panel.get_width() || gid.y >= panel.get_height()) { return; }
         constexpr sampler linearClamp(coord::normalized, filter::linear, address::clamp_to_edge);
         float2 texturePoint = (float2(gid) + 0.5) / float2(panel.get_width(), panel.get_height());
         float2 framePoint = mapping[2] + texturePoint.x * mapping[0] + texturePoint.y * mapping[1];
-        float4 color = frame.sample(linearClamp, framePoint);
+        float4 color = frame.sample(linearClamp, halfTurned != 0 ? 1.0 - framePoint : framePoint);
         // Vision simulation in linear light (the sRGB frame samples linear).
         color.rgb = saturate(float3(
             dot(colorRows[0].xyz, color.rgb),

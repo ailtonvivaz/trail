@@ -1153,9 +1153,14 @@ public final class FoldMirrorController {
         renderer.show(
             frame,
             on: panel,
-            // The live frame is upright on every device: the reported turn brings it to the panel.
+            // The reported turn brings the upright frame to the panel; an iOS frame under an
+            // upside-down interface is its native buffer, turned back as it is written.
             rotation: FoldPresentation.textureRotation(
                 panel: panel,
+                contentRotation: frameRotation,
+                device: renderer.model.device
+            ),
+            pictureIsHalfTurned: FoldPresentation.pictureIsHalfTurned(
                 contentRotation: frameRotation,
                 device: renderer.model.device
             ),
@@ -1183,6 +1188,10 @@ public final class FoldMirrorController {
             on: panel,
             rotation: FoldPresentation.textureRotation(
                 panel: panel,
+                contentRotation: contentRotation,
+                device: renderer.model.device
+            ),
+            pictureIsHalfTurned: FoldPresentation.pictureIsHalfTurned(
                 contentRotation: contentRotation,
                 device: renderer.model.device
             ),
