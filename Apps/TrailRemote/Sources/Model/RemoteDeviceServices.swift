@@ -3,6 +3,10 @@ import TrailAppUI
 import TrailClient
 import TrailMirror
 
+/// Everything a device's shared controllers ask of its Mac.
+typealias DeviceServicing = RotationLockServicing & DeviceFrameServicing & DevicePresenceServicing
+    & WifiConnectionServicing
+
 /// What the shared device controllers (`TrailAppUI/State`) need, answered by one paired Mac's
 /// daemon: the same calls and topics Trail Desktop's service makes, so both apps read the rotation
 /// lock, the shell and who uses the device the same way.
@@ -10,7 +14,7 @@ import TrailMirror
 /// The controllers know a device by its id in this app (`HostedDeviceID.stringValue`, unique
 /// across Macs, which also keys the shells kept on this iPhone or iPad); the Mac knows it by its
 /// own id, so each call maps it back.
-struct RemoteDeviceService: RotationLockServicing, DeviceFrameServicing, DevicePresenceServicing, WifiConnectionServicing {
+struct RemoteDeviceService: DeviceServicing {
     let client: TrailClient
 
     private static func macDeviceID(_ id: String) -> String {
@@ -70,56 +74,39 @@ struct RemoteDeviceService: RotationLockServicing, DeviceFrameServicing, DeviceP
     }
 }
 
-/// "Turn On Wi-Fi Connection" with no Mac to ask (the DEBUG sample data): it succeeds at once, and
-/// `turnedOn` lets the sample device say its Wi-Fi connection is on.
-struct SampleWifiConnectionService: WifiConnectionServicing {
-    let turnedOn: @Sendable (String) async -> Void
-
-    func useDeviceOverWifi(deviceID: String) async throws {
-        await turnedOn(deviceID)
-    }
-
-    func restartADBServer() async throws {}
-}
-
-/// The controllers' services with no Mac to ask (the DEBUG sample data): the rotation lock the
-/// scenario gives is read once and changed in memory, no shell is resolved (the sample shells
-/// come from `-TrailRemoteSampleFrames` through the frame library), nobody else uses the device.
-struct LocalDeviceService: RotationLockServicing, DeviceFrameServicing, DevicePresenceServicing {
-    /// nil: the device has no rotation setting (a simulator, an emulator, an iPhone).
-    let rotationLock: DeviceRotationLockState?
-    /// The Scenario that runs on the device, one state after the other.
-    var scenarioRuns: [TrailScenarioRunResult] = []
+/// The controllers' services while the Mac has no client to ask: nothing is read or changed.
+struct UnconnectedDeviceService: DeviceServicing {
+    private static let unavailable = TrailClientError(code: .capabilityUnavailable, message: "No connection to the Mac.")
 
     func observeScenarioRun(
         deviceID _: String
     ) async -> AsyncThrowingStream<AppObserved<TrailScenarioRunResult>, any Error> {
-        AsyncThrowingStream { continuation in
-            for run in scenarioRuns { continuation.yield(.value(run)) }
-            // Open, as a Mac's topic is: the last state stays on screen.
-        }
+        AsyncThrowingStream { _ in }
     }
 
-    func setRotationLock(deviceID _: String, automatic: Bool) async throws -> DeviceRotationLockState {
-        DeviceRotationLockState(automatic: automatic, changedByTrail: false, lockedTurns: automatic ? nil : 0)
+    func setRotationLock(deviceID _: String, automatic _: Bool) async throws -> DeviceRotationLockState {
+        throw Self.unavailable
     }
 
     func observeRotationLock(
         deviceID _: String
     ) async -> AsyncThrowingStream<AppObserved<Result<DeviceRotationLockState, any Error>>, any Error> {
-        let reading: Result<DeviceRotationLockState, any Error> = if let rotationLock {
-            .success(rotationLock)
-        } else {
-            .failure(TrailClientError(code: .capabilityUnavailable, message: "The rotation lock is unavailable."))
-        }
-        return AsyncThrowingStream { continuation in
-            continuation.yield(.value(reading))
+        AsyncThrowingStream { continuation in
+            continuation.yield(.value(.failure(Self.unavailable)))
             continuation.finish()
         }
     }
 
     func resolveDeviceFrame(deviceID _: String) async throws -> MirrorDeviceFrame {
-        throw TrailClientError(code: .capabilityUnavailable, message: "Sample data has no Mac to resolve a shell.")
+        throw Self.unavailable
+    }
+
+    func useDeviceOverWifi(deviceID _: String) async throws {
+        throw Self.unavailable
+    }
+
+    func restartADBServer() async throws {
+        throw Self.unavailable
     }
 }
 
