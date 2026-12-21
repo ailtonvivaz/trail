@@ -35,42 +35,26 @@ jobs:
       - name: Build the tests
         run: python3 scripts/ci_build.py all
 
-      - name: Boot an ephemeral iPhone Simulator for real conformance
-        id: ios_simulator
-        shell: bash
-        run: |
-          udid="$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          candidates = [
-              device["udid"]
-              for runtime in sorted(devices)
-              if "SimRuntime.iOS-27-" in runtime
-              for device in devices[runtime]
-              if device.get("isAvailable")
-              and device.get("state") == "Shutdown"
-              and device.get("name", "").startswith("iPhone")
-          ]
-          if not candidates:
-              raise SystemExit("No available shutdown iPhone Simulator on an iOS 27 runtime")
-          print(candidates[0])
-          ')"
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Check that CoreSimulator answers
+        run: scripts/ci-ios-simulator.sh preflight
 
+      - name: Delete Simulators left by earlier runs of this workflow
+        run: scripts/ci-ios-simulator.sh cleanup
+
+      - name: Create and boot an iPhone Simulator for this run
+        id: ios_simulator
+        run: scripts/ci-ios-simulator.sh create
+
+      # A pseudo-terminal keeps swift test from block-buffering, so the log shows where time goes.
+      # The step deadline leaves the cleanup step room inside the job budget.
       - name: Run the iOS Simulator integration tests
+        timeout-minutes: 20
         env:
           TRAIL_RUN_IOS_INTEGRATION: "1"
           TRAIL_IOS_INTEGRATION_DEVICE: ios-simulator:${{ steps.ios_simulator.outputs.udid }}
           TRAIL_IOS_INTEGRATION_DEVICE_OWNED: "1"
-        run: swift test --skip-build --filter IOSSimulatorIntegrationTests
+        run: script -q /dev/null swift test --skip-build --filter IOSSimulatorIntegrationTests
 
-      - name: Shut down the CI-owned iPhone Simulator
-        if: always() && steps.ios_simulator.outputs.udid != ''
-        shell: bash
-        run: |
-          if ! xcrun simctl shutdown "${{ steps.ios_simulator.outputs.udid }}"; then
-            echo "Simulator cleanup could not confirm shutdown" >&2
-            exit 1
-          fi
+      - name: Delete the CI-owned iPhone Simulator
+        if: always()
+        run: scripts/ci-ios-simulator.sh cleanup "${{ steps.ios_simulator.outputs.udid }}"
