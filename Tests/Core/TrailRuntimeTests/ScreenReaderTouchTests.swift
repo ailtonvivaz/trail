@@ -89,6 +89,120 @@ struct ScreenReaderTouchTests {
         #expect(ScreenReaderTouch.focusRequest(before: request, reader: reader) == nil)
     }
 
+    // A mouse drag on a mirror takes 200 to 300 ms; VoiceOver reads a swipe only up to about 200 ms and
+    // explores past it, so a quick drag on the mirror did not always move to the next element.
+    @Test("A one-finger drag that lifts within the window reaches the reader as a person's swipe")
+    func quickDragIsASwipe() throws {
+        var shaper = ScreenReaderPointerShaper()
+        let began = try Self.pointer(1, .began, x: 0.3)
+        let moved = try Self.pointer(2, .moved, x: 0.5)
+        let ended = try Self.pointer(3, .ended, x: 0.75)
+
+        #expect(try shaper.receive(began, at: 0, readerReaches: true) == .hold)
+        #expect(try shaper.receive(moved, at: 120_000_000, readerReaches: false) == .hold)
+        let output = try shaper.receive(ended, at: 280_000_000, readerReaches: false)
+        guard case let .send(sent) = output else {
+            Issue.record("the drag was not sent: \(output)")
+            return
+        }
+        // Points to a millionth of the screen, the precision the timeline keeps.
+        #expect(sent.map { [$0.event.phase.rawValue, "\(($0.event.point.x * 1e6).rounded())", "\($0.offsetNanoseconds)"] } == [
+            ["began", "300000.0", "0"],
+            ["moved", "390000.0", "20000000"],
+            ["moved", "480000.0", "40000000"],
+            ["moved", "570000.0", "60000000"],
+            ["moved", "660000.0", "80000000"],
+            ["ended", "750000.0", "100000000"],
+        ])
+        #expect(shaper.deadline(of: Self.gestureID) == nil)
+    }
+
+    @Test("A tap reaches the reader with its own length, so two make a double tap")
+    func tapKeepsItsLength() throws {
+        var shaper = ScreenReaderPointerShaper()
+        let began = try Self.pointer(1, .began, x: 0.5)
+        let ended = try Self.pointer(2, .ended, x: 0.5)
+
+        #expect(try shaper.receive(began, at: 0, readerReaches: true) == .hold)
+        #expect(try shaper.receive(ended, at: 80_000_000, readerReaches: false) == .send([
+            .init(event: began, offsetNanoseconds: 0),
+            .init(event: ended, offsetNanoseconds: 80_000_000),
+        ]))
+    }
+
+    @Test("A finger still down after the window goes down where it is and explores live")
+    func slowDragExplores() throws {
+        var shaper = ScreenReaderPointerShaper()
+        let window = ScreenReaderTouch.swipeWindowNanoseconds
+        #expect(try shaper.receive(try Self.pointer(1, .began, x: 0.3), at: 0, readerReaches: true) == .hold)
+        #expect(shaper.deadline(of: Self.gestureID) == window)
+        #expect(try shaper.receive(try Self.pointer(2, .moved, x: 0.35), at: window / 2, readerReaches: false) == .hold)
+        #expect(try shaper.receive(try Self.pointer(3, .moved, x: 0.4), at: window, readerReaches: false) == .send([
+            .init(event: try Self.pointer(3, .began, x: 0.4), offsetNanoseconds: 0),
+        ]))
+        #expect(try shaper.receive(try Self.pointer(4, .moved, x: 0.45), at: window + 1, readerReaches: false) == .pass)
+        #expect(try shaper.receive(try Self.pointer(5, .ended, x: 0.45), at: window + 2, readerReaches: false) == .pass)
+    }
+
+    @Test("A finger held still past the window goes down when the window runs out")
+    func heldFingerExpires() throws {
+        var shaper = ScreenReaderPointerShaper()
+        let window = ScreenReaderTouch.swipeWindowNanoseconds
+        #expect(try shaper.receive(try Self.pointer(1, .began, x: 0.3), at: 0, readerReaches: true) == .hold)
+        #expect(try shaper.expire(Self.gestureID, at: window - 1) == [])
+        #expect(try shaper.expire(Self.gestureID, at: window) == [
+            .init(event: try Self.pointer(1, .began, x: 0.3), offsetNanoseconds: 0),
+        ])
+        #expect(try shaper.receive(try Self.pointer(2, .ended, x: 0.3), at: window * 2, readerReaches: false) == .pass)
+    }
+
+    @Test("With the reader off the pointer passes; a cancelled held gesture sends nothing")
+    func readerOffAndCancel() throws {
+        var shaper = ScreenReaderPointerShaper()
+        #expect(try shaper.receive(try Self.pointer(1, .began, x: 0.3), at: 0, readerReaches: false) == .pass)
+        #expect(try shaper.receive(try Self.pointer(2, .ended, x: 0.7), at: 1, readerReaches: false) == .pass)
+
+        var held = ScreenReaderPointerShaper()
+        #expect(try held.receive(try Self.pointer(1, .began, x: 0.3), at: 0, readerReaches: true) == .hold)
+        #expect(try held.receive(try Self.pointer(2, .cancelled, x: 0.7), at: 1, readerReaches: false) == .send([]))
+    }
+
+    @Test(
+        "A swipe request that lifts within the window reaches the reader at a person's speed",
+        arguments: [
+            (300 as UInt64, true, false, 100 as UInt64),
+            (400, true, false, 100),
+            (600, true, false, 600),
+            (300, false, false, 300),
+            (300, true, true, 300),
+        ]
+    )
+    func swipeRequest(milliseconds: UInt64, readerOn: Bool, scrollsPast: Bool, expected: UInt64) throws {
+        let from = try NormalizedPoint(x: 0.3, y: 0.7)
+        let to = try NormalizedPoint(x: 0.7, y: 0.7)
+        let request = try InputActionRequest(
+            actionID: "8f0c2f9e-6f4a-4a7e-9d1b-3c2a5e7b9a10",
+            action: .physical(.swipe(from: from, to: to, duration: InputDuration(milliseconds: milliseconds))),
+            scrollsPastScreenReader: scrollsPast
+        )
+        let reader = ScreenReaderState(enabled: readerOn, reader: .voiceOver)
+
+        let shaped = try ScreenReaderTouch.readerRequest(request, reader: reader)
+
+        #expect(shaped.action == .physical(.swipe(from: from, to: to, duration: try InputDuration(milliseconds: expected))))
+    }
+
+    private static let gestureID = "gesture-1"
+
+    private static func pointer(_ sequence: UInt64, _ phase: InteractivePointerPhase, x: Double) throws -> InteractivePointerEvent {
+        try InteractivePointerEvent(
+            gestureID: gestureID,
+            sequence: sequence,
+            phase: phase,
+            point: NormalizedPoint(x: x, y: 0.7)
+        )
+    }
+
     // MARK: - Fixture
 
     private struct Fixture {

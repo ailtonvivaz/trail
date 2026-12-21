@@ -137,6 +137,7 @@ public struct DeviceSessionAccess: Sendable {
 
     public func performInput(_ request: InputActionRequest) async throws -> ActionReceipt {
         let reader = try await screenReaderForAction(expecting: request.expectScreenReader)
+        let request = try ScreenReaderTouch.readerRequest(request, reader: reader)
         let focus: ApplicationFocus?
         if case let .element(action) = request.action {
             let requested: String? = switch action.application {
