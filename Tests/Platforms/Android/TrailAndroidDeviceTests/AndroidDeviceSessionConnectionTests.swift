@@ -47,6 +47,12 @@ actor DeviceShell: AndroidCommandExecuting {
 
     func setKeyguard(_ output: String) { keyguard = output }
 
+    /// What the TalkBack settings read prints; empty reads as off.
+    var talkBackSettings = ""
+    func turnTalkBackOn() {
+        talkBackSettings = "com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService\n1\n1\n"
+    }
+
     func setBootCompleted(_ value: String) { bootCompleted = value }
 
     /// While true a keyguard read parks (after counting itself) until `releaseRead()`.
@@ -77,6 +83,8 @@ actor DeviceShell: AndroidCommandExecuting {
             output = answer
         } else if arguments.contains(AndroidApplicationContextProvider.reconcileScript) {
             output = "  topResumedActivity=ActivityRecord{881b55b u0 com.example/.MainActivity} t33}\n"
+        } else if arguments.contains(AndroidTalkBackObservation.shellScript) {
+            output = talkBackSettings
         } else if arguments.contains("resolve-activity") {
             output = "priority=0\ncom.motorola.launcher3/.Launcher\n"
         } else if arguments.contains("sys.user.0.ce_available") {
@@ -166,7 +174,7 @@ actor FakeRunner: AndroidRunnerSessionCapabilityConnection, AndroidRunnerPushCon
 
     func ping() async throws { try requireSocket() }
     func screenGeometry() async throws -> ScreenGeometry {
-        throw TrailError(code: .capabilityUnavailable, message: "not in this fake")
+        try ScreenGeometry(viewportInScreenPoints: ScreenRect(x: 0, y: 0, width: 432, height: 960), scale: 2.5)
     }
 
     func capturePerception(_: PerceptionRequest) async throws -> PlatformPerceptionObservation {
@@ -559,6 +567,41 @@ struct AndroidDeviceSessionConnectionTests {
         try await connection.performInteractivePointer(pointerFrame("h", 1, [(0, .began, 0.5, 0.5)]))
         #expect(await runner.pointerEvents.count == 1)
         _ = await connection.shutdown()
+    }
+
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/85
+    @Test("With TalkBack exploring by touch, every finger goes to Trail's touch screen and none is injected past the reader")
+    func talkBackFingersOnTouchScreen() async throws {
+        let shell = DeviceShell()
+        await shell.turnTalkBackOn()
+        let hub = ControlRecordingHub()
+        let runner = FakeRunner()
+        let connection = try makeConnection(shell: shell, streamHub: hub)
+        await connection.activateRunner(runner)
+
+        let result = try await connection.performInput(tap())
+        #expect(result.touches.count == 1)
+        try await connection.performInteractivePointer(pointerFrame("g", 1, [(0, .began, 0.3, 0.5)]))
+        try await connection.performInteractivePointer(pointerFrame("g", 2, [(0, .moved, 0.6, 0.5)]))
+        try await connection.performInteractivePointer(pointerFrame("g", 3, [(0, .ended, 0.6, 0.5)]))
+
+        #expect(await runner.pointerEvents.isEmpty)
+        // The touch screen once, the tap's down and up, then the gesture's three frames.
+        #expect(hub.messages.map(\.first) == [12, 13, 13, 13, 13, 13])
+        #expect(hub.messages.dropFirst().map { $0[5] } == [1, 0, 1, 1, 0])
+        _ = await connection.shutdown()
+    }
+
+    @Test("Shutdown lifts a finger still down on Trail's touch screen")
+    func shutdownLiftsTouchScreenFinger() async throws {
+        let shell = DeviceShell()
+        await shell.turnTalkBackOn()
+        let hub = ControlRecordingHub()
+        let connection = try makeConnection(shell: shell, streamHub: hub)
+        await connection.activateRunner(FakeRunner())
+        try await connection.performInteractivePointer(pointerFrame("g", 1, [(0, .began, 0.3, 0.5)]))
+        _ = await connection.shutdown()
+        #expect(hub.messages.dropFirst().map { $0[5] } == [1, 0])
     }
 
     @Test("Shutdown lifts every finger still down on scrcpy")

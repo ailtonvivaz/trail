@@ -47,7 +47,7 @@ struct AndroidScrcpyUHIDKeyboardTests {
             geometry: { throw TrailError(code: .internal, message: "No geometry is read for keys.") },
             clock: ImmediateClock()
         )
-        let keyboards = AndroidScrcpyUHIDKeyboardChannels()
+        let keyboards = AndroidScrcpyUHIDChannels()
         try await driver.sendTalkBackShortcut(.next, keyboards: keyboards)
         try await driver.sendTalkBackShortcut(.previous, keyboards: keyboards)
         hub.channel.withLock { $0 = 2 }

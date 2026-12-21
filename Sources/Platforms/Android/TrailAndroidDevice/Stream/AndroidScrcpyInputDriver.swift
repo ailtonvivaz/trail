@@ -14,6 +14,22 @@ struct AndroidScrcpyInputDriver: Sendable {
     let streamHub: any AndroidScreenStreamHubbing
     let geometry: @Sendable () async throws -> ScreenGeometry
     let clock: any RuntimeClock
+    /// Set while TalkBack explores by touch: fingers go through Trail's UHID touch screen, which
+    /// TalkBack sees, instead of being injected past it.
+    var touchScreen: TouchScreen?
+
+    struct TouchScreen: Sendable {
+        let channels: AndroidScrcpyUHIDChannels
+        /// The display the fingers land on: its turn maps the picture to the panel.
+        let display: ScreenDisplay?
+    }
+
+    /// One finger of a frame, in the picture's normalized space.
+    struct Finger: Sendable {
+        let action: AndroidScrcpyControlMessage.TouchAction
+        var pointerID: UInt64 = AndroidScrcpyControlMessage.genericFingerPointerID
+        let point: NormalizedPoint
+    }
 
     /// One swipe/drag step, close to a 60 Hz finger.
     static let moveStepNanoseconds: UInt64 = 16_000_000
@@ -85,7 +101,7 @@ struct AndroidScrcpyInputDriver: Sendable {
     /// likewise), so TalkBack sees fingers on the glass. Returns the touches made, for the mirrors
     /// and the video.
     func multiTouch(_ gesture: MultiTouchGesture) async throws -> [PerformedTouch] {
-        let target = try await controlTarget()
+        let target = try await touchTarget()
         let size = target.videoPixelSize
         let plan = try gesture.plan(screenAspectRatio: Double(size.width) / Double(size.height))
         try await plan.play(
@@ -96,9 +112,10 @@ struct AndroidScrcpyInputDriver: Sendable {
                 case .move: .move
                 case .up: .up
                 }
-                try await target.send(Self.encoded(points.enumerated().map { index, point in
-                    try Self.touchMessage(action, pointerID: UInt64(index), at: point, in: size)
-                }))
+                try await send(
+                    points.enumerated().map { Finger(action: action, pointerID: UInt64($0.offset), point: $0.element) },
+                    to: target
+                )
             }
         )
         return gesture.performedTouches(plan)
@@ -108,9 +125,18 @@ struct AndroidScrcpyInputDriver: Sendable {
     /// finger, the contact's `id` as the pointer id. The server turns the first finger down into
     /// ACTION_DOWN, later ones into ACTION_POINTER_DOWN, and the lifts likewise (POINTER_UP, then UP).
     func perform(_ event: InteractivePointerEvent) async throws {
-        let target = try await controlTarget()
-        let size = target.videoPixelSize
-        try await target.send(Self.encoded(Self.pointerMessages(for: event, in: size)))
+        let target = try await touchTarget()
+        guard touchScreen == nil else {
+            // A touch screen has no cancel: a cancelled finger lifts.
+            return try await send(
+                event.contacts.map { contact in
+                    let isDown = contact.phase == .began || contact.phase == .moved
+                    return Finger(action: isDown ? .move : .up, pointerID: UInt64(contact.id), point: contact.point)
+                },
+                to: target
+            )
+        }
+        try await target.send(Self.encoded(Self.pointerMessages(for: event, in: target.videoPixelSize)))
     }
 
     /// The touch messages of an interactive frame. scrcpy cancels the whole stroke, not one
@@ -210,6 +236,11 @@ struct AndroidScrcpyInputDriver: Sendable {
     }
 
     private func tap(at point: NormalizedPoint) async throws {
+        guard touchScreen == nil else {
+            try await touch(.down, at: point)
+            try await sleep(AndroidScrcpyUHIDTouchScreen.tapNanoseconds)
+            return try await touch(.up, at: point)
+        }
         let target = try await controlTarget()
         try await target.send(Self.encoded([
             try Self.touchMessage(.down, at: point, in: target.videoPixelSize),
@@ -217,12 +248,41 @@ struct AndroidScrcpyInputDriver: Sendable {
         ]))
     }
 
+    /// The control connection a finger goes to, with the touch screen plugged when it needs one.
+    private func touchTarget() async throws -> AndroidStreamControlTarget {
+        guard let touchScreen else { return try await controlTarget() }
+        return try await plug(
+            AndroidScrcpyUHIDTouchScreen.create,
+            settleNanoseconds: AndroidScrcpyUHIDTouchScreen.settleNanoseconds,
+            channels: touchScreen.channels
+        )
+    }
+
+    /// One frame of fingers: a report of Trail's touch screen, or one injected touch per finger.
+    private func send(_ fingers: [Finger], to target: AndroidStreamControlTarget) async throws {
+        guard let touchScreen else {
+            return try await target.send(Self.encoded(fingers.map {
+                try Self.touchMessage($0.action, pointerID: $0.pointerID, at: $0.point, in: target.videoPixelSize)
+            }))
+        }
+        let report = try AndroidScrcpyUHIDTouchScreen.report(fingers.map { finger in
+            let (x, y) = touchScreen.display?.nativeNormalized(x: finger.point.x, y: finger.point.y)
+                ?? (finger.point.x, finger.point.y)
+            return AndroidScrcpyUHIDTouchScreen.Finger(
+                id: UInt8(exactly: finger.pointerID) ?? 0,
+                isDown: finger.action == .down || finger.action == .move,
+                x: x,
+                y: y
+            )
+        })
+        try await target.send(Self.encoded([.uhidInput(id: AndroidScrcpyUHIDTouchScreen.id, report: report)]))
+    }
+
     private func touch(
         _ action: AndroidScrcpyControlMessage.TouchAction,
         at point: NormalizedPoint
     ) async throws {
-        let target = try await controlTarget()
-        try await target.send(Self.encoded([try Self.touchMessage(action, at: point, in: target.videoPixelSize)]))
+        try await send([Finger(action: action, point: point)], to: try await touchTarget())
     }
 
     private func move(
@@ -297,7 +357,7 @@ struct AndroidScrcpyInputDriver: Sendable {
     /// first shortcut of each control connection.
     func sendTalkBackShortcut(
         _ shortcut: AndroidTalkBackShortcut,
-        keyboards: AndroidScrcpyUHIDKeyboardChannels
+        keyboards: AndroidScrcpyUHIDChannels
     ) async throws {
         let reports = try AndroidUHIDKeyboard.reports(for: shortcut)
         let target = try await plugKeyboard(keyboards: keyboards)
@@ -307,18 +367,30 @@ struct AndroidScrcpyInputDriver: Sendable {
         }
     }
 
-    /// Plugs Trail's UHID keyboard into the current control connection if it has none, and
-    /// answers that connection. The keys go to the connection that has the keyboard: a mirror
-    /// that reconnects while the keyboard settles gets its own keyboard before any key.
     @discardableResult
-    func plugKeyboard(keyboards: AndroidScrcpyUHIDKeyboardChannels) async throws -> AndroidStreamControlTarget {
+    func plugKeyboard(keyboards: AndroidScrcpyUHIDChannels) async throws -> AndroidStreamControlTarget {
+        try await plug(
+            AndroidScrcpyUHIDKeyboard.create,
+            settleNanoseconds: AndroidScrcpyUHIDKeyboard.settleNanoseconds,
+            channels: keyboards
+        )
+    }
+
+    /// Plugs one of Trail's UHID devices into the current control connection if it has none, and
+    /// answers that connection. Its input goes to the connection that has the device: a mirror
+    /// that reconnects while the device settles gets its own before any input.
+    private func plug(
+        _ create: AndroidScrcpyControlMessage,
+        settleNanoseconds: UInt64,
+        channels: AndroidScrcpyUHIDChannels
+    ) async throws -> AndroidStreamControlTarget {
         let clock = clock
         var target = try await controlTarget()
         while true {
             let plugged = target
-            try await keyboards.ensureKeyboard(on: plugged.channel) {
-                try await plugged.send(Self.encoded([AndroidScrcpyUHIDKeyboard.create]))
-                let (deadline, overflow) = clock.now().addingReportingOverflow(AndroidScrcpyUHIDKeyboard.settleNanoseconds)
+            try await channels.ensureDevice(on: plugged.channel) {
+                try await plugged.send(Self.encoded([create]))
+                let (deadline, overflow) = clock.now().addingReportingOverflow(settleNanoseconds)
                 try await clock.sleep(untilMonotonicNanoseconds: overflow ? UInt64.max : deadline)
             }
             target = try await controlTarget()
@@ -327,7 +399,8 @@ struct AndroidScrcpyInputDriver: Sendable {
     }
 
     /// Two fingers moved together over scrcpy's control socket: TalkBack scrolls a page with it
-    /// (D11: internal to the screen reader's `scroll*` commands).
+    /// (internal to the screen reader's `scroll*` commands). Always injected: a scroll past the
+    /// reader is for the app.
     func twoFingerSwipe(from: NormalizedPoint, to: NormalizedPoint, nanoseconds: UInt64) async throws {
         let target = try await controlTarget()
         let gap = 0.08

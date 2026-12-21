@@ -341,8 +341,7 @@ extension AndroidDeviceSessionConnection:
     }
 
     package func talkBackMoveCursor(to point: NormalizedPoint) async throws -> AndroidTalkBackCursorMove {
-        // A finger through scrcpy is injected: it skips TalkBack's touch exploration and activates
-        // the element (measured on a moto g54). The Runner sets the accessibility focus instead.
+        // The Runner sets the accessibility focus itself: no touch for TalkBack to interpret.
         .accessibilityFocus(focused: try await focusScreenReader(at: point))
     }
 
