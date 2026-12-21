@@ -764,7 +764,12 @@ actor AndroidDeviceSessionConnection:
                 if let command = AndroidLockScreenKeys.shellCommand(for: action) {
                     return try await typeOnLockScreen(command)
                 }
-                return try await performOverScrcpy(action, driver: readerTouchDriver())
+                switch action {
+                case .tap, .doubleTap, .longPress, .swipe, .drag:
+                    return try await performOverScrcpy(action, driver: readerTouchDriver())
+                default:
+                    return try await performOverScrcpy(action)
+                }
             }
             // With TalkBack exploring by touch, finger gestures go through Trail's touch screen so
             // TalkBack sees them, just as on a real finger.

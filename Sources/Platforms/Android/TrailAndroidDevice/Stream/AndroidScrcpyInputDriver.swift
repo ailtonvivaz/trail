@@ -45,7 +45,7 @@ struct AndroidScrcpyInputDriver: Sendable {
             try await tap(at: point)
         case let .longPress(point, duration):
             try await touch(.down, at: point)
-            try await sleep(duration.milliseconds * 1_000_000)
+            try await hold(at: point, nanoseconds: duration.milliseconds * 1_000_000)
             try await touch(.up, at: point)
         case let .swipe(from, to, duration):
             try await touch(.down, at: from)
@@ -53,7 +53,7 @@ struct AndroidScrcpyInputDriver: Sendable {
             try await touch(.up, at: to)
         case let .drag(from, to, holdDuration, moveDuration):
             try await touch(.down, at: from)
-            try await sleep(holdDuration.milliseconds * 1_000_000)
+            try await hold(at: from, nanoseconds: holdDuration.milliseconds * 1_000_000)
             try await move(from: from, to: to, nanoseconds: moveDuration.milliseconds * 1_000_000)
             try await touch(.up, at: to)
         case let .typeFocused(text):
@@ -238,7 +238,7 @@ struct AndroidScrcpyInputDriver: Sendable {
     private func tap(at point: NormalizedPoint) async throws {
         guard touchScreen == nil else {
             try await touch(.down, at: point)
-            try await sleep(AndroidScrcpyUHIDTouchScreen.tapNanoseconds)
+            try await hold(at: point, nanoseconds: AndroidScrcpyUHIDTouchScreen.tapNanoseconds)
             return try await touch(.up, at: point)
         }
         let target = try await controlTarget()
@@ -292,14 +292,30 @@ struct AndroidScrcpyInputDriver: Sendable {
     ) async throws {
         let steps = max(1, Int(nanoseconds / Self.moveStepNanoseconds))
         let stepNanoseconds = nanoseconds / UInt64(steps)
+        var last = from
         for step in 1 ... steps {
-            try await sleep(stepNanoseconds)
+            try await hold(at: last, nanoseconds: stepNanoseconds)
             let progress = Double(step) / Double(steps)
-            let point = try NormalizedPoint(
+            last = try NormalizedPoint(
                 x: from.x + (to.x - from.x) * progress,
                 y: from.y + (to.y - from.y) * progress
             )
-            try await touch(.move, at: point)
+            try await touch(.move, at: last)
+        }
+    }
+
+    /// Keeps the finger down at `point`. A wait that ends early (a cancelled action) lifts it
+    /// first: nothing else would, and the device would read it as held.
+    private func hold(at point: NormalizedPoint, nanoseconds: UInt64) async throws {
+        do {
+            try await sleep(nanoseconds)
+        } catch {
+            // Its own task: the lift has to go out although this one is cancelled.
+            let lift = await Task { try await touch(.up, at: point) }.result
+            if case let .failure(liftError) = lift {
+                AndroidLog.input.debug("scrcpy_finger_lift_failed \(error: liftError)")
+            }
+            throw error
         }
     }
 

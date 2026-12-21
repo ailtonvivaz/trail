@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import TrailRuntime
 
@@ -10,11 +11,11 @@ import TrailRuntime
 struct AndroidScrcpyUHIDTouchScreenTests {
     private let hub = ControlRecordingHub()
 
-    private func driver(display: ScreenDisplay? = nil) -> AndroidScrcpyInputDriver {
+    private func driver(display: ScreenDisplay? = nil, clock: any RuntimeClock = ImmediateClock()) -> AndroidScrcpyInputDriver {
         AndroidScrcpyInputDriver(
             streamHub: hub,
             geometry: { throw TrailError(code: .internal, message: "No geometry is read here.") },
-            clock: ImmediateClock(),
+            clock: clock,
             touchScreen: .init(channels: AndroidScrcpyUHIDChannels(), display: display)
         )
     }
@@ -54,6 +55,20 @@ struct AndroidScrcpyUHIDTouchScreenTests {
         #expect(firstFingers.dropLast().allSatisfy { $0[0] == 1 })
     }
 
+    @Test("A gesture cancelled with the finger down lifts it", arguments: [
+        PhysicalInputAction.tap(point: try! NormalizedPoint(x: 0, y: 1)),
+        .longPress(point: try! NormalizedPoint(x: 0, y: 1), duration: try! InputDuration(milliseconds: 500)),
+        .swipe(
+            from: try! NormalizedPoint(x: 0, y: 1), to: try! NormalizedPoint(x: 1, y: 1),
+            duration: try! InputDuration(milliseconds: 100)
+        ),
+    ])
+    func cancelledFingerLifts(action: PhysicalInputAction) async {
+        let clock = CancelledHoldClock()
+        await #expect(throws: CancellationError.self) { try await driver(clock: clock).perform(action) }
+        #expect(firstFingers == [[1, 0, 32767], [0, 0, 32767]])
+    }
+
     @Test("A turned interface maps the picture's point to the panel's", arguments: [
         (0, [1, 0, 32767]), (1, [1, 32767, 32767]), (2, [1, 32767, 0]), (3, [1, 0, 0]),
     ])
@@ -70,4 +85,14 @@ struct AndroidScrcpyUHIDTouchScreenTests {
 private struct ImmediateClock: RuntimeClock {
     func now() -> UInt64 { 0 }
     func sleep(untilMonotonicNanoseconds _: UInt64) async throws {}
+}
+
+/// Lets the touch screen settle, then cancels the first wait with a finger down.
+private final class CancelledHoldClock: RuntimeClock {
+    private let sleeps = Mutex(0)
+    func now() -> UInt64 { 0 }
+    func sleep(untilMonotonicNanoseconds _: UInt64) async throws {
+        let count = sleeps.withLock { $0 += 1; return $0 }
+        if count > 1 { throw CancellationError() }
+    }
 }
