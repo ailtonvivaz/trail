@@ -45,10 +45,14 @@ public struct DeviceCanvasLayout: Equatable {
     /// The gaps over and under the device in a window of its own: wider on an edge whose buttons
     /// stick out. A foldable's 3D model brings its buttons to the top edge in most poses and to any
     /// edge once turned, and its window never resizes on a fold: both.
+    /// A 2D shell's slot already keeps `verticalButtonRoom` over and under it for those buttons, so
+    /// that much of the wide gap is in the slot: the device is the same distance from the pill as a
+    /// foldable's model, whose room has none.
     public static func pillGaps(shell: DeviceDrawnShell?, foldable: Bool) -> (top: CGFloat, bottom: CGFloat) {
         let top = foldable || shell?.topButtons == true
         let bottom = foldable || shell?.bottomButtons == true
-        return (top ? pillGapWithButtons : pillGap, bottom ? pillGapWithButtons : pillGap)
+        let wide = pillGapWithButtons - (foldable ? 0 : shell?.verticalButtonRoom ?? 0)
+        return (top ? wide : pillGap, bottom ? wide : pillGap)
     }
 
     /// Held a quarter turn from how its pose stands (the tent and the laptop stand turned already),

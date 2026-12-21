@@ -63,7 +63,8 @@ struct DeviceCanvasWindowLayoutTests {
     @Test("An edge with buttons gets the wide gap; a foldable gets it on both edges")
     func pillGaps() {
         let sideways = DeviceDrawnShell(aspect: 2.1, buttonRoom: 0, verticalButtonRoom: 18, topButtons: true, bottomButtons: true)
-        #expect(DeviceCanvasLayout.pillGaps(shell: sideways, foldable: false) == (top: 40, bottom: 40))
+        // The shell's slot keeps 18 pt for the buttons already: 40 from the device all the same.
+        #expect(DeviceCanvasLayout.pillGaps(shell: sideways, foldable: false) == (top: 22, bottom: 22))
         let upright = DeviceDrawnShell(aspect: 0.46, buttonRoom: 18)
         #expect(DeviceCanvasLayout.pillGaps(shell: upright, foldable: false) == (top: 10, bottom: 10))
         #expect(DeviceCanvasLayout.pillGaps(shell: nil, foldable: true) == (top: 40, bottom: 40))
