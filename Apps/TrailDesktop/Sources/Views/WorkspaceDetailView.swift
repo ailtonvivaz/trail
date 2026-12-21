@@ -72,6 +72,12 @@ struct WorkspaceDetailView: View {
             set: { workspace.applications.pendingConfirmation = $0 }
         ))
         .errorAlert(error: presentedError.wrappedValue) { presentedError.wrappedValue = nil }
+        .sheet(isPresented: Binding(
+            get: { workspace.showsScreenReaderShortcuts },
+            set: { workspace.showsScreenReaderShortcuts = $0 }
+        )) {
+            ScreenReaderShortcutsSheet(workspace: workspace)
+        }
     }
 
     private var screenshotExporterPresented: Binding<Bool> {

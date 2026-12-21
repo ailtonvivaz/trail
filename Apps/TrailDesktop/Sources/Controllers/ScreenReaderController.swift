@@ -31,8 +31,8 @@ struct ScreenReaderSpeechEntry: Identifiable, Hashable, Sendable {
 }
 
 /// The device's real screen reader in the inspector: its state, the element under
-/// its cursor, the commands and what it says. State, cursor and speech come by observation topic
-/// while the tool is open: a switch, a command or a touch made anywhere (CLI,
+/// its cursor, the commands and what it says. The state comes by observation topic while the device is
+/// in use, so its shortcuts work with the tool closed; cursor and speech, while the tool is open: a switch, a command or a touch made anywhere (CLI,
 /// MCP, another Desktop, the device) shows here. Command receipts and the speech topic can deliver
 /// the same phrase. Its mark identifies it within one journal, and a group shares one row.
 @MainActor
@@ -81,6 +81,12 @@ final class ScreenReaderController {
     private var cursorFollowError: PresentationError?
     /// Runs when the reader turns on or off, so the capability report can be read again.
     @ObservationIgnored var onEnabledChange: (() -> Void)?
+    /// A shortcut failed with the tool closed, where `lastError` does not show.
+    @ObservationIgnored var onHiddenError: ((PresentationError) -> Void)?
+    /// Arrows alone drive the reader instead of the device's keyboard. Off whenever the reader is.
+    private(set) var isQuickNavOn = false
+    /// Whether the tool is open: only then are the cursor and the speech followed.
+    private var isShown = false
     private var isReconfiguringReads = false
     /// The last command's receipt says the reader did not react (`effect` `none`): neither the
     /// cursor nor the speech changed, so it may not have received the command.
@@ -99,7 +105,7 @@ final class ScreenReaderController {
     /// until the capability report arrives the topics are followed and a failure shows as the error.
     private var readsSpeech = true
     private var readsCursor = true
-    /// Follows the `screenReader` topic while the tool is shown.
+    /// Follows the `screenReader` topic while the device is in use.
     private var stateTask: Task<Void, Never>?
     /// Follow the `screenReaderSpeech` and `screenReaderCursor` topics while the reader is on.
     private var speechTask: Task<Void, Never>?
@@ -154,6 +160,24 @@ final class ScreenReaderController {
 
     /// The tool is shown: follow the reader's state and, with the reader on, its cursor and speech.
     func activate() async {
+        isShown = true
+        await followState()
+        if isEnabled, availability == .ready { await startFollowing(revision: lifecycleRevision) }
+    }
+
+    /// The tool is hidden: only the state is followed, for the shortcuts.
+    func deactivate() async {
+        guard isShown else { return }
+        isShown = false
+        lastError = nil
+        lastCommandHadNoEffect = false
+        await stopFollowing()
+        // Shown again while the subscriptions ended.
+        if isShown, isEnabled, availability == .ready { await startFollowing(revision: lifecycleRevision) }
+    }
+
+    /// The device is in use: follow whether its reader is on.
+    func followState() async {
         guard availability == .idle || isFailed else { return }
         await stopFollowingState()
         lifecycleRevision &+= 1
@@ -173,9 +197,11 @@ final class ScreenReaderController {
         }
     }
 
-    /// The tool is hidden or the device goes away. The reader stays as it is.
+    /// The device goes away. The reader stays as it is.
     func stop() async {
         lifecycleRevision &+= 1
+        isShown = false
+        isQuickNavOn = false
         await stopFollowingState()
         await stopFollowing()
         availability = .idle
@@ -212,7 +238,7 @@ final class ScreenReaderController {
                     if self.nextSpeechRate == nil { self.observedSpeechRateDuringWrite = .some(reading.speechRate) }
                 } catch {
                     guard revision == self.lifecycleRevision else { return }
-                    self.lastError = PresentationError.map(error)
+                    self.report(error)
                 }
             }
             guard let self, revision == self.lifecycleRevision else { return }
@@ -237,7 +263,7 @@ final class ScreenReaderController {
                 captionPanel = reading.captionPanel
             } catch {
                 guard revision == lifecycleRevision else { return }
-                lastError = PresentationError.map(error)
+                report(error)
             }
         }
     }
@@ -289,9 +315,46 @@ final class ScreenReaderController {
                 await updateCursor(receipt.cursor, revision: revision)
             } catch {
                 guard revision == lifecycleRevision, isNewest() else { return }
-                lastError = PresentationError.map(error)
+                report(error)
             }
         }
+    }
+
+    // MARK: Shortcuts
+
+    func setQuickNav(_ on: Bool) {
+        isQuickNavOn = on && isEnabled
+    }
+
+    /// Moves the rate by one tenth of its range, from the value being applied if there is one.
+    func stepSpeechRate(up: Bool) {
+        guard let speechRate else { return }
+        let step = max((speechRate.maximum - speechRate.minimum) / 10, speechRate.step)
+        setSpeechRate((pendingSpeechRate ?? speechRate.value) + (up ? step : -step))
+    }
+
+    /// The reader speaks an item when its cursor lands on it: move the cursor to where it already is.
+    func speakItem() {
+        guard isEnabled, pendingEnabled == nil else { return }
+        lastError = nil
+        let revision = lifecycleRevision
+        Task {
+            do {
+                let reading = try await service.readScreenReader(deviceID: deviceID, .cursor, since: nil)
+                guard revision == lifecycleRevision, let elementID = reading.cursor?.elementID else { return }
+                let receipt = try await service.moveScreenReaderCursor(deviceID: deviceID, to: .element(id: elementID))
+                guard revision == lifecycleRevision else { return }
+                append(receipt.utterances)
+            } catch {
+                guard revision == lifecycleRevision else { return }
+                report(error)
+            }
+        }
+    }
+
+    private func report(_ error: any Error) {
+        let error = PresentationError.map(error)
+        if isShown { lastError = error } else { onHiddenError?(error) }
     }
 
     func clearSpeech() {
@@ -342,19 +405,20 @@ final class ScreenReaderController {
         if state.enabled {
             await startFollowing(revision: revision)
         } else {
+            isQuickNavOn = false
             await stopFollowing()
         }
     }
 
     /// Speech from now on: older phrases belong to before the reader was followed.
     private func startFollowing(revision: UInt64) async {
-        guard speechTask == nil, cursorTask == nil, readsSpeech || readsCursor else { return }
+        guard isShown, speechTask == nil, cursorTask == nil, readsSpeech || readsCursor else { return }
         resetSpeechMarks()
         let followSpeech = readsSpeech
         let followCursor = readsCursor
         let speech = followSpeech ? await service.observeScreenReaderSpeech(deviceID: deviceID) : nil
         let cursor = followCursor ? await service.observeScreenReaderCursor(deviceID: deviceID) : nil
-        guard revision == lifecycleRevision, isEnabled, speechTask == nil, cursorTask == nil else { return }
+        guard revision == lifecycleRevision, isShown, isEnabled, speechTask == nil, cursorTask == nil else { return }
         if let speech {
             speechTask = speechFollowing(speech, revision: revision)
         }
@@ -547,6 +611,7 @@ final class ScreenReaderController {
     private func updateCursor(_ cursor: ScreenReaderCursor?, revision: UInt64) async {
         // VoiceOver says its rotor option with the cursor; TalkBack only when it changes.
         if let rotor = cursor?.rotor { rotorOption = rotor }
+        guard isShown else { return }
         let changed = cursor?.elementID != self.cursor?.elementID
         self.cursor = cursor
         guard changed else { return }

@@ -192,12 +192,15 @@ struct DeviceStatusPill: View {
                             applicationName: workspace.applications.selectedApplication?.name ?? crash.processName,
                             crashes: workspace.crashes
                         )
+                    } else if workspace.screenReader.isQuickNavOn {
+                        ScreenReaderQuickNavPill(workspace: workspace)
                     }
                 }
             }
         }
         .transition(.move(edge: .top).combined(with: .opacity))
         .animation(.snappy(duration: 0.2), value: workspace.crashes.alert?.id)
+        .animation(.snappy(duration: 0.2), value: workspace.screenReader.isQuickNavOn)
     }
 }
 

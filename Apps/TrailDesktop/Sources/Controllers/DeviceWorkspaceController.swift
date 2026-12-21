@@ -58,6 +58,8 @@ final class DeviceWorkspaceController {
     /// The Desktop asks before restarting: open apps close and a locked Android asks for its PIN.
     /// The CLI and MCP restart directly.
     private(set) var restartDeviceConfirmationRequested = false
+    /// The sheet that lists the screen reader's keyboard shortcuts.
+    var showsScreenReaderShortcuts = false
     /// The restart began under a live mirror (a device that restarts inside its Session): the
     /// stream stays open under the restarting card, so the device is back without reconnecting.
     private(set) var restartKeepsMirror = false
@@ -345,6 +347,7 @@ final class DeviceWorkspaceController {
         }
         crashes.setTarget(applicationID: applications.selectedApplicationID)
         screenReader.onEnabledChange = { [toolAvailability] in toolAvailability.refresh() }
+        screenReader.onHiddenError = { [weak self] error in self?.presentedError = error }
         // The reader's speech and cursor are followed where the daemon reports their reads ready.
         toolAvailability.observeReports { [screenReader] availability in
             let capability = ToolCapabilityID.screenReader.rawValue
@@ -1302,6 +1305,27 @@ final class DeviceWorkspaceController {
         }
     }
 
+    /// The Screen Reader menu and its keys.
+    func run(_ shortcut: ScreenReaderShortcut) {
+        if shortcut == .shortcutList {
+            showsScreenReaderShortcuts = true
+            return
+        }
+        guard isReady, screenReader.isEnabled, !refusesKeyInput() else { return }
+        if let command = shortcut.command {
+            screenReader.perform(command)
+            return
+        }
+        switch shortcut {
+        case .speakItem: screenReader.speakItem()
+        case .captionPanel: screenReader.captionPanel.map { screenReader.setCaptionPanel(!$0) }
+        case .increaseSpeechRate: screenReader.stepSpeechRate(up: true)
+        case .decreaseSpeechRate: screenReader.stepSpeechRate(up: false)
+        case .home: home()
+        default: break
+        }
+    }
+
     func home() {
         runInputOperation { [screenCommandSender] in
             try await screenCommandSender.sendCommand(.home)
@@ -1701,6 +1725,7 @@ final class DeviceWorkspaceController {
                 applications.start()
                 foldDriver.start()
                 toolAvailability.refresh()
+                await screenReader.followState()
                 // Only a device in the user's hand has a sensor that fights a turn from Trail.
                 if device.isPhysical { rotationLock.start() }
                 if probe.deviceLock?.holdsSessionBack == true {
@@ -1787,6 +1812,7 @@ final class DeviceWorkspaceController {
                 applications.start()
                 foldDriver.refresh()
                 toolAvailability.refresh()
+                await screenReader.followState()
                 return
             }
             DesktopLog.runtime.debug(

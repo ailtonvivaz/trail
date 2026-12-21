@@ -44,6 +44,7 @@ struct MirrorInputSurface: ViewModifier {
     /// point off the screen.
     @State private var entryWait: CGPoint?
     @State private var textPump = ScreenTextPump()
+    @State private var quickNav = ScreenReaderQuickNav()
     @FocusState private var mirrorFocused: Bool
 
     func body(content: Content) -> some View {
@@ -55,7 +56,9 @@ struct MirrorInputSurface: ViewModifier {
             // is the affordance, so the system focus ring would only frame the stream.
             .focusEffectDisabled()
             .focused($mirrorFocused)
-            .onKeyPress(phases: [.down, .repeat], action: handleKeyPress)
+            .onKeyPress(phases: .all, action: handleKeyPress)
+            // The releases of the keys held now go to whoever takes the keyboard.
+            .onChange(of: mirrorFocused) { _, _ in quickNav.reset() }
             .gesture(inputGesture)
             .pointerStyle(touchPointerStyle)
             .onContinuousHover { phase in
@@ -359,6 +362,8 @@ struct MirrorInputSurface: ViewModifier {
         else { return .ignored }
         if workspace.refusesKeyInput() { return .handled }
         guard workspace.isReady else { return .ignored }
+        if handleQuickNav(press) { return .handled }
+        guard press.phase != .up else { return .ignored }
         guard let input = ScreenKeyboardInputMapper.input(
             key: press.key,
             characters: press.characters,
@@ -395,6 +400,22 @@ struct MirrorInputSurface: ViewModifier {
             return .handled
         }
         return .handled
+    }
+
+    /// Whether Quick Nav took the key; the ones it leaves go to the device's keyboard.
+    private func handleQuickNav(_ press: KeyPress) -> Bool {
+        let reader = workspace.screenReader
+        guard reader.isEnabled, let arrow = ScreenReaderArrow(press.key) else { return false }
+        let outcome = press.phase == .up
+            ? quickNav.released(arrow, isOn: reader.isQuickNavOn)
+            : quickNav.pressed(arrow, modifiers: press.modifiers, isOn: reader.isQuickNavOn)
+        switch outcome {
+        case .passThrough: return false
+        case .taken: break
+        case .toggle: reader.setQuickNav(!reader.isQuickNavOn)
+        case let .run(command): reader.perform(command)
+        }
+        return true
     }
 
     @MainActor

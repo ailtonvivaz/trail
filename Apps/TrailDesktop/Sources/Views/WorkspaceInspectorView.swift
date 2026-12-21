@@ -290,7 +290,7 @@ struct WorkspaceInspectorView: View {
         if selection == .screenReader {
             await workspace.screenReader.activate()
         } else {
-            await workspace.screenReader.stop()
+            await workspace.screenReader.deactivate()
         }
         if selection == .deepLinks {
             workspace.deepLinks.setTarget(
