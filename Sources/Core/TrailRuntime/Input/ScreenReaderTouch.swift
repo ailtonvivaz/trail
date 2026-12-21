@@ -89,21 +89,14 @@ extension ScreenReaderTouch {
 /// - still down at the end of the window: the finger goes down where it is now and follows live (exploring,
 ///   or touch and hold).
 ///
-/// Several fingers, and every gesture with the reader off, pass as they come.
+/// Several fingers, and every gesture with the reader off, pass as they come. A gesture's first frame waits
+/// for `decide` (the reader state is read asynchronously); frames that arrive meanwhile wait with it, so the
+/// device always gets them in order. What reaches the device is numbered from one, as a provider requires.
 struct ScreenReaderPointerShaper: Sendable {
     /// An event to send, `offsetNanoseconds` after the decision.
     struct Timed: Sendable, Hashable {
         let event: InteractivePointerEvent
         let offsetNanoseconds: UInt64
-    }
-
-    enum Output: Sendable, Hashable {
-        /// Send the event now.
-        case pass
-        /// Send nothing yet.
-        case hold
-        /// Send these, in order, each at its offset.
-        case send([Timed])
     }
 
     /// A finger that moved less than this (normalized) is a tap.
@@ -117,80 +110,132 @@ struct ScreenReaderPointerShaper: Sendable {
         var farthest = 0.0
     }
 
-    private var held: [String: Held] = [:]
-
-    /// When a held gesture decides it explores, without a new event: `nil` when nothing is held.
-    func deadline(of gestureID: String) -> UInt64? {
-        held[gestureID].map { $0.beganAt &+ ScreenReaderTouch.swipeWindowNanoseconds }
+    private enum Gesture: Sendable {
+        /// The first frame came; the reader state is being read. Frames wait here in order.
+        case deciding(beganAt: UInt64, frames: [(InteractivePointerEvent, UInt64)])
+        case held(Held)
+        /// Down on the device and following live; frames are renumbered from `next`.
+        case live(next: UInt64)
     }
 
-    mutating func receive(_ event: InteractivePointerEvent, at now: UInt64, readerReaches: Bool) throws -> Output {
-        guard var gesture = held[event.gestureID] else {
-            guard event.phase == .began, event.fingerCount == 1, readerReaches else { return .pass }
-            held[event.gestureID] = Held(began: event, beganAt: now, last: event)
-            return .hold
+    private var gestures: [String: Gesture] = [:]
+
+    /// Whether this frame starts a gesture that waits for `decide`.
+    func isDeciding(_ gestureID: String) -> Bool {
+        if case .deciding = gestures[gestureID] { return true }
+        return false
+    }
+
+    /// When a held gesture decides it explores, without a new frame: `nil` when nothing is held.
+    func deadline(of gestureID: String) -> UInt64? {
+        switch gestures[gestureID] {
+        case let .deciding(beganAt, _): beganAt &+ ScreenReaderTouch.swipeWindowNanoseconds
+        case let .held(held): held.beganAt &+ ScreenReaderTouch.swipeWindowNanoseconds
+        case .live, nil: nil
         }
-        guard event.fingerCount == 1 else {
-            // A second finger: the gesture is no longer the reader's one-finger swipe or tap.
-            held[event.gestureID] = nil
-            return .send([Timed(event: gesture.began, offsetNanoseconds: 0), Timed(event: event, offsetNanoseconds: 0)])
+    }
+
+    /// The frames to send now for `event`: none while its gesture waits.
+    mutating func receive(_ event: InteractivePointerEvent, at now: UInt64) throws -> [Timed] {
+        switch gestures[event.gestureID] {
+        case nil:
+            guard event.phase == .began, event.fingerCount == 1 else { return [Timed(event: event, offsetNanoseconds: 0)] }
+            gestures[event.gestureID] = .deciding(beganAt: now, frames: [(event, now)])
+            return []
+        case let .deciding(beganAt, frames):
+            gestures[event.gestureID] = .deciding(beganAt: beganAt, frames: frames + [(event, now)])
+            return []
+        case let .live(next):
+            gestures[event.gestureID] = event.isFinal ? nil : .live(next: next &+ 1)
+            return [Timed(event: try Self.renumbered(event, next), offsetNanoseconds: 0)]
+        case let .held(held):
+            return try advance(held, with: event, at: now)
         }
-        gesture.farthest = max(gesture.farthest, Self.distance(gesture.began.point, event.point))
-        gesture.last = event
-        let elapsed = now &- gesture.beganAt
-        switch event.phase {
-        case .began, .moved:
-            guard elapsed >= ScreenReaderTouch.swipeWindowNanoseconds else {
-                held[event.gestureID] = gesture
-                return .hold
-            }
-            held[event.gestureID] = nil
-            return .send([Timed(event: try Self.began(event), offsetNanoseconds: 0)])
-        case .cancelled:
-            // Nothing reached the device: nothing to lift.
-            held[event.gestureID] = nil
-            return .send([])
-        case .ended:
-            held[event.gestureID] = nil
-            if elapsed >= ScreenReaderTouch.swipeWindowNanoseconds {
-                // Decided late (no event came in between): a touch and hold where it lifted.
-                return .send([
-                    Timed(event: try Self.began(event), offsetNanoseconds: 0),
-                    Timed(event: event, offsetNanoseconds: elapsed &- ScreenReaderTouch.swipeWindowNanoseconds),
-                ])
-            }
-            guard gesture.farthest >= Self.tapDistance else {
-                return .send([
-                    Timed(event: gesture.began, offsetNanoseconds: 0),
-                    Timed(event: event, offsetNanoseconds: elapsed),
-                ])
-            }
-            return .send(try Self.swipe(from: gesture.began, to: event))
+    }
+
+    /// The reader state is known: the waiting frames go as they came (reader off) or are shaped.
+    mutating func decide(_ gestureID: String, readerReaches: Bool) throws -> [Timed] {
+        guard case let .deciding(beganAt, frames) = gestures[gestureID], let first = frames.first else { return [] }
+        gestures[gestureID] = nil
+        guard readerReaches else { return frames.map { Timed(event: $0.0, offsetNanoseconds: 0) } }
+        let held = Held(began: first.0, beganAt: beganAt, last: first.0)
+        gestures[gestureID] = .held(held)
+        var sends: [Timed] = []
+        for (frame, at) in frames.dropFirst() {
+            sends += try receive(frame, at: at)
         }
+        return sends
     }
 
     /// The window ran out with the finger still down: it goes down where it is now.
     mutating func expire(_ gestureID: String, at now: UInt64) throws -> [Timed] {
-        guard let gesture = held[gestureID], now &- gesture.beganAt >= ScreenReaderTouch.swipeWindowNanoseconds else {
-            return []
+        guard case let .held(held) = gestures[gestureID],
+              now &- held.beganAt >= ScreenReaderTouch.swipeWindowNanoseconds
+        else { return [] }
+        gestures[gestureID] = .live(next: 2)
+        return [Timed(event: try Self.began(held.last), offsetNanoseconds: 0)]
+    }
+
+    private mutating func advance(_ held: Held, with event: InteractivePointerEvent, at now: UInt64) throws -> [Timed] {
+        var held = held
+        let gestureID = event.gestureID
+        guard event.fingerCount == 1 else {
+            // A second finger: no longer the reader's one-finger swipe or tap; it goes live as it is.
+            gestures[gestureID] = event.isFinal ? nil : .live(next: 3)
+            return [
+                Timed(event: try Self.renumbered(held.began, 1), offsetNanoseconds: 0),
+                Timed(event: try Self.renumbered(event, 2), offsetNanoseconds: 0),
+            ]
         }
-        held[gestureID] = nil
-        return [Timed(event: try Self.began(gesture.last), offsetNanoseconds: 0)]
+        held.farthest = max(held.farthest, Self.distance(held.began.point, event.point))
+        held.last = event
+        let elapsed = now &- held.beganAt
+        switch event.phase {
+        case .began, .moved:
+            guard elapsed >= ScreenReaderTouch.swipeWindowNanoseconds else {
+                gestures[gestureID] = .held(held)
+                return []
+            }
+            gestures[gestureID] = .live(next: 2)
+            return [Timed(event: try Self.began(event), offsetNanoseconds: 0)]
+        case .cancelled:
+            // Nothing reached the device: nothing to lift.
+            gestures[gestureID] = nil
+            return []
+        case .ended:
+            gestures[gestureID] = nil
+            if elapsed >= ScreenReaderTouch.swipeWindowNanoseconds {
+                // The window ran out with no frame in between: a touch and hold where it lifted.
+                return [
+                    Timed(event: try Self.began(event), offsetNanoseconds: 0),
+                    Timed(
+                        event: try Self.renumbered(event, 2),
+                        offsetNanoseconds: elapsed &- ScreenReaderTouch.swipeWindowNanoseconds
+                    ),
+                ]
+            }
+            guard held.farthest >= Self.tapDistance else {
+                return [
+                    Timed(event: try Self.renumbered(held.began, 1), offsetNanoseconds: 0),
+                    Timed(event: try Self.renumbered(event, 2), offsetNanoseconds: elapsed),
+                ]
+            }
+            return try Self.swipe(from: held.began, to: event)
+        }
     }
 
     private static func began(_ event: InteractivePointerEvent) throws -> InteractivePointerEvent {
-        try InteractivePointerEvent(
-            gestureID: event.gestureID,
-            sequence: event.sequence,
-            phase: .began,
-            point: event.point
-        )
+        try InteractivePointerEvent(gestureID: event.gestureID, sequence: 1, phase: .began, point: event.point)
+    }
+
+    private static func renumbered(_ event: InteractivePointerEvent, _ sequence: UInt64) throws -> InteractivePointerEvent {
+        try InteractivePointerEvent(gestureID: event.gestureID, sequence: sequence, contacts: event.contacts)
     }
 
     /// From where the finger went down to where it lifted, in a straight line at a person's speed.
     private static func swipe(from began: InteractivePointerEvent, to ended: InteractivePointerEvent) throws -> [Timed] {
         let step = ScreenReaderTouch.swipeMilliseconds * 1_000_000 / swipeSteps
-        var timed = [Timed(event: began, offsetNanoseconds: 0)]
+        var timed = [Timed(event: try renumbered(began, 1), offsetNanoseconds: 0)]
         for index in 1 ..< swipeSteps {
             let share = Double(index) / Double(swipeSteps)
             let point = try NormalizedPoint(
@@ -200,14 +245,14 @@ struct ScreenReaderPointerShaper: Sendable {
             timed.append(Timed(
                 event: try InteractivePointerEvent(
                     gestureID: began.gestureID,
-                    sequence: began.sequence &+ index,
+                    sequence: 1 + index,
                     phase: .moved,
                     point: point
                 ),
                 offsetNanoseconds: step * index
             ))
         }
-        timed.append(Timed(event: ended, offsetNanoseconds: step * swipeSteps))
+        timed.append(Timed(event: try renumbered(ended, 1 + swipeSteps), offsetNanoseconds: step * swipeSteps))
         return timed
     }
 

@@ -94,25 +94,21 @@ struct ScreenReaderTouchTests {
     @Test("A one-finger drag that lifts within the window reaches the reader as a person's swipe")
     func quickDragIsASwipe() throws {
         var shaper = ScreenReaderPointerShaper()
-        let began = try Self.pointer(1, .began, x: 0.3)
-        let moved = try Self.pointer(2, .moved, x: 0.5)
-        let ended = try Self.pointer(3, .ended, x: 0.75)
+        #expect(try shaper.receive(try Self.pointer(1, .began, x: 0.3), at: 0) == [])
+        // Frames that come while the reader state is read wait with the first one.
+        #expect(try shaper.receive(try Self.pointer(2, .moved, x: 0.5), at: 120_000_000) == [])
+        #expect(try shaper.decide(Self.gestureID, readerReaches: true) == [])
 
-        #expect(try shaper.receive(began, at: 0, readerReaches: true) == .hold)
-        #expect(try shaper.receive(moved, at: 120_000_000, readerReaches: false) == .hold)
-        let output = try shaper.receive(ended, at: 280_000_000, readerReaches: false)
-        guard case let .send(sent) = output else {
-            Issue.record("the drag was not sent: \(output)")
-            return
-        }
-        // Points to a millionth of the screen, the precision the timeline keeps.
-        #expect(sent.map { [$0.event.phase.rawValue, "\(($0.event.point.x * 1e6).rounded())", "\($0.offsetNanoseconds)"] } == [
-            ["began", "300000.0", "0"],
-            ["moved", "390000.0", "20000000"],
-            ["moved", "480000.0", "40000000"],
-            ["moved", "570000.0", "60000000"],
-            ["moved", "660000.0", "80000000"],
-            ["ended", "750000.0", "100000000"],
+        let sent = try shaper.receive(try Self.pointer(9, .ended, x: 0.75), at: 280_000_000)
+
+        // Numbered from one; points to a millionth of the screen, the precision the timeline keeps.
+        #expect(Self.described(sent) == [
+            "1 began 300000 0",
+            "2 moved 390000 20000000",
+            "3 moved 480000 40000000",
+            "4 moved 570000 60000000",
+            "5 moved 660000 80000000",
+            "6 ended 750000 100000000",
         ])
         #expect(shaper.deadline(of: Self.gestureID) == nil)
     }
@@ -120,51 +116,63 @@ struct ScreenReaderTouchTests {
     @Test("A tap reaches the reader with its own length, so two make a double tap")
     func tapKeepsItsLength() throws {
         var shaper = ScreenReaderPointerShaper()
-        let began = try Self.pointer(1, .began, x: 0.5)
-        let ended = try Self.pointer(2, .ended, x: 0.5)
+        #expect(try shaper.receive(try Self.pointer(1, .began, x: 0.5), at: 0) == [])
+        #expect(try shaper.decide(Self.gestureID, readerReaches: true) == [])
 
-        #expect(try shaper.receive(began, at: 0, readerReaches: true) == .hold)
-        #expect(try shaper.receive(ended, at: 80_000_000, readerReaches: false) == .send([
-            .init(event: began, offsetNanoseconds: 0),
-            .init(event: ended, offsetNanoseconds: 80_000_000),
-        ]))
+        let sent = try shaper.receive(try Self.pointer(4, .ended, x: 0.5), at: 80_000_000)
+
+        #expect(Self.described(sent) == ["1 began 500000 0", "2 ended 500000 80000000"])
     }
 
-    @Test("A finger still down after the window goes down where it is and explores live")
+    @Test("A finger still down after the window goes down where it is and explores live, numbered from one")
     func slowDragExplores() throws {
         var shaper = ScreenReaderPointerShaper()
         let window = ScreenReaderTouch.swipeWindowNanoseconds
-        #expect(try shaper.receive(try Self.pointer(1, .began, x: 0.3), at: 0, readerReaches: true) == .hold)
+        #expect(try shaper.receive(try Self.pointer(1, .began, x: 0.3), at: 0) == [])
+        #expect(try shaper.decide(Self.gestureID, readerReaches: true) == [])
         #expect(shaper.deadline(of: Self.gestureID) == window)
-        #expect(try shaper.receive(try Self.pointer(2, .moved, x: 0.35), at: window / 2, readerReaches: false) == .hold)
-        #expect(try shaper.receive(try Self.pointer(3, .moved, x: 0.4), at: window, readerReaches: false) == .send([
-            .init(event: try Self.pointer(3, .began, x: 0.4), offsetNanoseconds: 0),
-        ]))
-        #expect(try shaper.receive(try Self.pointer(4, .moved, x: 0.45), at: window + 1, readerReaches: false) == .pass)
-        #expect(try shaper.receive(try Self.pointer(5, .ended, x: 0.45), at: window + 2, readerReaches: false) == .pass)
+        #expect(try shaper.receive(try Self.pointer(2, .moved, x: 0.35), at: window / 2) == [])
+
+        var sent = try shaper.receive(try Self.pointer(3, .moved, x: 0.4), at: window)
+        sent += try shaper.receive(try Self.pointer(4, .moved, x: 0.45), at: window + 1)
+        sent += try shaper.receive(try Self.pointer(5, .ended, x: 0.45), at: window + 2)
+
+        #expect(Self.described(sent) == ["1 began 400000 0", "2 moved 450000 0", "3 ended 450000 0"])
     }
 
     @Test("A finger held still past the window goes down when the window runs out")
     func heldFingerExpires() throws {
         var shaper = ScreenReaderPointerShaper()
         let window = ScreenReaderTouch.swipeWindowNanoseconds
-        #expect(try shaper.receive(try Self.pointer(1, .began, x: 0.3), at: 0, readerReaches: true) == .hold)
+        #expect(try shaper.receive(try Self.pointer(1, .began, x: 0.3), at: 0) == [])
+        #expect(try shaper.decide(Self.gestureID, readerReaches: true) == [])
         #expect(try shaper.expire(Self.gestureID, at: window - 1) == [])
-        #expect(try shaper.expire(Self.gestureID, at: window) == [
-            .init(event: try Self.pointer(1, .began, x: 0.3), offsetNanoseconds: 0),
-        ])
-        #expect(try shaper.receive(try Self.pointer(2, .ended, x: 0.3), at: window * 2, readerReaches: false) == .pass)
+
+        var sent = try shaper.expire(Self.gestureID, at: window)
+        sent += try shaper.receive(try Self.pointer(2, .ended, x: 0.3), at: window * 2)
+
+        #expect(Self.described(sent) == ["1 began 300000 0", "2 ended 300000 0"])
     }
 
-    @Test("With the reader off the pointer passes; a cancelled held gesture sends nothing")
-    func readerOffAndCancel() throws {
+    @Test("With the reader off, the frames that waited for the decision go as they came, then the rest pass")
+    func readerOffPasses() throws {
         var shaper = ScreenReaderPointerShaper()
-        #expect(try shaper.receive(try Self.pointer(1, .began, x: 0.3), at: 0, readerReaches: false) == .pass)
-        #expect(try shaper.receive(try Self.pointer(2, .ended, x: 0.7), at: 1, readerReaches: false) == .pass)
+        #expect(try shaper.receive(try Self.pointer(1, .began, x: 0.3), at: 0) == [])
+        #expect(try shaper.receive(try Self.pointer(2, .moved, x: 0.4), at: 1) == [])
 
-        var held = ScreenReaderPointerShaper()
-        #expect(try held.receive(try Self.pointer(1, .began, x: 0.3), at: 0, readerReaches: true) == .hold)
-        #expect(try held.receive(try Self.pointer(2, .cancelled, x: 0.7), at: 1, readerReaches: false) == .send([]))
+        var sent = try shaper.decide(Self.gestureID, readerReaches: false)
+        sent += try shaper.receive(try Self.pointer(3, .ended, x: 0.7), at: 2)
+
+        #expect(Self.described(sent) == ["1 began 300000 0", "2 moved 400000 0", "3 ended 700000 0"])
+    }
+
+    @Test("A cancelled held gesture sends nothing")
+    func heldCancelSendsNothing() throws {
+        var shaper = ScreenReaderPointerShaper()
+        #expect(try shaper.receive(try Self.pointer(1, .began, x: 0.3), at: 0) == [])
+        #expect(try shaper.decide(Self.gestureID, readerReaches: true) == [])
+        #expect(try shaper.receive(try Self.pointer(2, .cancelled, x: 0.7), at: 1) == [])
+        #expect(shaper.deadline(of: Self.gestureID) == nil)
     }
 
     @Test(
@@ -193,6 +201,12 @@ struct ScreenReaderTouchTests {
     }
 
     private static let gestureID = "gesture-1"
+
+    private static func described(_ sent: [ScreenReaderPointerShaper.Timed]) -> [String] {
+        sent.map {
+            "\($0.event.sequence) \($0.event.phase.rawValue) \(Int(($0.event.point.x * 1e6).rounded())) \($0.offsetNanoseconds)"
+        }
+    }
 
     private static func pointer(_ sequence: UInt64, _ phase: InteractivePointerPhase, x: Double) throws -> InteractivePointerEvent {
         try InteractivePointerEvent(

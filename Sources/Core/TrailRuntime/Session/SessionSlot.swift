@@ -2968,30 +2968,26 @@ actor SessionSlot {
         let touchHub = touchHub
         // With the reader on, a one-finger gesture reaches it as the swipe, tap or exploring finger a
         // person makes (`ScreenReaderPointerShaper`); the other mirrors still follow the pointer as sent.
-        let readerReaches = event.phase == .began && event.fingerCount == 1
-            ? await pointerReachesScreenReader()
-            : false
-        let receivedAt = clock.now()
-        let sends: [ScreenReaderPointerShaper.Timed] = switch try pointerShaper.receive(
-            event, at: receivedAt, readerReaches: readerReaches
-        ) {
-        case .pass: [ScreenReaderPointerShaper.Timed(event: event, offsetNanoseconds: 0)]
-        case .hold: []
-        case let .send(timed): timed
-        }
-        if let deadline = pointerShaper.deadline(of: event.gestureID), event.phase == .began {
-            let clock = clock
-            Task {
-                do {
-                    try await clock.sleep(untilMonotonicNanoseconds: deadline)
-                } catch {
-                    RuntimeLog.debug(category: "input", "screen_reader_pointer_window_wait_ended error=\(error: error)")
-                    return
+        // No suspension between the shaper and the enqueue, so frames reach the device in order.
+        var sends = try pointerShaper.receive(event, at: clock.now())
+        if pointerShaper.isDeciding(event.gestureID), event.phase == .began {
+            let reaches = await pointerReachesScreenReader()
+            sends += try pointerShaper.decide(event.gestureID, readerReaches: reaches)
+            if let deadline = pointerShaper.deadline(of: event.gestureID) {
+                let clock = clock
+                Task {
+                    do {
+                        try await clock.sleep(untilMonotonicNanoseconds: deadline)
+                    } catch {
+                        RuntimeLog.debug(category: "input", "screen_reader_pointer_window_wait_ended error=\(error: error)")
+                        return
+                    }
+                    await self.releaseHeldPointer(event.gestureID, lease: lease)
                 }
-                await self.releaseHeldPointer(event.gestureID, lease: lease)
             }
         }
         let clock = clock
+        let shaped = sends
         _ = try await enqueueMutation(
             lease: lease,
             label: "input.pointer.\(event.phase.rawValue)",
@@ -3012,7 +3008,7 @@ actor SessionSlot {
                     originLeaseID: lease.leaseID
                 )
             }
-            try await Self.dispatchPointer(sends, input: input, clock: clock)
+            try await Self.dispatchPointer(shaped, input: input, clock: clock)
             return .none
         }
     }
