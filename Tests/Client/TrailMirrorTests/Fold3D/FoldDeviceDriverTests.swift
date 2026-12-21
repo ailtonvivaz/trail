@@ -231,10 +231,13 @@ struct FoldDeviceDriverTests {
         await ticks.fire()
         #expect(await eventually { rig.driver.fold?.pose == .laptop })
 
-        // A tick that passes the gates starts its read before the watch waits for the next one.
+        // A tick that passes the gates starts its read before the watch waits for the next one;
+        // by the time the tick returns, that read is still in flight or already counted.
         func tickStartsRead() async -> Bool {
+            let reads = await rig.service.foldReads()
             await ticks.fire()
-            return rig.driver.isReadingFold
+            if rig.driver.isReadingFold { return true }
+            return await rig.service.foldReads() > reads
         }
         let readsBefore = await rig.service.foldReads()
         rig.host.isOperationInFlight = true
@@ -526,9 +529,12 @@ private final class FoldWatchTicks {
         await withCheckedContinuation { waiters.append($0) }
     }
 
+    /// The watch ended: its wait ends, and so does a `fire()` waiting for a watch that is gone.
     private func cancel() {
-        pending?.resume(throwing: CancellationError())
+        let tick = pending
         pending = nil
+        tick?.resume(throwing: CancellationError())
+        resumeWaiters()
     }
 
     private func resumeWaiters() {
