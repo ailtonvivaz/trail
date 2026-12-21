@@ -9,8 +9,9 @@ import TrailAppUI
 /// or only while the pointer is near. The window's own bar is a unified title bar paired with an
 /// `NSTitlebarAccessoryViewController(.right)` so trailing controls fold cleanly into `⋯` without
 /// AppKit's `»` overflow chevron. It opens fitted to the device's shape, with fixed margins around
-/// it (`DetachedDeviceWindow.fixedMargins`): with a background it resizes freely by its edge; a
-/// see-through one resizes only by the device's corners and ⌘+/⌘−, which scale the device alone.
+/// it (`DetachedDeviceWindow.fixedMargins`): with a background that always shows it resizes freely
+/// by its edge; one that turns see-through (the capsule, or a style that hides) resizes only by the
+/// device's corners and ⌘+/⌘−, which scale the device alone.
 /// A turn keeps the device's size and reshapes the window around it.
 @MainActor
 final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
@@ -233,7 +234,7 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
     }
 
     /// Sets the window's minimum everywhere it is read: the view's min frame, the corners' and
-    /// ⌘−'s floor, and the window itself (a foldable's as its content, as it always was).
+    /// ⌘−'s floor, and the window itself (a foldable's as its content size).
     private func applyMinimum(_ size: CGSize, to window: NSWindow, deviceID: String, foldable: Bool) {
         minimums[deviceID]?.size = size
         (window as? DetachedDeviceWindow)?.minimumSize = size
@@ -310,6 +311,7 @@ final class DetachedDeviceWindows: NSObject, NSWindowDelegate {
                 guard let self, let window, let chrome, self.windows[deviceID] === window,
                       let workspace = self.state.detachedWorkspaces[deviceID] else { return }
                 self.observeStyle(of: deviceID, window: window, chrome: chrome)
+                self.autoHides[deviceID]?.applyStyleNow()
                 // A foldable's room keeps the open device's shape only in a see-through window.
                 if chrome.transparent != transparentBefore, let minimum = self.minimums[deviceID] {
                     self.fit(window, workspace: workspace, minimum: minimum, chrome: chrome, resizesWindow: false)

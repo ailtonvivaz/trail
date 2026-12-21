@@ -177,7 +177,8 @@ final class DeviceWorkspaceController {
     /// the main window sizes itself from; nil until the device's shell has resolved.
     var drawnShape: DrawnDeviceShape? {
         guard let shell = drawnShell else { return nil }
-        return DrawnDeviceShape(deviceID: device.id, aspect: shell.aspect, buttonRoom: shell.buttonRoom)
+        return DrawnDeviceShape(deviceID: device.id, aspect: shell.aspect, buttonRoom: shell.buttonRoom,
+                                hasButtons: shell.buttonRoom > 0 || shell.topButtons || shell.bottomButtons)
     }
 
     /// Whether the lit screen shows wider than tall on the canvas, however the interface is

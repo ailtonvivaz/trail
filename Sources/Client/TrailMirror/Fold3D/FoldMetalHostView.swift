@@ -47,6 +47,8 @@ public final class FoldMetalHostView: NSView {
     /// A frame was presented since the view came to its window: until then the empty layer would
     /// show for a few vsyncs (the canvas flashed bare when returning to a fold).
     private var presentedInWindow = false
+    /// Ends the frames presented with the transaction once the view has stopped changing size.
+    private var transactionEnd: DispatchWorkItem?
     /// The glow's color while it shows: the breathing follows it.
     private var presenceGlow: NSColor?
     private var reduceMotionObserver: (any NSObjectProtocol)?
@@ -59,9 +61,6 @@ public final class FoldMetalHostView: NSView {
         wantsLayer = true
         layer = metalLayer
         FoldMetalLayerSetup.configure(metalLayer)
-        // Every frame lands with the Core Animation transaction: a frame for a new size shows
-        // together with the window's and the view's new size, never inside the old one.
-        metalLayer.presentsWithTransaction = true
         // A frame drawn for the old size shows at its own size, centered, until the next one: the
         // view grows around the device (a window turning), so nothing moves or stretches for a frame.
         layerContentsPlacement = .center
@@ -178,7 +177,10 @@ public final class FoldMetalHostView: NSView {
               metalLayer.drawableSize.width >= 1, metalLayer.drawableSize.height >= 1
         else { return }
         let started = CACurrentMediaTime()
+        let resizing = metalLayer.presentsWithTransaction
+        metalLayer.presentsWithTransaction = true
         let presented = controller.drawFrame(into: metalLayer, now: started, inTransaction: true)
+        metalLayer.presentsWithTransaction = resizing
         presentedInWindow = presented
         MirrorLog.stream.debug(
             "Fold mirror first frame with the view presented=\(presented, privacy: .public) mainThreadMs=\(Int((CACurrentMediaTime() - started) * 1_000), privacy: .public)"
@@ -188,8 +190,23 @@ public final class FoldMetalHostView: NSView {
     /// A frame set during an animation (no layout pass): the drawable follows at once, so the
     /// picture is never drawn for one size and shown stretched to another.
     override public func setFrameSize(_ newSize: NSSize) {
+        if newSize != frame.size { presentWithTransactionWhileResizing() }
         super.setFrameSize(newSize)
         updateDrawableSize()
+    }
+
+    /// While the view changes size (a window resizing or turning), each frame lands with the Core
+    /// Animation transaction: a frame for a new size shows together with the window's and the
+    /// view's new size, never inside the old one. That waits for each frame to be scheduled on the
+    /// main thread, so it ends shortly after the last size change.
+    private func presentWithTransactionWhileResizing() {
+        metalLayer.presentsWithTransaction = true
+        transactionEnd?.cancel()
+        let end = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.metalLayer.presentsWithTransaction = false }
+        }
+        transactionEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: end)
     }
 
     /// Draw-only: input goes to the SwiftUI surface above.

@@ -7,7 +7,7 @@ import TrailAppUI
 @Suite("Main window device fit")
 struct MainWindowDeviceFitTests {
     private func shape(aspect: CGFloat) -> DrawnDeviceShape {
-        DrawnDeviceShape(deviceID: "d", aspect: aspect, buttonRoom: 4)
+        DrawnDeviceShape(deviceID: "d", aspect: aspect, buttonRoom: 4, hasButtons: true)
     }
 
     @Test("A landscape device asks for the width its portrait long side gets, not height times aspect")

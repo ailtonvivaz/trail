@@ -863,7 +863,7 @@ public final class FoldMirrorController {
     /// keeps the caps visible against the shell; hover lifts them a little past it, discreet as
     /// Device Hub. A closed device seen edge-on shows
     /// the caps barely.
-    /// Slid out, a cap still touches the body: a longer travel left a see-through line between them.
+    /// Slid out, a cap still touches the body: a longer travel would leave a see-through line between them.
     static let buttonRestPush: Float = -0.025
     static let buttonRevealedPush: Float = -0.055
 

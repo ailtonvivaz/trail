@@ -11,6 +11,9 @@ struct DrawnDeviceShape: Equatable {
     let aspect: CGFloat
     /// Room kept past each side of the shell for its hardware buttons.
     let buttonRoom: CGFloat
+    /// The shell has hardware buttons on any edge: the canvas then keeps
+    /// `DeviceCanvasLayout.buttonIconMargin` on each side, wherever they face.
+    var hasButtons: Bool = false
 }
 
 /// The detail column's last size, read once by the window fit. A plain reference: writing it
@@ -26,9 +29,10 @@ enum MainWindowDeviceFit {
     /// and the two gaps between them (`DeviceCanvasLayout.standard` spacing).
     static let canvasVerticalChrome: CGFloat = 32 + 38 + 16 + 16
 
-    /// Beside the shell: the canvas's margin, or the wider one a shell with buttons keeps for their icons.
+    /// Beside the shell: the canvas's margin, or the wider one a shell with buttons keeps for their
+    /// icons (`DeviceCanvas` keeps it whatever edge they face).
     static func sideMargin(for shape: DrawnDeviceShape) -> CGFloat {
-        shape.buttonRoom > 0 ? DeviceCanvasLayout.buttonIconMargin : DeviceCanvasView.margin
+        shape.hasButtons ? DeviceCanvasLayout.buttonIconMargin : DeviceCanvasView.margin
     }
 
     /// The detail width where the device is drawn at the scale its portrait gets, for a detail of this

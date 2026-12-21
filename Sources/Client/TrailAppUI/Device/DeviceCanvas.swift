@@ -23,7 +23,7 @@ public struct DeviceCanvasLayout: Equatable {
 
     /// Beside a 2D shell with hardware buttons: a button's icon (24 pt, its center 22 pt past the
     /// button) reaches about 34 pt past the shell, so the canvas keeps this much on each side or
-    /// the icon is cut (`speaker.plus` showed only its "+").
+    /// the icon is cut.
     public static var buttonIconMargin: CGFloat { 36 }
 
     /// In a window of the device's own: the gap between the device and a pill (the bar over it, the

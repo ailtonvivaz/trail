@@ -157,6 +157,12 @@ final class DetachedChromeAutoHide {
         self.timer = timer
     }
 
+    /// A new style applied at once (safe area, title bar, background), before the window refits
+    /// around it, instead of on the next tick.
+    func applyStyleNow() {
+        tick()
+    }
+
     func stop() {
         timer?.invalidate()
         timer = nil
@@ -271,11 +277,14 @@ final class DetachedChromeAutoHide {
     /// the Window menu). `DetachedTitle` draws the title.
     private func hideNativeTitle(of window: NSWindow) {
         window.titleVisibility = .hidden
-        guard let frameView = window.contentView?.superview else { return }
+        guard let content = window.contentView, let frameView = content.superview else { return }
+        // Only the title bar's own fields: the window's content (the canvas, an app's text field
+        // with the same text, or empty like an absent subtitle) is never walked.
+        let texts = [window.title, window.subtitle].filter { !$0.isEmpty }
+        guard !texts.isEmpty else { return }
         func hide(in view: NSView) {
-            for subview in view.subviews {
-                if let field = subview as? NSTextField, !field.isHidden,
-                   field.stringValue == window.title || field.stringValue == window.subtitle {
+            for subview in view.subviews where subview !== content {
+                if let field = subview as? NSTextField, !field.isHidden, texts.contains(field.stringValue) {
                     field.isHidden = true
                 }
                 hide(in: subview)
@@ -332,7 +341,7 @@ final class DetachedDeviceWindow: NSWindow {
     /// scales.
     var fixedMargins: CGSize = .zero
     /// The smallest the window may get from its corners and ⌘−. Kept here: AppKit drops a
-    /// foldable's `contentMinSize` at its first layout, which left a corner drag no floor.
+    /// foldable's `contentMinSize` at its first layout, and a corner drag still needs a floor.
     var minimumSize: CGSize = .zero
 
     /// The floor for a scale: the window's own minimum or `minimumSize`, whichever is larger.
@@ -343,6 +352,12 @@ final class DetachedDeviceWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown, !isKeyWindow { makeKey() }
         super.sendEvent(event)
+    }
+
+    /// File › Close Window and the Window menu's Close: as ⌘W. With its title bar buttons hidden,
+    /// AppKit treats the window as having no close button and only beeps on `performClose`.
+    override func performClose(_ sender: Any?) {
+        close()
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
