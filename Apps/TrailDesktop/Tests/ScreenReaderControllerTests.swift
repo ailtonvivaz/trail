@@ -79,8 +79,10 @@ struct ScreenReaderControllerTests {
     }
 
     @MainActor
-    @Test("A navigation click during a receipt follows it once, but an activation never follows it")
-    func navigationDuringSpeech() async {
+    // Next pressed while VoiceOver still read a long phrase waited for the first receipt, and an activation
+    // pressed then was dropped: a person's swipe interrupts the reader at once.
+    @Test("Every click reaches the reader in order without waiting for the last one's speech")
+    func clicksDuringSpeech() async {
         let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: .voiceOver))
         let controller = ScreenReaderController(deviceID: "ios:sim-1", service: service)
         await controller.activate()
@@ -92,13 +94,13 @@ struct ScreenReaderControllerTests {
         controller.perform(.previous)
         controller.perform(.activate)
         #expect(await eventually { controller.runningCommand == nil })
-        #expect(await service.snapshot().commands == [.first, .previous])
+        #expect(await service.snapshot().commands == [.first, .next, .previous, .activate])
         await controller.stop()
     }
 
     @MainActor
-    @Test("A failed navigation drops the queued direction")
-    func navigationAfterFailure() async {
+    @Test("A failed command does not hold back the next")
+    func commandAfterFailure() async {
         let service = ScreenReaderServiceSpy(
             state: ScreenReaderState(enabled: true, reader: .talkBack),
             commandError: CancellationError()
@@ -109,7 +111,7 @@ struct ScreenReaderControllerTests {
         controller.perform(.next)
         controller.perform(.previous)
         #expect(await eventually { controller.runningCommand == nil })
-        #expect(await service.snapshot().commands == [.next])
+        #expect(await service.snapshot().commands == [.next, .previous])
         await controller.stop()
     }
 

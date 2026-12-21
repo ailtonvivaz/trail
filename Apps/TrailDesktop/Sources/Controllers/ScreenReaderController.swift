@@ -61,10 +61,10 @@ final class ScreenReaderController {
     /// The rotor (reading control) option: VoiceOver's own, read with the cursor; TalkBack's as it
     /// last said it (TalkBack does not report it, so it is unknown until the first change).
     private(set) var rotorOption: String?
+    /// The newest command whose receipt is still on its way.
     private(set) var runningCommand: ScreenReaderCommand?
-    /// A second navigation click can arrive while the first receipt is collecting speech.
-    /// Keep only the latest direction. Never defer an activation onto a different item.
-    private var pendingNavigation: ScreenReaderCommand?
+    /// Numbers the commands, so only the newest one's receipt moves the cursor and reports an error.
+    private var commandSequence: UInt64 = 0
     /// The reader's speech rate on the device, in its own scale; nil where it cannot be read or set.
     private(set) var speechRate: ScreenReaderSpeechRate?
     /// The rate the slider was released on while the device applies it.
@@ -244,7 +244,6 @@ final class ScreenReaderController {
 
     func setEnabled(_ enabled: Bool) {
         guard pendingEnabled == nil, state?.enabled != enabled else { return }
-        pendingNavigation = nil
         pendingEnabled = enabled
         lastError = nil
         let revision = lifecycleRevision
@@ -263,39 +262,33 @@ final class ScreenReaderController {
         }
     }
 
+    /// Every click reaches the reader at once, in order, even while it still speaks: a person swipes again
+    /// without waiting, and the reader stops for it. The newest command's receipt is the one shown.
     func perform(_ command: ScreenReaderCommand) {
         guard isEnabled, pendingEnabled == nil else { return }
-        if let runningCommand {
-            let navigation: Set<ScreenReaderCommand> = [.first, .previous, .next, .last]
-            if navigation.contains(runningCommand), navigation.contains(command) {
-                pendingNavigation = command
-            }
-            return
-        }
+        commandSequence &+= 1
+        let sequence = commandSequence
         runningCommand = command
         lastError = nil
         lastCommandHadNoEffect = false
         let revision = lifecycleRevision
         Task {
+            let isNewest = { [weak self] in self?.commandSequence == sequence }
             defer {
-                if revision == lifecycleRevision {
-                    runningCommand = nil
-                    let next = pendingNavigation
-                    pendingNavigation = nil
-                    if let next, lastError == nil { perform(next) }
-                }
+                if revision == lifecycleRevision, isNewest() { runningCommand = nil }
             }
             do {
                 let receipt = try await service.performScreenReaderCommand(deviceID: deviceID, command: command)
                 guard revision == lifecycleRevision else { return }
-                lastCommandHadNoEffect = receipt.effect == ScreenReaderCommandEffect.none
                 append(receipt.utterances)
                 if command == .rotorNext || command == .rotorPrevious, let option = receipt.utterances.last?.text {
                     rotorOption = option
                 }
+                guard isNewest() else { return }
+                lastCommandHadNoEffect = receipt.effect == ScreenReaderCommandEffect.none
                 await updateCursor(receipt.cursor, revision: revision)
             } catch {
-                guard revision == lifecycleRevision else { return }
+                guard revision == lifecycleRevision, isNewest() else { return }
                 lastError = PresentationError.map(error)
             }
         }
@@ -328,7 +321,6 @@ final class ScreenReaderController {
             availability = Self.unavailability(error) ?? .failed(PresentationError.map(error))
             await stopFollowing()
         case let .stale(error):
-            pendingNavigation = nil
             Self.logger.debug("screen_reader_state_stale error=\(error: error)")
         case .current, .gap:
             break
@@ -434,7 +426,6 @@ final class ScreenReaderController {
     }
 
     private func stopFollowing() async {
-        pendingNavigation = nil
         let speech = speechTask
         let cursor = cursorTask
         speechTask = nil
