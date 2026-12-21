@@ -1419,19 +1419,22 @@ struct DaemonScreenStreamWireTests {
         #expect(stalled.bufferedByteCount <= UInt64(bound))
         #expect(stalled.bufferedElementCount == 2)
 
-        // The client reads again: everything is delivered in order, the newest keyframe last,
-        // and the buffer never exceeds its bound on the way.
+        // Reading both buffered deltas frees enough room for the waiting delta.
         await mailbox.didWrite()
         var delivered: [Int] = []
         while delivered.count < 4 {
             guard let element = await mailbox.next() else { break }
             delivered.append(element)
+            if delivered.count == 2 {
+                // Wait for the delta to enter the buffer before next() can park the writer
+                // and let the oversized keyframe go straight to it.
+                #expect(await waitingDelta.value)
+            }
             let snapshot = await mailbox.statisticsSnapshot()
             #expect(snapshot.bufferedByteCount <= UInt64(bound))
             await mailbox.didWrite()
         }
         #expect(delivered == [40, 50, 60, 300])
-        #expect(await waitingDelta.value)
         #expect(await waitingKeyframe.value)
         await mailbox.finish()
         #expect(await mailbox.next() == nil)
