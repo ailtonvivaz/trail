@@ -31,7 +31,6 @@ struct AndroidScreenReaderTouchRoutingTests {
             let plan = try #require(try await Self.plan(.physical(touch), exploresTouch: true))
             #expect(plan.request.action == .physical(touch))
             #expect(plan.request.actionID == "action-1")
-            #expect(plan.focusFirst == nil)
         }
     }
 
@@ -82,7 +81,7 @@ struct AndroidScreenReaderTouchRoutingTests {
         }
     }
 
-    @Test("Element tap lands on the activation point; double tap and long press focus it first")
+    @Test("Element touches land on the activation point; the focusing touch before them is the Runtime's")
     func elementTouches() async throws {
         let grounding = Self.grounding(
             frame: try ScreenRect(x: 0, y: 100, width: 400, height: 60),
@@ -96,13 +95,11 @@ struct AndroidScreenReaderTouchRoutingTests {
             .element(.tap(applicationID: "app", target: target)), exploresTouch: true, grounding: grounding
         ))
         #expect(tap.request.action == .physical(.tap(point: expected)))
-        #expect(tap.focusFirst == nil)
 
         let doubleTap = try #require(try await Self.plan(
             .element(.doubleTap(applicationID: "app", target: target)), exploresTouch: true, grounding: grounding
         ))
         #expect(doubleTap.request.action == .physical(.doubleTap(point: expected)))
-        #expect(doubleTap.focusFirst == expected)
 
         let longPress = try #require(try await Self.plan(
             .element(.longPress(applicationID: "app", target: target, duration: duration)),
@@ -110,7 +107,6 @@ struct AndroidScreenReaderTouchRoutingTests {
             grounding: grounding
         ))
         #expect(longPress.request.action == .physical(.longPress(point: expected, duration: duration)))
-        #expect(longPress.focusFirst == expected)
     }
 
     @Test("Without an activation point the frame's centre is used, clamped to the viewport")

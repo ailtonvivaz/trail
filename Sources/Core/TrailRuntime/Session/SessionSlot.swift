@@ -1753,7 +1753,8 @@ actor SessionSlot {
             for touch in dispatch.touches {
                 appendVideoAction(
                     ScreenVideoAction(
-                        name: "touch",
+                        // Its kind, so the video draws a double tap as two taps, as the mirror does.
+                        name: touch.kind.rawValue,
                         driver: driver,
                         points: touch.points.map { .init(x: $0.x, y: $0.y, ms: $0.ms) },
                         durationMilliseconds: touch.durationMilliseconds,
@@ -2593,9 +2594,12 @@ actor SessionSlot {
         }
     }
 
+    /// `screenReader` is the reader as read before the action (`ScreenReaderTouch`): with it on, an
+    /// element's double tap or long press first touches the element, as a person does.
     func performInput(
         _ request: InputActionRequest,
         focus: ApplicationFocus?,
+        screenReader: ScreenReaderState? = nil,
         lease: LeaseIdentity,
     ) async throws -> ActionReceipt {
         recordVideoAction(request.action, lease: lease)
@@ -2758,6 +2762,25 @@ actor SessionSlot {
                 )
             }
             var dispatches: [PerformedDispatch] = []
+            if let focusRequest = ScreenReaderTouch.focusRequest(before: platformRequest, reader: screenReader) {
+                // The reader's double tap acts on the element that has its focus: a person
+                // touches the element first, then waits out the double-tap window.
+                let focusStartedAt = clock.now()
+                let focused = try await input.performInput(focusRequest)
+                dispatches.append(PerformedDispatch(startedAt: focusStartedAt, touches: focused.touches))
+                Self.publishPerformedTouches(
+                    focused.touches,
+                    action: request.action,
+                    actionID: "\(request.actionID)#focus",
+                    origin: touchOrigin,
+                    originLeaseID: lease.leaseID,
+                    hub: touchHub
+                )
+                try await clock.sleep(untilMonotonicNanoseconds: runtimeDeadline(
+                    after: ScreenReaderTouch.focusSettleNanoseconds, clock: clock
+                ))
+                try await focus?.check()
+            }
             let platformStartedAt = clock.now()
             let platform = try await Self.performElementMatchingInput(
                 platformRequest,

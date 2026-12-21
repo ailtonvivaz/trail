@@ -149,7 +149,7 @@ public struct DeviceSessionAccess: Sendable {
             focus = nil
         }
         let scrolled = try await scrollIntoView(for: request, focus: focus)
-        var receipt = try await slot.performInput(request, focus: focus, lease: lease)
+        var receipt = try await slot.performInput(request, focus: focus, screenReader: reader, lease: lease)
         receipt.scroll = scrolled
         receipt.screenReader = reader
         return receipt

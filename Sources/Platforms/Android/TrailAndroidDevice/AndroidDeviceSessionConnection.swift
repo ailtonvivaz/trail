@@ -119,7 +119,6 @@ actor AndroidDeviceSessionConnection:
     /// TalkBack `versionName` per package, read once per Session (it picks the keymap).
     var talkBackVersions: [String: String] = [:]
     static let screenReaderStateLifetimeNanoseconds: UInt64 = 1_000_000_000
-    static let screenReaderFocusSettleNanoseconds: UInt64 = 450_000_000
 
     private var lockSubscribers: [UUID: AsyncStream<Void>.Continuation] = [:]
     private var keyguardWatcher: Task<Void, Never>?
@@ -763,11 +762,6 @@ actor AndroidDeviceSessionConnection:
             // With TalkBack exploring by touch, finger gestures go through scrcpy so TalkBack's
             // TouchExplorer sees them, just as on a real finger.
             if let reader = try await screenReaderTouchRequest(for: request) {
-                if let focus = reader.focusFirst {
-                    try await scrcpyInputDriver().perform(.tap(point: focus))
-                    let (deadline, overflow) = clock.now().addingReportingOverflow(Self.screenReaderFocusSettleNanoseconds)
-                    try await clock.sleep(untilMonotonicNanoseconds: overflow ? UInt64.max : deadline)
-                }
                 if reader.twoFingers, case let .physical(.swipe(from, to, duration)) = reader.request.action {
                     let started = clock.now()
                     try await scrcpyInputDriver().twoFingerSwipe(
@@ -798,11 +792,6 @@ actor AndroidDeviceSessionConnection:
             }
         case .element:
             if let reader = try await screenReaderTouchRequest(for: request) {
-                if let focus = reader.focusFirst {
-                    try await scrcpyInputDriver().perform(.tap(point: focus))
-                    let (deadline, overflow) = clock.now().addingReportingOverflow(Self.screenReaderFocusSettleNanoseconds)
-                    try await clock.sleep(untilMonotonicNanoseconds: overflow ? UInt64.max : deadline)
-                }
                 if case let .physical(routed) = reader.request.action {
                     return try await performBeforeRunner(routed)
                 }

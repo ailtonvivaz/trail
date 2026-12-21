@@ -1053,7 +1053,7 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
         var nanoseconds = tap.dispatchNanoseconds
         if let voiceOver, await voiceOver.observedEnabled() {
             // Apart from the tap, or VoiceOver reads the three as one triple tap.
-            try await Task.sleep(for: .milliseconds(400))
+            try await Task.sleep(nanoseconds: ScreenReaderTouch.focusSettleNanoseconds)
             let doubleTapStarted = DispatchTime.now().uptimeNanoseconds
             let doubleTap = try await performPhysicalAction(.doubleTap(point: point), actionID: actionID)
             log.add(doubleTap.touches, stepStartedAtNanoseconds: doubleTapStarted)
