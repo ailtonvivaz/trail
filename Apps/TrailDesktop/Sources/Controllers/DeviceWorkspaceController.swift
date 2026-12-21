@@ -595,18 +595,24 @@ final class DeviceWorkspaceController {
         return false
     }
 
+    /// Whether the device's controls take a press. A touch on the mirror is left out: the pointer
+    /// pump is not observed, so a control turned off by a touch would stay off once it lifts, and
+    /// the mouse can't press a control while it holds the screen anyway. An operation started under
+    /// a touch is still refused (`runInputOperation`), and typed text waits for it (`pointerIsDown`).
     var acceptsInput: Bool {
         isReady
             && !biometrics.isEnrollingOnDevice
             && operationTask == nil
             && !foldDriver.isRefreshingGeometry
             && cameraColdBootTask == nil
-            && !pointerPump.isActive
     }
 
+    /// A touch on the mirror is down, or its last frames are still on their way to the device.
+    var pointerIsDown: Bool { pointerPump.isActive }
+
     /// Whether the mirror's screen takes the pointer's touches: the device is ready and the stream
-    /// open. Unlike `acceptsInput` it ignores short holds (an operation, a geometry refresh, the
-    /// gesture itself), so the touch pointer doesn't blink on every key typed or drag.
+    /// open. Unlike `acceptsInput` it ignores short holds (an operation, a geometry refresh), so the
+    /// touch pointer doesn't blink on every key typed.
     var mirrorTakesTouches: Bool {
         isReady
             && !biometrics.isEnrollingOnDevice
@@ -622,7 +628,6 @@ final class DeviceWorkspaceController {
         if operationTask != nil { blockers.append("operationTask") }
         if foldDriver.isRefreshingGeometry { blockers.append("geometryRefreshTask") }
         if cameraColdBootTask != nil { blockers.append("cameraColdBootTask") }
-        if pointerPump.isActive { blockers.append("pointerActive") }
         return blockers
     }
 
