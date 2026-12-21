@@ -7,9 +7,11 @@ on:
     - cron: "17 5 * * *"
   workflow_dispatch:
 
+# One run at a time on the runner: a run deletes the Simulators left by earlier runs, which must
+# never include another run's live one. A queued run waits instead of cancelling the one in progress.
 concurrency:
-  group: ios-simulator-${{ github.ref }}
-  cancel-in-progress: true
+  group: ios-simulator
+  cancel-in-progress: false
 
 permissions:
   contents: read

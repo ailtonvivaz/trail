@@ -12,6 +12,7 @@ set -euo pipefail
 prefix="trail-ci-ios"
 run_name="${prefix}-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 step_seconds="${SIMCTL_TIMEOUT_SECONDS:-60}"
+change_seconds="${SIMCTL_CHANGE_TIMEOUT_SECONDS:-180}"
 boot_seconds="${SIMCTL_BOOT_TIMEOUT_SECONDS:-300}"
 
 # Runs a command with a deadline, whatever tools the runner has.
@@ -22,6 +23,8 @@ bounded() {
 }
 
 simctl() { bounded "$step_seconds" xcrun simctl "$@"; }
+# create, shutdown and delete can legitimately take longer than a listing.
+simctl_change() { bounded "$change_seconds" xcrun simctl "$@"; }
 
 restart_core_simulator() {
     echo "Restarting CoreSimulatorService" >&2
@@ -29,16 +32,27 @@ restart_core_simulator() {
     sleep 5
 }
 
-healthy() { simctl list devices >/dev/null 2>&1; }
+# 0 answers, 142 (SIGALRM) hung, anything else is an ordinary simctl failure.
+probe() {
+    local status=0
+    simctl list devices >/dev/null 2>&1 || status=$?
+    return "$status"
+}
 
 preflight() {
-    if healthy; then
+    local status=0
+    probe || status=$?
+    if [ "$status" -eq 0 ]; then
         echo "CoreSimulator answers"
         return 0
     fi
+    if [ "$status" -ne 142 ]; then
+        echo "simctl list devices failed with status $status; not a hang, so CoreSimulator is left running" >&2
+        return 1
+    fi
     echo "simctl list devices did not answer within ${step_seconds}s" >&2
     restart_core_simulator
-    if healthy; then
+    if probe; then
         echo "CoreSimulator answers after a restart"
         return 0
     fi
@@ -47,8 +61,9 @@ preflight() {
 }
 
 create() {
-    local runtime device_type udid
-    read -r runtime device_type < <(simctl list runtimes -j | python3 -c '
+    local runtime device_type udid runtimes choice
+    runtimes="$(simctl list runtimes -j)" || { echo "simctl list runtimes failed or timed out" >&2; return 1; }
+    choice="$(python3 -c '
 import json, sys
 for runtime in json.load(sys.stdin)["runtimes"]:
     if "SimRuntime.iOS-27-" not in runtime["identifier"] or not runtime.get("isAvailable"):
@@ -58,34 +73,36 @@ for runtime in json.load(sys.stdin)["runtimes"]:
             print(runtime["identifier"], device_type["identifier"])
             raise SystemExit
 raise SystemExit("No available iPhone device type on an iOS 27 runtime")
-')
-    udid="$(simctl create "$run_name" "$device_type" "$runtime")"
+' <<<"$runtimes")" || return 1
+    read -r runtime device_type <<<"$choice"
+    udid="$(simctl_change create "$run_name" "$device_type" "$runtime")"
     # Print before booting so the caller can clean up even when the boot fails.
     echo "$udid"
     echo "udid=$udid" >> "${GITHUB_OUTPUT:-/dev/null}"
-    bounded "$step_seconds" xcrun simctl boot "$udid" >&2
+    bounded "$change_seconds" xcrun simctl boot "$udid" >&2
     bounded "$boot_seconds" xcrun simctl bootstatus "$udid" -b >&2
 }
 
 cleanup() {
-    local failed=0 udid
+    local failed=0 udid listing
     local udids=()
     if [ -n "${1:-}" ]; then
         udids+=("$1")
     fi
     # Left behind by earlier runs of this workflow (cancelled or timed out before cleanup).
+    listing="$(simctl list devices -j)" || { echo "simctl list devices failed or timed out; nothing deleted" >&2; return 1; }
     while IFS= read -r udid; do
         if [ -n "$udid" ]; then
             udids+=("$udid")
         fi
-    done < <(simctl list devices -j | PREFIX="$prefix" python3 -c '
+    done < <(PREFIX="$prefix" python3 -c '
 import json, os, sys
 prefix = os.environ["PREFIX"] + "-"
 for devices in json.load(sys.stdin)["devices"].values():
     for device in devices:
         if device["name"].startswith(prefix):
             print(device["udid"])
-')
+' <<<"$listing")
     if [ "${#udids[@]}" -eq 0 ]; then
         echo "No CI Simulators to delete"
         return 0
@@ -93,8 +110,8 @@ for devices in json.load(sys.stdin)["devices"].values():
     for udid in $(printf '%s\n' "${udids[@]}" | sort -u); do
         echo "Deleting Simulator $udid"
         # Already shut down is not an error here; delete is the proof.
-        simctl shutdown "$udid" >&2 || true
-        if ! simctl delete "$udid"; then
+        simctl_change shutdown "$udid" >&2 || true
+        if ! simctl_change delete "$udid"; then
             echo "Could not delete Simulator $udid" >&2
             failed=1
         fi
