@@ -307,8 +307,7 @@ final class DeviceWorkspaceController {
         self.deepLinks = DeepLinksController(service: service)
         self.screenReader = ScreenReaderController(
             deviceID: device.id,
-            service: service,
-            isPhysical: device.isPhysical && device.platform == .iOS
+            service: service
         )
         self.performance = PerformanceController(deviceID: device.id, service: service)
         self.location = LocationController(
@@ -345,6 +344,17 @@ final class DeviceWorkspaceController {
             crashes.setTarget(applicationID: applicationID)
         }
         crashes.setTarget(applicationID: applications.selectedApplicationID)
+        screenReader.onEnabledChange = { [toolAvailability] in toolAvailability.refresh() }
+        // The reader's speech and cursor are followed where the daemon reports their reads ready.
+        toolAvailability.observeReports { [screenReader] availability in
+            let capability = ToolCapabilityID.screenReader.rawValue
+            Task {
+                await screenReader.setReadable(
+                    speech: availability.isReady(capability, operation: ScreenReaderController.speechReadOperation) ?? true,
+                    cursor: availability.isReady(capability, operation: ScreenReaderController.cursorReadOperation) ?? true
+                )
+            }
+        }
         // The shell is known from host metadata in every device state, so it loads with the
         // workspace instead of waiting for the live Session.
         deviceFrame.refresh()

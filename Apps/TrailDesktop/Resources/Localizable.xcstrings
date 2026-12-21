@@ -50492,29 +50492,6 @@
         }
       }
     },
-    "screen_reader.focused_item" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Focused Item"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Item em Foco"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "聚焦项"
-          }
-        }
-      }
-    },
     "screen_reader.interrupted" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -50810,29 +50787,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "系统"
-          }
-        }
-      }
-    },
-    "screen_reader.physical_limited" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "On a physical device, controls send VoiceOver gestures. Reading focus and speech require the Simulator."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Em um dispositivo físico, os controles enviam gestos do VoiceOver. Foco e fala exigem o simulador."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在物理设备上，控制会发送旁白手势。读取焦点和语音需要使用模拟器。"
           }
         }
       }

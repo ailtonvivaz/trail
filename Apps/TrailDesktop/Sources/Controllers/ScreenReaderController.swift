@@ -74,6 +74,14 @@ final class ScreenReaderController {
     /// The value the caption panel switch was moved to while the device applies it.
     private(set) var pendingCaptionPanel: Bool?
     private(set) var lastError: PresentationError?
+    /// Why following the reader's speech or cursor stopped delivering (the reader's log could not be
+    /// read, or its format is unknown); cleared by the next value of the stream that failed.
+    var followError: PresentationError? { speechFollowError ?? cursorFollowError }
+    private var speechFollowError: PresentationError?
+    private var cursorFollowError: PresentationError?
+    /// Runs when the reader turns on or off, so the capability report can be read again.
+    @ObservationIgnored var onEnabledChange: (() -> Void)?
+    private var isReconfiguringReads = false
     /// The last command's receipt says the reader did not react (`effect` `none`): neither the
     /// cursor nor the speech changed, so it may not have received the command.
     private(set) var lastCommandHadNoEffect = false
@@ -81,12 +89,16 @@ final class ScreenReaderController {
     var isEnabled: Bool { state?.enabled == true }
 
     static let speechLimit = 200
+    /// The operation ids the daemon lists under `screenReader` for the two reads this controller follows.
+    static let speechReadOperation = "speech.read"
+    static let cursorReadOperation = "cursor.read"
 
     private let deviceID: String
     private let service: any DesktopScreenReaderServicing & DesktopAccessibilityServicing
-    /// A physical iPhone: commands run as VoiceOver gestures, while cursor and speech reading
-    /// are unavailable and must not be subscribed or read back.
-    let isPhysical: Bool
+    /// Whether the daemon reports the speech and cursor reads ready on this device. Both start true:
+    /// until the capability report arrives the topics are followed and a failure shows as the error.
+    private var readsSpeech = true
+    private var readsCursor = true
     /// Follows the `screenReader` topic while the tool is shown.
     private var stateTask: Task<Void, Never>?
     /// Follow the `screenReaderSpeech` and `screenReaderCursor` topics while the reader is on.
@@ -116,12 +128,28 @@ final class ScreenReaderController {
 
     init(
         deviceID: String,
-        service: any DesktopScreenReaderServicing & DesktopAccessibilityServicing,
-        isPhysical: Bool = false
+        service: any DesktopScreenReaderServicing & DesktopAccessibilityServicing
     ) {
         self.deviceID = deviceID
         self.service = service
-        self.isPhysical = isPhysical
+    }
+
+    /// The daemon's report of which reads the device can do. Following changes to match while the
+    /// reader is on; a read that is not ready is not subscribed.
+    func setReadable(speech: Bool, cursor: Bool) async {
+        guard speech != readsSpeech || cursor != readsCursor else { return }
+        readsSpeech = speech
+        readsCursor = cursor
+        // One reconfiguration at a time: a change that arrives meanwhile is picked up by the loop.
+        guard !isReconfiguringReads else { return }
+        isReconfiguringReads = true
+        defer { isReconfiguringReads = false }
+        var applied = (speech: false, cursor: false)
+        while isEnabled, availability == .ready, applied != (readsSpeech, readsCursor) {
+            applied = (readsSpeech, readsCursor)
+            await stopFollowing()
+            await startFollowing(revision: lifecycleRevision)
+        }
     }
 
     /// The tool is shown: follow the reader's state and, with the reader on, its cursor and speech.
@@ -260,7 +288,6 @@ final class ScreenReaderController {
             do {
                 let receipt = try await service.performScreenReaderCommand(deviceID: deviceID, command: command)
                 guard revision == lifecycleRevision else { return }
-                guard !isPhysical else { return }
                 lastCommandHadNoEffect = receipt.effect == ScreenReaderCommandEffect.none
                 append(receipt.utterances)
                 if command == .rotorNext || command == .rotorPrevious, let option = receipt.utterances.last?.text {
@@ -311,6 +338,7 @@ final class ScreenReaderController {
     private func adopt(_ reading: DesktopScreenReaderReading, revision: UInt64) async {
         let state = reading.state
         if state != self.state { lastCommandHadNoEffect = false }
+        if state.enabled != self.state?.enabled { onEnabledChange?() }
         self.state = state
         // The slider owns the rate while a released value applies; the newest reading waits for it.
         if pendingSpeechRate == nil {
@@ -328,32 +356,59 @@ final class ScreenReaderController {
 
     /// Speech from now on: older phrases belong to before the reader was followed.
     private func startFollowing(revision: UInt64) async {
-        guard !isPhysical else { return }
-        guard speechTask == nil, cursorTask == nil else { return }
+        guard speechTask == nil, cursorTask == nil, readsSpeech || readsCursor else { return }
         resetSpeechMarks()
-        let speech = await service.observeScreenReaderSpeech(deviceID: deviceID)
-        let cursor = await service.observeScreenReaderCursor(deviceID: deviceID)
+        let followSpeech = readsSpeech
+        let followCursor = readsCursor
+        let speech = followSpeech ? await service.observeScreenReaderSpeech(deviceID: deviceID) : nil
+        let cursor = followCursor ? await service.observeScreenReaderCursor(deviceID: deviceID) : nil
         guard revision == lifecycleRevision, isEnabled, speechTask == nil, cursorTask == nil else { return }
-        speechTask = Task { [weak self] in
+        if let speech {
+            speechTask = speechFollowing(speech, revision: revision)
+        }
+        if let cursor {
+            cursorTask = cursorFollowing(cursor, revision: revision)
+        }
+    }
+
+    private func speechFollowing(
+        _ speech: AsyncThrowingStream<DesktopObserved<ScreenReaderUtterance>, any Error>,
+        revision: UInt64
+    ) -> Task<Void, Never> {
+        Task { [weak self] in
             do {
                 for try await observed in speech {
                     guard let self, revision == self.lifecycleRevision else { return }
                     switch observed {
-                    case let .value(utterance): self.append([utterance], fromTopic: true)
+                    case let .value(utterance):
+                        self.speechFollowError = nil
+                        self.append([utterance], fromTopic: true)
                     case .gap: Self.logger.debug("screen_reader_speech_gap")
                     case .stale, .current: break
                     }
                 }
+            } catch is CancellationError {
+                return
             } catch {
                 Self.logger.debug("screen_reader_speech_follow_ended error=\(error: error)")
+                guard let self, revision == self.lifecycleRevision else { return }
+                self.speechFollowError = PresentationError.map(error)
             }
         }
-        cursorTask = Task { [weak self] in
+    }
+
+    private func cursorFollowing(
+        _ cursor: AsyncThrowingStream<DesktopObserved<Result<ScreenReaderCursor?, any Error>>, any Error>,
+        revision: UInt64
+    ) -> Task<Void, Never> {
+        Task { [weak self] in
             do {
                 for try await observed in cursor {
                     guard let self, revision == self.lifecycleRevision else { return }
                     switch observed {
-                    case let .value(.success(cursor)): await self.updateCursor(cursor, revision: revision)
+                    case let .value(.success(cursor)):
+                        self.cursorFollowError = nil
+                        await self.updateCursor(cursor, revision: revision)
                     case let .value(.failure(error)):
                         // Off, or the reader moving between states: no cursor to show now.
                         Self.logger.debug("screen_reader_cursor_unavailable error=\(error: error)")
@@ -361,8 +416,12 @@ final class ScreenReaderController {
                     case .gap, .stale, .current: break
                     }
                 }
+            } catch is CancellationError {
+                return
             } catch {
                 Self.logger.debug("screen_reader_cursor_follow_ended error=\(error: error)")
+                guard let self, revision == self.lifecycleRevision else { return }
+                self.cursorFollowError = PresentationError.map(error)
             }
         }
     }
@@ -386,6 +445,8 @@ final class ScreenReaderController {
         await cursor?.value
         self.cursor = nil
         cursorNode = nil
+        speechFollowError = nil
+        cursorFollowError = nil
         resetSpeechMarks()
     }
 

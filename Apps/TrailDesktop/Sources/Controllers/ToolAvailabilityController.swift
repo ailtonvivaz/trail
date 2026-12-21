@@ -47,6 +47,10 @@ final class ToolAvailabilityController {
     private(set) var unsupportedCapabilities: Set<String> = []
     /// Every capability the report lists, with its operation ids; nil until the report arrives.
     private(set) var reportedOperations: [String: Set<String>]?
+    /// The operations the report lists as ready, per capability; nil until the report arrives.
+    private(set) var readyOperations: [String: Set<String>]?
+    /// Runs when a report arrives (and once on `observeReports`), for a controller that follows an operation.
+    @ObservationIgnored private var reportObserver: (@MainActor (ToolAvailabilityController) -> Void)?
 
     private static let unsupportedCode = "physical_unsupported"
 
@@ -54,6 +58,7 @@ final class ToolAvailabilityController {
     private struct Report {
         var unsupported: Set<String>
         var operations: [String: Set<String>]
+        var ready: [String: Set<String>]
     }
     private static var lastReports: [String: Report] = [:]
 
@@ -81,6 +86,19 @@ final class ToolAvailabilityController {
         let cached = Self.lastReports[deviceID]
         unsupportedCapabilities = kindUnsupported.union(cached?.unsupported ?? [])
         reportedOperations = cached?.operations
+        readyOperations = cached?.ready
+    }
+
+    /// Whether the report lists `operation` of `capabilityID` as ready; nil until the report arrives.
+    func isReady(_ capabilityID: String, operation: String) -> Bool? {
+        guard let readyOperations else { return nil }
+        return readyOperations[capabilityID]?.contains(operation) == true
+    }
+
+    /// Calls `observer` now (with what is known) and after every report.
+    func observeReports(_ observer: @escaping @MainActor (ToolAvailabilityController) -> Void) {
+        reportObserver = observer
+        observer(self)
     }
 
     func isUnsupported(_ capabilityID: String) -> Bool {
@@ -111,14 +129,22 @@ final class ToolAvailabilityController {
                     capabilities.map { ($0.capabilityID, Set($0.operations.map(\.operationID))) },
                     uniquingKeysWith: { $0.union($1) }
                 )
+                let ready = Dictionary(
+                    capabilities.map {
+                        ($0.capabilityID, Set($0.operations.filter { $0.status == .ready }.map(\.operationID)))
+                    },
+                    uniquingKeysWith: { $0.union($1) }
+                )
                 let unsupported = Set(
                     capabilities
                         .filter { $0.status == .unavailable && $0.diagnosticCode == Self.unsupportedCode }
                         .map(\.capabilityID)
                 )
                 reportedOperations = operations
+                readyOperations = ready
                 unsupportedCapabilities = kindUnsupported.union(unsupported)
-                Self.lastReports[deviceID] = Report(unsupported: unsupported, operations: operations)
+                Self.lastReports[deviceID] = Report(unsupported: unsupported, operations: operations, ready: ready)
+                reportObserver?(self)
             } catch is CancellationError {
                 return
             } catch {

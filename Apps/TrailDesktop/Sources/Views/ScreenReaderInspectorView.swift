@@ -9,9 +9,6 @@ import TrailClient
 struct ScreenReaderInspectorView: View {
     let controller: ScreenReaderController
     let platform: DesktopDevicePlatform
-    /// A physical iPhone: commands run as VoiceOver gestures; focus and speech reading
-    /// need the Simulator.
-    var isPhysical = false
     /// Opens the Elements tool on this normalized point of the screen.
     let showInElements: (CGPoint) -> Void
 
@@ -65,19 +62,16 @@ struct ScreenReaderInspectorView: View {
                 } else if controller.lastCommandHadNoEffect {
                     Text("screen_reader.no_effect \(Text(name))")
                         .foregroundStyle(.secondary)
-                } else if isPhysical {
-                    Text("screen_reader.physical_limited")
+                } else if let error = controller.followError {
+                    Text(error.localizationKey)
+                        .foregroundStyle(.secondary)
                 }
             }
 
             if controller.isEnabled {
                 // Focus and commands in one section without a header: the commands act on it.
                 Section {
-                    if isPhysical {
-                        physicalFocusRow
-                    } else {
-                        focusRow
-                    }
+                    focusRow
                     ScreenReaderCommandRows(controller: controller, platform: platform)
                 }
                 if controller.speechRate != nil || controller.captionPanel != nil {
@@ -101,9 +95,7 @@ struct ScreenReaderInspectorView: View {
                         }
                     }
                 }
-                if !isPhysical {
-                    speechSection
-                }
+                speechSection
             }
         }
         .formStyle(.grouped)
@@ -145,14 +137,6 @@ struct ScreenReaderInspectorView: View {
         } else {
             Text("screen_reader.no_focus")
                 .foregroundStyle(.secondary)
-        }
-    }
-
-    private var physicalFocusRow: some View {
-        LabeledContent {
-            activationMenu
-        } label: {
-            Text("screen_reader.focused_item")
         }
     }
 

@@ -114,35 +114,63 @@ struct ScreenReaderControllerTests {
     }
 
     @MainActor
-    @Test("Physical iPhone skips speech/cursor observation and performs commands without reading focus")
-    func physicalIPhonePerformsCommandsWithoutCursorOrSpeech() async throws {
+    @Test("A physical iPhone follows speech and cursor like any device and keeps its receipt's phrases")
+    func physicalIPhoneFollowsSpeechAndCursor() async throws {
         let service = ScreenReaderServiceSpy(
             state: ScreenReaderState(enabled: true, reader: .voiceOver),
-            commandResult: try decodeCommandResult(command: .next)
+            commandResult: try decodeCommandResult(
+                command: .next,
+                utterances: [UtterancePayload(text: "Inbox", timestamp: .now, mark: 3, group: nil, interrupted: nil)]
+            )
         )
-        let controller = ScreenReaderController(
-            deviceID: "ios-device:00008150-001",
-            service: service,
-            isPhysical: true
-        )
+        let controller = ScreenReaderController(deviceID: "ios-device:00008150-001", service: service)
 
         await controller.activate()
-        #expect(await eventually { controller.availability == .ready && controller.isEnabled })
-        #expect(await service.snapshot().speechSubscriptions == 0)
-        #expect(await service.snapshot().cursorSubscriptions == 0)
-
-        controller.perform(.next)
         #expect(await eventually {
             let snapshot = await service.snapshot()
-            return controller.runningCommand == nil && snapshot.commands == [.next]
+            return snapshot.speechSubscriptions == 1 && snapshot.cursorSubscriptions == 1
         })
-        #expect(controller.runningCommand == nil)
+
+        controller.perform(.next)
+        #expect(await eventually { controller.runningCommand == nil && controller.speech.count == 1 })
+        #expect(controller.speech.map(\.phrases) == [["Inbox"]])
         #expect(controller.lastError == nil)
-        #expect(controller.cursor == nil)
-        #expect(controller.speech.isEmpty)
-        #expect(await service.snapshot().accessibilityCaptures == 0)
 
         await controller.stop()
+    }
+
+    @MainActor
+    @Test("A read the daemon does not report ready is not followed; the other still is")
+    func notReadyReadsAreNotFollowed() async {
+        let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: .voiceOver))
+        let controller = ScreenReaderController(deviceID: "android:example", service: service)
+        await controller.setReadable(speech: false, cursor: true)
+
+        await controller.activate()
+        #expect(await eventually { await service.snapshot().cursorSubscriptions == 1 })
+        #expect(await service.snapshot().speechSubscriptions == 0)
+
+        await controller.setReadable(speech: true, cursor: false)
+        #expect(await eventually { await service.snapshot().speechSubscriptions == 1 })
+        #expect(await service.snapshot().cursorSubscriptions == 1)
+
+        await controller.stop()
+    }
+
+    @MainActor
+    @Test("A speech stream that fails shows its error instead of an empty list, and a phrase clears it")
+    func speechStreamFailureIsShown() async throws {
+        let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: .voiceOver))
+        let controller = ScreenReaderController(deviceID: "ios-device:1", service: service)
+
+        await controller.activate()
+        #expect(await eventually { await service.snapshot().speechSubscriptions == 1 })
+        await service.failSpeech(TrailClientError(code: .timeout, message: "Timed out"))
+        #expect(await eventually { controller.followError?.technicalCode == "timeout" })
+        #expect(controller.speech.isEmpty)
+
+        await controller.stop()
+        #expect(controller.followError == nil)
     }
 
     @MainActor
@@ -154,8 +182,7 @@ struct ScreenReaderControllerTests {
         )
         let controller = ScreenReaderController(
             deviceID: "ios-device:00008150-001",
-            service: service,
-            isPhysical: true
+            service: service
         )
 
         await controller.activate()
@@ -188,8 +215,7 @@ struct ScreenReaderControllerTests {
         )
         let controller = ScreenReaderController(
             deviceID: "ios:sim-1",
-            service: service,
-            isPhysical: false
+            service: service
         )
 
         await controller.activate()
@@ -216,7 +242,7 @@ struct ScreenReaderControllerTests {
             state: ScreenReaderState(enabled: false, reader: .voiceOver),
             speechRate: rate
         )
-        let controller = ScreenReaderController(deviceID: "ios:sim-1", service: service, isPhysical: false)
+        let controller = ScreenReaderController(deviceID: "ios:sim-1", service: service)
 
         await controller.activate()
         #expect(await eventually { controller.speechRate == rate })
@@ -240,7 +266,7 @@ struct ScreenReaderControllerTests {
             speechRate: rate,
             speechRateError: TrailClientError(code: .timeout, message: "Timed out")
         )
-        let controller = ScreenReaderController(deviceID: "android-emulator:a", service: service, isPhysical: false)
+        let controller = ScreenReaderController(deviceID: "android-emulator:a", service: service)
 
         await controller.activate()
         #expect(await eventually { controller.speechRate == rate })
@@ -255,7 +281,7 @@ struct ScreenReaderControllerTests {
     @Test("A device without a speech rate offers none to write")
     func noSpeechRate() async {
         let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: .voiceOver))
-        let controller = ScreenReaderController(deviceID: "ios-device:1", service: service, isPhysical: true)
+        let controller = ScreenReaderController(deviceID: "ios-device:1", service: service)
 
         await controller.activate()
         #expect(await eventually { controller.availability == .ready })
@@ -273,7 +299,7 @@ struct ScreenReaderControllerTests {
             state: ScreenReaderState(enabled: true, reader: .voiceOver),
             captionPanel: false
         )
-        let controller = ScreenReaderController(deviceID: "ios:sim-1", service: service, isPhysical: false)
+        let controller = ScreenReaderController(deviceID: "ios:sim-1", service: service)
 
         await controller.activate()
         #expect(await eventually { controller.captionPanel == false })
@@ -290,7 +316,7 @@ struct ScreenReaderControllerTests {
     @Test("A device without a caption panel offers none to write")
     func noCaptionPanel() async {
         let service = ScreenReaderServiceSpy(state: ScreenReaderState(enabled: true, reader: .talkBack))
-        let controller = ScreenReaderController(deviceID: "android-emulator:a", service: service, isPhysical: false)
+        let controller = ScreenReaderController(deviceID: "android-emulator:a", service: service)
 
         await controller.activate()
         #expect(await eventually { controller.availability == .ready })
@@ -408,6 +434,10 @@ private actor ScreenReaderServiceSpy: DesktopScreenReaderServicing, DesktopAcces
         decoder.dateDecodingStrategy = .millisecondsSince1970
         let utterance = try decoder.decode(ScreenReaderUtterance.self, from: encoder.encode(phrase))
         speechStream?.yield(.value(utterance))
+    }
+
+    func failSpeech(_ error: any Error) {
+        speechStream?.finish(throwing: error)
     }
 
     func setJournal(_ phrases: [UtterancePayload]) {

@@ -199,7 +199,6 @@ struct WorkspaceInspectorView: View {
             ScreenReaderInspectorView(
                 controller: workspace.screenReader,
                 platform: workspace.device.platform,
-                isPhysical: workspace.device.isPhysical && workspace.device.platform == .iOS,
                 showInElements: { point in
                     navigation.select(.accessibilityElements)
                     workspace.accessibility.elements.select(at: point)
