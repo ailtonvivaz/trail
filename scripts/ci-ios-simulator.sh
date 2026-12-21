@@ -5,7 +5,7 @@
 #   ci-ios-simulator.sh create          create and boot a Simulator named for this run; prints its UDID
 #   ci-ios-simulator.sh cleanup [UDID]  delete the run's Simulator and any left by earlier runs
 #
-# The persistent runner keeps CoreSimulator alive between runs, so every simctl call here is bounded.
+# CoreSimulator can stop answering, so every simctl call here is bounded.
 # Only Simulators whose name starts with the prefix below are ever created or deleted.
 set -euo pipefail
 
@@ -91,6 +91,10 @@ cleanup() {
     fi
     # Left behind by earlier runs of this workflow (cancelled or timed out before cleanup).
     listing="$(simctl list devices -j)" || { echo "simctl list devices failed or timed out; nothing deleted" >&2; return 1; }
+    if [ -z "$listing" ]; then
+        echo "simctl list devices printed nothing; nothing deleted" >&2
+        return 1
+    fi
     while IFS= read -r udid; do
         if [ -n "$udid" ]; then
             udids+=("$udid")
