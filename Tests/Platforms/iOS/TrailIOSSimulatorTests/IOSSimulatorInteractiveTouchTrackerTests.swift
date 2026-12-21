@@ -89,6 +89,18 @@ struct IOSSimulatorInteractiveTouchTrackerTests {
         #expect(pinch == [.contacts([try Self.contact(0, 0.31), try Self.contact(1, 0.7)])])
         #expect(tracker.isMultiContact)
     }
+
+    // A click on the mirror with VoiceOver on went on 0x09, which VoiceOver ignores for a finger at
+    // rest: no tap focused anything and no double tap activated.
+    @Test("With VoiceOver on, a first finger away from every edge stays on the digitizer and hands over on a second")
+    func voiceOverKeepsSingleFingerOnDigitizer() throws {
+        var tracker = Tracker(singleFingerOnDigitizer: true, startsOnEdge: { _ in false })
+        let down = tracker.advance(try Self.frame(1, [(0, .began, 0.3)]))
+        let up = tracker.advance(try Self.frame(2, [(0, .ended, 0.3)]))
+        #expect(down == [.single(try NormalizedPoint(x: 0.3, y: 0.5), .down)])
+        #expect(up == [.single(try NormalizedPoint(x: 0.3, y: 0.5), .up)])
+        #expect(!tracker.isMultiContact)
+    }
 }
 
 @Suite("0x09 contact report")

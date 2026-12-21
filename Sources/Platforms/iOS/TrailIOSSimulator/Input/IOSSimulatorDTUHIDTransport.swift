@@ -194,7 +194,8 @@ actor IOSSimulatorDTUHIDTransport: IOSSimulatorInputTransport {
     /// stays on that display until it ends.
     func performInteractivePointer(
         _ event: InteractivePointerEvent,
-        panel: ScreenDisplay?
+        panel: ScreenDisplay?,
+        voiceOverReadsTouch: Bool
     ) async throws {
         guard var active = activeInteractivePointer else {
             guard event.phase == .began else {
@@ -216,7 +217,7 @@ actor IOSSimulatorDTUHIDTransport: IOSSimulatorInputTransport {
                 target: target,
                 display: panel,
                 sequence: event.sequence,
-                tracker: IOSSimulatorInteractiveTouchTracker(startsOnEdge: { point in
+                tracker: IOSSimulatorInteractiveTouchTracker(singleFingerOnDigitizer: voiceOverReadsTouch, startsOnEdge: { point in
                     !IOSSimulatorDTUHIDWire.Edge(
                         startingAt: IOSSimulatorInputPlan.digitizerPoint(point, display: panel)
                     ).isEmpty

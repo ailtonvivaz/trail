@@ -561,8 +561,10 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
             try await requireVoiceOverTouchAvailable()
         }
         let panel: ScreenDisplay?
+        var voiceOverReadsTouch = false
         if event.phase == .began {
             try await rebindVoiceOverToTouchIfNeeded()
+            if let voiceOver { voiceOverReadsTouch = await voiceOver.observedEnabled() }
             // A single panel reads the stream's live geometry or the host's
             // witness of the turn, both in memory.
             let multiPanelDisplay = try await isMultiPanel() ? try await screenGeometry().display : nil
@@ -581,6 +583,7 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
             panel = nil
         }
         let hid = self.hid
+        let readsTouch = voiceOverReadsTouch
         let started = DispatchTime.now().uptimeNanoseconds
         defer {
             IOSSimulatorLog.runtime.debug(
@@ -596,7 +599,7 @@ actor IOSSimulatorSessionConnection: ScreenOutputConnection, PerceptionOutputCon
                     .init(key: "phase", value: event.phase.rawValue),
                 ]
             ) {
-                try await hid.performInteractivePointer(event, panel: panel)
+                try await hid.performInteractivePointer(event, panel: panel, voiceOverReadsTouch: readsTouch)
             }
         } catch let error as TrailError {
             throw error

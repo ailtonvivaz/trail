@@ -134,7 +134,7 @@ struct IOSSimulatorIndigoTransportTests {
             points: [NormalizedPoint(x: 0.4, y: 0.5), NormalizedPoint(x: 0.6, y: 0.5)]
         )
         do {
-            try await transport.performInteractivePointer(event, panel: nil)
+            try await transport.performInteractivePointer(event, panel: nil, voiceOverReadsTouch: false)
             Issue.record("expected a typed refusal")
         } catch let error as TrailError {
             #expect(error.code == .inputUnsupported)
@@ -156,7 +156,7 @@ struct IOSSimulatorIndigoMultiFingerTests {
             ]
         )
         do {
-            try await transport.performInteractivePointer(event, panel: nil)
+            try await transport.performInteractivePointer(event, panel: nil, voiceOverReadsTouch: false)
             Issue.record("expected a typed refusal")
         } catch let error as TrailError {
             #expect(error.code == .inputUnsupported)
