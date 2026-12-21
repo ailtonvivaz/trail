@@ -18,7 +18,7 @@ struct DetachedCapsuleBar: View {
     static let compactWidth: CGFloat = 100
     /// As wide as the shell up to this: a phone upright keeps it shell-wide, a wide device (held
     /// sideways, a tablet, a foldable open) gets it centered.
-    static let maxWidth: CGFloat = 360
+    static let maxWidth: CGFloat = 420
     /// The same margins as the controls at the bottom: 12 pt from the window's edge and its gap from
     /// the device. The title bar under it is hidden (no buttons, no title), so the capsule's buttons
     /// take the clicks there.
