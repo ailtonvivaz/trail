@@ -8,7 +8,7 @@ enum SimulatorProfileWireMapper {
     ) -> TrailSimulatorProfileCatalog {
         TrailSimulatorProfileCatalog(
             version: source.version,
-            validatedRuntimeBuilds: source.validatedRuntimeBuilds,
+            blockedRuntimeBuilds: source.blockedRuntimeBuilds,
             features: source.features.map {
                 TrailSimulatorFeature(
                     id: $0.id,

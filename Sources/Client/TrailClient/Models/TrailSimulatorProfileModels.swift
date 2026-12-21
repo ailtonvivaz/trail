@@ -48,13 +48,13 @@ public struct TrailSimulatorFeature: Codable, Hashable, Sendable {
 
 public struct TrailSimulatorProfileCatalog: Codable, Hashable, Sendable {
     public let version: Int
-    public let validatedRuntimeBuilds: [String]
+    public let blockedRuntimeBuilds: [String]
     /// In the catalog's order: most likely used by an app first. Hidden ones included.
     public let features: [TrailSimulatorFeature]
 
-    public init(version: Int, validatedRuntimeBuilds: [String], features: [TrailSimulatorFeature]) {
+    public init(version: Int, blockedRuntimeBuilds: [String], features: [TrailSimulatorFeature]) {
         self.version = version
-        self.validatedRuntimeBuilds = validatedRuntimeBuilds
+        self.blockedRuntimeBuilds = blockedRuntimeBuilds
         self.features = features
     }
 

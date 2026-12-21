@@ -44,8 +44,9 @@ public struct SimulatorProfileResolution: Hashable, Sendable {
 /// labels to keep from loading. Everything that talks to a device lives elsewhere.
 public struct SimulatorFeatureCatalog: Hashable, Sendable {
     public let version: Int
-    /// Runtime builds this catalog was proved against. Anything else is `unsupported-runtime`.
-    public let validatedRuntimeBuilds: Set<String>
+    /// Runtime builds this catalog was proved not to work on: they boot stock as
+    /// `unsupported-runtime`. Every other build gets the slim boot.
+    public let blockedRuntimeBuilds: Set<String>
     /// In the order a surface lists them: most likely used by an app first.
     public let features: [SimulatorFeature]
     /// Labels that wedge the guest or that Apple keeps always-enabled.
@@ -59,7 +60,7 @@ public struct SimulatorFeatureCatalog: Hashable, Sendable {
 
     public init(
         version: Int,
-        validatedRuntimeBuilds: Set<String>,
+        blockedRuntimeBuilds: Set<String>,
         features: [SimulatorFeature],
         forbiddenLabels: Set<String>,
         forbiddenLabelPrefixes: [String] = [],
@@ -67,7 +68,7 @@ public struct SimulatorFeatureCatalog: Hashable, Sendable {
         outOfCatalogLabelPrefixes: [String] = []
     ) {
         self.version = version
-        self.validatedRuntimeBuilds = validatedRuntimeBuilds
+        self.blockedRuntimeBuilds = blockedRuntimeBuilds
         self.features = features
         self.forbiddenLabels = forbiddenLabels
         self.forbiddenLabelPrefixes = forbiddenLabelPrefixes
@@ -89,7 +90,7 @@ public struct SimulatorFeatureCatalog: Hashable, Sendable {
     }
 
     public func supportsRuntimeBuild(_ build: String) -> Bool {
-        validatedRuntimeBuilds.contains(build)
+        !blockedRuntimeBuilds.contains(build)
     }
 
     /// A label Trail must never write into the override store, whatever a profile says.
@@ -192,7 +193,7 @@ public extension SimulatorFeatureCatalog {
 
         return SimulatorFeatureCatalog(
             version: document.version,
-            validatedRuntimeBuilds: Set(document.validatedRuntimeBuilds),
+            blockedRuntimeBuilds: Set(document.blockedRuntimeBuilds),
             features: document.features,
             forbiddenLabels: Set(document.forbiddenLabels),
             forbiddenLabelPrefixes: document.forbiddenLabelPrefixes,
@@ -203,7 +204,7 @@ public extension SimulatorFeatureCatalog {
 
     private struct Document: Decodable {
         let version: Int
-        let validatedRuntimeBuilds: [String]
+        let blockedRuntimeBuilds: [String]
         let features: [SimulatorFeature]
         let forbiddenLabels: [String]
         let forbiddenLabelPrefixes: [String]
@@ -212,7 +213,7 @@ public extension SimulatorFeatureCatalog {
 
         private enum CodingKeys: String, CodingKey {
             case version
-            case validatedRuntimeBuilds
+            case blockedRuntimeBuilds
             case features
             case forbiddenLabels
             case forbiddenLabelPrefixes
@@ -223,7 +224,7 @@ public extension SimulatorFeatureCatalog {
         init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             version = try container.decode(Int.self, forKey: .version)
-            validatedRuntimeBuilds = try container.decode([String].self, forKey: .validatedRuntimeBuilds)
+            blockedRuntimeBuilds = try container.decode([String].self, forKey: .blockedRuntimeBuilds)
             features = try container.decode([SimulatorFeature].self, forKey: .features)
             forbiddenLabels = try container.decode([String].self, forKey: .forbiddenLabels)
             forbiddenLabelPrefixes = try container

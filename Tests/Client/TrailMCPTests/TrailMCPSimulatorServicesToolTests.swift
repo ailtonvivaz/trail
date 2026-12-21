@@ -247,7 +247,7 @@ struct TrailMCPSimulatorServicesToolTests {
 
     private static let catalog = TrailSimulatorProfileCatalog(
         version: 1,
-        validatedRuntimeBuilds: ["24B114"],
+        blockedRuntimeBuilds: [],
         features: [
             .init(id: "photos-library", group: "media", requires: [], labels: ["com.apple.assetsd"]),
             .init(id: "push", group: "notifications", requires: [], labels: ["com.apple.apsd"]),

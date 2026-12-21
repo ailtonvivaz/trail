@@ -4079,7 +4079,7 @@ paths:
       description: >-
         The versioned catalog of guest features Trail can turn off in an iOS Simulator: each
         feature's launchd labels, the features it depends on and how a surface lists it, plus
-        the runtime builds the catalog was proved against.
+        the runtime builds the catalog was proved not to work on, which boot stock.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       responses:
@@ -9089,12 +9089,12 @@ components:
     SimulatorProfileCatalogResponse:
       type: object
       additionalProperties: false
-      required: [version, validatedRuntimeBuilds, features, metadata]
+      required: [version, blockedRuntimeBuilds, features, metadata]
       properties:
         version:
           type: integer
           minimum: 1
-        validatedRuntimeBuilds:
+        blockedRuntimeBuilds:
           type: array
           items:
             type: string

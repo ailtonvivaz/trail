@@ -25,9 +25,9 @@ struct SimulatorFeatureCatalogTests {
 
         #expect(catalog.version == 2)
         #expect(!catalog.features.isEmpty)
+        #expect(catalog.blockedRuntimeBuilds == [])
         #expect(catalog.supportsRuntimeBuild("24B114"))
-        #expect(catalog.supportsRuntimeBuild("24B91014"))
-        #expect(!catalog.supportsRuntimeBuild("24C1"))
+        #expect(catalog.supportsRuntimeBuild("24C64"))
     }
 
     @Test("No feature claims a label Trail may never touch")

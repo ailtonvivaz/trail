@@ -124,11 +124,25 @@ struct SimulatorSlimServiceTests {
         #expect(world.journal.entries() == [])
     }
 
-    @Test("A runtime this catalog was not proved against boots stock")
-    func unvalidatedRuntimeBootsStock() async throws {
+    @Test("A runtime build the catalog has not seen gets the slim boot")
+    func unseenRuntimeBootsSlim() async throws {
+        let world = try SlimWorld(config: SlimWorld.pushOn, runtimeBuild: "25A1")
+        defer { world.remove() }
+
+        let plan = try #require(
+            await world.service.prepareSlimBoot(udid: world.udid, runtimeIdentifier: world.runtimeIdentifier)
+        )
+
+        #expect(plan.resolution.desiredDisabledLabels == ["com.apple.newsd", "com.apple.triald"])
+        #expect(try world.store.read() == ["com.apple.newsd": true, "com.apple.triald": true])
+    }
+
+    @Test("A runtime build the catalog blocks boots stock")
+    func blockedRuntimeBootsStock() async throws {
         let world = try SlimWorld(
             config: SlimWorld.pushOn,
-            runtimeBuild: "25A1"
+            runtimeBuild: "25A1",
+            blockedRuntimeBuilds: ["25A1"]
         )
         defer { world.remove() }
 
@@ -380,6 +394,7 @@ private struct SlimWorld {
     init(
         config: SimulatorProfileConfig,
         runtimeBuild: String = "24B114",
+        blockedRuntimeBuilds: Set<String> = [],
         enableFails: Bool = false,
         powerState: DeviceObservedState = .started
     ) throws {
@@ -417,7 +432,19 @@ private struct SlimWorld {
             dataDirectory: dataDirectory,
             commandExecutor: guest,
             powerStateReader: StubPowerStateReader(state: powerState),
-            overrideStoreRoot: storeRoot
+            overrideStoreRoot: storeRoot,
+            catalogLoader: {
+                let shipped = try SimulatorFeatureCatalog.bundled()
+                return SimulatorFeatureCatalog(
+                    version: shipped.version,
+                    blockedRuntimeBuilds: blockedRuntimeBuilds,
+                    features: shipped.features,
+                    forbiddenLabels: shipped.forbiddenLabels,
+                    forbiddenLabelPrefixes: shipped.forbiddenLabelPrefixes,
+                    outOfCatalogLabels: shipped.outOfCatalogLabels,
+                    outOfCatalogLabelPrefixes: shipped.outOfCatalogLabelPrefixes
+                )
+            }
         )
     }
 

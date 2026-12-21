@@ -114,7 +114,7 @@ private actor ServicesSpy: DesktopSimulatorServicesServicing {
     func simulatorServicesCatalog() async throws -> TrailSimulatorProfileCatalog {
         TrailSimulatorProfileCatalog(
             version: 2,
-            validatedRuntimeBuilds: ["24B114"],
+            blockedRuntimeBuilds: [],
             features: [
                 .init(id: "push", group: "notifications", requires: [], labels: ["com.apple.apsd"], absenceProves: true),
                 .init(id: "photos-library", group: "media", requires: [], labels: ["com.apple.assetsd"]),

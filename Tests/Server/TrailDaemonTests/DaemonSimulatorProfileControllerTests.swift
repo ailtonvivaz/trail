@@ -219,7 +219,7 @@ actor FakeSimulatorProfileOperations: SimulatorProfileOperating {
     func simulatorProfileCatalog() async -> SimulatorProfileCatalogSummary? {
         SimulatorProfileCatalogSummary(
             version: 1,
-            validatedRuntimeBuilds: ["24B114"],
+            blockedRuntimeBuilds: [],
             features: []
         )
     }

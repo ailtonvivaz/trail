@@ -52498,19 +52498,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trail hasn’t verified this list on iOS %@ yet, so it leaves this Simulator alone."
+            "value" : "This list doesn’t work on iOS %@, so Trail leaves this Simulator alone."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Trail ainda não verificou esta lista no iOS %@, então não mexe neste simulador."
+            "value" : "Esta lista não funciona no iOS %@, então o Trail não mexe neste simulador."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trail尚未在iOS %@上验证此列表，因此不会更改此模拟器。"
+            "value" : "此列表在iOS %@上无法使用，因此Trail不会更改此模拟器。"
           }
         }
       }

@@ -107,6 +107,7 @@ public enum SimulatorProfileCondition: String, Hashable, Sendable, Codable {
     case undoing
     /// Trail asked and the guest did not obey. Never reported as slim.
     case ineffective
+    /// The catalog blocks this runtime build: the device boots stock.
     case unsupportedRuntime = "unsupported-runtime"
     /// The store holds entries that did not come from Trail; Trail reports and does not touch.
     case foreignOverrides = "foreign-overrides"
@@ -531,17 +532,17 @@ public struct SimulatorProfileMeasurement: Hashable, Sendable, Codable {
 /// The catalog as a surface shows it.
 public struct SimulatorProfileCatalogSummary: Hashable, Sendable {
     public let version: Int
-    public let validatedRuntimeBuilds: [String]
+    public let blockedRuntimeBuilds: [String]
     /// In the catalog's own order: most likely used by an app first. Hidden ones included.
     public let features: [SimulatorFeature]
 
     public init(
         version: Int,
-        validatedRuntimeBuilds: [String],
+        blockedRuntimeBuilds: [String],
         features: [SimulatorFeature]
     ) {
         self.version = version
-        self.validatedRuntimeBuilds = validatedRuntimeBuilds
+        self.blockedRuntimeBuilds = blockedRuntimeBuilds
         self.features = features
     }
 

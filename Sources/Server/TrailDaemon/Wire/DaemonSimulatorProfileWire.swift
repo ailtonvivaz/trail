@@ -16,7 +16,7 @@ enum DaemonSimulatorProfileWire {
     ) -> Components.Schemas.SimulatorProfileCatalogResponse {
         .init(
             version: summary.version,
-            validatedRuntimeBuilds: summary.validatedRuntimeBuilds,
+            blockedRuntimeBuilds: summary.blockedRuntimeBuilds,
             features: summary.features.map {
                 .init(
                     id: $0.id.rawValue,

@@ -1,10 +1,7 @@
 {
   "version": 2,
   "source": "Apple simulator profile labels grouped by feature, measured on simulator runtimes.",
-  "validatedRuntimeBuilds": [
-    "24B114",
-    "24B91014"
-  ],
+  "blockedRuntimeBuilds": [],
   "features": [
     {
       "id": "push",

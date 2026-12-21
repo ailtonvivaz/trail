@@ -104,7 +104,8 @@ public actor SimulatorSlimService {
         // The gallery fills in while the guest settles, so one pass right after boot finds little.
         reapDelays: [Duration] = [.seconds(20), .seconds(60), .seconds(120)],
         deviceDataDirectory: @escaping @Sendable (String) -> URL = PosterGalleryReaper.coreSimulatorDataDirectory,
-        widgetMeter: AppleWidgetMeter = AppleWidgetMeter()
+        widgetMeter: AppleWidgetMeter = AppleWidgetMeter(),
+        catalogLoader: () throws -> SimulatorFeatureCatalog = { try SimulatorFeatureCatalog.bundled() }
     ) {
         self.widgetMeter = widgetMeter
         self.configuration = configuration
@@ -123,7 +124,7 @@ public actor SimulatorSlimService {
         // A build without its catalog resource degrades to stock with a diagnostic; it
         // never fails a boot.
         do {
-            catalog = try SimulatorFeatureCatalog.bundled()
+            catalog = try catalogLoader()
             catalogFailure = nil
         } catch {
             catalog = nil
@@ -156,8 +157,8 @@ public actor SimulatorSlimService {
 
     /// Writes the override store of a shut-down device, after recording what it will have to undo.
     ///
-    /// `nil` means the device boots stock — the switch is off, the runtime is not one this
-    /// catalog was proved against, or someone else's overrides are already in the store.
+    /// `nil` means the device boots stock — the switch is off, the catalog blocks the runtime
+    /// build, or someone else's overrides are already in the store.
     public func prepareSlimBoot(
         udid: String,
         runtimeIdentifier: String
@@ -171,7 +172,7 @@ public actor SimulatorSlimService {
         }
         guard catalog.supportsRuntimeBuild(runtime.build) else {
             IOSSimulatorLog.runtime.notice(
-                "Simulator runtime \(runtime.build, privacy: .private) is outside the validated catalog; booting \(udid, privacy: .id) stock."
+                "Simulator runtime \(runtime.build, privacy: .private) is blocked by the catalog; booting \(udid, privacy: .id) stock."
             )
             record(
                 udid: udid,
@@ -734,7 +735,7 @@ public actor SimulatorSlimService {
         guard let catalog else { return nil }
         return SimulatorProfileCatalogSummary(
             version: catalog.version,
-            validatedRuntimeBuilds: catalog.validatedRuntimeBuilds.sorted(),
+            blockedRuntimeBuilds: catalog.blockedRuntimeBuilds.sorted(),
             features: catalog.features
         )
     }

@@ -386,7 +386,7 @@ private enum SimulatorServicesSchemas {
     static let output = TrailMCPSchema.rootObject(
         properties: [
             "version": TrailMCPSchema.integer(minimum: 0),
-            "validatedRuntimeBuilds": TrailMCPSchema.array(items: TrailMCPSchema.string()),
+            "blockedRuntimeBuilds": TrailMCPSchema.array(items: TrailMCPSchema.string()),
             "features": TrailMCPSchema.array(items: feature),
             "slimEnabled": TrailMCPSchema.boolean(),
             "deviceID": TrailMCPSchema.string(),
