@@ -952,7 +952,14 @@ actor AndroidDeviceSessionConnection:
         if case let .failed(error) = runnerPhase { throw error }
         let started = clock.now()
         try await scrcpyInputDriver().perform(action)
-        return PlatformActionResult(resolution: nil, resolutionNanoseconds: 0, dispatchNanoseconds: clock.now() &- started)
+        // The touch it made, for an element action routed here (the screen reader's finger): the
+        // Runtime shows and records it.
+        return PlatformActionResult(
+            resolution: nil,
+            resolutionNanoseconds: 0,
+            dispatchNanoseconds: clock.now() &- started,
+            touches: PerformedTouch(action).map { [$0] } ?? []
+        )
     }
 
     func scrcpyInputDriver() throws -> AndroidScrcpyInputDriver {

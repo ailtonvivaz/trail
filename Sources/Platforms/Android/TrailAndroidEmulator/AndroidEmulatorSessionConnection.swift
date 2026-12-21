@@ -841,10 +841,13 @@ actor AndroidEmulatorSessionConnection:
         }
         let started = clock.now()
         try await lockedInputDriver().perform(action)
+        // The touch it made, for an element action routed here (the screen reader's finger): the
+        // Runtime shows and records it.
         return PlatformActionResult(
             resolution: nil,
             resolutionNanoseconds: 0,
-            dispatchNanoseconds: clock.now() &- started
+            dispatchNanoseconds: clock.now() &- started,
+            touches: PerformedTouch(action).map { [$0] } ?? []
         )
     }
 
