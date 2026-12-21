@@ -6,6 +6,11 @@ on:
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:
+    inputs:
+      probe:
+        description: "Only exercise the Simulator (boot, idle, reboot, delete); no build, no tests"
+        type: boolean
+        default: false
 
 concurrency:
   group: ios-simulator-${{ github.ref }}
@@ -28,11 +33,13 @@ jobs:
           persist-credentials: false
 
       - name: Restore the test build from main
+        if: ${{ !inputs.probe }}
         uses: ./.github/actions/swift-cache
         with:
           kind: tests
 
       - name: Build the tests
+        if: ${{ !inputs.probe }}
         run: python3 scripts/ci_build.py all
 
       - name: Check that CoreSimulator answers
@@ -48,6 +55,7 @@ jobs:
       # A pseudo-terminal keeps swift test from block-buffering, so the log shows where time goes.
       # The step deadline leaves the cleanup step room inside the job budget.
       - name: Run the iOS Simulator integration tests
+        if: ${{ !inputs.probe }}
         timeout-minutes: 20
         env:
           TRAIL_RUN_IOS_INTEGRATION: "1"
@@ -68,6 +76,25 @@ jobs:
             done
           ) &
           script -q /dev/null swift test --skip-build --filter IOSSimulatorIntegrationTests
+
+      - name: Probe the Simulator without Trail
+        if: ${{ inputs.probe }}
+        timeout-minutes: 10
+        run: |
+          udid="${{ steps.ios_simulator.outputs.udid }}"
+          for _ in 1 2 3 4 5 6 7 8 9; do
+            sleep 20
+            if perl -e 'alarm 20; exec @ARGV' xcrun simctl list devices booted >/dev/null 2>&1; then
+              echo "$(date -u +%H:%M:%S) simctl answers"
+            else
+              echo "$(date -u +%H:%M:%S) simctl did not answer"
+            fi
+          done
+          perl -e 'alarm 120; exec @ARGV' xcrun simctl shutdown "$udid"
+          echo "$(date -u +%H:%M:%S) shut down"
+          perl -e 'alarm 120; exec @ARGV' xcrun simctl boot "$udid"
+          perl -e 'alarm 300; exec @ARGV' xcrun simctl bootstatus "$udid" -b
+          echo "$(date -u +%H:%M:%S) booted again"
 
       - name: Delete the CI-owned iPhone Simulator
         if: always()
