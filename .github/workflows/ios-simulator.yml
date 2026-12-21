@@ -53,6 +53,8 @@ jobs:
           TRAIL_RUN_IOS_INTEGRATION: "1"
           TRAIL_IOS_INTEGRATION_DEVICE: ios-simulator:${{ steps.ios_simulator.outputs.udid }}
           TRAIL_IOS_INTEGRATION_DEVICE_OWNED: "1"
+          # The reboot test wedges CoreSimulator on the hosted runner; it still runs locally.
+          TRAIL_IOS_INTEGRATION_SKIP_REBOOT: "1"
         run: script -q /dev/null swift test --skip-build --filter IOSSimulatorIntegrationTests
 
       # When the test step is killed at its deadline, shows what was still running.

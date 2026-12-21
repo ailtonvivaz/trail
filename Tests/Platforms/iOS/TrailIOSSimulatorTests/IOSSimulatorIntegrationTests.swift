@@ -14,6 +14,12 @@ private func ownsSelectedSimulator(_ environment: [String: String]) -> Bool {
     environment["GITHUB_ACTIONS"] == "true" || environment["TRAIL_IOS_INTEGRATION_DEVICE_OWNED"] == "1"
 }
 
+// The nightly run sets TRAIL_IOS_INTEGRATION_SKIP_REBOOT=1: shutting a Simulator down and booting it again
+// while Sessions are open leaves CoreSimulator unresponsive on the hosted runner. Local runs keep the test.
+private func rebootTestEnabled(_ environment: [String: String]) -> Bool {
+    ownsSelectedSimulator(environment) && environment["TRAIL_IOS_INTEGRATION_SKIP_REBOOT"] != "1"
+}
+
 @Suite(
     "iOS Simulator integration", .serialized, .tags(.live),
     .enabled(if: ProcessInfo.processInfo.environment["TRAIL_RUN_IOS_INTEGRATION"] == "1")
@@ -679,7 +685,7 @@ struct IOSSimulatorIntegrationTests {
 
     @Test(
         "A real Simulator reboot fences the old generation without being booted by Trail",
-        .enabled(if: ownsSelectedSimulator(ProcessInfo.processInfo.environment))
+        .enabled(if: rebootTestEnabled(ProcessInfo.processInfo.environment))
     )
     func rebootFencesOldGeneration() async throws {
         let environment = ProcessInfo.processInfo.environment
