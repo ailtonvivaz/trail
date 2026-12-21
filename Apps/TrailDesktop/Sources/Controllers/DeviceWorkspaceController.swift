@@ -344,6 +344,7 @@ final class DeviceWorkspaceController {
             crashes.setTarget(applicationID: applicationID)
         }
         crashes.setTarget(applicationID: applications.selectedApplicationID)
+        screenReader.onEnabledChange = { [toolAvailability] in toolAvailability.refresh() }
         // The reader's speech and cursor are followed where the daemon reports their reads ready.
         toolAvailability.observeReports { [screenReader] availability in
             let capability = ToolCapabilityID.screenReader.rawValue

@@ -75,8 +75,13 @@ final class ScreenReaderController {
     private(set) var pendingCaptionPanel: Bool?
     private(set) var lastError: PresentationError?
     /// Why following the reader's speech or cursor stopped delivering (the reader's log could not be
-    /// read, or its format is unknown); cleared by the next phrase or cursor that arrives.
-    private(set) var followError: PresentationError?
+    /// read, or its format is unknown); cleared by the next value of the stream that failed.
+    var followError: PresentationError? { speechFollowError ?? cursorFollowError }
+    private var speechFollowError: PresentationError?
+    private var cursorFollowError: PresentationError?
+    /// Runs when the reader turns on or off, so the capability report can be read again.
+    @ObservationIgnored var onEnabledChange: (() -> Void)?
+    private var isReconfiguringReads = false
     /// The last command's receipt says the reader did not react (`effect` `none`): neither the
     /// cursor nor the speech changed, so it may not have received the command.
     private(set) var lastCommandHadNoEffect = false
@@ -135,9 +140,16 @@ final class ScreenReaderController {
         guard speech != readsSpeech || cursor != readsCursor else { return }
         readsSpeech = speech
         readsCursor = cursor
-        guard isEnabled, availability == .ready else { return }
-        await stopFollowing()
-        await startFollowing(revision: lifecycleRevision)
+        // One reconfiguration at a time: a change that arrives meanwhile is picked up by the loop.
+        guard !isReconfiguringReads else { return }
+        isReconfiguringReads = true
+        defer { isReconfiguringReads = false }
+        var applied = (speech: false, cursor: false)
+        while isEnabled, availability == .ready, applied != (readsSpeech, readsCursor) {
+            applied = (readsSpeech, readsCursor)
+            await stopFollowing()
+            await startFollowing(revision: lifecycleRevision)
+        }
     }
 
     /// The tool is shown: follow the reader's state and, with the reader on, its cursor and speech.
@@ -326,6 +338,7 @@ final class ScreenReaderController {
     private func adopt(_ reading: DesktopScreenReaderReading, revision: UInt64) async {
         let state = reading.state
         if state != self.state { lastCommandHadNoEffect = false }
+        if state.enabled != self.state?.enabled { onEnabledChange?() }
         self.state = state
         // The slider owns the rate while a released value applies; the newest reading waits for it.
         if pendingSpeechRate == nil {
@@ -368,7 +381,7 @@ final class ScreenReaderController {
                     guard let self, revision == self.lifecycleRevision else { return }
                     switch observed {
                     case let .value(utterance):
-                        self.followError = nil
+                        self.speechFollowError = nil
                         self.append([utterance], fromTopic: true)
                     case .gap: Self.logger.debug("screen_reader_speech_gap")
                     case .stale, .current: break
@@ -379,7 +392,7 @@ final class ScreenReaderController {
             } catch {
                 Self.logger.debug("screen_reader_speech_follow_ended error=\(error: error)")
                 guard let self, revision == self.lifecycleRevision else { return }
-                self.followError = PresentationError.map(error)
+                self.speechFollowError = PresentationError.map(error)
             }
         }
     }
@@ -394,12 +407,11 @@ final class ScreenReaderController {
                     guard let self, revision == self.lifecycleRevision else { return }
                     switch observed {
                     case let .value(.success(cursor)):
-                        self.followError = nil
+                        self.cursorFollowError = nil
                         await self.updateCursor(cursor, revision: revision)
                     case let .value(.failure(error)):
                         // Off, or the reader moving between states: no cursor to show now.
                         Self.logger.debug("screen_reader_cursor_unavailable error=\(error: error)")
-                        self.followError = PresentationError.map(error)
                         await self.updateCursor(nil, revision: revision)
                     case .gap, .stale, .current: break
                     }
@@ -409,7 +421,7 @@ final class ScreenReaderController {
             } catch {
                 Self.logger.debug("screen_reader_cursor_follow_ended error=\(error: error)")
                 guard let self, revision == self.lifecycleRevision else { return }
-                self.followError = PresentationError.map(error)
+                self.cursorFollowError = PresentationError.map(error)
             }
         }
     }
@@ -433,7 +445,8 @@ final class ScreenReaderController {
         await cursor?.value
         self.cursor = nil
         cursorNode = nil
-        followError = nil
+        speechFollowError = nil
+        cursorFollowError = nil
         resetSpeechMarks()
     }
 
