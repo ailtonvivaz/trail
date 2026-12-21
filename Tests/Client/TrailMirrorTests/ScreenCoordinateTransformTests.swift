@@ -144,6 +144,40 @@ struct ScreenCoordinateTransformTests {
         ) == .none)
     }
 
+    @Test("Under an upside-down iOS interface the frame is the native buffer: touches turn back to upright")
+    func halfTurnedFrame() throws {
+        var screen = MirrorScreenGeometry(
+            viewportX: 0,
+            viewportY: 0,
+            viewportWidth: 372,
+            viewportHeight: 566,
+            pixelWidth: 744,
+            pixelHeight: 1_133,
+            scale: 2,
+            orientation: "portraitUpsideDown",
+            physicalOrientation: "portraitUpsideDown"
+        )
+        screen.contentRotation = .clockwise180
+        let stream = MirrorStreamGeometry(width: 744, height: 1_133, contentRotation: .clockwise180)
+        #expect(ScreenOrientationReconciler.frameIsHalfTurned(stream: stream, screen: screen, isAndroid: false))
+        #expect(!ScreenOrientationReconciler.frameIsHalfTurned(stream: stream, screen: screen, isAndroid: true))
+        let quarter = MirrorStreamGeometry(width: 1_133, height: 744, contentRotation: .clockwise90)
+        #expect(!ScreenOrientationReconciler.frameIsHalfTurned(stream: quarter, screen: screen, isAndroid: false))
+
+        // The picture is turned half way to read upright, so the top left of the view is the
+        // frame's bottom right, and the upright screen's top left again.
+        let transform = try #require(ScreenCoordinateTransform(
+            sourceSize: CGSize(width: 744, height: 1_133),
+            viewportSize: CGSize(width: 744, height: 1_133),
+            rotation: .clockwise180,
+            frameIsHalfTurned: true
+        ))
+        let device = try #require(transform.normalizedDevicePoint(fromViewPoint: CGPoint(x: 74.4, y: 113.3)))
+        #expect(abs(device.x - 0.1) < 0.001 && abs(device.y - 0.1) < 0.001)
+        let view = transform.viewPoint(fromNormalizedDevicePoint: CGPoint(x: 0.1, y: 0.1))
+        #expect(abs(view.x - 74.4) < 0.01 && abs(view.y - 113.3) < 0.01)
+    }
+
     /// android-mirror-rotation: the turn belongs to the frames on screen. The screen geometry
     /// is read apart from the stream and lands before or after a turn's first frame; read from it,
     /// a portrait frame was turned as landscape (squeezed strip on black) for a frame or two.
