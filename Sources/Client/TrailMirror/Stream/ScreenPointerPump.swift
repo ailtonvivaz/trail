@@ -5,6 +5,8 @@ import TrailClient
 /// Preserves pointer lifecycle ordering while bounding backpressure to one acknowledged frame.
 /// A frame lists every finger down, each with its own phase. Only consecutive all-`moved` frames
 /// over the same fingers coalesce; any frame with a began/ended/cancelled contact is never dropped.
+/// A gesture that begins while the last one's frames are still on their way waits behind them, so a
+/// quick second tap (a double tap) is never lost.
 @MainActor
 public final class ScreenPointerPump {
     public init() {}
@@ -27,10 +29,14 @@ public final class ScreenPointerPump {
         var hasMoved = false
     }
 
+    /// The newest gesture: the one that takes frames until it closes.
     private var gesture: Gesture?
+    /// Closed gestures whose frames are still on their way, oldest first; they go before `gesture`.
+    private var closedGestures: [Gesture] = []
     private var drainTask: Task<Void, Never>?
 
-    public var isActive: Bool { gesture != nil }
+    /// A finger is down, or frames of a gesture are still on their way.
+    public var isActive: Bool { gesture != nil || !closedGestures.isEmpty }
 
     // MARK: Frame API
 
@@ -47,8 +53,7 @@ public final class ScreenPointerPump {
               Set(contacts.map(\.id)).count == contacts.count
         else { return false }
 
-        if var current = gesture {
-            guard !current.closed else { return false }
+        if var current = gesture, !current.closed {
             let downIDs = Set(current.down.map(\.id))
             for contact in contacts {
                 if downIDs.contains(contact.id) {
@@ -62,6 +67,9 @@ public final class ScreenPointerPump {
             gesture = current
         } else {
             guard contacts.allSatisfy({ $0.phase == .began }) else { return false }
+            if let closed = gesture {
+                closedGestures.append(closed)
+            }
             var created = Gesture(
                 id: UUID().uuidString.lowercased(),
                 sender: sender,
@@ -123,7 +131,7 @@ public final class ScreenPointerPump {
         sender: @escaping Sender,
         onFailure: @escaping FailureHandler
     ) -> Bool {
-        guard gesture == nil, let contacts = Self.contacts(points, phase: .began) else { return false }
+        guard gesture?.closed != false, let contacts = Self.contacts(points, phase: .began) else { return false }
         return send(frame: contacts, sender: sender, onFailure: onFailure)
     }
 
@@ -240,36 +248,57 @@ public final class ScreenPointerPump {
                 sender = next.sender
                 failureHandler = next.failureHandler
             } catch {
-                let failureHandler = gesture?.failureHandler
-                gesture = nil
-                drainTask = nil
+                let failureHandler = (closedGestures.first ?? gesture)?.failureHandler
+                finish(closedGestures.first?.id ?? gesture?.id)
                 failureHandler?(error)
-                return
+                continue
             }
 
             do {
                 try await sender(event)
             } catch {
-                if gesture?.id == gestureID {
-                    gesture = nil
-                }
-                drainTask = nil
+                finish(gestureID)
                 failureHandler(error)
-                return
+                continue
             }
 
-            if event.isFinal, gesture?.id == gestureID {
-                gesture = nil
+            if event.isFinal {
+                finish(gestureID)
             }
         }
         gesture = nil
+        closedGestures = []
         drainTask = nil
+    }
+
+    /// The gesture is done (sent to its last frame, or failed): the next one goes.
+    private func finish(_ gestureID: String?) {
+        guard let gestureID else { return }
+        if let index = closedGestures.firstIndex(where: { $0.id == gestureID }) {
+            closedGestures.remove(at: index)
+        } else if gesture?.id == gestureID {
+            gesture = nil
+        }
     }
 
     private func nextEvent() throws -> (
         event: ScreenPointerEvent, gestureID: String, sender: Sender, failureHandler: FailureHandler
     )? {
-        guard var gesture, !gesture.queue.isEmpty else { return nil }
+        // The oldest gesture with frames left goes first.
+        if var head = closedGestures.first {
+            guard let next = try Self.take(from: &head) else { return nil }
+            closedGestures[0] = head
+            return next
+        }
+        guard var current = gesture, let next = try Self.take(from: &current) else { return nil }
+        gesture = current
+        return next
+    }
+
+    private static func take(from gesture: inout Gesture) throws -> (
+        event: ScreenPointerEvent, gestureID: String, sender: Sender, failureHandler: FailureHandler
+    )? {
+        guard !gesture.queue.isEmpty else { return nil }
         let contacts = gesture.queue.removeFirst()
         let sequence = gesture.nextSequence
         let (nextSequence, overflow) = sequence.addingReportingOverflow(1)
@@ -280,7 +309,6 @@ public final class ScreenPointerPump {
             )
         }
         gesture.nextSequence = nextSequence
-        self.gesture = gesture
         return (
             try ScreenPointerEvent(gestureID: gesture.id, sequence: sequence, contacts: contacts),
             gesture.id,
