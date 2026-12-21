@@ -132,7 +132,7 @@ public struct DeviceSessionAccess: Sendable {
     }
 
     func performScrollSwipe(_ request: InputActionRequest, focus: ApplicationFocus) async throws -> ActionReceipt {
-        try await slot.performInput(request, focus: focus, lease: lease)
+        try await slot.performInput(request, focus: focus, screenReader: nil, lease: lease)
     }
 
     public func performInput(_ request: InputActionRequest) async throws -> ActionReceipt {

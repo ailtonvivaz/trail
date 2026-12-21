@@ -166,6 +166,18 @@ struct ScreenReaderTouchTests {
         #expect(Self.described(sent) == ["1 began 300000 0", "2 moved 400000 0", "3 ended 700000 0"])
     }
 
+    @Test("A gesture that never reaches the device is forgotten, so its next frames pass as they come")
+    func forgottenGestureHoldsNothing() throws {
+        var shaper = ScreenReaderPointerShaper()
+        #expect(try shaper.receive(try Self.pointer(1, .began, x: 0.3), at: 0) == [])
+        #expect(try shaper.decide(Self.gestureID, readerReaches: true) == [])
+
+        shaper.forget(Self.gestureID)
+
+        #expect(shaper.deadline(of: Self.gestureID) == nil)
+        #expect(try shaper.expire(Self.gestureID, at: ScreenReaderTouch.swipeWindowNanoseconds) == [])
+    }
+
     @Test("A cancelled held gesture sends nothing")
     func heldCancelSendsNothing() throws {
         var shaper = ScreenReaderPointerShaper()

@@ -167,6 +167,11 @@ struct ScreenReaderPointerShaper: Sendable {
         return sends
     }
 
+    /// Drops whatever is held of a gesture that will never reach the device.
+    mutating func forget(_ gestureID: String) {
+        gestures[gestureID] = nil
+    }
+
     /// The window ran out with the finger still down: it goes down where it is now.
     mutating func expire(_ gestureID: String, at now: UInt64) throws -> [Timed] {
         guard case let .held(held) = gestures[gestureID],

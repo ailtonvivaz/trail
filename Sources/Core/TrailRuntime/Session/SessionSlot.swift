@@ -2601,7 +2601,7 @@ actor SessionSlot {
     func performInput(
         _ request: InputActionRequest,
         focus: ApplicationFocus?,
-        screenReader: ScreenReaderState? = nil,
+        screenReader: ScreenReaderState?,
         lease: LeaseIdentity,
     ) async throws -> ActionReceipt {
         recordVideoAction(request.action, lease: lease)
@@ -2965,7 +2965,21 @@ actor SessionSlot {
         let input = try inputConnection(lease: lease)
         recordVideoPointer(event, lease: lease)
         let touchOrigin = self.touchOrigin(lease: lease)
-        let touchHub = touchHub
+        do {
+            try await shapeAndEnqueuePointer(event, input: input, touchOrigin: touchOrigin, lease: lease)
+        } catch {
+            // The gesture never reaches the device: nothing of it stays held.
+            pointerShaper.forget(event.gestureID)
+            throw error
+        }
+    }
+
+    private func shapeAndEnqueuePointer(
+        _ event: InteractivePointerEvent,
+        input: any InputConnection,
+        touchOrigin: ScreenTouchOrigin?,
+        lease: LeaseIdentity
+    ) async throws {
         // With the reader on, a one-finger gesture reaches it as the swipe, tap or exploring finger a
         // person makes (`ScreenReaderPointerShaper`); the other mirrors still follow the pointer as sent.
         // No suspension between the shaper and the enqueue, so frames reach the device in order.
@@ -2986,8 +3000,18 @@ actor SessionSlot {
                 }
             }
         }
+        try await enqueuePointer(event, shaped: sends, input: input, touchOrigin: touchOrigin, lease: lease)
+    }
+
+    private func enqueuePointer(
+        _ event: InteractivePointerEvent,
+        shaped: [ScreenReaderPointerShaper.Timed],
+        input: any InputConnection,
+        touchOrigin: ScreenTouchOrigin?,
+        lease: LeaseIdentity
+    ) async throws {
+        let touchHub = touchHub
         let clock = clock
-        let shaped = sends
         _ = try await enqueueMutation(
             lease: lease,
             label: "input.pointer.\(event.phase.rawValue)",
