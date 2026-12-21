@@ -132,11 +132,12 @@ public struct DeviceSessionAccess: Sendable {
     }
 
     func performScrollSwipe(_ request: InputActionRequest, focus: ApplicationFocus) async throws -> ActionReceipt {
-        try await slot.performInput(request, focus: focus, lease: lease)
+        try await slot.performInput(request, focus: focus, screenReader: nil, lease: lease)
     }
 
     public func performInput(_ request: InputActionRequest) async throws -> ActionReceipt {
         let reader = try await screenReaderForAction(expecting: request.expectScreenReader)
+        let request = try ScreenReaderTouch.readerRequest(request, reader: reader)
         let focus: ApplicationFocus?
         if case let .element(action) = request.action {
             let requested: String? = switch action.application {
@@ -149,7 +150,7 @@ public struct DeviceSessionAccess: Sendable {
             focus = nil
         }
         let scrolled = try await scrollIntoView(for: request, focus: focus)
-        var receipt = try await slot.performInput(request, focus: focus, lease: lease)
+        var receipt = try await slot.performInput(request, focus: focus, screenReader: reader, lease: lease)
         receipt.scroll = scrolled
         receipt.screenReader = reader
         return receipt

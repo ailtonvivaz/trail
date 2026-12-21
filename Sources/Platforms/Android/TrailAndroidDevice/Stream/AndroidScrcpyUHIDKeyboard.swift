@@ -24,16 +24,17 @@ enum AndroidScrcpyUHIDKeyboard {
     }
 }
 
-/// Which scrcpy control connection already has Trail's keyboard. A new connection (the mirror
-/// restarted) has none, so the keyboard is created again on first use.
-actor AndroidScrcpyUHIDKeyboardChannels {
-    private var channelWithKeyboard: UInt64?
+/// Which scrcpy control connection already has one of Trail's UHID devices (the keyboard or the
+/// touch screen). A new connection (the mirror restarted) has none, so the device is created again
+/// on first use.
+actor AndroidScrcpyUHIDChannels {
+    private var channelWithDevice: UInt64?
     private var creating: (channel: UInt64, task: Task<Void, any Error>)?
 
-    /// Runs `create` once per channel; concurrent shortcuts on a new channel wait for the same
-    /// creation instead of plugging two keyboards. A failed creation is tried again next time.
-    func ensureKeyboard(on channel: UInt64, create: @escaping @Sendable () async throws -> Void) async throws {
-        if channelWithKeyboard == channel { return }
+    /// Runs `create` once per channel; concurrent uses of a new channel wait for the same
+    /// creation instead of plugging two devices. A failed creation is tried again next time.
+    func ensureDevice(on channel: UInt64, create: @escaping @Sendable () async throws -> Void) async throws {
+        if channelWithDevice == channel { return }
         if let creating, creating.channel == channel {
             try await creating.task.value
             return
@@ -42,6 +43,6 @@ actor AndroidScrcpyUHIDKeyboardChannels {
         creating = (channel, task)
         defer { if creating?.channel == channel { creating = nil } }
         try await task.value
-        channelWithKeyboard = channel
+        channelWithDevice = channel
     }
 }

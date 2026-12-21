@@ -15,10 +15,13 @@ import TrailRuntime
 /// 4. a fill writes the focused accessibility object directly. Hardware keys have no destination.
 ///
 /// The remote service has no proven selected-text setter for insertion at the caret.
-/// Not done: the native action (type 7) as an alternative for a covered target, and
-/// translating taps into VoiceOver gestures: with VoiceOver on, a touch only moves the reader's cursor
-/// (measured on the iPhone, iOS 27.3: Back tapped, nothing changed), so element input is refused
-/// `screen_reader_active` before anything is touched. Verifying the filled value is the Runtime's.
+/// Not done: the native action (type 7) as an alternative for a covered target.
+///
+/// With VoiceOver on (iOS 27, where the host's touch reaches the reader), a touch goes to the reader as a
+/// person's finger (`ScreenReaderTouch`): a tap moves its cursor to the element, and the Runtime touches the
+/// element before a double tap so the reader activates this one. A fill through the reader is not proven,
+/// so it is refused `screen_reader_active` before anything is touched. Verifying the filled value is the
+/// Runtime's.
 extension IOSDeviceSessionConnection {
     func performElementInput(
         _ action: PlatformElementInputAction,
@@ -49,10 +52,10 @@ extension IOSDeviceSessionConnection {
         }
         // On iOS 26 a host touch bypasses VoiceOver and reaches the app, so there is nothing to refuse: the receipt's
         // screen reader state carries the notice (`touchReachesReader == false`).
-        if voiceOverReadsHostTouch, await voiceOverIsOn() {
+        if case .fill = action, voiceOverReadsHostTouch, await voiceOverIsOn() {
             throw TrailError(
                 code: .inputUnsupported,
-                message: "VoiceOver is on: a touch only moves its cursor and activates nothing. Turn VoiceOver off "
+                message: "VoiceOver is on: filling a field through it is not supported. Turn VoiceOver off "
                     + "(trail screen-reader off), or drive it with trail screen-reader.",
                 details: base + [.init(key: "reason", value: "screen_reader_active")]
             )

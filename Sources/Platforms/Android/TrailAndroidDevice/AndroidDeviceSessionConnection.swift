@@ -115,11 +115,12 @@ actor AndroidDeviceSessionConnection:
     /// on every accessibility setting change, avoiding redundant 400 ms `adb shell` polls.
     var talkBackSettingsWatchActive = false
     /// Trail's UHID keyboard for the reader's shortcuts, plugged once per scrcpy control connection.
-    let scrcpyKeyboards = AndroidScrcpyUHIDKeyboardChannels()
+    let scrcpyKeyboards = AndroidScrcpyUHIDChannels()
+    /// Trail's UHID touch screen for the touches TalkBack reads, plugged the same way.
+    let scrcpyTouchScreens = AndroidScrcpyUHIDChannels()
     /// TalkBack `versionName` per package, read once per Session (it picks the keymap).
     var talkBackVersions: [String: String] = [:]
     static let screenReaderStateLifetimeNanoseconds: UInt64 = 1_000_000_000
-    static let screenReaderFocusSettleNanoseconds: UInt64 = 450_000_000
 
     private var lockSubscribers: [UUID: AsyncStream<Void>.Continuation] = [:]
     private var keyguardWatcher: Task<Void, Never>?
@@ -136,7 +137,12 @@ actor AndroidDeviceSessionConnection:
     /// frame). The Runner takes one finger; a gesture on it that gains a second finger moves to scrcpy.
     private var pointerGesture: (gestureID: String, route: PointerGestureRoute, contacts: [InteractivePointerContact])?
 
-    private enum PointerGestureRoute: Sendable { case runner, scrcpy }
+    private enum PointerGestureRoute: Sendable {
+        case runner
+        case scrcpy
+        /// Trail's touch screen over scrcpy, on the display the gesture began on.
+        case touchScreen(ScreenDisplay?)
+    }
     private var activeOperationCount = 0
     private var operationDrainWaiters: [CheckedContinuation<Void, Never>] = []
     private var shutdownTask: Task<SessionTeardownReport, Never>?
@@ -735,13 +741,13 @@ actor AndroidDeviceSessionConnection:
             // A key with modifiers always goes through scrcpy, whatever the Runner's phase: its
             // control socket carries the meta state and the modifier key edges (`adb shell input
             // keyevent` and the Runner's key injection carry neither).
-            return try await performBeforeRunner(.pressKey(key, modifiers: modifiers))
+            return try await performOverScrcpy(.pressKey(key, modifiers: modifiers))
         case let .physical(.multiTouch(gesture)):
             // Several fingers always go through scrcpy, whatever the Runner's phase: its control
-            // socket takes one pointer per finger, and TalkBack sees them as fingers on the glass.
+            // socket takes one pointer per finger.
             if case let .failed(error) = runnerPhase { throw error }
             let started = clock.now()
-            let touches = try await scrcpyInputDriver().multiTouch(gesture)
+            let touches = try await readerTouchDriver().multiTouch(gesture)
             return PlatformActionResult(
                 resolution: nil,
                 resolutionNanoseconds: 0,
@@ -758,16 +764,16 @@ actor AndroidDeviceSessionConnection:
                 if let command = AndroidLockScreenKeys.shellCommand(for: action) {
                     return try await typeOnLockScreen(command)
                 }
-                return try await performBeforeRunner(action)
-            }
-            // With TalkBack exploring by touch, finger gestures go through scrcpy so TalkBack's
-            // TouchExplorer sees them, just as on a real finger.
-            if let reader = try await screenReaderTouchRequest(for: request) {
-                if let focus = reader.focusFirst {
-                    try await scrcpyInputDriver().perform(.tap(point: focus))
-                    let (deadline, overflow) = clock.now().addingReportingOverflow(Self.screenReaderFocusSettleNanoseconds)
-                    try await clock.sleep(untilMonotonicNanoseconds: overflow ? UInt64.max : deadline)
+                switch action {
+                case .tap, .doubleTap, .longPress, .swipe, .drag:
+                    return try await performOverScrcpy(action, driver: readerTouchDriver())
+                default:
+                    return try await performOverScrcpy(action)
                 }
+            }
+            // With TalkBack exploring by touch, finger gestures go through Trail's touch screen so
+            // TalkBack sees them, just as on a real finger.
+            if let reader = try await screenReaderTouchRequest(for: request) {
                 if reader.twoFingers, case let .physical(.swipe(from, to, duration)) = reader.request.action {
                     let started = clock.now()
                     try await scrcpyInputDriver().twoFingerSwipe(
@@ -782,7 +788,7 @@ actor AndroidDeviceSessionConnection:
                     )
                 }
                 if case let .physical(routed) = reader.request.action {
-                    return try await performBeforeRunner(routed)
+                    return try await performOverScrcpy(routed, driver: readerTouchDriver())
                 }
             }
             do {
@@ -798,13 +804,8 @@ actor AndroidDeviceSessionConnection:
             }
         case .element:
             if let reader = try await screenReaderTouchRequest(for: request) {
-                if let focus = reader.focusFirst {
-                    try await scrcpyInputDriver().perform(.tap(point: focus))
-                    let (deadline, overflow) = clock.now().addingReportingOverflow(Self.screenReaderFocusSettleNanoseconds)
-                    try await clock.sleep(untilMonotonicNanoseconds: overflow ? UInt64.max : deadline)
-                }
                 if case let .physical(routed) = reader.request.action {
-                    return try await performBeforeRunner(routed)
+                    return try await performOverScrcpy(routed, driver: readerTouchDriver())
                 }
             }
             return try await unlockedRunner(for: "input").performInput(request)
@@ -848,8 +849,9 @@ actor AndroidDeviceSessionConnection:
         }
     }
 
-    /// A gesture starts on the Runner when it is one finger and the Runner is ready (the screen
-    /// reader reads touch itself: scrcpy then); several fingers start on scrcpy's control socket.
+    /// With TalkBack exploring by touch a gesture goes through Trail's touch screen. Otherwise it
+    /// starts on the Runner when it is one finger and the Runner is ready, on scrcpy's control
+    /// socket when not.
     private func beginPointerGesture(_ event: InteractivePointerEvent) async throws {
         guard event.contacts.allSatisfy({ $0.phase == .began }) else {
             throw TrailError(
@@ -858,7 +860,9 @@ actor AndroidDeviceSessionConnection:
             )
         }
         let route: PointerGestureRoute
-        if event.fingerCount == 1, runnerIsReady, !(await screenReaderExploresTouch()) {
+        if await screenReaderExploresTouch() {
+            route = .touchScreen(try await currentGeometry().display)
+        } else if event.fingerCount == 1, runnerIsReady {
             route = .runner
         } else {
             route = .scrcpy
@@ -870,7 +874,7 @@ actor AndroidDeviceSessionConnection:
         _ active: (gestureID: String, route: PointerGestureRoute, contacts: [InteractivePointerContact]),
         with event: InteractivePointerEvent
     ) async throws {
-        if active.route == .runner, event.fingerCount > 1 {
+        if case .runner = active.route, event.fingerCount > 1 {
             try await migratePointerGestureToScrcpy(active, with: event)
         } else {
             try await sendPointer(event, route: active.route)
@@ -886,6 +890,8 @@ actor AndroidDeviceSessionConnection:
                 try await runner(for: "interactivePointer").performInteractivePointer(event)
             case .scrcpy:
                 try await scrcpyInputDriver().perform(event)
+            case let .touchScreen(display):
+                try await scrcpyInputDriver(touchScreenOn: display).perform(event)
             }
         } catch {
             if event.isFinal { pointerGesture = nil }
@@ -936,13 +942,17 @@ actor AndroidDeviceSessionConnection:
         pointerGesture = nil
         do {
             switch active.route {
-            case .scrcpy:
+            case .scrcpy, .touchScreen:
                 let lift = try InteractivePointerEvent(
                     gestureID: active.gestureID,
                     sequence: UInt64.max,
                     contacts: active.contacts.map { try InteractivePointerContact(id: $0.id, phase: .ended, point: $0.point) }
                 )
-                try await scrcpyInputDriver().perform(lift)
+                if case let .touchScreen(display) = active.route {
+                    try await scrcpyInputDriver(touchScreenOn: display).perform(lift)
+                } else {
+                    try await scrcpyInputDriver().perform(lift)
+                }
             case .runner:
                 guard let held = active.contacts.first else { return }
                 let cancel = try InteractivePointerEvent(
@@ -957,13 +967,36 @@ actor AndroidDeviceSessionConnection:
         }
     }
 
-    /// Touches and system keys before the Runner, through scrcpy (`AndroidScrcpyInputDriver`):
-    /// the mirror's own control socket, started here when no viewer started it.
-    private func performBeforeRunner(_ action: PhysicalInputAction) async throws -> PlatformActionResult {
+    /// Touches and system keys through scrcpy (`AndroidScrcpyInputDriver`), before the Runner or
+    /// for the screen reader: the mirror's own control socket, started here when no viewer
+    /// started it.
+    private func performOverScrcpy(
+        _ action: PhysicalInputAction,
+        driver: AndroidScrcpyInputDriver? = nil
+    ) async throws -> PlatformActionResult {
         if case let .failed(error) = runnerPhase { throw error }
         let started = clock.now()
-        try await scrcpyInputDriver().perform(action)
-        return PlatformActionResult(resolution: nil, resolutionNanoseconds: 0, dispatchNanoseconds: clock.now() &- started)
+        try await (driver ?? scrcpyInputDriver()).perform(action)
+        // The touch it made, for an element action routed here (the screen reader's finger): the
+        // Runtime shows and records it.
+        return PlatformActionResult(
+            resolution: nil,
+            resolutionNanoseconds: 0,
+            dispatchNanoseconds: clock.now() &- started,
+            touches: PerformedTouch(action).map { [$0] } ?? []
+        )
+    }
+
+    /// The driver whose fingers TalkBack reads while it explores by touch.
+    private func readerTouchDriver() async throws -> AndroidScrcpyInputDriver {
+        guard await screenReaderExploresTouch() else { return try scrcpyInputDriver() }
+        return try scrcpyInputDriver(touchScreenOn: try await currentGeometry().display)
+    }
+
+    private func scrcpyInputDriver(touchScreenOn display: ScreenDisplay?) throws -> AndroidScrcpyInputDriver {
+        var driver = try scrcpyInputDriver()
+        driver.touchScreen = .init(channels: scrcpyTouchScreens, display: display)
+        return driver
     }
 
     func scrcpyInputDriver() throws -> AndroidScrcpyInputDriver {

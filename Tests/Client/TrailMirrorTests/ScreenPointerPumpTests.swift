@@ -278,6 +278,37 @@ struct ScreenPointerPumpTests {
         #expect(events.map(\.phase) == [.began, .ended])
         #expect(events.map(\.sequence) == [1, 2])
     }
+
+    // A double click on the mirror: the second click came while the first tap's last frame was still
+    // waiting for the daemon, and was refused, so the device got one tap.
+    @Test("a tap that begins while the last one is still on its way waits behind it", .timeLimit(.minutes(1)))
+    func secondTapWaits() async {
+        let probe = PointerSenderProbe()
+        let pump = ScreenPointerPump()
+        let first = CGPoint(x: 0.3, y: 0.6)
+        let second = CGPoint(x: 0.31, y: 0.61)
+        let sender: ScreenPointerPump.Sender = { event in await probe.send(event) }
+        let onFailure: ScreenPointerPump.FailureHandler = { error in Issue.record("Unexpected pointer failure: \(error)") }
+
+        #expect(pump.begin(at: first, sender: sender, onFailure: onFailure))
+        pump.end(at: first)
+        await probe.waitForEventCount(1)
+        #expect(pump.begin(at: second, sender: sender, onFailure: onFailure))
+        pump.end(at: second)
+        for count in 2 ... 4 {
+            await probe.releaseOne()
+            await probe.waitForEventCount(count)
+        }
+        await probe.releaseOne()
+        await pump.cancelAndWait()
+
+        let events = await probe.recordedEvents()
+        #expect(events.map { "\($0.phase) \($0.sequence) \($0.point.x)" } == [
+            "began 1 0.3", "ended 2 0.3", "began 1 0.31", "ended 2 0.31",
+        ])
+        #expect(Set(events.map(\.gestureID)).count == 2)
+        #expect(!pump.isActive)
+    }
 }
 
 private actor PointerSenderProbe {

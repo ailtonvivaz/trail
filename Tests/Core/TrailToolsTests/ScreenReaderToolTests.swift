@@ -102,6 +102,33 @@ struct ScreenReaderToolTests {
         #expect(provider.calls() == ["command.next"])
     }
 
+    // On the Desktop, Next pressed while VoiceOver still read a long phrase waited until it went quiet: the
+    // command's wait for speech held the device's order, so the next command and every touch waited behind it.
+    @Test("Waiting for the reader's speech does not hold the device: the next action runs meanwhile", .timeLimit(.minutes(1)))
+    func receiptWaitsOutsideOrder() async throws {
+        let fixture = try Self.makeFixture(nativeID: "sr-overlap")
+        let (waiting, waitingSignal) = AsyncStream<Void>.makeStream()
+        let (released, release) = AsyncStream<Void>.makeStream()
+        let provider = FakeScreenReaderProvider(receiptWait: {
+            waitingSignal.yield()
+            for await _ in released { return }
+        })
+        let toolbox = try TrailToolbox(providers: [provider])
+
+        let result = try await fixture.runtime.withSession(
+            deviceID: fixture.device.deviceID,
+            owner: try Self.owner("sr-overlap")
+        ) { access in
+            async let receipt = toolbox.performScreenReaderCommand(.next, using: access)
+            for await _ in waiting { break }
+            _ = try await access.performOrderedMutation(label: "test.next.action") {}
+            release.yield()
+            return try await receipt
+        }
+
+        #expect(result.utterances.map(\.text) == ["Announce now, button"])
+    }
+
     @Test("A cursor move returns a receipt without a command")
     func cursorMoveReceipt() async throws {
         let fixture = try Self.makeFixture(nativeID: "sr-move")
@@ -264,11 +291,19 @@ private final class FakeScreenReaderProvider: ScreenReaderToolProvider, Sendable
     private let speechMarks: [UInt64]
     private let nextMark: UInt64
     private let recorded = Mutex<[String]>([])
+    /// What the command's receipt waits for after it is sent, standing for the reader's speech.
+    private let receiptWait: @Sendable () async -> Void
 
-    init(confirmsEnable: Bool = true, speechMarks: [UInt64] = [], nextMark: UInt64 = 0) {
+    init(
+        confirmsEnable: Bool = true,
+        speechMarks: [UInt64] = [],
+        nextMark: UInt64 = 0,
+        receiptWait: @escaping @Sendable () async -> Void = {}
+    ) {
         self.confirmsEnable = confirmsEnable
         self.speechMarks = speechMarks
         self.nextMark = nextMark
+        self.receiptWait = receiptWait
     }
 
     func calls() -> [String] { recorded.withLock { $0 } }
@@ -294,27 +329,31 @@ private final class FakeScreenReaderProvider: ScreenReaderToolProvider, Sendable
     func performScreenReaderCommand(
         _ command: ScreenReaderCommand,
         for _: ToolSessionContext
-    ) async throws -> ScreenReaderCommandProviderPayload {
+    ) async throws -> ScreenReaderCommandDispatch {
         recorded.withLock { $0.append(ScreenReaderOperation.command(command)) }
-        return ScreenReaderCommandProviderPayload(
-            path: .readerCommand,
-            cursor: ScreenReaderCursor(elementID: "accessibility.announce.now", label: "Announce now"),
-            utterances: [
-                ScreenReaderUtterance(
-                    text: "Announce now, button",
-                    timestamp: Date(timeIntervalSince1970: 1),
-                    mark: ScreenReaderSpeechMark(1)
-                ),
-            ]
-        )
+        let receiptWait = receiptWait
+        return ScreenReaderCommandDispatch {
+            await receiptWait()
+            return ScreenReaderCommandProviderPayload(
+                path: .readerCommand,
+                cursor: ScreenReaderCursor(elementID: "accessibility.announce.now", label: "Announce now"),
+                utterances: [
+                    ScreenReaderUtterance(
+                        text: "Announce now, button",
+                        timestamp: Date(timeIntervalSince1970: 1),
+                        mark: ScreenReaderSpeechMark(1)
+                    ),
+                ]
+            )
+        }
     }
 
     func moveScreenReaderCursor(
         to _: ScreenReaderCursorTarget,
         for _: ToolSessionContext
-    ) async throws -> ScreenReaderCommandProviderPayload {
+    ) async throws -> ScreenReaderCommandDispatch {
         recorded.withLock { $0.append(ScreenReaderOperation.cursorMove) }
-        return ScreenReaderCommandProviderPayload(path: .gesture, cursor: nil, utterances: [])
+        return .sent(ScreenReaderCommandProviderPayload(path: .gesture, cursor: nil, utterances: []))
     }
 
     func screenReaderCursor(for _: ToolSessionContext) async throws -> ScreenReaderCursor? { nil }

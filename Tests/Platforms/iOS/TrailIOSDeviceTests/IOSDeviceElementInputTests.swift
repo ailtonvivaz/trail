@@ -258,16 +258,17 @@ struct IOSDeviceElementInputTests {
         await rig.stop()
     }
 
-    @Test("On iOS 27 with VoiceOver on, the reader state carries no touchReachesReader and the refusal stays")
-    func iOS27WithVoiceOverKeepsRefusal() async throws {
+    @Test("On iOS 27 with VoiceOver on, the reader state carries no touchReachesReader and a fill stays refused")
+    func iOS27WithVoiceOverKeepsFillRefusal() async throws {
         let rig = ElementInputRig(voiceOver: true, voiceOverReadsHostTouch: true)
         let state = try #require(try await rig.connection.screenReaderState())
         #expect(state.enabled)
         #expect(state.touchReachesReader == nil)
         do {
             _ = try await rig.perform(
-                .tap(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("pay")), try rig.pay())
-            Issue.record("a tap went through with VoiceOver on")
+                .fill(applicationID: ElementInputRig.bundleID, target: ElementInputRig.target("email"), text: "x"),
+                rig.email(value: "old"))
+            Issue.record("a fill went through with VoiceOver on")
         } catch let error as TrailError {
             #expect(error.details.contains { $0.key == "reason" && $0.value == "screen_reader_active" })
         }
@@ -428,13 +429,25 @@ struct IOSDeviceElementInputTests {
         await rig.stop()
     }
 
-    @Test("With VoiceOver on, element input is refused screen_reader_active before anything is touched")
-    func voiceOverOn() async throws {
+    @Test("With VoiceOver on, an element tap goes to the reader as a finger at the element")
+    func voiceOverOnTapReachesReader() async throws {
+        let rig = ElementInputRig(voiceOver: true)
+        _ = try await rig.perform(
+            .tap(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("pay")), try rig.pay())
+        let ui = try rig.normalized(ElementInputRig.center(rig.frames.pay), in: rig.frames.root)
+        let point = IOSDevicePanelPoint(normalized: ui)
+        #expect(rig.generation.touches == [.init(phase: .down, point: point), .init(phase: .up, point: point)])
+        await rig.stop()
+    }
+
+    @Test("With VoiceOver on, a fill is refused screen_reader_active before anything is touched")
+    func voiceOverOnFillRefused() async throws {
         let rig = ElementInputRig(voiceOver: true)
         do {
             _ = try await rig.perform(
-                .tap(applicationID: ElementInputRig.bundleID, target: try ElementInputRig.target("pay")), try rig.pay())
-            Issue.record("a tap went through with VoiceOver on")
+                .fill(applicationID: ElementInputRig.bundleID, target: ElementInputRig.target("email"), text: "x"),
+                rig.email(value: "old"))
+            Issue.record("a fill went through with VoiceOver on")
         } catch let error as TrailError {
             #expect(error.code == .inputUnsupported)
             #expect(error.details.contains { $0.key == "reason" && $0.value == "screen_reader_active" })

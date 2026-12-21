@@ -388,6 +388,22 @@ public struct ScreenReaderCommandProviderPayload: Sendable {
     }
 }
 
+/// A command or cursor move the reader has been sent, and the wait for what it then says. The device takes the
+/// next action as soon as the command is sent: a person can swipe again while the reader still speaks, and the
+/// reader stops for it. Only `receipt` waits for the speech.
+public struct ScreenReaderCommandDispatch: Sendable {
+    public let receipt: @Sendable () async throws -> ScreenReaderCommandProviderPayload
+
+    public init(receipt: @escaping @Sendable () async throws -> ScreenReaderCommandProviderPayload) {
+        self.receipt = receipt
+    }
+
+    /// A receipt known when the command was sent.
+    public static func sent(_ payload: ScreenReaderCommandProviderPayload) -> Self {
+        Self { payload }
+    }
+}
+
 /// Speech or announcements read since a mark, with the mark to read from next time.
 public struct ScreenReaderSpeechProviderPayload: Sendable {
     public let utterances: [ScreenReaderUtterance]

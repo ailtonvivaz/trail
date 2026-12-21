@@ -144,7 +144,7 @@ extension IOSSimulatorToolsProvider: ScreenReaderToolProvider {
     public func performScreenReaderCommand(
         _ command: ScreenReaderCommand,
         for context: ToolSessionContext
-    ) async throws -> ScreenReaderCommandProviderPayload {
+    ) async throws -> ScreenReaderCommandDispatch {
         try requireScreenReaderContext(context)
         let voiceOver = try await voiceOverOn(context)
         // The log stream opens and is subscribed BEFORE the command, so the first command is heard.
@@ -176,15 +176,17 @@ extension IOSSimulatorToolsProvider: ScreenReaderToolProvider {
         case .cursorAction: .accessibilityAction
         }
         let wait = command == .activate || command == .escape ? Self.navigatingSpeechWait : Self.speechWait
-        return try await receipt(
-            path: reported, watch: watch, cursorBefore: cursorBefore, wait: wait, voiceOver: voiceOver, context: context
-        )
+        return ScreenReaderCommandDispatch { [self] in
+            try await receipt(
+                path: reported, watch: watch, cursorBefore: cursorBefore, wait: wait, voiceOver: voiceOver, context: context
+            )
+        }
     }
 
     public func moveScreenReaderCursor(
         to target: ScreenReaderCursorTarget,
         for context: ToolSessionContext
-    ) async throws -> ScreenReaderCommandProviderPayload {
+    ) async throws -> ScreenReaderCommandDispatch {
         try requireScreenReaderContext(context)
         let voiceOver = try await voiceOverOn(context)
         let point: NormalizedPoint = switch target {
@@ -197,10 +199,12 @@ extension IOSSimulatorToolsProvider: ScreenReaderToolProvider {
         try await context.access.withPlatformConnection(as: (any IOSScreenReaderConnection).self) {
             try await $0.voiceOverTap(at: point)
         }
-        return try await receipt(
-            path: .gesture, watch: watch, cursorBefore: cursorBefore, wait: Self.speechWait,
-            voiceOver: voiceOver, context: context
-        )
+        return ScreenReaderCommandDispatch { [self] in
+            try await receipt(
+                path: .gesture, watch: watch, cursorBefore: cursorBefore, wait: Self.speechWait,
+                voiceOver: voiceOver, context: context
+            )
+        }
     }
 
     public func screenReaderCursor(for context: ToolSessionContext) async throws -> ScreenReaderCursor? {

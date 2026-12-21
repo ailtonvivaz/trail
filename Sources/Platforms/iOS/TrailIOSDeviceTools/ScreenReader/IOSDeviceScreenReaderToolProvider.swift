@@ -78,26 +78,28 @@ extension IOSDeviceToolsProvider: ScreenReaderToolProvider {
     public func performScreenReaderCommand(
         _ command: ScreenReaderCommand,
         for context: ToolSessionContext
-    ) async throws -> ScreenReaderCommandProviderPayload {
+    ) async throws -> ScreenReaderCommandDispatch {
         try Task.checkCancellation()
         try requireIOSDevice(context)
         let operation = ScreenReaderOperation.command(command)
-        let reading = try await runScreenReaderInputCall(context, operation: operation) { connection in
-            let reading = try await Self.performScreenReaderCommand(
+        let sent = try await runScreenReaderInputCall(context, operation: operation) { connection in
+            try await Self.sendScreenReaderCommand(
                 command,
                 controller: IOSDeviceVoiceOverActions(connection: connection),
                 keySender: ConnectionKeyChordSender(connection: connection),
                 reader: IOSDeviceVoiceOverSpeech.attached(to: connection)
             )
-            return await reading.withViewport(connection)
         }
-        return Self.payload(from: reading, effectKnown: !Self.changesOnlyTheRotor(command))
+        return ScreenReaderCommandDispatch { [self] in
+            let reading = try await observe(sent, context, operation: operation)
+            return Self.payload(from: reading, effectKnown: !Self.changesOnlyTheRotor(command))
+        }
     }
 
     public func moveScreenReaderCursor(
         to target: ScreenReaderCursorTarget,
         for context: ToolSessionContext
-    ) async throws -> ScreenReaderCommandProviderPayload {
+    ) async throws -> ScreenReaderCommandDispatch {
         try Task.checkCancellation()
         try requireIOSDevice(context)
         // An element is resolved to its point by the shared rule, from the tree, before any device input.
@@ -106,17 +108,33 @@ extension IOSDeviceToolsProvider: ScreenReaderToolProvider {
         case let .element(id):
             .point(try ScreenReaderCursorMatch.activationPoint(ofElement: id, in: try await accessibilityTree(for: context)))
         }
-        let reading = try await runScreenReaderInputCall(context, operation: ScreenReaderOperation.cursorMove) { connection in
-            let reading = try await Self.moveScreenReaderCursor(
+        let operation = ScreenReaderOperation.cursorMove
+        let sent = try await runScreenReaderInputCall(context, operation: operation) { connection in
+            try await Self.sendScreenReaderCursorMove(
                 to: target,
                 controller: IOSDeviceVoiceOverActions(connection: connection),
                 touchSender: ConnectionMultiTouchSender(connection: connection),
                 voiceOverReadsHostTouch: connection.voiceOverReadsHostTouch,
                 reader: IOSDeviceVoiceOverSpeech.attached(to: connection)
             )
-            return await reading.withViewport(connection)
         }
-        return Self.payload(from: reading)
+        return ScreenReaderCommandDispatch { [self] in
+            Self.payload(from: try await observe(sent, context, operation: operation))
+        }
+    }
+
+    /// What VoiceOver said after a sent input, then the screen viewport its cursor is placed in. Runs after the
+    /// device's order is released: the reader is the connection generation's, not the call's.
+    private func observe(
+        _ sent: IOSDeviceScreenReaderSent,
+        _ context: ToolSessionContext,
+        operation: String
+    ) async throws -> IOSDeviceScreenReaderReading {
+        let reading = try await sent.observe()
+        guard reading.cursorAfter != nil else { return reading }
+        return try await runScreenReaderInputCall(context, operation: operation) { connection in
+            await reading.withViewport(connection)
+        }
     }
 
     public func screenReaderCursor(for context: ToolSessionContext) async throws -> ScreenReaderCursor? {
@@ -221,6 +239,19 @@ extension IOSDeviceToolsProvider: ScreenReaderToolProvider {
         reader: any IOSDeviceVoiceOverSpeechReading,
         timing: IOSDeviceScreenReaderTiming = .standard
     ) async throws -> IOSDeviceScreenReaderReading {
+        try await sendScreenReaderCommand(
+            command, controller: controller, keySender: keySender, reader: reader, timing: timing
+        ).observe()
+    }
+
+    /// Sends the command; the returned value waits for what VoiceOver says after it.
+    static func sendScreenReaderCommand(
+        _ command: ScreenReaderCommand,
+        controller: any IOSDeviceVoiceOverControlling,
+        keySender: any IOSDeviceKeyChordSending,
+        reader: any IOSDeviceVoiceOverSpeechReading,
+        timing: IOSDeviceScreenReaderTiming = .standard
+    ) async throws -> IOSDeviceScreenReaderSent {
         try await requireVoiceOverOn(controller: controller)
         let chord = IOSDeviceVoiceOverKeys.chord(for: command)
         IOSDeviceToolsLog.screenReader.debug(
@@ -229,7 +260,7 @@ extension IOSDeviceToolsProvider: ScreenReaderToolProvider {
         )
         // Pressing an item or escaping can bring up another screen, which VoiceOver then reads.
         let wait = command == .activate || command == .escape ? timing.navigatingWait : timing.wait
-        return try await sendAndObserve(path: .keyboard, wait: wait, quiet: timing.quiet, reader: reader) {
+        return try await send(path: .keyboard, wait: wait, quiet: timing.quiet, reader: reader) {
             try await keySender.sendKeyChord(chord)
         }
     }
@@ -243,6 +274,27 @@ extension IOSDeviceToolsProvider: ScreenReaderToolProvider {
         timing: IOSDeviceScreenReaderTiming = .standard,
         pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) async throws -> IOSDeviceScreenReaderReading {
+        try await sendScreenReaderCursorMove(
+            to: target,
+            controller: controller,
+            touchSender: touchSender,
+            voiceOverReadsHostTouch: voiceOverReadsHostTouch,
+            reader: reader,
+            timing: timing,
+            pause: pause
+        ).observe()
+    }
+
+    /// Puts a finger on the point; the returned value waits for what VoiceOver says after it.
+    static func sendScreenReaderCursorMove(
+        to target: ScreenReaderCursorTarget,
+        controller: any IOSDeviceVoiceOverControlling,
+        touchSender: any IOSDeviceMultiTouchSending,
+        voiceOverReadsHostTouch: Bool,
+        reader: any IOSDeviceVoiceOverSpeechReading,
+        timing: IOSDeviceScreenReaderTiming = .standard,
+        pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) async throws -> IOSDeviceScreenReaderSent {
         // The caller resolves an `.element` to its point (`ScreenReaderCursorMatch.activationPoint`).
         guard case let .point(point) = target else {
             throw screenReaderUnsupported(ScreenReaderOperation.cursorMove)
@@ -252,7 +304,7 @@ extension IOSDeviceToolsProvider: ScreenReaderToolProvider {
             throw pointMoveUnsupportedOnIOS26()
         }
         try await requireVoiceOverOn(controller: controller)
-        return try await sendAndObserve(path: .gesture, wait: timing.wait, quiet: timing.quiet, reader: reader) {
+        return try await send(path: .gesture, wait: timing.wait, quiet: timing.quiet, reader: reader) {
             try await IOSDeviceVoiceOverGestures.perform(
                 frames: IOSDeviceVoiceOverGestures.frames(forExplorePoint: point),
                 using: touchSender,
@@ -393,13 +445,13 @@ extension IOSDeviceToolsProvider: ScreenReaderToolProvider {
     /// Opens the reader, sends the input and waits for what VoiceOver says. The reader is opened BEFORE the input,
     /// so the first command is heard; a reader that cannot open (or a cursor that cannot be read) never blocks the
     /// input: the receipt is then empty and its effect unknown.
-    private static func sendAndObserve(
+    private static func send(
         path: ScreenReaderCommandPath,
         wait: Duration,
         quiet: Duration,
         reader: any IOSDeviceVoiceOverSpeechReading,
         send: () async throws -> Void
-    ) async throws -> IOSDeviceScreenReaderReading {
+    ) async throws -> IOSDeviceScreenReaderSent {
         do {
             try await reader.start()
         } catch {
@@ -409,21 +461,16 @@ extension IOSDeviceToolsProvider: ScreenReaderToolProvider {
                 ["path": .private(path.rawValue), "error.type": .type(of: error), "error": .error(error)]
             )
             try await send()
-            return IOSDeviceScreenReaderReading(path: path, utterances: [], cursorBefore: nil, cursorAfter: nil)
+            return IOSDeviceScreenReaderSent(path: path, wait: wait, quiet: quiet, reader: nil)
         }
         let since = await reader.speech(since: nil).next
         let cursorBefore = await reader.cursor()
         // Subscribed before the input: a signal it causes is never missed.
         let signals = await reader.changes()
         try await send()
-        let phrases = try await VoiceOverReceiptWait.awaitSpeech(
-            since: since, wait: wait, quiet: quiet, reader: reader, signals: signals
-        )
-        return IOSDeviceScreenReaderReading(
-            path: path,
-            utterances: utterances(phrases),
-            cursorBefore: cursorBefore,
-            cursorAfter: await reader.cursor()
+        return IOSDeviceScreenReaderSent(
+            path: path, wait: wait, quiet: quiet,
+            reader: .init(reader: reader, since: since, cursorBefore: cursorBefore, signals: signals)
         )
     }
 
@@ -629,6 +676,38 @@ struct IOSDeviceScreenReaderTiming: Sendable {
     static let standard = IOSDeviceScreenReaderTiming(
         quiet: .milliseconds(300), wait: .milliseconds(1_500), navigatingWait: .milliseconds(3_000)
     )
+}
+
+/// An input VoiceOver has been sent, and the wait for what it says after it. The wait runs after the device's order
+/// is released, so the next input can interrupt the speech as a person's would.
+struct IOSDeviceScreenReaderSent: Sendable {
+    struct Watch: Sendable {
+        let reader: any IOSDeviceVoiceOverSpeechReading
+        let since: UInt64
+        let cursorBefore: VoiceOverCursor?
+        let signals: AsyncStream<Void>
+    }
+
+    let path: ScreenReaderCommandPath
+    let wait: Duration
+    let quiet: Duration
+    /// Nil when the speech reader could not open: the input went without a receipt.
+    let reader: Watch?
+
+    func observe() async throws -> IOSDeviceScreenReaderReading {
+        guard let watch = reader else {
+            return IOSDeviceScreenReaderReading(path: path, utterances: [], cursorBefore: nil, cursorAfter: nil)
+        }
+        let phrases = try await VoiceOverReceiptWait.awaitSpeech(
+            since: watch.since, wait: wait, quiet: quiet, reader: watch.reader, signals: watch.signals
+        )
+        return IOSDeviceScreenReaderReading(
+            path: path,
+            utterances: IOSDeviceToolsProvider.utterances(phrases),
+            cursorBefore: watch.cursorBefore,
+            cursorAfter: await watch.reader.cursor()
+        )
+    }
 }
 
 /// What a command or point move saw of VoiceOver, plus the screen viewport (points, as the interface is turned) the

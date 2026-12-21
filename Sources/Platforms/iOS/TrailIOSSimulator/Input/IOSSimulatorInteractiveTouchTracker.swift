@@ -19,6 +19,10 @@ import TrailRuntime
 /// moved between wires again. A gesture that starts with two or more fingers is on 0x09 from its
 /// first frame.
 ///
+/// With VoiceOver on, a first finger stays on the digitizer path wherever it lands: VoiceOver reads a
+/// finger at rest (a tap, a double tap) only from the digitizer, and ignores it on 0x09 (measured on
+/// Xcode 27; a moving finger reached it on both). A second finger hands over as above.
+///
 /// On 0x09 a finger that lifts is reported once with `touching == false` in the frame it ends and
 /// is left out of the following frames, which the stream's frames already do.
 struct IOSSimulatorInteractiveTouchTracker: Sendable {
@@ -42,10 +46,13 @@ struct IOSSimulatorInteractiveTouchTracker: Sendable {
     }
 
     private(set) var isMultiContact = false
+    /// A first finger stays on the digitizer path wherever it lands (VoiceOver is on).
+    private let singleFingerOnDigitizer: Bool
     /// Whether a finger landing at this point starts on a screen edge (in the digitizer's space).
     private let startsOnEdge: @Sendable (NormalizedPoint) -> Bool
 
-    init(startsOnEdge: @escaping @Sendable (NormalizedPoint) -> Bool) {
+    init(singleFingerOnDigitizer: Bool = false, startsOnEdge: @escaping @Sendable (NormalizedPoint) -> Bool) {
+        self.singleFingerOnDigitizer = singleFingerOnDigitizer
         self.startsOnEdge = startsOnEdge
     }
     /// Fingers still down after the last frame, with their last point.
@@ -58,7 +65,9 @@ struct IOSSimulatorInteractiveTouchTracker: Sendable {
         }
         var steps: [Step] = []
         let wasEmpty = active.isEmpty
-        if !isMultiContact, wasEmpty, frame.count == 1, frame[0].touching, !startsOnEdge(frame[0].point) {
+        if !isMultiContact, wasEmpty, frame.count == 1, frame[0].touching, !singleFingerOnDigitizer,
+           !startsOnEdge(frame[0].point)
+        {
             isMultiContact = true
         }
         if !isMultiContact {

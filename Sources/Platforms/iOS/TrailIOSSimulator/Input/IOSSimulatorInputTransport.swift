@@ -24,9 +24,12 @@ protocol IOSSimulatorInputTransport: Actor {
     /// `began` is the display the gesture lands on (`IOSSimulatorInputPlan.interactivePointerDisplay`):
     /// its `contentRotation` maps the upright point to the native digitizer, and a multi-panel
     /// device's touches name it. Later phases pass `nil` and stay on the `began` display.
+    /// `voiceOverReadsTouch` on `began`: VoiceOver is on, and it reads a finger at rest (a tap) only
+    /// from the digitizer path, so a one-finger gesture lands there.
     func performInteractivePointer(
         _ event: InteractivePointerEvent,
-        panel: ScreenDisplay?
+        panel: ScreenDisplay?,
+        voiceOverReadsTouch: Bool
     ) async throws
 
     /// One edge of a hardware button press, by the HID usage the device's chrome declares. The

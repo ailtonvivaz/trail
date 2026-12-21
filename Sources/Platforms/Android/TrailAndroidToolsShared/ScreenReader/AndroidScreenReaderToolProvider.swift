@@ -169,7 +169,7 @@ package extension AndroidToolsBacking {
     func performScreenReaderCommand(
         _ command: ScreenReaderCommand,
         for context: ToolSessionContext
-    ) async throws -> ScreenReaderCommandProviderPayload {
+    ) async throws -> ScreenReaderCommandDispatch {
         try validate(context)
         _ = try Self.talkBackPath(for: command)
         let before = try await journal(since: nil, for: context)
@@ -191,22 +191,24 @@ package extension AndroidToolsBacking {
         case .shortcut, .systemBack: .keyboard
         case .twoFingerSwipe: .gesture
         }
-        let payload = try await Self.afterTalkBackDispatch {
-            try await receipt(path: reported, since: before, silence: Self.speechWait(for: command), for: context)
+        return ScreenReaderCommandDispatch { [self] in
+            let payload = try await Self.afterTalkBackDispatch {
+                try await receipt(path: reported, since: before, silence: Self.speechWait(for: command), for: context)
+            }
+            guard case .systemBack = path else { return payload }
+            // Back is the system's: it changes the screen, not necessarily the reader's focus or
+            // speech, so what the reader did says nothing about whether it worked.
+            return ScreenReaderCommandProviderPayload(
+                path: payload.path, cursor: payload.cursor, utterances: payload.utterances, effect: nil
+            )
         }
-        guard case .systemBack = path else { return payload }
-        // Back is the system's: it changes the screen, not necessarily the reader's focus or
-        // speech, so what the reader did says nothing about whether it worked.
-        return ScreenReaderCommandProviderPayload(
-            path: payload.path, cursor: payload.cursor, utterances: payload.utterances, effect: nil
-        )
     }
 
 
     func moveScreenReaderCursor(
         to target: ScreenReaderCursorTarget,
         for context: ToolSessionContext
-    ) async throws -> ScreenReaderCommandProviderPayload {
+    ) async throws -> ScreenReaderCommandDispatch {
         try validate(context)
         let point: NormalizedPoint = switch target {
         case let .point(point): point
@@ -234,8 +236,10 @@ package extension AndroidToolsBacking {
                 details: [.init(key: "x", value: String(point.x)), .init(key: "y", value: String(point.y))]
             )
         }
-        return try await Self.afterTalkBackDispatch {
-            try await receipt(path: path, since: before, for: context)
+        return ScreenReaderCommandDispatch { [self] in
+            try await Self.afterTalkBackDispatch {
+                try await receipt(path: path, since: before, for: context)
+            }
         }
     }
 

@@ -172,6 +172,24 @@ struct AndroidLockedSessionConnectionTests {
         _ = await fixture.connection.shutdown()
     }
 
+    @Test("A touch injected by the Emulator reports the touch it made; a key reports none")
+    func emulatorTouchIsReported() async throws {
+        let fixture = try LockedConnectionFixture()
+        let point = try NormalizedPoint(x: 0.25, y: 0.5)
+        let tap = try await fixture.connection.performInput(PlatformInputActionRequest(
+            actionID: "action-tap",
+            action: .physical(.doubleTap(point: point))
+        ))
+        let key = try await fixture.connection.performInput(PlatformInputActionRequest(
+            actionID: "action-key",
+            action: .physical(.pressKey(.return))
+        ))
+
+        #expect(tap.touches == [.doubleTap(at: point)])
+        #expect(key.touches.isEmpty)
+        _ = await fixture.connection.shutdown()
+    }
+
     @Test("Once the Runner is ready, geometry and perception move to it; the live pointer stays on the Emulator")
     func runnerTakesOverAfterUnlock() async throws {
         let fixture = try LockedConnectionFixture()

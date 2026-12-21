@@ -247,6 +247,8 @@ actor SessionSlot {
     private var videoTimelines: [ScreenVideoTimeline] = []
     /// Pointer gestures in progress, by gesture id, until they end on a video's timeline.
     private var pointerTraces: [String: PointerTrace] = [:]
+    /// Live one-finger pointers held back while the screen reader decides what they are.
+    private var pointerShaper = ScreenReaderPointerShaper()
 
     private struct PointerTrace {
         let startedAt: UInt64
@@ -1753,7 +1755,8 @@ actor SessionSlot {
             for touch in dispatch.touches {
                 appendVideoAction(
                     ScreenVideoAction(
-                        name: "touch",
+                        // Its kind, so the video draws a double tap as two taps, as the mirror does.
+                        name: touch.kind.rawValue,
                         driver: driver,
                         points: touch.points.map { .init(x: $0.x, y: $0.y, ms: $0.ms) },
                         durationMilliseconds: touch.durationMilliseconds,
@@ -2593,9 +2596,12 @@ actor SessionSlot {
         }
     }
 
+    /// `screenReader` is the reader as read before the action (`ScreenReaderTouch`): with it on, an
+    /// element's double tap or long press first touches the element, as a person does.
     func performInput(
         _ request: InputActionRequest,
         focus: ApplicationFocus?,
+        screenReader: ScreenReaderState?,
         lease: LeaseIdentity,
     ) async throws -> ActionReceipt {
         recordVideoAction(request.action, lease: lease)
@@ -2758,6 +2764,25 @@ actor SessionSlot {
                 )
             }
             var dispatches: [PerformedDispatch] = []
+            if let focusRequest = ScreenReaderTouch.focusRequest(before: platformRequest, reader: screenReader) {
+                // The reader's double tap acts on the element that has its focus: a person
+                // touches the element first, then waits out the double-tap window.
+                let focusStartedAt = clock.now()
+                let focused = try await input.performInput(focusRequest)
+                dispatches.append(PerformedDispatch(startedAt: focusStartedAt, touches: focused.touches))
+                Self.publishPerformedTouches(
+                    focused.touches,
+                    action: request.action,
+                    actionID: "\(request.actionID)#focus",
+                    origin: touchOrigin,
+                    originLeaseID: lease.leaseID,
+                    hub: touchHub
+                )
+                try await clock.sleep(untilMonotonicNanoseconds: runtimeDeadline(
+                    after: ScreenReaderTouch.focusSettleNanoseconds, clock: clock
+                ))
+                try await focus?.check()
+            }
             let platformStartedAt = clock.now()
             let platform = try await Self.performElementMatchingInput(
                 platformRequest,
@@ -2940,7 +2965,53 @@ actor SessionSlot {
         let input = try inputConnection(lease: lease)
         recordVideoPointer(event, lease: lease)
         let touchOrigin = self.touchOrigin(lease: lease)
+        do {
+            try await shapeAndEnqueuePointer(event, input: input, touchOrigin: touchOrigin, lease: lease)
+        } catch {
+            // The gesture never reaches the device: nothing of it stays held.
+            pointerShaper.forget(event.gestureID)
+            throw error
+        }
+    }
+
+    private func shapeAndEnqueuePointer(
+        _ event: InteractivePointerEvent,
+        input: any InputConnection,
+        touchOrigin: ScreenTouchOrigin?,
+        lease: LeaseIdentity
+    ) async throws {
+        // With the reader on, a one-finger gesture reaches it as the swipe, tap or exploring finger a
+        // person makes (`ScreenReaderPointerShaper`); the other mirrors still follow the pointer as sent.
+        // No suspension between the shaper and the enqueue, so frames reach the device in order.
+        var sends = try pointerShaper.receive(event, at: clock.now())
+        if pointerShaper.isDeciding(event.gestureID), event.phase == .began {
+            let reaches = await pointerReachesScreenReader()
+            sends += try pointerShaper.decide(event.gestureID, readerReaches: reaches)
+            if let deadline = pointerShaper.deadline(of: event.gestureID) {
+                let clock = clock
+                Task {
+                    do {
+                        try await clock.sleep(untilMonotonicNanoseconds: deadline)
+                    } catch {
+                        RuntimeLog.debug(category: "input", "screen_reader_pointer_window_wait_ended error=\(error: error)")
+                        return
+                    }
+                    await self.releaseHeldPointer(event.gestureID, lease: lease)
+                }
+            }
+        }
+        try await enqueuePointer(event, shaped: sends, input: input, touchOrigin: touchOrigin, lease: lease)
+    }
+
+    private func enqueuePointer(
+        _ event: InteractivePointerEvent,
+        shaped: [ScreenReaderPointerShaper.Timed],
+        input: any InputConnection,
+        touchOrigin: ScreenTouchOrigin?,
+        lease: LeaseIdentity
+    ) async throws {
         let touchHub = touchHub
+        let clock = clock
         _ = try await enqueueMutation(
             lease: lease,
             label: "input.pointer.\(event.phase.rawValue)",
@@ -2961,8 +3032,62 @@ actor SessionSlot {
                     originLeaseID: lease.leaseID
                 )
             }
-            try await input.performInteractivePointer(event)
+            try await Self.dispatchPointer(shaped, input: input, clock: clock)
             return .none
+        }
+    }
+
+    /// The window of a held pointer ran out with the finger still down: it goes down where it is now
+    /// and follows live from there.
+    private func releaseHeldPointer(_ gestureID: String, lease: LeaseIdentity) async {
+        let sends: [ScreenReaderPointerShaper.Timed]
+        do {
+            sends = try pointerShaper.expire(gestureID, at: clock.now())
+        } catch {
+            RuntimeLog.debug(category: "input", "screen_reader_pointer_release_failed error=\(error: error)")
+            return
+        }
+        guard !sends.isEmpty else { return }
+        let clock = clock
+        do {
+            let input = try inputConnection(lease: lease)
+            _ = try await enqueueMutation(
+                lease: lease,
+                label: "input.pointer.began",
+                retireOnStructuralFailure: true,
+                allowedDuringScenarioRun: false
+            ) { _, _ in
+                try await Self.dispatchPointer(sends, input: input, clock: clock)
+                return .none
+            }
+        } catch {
+            RuntimeLog.debug(category: "input", "screen_reader_pointer_release_failed error=\(error: error)")
+        }
+    }
+
+    private static func dispatchPointer(
+        _ sends: [ScreenReaderPointerShaper.Timed],
+        input: any InputConnection,
+        clock: any RuntimeClock
+    ) async throws {
+        let start = clock.now()
+        for timed in sends {
+            if timed.offsetNanoseconds > 0 {
+                try await clock.sleep(untilMonotonicNanoseconds: start &+ timed.offsetNanoseconds)
+            }
+            try await input.performInteractivePointer(timed.event)
+        }
+    }
+
+    /// Whether a touch reaches the device's screen reader now, read on the platform's cheap
+    /// observation; a failed read counts as off and is logged.
+    private func pointerReachesScreenReader() async -> Bool {
+        guard phase == .ready, let reader = ready?.connection as? any ScreenReaderStateConnection else { return false }
+        do {
+            return ScreenReaderTouch.reachesReader(try await reader.screenReaderState())
+        } catch {
+            RuntimeLog.debug(category: "input", "screen_reader_pointer_state_unread error=\(error: error)")
+            return false
         }
     }
 

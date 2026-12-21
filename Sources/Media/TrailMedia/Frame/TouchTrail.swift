@@ -45,6 +45,8 @@ public struct TouchTrail: Equatable, Sendable {
     public static let liftSeconds = 0.25
     /// How long anything shows after the finger lifts.
     public static let tailSeconds = max(lifetime, rippleSeconds, liftSeconds)
+    /// The second tap of a double tap, after the first: the mirror and the exports draw both.
+    public static let doubleTapGapSeconds = 0.15
     /// A touch that stays within this normalized distance of where it went down is a tap.
     public static let tapDistance = 0.01
     /// Samples closer than this (screen points) to the last kept one are the mouse's tremor.

@@ -1,15 +1,14 @@
 import TrailRuntime
 
-/// D10: with TalkBack exploring by touch, a touch goes to the device's own input as a person's
+/// With TalkBack exploring by touch, a touch goes to the device's own input as a person's
 /// finger would, so TalkBack's filter sees it (a tap focuses, a double tap activates). Typing,
-/// keys and system actions keep the Runner path; with the reader off nothing changes.
+/// keys and system actions keep the Runner path; with the reader off nothing changes. The
+/// touch that focuses an element before its double tap or long press is the Runtime's
+/// (`ScreenReaderTouch`), sent as an element tap of its own.
 package enum AndroidScreenReaderTouchRouting {
     package struct Plan: Sendable, Hashable {
         /// The physical touch to dispatch through the device's own input.
         package let request: PlatformInputActionRequest
-        /// A tap that gives the element TalkBack's focus first: TalkBack's double tap and long
-        /// press act on the focused item, wherever the finger lands.
-        package let focusFirst: NormalizedPoint?
         /// A scroll past the reader: the swipe goes with two fingers, which TalkBack hands the
         /// app as a one-finger drag.
         package var twoFingers = false
@@ -28,7 +27,7 @@ package enum AndroidScreenReaderTouchRouting {
             switch action {
             case .tap, .doubleTap, .longPress, .swipe, .drag:
                 guard await exploresTouch() else { return nil }
-                var plan = Plan(request: physical(action, like: request), focusFirst: nil)
+                var plan = Plan(request: physical(action, like: request))
                 if case .swipe = action { plan.twoFingers = request.scrollsPastScreenReader }
                 return plan
             case .typeFocused, .pressKey, .home, .back, .appSwitcher, .shake, .pressButton, .multiTouch:
@@ -43,14 +42,11 @@ package enum AndroidScreenReaderTouchRouting {
             let point = try touchPoint(of: request.grounding, in: try await viewport())
             switch action {
             case .tap:
-                return Plan(request: physical(.tap(point: point), like: request), focusFirst: nil)
+                return Plan(request: physical(.tap(point: point), like: request))
             case .doubleTap:
-                return Plan(request: physical(.doubleTap(point: point), like: request), focusFirst: point)
+                return Plan(request: physical(.doubleTap(point: point), like: request))
             case let .longPress(_, _, duration):
-                return Plan(
-                    request: physical(.longPress(point: point, duration: duration), like: request),
-                    focusFirst: point
-                )
+                return Plan(request: physical(.longPress(point: point, duration: duration), like: request))
             case .type, .fill:
                 return nil
             }

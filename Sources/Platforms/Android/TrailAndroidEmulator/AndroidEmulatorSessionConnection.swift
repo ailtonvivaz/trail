@@ -111,8 +111,6 @@ actor AndroidEmulatorSessionConnection:
     /// TalkBack `versionName` per package, read once per Session (it picks the keymap).
     var talkBackVersions: [String: String] = [:]
     private static let screenReaderStateLifetimeNanoseconds: UInt64 = 1_000_000_000
-    /// Past TalkBack's double-tap window (ViewConfiguration's 300 ms) plus its focus speech start.
-    private static let screenReaderFocusSettleNanoseconds: UInt64 = 450_000_000
 
     // Actor reentrancy lets an operation suspend while `adb exec-out` is alive. This admission
     // count makes that whole operation part of the Session lifetime, so teardown cannot prove
@@ -686,17 +684,6 @@ actor AndroidEmulatorSessionConnection:
             // screen reader sees it exactly as on a device: a tap moves its focus, a double tap
             // activates. The Runner injects past the accessibility filter.
             if let reader = try await screenReaderTouchRequest(for: request) {
-                if let focus = reader.focusFirst {
-                    // TalkBack activates (double tap) or long-presses (double tap and hold) the
-                    // item that has its focus, wherever the finger lands: a person touches the
-                    // element first. Wait out the double-tap window so that touch stays a tap.
-                    try await lockedInputDriver().perform(.tap(point: focus))
-                    try await clock.sleep(
-                        untilMonotonicNanoseconds: Self.addingClamped(
-                            Self.screenReaderFocusSettleNanoseconds, to: clock.now()
-                        )
-                    )
-                }
                 if reader.twoFingers, case let .physical(.swipe(from, to, duration)) = reader.request.action {
                     let started = clock.now()
                     try await screenReaderInputDriver().twoFingerSwipe(
@@ -854,10 +841,13 @@ actor AndroidEmulatorSessionConnection:
         }
         let started = clock.now()
         try await lockedInputDriver().perform(action)
+        // The touch it made, for an element action routed here (the screen reader's finger): the
+        // Runtime shows and records it.
         return PlatformActionResult(
             resolution: nil,
             resolutionNanoseconds: 0,
-            dispatchNanoseconds: clock.now() &- started
+            dispatchNanoseconds: clock.now() &- started,
+            touches: PerformedTouch(action).map { [$0] } ?? []
         )
     }
 

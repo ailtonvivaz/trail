@@ -261,7 +261,8 @@ actor IOSSimulatorIndigoTransport: IOSSimulatorInputTransport {
     /// display until it ends.
     func performInteractivePointer(
         _ event: InteractivePointerEvent,
-        panel: ScreenDisplay?
+        panel: ScreenDisplay?,
+        voiceOverReadsTouch _: Bool
     ) async throws {
         guard event.fingerCount == 1 else { throw Self.multiTouchUnsupported }
         switch event.phase {

@@ -91,6 +91,25 @@ struct TouchTrailTests {
         #expect(timeline.touchTrails(at: 1_200_000_000 + UInt64((TouchTrail.tailSeconds + 0.01) * 1e9)).isEmpty)
     }
 
+    @Test("A double tap is drawn as two taps, the second after the mirror's gap")
+    func timelineDrawsADoubleTapTwice() {
+        let action = VideoTimeline.Action(
+            t: 1_000_000_000,
+            name: "doubleTap",
+            driver: "agent",
+            points: [.init(x: 0.5, y: 0.25, ms: 0)],
+            durationMilliseconds: 0
+        )
+        let timeline = VideoTimeline(holds: [], uprights: [], actions: [action], foldable: false)
+        let gap = UInt64(TouchTrail.doubleTapGapSeconds * 1e9)
+
+        #expect(timeline.touchTrails(at: 1_000_000_000 + gap / 2).map(\.time) == [Double(gap / 2) / 1e9])
+        #expect(timeline.touchTrails(at: 1_000_000_000 + gap + 10_000_000).map(\.time) == [
+            Double(gap + 10_000_000) / 1e9,
+            0.01,
+        ])
+    }
+
     @Test func replayingASwipeFollowsItsDurationThenLifts() {
         let path = [
             TouchTrail.PathPoint(point: CGPoint(x: 0.2, y: 0.8), seconds: 0),
