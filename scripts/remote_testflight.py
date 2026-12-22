@@ -151,8 +151,9 @@ class Rehearsal:
             status = subprocess.run([str(part) for part in command], cwd=ROOT, env=self.child_environment,
                                     stdout=output, stderr=subprocess.STDOUT).returncode
         if status != 0:
-            lines = [line for line in log.read_text(errors="replace").splitlines() if "error:" in line.lower()]
-            print(redact("\n".join(lines[-40:]), self.private), file=sys.stderr)
+            lines = log.read_text(errors="replace").splitlines()
+            errors = [line for line in lines if "error:" in line.lower()]
+            print(redact("\n".join((errors or lines)[-40:]), self.private), file=sys.stderr)
             where = "" if self.in_actions else f" Full log: {log}"
             raise Failure(f"{what} failed with status {status}.{where}")
 
@@ -217,20 +218,27 @@ class Rehearsal:
         return team, name
 
     def cleanup(self):
+        """Undoes what the state file records. Returns False, keeping the file, if a setting stayed changed."""
         if not self.state_path.exists():
-            return
+            return True
         state = json.loads(self.state_path.read_text())
         quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+        restored = True
         if "keychain" in state:
-            if state.get("default_keychain"):
-                subprocess.run(["security", "default-keychain", "-d", "user", "-s", *state["default_keychain"]], **quiet)
-            if state.get("search_list"):
-                subprocess.run(["security", "list-keychains", "-d", "user", "-s", *state["search_list"]], **quiet)
+            for command, previous in (("default-keychain", state.get("default_keychain")),
+                                      ("list-keychains", state.get("search_list"))):
+                if previous and subprocess.run(["security", command, "-d", "user", "-s", *previous],
+                                               **quiet).returncode != 0:
+                    print(f"Could not restore the {command} setting; run cleanup again.", file=sys.stderr)
+                    restored = False
+            # Absent when the run stopped before creating it.
             subprocess.run(["security", "delete-keychain", state["keychain"]], **quiet)
         for path in (state.get("profile"), self.work / "certificate.p12", self.work / "profile.mobileprovision"):
             if path:
                 Path(path).unlink(missing_ok=True)
-        self.state_path.unlink()
+        if restored:
+            self.state_path.unlink()
+        return restored
 
     def version_and_build(self):
         version = (ROOT / "VERSION").read_text().strip()
@@ -265,6 +273,7 @@ class Rehearsal:
             "-destination", "generic/platform=iOS", "-archivePath", archive,
             "-derivedDataPath", self.work / "DerivedData",
             "-skipPackagePluginValidation", "-skipMacroValidation", "-onlyUsePackageVersionsFromResolvedFile",
+            f"TRAIL_BUNDLE_ID_PREFIX={BUNDLE_ID.rsplit('.', 1)[0]}",
             f"MARKETING_VERSION={version}", f"CURRENT_PROJECT_VERSION={build}", *settings,
         ], private_log=bool(signing))
         apps = list((archive / "Products/Applications").glob("*.app"))
@@ -322,6 +331,8 @@ class Rehearsal:
             self.archive(version, build, None)
             print("Unsigned Release archive: bundle id, version and build are as expected.")
             return
+        if not self.cleanup():
+            raise Failure("An earlier run in this work folder could not be cleaned up.")
         try:
             self.import_certificate()
             team, profile = self.install_profile()
@@ -378,7 +389,8 @@ def main(arguments):
         work.mkdir(parents=True, exist_ok=True)
         rehearsal = Rehearsal(work, os.environ, getattr(options, "jobs", None))
         if options.command == "cleanup":
-            rehearsal.cleanup()
+            if not rehearsal.cleanup():
+                raise Failure("Cleanup is incomplete.")
         else:
             print(f"Work folder: {work}", flush=True)
             rehearsal.rehearse(options.signed)
