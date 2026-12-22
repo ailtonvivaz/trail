@@ -22,6 +22,7 @@ mod daemon_simulator_profile_store;
 mod daemon_toolsets_store;
 mod dates;
 mod device_catalog;
+mod file_device_ownership_registry;
 mod file_known_device_store;
 mod file_physical_device_preferences_store;
 mod file_url;
@@ -66,6 +67,9 @@ pub use daemon_shutdown_stage::DaemonShutdownStage;
 pub use daemon_simulator_profile_store::DaemonSimulatorProfileStore;
 pub use daemon_toolsets_store::{DaemonToolset, DaemonToolsetsStore, ToolsetSettings};
 pub use device_catalog::DeviceCatalog;
+pub use file_device_ownership_registry::{
+    FileDeviceOwnershipRegistry, FileDeviceOwnershipRegistryConfiguration, HeartbeatReleaseHandler,
+};
 pub use file_known_device_store::FileKnownDeviceStore;
 pub use file_physical_device_preferences_store::FilePhysicalDevicePreferencesStore;
 pub use following_watch_stream::{FollowingWatchStream, OpenNextStretch};

@@ -1,0 +1,404 @@
+//! Device ownership among the Trails on a host: each registry stands for one Trail's process.
+
+use std::collections::{BTreeSet, HashSet};
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use trail_base::{DeviceId, DeviceNamespace, OwnedTask, TrailError, TrailErrorCode};
+use trail_daemon_services::{FileDeviceOwnershipRegistry, FileDeviceOwnershipRegistryConfiguration};
+use trail_device::{DeviceOwnership, DeviceOwnershipRegistry as _, DeviceReleasePhase};
+
+const SIMULATOR: &str = "ios-simulator:4C6A71AA-C208-467E-88F1-306E0BF46F65";
+const FILES: &str = "ios-simulator_4C6A71AA-C208-467E-88F1-306E0BF46F65";
+const PHONE: &str = "ios-device:00008150-001A2B3C4D5E6F70";
+
+const SECOND: u64 = 1_000_000_000;
+const MILLISECOND: u64 = 1_000_000;
+
+type Held = Arc<Mutex<Option<Box<dyn DeviceOwnership>>>>;
+
+fn device(id: &str) -> DeviceId {
+    DeviceId::parse(id).unwrap()
+}
+
+fn configured(
+    folder: &Path,
+    pid: i32,
+    home: &str,
+    change: impl FnOnce(&mut FileDeviceOwnershipRegistryConfiguration),
+) -> Arc<FileDeviceOwnershipRegistry> {
+    let mut configuration = FileDeviceOwnershipRegistryConfiguration::new(folder.to_owned(), home.into());
+    configuration.executable = Some(format!("/w/{home}/traild").into());
+    configuration.build_identity = Some("uuid:this-build".to_owned());
+    configuration.process_id = pid;
+    configuration.process_is_alive = Arc::new(|_| true);
+    change(&mut configuration);
+    Arc::new(FileDeviceOwnershipRegistry::new(configuration))
+}
+
+fn trail(folder: &Path, pid: i32, home: &str) -> Arc<FileDeviceOwnershipRegistry> {
+    configured(folder, pid, home, |_| {})
+}
+
+fn holder_home(registry: &FileDeviceOwnershipRegistry, device: &DeviceId) -> Option<String> {
+    registry.foreign_holder(device).map(|holder| holder.data_home)
+}
+
+fn refusal(registry: &FileDeviceOwnershipRegistry, device: &DeviceId) -> TrailError {
+    registry.acquire(device).err().expect("the device is refused")
+}
+
+fn held(ownership: Box<dyn DeviceOwnership>) -> Held {
+    Arc::new(Mutex::new(Some(ownership)))
+}
+
+fn let_go(held: &Held) {
+    if let Some(ownership) = held.lock().unwrap().take() {
+        ownership.release();
+    }
+}
+
+async fn wait_until(what: &str, condition: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !condition() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_device_another_trail_drives_is_in_use_and_free_once_it_lets_go() {
+    let folder = tempfile::tempdir().unwrap();
+    let (first, second) = (trail(folder.path(), 101, "/homes/first"), trail(folder.path(), 202, "/homes/second"));
+    let device = device(SIMULATOR);
+
+    let ownership = first.acquire(&device).unwrap();
+    assert_eq!(first.foreign_holder(&device), None);
+    assert_eq!(holder_home(&second, &device).as_deref(), Some("/homes/first"));
+    let refused = refusal(&second, &device);
+    assert_eq!(refused.code, TrailErrorCode::DeviceInUse);
+    assert_eq!(refused.detail_value("holderDataHome"), Some("/homes/first"));
+    assert_eq!(refused.detail_value("holderProcessId"), Some("101"));
+
+    ownership.release();
+    assert_eq!(second.foreign_holder(&device), None);
+    second.acquire(&device).unwrap().release();
+}
+
+#[tokio::test]
+async fn an_ownership_that_is_dropped_lets_the_device_go() {
+    let folder = tempfile::tempdir().unwrap();
+    let (first, second) = (trail(folder.path(), 101, "/homes/first"), trail(folder.path(), 202, "/homes/second"));
+    let device = device(SIMULATOR);
+    drop(first.acquire(&device).unwrap());
+    assert_eq!(second.foreign_holder(&device), None);
+    assert!(!folder.path().join(format!("{FILES}.holder.json")).exists());
+}
+
+#[tokio::test]
+async fn another_trails_android_device_is_seen_by_namespace_and_this_trails_own_is_not() {
+    let folder = tempfile::tempdir().unwrap();
+    let (first, second) = (trail(folder.path(), 101, "/homes/first"), trail(folder.path(), 202, "/homes/second"));
+    let android = [DeviceNamespace::AndroidDevice, DeviceNamespace::AndroidEmulator];
+
+    let simulator = first.acquire(&device(SIMULATOR)).unwrap();
+    assert!(!second.another_trail_holds_device(&android));
+    let phone = first.acquire(&device("android-device:TESTSERIAL01")).unwrap();
+    assert!(second.another_trail_holds_device(&android));
+    assert!(!first.another_trail_holds_device(&android));
+    phone.release();
+    assert!(!second.another_trail_holds_device(&android));
+    simulator.release();
+}
+
+#[tokio::test]
+async fn taking_over_makes_the_holder_let_go_and_keeps_the_device_for_who_asked() {
+    let folder = tempfile::tempdir().unwrap();
+    let (holder, asker) = (trail(folder.path(), 101, "/homes/holder"), trail(folder.path(), 202, "/homes/asker"));
+    let device = device(SIMULATOR);
+    let ownership = held(holder.acquire(&device).unwrap());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let (seen, going) = (asked.clone(), ownership.clone());
+    holder.watch_release_requests(Arc::new(move |_, requester| {
+        seen.lock().unwrap().push(requester.data_home);
+        let_go(&going);
+        Box::pin(async {})
+    }));
+
+    let previous = asker.request_release(&device, 10 * SECOND).await.unwrap();
+    assert_eq!(previous.map(|holder| holder.data_home).as_deref(), Some("/homes/holder"));
+    assert_eq!(*asked.lock().unwrap(), ["/homes/asker"]);
+
+    // The holder's clients reconnect before the asker opens its Session: still in use.
+    let refused = refusal(&holder, &device);
+    assert_eq!(refused.message, "Another Trail on this Mac is taking this device over.");
+    assert_eq!(holder_home(&holder, &device).as_deref(), Some("/homes/asker"));
+
+    let mine = asker.acquire(&device).unwrap();
+    assert!(!folder.path().join(format!("{FILES}.release.json")).exists());
+    mine.release();
+    holder.stop_watching();
+}
+
+#[tokio::test]
+async fn asking_for_a_free_device_asks_nobody() {
+    let folder = tempfile::tempdir().unwrap();
+    let asker = trail(folder.path(), 202, "/homes/asker");
+    assert_eq!(asker.request_release(&device(SIMULATOR), SECOND).await, Ok(None));
+}
+
+#[tokio::test]
+async fn a_holder_that_never_answers_fails_the_take_over_fast_and_withdraws_the_request() {
+    let folder = tempfile::tempdir().unwrap();
+    let holder = trail(folder.path(), 101, "/homes/holder");
+    let asker = configured(folder.path(), 202, "/homes/asker", |configuration| {
+        configuration.acknowledgement_timeout = Duration::from_millis(100);
+    });
+    let device = device(SIMULATOR);
+    let ownership = holder.acquire(&device).unwrap();
+
+    let started = Instant::now();
+    let failure = asker.request_release(&device, 10 * SECOND).await.unwrap_err();
+    assert_eq!(failure.code, TrailErrorCode::Timeout);
+    assert!(failure.retryable);
+    assert_eq!(failure.detail_value("reason"), Some("holder_unresponsive"));
+    assert_eq!(failure.detail_value("holderDataHome"), Some("/homes/holder"));
+    assert_eq!(failure.detail_value("holderProcessId"), Some("101"));
+    assert_eq!(failure.detail_value("holderExecutable"), Some("/w//homes/holder/traild"));
+    assert_eq!(failure.detail_value("holderPhase"), None);
+    assert_eq!(
+        failure.detail_value("remediation"),
+        Some(
+            "Quit the other Trail (data folder /homes/holder) or stop its daemon with \
+             `TRAIL_HOME='/homes/holder' trail daemon stop`, then take the device over again."
+        )
+    );
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(holder.foreign_holder(&device), None);
+    ownership.release();
+}
+
+#[tokio::test]
+async fn a_holder_of_another_build_gets_the_whole_wait_to_let_go() {
+    let folder = tempfile::tempdir().unwrap();
+    let holder = configured(folder.path(), 101, "/homes/holder", |configuration| {
+        configuration.build_identity = Some("uuid:older-build".to_owned());
+    });
+    let asker = configured(folder.path(), 202, "/homes/asker", |configuration| {
+        configuration.acknowledgement_timeout = Duration::from_millis(50);
+    });
+    let device = device(SIMULATOR);
+    let ownership = held(holder.acquire(&device).unwrap());
+    // An older holder: lets go after a while (six acknowledgement windows), never writes an answer.
+    let going = ownership.clone();
+    let _letting_go = OwnedTask::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let_go(&going);
+    });
+
+    let previous = asker.request_release(&device, 5 * SECOND).await.unwrap();
+    assert_eq!(previous.map(|holder| holder.data_home).as_deref(), Some("/homes/holder"));
+}
+
+#[tokio::test]
+async fn a_holder_that_answers_but_keeps_the_device_says_where_it_is() {
+    let folder = tempfile::tempdir().unwrap();
+    let (holder, asker) = (trail(folder.path(), 101, "/homes/holder"), trail(folder.path(), 202, "/homes/asker"));
+    let device = device(SIMULATOR);
+    let ownership = holder.acquire(&device).unwrap();
+    let reporting = holder.clone();
+    holder.watch_release_requests(Arc::new(move |device_id, _| {
+        reporting.report_release_phase(&device_id, DeviceReleasePhase::Recovering);
+        Box::pin(async {})
+    }));
+
+    let failure = asker.request_release(&device, SECOND).await.unwrap_err();
+    assert_eq!(failure.code, TrailErrorCode::Timeout);
+    assert_eq!(failure.detail_value("reason"), Some("holder_still_releasing"));
+    assert_eq!(failure.detail_value("holderPhase"), Some("recovering"));
+    assert_eq!(holder.foreign_holder(&device), None);
+    holder.stop_watching();
+    ownership.release();
+}
+
+#[tokio::test]
+async fn a_holder_whose_first_answer_could_not_let_go_is_asked_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let (holder, asker) = (trail(folder.path(), 101, "/homes/holder"), trail(folder.path(), 202, "/homes/asker"));
+    let device = device(SIMULATOR);
+    let ownership = held(holder.acquire(&device).unwrap());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (counted, going, reporting) = (calls.clone(), ownership.clone(), holder.clone());
+    holder.watch_release_requests(Arc::new(move |device_id, _| {
+        // The Session is still ending on the first call; the device goes on the second.
+        if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+            reporting.report_release_phase(&device_id, DeviceReleasePhase::Retiring);
+        } else {
+            let_go(&going);
+        }
+        Box::pin(async {})
+    }));
+
+    let previous = asker.request_release(&device, 10 * SECOND).await.unwrap();
+    assert_eq!(previous.map(|holder| holder.data_home).as_deref(), Some("/homes/holder"));
+    assert!(calls.load(Ordering::SeqCst) >= 2);
+    assert!(!folder.path().join(format!("{FILES}.release-ack.json")).exists());
+    holder.stop_watching();
+}
+
+#[tokio::test]
+async fn a_request_from_a_trail_that_is_gone_reserves_nothing() {
+    let folder = tempfile::tempdir().unwrap();
+    let alive = Arc::new(Mutex::new(HashSet::from([101, 202])));
+    let of_this_host = |pid, home| {
+        let alive = alive.clone();
+        configured(folder.path(), pid, home, move |configuration| {
+            configuration.process_is_alive = Arc::new(move |pid| alive.lock().unwrap().contains(&pid));
+        })
+    };
+    let (holder, asker) = (of_this_host(101, "/homes/holder"), of_this_host(202, "/homes/asker"));
+    let device = device(SIMULATOR);
+
+    let ownership = holder.acquire(&device).unwrap();
+    assert!(asker.request_release(&device, 100 * MILLISECOND).await.is_err());
+    // Put a request back by hand, as the Swift daemon writes it, and let its Trail die.
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis();
+    let request = format!(
+        r#"{{"requester":{{"processID":202,"dataHome":"/homes/asker","sinceMilliseconds":0}},"requestedAtMilliseconds":{now}}}"#
+    );
+    std::fs::write(folder.path().join(format!("{FILES}.release.json")), request).unwrap();
+    assert_eq!(holder_home(&holder, &device).as_deref(), Some("/homes/asker"));
+    alive.lock().unwrap().remove(&202);
+    ownership.release();
+
+    holder.acquire(&device).unwrap().release();
+}
+
+#[tokio::test]
+async fn a_request_is_seen_from_the_folders_events_not_from_an_interval() {
+    let folder = tempfile::tempdir().unwrap();
+    let (holder, asker) = (trail(folder.path(), 101, "/homes/holder"), trail(folder.path(), 202, "/homes/asker"));
+    let device = device(SIMULATOR);
+    let ownership = held(holder.acquire(&device).unwrap());
+    let going = ownership.clone();
+    holder.watch_release_requests(Arc::new(move |_, _| {
+        let_go(&going);
+        Box::pin(async {})
+    }));
+
+    // The holder's idle interval is the safety net (30 s): only the folder's event wakes it in time.
+    let started = Instant::now();
+    let previous = asker.request_release(&device, 10 * SECOND).await.unwrap();
+    assert_eq!(previous.map(|holder| holder.data_home).as_deref(), Some("/homes/holder"));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    holder.stop_watching();
+}
+
+#[tokio::test]
+async fn the_watch_follows_the_folder_that_came_back() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("owners");
+    let (observer, other) = (trail(&folder, 101, "/homes/observer"), trail(&folder, 202, "/homes/other"));
+    let device = device(SIMULATOR);
+    let mut changes = observer.holder_changes();
+    assert_eq!(changes.next().await, Some(()));
+    std::fs::rename(&folder, root.path().join("moved")).unwrap();
+    let patience = Duration::from_secs(5);
+    assert_eq!(tokio::time::timeout(patience, changes.next()).await, Ok(Some(())));
+
+    let ownership = other.acquire(&device).unwrap();
+    assert_eq!(tokio::time::timeout(patience, changes.next()).await, Ok(Some(())));
+    assert_eq!(holder_home(&observer, &device).as_deref(), Some("/homes/other"));
+    ownership.release();
+}
+
+#[tokio::test]
+async fn who_holds_a_device_is_signalled_when_another_trail_takes_it_or_lets_it_go() {
+    let folder = tempfile::tempdir().unwrap();
+    let (observer, other) = (trail(folder.path(), 101, "/homes/observer"), trail(folder.path(), 202, "/homes/other"));
+    let device = device(SIMULATOR);
+    let signals = Arc::new(AtomicUsize::new(0));
+    let (counted, mut changes) = (signals.clone(), observer.holder_changes());
+    let _consumer = OwnedTask::spawn(async move {
+        while changes.next().await.is_some() {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    let count = || signals.load(Ordering::SeqCst);
+    wait_until("the first signal", || count() >= 1).await;
+
+    let before_take = count();
+    let ownership = other.acquire(&device).unwrap();
+    wait_until("the take", || count() > before_take).await;
+    assert_eq!(holder_home(&observer, &device).as_deref(), Some("/homes/other"));
+
+    let before_release = count();
+    ownership.release();
+    wait_until("the release", || count() > before_release && observer.foreign_holder(&device).is_none()).await;
+}
+
+#[tokio::test]
+async fn a_heartbeat_excludes_other_trails_and_allows_this_trails_own_session() {
+    let folder = tempfile::tempdir().unwrap();
+    let (first, second) = (trail(folder.path(), 101, "/homes/first"), trail(folder.path(), 202, "/homes/second"));
+    let phone = device(PHONE);
+
+    let heartbeat = first.acquire_heartbeat(&phone).unwrap();
+    assert_eq!(first.foreign_holder(&phone), None);
+    assert_eq!(holder_home(&second, &phone).as_deref(), Some("/homes/first"));
+    assert!(second.acquire_heartbeat(&phone).is_none());
+    assert_eq!(refusal(&second, &phone).code, TrailErrorCode::DeviceInUse);
+    // Holding only a heartbeat does not own the device.
+    let mut owned = first.owned_devices();
+    assert_eq!(owned.next().await, Some(BTreeSet::new()));
+
+    // The same Trail opens a Session while it holds the heartbeat; the heartbeat outlives it.
+    let session = first.acquire(&phone).unwrap();
+    assert_eq!(owned.next().await, Some(BTreeSet::from([phone.clone()])));
+    session.release();
+    assert_eq!(holder_home(&second, &phone).as_deref(), Some("/homes/first"));
+    assert!(second.acquire_heartbeat(&phone).is_none());
+
+    heartbeat.release();
+    assert_eq!(second.foreign_holder(&phone), None);
+    second.acquire_heartbeat(&phone).unwrap().release();
+}
+
+#[tokio::test]
+async fn a_session_blocks_another_trails_heartbeat() {
+    let folder = tempfile::tempdir().unwrap();
+    let (first, second) = (trail(folder.path(), 101, "/homes/first"), trail(folder.path(), 202, "/homes/second"));
+    let phone = device(PHONE);
+    let session = first.acquire(&phone).unwrap();
+    assert!(second.acquire_heartbeat(&phone).is_none());
+    session.release();
+    second.acquire_heartbeat(&phone).unwrap().release();
+}
+
+#[tokio::test]
+async fn taking_over_a_device_held_only_by_a_heartbeat_surrenders_the_heartbeat() {
+    let folder = tempfile::tempdir().unwrap();
+    let (holder, asker) = (trail(folder.path(), 101, "/homes/holder"), trail(folder.path(), 202, "/homes/asker"));
+    let phone = device(PHONE);
+    let heartbeat = held(holder.acquire_heartbeat(&phone).unwrap());
+    let surrendered = Arc::new(Mutex::new(Vec::new()));
+    let (seen, going) = (surrendered.clone(), heartbeat.clone());
+    holder.watch_heartbeat_release_requests(Arc::new(move |device_id| {
+        seen.lock().unwrap().push(device_id);
+        let_go(&going);
+        Box::pin(async {})
+    }));
+
+    let previous = asker.request_release(&phone, 10 * SECOND).await.unwrap();
+    assert_eq!(previous.map(|holder| holder.data_home).as_deref(), Some("/homes/holder"));
+    assert_eq!(*surrendered.lock().unwrap(), std::slice::from_ref(&phone));
+
+    // While the reservation stands, the previous holder cannot grab the heartbeat back; the asker can.
+    assert!(holder.acquire_heartbeat(&phone).is_none());
+    let taken = asker.acquire_heartbeat(&phone).unwrap();
+    assert_eq!(holder_home(&holder, &phone).as_deref(), Some("/homes/asker"));
+    taken.release();
+    holder.stop_watching();
+}

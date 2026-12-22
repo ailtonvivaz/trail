@@ -11,6 +11,15 @@ static LOG: Logger = Logger::new(Area::Daemon, "state-files");
 /// Writes a sibling temporary file and renames it over `path`: a reader sees the old content or
 /// the new, never a part of one.
 pub(crate) fn write(path: &Path, data: &[u8]) -> io::Result<()> {
+    swap(path, data, true)
+}
+
+/// Like [`write`], without waiting for the disk: for a file that means nothing after a power loss.
+pub(crate) fn replace(path: &Path, data: &[u8]) -> io::Result<()> {
+    swap(path, data, false)
+}
+
+fn swap(path: &Path, data: &[u8], reaches_disk: bool) -> io::Result<()> {
     let mut name = std::ffi::OsString::from(".");
     name.push(path.file_name().unwrap_or_default());
     name.push(format!(".{}.tmp", uuid::Uuid::new_v4()));
@@ -23,7 +32,9 @@ pub(crate) fn write(path: &Path, data: &[u8]) -> io::Result<()> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
-        file.sync_all()?;
+        if reaches_disk {
+            file.sync_all()?;
+        }
         std::fs::rename(&temporary, path)
     })();
     if written.is_err()
