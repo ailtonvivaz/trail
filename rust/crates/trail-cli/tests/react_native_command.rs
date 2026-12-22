@@ -32,11 +32,7 @@ unused_families!(Fake: ApplicationEnvironment, LocationEnvironment, NetworkEnvir
 
 #[async_trait]
 impl DaemonEnvironment for Fake {
-    async fn react_native_status(
-        &self,
-        device_id: &str,
-        application_id: &str,
-    ) -> TrailClientResult<ReactNativeStatus> {
+    async fn react_native_status(&self, device_id: &str, application_id: &str) -> TrailClientResult<ReactNativeStatus> {
         self.harness.record(format!("rn:{device_id}:{application_id}"));
         let connected = self.status == ReactNativeInspectionState::Connected;
         Ok(ReactNativeStatus {

@@ -505,3 +505,33 @@ async fn what_an_app_hears_joins_its_recent_sources() {
     assert!(library.presets[0].used_at.is_some());
     fixture.finish().await;
 }
+
+#[tokio::test]
+async fn reading_the_simulator_microphone_driver_does_not_wait_for_android_discovery() {
+    let android = Arc::new(FakeSessionAdapter::with_fixtures(
+        "fake-android",
+        DeviceNamespace::AndroidEmulator,
+        Vec::new(),
+        None,
+        None,
+        None,
+    ));
+    let ios = Arc::new(FakeSessionAdapter::new(Vec::new()));
+    let runtime = DaemonRuntimeService::new(DaemonRuntimeServiceConfiguration::new(
+        "boot",
+        vec![android.clone(), ios.clone()],
+    ))
+    .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let mut configuration =
+        DaemonApplicationConfiguration::new(runtime, directory.path().join("data"), directory.path().join("cache"));
+    configuration.microphone_driver = Some(Driver::silencing(&[]) as Arc<dyn DaemonMicrophoneDriverControlling>);
+    let application = DaemonApplication::new(configuration);
+
+    application.microphone_driver_status().await.unwrap();
+
+    let stages: Vec<FakeSessionStage> = ios.recorded_events().iter().map(|event| event.stage).collect();
+    assert_eq!(stages, [FakeSessionStage::Discovery]);
+    assert!(android.recorded_events().is_empty());
+    application.begin_shutdown().await;
+}

@@ -29,9 +29,7 @@ unused_families!(Fake: ApplicationEnvironment, LocationEnvironment, NetworkEnvir
 impl DaemonEnvironment for Fake {
     async fn host_readiness(&self) -> TrailClientResult<HostReadinessReport> {
         self.harness.record("hostReadiness");
-        self.report
-            .clone()
-            .ok_or_else(|| TrailClientError::new(TrailClientErrorCode::DaemonUnavailable, "No daemon."))
+        self.report.clone().ok_or_else(|| TrailClientError::new(TrailClientErrorCode::DaemonUnavailable, "No daemon."))
     }
 }
 
@@ -83,13 +81,8 @@ fn report(can_use_trail: bool, probes: Vec<HostReadinessProbe>) -> HostReadiness
 }
 
 fn doctor_report(can_use_trail: bool) -> HostReadinessReport {
-    let mut ios = probe(
-        "ios-simulator",
-        DevicePlatform::Ios,
-        DeviceEnvironment::Simulator,
-        HostReadinessStatus::Ready,
-        2,
-    );
+    let mut ios =
+        probe("ios-simulator", DevicePlatform::Ios, DeviceEnvironment::Simulator, HostReadinessStatus::Ready, 2);
     if !can_use_trail {
         ios.status = HostReadinessStatus::NotConfigured;
         ios.available_device_count = 0;
@@ -121,20 +114,10 @@ async fn doctor_prints_each_platform_and_the_verdict_and_one_ready_platform_pass
 
 #[tokio::test]
 async fn doctor_names_a_physical_adapter_apart_and_lists_the_host_checks_that_did_not_pass() {
-    let emulator = probe(
-        "android-emulator",
-        DevicePlatform::Android,
-        DeviceEnvironment::Emulator,
-        HostReadinessStatus::Ready,
-        1,
-    );
-    let mut physical = probe(
-        "android-device",
-        DevicePlatform::Android,
-        DeviceEnvironment::Physical,
-        HostReadinessStatus::Blocked,
-        0,
-    );
+    let emulator =
+        probe("android-emulator", DevicePlatform::Android, DeviceEnvironment::Emulator, HostReadinessStatus::Ready, 1);
+    let mut physical =
+        probe("android-device", DevicePlatform::Android, DeviceEnvironment::Physical, HostReadinessStatus::Blocked, 0);
     physical.diagnostic = Some(diagnostic(
         "physical_device_none_connected",
         "No physical device is connected with USB debugging or over Wi-Fi.",
@@ -173,7 +156,8 @@ async fn doctor_names_a_physical_adapter_apart_and_lists_the_host_checks_that_di
 #[tokio::test]
 async fn doctor_warns_when_the_data_folder_is_the_old_trails() {
     let home = trail_host::paths::user_home().unwrap_or_default();
-    for (data_home, warns) in [(Some(home.join(".trail")), true), (Some(home.join("elsewhere")), false), (None, false)] {
+    for (data_home, warns) in [(Some(home.join(".trail")), true), (Some(home.join("elsewhere")), false), (None, false)]
+    {
         let mut fake = fake(Some(doctor_report(true)));
         if let Some(data_home) = &data_home {
             fake.harness = Harness::new().with_variable("TRAIL_HOME", &data_home.to_string_lossy());

@@ -29,10 +29,7 @@ fn samsungs_talkback_on_with_only_samsungs_installed() {
     assert_eq!(observation.enabled_variant, Some(AndroidTalkBackVariant::SAMSUNG));
     assert_eq!(observation.installed_variants, [AndroidTalkBackVariant::SAMSUNG]);
     assert!(observation.explores_touch);
-    assert_eq!(
-        observation.state(),
-        Some(state(true, ScreenReaderVariant::Samsung, &[ScreenReaderVariant::Samsung]))
-    );
+    assert_eq!(observation.state(), Some(state(true, ScreenReaderVariant::Samsung, &[ScreenReaderVariant::Samsung])));
 }
 
 #[test]
@@ -46,11 +43,7 @@ fn off_with_both_installed_turning_on_would_use_samsungs_own() {
     assert_eq!(observation.preferred_variant(), Some(AndroidTalkBackVariant::SAMSUNG));
     assert_eq!(
         observation.state(),
-        Some(state(
-            false,
-            ScreenReaderVariant::Samsung,
-            &[ScreenReaderVariant::Samsung, ScreenReaderVariant::Google]
-        ))
+        Some(state(false, ScreenReaderVariant::Samsung, &[ScreenReaderVariant::Samsung, ScreenReaderVariant::Google]))
     );
 }
 
@@ -100,8 +93,8 @@ fn the_state_script_always_succeeds_and_asks_for_every_known_package() {
 #[test]
 fn turning_on_adds_the_chosen_build_and_drops_any_other_talkback() {
     let services = format!("com.example/.Other:{GOOGLE}");
-    let enabled = settings(Some(&services), "1", Some("com.samsung.SMT"))
-        .enabling_talkback(AndroidTalkBackVariant::SAMSUNG);
+    let enabled =
+        settings(Some(&services), "1", Some("com.samsung.SMT")).enabling_talkback(AndroidTalkBackVariant::SAMSUNG);
 
     assert_eq!(enabled.enabled_accessibility_services, Some(format!("com.example/.Other:{SAMSUNG}")));
     assert_eq!(enabled.accessibility_enabled.as_deref(), Some("1"));
@@ -155,10 +148,7 @@ fn with_no_service_enabled_the_runners_flag_is_recorded_as_off() {
     let read = settings(None, "1", Some("com.google.android.tts"));
 
     assert_eq!(read.without_trail_client_flag().accessibility_enabled.as_deref(), Some("0"));
-    assert_eq!(
-        read.without_trail_client_flag().default_speech_engine.as_deref(),
-        Some("com.google.android.tts")
-    );
+    assert_eq!(read.without_trail_client_flag().default_speech_engine.as_deref(), Some("com.google.android.tts"));
 }
 
 #[test]

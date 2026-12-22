@@ -222,8 +222,19 @@ async fn home_is_resolved_for_the_devices_current_user() {
     assert_eq!(
         executor.arguments()[1],
         [
-            "-s", "TESTSERIAL01", "shell", "cmd", "package", "resolve-activity", "--user", "150", "--brief", "-a",
-            "android.intent.action.MAIN", "-c", "android.intent.category.HOME",
+            "-s",
+            "TESTSERIAL01",
+            "shell",
+            "cmd",
+            "package",
+            "resolve-activity",
+            "--user",
+            "150",
+            "--brief",
+            "-a",
+            "android.intent.action.MAIN",
+            "-c",
+            "android.intent.category.HOME",
         ]
     );
 }
@@ -249,8 +260,19 @@ async fn reconcile_uses_dumpsys_resolves_home_once_and_advances_the_generation_s
         [
             reconcile.clone(),
             vec![
-                "-s", "emulator-5554", "shell", "cmd", "package", "resolve-activity", "--user", "0", "--brief",
-                "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME",
+                "-s",
+                "emulator-5554",
+                "shell",
+                "cmd",
+                "package",
+                "resolve-activity",
+                "--user",
+                "0",
+                "--brief",
+                "-a",
+                "android.intent.action.MAIN",
+                "-c",
+                "android.intent.category.HOME",
             ],
             reconcile,
         ]
@@ -259,9 +281,8 @@ async fn reconcile_uses_dumpsys_resolves_home_once_and_advances_the_generation_s
 
 #[tokio::test]
 async fn reconcile_reads_the_process_list_and_an_app_absent_from_it_does_not_run() {
-    let dump = format!(
-        "{LAUNCHER_DUMP}--trail-process-list--\n\ninit\n[kworker/0:2]\ncom.example\ncom.example:remote\n"
-    );
+    let dump =
+        format!("{LAUNCHER_DUMP}--trail-process-list--\n\ninit\n[kworker/0:2]\ncom.example\ncom.example:remote\n");
     let executor = Executor::new([dump, LAUNCHER_RESOLUTION.to_owned()], "0\n");
     let provider = provider("emulator-5554", "adb", &executor, &Opener::new([]), 42, 7);
 
@@ -319,8 +340,16 @@ async fn the_push_stream_uses_filtered_logcat_and_advances_the_same_sequence() {
     assert_eq!(
         command.arguments,
         [
-            "-s", "emulator-5554", "logcat", "-T", "1", "-v", "brief", "ActivityTaskManager:I",
-            "ActivityManager:I", "*:S",
+            "-s",
+            "emulator-5554",
+            "logcat",
+            "-T",
+            "1",
+            "-v",
+            "brief",
+            "ActivityTaskManager:I",
+            "ActivityManager:I",
+            "*:S",
         ]
     );
 }

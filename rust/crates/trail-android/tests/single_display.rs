@@ -2,9 +2,7 @@
 
 use trail_android::single_display;
 use trail_base::TrailError;
-use trail_runtime::{
-    DevicePhysicalOrientation, ScreenGeometry, ScreenOrientation, ScreenPixelSize, ScreenRect,
-};
+use trail_runtime::{DevicePhysicalOrientation, ScreenGeometry, ScreenOrientation, ScreenPixelSize, ScreenRect};
 
 fn size(width: i64, height: i64) -> ScreenPixelSize {
     ScreenPixelSize::new(width, height).unwrap()

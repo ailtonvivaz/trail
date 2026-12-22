@@ -11,7 +11,9 @@ use futures_util::StreamExt as _;
 use support::{Harness, locked, run};
 use trail_cli::environment::{CommandNetworkEventStream, DaemonEnvironment, StreamClose};
 use trail_client::TrailClientResult;
-use trail_client_models::{NetworkEvent, NetworkEventStreamCloseReason, NetworkEventStreamEvent, NetworkEventStreamOpened};
+use trail_client_models::{
+    NetworkEvent, NetworkEventStreamCloseReason, NetworkEventStreamEvent, NetworkEventStreamOpened,
+};
 
 #[derive(Default)]
 struct Fake {
@@ -44,11 +46,7 @@ impl DaemonEnvironment for Fake {
     ) -> TrailClientResult<CommandNetworkEventStream> {
         locked(&self.calls).push(format!("open:{device_id}:{traffic_id}"));
         let events = futures_util::stream::iter(self.events.clone().into_iter().map(Ok));
-        let events = if self.ends {
-            events.boxed()
-        } else {
-            events.chain(futures_util::stream::pending()).boxed()
-        };
+        let events = if self.ends { events.boxed() } else { events.chain(futures_util::stream::pending()).boxed() };
         Ok(CommandNetworkEventStream {
             opened: NetworkEventStreamOpened {
                 stream_id: "network-stream".to_owned(),

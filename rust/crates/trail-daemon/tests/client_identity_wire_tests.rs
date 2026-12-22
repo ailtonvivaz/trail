@@ -6,7 +6,7 @@ use hyper::header::{HeaderMap, HeaderName, HeaderValue};
 use trail_base::TrailErrorCode;
 use trail_daemon::wire::DaemonWireHeaders;
 use trail_remote::{DaemonRemoteRequest, DaemonRemoteRequestCaller, RemoteClientRecord};
-use trail_runtime::SessionClientName;
+use trail_runtime::{SessionClientKind, SessionClientName, SessionOwnerRequest};
 
 #[test]
 fn the_client_name_header_is_percent_decoded_and_sanitized() {

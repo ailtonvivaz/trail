@@ -1,13 +1,22 @@
 //! Who is present on a device, from the leases on its Session.
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 
-use trail_base::{DeviceId, DeviceNamespace};
-use trail_daemon_application::{DRIVER_GRACE_NANOSECONDS as GRACE, DeviceDriverPresence};
-use trail_runtime::{
-    SessionClientKind, SessionHealth, SessionLifecycleState, SessionOwnerSnapshot, SessionReadiness, SessionSnapshot,
+use tokio::sync::Notify;
+use trail_base::{Buffering, DeviceId, DeviceNamespace, EventSender, EventStream, event_stream};
+use trail_daemon_application::{
+    DRIVER_GRACE_NANOSECONDS as GRACE, DeviceDriverDirectory, DeviceDriverPresence, DeviceDriverSource,
 };
-use trail_session::{DeviceControlHolder, SessionLeaseChange, SessionLeaseChangeKind};
+use trail_daemon_runtime::{DaemonRuntimeService, DaemonRuntimeServiceConfiguration};
+use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState};
+use trail_runtime::{
+    SessionClientKind, SessionHealth, SessionLifecycleState, SessionOwnerRequest, SessionOwnerSnapshot,
+    SessionReadiness, SessionSnapshot,
+};
+use trail_session::testing::{FakeIdGenerator, FakeRuntimeClock, FakeSessionAdapter};
+use trail_session::{DeviceControlChanges, DeviceControlHolder, SessionLeaseChange, SessionLeaseChangeKind};
 
 const SECOND: u64 = 1_000_000_000;
 
@@ -267,4 +276,133 @@ fn clearing_the_grace_drops_an_idle_driver_at_once_on_take_over() {
     assert!(presence.drivers(&device()).is_empty());
     assert_eq!(presence.next_deadline(), None);
     assert!(!presence.clear_grace(&device(), "mcp-claude"));
+}
+
+/// Control as the runtime keeps it, with no leases. Reading who controls `busy` waits while the
+/// gate is closed, so the directory stops reading control changes.
+struct GatedControl {
+    runtime: Arc<DaemonRuntimeService>,
+    busy: DeviceId,
+    closed: (Mutex<bool>, Condvar),
+    arrived: Notify,
+    waiting: AtomicBool,
+    leases: Mutex<Vec<EventSender<SessionLeaseChange>>>,
+}
+
+impl GatedControl {
+    fn set_closed(&self, closed: bool) {
+        *self.closed.0.lock().unwrap() = closed;
+        self.closed.1.notify_all();
+    }
+}
+
+impl DeviceDriverSource for GatedControl {
+    fn lease_changes(&self) -> EventStream<SessionLeaseChange> {
+        let (sender, stream) = event_stream(Buffering::Unbounded);
+        self.leases.lock().unwrap().push(sender);
+        stream
+    }
+
+    fn sessions(&self) -> Vec<SessionSnapshot> {
+        Vec::new()
+    }
+
+    fn control_holder(&self, device_id: &DeviceId) -> Option<DeviceControlHolder> {
+        if *device_id == self.busy {
+            let mut closed = self.closed.0.lock().unwrap();
+            if *closed {
+                self.waiting.store(true, Ordering::SeqCst);
+                self.arrived.notify_one();
+            }
+            while *closed {
+                closed = self.closed.1.wait(closed).unwrap();
+            }
+        }
+        self.runtime.device_control_holder(device_id)
+    }
+
+    fn control_changes(&self) -> Option<DeviceControlChanges> {
+        Some(self.runtime.device_control_changes())
+    }
+}
+
+// The gate blocks a worker thread, so the runtime needs others.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_device_changed_once_while_the_directory_is_busy_still_reaches_its_feed_whatever_else_changes() {
+    for changes_of_b in [15, 16, 17, 64] {
+        let named = |native: &str| DeviceId::new(DeviceNamespace::IosSimulator, native).unwrap();
+        let (a, b, busy, last) = (named("DIR-A"), named("DIR-B"), named("DIR-BUSY"), named("DIR-LAST"));
+        let devices = [&a, &b, &busy, &last]
+            .map(|id| {
+                let mut init = DeviceDescriptorInit::new(
+                    id.clone(),
+                    id.as_str(),
+                    "iOS Test",
+                    DeviceObservedState::Started,
+                    1,
+                );
+                init.boot_identity = Some(format!("boot-{id}"));
+                DeviceDescriptor::new(init).unwrap()
+            })
+            .to_vec();
+        let clock = Arc::new(FakeRuntimeClock::new(0));
+        let mut configuration = DaemonRuntimeServiceConfiguration::new(
+            "daemon-directory",
+            vec![Arc::new(FakeSessionAdapter::new(devices))],
+        );
+        configuration.clock = clock.clone();
+        configuration.id_generator = Arc::new(FakeIdGenerator::new());
+        let runtime = Arc::new(DaemonRuntimeService::new(configuration).unwrap());
+        let source = Arc::new(GatedControl {
+            runtime: runtime.clone(),
+            busy: busy.clone(),
+            closed: (Mutex::new(false), Condvar::new()),
+            arrived: Notify::new(),
+            waiting: AtomicBool::new(false),
+            leases: Mutex::default(),
+        });
+        let directory = DeviceDriverDirectory::new(clock, source.clone());
+        let agent = |instance: &str| {
+            SessionOwnerRequest::new(SessionClientKind::Mcp, instance, "input.tap", "corr", None).unwrap()
+        };
+        let mut any_change = directory.all_changes();
+        let mut feed_a = directory.changes(&a);
+        let mut feed_busy = directory.changes(&busy);
+        let mut feed_last = directory.changes(&last);
+        assert_eq!(feed_a.next().await.unwrap().controller, None);
+        assert_eq!(feed_busy.next().await.unwrap().controller, None);
+        assert_eq!(feed_last.next().await.unwrap().controller, None);
+
+        source.set_closed(true);
+        let busy_session = runtime.open_session(&busy, &agent("mcp-busy")).await.unwrap();
+        source.arrived.notified().await;
+        assert!(source.waiting.load(Ordering::SeqCst));
+        assert!(any_change.next().await.is_some());
+
+        // While the directory waits: A changes once, B many times, then the last device.
+        let a_session = runtime.open_session(&a, &agent("mcp-agent")).await.unwrap();
+        for index in 0..changes_of_b {
+            if index % 2 == 0 {
+                runtime.open_session(&b, &agent("mcp-other")).await.unwrap().handle.close();
+            } else {
+                runtime.release_device_control(&b);
+            }
+        }
+        let last_session = runtime.open_session(&last, &agent("mcp-last")).await.unwrap();
+        source.set_closed(false);
+
+        // The last device's snapshot arrives after every earlier change was handled.
+        while feed_last.next().await.expect("the feed is open").controller.is_none() {}
+        assert!(any_change.next().await.is_some());
+        directory.stop();
+        let mut latest_a = None;
+        while let Some(snapshot) = feed_a.next().await {
+            latest_a = Some(snapshot);
+        }
+        // No new event on A: its one change was not dropped behind B's.
+        let controller = latest_a.and_then(|snapshot| snapshot.controller).expect("A is controlled");
+        assert_eq!(controller.client_instance_id, "mcp-agent", "{changes_of_b}");
+        assert!(controller.active);
+        drop((busy_session, a_session, last_session));
+    }
 }

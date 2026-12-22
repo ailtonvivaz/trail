@@ -60,6 +60,7 @@ uuid.workspace = true
 yaml-rust2 = { version = "0.10", default-features = false }
 
 [dev-dependencies]
+tokio-util.workspace = true
 base64.workspace = true
 trail-base = { workspace = true, features = ["testing"] }
 trail-daemon-application.workspace = true

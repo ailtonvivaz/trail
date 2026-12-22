@@ -384,8 +384,7 @@ async fn saving_a_multiline_speech_preset_keeps_its_voice_and_does_not_start_pla
         pinned: true,
         used_at: None,
     };
-    let collection =
-        MicrophonePresetCollection { application_id: "com.example.app".to_owned(), presets: vec![preset] };
+    let collection = MicrophonePresetCollection { application_id: "com.example.app".to_owned(), presets: vec![preset] };
     let (command, data) = envelope(&backend);
     assert_eq!(command, "microphone.presets.save");
     assert_eq!(data, serde_json::to_value(collection).unwrap());

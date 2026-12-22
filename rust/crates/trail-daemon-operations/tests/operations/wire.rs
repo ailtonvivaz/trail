@@ -1,12 +1,21 @@
 //! What the REST operations answer around holds, restarts, selectors and Sessions.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use trail_base::{DeviceId, TrailErrorCode};
+use trail_api::ProtocolVersion;
+use trail_base::{DeviceId, DeviceNamespace, TrailErrorCode};
+use trail_daemon_application::{DaemonApplication, DaemonApplicationConfiguration};
+use trail_daemon_operations::{OperationBody, OperationFailure, OperationRequest, OperationServices, OperationTable};
+use trail_daemon_runtime::{DaemonRuntimeService, DaemonRuntimeServiceConfiguration};
 use trail_daemon_services::{SessionHoldController, SessionHoldReleaseReason};
+use trail_device::{
+    DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState, DeviceTransport, InMemoryKnownDeviceStore,
+    PhysicalDeviceConnection,
+};
 use trail_runtime::{SessionClientKind, SessionOwnerRequest};
-use trail_session::testing::FakeSessionStage;
+use trail_session::testing::{FakeIdGenerator, FakeSessionAdapter, FakeSessionStage};
 
 use crate::support::{CORRELATION, DEVICE, Daemon, client};
 
@@ -136,4 +145,60 @@ async fn readiness_probe_protected_screen_and_sessions_map_the_domain() {
     assert_eq!(sessions["sessions"].as_array().unwrap().len(), 1);
     assert_eq!(sessions["sessions"][0]["refcount"], 0);
     assert_eq!(sessions["sessions"][0]["owners"], json!([]));
+}
+
+#[tokio::test]
+async fn the_forget_route_forgets_a_disconnected_device_and_answers_its_id() {
+    let phone_id = DeviceId::new(DeviceNamespace::IosDevice, "iphone-1").unwrap();
+    let mut init =
+        DeviceDescriptorInit::new(phone_id.clone(), "Test iPhone", "iOS 27.1", DeviceObservedState::Started, 1);
+    init.boot_identity = Some("boot-iphone-1".to_owned());
+    let connection =
+        PhysicalDeviceConnection::new([DeviceTransport::Usb], DeviceTransport::Usb, "iPhone18,1", None, None);
+    init.physical_connection = Some(connection.unwrap());
+    let phones = Arc::new(FakeSessionAdapter::with_fixtures(
+        "fake-ios-device",
+        DeviceNamespace::IosDevice,
+        vec![DeviceDescriptor::new(init).unwrap()],
+        None,
+        None,
+        None,
+    ));
+    let mut configuration = DaemonRuntimeServiceConfiguration::new("daemon-forget", vec![phones.clone()]);
+    configuration.id_generator = Arc::new(FakeIdGenerator::new());
+    configuration.known_devices = Arc::new(InMemoryKnownDeviceStore::default());
+    let runtime = DaemonRuntimeService::new(configuration).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let application = DaemonApplication::new(DaemonApplicationConfiguration::new(
+        runtime,
+        directory.path().join("data"),
+        directory.path().join("cache"),
+    ));
+    let table = OperationTable::new(OperationServices { application: application.clone(), remote_access: None });
+    let forget = || {
+        let request = OperationRequest {
+            path: HashMap::new(),
+            query: HashMap::new(),
+            body: json!({ "deviceId": phone_id.as_str() }).to_string().into_bytes(),
+            correlation_id: CORRELATION.to_owned(),
+            protocol_version: ProtocolVersion::CURRENT,
+            client_name: None,
+            through_remote: false,
+        };
+        table.serve("forgetDevice", request).expect("the daemon serves this operation")
+    };
+    application.discover_devices().await.unwrap();
+    phones.set_devices(Vec::new());
+    application.discover_devices().await.unwrap();
+
+    let forgotten = forget().await.unwrap();
+    let OperationBody::Json(body) = forgotten.body else { panic!("expected a JSON body") };
+    assert_eq!(body["deviceId"], phone_id.as_str());
+    let listed = application.discover_devices().await.unwrap();
+    assert!(!listed.devices.iter().any(|device| device.device_id == phone_id));
+
+    match forget().await {
+        Err(OperationFailure::Trail(error)) => assert_eq!(error.code, TrailErrorCode::DeviceNotFound),
+        other => panic!("expected device_not_found, got {other:?}"),
+    }
 }

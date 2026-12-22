@@ -606,3 +606,19 @@ fn a_batch_answers_one_line_per_step_and_details_only_where_a_step_has_one() {
     assert_eq!(result["steps"][1]["verdict"], "failed");
     assert_eq!(result["steps"][1]["effectUncertain"], true);
 }
+
+#[test]
+fn a_rotation_lock_carries_its_turns_only_while_locked() {
+    let reading = |automatic, changed_by_trail, locked_turns| {
+        let observation = trail_device::DeviceRotationLockObservation {
+            device_id: id(DeviceNamespace::AndroidDevice, "TESTSERIAL01"),
+            session_id: "session-1".to_owned(),
+            generation: 1,
+            state: trail_device::DeviceRotationLock { automatic, changed_by_trail, locked_turns },
+        };
+        to_json(&device_rotation_lock(&observation, "c", ProtocolVersion::CURRENT).expect("a reading"))
+    };
+    assert_eq!(reading(true, false, None)["state"].get("lockedTurns"), None);
+    let locked = reading(false, true, Some(2));
+    assert_eq!(locked["state"], json!({ "automatic": false, "changedByTrail": true, "lockedTurns": 2 }));
+}

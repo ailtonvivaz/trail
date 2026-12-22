@@ -29,9 +29,8 @@ async fn a_running_process_is_reported_exited_when_it_ends() {
     let mut process = Sleeper::start();
     let pid = process.0.id();
 
-    let exited = tokio::spawn(async move {
-        wait_for_exit(pid, Duration::from_secs(20), &ContinuousRuntimeClock).await
-    });
+    let exited =
+        tokio::spawn(async move { wait_for_exit(pid, Duration::from_secs(20), &ContinuousRuntimeClock).await });
     tokio::time::sleep(Duration::from_millis(50)).await;
     process.0.kill().unwrap();
     process.0.wait().unwrap();

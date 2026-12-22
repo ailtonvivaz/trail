@@ -174,10 +174,7 @@ async fn one_warm_source_fans_out_and_geometry_creates_a_new_decoder_epoch() {
     assert_eq!(next_keyframe.kind, ScreenStreamChunkKind::Keyframe);
     assert_eq!(next_configuration.sequence, 3);
     assert_eq!(next_keyframe.sequence, 4);
-    assert_eq!(
-        next_configuration.captured_at_monotonic_nanoseconds,
-        next_keyframe.captured_at_monotonic_nanoseconds
-    );
+    assert_eq!(next_configuration.captured_at_monotonic_nanoseconds, next_keyframe.captured_at_monotonic_nanoseconds);
     assert_eq!(next_configuration.epoch.raw_value(), 2);
     assert_eq!(next_keyframe.epoch.raw_value(), 2);
 
@@ -218,10 +215,7 @@ async fn an_explicit_idr_after_prior_media_publishes_a_fresh_monotonic_pair() {
     assert_eq!(next_keyframe.sequence, 5);
     assert!(next_configuration.sequence > delta.sequence);
     assert_eq!(next_configuration.sequence + 1, next_keyframe.sequence);
-    assert_eq!(
-        next_configuration.captured_at_monotonic_nanoseconds,
-        next_keyframe.captured_at_monotonic_nanoseconds
-    );
+    assert_eq!(next_configuration.captured_at_monotonic_nanoseconds, next_keyframe.captured_at_monotonic_nanoseconds);
     assert_eq!(next_configuration.payload, initial_configuration.payload);
 
     stream.cancel();

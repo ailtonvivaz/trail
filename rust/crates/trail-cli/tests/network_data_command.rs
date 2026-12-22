@@ -110,7 +110,17 @@ async fn condition_apply_builds_a_custom_condition_and_a_preset_without_values()
     let preset = ["network", "condition", "apply", "--traffic", "c1", "--profile", "edge"];
     assert_eq!(run(&fake, &preset).await, 0, "{}", fake.harness.errors());
     let custom = [
-        "network", "condition", "apply", "--traffic", "c1", "--profile", "custom", "--down", "300", "--latency", "250",
+        "network",
+        "condition",
+        "apply",
+        "--traffic",
+        "c1",
+        "--profile",
+        "custom",
+        "--down",
+        "300",
+        "--latency",
+        "250",
     ];
     assert_eq!(run(&fake, &custom).await, 0, "{}", fake.harness.errors());
 
@@ -141,8 +151,18 @@ async fn har_writes_the_archive_to_the_requested_file() {
 async fn flows_list_passes_the_filters_and_needs_no_device() {
     let fake = fake();
     let arguments = [
-        "network", "flows", "--traffic", "c1", "--host", "api.example.com", "--method", "post", "--status", "5xx",
-        "--route", "/v2",
+        "network",
+        "flows",
+        "--traffic",
+        "c1",
+        "--host",
+        "api.example.com",
+        "--method",
+        "post",
+        "--status",
+        "5xx",
+        "--route",
+        "/v2",
     ];
     assert_eq!(run(&fake, &arguments).await, 0, "{}", fake.harness.errors());
     assert_eq!(fake.harness.calls(), ["nil|c1|list|20|api.example.com|post|5xx|/v2"]);

@@ -133,8 +133,7 @@ async fn a_failed_write_keeps_the_record_for_the_next_chance() {
     files.save(&dead_daemons_record(), &device_id()).unwrap();
     let connection = FakeTalkBackConnection { fail_apply: true, ..Default::default() };
 
-    let restored =
-        restore_talkback(&connection, AndroidTalkBackRestoreMoment::Acquisition, &device_id(), &files).await;
+    let restored = restore_talkback(&connection, AndroidTalkBackRestoreMoment::Acquisition, &device_id(), &files).await;
 
     assert!(!restored);
     assert_eq!(files.load(&device_id()).unwrap().map(|record| record.settings), Some(original()));

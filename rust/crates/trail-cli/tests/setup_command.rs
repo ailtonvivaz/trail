@@ -16,12 +16,11 @@ use trail_client::{
     TrailClientError, TrailClientErrorCode, TrailClientResult, TrailObserved, TrailProgress, TrailProgressReporter,
 };
 use trail_client_models::{
-    DevicePlatform, Timestamp, TrailErrorDetail, TrailPlatformComponent, TrailPlatformSetupBlock,
-    TrailPlatformSetupDevice, TrailPlatformSetupDisk, TrailPlatformSetupEntry, TrailPlatformSetupFailureClass,
-    TrailPlatformSetupJob, TrailPlatformSetupLicense, TrailPlatformSetupLicenseText, TrailPlatformSetupOutcome,
-    TrailPlatformSetupPhase, TrailPlatformSetupReason, TrailPlatformSetupSnapshot, TrailPlatformSetupStatus,
-    TrailPlatformSetupStep, TrailPlatformSetupStepKind, TrailPlatformSystem, TrailPlatformToolchain,
-    TrailProtocolVersion,
+    DevicePlatform, Timestamp, TrailPlatformComponent, TrailPlatformSetupBlock, TrailPlatformSetupDevice,
+    TrailPlatformSetupDisk, TrailPlatformSetupEntry, TrailPlatformSetupFailureClass, TrailPlatformSetupJob,
+    TrailPlatformSetupLicense, TrailPlatformSetupLicenseText, TrailPlatformSetupOutcome, TrailPlatformSetupPhase,
+    TrailPlatformSetupReason, TrailPlatformSetupSnapshot, TrailPlatformSetupStatus, TrailPlatformSetupStep,
+    TrailPlatformSetupStepKind, TrailPlatformSystem, TrailPlatformToolchain, TrailProtocolVersion,
 };
 
 const FREE_DISK: &str = "Free disk space: 120 GB on Macintosh HD";
@@ -197,17 +196,12 @@ impl DaemonEnvironment for SetupBackend {
             .collect();
         if !pending.is_empty() {
             return Err(TrailClientError::new(TrailClientErrorCode::LicenseRequired, "Licenses must be accepted.")
-                .with_details(vec![TrailErrorDetail::new("licenses", pending.join(","))]));
+                .detail("licenses", pending.join(",")));
         }
         if !confirm {
             return Err(TrailClientError::new(TrailClientErrorCode::ConfirmationRequired, "Confirmation is required.")
-                .with_details(vec![
-                    TrailErrorDetail::new("effect", "platform.setup"),
-                    TrailErrorDetail::new(
-                        "summary",
-                        "Setting up iOS downloads 8.3 GB and needs 12 GB free while installing.",
-                    ),
-                ]));
+                .detail("effect", "platform.setup")
+                .detail("summary", "Setting up iOS downloads 8.3 GB and needs 12 GB free while installing."));
         }
         locked(&self.starts).push(format!(
             "{} {} {} {} {} {}",
@@ -323,10 +317,7 @@ async fn a_running_job_reads_by_phase_with_an_eta_only_at_a_steady_rate() {
 
     assert_eq!(job_line(job(Phase::Preparing)).await, "Contacting Apple…");
     assert_eq!(job_line(downloading(3_200_000_000, 8_300_000_000, None)).await, "3.2 of 8.3 GB · Estimating…");
-    assert_eq!(
-        job_line(downloading(3_200_000_000, 8_300_000_000, Some(14_000_000.0))).await,
-        "3.2 of 8.3 GB · 6 min"
-    );
+    assert_eq!(job_line(downloading(3_200_000_000, 8_300_000_000, Some(14_000_000.0))).await, "3.2 of 8.3 GB · 6 min");
     assert_eq!(job_line(job(Phase::WaitingNetwork)).await, "Waiting for network.");
     assert_eq!(job_line(job(Phase::Stalled)).await, "Taking longer than usual.");
     assert_eq!(job_line(job(Phase::Installing)).await, "Installing…");
@@ -490,8 +481,7 @@ async fn a_pending_license_stops_start_until_it_is_accepted_by_id() {
     assert_eq!(backend.starts(), Vec::<String>::new());
     assert!(backend.harness.errors().contains("--accept-license"));
 
-    let accepted =
-        ["setup", "start", "android", "--confirm", "--detach", "--accept-license", "android-sdk-license"];
+    let accepted = ["setup", "start", "android", "--confirm", "--detach", "--accept-license", "android-sdk-license"];
     assert_eq!(run(&backend, &accepted).await, 0);
     assert_eq!(backend.starts().len(), 1);
 

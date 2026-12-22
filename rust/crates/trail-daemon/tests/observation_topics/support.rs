@@ -15,7 +15,7 @@ use trail_daemon_runtime::{DaemonRuntimeService, DaemonRuntimeServiceConfigurati
 use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState, PlatformSetupProvider};
 use trail_runtime::{SessionClientKind, SessionOwnerRequest};
 use trail_session::testing::{FakeFoldFixture, FakeIdGenerator, FakeOutputFixture, FakeSessionAdapter};
-use trail_tools::ToolProvider;
+use trail_tools::{MicrophoneProvider, ToolProvider};
 
 pub struct Daemon {
     pub device_id: DeviceId,
@@ -44,6 +44,13 @@ impl Daemon {
     pub fn with_platform_setup(provider: Arc<dyn PlatformSetupProvider>) -> Self {
         Self::build_adjusted(None, None, Vec::new(), |configuration| {
             configuration.platform_setup_providers = vec![provider];
+        })
+    }
+
+    /// A daemon with a simulated microphone.
+    pub fn with_microphone(provider: Arc<dyn MicrophoneProvider>) -> Self {
+        Self::build_adjusted(None, None, Vec::new(), |configuration| {
+            configuration.microphone_provider = Some(provider);
         })
     }
 

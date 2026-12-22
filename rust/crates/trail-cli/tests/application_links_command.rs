@@ -41,17 +41,8 @@ impl ApplicationEnvironment for Fake {
 #[tokio::test]
 async fn app_links_save_forwards_the_application_name_and_url() {
     let fake = Fake { harness: Harness::new() };
-    let arguments = [
-        "app",
-        "links",
-        "save",
-        "com.example.Sample",
-        "--name",
-        "Checkout",
-        "--url",
-        "sample://checkout",
-        "--json",
-    ];
+    let arguments =
+        ["app", "links", "save", "com.example.Sample", "--name", "Checkout", "--url", "sample://checkout", "--json"];
     assert_eq!(run(&fake, &arguments).await, 0, "{}", fake.harness.errors());
     assert_eq!(fake.harness.calls(), ["com.example.Sample Checkout sample://checkout"]);
 }

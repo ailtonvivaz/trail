@@ -372,3 +372,14 @@ async fn adb_mdns_follows_the_users_wifi_gesture() {
     assert!(mdns_overrides().is_empty());
     assert!(!environment(&[]).await.contains("ADB_MDNS=0"));
 }
+
+#[test]
+fn commands_preserve_the_executable_and_argv_as_separate_values() {
+    let arguments = ["-s", "emulator-5554", "shell", "getprop", "sys.boot_completed"];
+    let mut command = trail_android::command::AndroidCommand::new("/sdk/platform-tools/adb", arguments);
+    command.environment.insert("ADB_TRACE".to_owned(), "transport".to_owned());
+
+    assert_eq!(command.executable, Path::new("/sdk/platform-tools/adb"));
+    assert_eq!(command.arguments, arguments);
+    assert_eq!(command.environment.into_iter().collect::<Vec<_>>(), [("ADB_TRACE".to_owned(), "transport".to_owned())]);
+}

@@ -42,3 +42,22 @@ async fn every_registered_topic_is_the_contracts_with_its_class_and_scope() {
 async fn the_registry_and_the_contract_are_one_set_of_topics() {
     assert_eq!(registered_topics(&Daemon::new().registry), contract_topics());
 }
+
+#[tokio::test]
+async fn the_network_condition_and_location_topics_are_registered_as_state_with_their_scope() {
+    let registered = registered_topics(&Daemon::new().registry);
+    for (name, scope) in [
+        ("networkCondition", "device"),
+        ("hostCameras", "device"),
+        ("screenGeometry", "device"),
+        ("location", "device"),
+        ("locationPlaces", "global"),
+        ("locationTripPath", "device"),
+        ("deepLinks", "global"),
+        ("appDataSources", "device"),
+        ("appDataContent", "device"),
+        ("appDataTable", "device"),
+    ] {
+        assert_eq!(registered.get(name), Some(&("state".to_owned(), scope.to_owned())), "{name}");
+    }
+}

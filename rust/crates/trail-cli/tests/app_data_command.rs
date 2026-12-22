@@ -51,8 +51,5 @@ async fn app_data_sources_selects_the_device_and_emits_stable_json() {
     let arguments = ["app-data", "sources", "--app", "com.example.app", "--json"];
     assert_eq!(run(&fake, &arguments).await, 0, "{}", fake.harness.errors());
     // The envelope escapes the slashes the way the output writer does, so the value is read back.
-    assert_eq!(
-        fake.harness.json()["data"]["sources"][0]["sourceId"],
-        "Library/Preferences/com.example.app.plist"
-    );
+    assert_eq!(fake.harness.json()["data"]["sources"][0]["sourceId"], "Library/Preferences/com.example.app.plist");
 }

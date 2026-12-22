@@ -66,8 +66,7 @@ impl DaemonEnvironment for Fake {
 #[tokio::test]
 async fn sample_forwards_the_pid_app_and_shared_device_selection() {
     let fake = Fake::new();
-    let arguments =
-        ["performance", "sample", "--device", "ios:explicit", "--app", "com.example.App", "--pid", "808"];
+    let arguments = ["performance", "sample", "--device", "ios:explicit", "--app", "com.example.App", "--pid", "808"];
     assert_eq!(run(&fake, &arguments).await, 0, "{}", fake.harness.errors());
     assert_eq!(fake.harness.calls(), [r#"ios:explicit Some("com.example.App") Some(808)"#]);
     let output = fake.harness.output();

@@ -86,8 +86,7 @@ impl DaemonEnvironment for Fake {
 
 #[tokio::test]
 async fn configure_gives_the_device_option_precedence_and_emits_the_human_result() {
-    let fake =
-        Fake { harness: Harness::new().with_variable("TRAIL_DEVICE", "ios:environment"), ..Fake::default() };
+    let fake = Fake { harness: Harness::new().with_variable("TRAIL_DEVICE", "ios:environment"), ..Fake::default() };
     let arguments = [
         "network",
         "configure",
@@ -123,8 +122,7 @@ async fn configure_gives_the_device_option_precedence_and_emits_the_human_result
 
 #[tokio::test]
 async fn clear_uses_trail_device_and_emits_the_stable_json_envelope() {
-    let fake =
-        Fake { harness: Harness::new().with_variable("TRAIL_DEVICE", "ios:environment"), ..Fake::default() };
+    let fake = Fake { harness: Harness::new().with_variable("TRAIL_DEVICE", "ios:environment"), ..Fake::default() };
     assert_eq!(run(&fake, &["network", "clear", "--json"]).await, 0, "{}", fake.harness.errors());
 
     assert_eq!(fake.harness.calls(), ["clear:ios:environment"]);

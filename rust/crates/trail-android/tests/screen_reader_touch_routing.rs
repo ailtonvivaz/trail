@@ -7,9 +7,9 @@ use std::collections::HashSet;
 use trail_android::screen_reader_touch_routing::{Plan, plan, touch_point};
 use trail_base::TrailResult;
 use trail_runtime::{
-    ElementSignature, ElementTarget, ElementTargetSelectors, GroundedElement, InputDuration, InputKey,
-    NormalizedPoint, PerceptionRole, PhysicalInputAction, PlatformElementInputAction, PlatformInputAction,
-    PlatformInputActionRequest, ScreenPoint, ScreenRect,
+    ElementSignature, ElementTarget, ElementTargetSelectors, GroundedElement, InputDuration, InputKey, NormalizedPoint,
+    PerceptionRole, PhysicalInputAction, PlatformElementInputAction, PlatformInputAction, PlatformInputActionRequest,
+    ScreenPoint, ScreenRect,
 };
 
 fn viewport() -> ScreenRect {
@@ -201,10 +201,8 @@ fn without_an_activation_point_the_frames_centre_is_used_and_clamped() {
     let centred = grounding(ScreenRect::new(100.0, 200.0, 200.0, 100.0).unwrap(), None);
     assert_eq!(touch_point(Some(&centred), viewport()).unwrap(), point(0.5, 250.0 / 800.0));
 
-    let outside = grounding(
-        ScreenRect::new(0.0, 0.0, 10.0, 10.0).unwrap(),
-        Some(ScreenPoint::new(500.0, 900.0).unwrap()),
-    );
+    let outside =
+        grounding(ScreenRect::new(0.0, 0.0, 10.0, 10.0).unwrap(), Some(ScreenPoint::new(500.0, 900.0).unwrap()));
     assert_eq!(touch_point(Some(&outside), viewport()).unwrap(), point(1.0, 1.0));
 }
 

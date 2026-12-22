@@ -92,3 +92,25 @@ pub(crate) fn integer(value: &Value) -> Option<i64> {
     let number = value.as_f64()?;
     (number.trunc() == number && (-9.2e18..=9.2e18).contains(&number)).then_some(number as i64)
 }
+
+#[cfg(test)]
+mod tests {
+    use trail_logging::LogValue;
+
+    use super::DiagnosticsFact as Fact;
+
+    #[test]
+    fn a_fact_tree_writes_sorted_json_and_leaves_absent_values_out() {
+        let fact = Fact::Object(vec![
+            ("b", Fact::Number(1)),
+            ("a", Fact::Absent),
+            ("c", Fact::List(vec![Fact::Flag(true), Fact::Text(LogValue::public("x")), Fact::Absent])),
+            ("d", Fact::Object(vec![("e", Fact::Absent), ("f", Fact::one_of(Some("AcmeBank"), &["iOS"]))])),
+        ]);
+        let text = String::from_utf8(fact.json()).unwrap();
+        assert_eq!(
+            text,
+            "{\n  \"b\" : 1,\n  \"c\" : [\n    true,\n    \"x\",\n    null\n  ],\n  \"d\" : {\n    \"f\" : \"other\"\n  }\n}\n"
+        );
+    }
+}

@@ -9,7 +9,7 @@ use support::{Harness, locked, parsed, run};
 use trail_api as api;
 use trail_cli::environment::{DaemonEnvironment, DevicePairingEnvironment, Events, ObservationEnvironment};
 use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult, TrailObserved};
-use trail_client_models::{PhysicalDeviceConnectionResult, ResponseMetadata, TrailErrorDetail, TrailProtocolVersion};
+use trail_client_models::{PhysicalDeviceConnectionResult, ResponseMetadata, TrailProtocolVersion};
 
 fn metadata() -> ResponseMetadata {
     ResponseMetadata { protocol_version: TrailProtocolVersion::CURRENT, correlation_id: "corr-pairing".to_owned() }
@@ -147,7 +147,7 @@ async fn a_wifi_failure_prints_the_guidance_for_its_diagnostic() {
     let mut backend = PairingBackend::new();
     backend.wifi_failure = Some(
         TrailClientError::new(TrailClientErrorCode::HostTransportUnavailable, "No route to host.")
-            .with_details(vec![TrailErrorDetail::new("diagnostic", "adb_local_network_denied")]),
+            .detail("diagnostic", "adb_local_network_denied"),
     );
     assert_eq!(run(&backend, &["devices", "wifi", "android-device:MOTO"]).await, 1);
 

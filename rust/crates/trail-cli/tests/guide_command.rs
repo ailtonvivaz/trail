@@ -98,10 +98,8 @@ fn every_cli_command_the_skill_names_is_a_trail_subcommand() {
         .collect();
     for file in trail_mcp::skill::files() {
         for named in file.markdown.split("`trail ").skip(1) {
-            let name: String = named
-                .chars()
-                .take_while(|character| character.is_ascii_lowercase() || *character == '-')
-                .collect();
+            let name: String =
+                named.chars().take_while(|character| character.is_ascii_lowercase() || *character == '-').collect();
             if !name.is_empty() {
                 assert!(subcommands.contains(&name.as_str()), "{}: trail {name}", file.path);
             }

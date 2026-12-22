@@ -121,6 +121,11 @@ mod tests {
     }
 
     #[test]
+    fn the_locked_runner_exception_names_the_rotation_lock() {
+        assert!(ObservationPollExceptions::ANDROID_LOCKED_RUNNER.topics.contains(&"rotationLock"));
+    }
+
+    #[test]
     fn the_settings_exception_names_only_the_settings_topic_every_ten_seconds_on_ios() {
         let entry = ObservationPollExceptions::IOS_DEVICE_SETTINGS;
         assert_eq!(entry.code, "ios_device_settings");

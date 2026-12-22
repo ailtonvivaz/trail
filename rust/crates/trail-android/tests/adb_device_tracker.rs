@@ -36,7 +36,9 @@ async fn server(status: &str, block: &str) -> (DuplexStream, DuplexStream) {
     (client, server)
 }
 
-fn tracker(sockets: impl IntoIterator<Item = DuplexStream>) -> (AndroidAdbDeviceTracker, Arc<ScriptedConnector>, Arc<Mutex<Vec<String>>>) {
+fn tracker(
+    sockets: impl IntoIterator<Item = DuplexStream>,
+) -> (AndroidAdbDeviceTracker, Arc<ScriptedConnector>, Arc<Mutex<Vec<String>>>) {
     let connector = Arc::new(ScriptedConnector {
         sockets: Mutex::new(sockets.into_iter().collect()),
         connects: AtomicUsize::new(0),
@@ -73,10 +75,8 @@ fn the_request_is_adbs_smart_socket_frame() {
 #[test]
 fn the_server_port_follows_the_environment_when_valid() {
     let port = |value: Option<&str>| {
-        let environment: HashMap<String, String> = value
-            .map(|value| ("ANDROID_ADB_SERVER_PORT".to_owned(), value.to_owned()))
-            .into_iter()
-            .collect();
+        let environment: HashMap<String, String> =
+            value.map(|value| ("ANDROID_ADB_SERVER_PORT".to_owned(), value.to_owned())).into_iter().collect();
         AndroidAdbDeviceTracker::server_port(&environment)
     };
 

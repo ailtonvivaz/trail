@@ -13,9 +13,7 @@ use support::{Harness, locked, parsed, run};
 use tokio::sync::mpsc;
 use trail_api as api;
 use trail_cli::environment::{CommandSessionHold, DaemonEnvironment, StreamClose};
-use trail_client::{
-    DaemonStatus, RunningDaemon, TrailClientError, TrailClientErrorCode, TrailClientResult,
-};
+use trail_client::{DaemonStatus, RunningDaemon, TrailClientError, TrailClientErrorCode, TrailClientResult};
 use trail_client_models::{
     DaemonShutdownResult, DeviceDescriptor, DeviceEnvironment, DeviceList, DeviceLockState, DeviceObservedState,
     DevicePlatform, DevicePresence, DeviceTransport, DeviceUsage, DeviceUsageState, HostPlatformSetup,

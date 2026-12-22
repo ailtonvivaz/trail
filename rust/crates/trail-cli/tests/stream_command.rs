@@ -77,14 +77,14 @@ impl StreamClose for Closer {
             && !lifecycle.terminal_event_enqueued
         {
             // A consumer that stopped reading has no one left to tell.
-            sender
-                .send(Ok(closed("stream-test", "ios:one", ScreenStreamCloseReason::ClientRequest)))
-                .map_err(|_| {
+            sender.send(Ok(closed("stream-test", "ios:one", ScreenStreamCloseReason::ClientRequest))).map_err(
+                |_| {
                     TrailClientError::new(
                         TrailClientErrorCode::Cancelled,
                         "The fake Client consumer was cancelled before close.",
                     )
-                })?;
+                },
+            )?;
         }
         lifecycle.close_error.clone().map_or(Ok(()), Err)
     }
@@ -109,9 +109,10 @@ impl DaemonEnvironment for StreamBackend {
     async fn open_screen_stream(&self, device_id: &str) -> TrailClientResult<CommandScreenStream> {
         self.harness.record(format!("openScreenStream:{device_id}"));
         let receiver = locked(&self.lifecycle.receiver).take().expect("the stream opens once");
-        let events: Events<ScreenStreamEvent> = Box::pin(futures_util::stream::unfold(receiver, |mut receiver| async {
-            receiver.recv().await.map(|item| (item, receiver))
-        }));
+        let events: Events<ScreenStreamEvent> =
+            Box::pin(futures_util::stream::unfold(receiver, |mut receiver| async {
+                receiver.recv().await.map(|item| (item, receiver))
+            }));
         Ok(CommandScreenStream {
             opened: ScreenStreamOpened {
                 stream_id: "stream-test".to_owned(),
@@ -474,10 +475,8 @@ async fn a_stream_error_stays_typed_and_still_closes_once() {
 #[tokio::test]
 async fn a_cleanup_failure_is_a_diagnostic_and_never_replaces_the_stream_error() {
     let failure = TrailClientError::new(TrailClientErrorCode::ProtocolMismatch, "The stream protocol was invalid.");
-    let mut close_failure = TrailClientError::new(
-        TrailClientErrorCode::DaemonUnavailable,
-        "The close acknowledgement was unavailable.",
-    );
+    let mut close_failure =
+        TrailClientError::new(TrailClientErrorCode::DaemonUnavailable, "The close acknowledgement was unavailable.");
     close_failure.retryable = true;
     let backend = StreamBackend::new(Lifecycle::failing(Vec::new(), Some(failure), Some(close_failure)));
 

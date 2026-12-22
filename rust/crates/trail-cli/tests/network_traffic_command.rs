@@ -54,10 +54,8 @@ impl DaemonEnvironment for Fake {
         relaunch: bool,
     ) -> TrailClientResult<NetworkTrafficState> {
         let relaunch = if relaunch { ":relaunch" } else { "" };
-        self.harness.record(format!(
-            "start:{device_id}:{application_id}:{}{relaunch}",
-            traffic_id.unwrap_or("generated")
-        ));
+        self.harness
+            .record(format!("start:{device_id}:{application_id}:{}{relaunch}", traffic_id.unwrap_or("generated")));
         let traffic_id = traffic_id.unwrap_or("generated-traffic");
         Ok(state(device_id, NetworkTrafficLifecycle::Intercepting, traffic_id))
     }
@@ -96,9 +94,8 @@ async fn start_gives_the_device_option_precedence_and_forwards_app_and_traffic()
 #[tokio::test]
 async fn start_relaunch_asks_for_the_relaunch_with_the_start() {
     let fake = Fake { harness: Harness::new() };
-    let arguments = [
-        "network", "traffic", "start", "--device", "ios:explicit", "--app", "com.example.Sample", "--relaunch",
-    ];
+    let arguments =
+        ["network", "traffic", "start", "--device", "ios:explicit", "--app", "com.example.Sample", "--relaunch"];
     assert_eq!(run(&fake, &arguments).await, 0, "{}", fake.harness.errors());
     assert_eq!(fake.harness.calls(), ["start:ios:explicit:com.example.Sample:generated:relaunch"]);
 }
