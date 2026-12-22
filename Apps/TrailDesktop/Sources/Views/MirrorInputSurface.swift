@@ -59,6 +59,10 @@ struct MirrorInputSurface: ViewModifier {
             .onKeyPress(phases: .all, action: handleKeyPress)
             // The releases of the keys held now go to whoever takes the keyboard.
             .onChange(of: mirrorFocused) { _, _ in quickNav.reset() }
+            // Turned on from the menu, the arrows must reach the mirror without a click on it first.
+            .onChange(of: workspace.screenReader.isQuickNavOn) { _, isOn in
+                if isOn, interactionPolicy.route(.type) == .device { mirrorFocused = true }
+            }
             .gesture(inputGesture)
             .pointerStyle(touchPointerStyle)
             .onContinuousHover { phase in
@@ -364,6 +368,11 @@ struct MirrorInputSurface: ViewModifier {
         guard workspace.isReady else { return .ignored }
         if handleQuickNav(press) { return .handled }
         guard press.phase != .up else { return .ignored }
+        if press.key == .escape, press.modifiers.isEmpty, workspace.screenReader.takesEscape {
+            // A held key repeats; one press goes back once.
+            if press.phase == .down { workspace.screenReader.perform(.escape) }
+            return .handled
+        }
         guard let input = ScreenKeyboardInputMapper.input(
             key: press.key,
             characters: press.characters,
