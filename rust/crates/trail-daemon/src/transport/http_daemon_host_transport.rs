@@ -35,6 +35,7 @@ use trail_stream::ScreenStreamLimits;
 use trail_wire::ResponseHeaders;
 
 use super::daemon_web_socket::{ClosePhase, DaemonWebSocket, NORMAL_CLOSURE, WebSocketError, WebSocketMessage};
+use super::log_follow_connection::serve_log_follow;
 use super::screen_stream_connection::{ScreenStreamEnding, serve_screen_stream};
 use super::session_hold_connection::serve_session_hold;
 use super::{
@@ -45,13 +46,13 @@ use super::{
 };
 use crate::observations::DaemonObservationChannelContext;
 use crate::wire::{
-    DaemonCorrelationIdGenerating, DaemonHandlerFailure, DaemonNetworkEventWireProtocol,
-    DaemonObservationChannelProtocol, DaemonObservationChannelWireSession, DaemonObservationChannelWireSessionOptions,
-    DaemonRequestGuard, DaemonScreenStreamOutbound, DaemonScreenStreamWireProtocol, DaemonScreenStreamWireSession,
-    DaemonScreenStreamWireSessionOptions, DaemonSessionHoldWireSession, DaemonSessionHoldWireSessionOptions,
-    DaemonWireBody, DaemonWireHeaders, DaemonWireProtocol, DaemonWireRequestContext, DaemonWireResponse,
-    ScreenStreamWireCodec, UuidDaemonCorrelationIdGenerator, header_value, protocol_header, wire_json,
-    wire_json_pretty,
+    DaemonCorrelationIdGenerating, DaemonHandlerFailure, DaemonLogFollowWireSession, DaemonLogFollowWireSessionOptions,
+    DaemonNetworkEventWireProtocol, DaemonObservationChannelProtocol, DaemonObservationChannelWireSession,
+    DaemonObservationChannelWireSessionOptions, DaemonRequestGuard, DaemonScreenStreamOutbound,
+    DaemonScreenStreamWireProtocol, DaemonScreenStreamWireSession, DaemonScreenStreamWireSessionOptions,
+    DaemonSessionHoldWireSession, DaemonSessionHoldWireSessionOptions, DaemonWireBody, DaemonWireHeaders,
+    DaemonWireProtocol, DaemonWireRequestContext, DaemonWireResponse, ScreenStreamWireCodec,
+    UuidDaemonCorrelationIdGenerator, header_value, protocol_header, wire_json, wire_json_pretty,
 };
 
 static LOG: Logger = Logger::new(Area::Daemon, "transport");
@@ -979,7 +980,21 @@ async fn upgrade(shared: &Arc<ServerShared>, key: &str, mut request: Request<Inc
                 }
             });
         }
-        DaemonWebSocketChannel::LogFollows | DaemonWebSocketChannel::NetworkEvents => {
+        DaemonWebSocketChannel::LogFollows => {
+            tokio::spawn(async move {
+                let _open = open;
+                match upgrading.await {
+                    Ok(upgraded) => {
+                        run_log_follow_connection(connection, TokioIo::new(upgraded), selected, client_name).await;
+                    }
+                    Err(error) => WEB_SOCKET_LOG.debug(
+                        "Log follow WebSocket transport ended with an error",
+                        &[("error.type", LogValue::error_type(&error))],
+                    ),
+                }
+            });
+        }
+        DaemonWebSocketChannel::NetworkEvents => {
             let mut response = web_socket_not_served(channel, selected);
             response.headers_mut().insert(header::SERVER, HeaderValue::from_static("Trail"));
             return response;
@@ -1150,6 +1165,49 @@ async fn run_session_hold_connection<S>(
         ),
     }
     close_web_socket(socket, &shared, NORMAL_CLOSURE, true).await;
+}
+
+/// `/v0/log-follows` on one connection: the client's messages and the follow's events, until the
+/// follow ends, the client leaves or the listener stops.
+async fn run_log_follow_connection<S>(
+    shared: Arc<ServerShared>,
+    stream: S,
+    selected: ProtocolVersion,
+    client_name: Option<String>,
+) where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+{
+    let connection_id = format!("logs-ws-{}", uuid::Uuid::new_v4());
+    let limit = shared.maximum_web_socket_message_bytes;
+    let mut socket = DaemonWebSocket::new(stream, limit);
+    let wire = DaemonLogFollowWireSession::new(DaemonLogFollowWireSessionOptions {
+        application: shared.application.clone(),
+        connection_id: connection_id.clone(),
+        selected_version: selected,
+        client_name,
+        maximum_message_bytes: limit,
+        logger: WEB_SOCKET_LOG,
+    });
+    let (wire, outbound) = match wire.map(|wire| {
+        let outbound = wire.take_outbound();
+        (wire, outbound)
+    }) {
+        Ok((wire, Some(outbound))) => (wire, outbound),
+        Ok((_, None)) | Err(_) => {
+            WEB_SOCKET_LOG.debug(
+                "Log follow WebSocket initialization failed",
+                &[("connection", LogValue::id(&connection_id)), ("error.type", LogValue::public("TrailError"))],
+            );
+            close_web_socket(socket, &shared, NORMAL_CLOSURE, true).await;
+            return;
+        }
+    };
+    let mut stopping = shared.stopping.clone();
+    let close = serve_log_follow(&mut socket, &wire, outbound, &connection_id, &mut stopping, WEB_SOCKET_LOG).await;
+    // The follow's reader is done: the daemon does not wait for the client's own close.
+    if let Some(code) = close {
+        close_web_socket(socket, &shared, code, false).await;
+    }
 }
 
 /// `/v0/screen-streams` on one connection: the stream's controls, media and touches through one

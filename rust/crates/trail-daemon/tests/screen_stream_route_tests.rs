@@ -431,8 +431,9 @@ async fn the_route_closes_an_oversized_control_with_message_too_large() {
     stop(daemon).await;
 }
 
-#[tokio::test]
-async fn the_route_releases_a_late_bootstrap_after_the_peer_leaves() {
+/// The peer leaves while its stream's bootstrap waits; with `answered`, the bootstrap goes on only
+/// once the daemon has answered the peer's close, so the daemon knows of the leaving first.
+async fn release_a_late_bootstrap(answered: bool) {
     let subscription = RouteSubscription::new(Vec::new());
     let fixture = fixture(subscription.clone()).await;
     let stream_barrier = fixture.adapter.barrier(FakeSessionStage::Stream);
@@ -442,7 +443,18 @@ async fn the_route_releases_a_late_bootstrap_after_the_peer_leaves() {
     socket.send(Message::text(open_text(fixture.device.device_id.as_str()))).await.unwrap();
     stream_barrier.wait_for_arrivals(1).await;
 
-    going_away(socket).await;
+    if answered {
+        socket.close(Some(CloseFrame { code: CloseCode::Away, reason: "".into() })).await.unwrap();
+        loop {
+            match tokio::time::timeout(WAIT, socket.next()).await.expect("the close was not answered") {
+                Some(Ok(Message::Close(_))) | None => break,
+                Some(Ok(_)) => {}
+                Some(Err(error)) => panic!("the socket failed before the close was answered: {error}"),
+            }
+        }
+    } else {
+        going_away(socket).await;
+    }
     stream_barrier.open();
     subscription.wait_until_cancelled().await;
     assert_eq!(subscription.cancel_count(), 1);
@@ -453,6 +465,16 @@ async fn the_route_releases_a_late_bootstrap_after_the_peer_leaves() {
     assert!(session.owners.is_empty());
     stop(daemon).await;
     assert_eq!(fixture.adapter.active_session_count(), 0);
+}
+
+#[tokio::test]
+async fn the_route_releases_a_late_bootstrap_after_the_peer_leaves() {
+    release_a_late_bootstrap(false).await;
+}
+
+#[tokio::test]
+async fn the_route_releases_a_late_bootstrap_the_daemon_knew_was_left() {
+    release_a_late_bootstrap(true).await;
 }
 
 #[tokio::test]

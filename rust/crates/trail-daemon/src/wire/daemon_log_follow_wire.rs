@@ -229,7 +229,10 @@ pub struct DaemonLogFollowWireSession {
 impl DaemonLogFollowWireSession {
     pub fn new(options: DaemonLogFollowWireSessionOptions) -> TrailResult<Self> {
         if options.connection_id.is_empty() || options.maximum_message_bytes == 0 {
-            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Invalid log follow connection configuration."));
+            return Err(TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                "Invalid log follow connection configuration.",
+            ));
         }
         if options.selected_version != ProtocolVersion::CURRENT {
             return Err(TrailError::new(TrailErrorCode::ProtocolMismatch, "Log follow speaks another Trail protocol."));

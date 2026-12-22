@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::watch;
-use trail_base::TrailError;
 use trail_logging::{LogValue, Logger};
 
 use super::daemon_web_socket::{
@@ -20,14 +19,14 @@ const UNEXPECTED_SERVER_ERROR: u16 = 1011;
 enum LogFollowFailure {
     Socket(WebSocketError),
     /// The follow's output ended with an error: even its last event found no room.
-    Output(TrailError),
+    Output,
 }
 
 impl LogFollowFailure {
     fn type_name(&self) -> &'static str {
         match self {
             Self::Socket(error) => error.type_name(),
-            Self::Output(_) => "TrailError",
+            Self::Output => "TrailError",
         }
     }
 
@@ -142,7 +141,10 @@ where
 }
 
 /// Writes the follow's messages in order, up to its terminal one or its end.
-async fn write_responses(writer: &WebSocketWriter, mut outbound: DaemonLogFollowOutbound) -> Result<(), LogFollowFailure> {
+async fn write_responses(
+    writer: &WebSocketWriter,
+    mut outbound: DaemonLogFollowOutbound,
+) -> Result<(), LogFollowFailure> {
     loop {
         match outbound.next().await {
             Ok(Some(response)) => {
@@ -152,7 +154,7 @@ async fn write_responses(writer: &WebSocketWriter, mut outbound: DaemonLogFollow
                 }
             }
             Ok(None) => return Ok(()),
-            Err(error) => return Err(LogFollowFailure::Output(error)),
+            Err(_) => return Err(LogFollowFailure::Output),
         }
     }
 }

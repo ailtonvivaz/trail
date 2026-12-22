@@ -5,6 +5,7 @@
 
 use serde::Serialize;
 use serde_json::Value;
+use trail_base::shortest_decimal;
 
 /// `value` as compact JSON.
 pub(crate) fn wire_json<T: Serialize + ?Sized>(value: &T) -> serde_json::Result<String> {
@@ -122,9 +123,6 @@ fn write_string(out: &mut String, text: &str) {
     out.push('"');
 }
 
-/// Largest magnitude below which an integral number is written without an exponent.
-const POSITIONAL_LIMIT: f64 = 1e16;
-
 fn write_number(out: &mut String, number: &serde_json::Number) {
     if let Some(integer) = number.as_i64() {
         out.push_str(&integer.to_string());
@@ -138,23 +136,7 @@ fn write_number(out: &mut String, number: &serde_json::Number) {
         out.push_str(&number.to_string());
         return;
     };
-    out.push_str(&format_double(value));
-}
-
-/// The shortest text that reads back as `value`, positional for decimal exponents from -4 to 15
-/// and exponential outside them.
-fn format_double(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < POSITIONAL_LIMIT {
-        return format!("{}", value as i64);
-    }
-    let scientific = format!("{value:e}");
-    let Some((mantissa, exponent)) = scientific.split_once('e') else { return scientific };
-    let Ok(exponent) = exponent.parse::<i32>() else { return scientific };
-    if (-4..16).contains(&exponent) {
-        return format!("{value}");
-    }
-    let sign = if exponent < 0 { '-' } else { '+' };
-    format!("{mantissa}e{sign}{:02}", exponent.abs())
+    out.push_str(&shortest_decimal(value));
 }
 
 #[cfg(test)]
@@ -191,11 +173,13 @@ mod tests {
             -2.5e-10,
             3.0,
             5e-324,
-            0.1
+            0.1,
+            -0.0,
+            -1.0
         ]);
         assert_eq!(
             wire_json(&value).unwrap(),
-            "[0.0001,1e-05,1000000000000000,1e+16,1.2345678901234568e+17,0.30000000000000004,1.5e+300,-2.5e-10,3,5e-324,0.1]"
+            "[0.0001,1e-05,1000000000000000,1e+16,1.2345678901234568e+17,0.30000000000000004,1.5e+300,-2.5e-10,3,5e-324,0.1,-0,-1]"
         );
     }
 

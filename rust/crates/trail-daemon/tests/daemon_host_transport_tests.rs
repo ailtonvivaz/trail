@@ -476,9 +476,12 @@ async fn a_declined_upgrade_answers_400_and_closes_and_an_unserved_channel_is_un
         );
     }
 
-    let unserved = send(daemon.port, upgrade_request(&daemon, "/v0/log-follows", &[])).await;
+    let unserved = send(daemon.port, upgrade_request(&daemon, "/v0/network-events", &[])).await;
     assert_eq!(unserved.status_line, "HTTP/1.1 503 Service Unavailable");
-    assert_eq!(unserved.json()["error"]["details"][1], serde_json::json!({"key": "operation", "value": "logFollows"}));
+    assert_eq!(
+        unserved.json()["error"]["details"][1],
+        serde_json::json!({"key": "operation", "value": "networkEvents"})
+    );
     shut_down(daemon).await;
 }
 

@@ -1,6 +1,7 @@
 //! What crosses the wire: headers, negotiation, the request guard, error envelopes, the
-//! observation channel, Session holds and the screen stream's binary frames.
+//! observation channel, Session holds, log follows and the screen stream's binary frames.
 
+mod daemon_log_follow_wire;
 mod daemon_network_event_wire;
 mod daemon_observation_channel_wire;
 mod daemon_observation_errors;
@@ -14,6 +15,7 @@ mod inbound_json;
 mod screen_stream_wire_codec;
 mod wire_json;
 
+pub use daemon_log_follow_wire::*;
 pub use daemon_network_event_wire::*;
 pub use daemon_observation_channel_wire::*;
 pub use daemon_observation_errors::*;
