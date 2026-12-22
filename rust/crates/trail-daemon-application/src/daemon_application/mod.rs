@@ -10,6 +10,7 @@ mod pairing;
 mod posture;
 mod react_native;
 mod screen;
+mod screen_streams;
 mod shutdown;
 mod signals;
 mod tools;
@@ -41,6 +42,7 @@ use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{ScreenReaderState, SessionSnapshot};
 use trail_wire::DaemonHealthSnapshot;
 
+pub use screen_streams::{UnavailableWatchStreamRelay, WatchStreamRelay};
 pub use shutdown::DaemonShutdownResult;
 pub use signals::OBSERVER_CLIENT_INSTANCE_ID;
 
@@ -80,6 +82,8 @@ pub struct DaemonApplicationConfiguration {
     pub product_data_directory: PathBuf,
     pub device_frame_cache_directory: PathBuf,
     pub device_model_source: Arc<dyn DaemonDeviceModelSource>,
+    /// How the screen of a device that another Trail on this computer holds is watched.
+    pub watch_stream_relay: Arc<dyn WatchStreamRelay>,
     /// The daemon-wide settings of physical devices, sharing the adapters' policy.
     pub physical_device_preferences: Arc<PhysicalDevicePreferencesController>,
     /// Whether the user asked for the device's sound, and what the system answered.
@@ -108,6 +112,7 @@ impl DaemonApplicationConfiguration {
             product_data_directory,
             device_frame_cache_directory: cache_directory,
             device_model_source: Arc::new(UnavailableDeviceModelSource),
+            watch_stream_relay: Arc::new(UnavailableWatchStreamRelay),
             features: Vec::new(),
             readiness_changes: Vec::new(),
             poll_exceptions: Vec::new(),
@@ -123,6 +128,7 @@ pub struct DaemonApplication {
     runtime: Arc<DaemonRuntimeService>,
     stream_clock: SharedClock,
     product_data_directory: PathBuf,
+    watch_stream_relay: Arc<dyn WatchStreamRelay>,
     physical_device_preferences: Arc<PhysicalDevicePreferencesController>,
     features: Vec<Arc<dyn DaemonFeature>>,
     readiness_changes: Vec<ChangeSignal<()>>,
@@ -169,6 +175,7 @@ impl DaemonApplication {
             product_data_directory,
             device_frame_cache_directory,
             device_model_source,
+            watch_stream_relay,
             physical_device_preferences,
             system_audio,
             features,
@@ -182,6 +189,7 @@ impl DaemonApplication {
             runtime,
             metro_exits: MetroProcessExits::new(stream_clock.clone()),
             stream_clock,
+            watch_stream_relay,
             physical_device_preferences,
             features,
             readiness_changes,

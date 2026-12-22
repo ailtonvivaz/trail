@@ -31,6 +31,9 @@ mod foundation_json;
 mod known_device_tracker;
 mod log_follow_controller;
 mod physical_device_preferences_controller;
+mod screen_stream_controller;
+mod screen_stream_interactive_command;
+mod screen_stream_pointer_controller;
 mod session_hold_controller;
 mod state_errors;
 mod text;
@@ -40,7 +43,7 @@ pub use daemon_application_icon_store::{
     DaemonApplicationIconStore,
 };
 pub use daemon_application_models::{
-    CloseObserver, OpenedLogFollow, OpenedSession, SessionHoldRelease, SessionHoldReleaseReason,
+    CloseObserver, OpenedLogFollow, OpenedSession, ScreenStreamRelease, SessionHoldRelease, SessionHoldReleaseReason,
 };
 pub use daemon_capture_exports::{
     DaemonCaptureExportJob, DaemonCaptureExportPhase, DaemonCaptureExportStatus, DaemonCaptureExports,
@@ -78,4 +81,6 @@ pub use log_follow_controller::LogFollowController;
 pub use physical_device_preferences_controller::{
     PhysicalDevicePreferences, PhysicalDevicePreferencesController, PhysicalDevicePreferencesStoring,
 };
+pub use screen_stream_controller::{ScreenStreamController, ScreenStreamIdentity};
+pub use screen_stream_interactive_command::ScreenStreamInteractiveCommand;
 pub use session_hold_controller::SessionHoldController;

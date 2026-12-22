@@ -44,6 +44,16 @@ pub struct SessionHoldRelease {
     pub reason: SessionHoldReleaseReason,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ScreenStreamRelease {
+    pub connection_id: String,
+    pub stream_id: String,
+    pub device_id: DeviceId,
+    pub session_id: String,
+    pub generation: u64,
+    pub reason: SessionHoldReleaseReason,
+}
+
 /// Told the connection whose lease just ended.
 pub type CloseObserver = Arc<dyn Fn(String) -> BoxFuture<'static, ()> + Send + Sync>;
 

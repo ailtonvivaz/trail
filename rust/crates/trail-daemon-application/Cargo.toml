@@ -18,6 +18,7 @@ trail-network.workspace = true
 trail-react-native.workspace = true
 trail-runtime.workspace = true
 trail-session.workspace = true
+trail-stream.workspace = true
 trail-tools.workspace = true
 trail-wire.workspace = true
 async-trait.workspace = true

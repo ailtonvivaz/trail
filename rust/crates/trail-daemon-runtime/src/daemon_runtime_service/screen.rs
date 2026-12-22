@@ -12,6 +12,7 @@ use trail_runtime::{
     SynchronizationWaitRequest,
 };
 use trail_session::DeviceSessionAccess;
+use trail_stream::ScreenStream;
 
 use super::DaemonRuntimeService;
 
@@ -44,6 +45,12 @@ impl DeviceFrameSession for FrameSession {
 }
 
 impl DaemonRuntimeService {
+    /// The screen of a Session this daemon already has, watched without changing it
+    /// (`RuntimeCoordinator::watch_screen_stream`): waits for one, opens none.
+    pub async fn watch_screen_stream(&self, device_id: &DeviceId) -> TrailResult<ScreenStream> {
+        self.runtime.watch_screen_stream(device_id).await
+    }
+
     pub async fn get_screen_info(&self, device_id: &DeviceId, owner: &SessionOwnerRequest) -> TrailResult<ScreenInfo> {
         self.read(device_id, owner, |access| async move { access.screen_geometry().await }).await
     }
