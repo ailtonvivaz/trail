@@ -1,0 +1,33 @@
+[package]
+name = "trail-ios-device-accessibility"
+description = "The accessibility tree and VoiceOver of a physical iPhone or iPad."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The scripted remote accessibility service and byte channel, for this and other crates' tests.
+testing = []
+
+[dependencies]
+trail-base.workspace = true
+trail-device.workspace = true
+trail-ios-device-contracts.workspace = true
+trail-ios-shared.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+async-trait.workspace = true
+futures-util.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+# A clipped field keeps whole user-perceived characters.
+unicode-segmentation = "1"
+uuid.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+trail-base = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

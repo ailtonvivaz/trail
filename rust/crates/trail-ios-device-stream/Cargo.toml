@@ -1,0 +1,37 @@
+[package]
+name = "trail-ios-device-stream"
+description = "A physical iPhone's screen stream over its display service or USB, and its sound."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-base.workspace = true
+trail-device.workspace = true
+trail-ios-device-contracts.workspace = true
+trail-ios-shared.workspace = true
+trail-ios-toolchain.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+trail-screen-recording.workspace = true
+trail-stream.workspace = true
+async-trait.workspace = true
+bytes = "1"
+tokio.workspace = true
+uuid.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat"] }
+objc2-core-foundation = "0.3"
+objc2-core-media = "0.3"
+
+[dev-dependencies]
+objc2-core-video = "0.3"
+objc2-video-toolbox = "0.3"
+trail-base = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

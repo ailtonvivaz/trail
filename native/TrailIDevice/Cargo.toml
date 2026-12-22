@@ -8,7 +8,8 @@ description = "Trail's C ABI over the vendored idevice crate (physical iPhone tr
 
 [lib]
 name = "trail_idevice"
-crate-type = ["staticlib"]
+# `staticlib` for the C ABI, `rlib` for the daemon's own Rust crates.
+crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 # Only what the I1 slices use: usbmuxd + lockdown + CoreDeviceProxy tunnel + RSD + display stream + HID

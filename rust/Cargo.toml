@@ -58,6 +58,15 @@ trail-fold-drawing = { path = "crates/trail-fold-drawing" }
 trail-ios-accessibility = { path = "crates/trail-ios-accessibility" }
 trail-ios-applications = { path = "crates/trail-ios-applications" }
 trail-ios-core-device = { path = "crates/trail-ios-core-device" }
+trail-ios-device = { path = "crates/trail-ios-device" }
+trail-ios-device-accessibility = { path = "crates/trail-ios-device-accessibility" }
+trail-ios-device-applications = { path = "crates/trail-ios-device-applications" }
+trail-ios-device-contracts = { path = "crates/trail-ios-device-contracts" }
+trail-ios-device-diagnostics = { path = "crates/trail-ios-device-diagnostics" }
+trail-ios-device-idevice = { path = "crates/trail-ios-device-idevice" }
+trail-ios-device-link = { path = "crates/trail-ios-device-link" }
+trail-ios-device-stream = { path = "crates/trail-ios-device-stream" }
+trail-ios-device-tools = { path = "crates/trail-ios-device-tools" }
 trail-ios-diagnostics = { path = "crates/trail-ios-diagnostics" }
 trail-ios-frame = { path = "crates/trail-ios-frame" }
 trail-ios-guest = { path = "crates/trail-ios-guest" }

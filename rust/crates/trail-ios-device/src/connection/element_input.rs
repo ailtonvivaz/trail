@@ -1,0 +1,316 @@
+//! Actions on an element the Runtime grounded: refused when nothing honest can be tapped, then
+//! dispatched at the element's activation point; a fill writes the value through accessibility.
+
+use trail_base::{TrailError, TrailErrorCode, TrailErrorDetail, TrailResult};
+use trail_ios_device_accessibility::{
+    AxpAttribute, AxpRequestType, AxpTranslationObject, AxpTranslatorRequest, IosDeviceAccessibilityReader,
+    IosDeviceAxError, IosDeviceAxNode, IosDeviceVoiceOverObservation, KeyedArchiveEntry, KeyedArchiveValue,
+};
+use trail_ios_shared::{IosAccessibilityTextFocus, IosFieldEditor};
+use trail_logging::{Area, LogValue, Logger};
+use trail_runtime::{
+    GroundedElement, InputResolution, InputResolutionMethod, NormalizedPoint, PerceptionRole, PerformedTouch,
+    PerformedTouchLog, PhysicalInputAction, PlatformActionResult, PlatformElementInputAction,
+    PlatformInputActionRequest, ScreenGeometry, ScreenPoint, TapHitTest, TapHitVerdict,
+};
+
+use super::element_access::{IosDeviceElementReading, IosDeviceElementSpace};
+use super::{IosDeviceSessionConnection, LOG};
+
+static HIT_TEST_LOG: Logger = Logger::new(Area::Ios, "device-hit-test");
+
+fn offscreen(grounding: &GroundedElement, geometry: &ScreenGeometry, action_id: &str) -> TrailError {
+    let Some((x, y)) = IosDeviceSessionConnection::element_position(grounding, geometry) else {
+        let cause =
+            if grounding.signature.frame_in_screen_points.is_empty() { "zero_size" } else { "no_activation_point" };
+        return TapHitTest::not_hittable_error(
+            cause,
+            "The element exposes no point to tap, so there is nowhere honest to tap.",
+            &grounding.element_id,
+            Some(action_id),
+            Vec::new(),
+        );
+    };
+    // The point lies outside the screen (or the frame does not meet it): the element is partly or
+    // wholly off screen.
+    TapHitTest::not_hittable_error(
+        "offscreen",
+        format!(
+            "The element's activation point is off screen (x={x:.3}, y={y:.3}); scroll it into view and ask again."
+        ),
+        &grounding.element_id,
+        Some(action_id),
+        vec![TrailErrorDetail::new("x", format!("{x:.3}")), TrailErrorDetail::new("y", format!("{y:.3}"))],
+    )
+}
+
+impl IosDeviceSessionConnection {
+    pub(super) async fn perform_element_input(
+        &self,
+        action: &PlatformElementInputAction,
+        request: &PlatformInputActionRequest,
+    ) -> TrailResult<PlatformActionResult> {
+        // The Runtime grounds every element action for this provider; an ungrounded one would have
+        // to be resolved again here, on a read nobody showed the caller.
+        let Some(grounding) = request.grounding.as_deref() else {
+            return Err(TrailError::new(
+                TrailErrorCode::Internal,
+                "iOS element input arrived without the element the Runtime grounded.",
+            )
+            .detail("actionId", request.action_id.as_str()));
+        };
+        let action_id = request.action_id.as_str();
+        let resolution_started = self.clock.now();
+        let refused = |code, message: &str, reason: &str| {
+            TrailError::new(code, message)
+                .detail("actionId", action_id)
+                .detail("elementId", grounding.element_id.as_str())
+                .detail("reason", reason)
+        };
+        if !grounding.enabled {
+            return Err(TapHitTest::not_hittable_error(
+                "disabled",
+                "The element is disabled, so there is nothing to activate.",
+                &grounding.element_id,
+                Some(action_id),
+                Vec::new(),
+            ));
+        }
+        // On iOS 26 a host touch bypasses VoiceOver and reaches the app, so there is nothing to
+        // refuse: the receipt's screen reader state carries the notice.
+        if matches!(action, PlatformElementInputAction::Fill { .. })
+            && self.voice_over_reads_host_touch
+            && self.voice_over_is_on().await
+        {
+            return Err(refused(
+                TrailErrorCode::InputUnsupported,
+                "VoiceOver is on: filling a field through it is not supported. Turn VoiceOver off \
+                 (trail screen-reader off), or drive it with trail screen-reader.",
+                "screen_reader_active",
+            ));
+        }
+        let Some(space) = self.element_space(Some(action.application_id())).await? else {
+            return Err(refused(
+                TrailErrorCode::CapabilityUnavailable,
+                "The orientation of the app's screen could not be read, so nothing was tapped. Ask again.",
+                "ui_orientation_unknown",
+            )
+            .retryable(true));
+        };
+        let geometry = space.geometry()?;
+        let point = Self::element_point(grounding, &geometry);
+        let (Some(point), Some(ui_point)) = (point, Self::element_ui_point(grounding)) else {
+            return Err(offscreen(grounding, &geometry, action_id));
+        };
+        self.require_uncovered(grounding, ui_point, &space, action_id).await?;
+        let mut resolution = InputResolution::new(InputResolutionMethod::LiveResolvedPoint);
+        resolution.target = Some(action.target().clone());
+        resolution.point = Some(point);
+        resolution.frame_in_screen_points = Some(grounding.signature.frame_in_screen_points);
+        resolution.geometry = Some(geometry);
+        let resolution_nanoseconds = self.clock.now().wrapping_sub(resolution_started);
+
+        let dispatch_started = self.clock.now();
+        let mut log = PerformedTouchLog::new(dispatch_started);
+        match action {
+            PlatformElementInputAction::Tap { .. } => {
+                self.touch_element(&|point| PhysicalInputAction::Tap { point }, point, &space, action_id, &mut log)
+                    .await?;
+            }
+            PlatformElementInputAction::DoubleTap { .. } => {
+                let double = |point| PhysicalInputAction::DoubleTap { point };
+                self.touch_element(&double, point, &space, action_id, &mut log).await?;
+            }
+            PlatformElementInputAction::LongPress { duration, .. } => {
+                let duration = *duration;
+                let press = move |point| PhysicalInputAction::LongPress { point, duration };
+                self.touch_element(&press, point, &space, action_id, &mut log).await?;
+            }
+            PlatformElementInputAction::Type { .. } => return Err(IosFieldEditor::unsupported_insertion()),
+            PlatformElementInputAction::Fill { application_id, target, text } => {
+                let editor = IosFieldEditor::new(target, grounding)?;
+                if editor.role == PerceptionRole::SecureTextField {
+                    return Err(IosFieldEditor::unsupported());
+                }
+                let (x, y) = self.hit_test_point(ui_point.x, ui_point.y, &space);
+                let hit = self
+                    .hit_test_occupant(x, y)
+                    .await?
+                    .filter(|hit| editor.matches(&IosDeviceElementReading::candidate(hit), Some(hit.traits)))
+                    .ok_or_else(IosFieldEditor::unidentified)?;
+                let tap = |point| PhysicalInputAction::Tap { point };
+                self.touch_element(&tap, point, &space, action_id, &mut log).await?;
+                self.replace_value(text, &editor, hit.object, application_id).await?;
+            }
+        }
+        Ok(PlatformActionResult {
+            resolution: Some(resolution),
+            resolution_nanoseconds,
+            dispatch_nanoseconds: self.clock.now().wrapping_sub(dispatch_started),
+            touches: log.touches,
+        })
+    }
+
+    async fn require_uncovered(
+        &self,
+        grounding: &GroundedElement,
+        point: ScreenPoint,
+        space: &IosDeviceElementSpace,
+        action_id: &str,
+    ) -> TrailResult<()> {
+        // A failed hit test already says what to do (device locked, service unresponsive, session
+        // closed).
+        match self.hit_test_verdict(grounding, point, space).await? {
+            TapHitVerdict::Clear => Ok(()),
+            TapHitVerdict::UnrelatedOccupant { frame } => {
+                HIT_TEST_LOG.debug(
+                    "hit-test answered an element that does not hold the touch point; tapping anyway",
+                    &[("actionId", LogValue::id(action_id)), ("frame", LogValue::private(format!("{frame:?}")))],
+                );
+                Ok(())
+            }
+            TapHitVerdict::Moved { current } => Err(TapHitTest::moved_error(
+                &grounding.signature.frame_in_screen_points,
+                &current,
+                &grounding.element_id,
+                Some(action_id),
+            )),
+            TapHitVerdict::Covered { cause } => {
+                Err(TapHitTest::covered_error(&cause, &grounding.element_id, Some(action_id), Vec::new()))
+            }
+        }
+    }
+
+    /// Taps at a point of the interface: already turned into the panel's, so it does not go
+    /// through the screen-space conversion again.
+    async fn touch_element(
+        &self,
+        make: &(dyn Fn(NormalizedPoint) -> PhysicalInputAction + Send + Sync),
+        point: NormalizedPoint,
+        space: &IosDeviceElementSpace,
+        action_id: &str,
+        log: &mut PerformedTouchLog,
+    ) -> TrailResult<()> {
+        let panel = space.panel_point_from_ui(point)?;
+        let started = self.clock.now();
+        let context = vec![TrailErrorDetail::new("actionId", action_id)];
+        self.send_panel_touches(&make(panel), context).await?;
+        if let Some(touch) = PerformedTouch::from_action(&make(point), 0) {
+            log.add(vec![touch], started);
+        }
+        Ok(())
+    }
+
+    /// Waits for the tapped field to hold the keyboard, then replaces its value.
+    async fn replace_value(
+        &self,
+        text: &str,
+        editor: &IosFieldEditor,
+        object: AxpTranslationObject,
+        application_id: &str,
+    ) -> TrailResult<()> {
+        let started = self.clock.now();
+        loop {
+            let walk = self.read_application_tree(application_id).await?;
+            if let Some(node) = IosDeviceElementReading::focused_editor(editor, &walk) {
+                if node.object != object {
+                    return Err(IosFieldEditor::unidentified());
+                }
+                let (remote_ax, _) = self.require_readable_accessibility().await?;
+                return remote_ax
+                    .with_reader(|reader| replace_field_value(reader, text.to_owned(), node.clone(), editor.clone()))
+                    .await
+                    .map_err(|error| self.accessibility_error(error));
+            }
+            let waited = self.clock.now().wrapping_sub(started);
+            if u128::from(waited) >= IosAccessibilityTextFocus::DEADLINE.as_nanos() {
+                return Err(IosFieldEditor::unidentified());
+            }
+            self.sleep_input(IosAccessibilityTextFocus::POLL).await;
+        }
+    }
+
+    async fn voice_over_is_on(&self) -> bool {
+        match IosDeviceVoiceOverObservation::attached(self).current().await {
+            Some(enabled) => enabled,
+            None => {
+                LOG.debug(
+                    "VoiceOver state unknown before element input; going ahead",
+                    &[("device", LogValue::id(&self.udid))],
+                );
+                false
+            }
+        }
+    }
+}
+
+async fn replace_field_value(
+    reader: IosDeviceAccessibilityReader,
+    text: String,
+    node: IosDeviceAxNode,
+    editor: IosFieldEditor,
+) -> Result<(), IosDeviceAxError> {
+    let object = node.object;
+    let writable = reader
+        .requester()
+        .request(AxpTranslatorRequest {
+            request_type: AxpRequestType::CanSetAttribute,
+            attribute: AxpAttribute::Value.raw_value(),
+            action: 0,
+            object: Some(object),
+            parameters: None,
+        })
+        .await?;
+    if !(writable.request_type == AxpRequestType::CanSetAttribute.raw_value()
+        && writable.error == 0
+        && writable.result.bool_value() == Some(true)
+        && writable.object.is_none_or(|answered| answered == object))
+    {
+        return Err(IosFieldEditor::unsupported().into());
+    }
+    let editing = |node: &IosDeviceAxNode| {
+        node.is_visible
+            && (node.is_focused || IosAccessibilityTextFocus::is_editing(Some(node.traits)))
+            && editor.matches(&IosDeviceElementReading::candidate(node), Some(node.traits))
+    };
+    let current = reader.node(object, None, 0).await?.map(|read| read.node);
+    let Some(current) = current.filter(|current| editing(current)) else {
+        return Err(IosFieldEditor::unidentified().into());
+    };
+    // From the write on, whatever goes wrong may have changed the field.
+    let uncertain = || IosDeviceAxError::from(IosFieldEditor::uncertain());
+    let value =
+        KeyedArchiveEntry::new(KeyedArchiveValue::String("value".to_owned()), KeyedArchiveValue::String(text.clone()));
+    let reply = reader
+        .requester()
+        .request(AxpTranslatorRequest {
+            request_type: AxpRequestType::SetAttribute,
+            attribute: AxpAttribute::Value.raw_value(),
+            action: 0,
+            object: Some(object),
+            parameters: Some(KeyedArchiveValue::Dictionary(vec![value])),
+        })
+        .await
+        .map_err(|error| {
+            LOG.debug("physical device field write failed", &[("error", LogValue::error(&error))]);
+            uncertain()
+        })?;
+    if !(reply.request_type == AxpRequestType::SetAttribute.raw_value()
+        && reply.error == 0
+        && reply.object.is_none_or(|answered| answered == object)
+        && reply.result.bool_value() != Some(false))
+    {
+        return Err(uncertain());
+    }
+    let after = reader.node(object, None, 0).await.map_err(|error| {
+        LOG.debug("physical device field could not be read back", &[("error", LogValue::error(&error))]);
+        uncertain()
+    })?;
+    let Some(after) = after.map(|read| read.node).filter(|after| editing(after)) else {
+        return Err(uncertain());
+    };
+    if editor.role != PerceptionRole::SecureTextField && after.value == current.value && after.value != text {
+        return Err(uncertain());
+    }
+    Ok(())
+}

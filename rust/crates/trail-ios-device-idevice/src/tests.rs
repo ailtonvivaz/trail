@@ -1,0 +1,19 @@
+use trail_device::DeviceTransport;
+use trail_ios_device_link::{IosLockdownFailure, IosLockdownJson, IosLockdownReading};
+
+use crate::IdeviceLockdownReader;
+
+/// Reads usbmuxd only.
+#[tokio::test]
+async fn an_unknown_udid_comes_back_as_a_well_formed_failure() {
+    let udid = "00000000-0000000000000000";
+    let json = IdeviceLockdownReader::call_library(udid, DeviceTransport::Usb).expect("an answer");
+    assert!(IosLockdownJson::decode(&json).is_err());
+
+    // `NotFound` with usbmuxd running; `Other` when usbmuxd is unreachable (CI).
+    let failure = IdeviceLockdownReader
+        .read_values(udid, DeviceTransport::Usb)
+        .await
+        .expect_err("a UDID usbmuxd does not list cannot be read");
+    assert!(!matches!(failure, IosLockdownFailure::Untrusted(_)));
+}

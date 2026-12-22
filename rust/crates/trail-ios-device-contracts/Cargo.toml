@@ -1,0 +1,35 @@
+[package]
+name = "trail-ios-device-contracts"
+description = "What the parts of the physical iPhone and iPad support share: the generation, its services, media and input, and their wire JSON."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-base.workspace = true
+trail-device.workspace = true
+trail-ios-shared.workspace = true
+trail-ios-toolchain.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+trail-stream.workspace = true
+async-trait.workspace = true
+bytes = "1"
+futures-util.workspace = true
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+plist = { version = "1", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+unicode-normalization.workspace = true
+# Text is typed one user-perceived character at a time.
+unicode-segmentation = "1"
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

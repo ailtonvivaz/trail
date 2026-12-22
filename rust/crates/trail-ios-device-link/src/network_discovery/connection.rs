@@ -1,0 +1,346 @@
+//! The heartbeat of one phone: opening it, what it reports, retrying and giving it up.
+
+use std::sync::Arc;
+
+use trail_base::{Buffering, EventSender, OwnedTask, event_stream, run_to_completion};
+use trail_logging::LogValue;
+
+use super::{Inner, LOG, State};
+use crate::bonjour_browsing::IosBonjourAdvertisement;
+use crate::direct_network_transport::{IosPresenceEvent, IosPresenceHandle};
+use crate::locked;
+use crate::network_heartbeat_lease::IosNetworkHeartbeatHold;
+use crate::usbmuxd_client::IosPairRecord;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Phase {
+    Connecting,
+    Alive,
+    Waiting,
+    /// Advertised on Bonjour, but another Trail on this Mac holds the device: no heartbeat opened.
+    Deferred,
+}
+
+pub(super) struct Device {
+    pub token: u64,
+    pub phase: Phase,
+    pub advertisement: String,
+    pub failures: u32,
+    lease: Option<Arc<dyn IosNetworkHeartbeatHold>>,
+    handle: Option<Arc<dyn IosPresenceHandle>>,
+    events: Option<EventSender<IosPresenceEvent>>,
+    consumer: Option<OwnedTask<()>>,
+    pub retry: Option<OwnedTask<()>>,
+}
+
+impl Device {
+    fn new(token: u64, phase: Phase, advertisement: &str, failures: u32) -> Self {
+        Self {
+            token,
+            phase,
+            advertisement: advertisement.to_owned(),
+            failures,
+            lease: None,
+            handle: None,
+            events: None,
+            consumer: None,
+            retry: None,
+        }
+    }
+
+    /// Ends the heartbeat and releases its lease once the socket closed. The close blocks until the
+    /// library's thread ended: on a blocking thread.
+    pub fn tear_down(&mut self) {
+        self.retry = None;
+        if let Some(events) = self.events.take() {
+            events.finish();
+        }
+        self.consumer = None;
+        let lease = self.lease.take();
+        let release = move || {
+            if let Some(lease) = lease {
+                lease.release();
+            }
+        };
+        match self.handle.take() {
+            Some(handle) => {
+                tokio::task::spawn_blocking(move || {
+                    handle.close();
+                    release();
+                });
+            }
+            None => release(),
+        }
+    }
+}
+
+/// A connection started under the lock, to be finished outside it.
+pub(super) struct ConnectJob {
+    udid: String,
+    token: u64,
+    record: IosPairRecord,
+    advertisement: IosBonjourAdvertisement,
+}
+
+impl Inner {
+    /// Takes the lease and marks `udid` as connecting. `None` when there is nothing to finish.
+    pub(super) fn begin_connect(
+        self: &Arc<Self>,
+        state: &mut State,
+        udid: &str,
+        advertisement: &str,
+        failures: u32,
+    ) -> Option<ConnectJob> {
+        if !state.running {
+            return None;
+        }
+        state.next_token += 1;
+        let token = state.next_token;
+        let Some(lease) = self.dependencies.heartbeat_lease.acquire(udid) else {
+            let was_deferred = state.devices.get(udid).is_some_and(|device| device.phase == Phase::Deferred);
+            state.devices.insert(udid.to_owned(), Device::new(token, Phase::Deferred, advertisement, 0));
+            self.set_deferred(state, udid, true);
+            if !was_deferred {
+                LOG.debug("heartbeat deferred: another Trail holds the device", &[("device", LogValue::id(udid))]);
+            }
+            return None;
+        };
+        self.set_deferred(state, udid, false);
+        let mut device = Device::new(token, Phase::Connecting, advertisement, failures);
+        device.lease = Some(lease);
+        state.devices.insert(udid.to_owned(), device);
+        let (Some(record), Some(advertisement)) = (state.records.get(udid), state.advertisements.get(advertisement))
+        else {
+            self.fail(state, udid, token, "unresolved", "pair record or advertisement gone");
+            return None;
+        };
+        Some(ConnectJob { udid: udid.to_owned(), token, record: record.clone(), advertisement: advertisement.clone() })
+    }
+
+    pub(super) async fn finish_connect(self: &Arc<Self>, job: Option<ConnectJob>) {
+        let Some(ConnectJob { udid, token, record, advertisement }) = job else { return };
+        let address = self.dependencies.resolver.resolve_ipv4(&advertisement).await;
+        let mut state = self.state();
+        if !state.running || state.devices.get(&udid).is_none_or(|device| device.token != token) {
+            return;
+        }
+        let Some(address) = address else {
+            self.fail(&mut state, &udid, token, "unresolved", "service did not resolve to an IPv4 address");
+            return;
+        };
+        let transport = &self.dependencies.transport;
+        if let Err(error) = transport.set_endpoint(&udid, &address, &record.data) {
+            self.fail(&mut state, &udid, token, "endpoint", &error.message);
+            return;
+        }
+        let (sender, mut events) = event_stream(Buffering::Unbounded);
+        let producer = sender.clone();
+        let handle = match transport.open_presence(
+            &udid,
+            Arc::new(move |event| {
+                producer.send(event);
+            }),
+        ) {
+            Ok(handle) => handle,
+            Err(error) => {
+                sender.finish();
+                self.fail(&mut state, &udid, token, "open", &error.message);
+                return;
+            }
+        };
+        let weak = Arc::downgrade(self);
+        let (phone, ip) = (udid.clone(), address.clone());
+        let consumer = OwnedTask::spawn(async move {
+            while let Some(event) = events.next().await {
+                let Some(inner) = weak.upgrade() else { break };
+                inner.presence(event, &phone, token, &ip);
+            }
+        });
+        if let Some(device) = state.devices.get_mut(&udid) {
+            device.handle = Some(handle);
+            device.events = Some(sender);
+            device.consumer = Some(consumer);
+        }
+        LOG.debug("heartbeat opened", &[("device", LogValue::id(&udid)), ("address", LogValue::private(&address))]);
+    }
+
+    fn presence(self: &Arc<Self>, event: IosPresenceEvent, udid: &str, token: u64, address: &str) {
+        let mut state = self.state();
+        if !state.running {
+            return;
+        }
+        let Some(device) = state.devices.get_mut(udid).filter(|device| device.token == token) else { return };
+        match event {
+            IosPresenceEvent::Alive { interval_seconds } => {
+                device.phase = Phase::Alive;
+                device.failures = 0;
+                locked(&self.losses).remove(udid);
+                LOG.info(
+                    "iPhone on the network",
+                    &[("device", LogValue::id(udid)), ("interval", LogValue::public(interval_seconds))],
+                );
+                if let Some(on_change) = &state.on_change {
+                    on_change(udid, Some(address.to_owned()));
+                }
+            }
+            IosPresenceEvent::Lost { reason, message } => {
+                LOG.info(
+                    "iPhone left the network",
+                    &[
+                        ("device", LogValue::id(udid)),
+                        ("reason", LogValue::private(&reason)),
+                        ("message", LogValue::private(&message)),
+                    ],
+                );
+                let was_alive = device.phase == Phase::Alive;
+                device.tear_down();
+                device.phase = Phase::Waiting;
+                self.dependencies.transport.clear_endpoint(udid);
+                locked(&self.losses).insert(udid.to_owned(), reason.clone());
+                if was_alive && let Some(on_change) = &state.on_change {
+                    on_change(udid, None);
+                }
+                // Measured: Local Network turned off ends a live heartbeat as `timeout`, and a new
+                // socket as `unreachable`. A phone going to sleep says so; anything else may be the
+                // permission: look once.
+                if reason != "sleepy" {
+                    self.start_path_watch(&mut state);
+                }
+                self.schedule_retry(&mut state, udid);
+            }
+        }
+    }
+
+    fn fail(self: &Arc<Self>, state: &mut State, udid: &str, token: u64, reason: &str, detail: &str) {
+        let Some(device) = state.devices.get_mut(udid).filter(|device| device.token == token) else { return };
+        LOG.debug(
+            "direct connection not started",
+            &[
+                ("device", LogValue::id(udid)),
+                ("reason", LogValue::private(reason)),
+                ("detail", LogValue::private(detail)),
+            ],
+        );
+        device.tear_down();
+        device.phase = Phase::Waiting;
+        self.dependencies.transport.clear_endpoint(udid);
+        locked(&self.losses).insert(udid.to_owned(), reason.to_owned());
+        // A denied Local Network fails the Bonjour resolve too (`unresolved`).
+        self.start_path_watch(state);
+        self.schedule_retry(state, udid);
+    }
+
+    fn schedule_retry(self: &Arc<Self>, state: &mut State, udid: &str) {
+        // Denied: retrying cannot help; `reconnect_waiting` runs when the permission is granted.
+        if state.path_denied {
+            return;
+        }
+        let Some(device) = state.devices.get_mut(udid) else { return };
+        device.failures += 1;
+        let token = device.token;
+        let delay = (self.dependencies.retry_delay)(device.failures);
+        let weak = Arc::downgrade(self);
+        let udid = udid.to_owned();
+        device.retry = Some(OwnedTask::spawn(async move {
+            tokio::time::sleep(delay).await;
+            let Some(inner) = weak.upgrade() else { return };
+            // Once the wait is over, dropping the timer must not cut the connection halfway.
+            run_to_completion(async move { inner.retry(&udid, token).await }).await;
+        }));
+    }
+
+    async fn retry(self: Arc<Self>, udid: &str, token: u64) {
+        let job = {
+            let mut state = self.state();
+            let Some(device) = state
+                .devices
+                .get(udid)
+                .filter(|device| state.running && device.token == token && device.phase == Phase::Waiting)
+            else {
+                return;
+            };
+            let failures = device.failures;
+            let Some(name) = state.service_of(udid, &device.advertisement) else {
+                state.devices.remove(udid);
+                return;
+            };
+            self.begin_connect(&mut state, udid, &name, failures)
+        };
+        self.finish_connect(job).await;
+    }
+
+    /// Re-tries, in UDID order and with the failures reset, every phone in `phase` that is still
+    /// advertised.
+    async fn reconnect(self: &Arc<Self>, phase: Phase) {
+        let pending: Vec<(String, String)> = self
+            .state()
+            .devices
+            .iter()
+            .filter(|(_, device)| device.phase == phase)
+            .map(|(udid, device)| (udid.clone(), device.advertisement.clone()))
+            .collect();
+        for (udid, preferred) in pending {
+            let job = {
+                let mut state = self.state();
+                if !state.running {
+                    return;
+                }
+                let Some(device) = state.devices.get_mut(&udid).filter(|device| device.phase == phase) else {
+                    continue;
+                };
+                device.retry = None;
+                let Some(name) = state.service_of(&udid, &preferred) else {
+                    state.devices.remove(&udid);
+                    if phase == Phase::Deferred {
+                        self.set_deferred(&state, &udid, false);
+                    }
+                    continue;
+                };
+                self.begin_connect(&mut state, &udid, &name, 0)
+            };
+            self.finish_connect(job).await;
+        }
+    }
+
+    /// Reconnects at once every waiting phone that is still advertised (the cause is gone).
+    pub(super) async fn reconnect_waiting(self: &Arc<Self>) {
+        self.reconnect(Phase::Waiting).await;
+    }
+
+    /// Re-tries every advertised device that was deferred when another Trail held it.
+    pub(super) async fn reevaluate_deferred(self: &Arc<Self>) {
+        self.reconnect(Phase::Deferred).await;
+    }
+
+    /// Gives up the heartbeat of `udid` when another Trail asks for the device (Take Over).
+    pub(super) fn surrender(&self, udid: &str) {
+        let mut state = self.state();
+        if !state.running {
+            return;
+        }
+        let Some(device) = state.devices.get_mut(udid) else { return };
+        if !matches!(device.phase, Phase::Connecting | Phase::Alive) {
+            return;
+        }
+        let was_alive = device.phase == Phase::Alive;
+        let preferred = device.advertisement.clone();
+        LOG.info("surrendering Wi-Fi heartbeat to another Trail", &[("device", LogValue::id(udid))]);
+        device.tear_down();
+        self.dependencies.transport.clear_endpoint(udid);
+        match state.service_of(udid, &preferred) {
+            Some(name) => {
+                state.next_token += 1;
+                let device = Device::new(state.next_token, Phase::Deferred, &name, 0);
+                state.devices.insert(udid.to_owned(), device);
+                self.set_deferred(&state, udid, true);
+            }
+            None => {
+                state.devices.remove(udid);
+                self.set_deferred(&state, udid, false);
+            }
+        }
+        if was_alive && let Some(on_change) = &state.on_change {
+            on_change(udid, None);
+        }
+    }
+}

@@ -1,0 +1,36 @@
+[package]
+name = "trail-ios-device-tools"
+description = "The tools of a physical iPhone or iPad, joined into its tool provider."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-base.workspace = true
+trail-device.workspace = true
+trail-diagnostics.workspace = true
+trail-location.workspace = true
+trail-logging.workspace = true
+trail-react-native.workspace = true
+trail-runtime.workspace = true
+trail-session.workspace = true
+trail-tools.workspace = true
+trail-ios-device-accessibility.workspace = true
+trail-ios-device-contracts.workspace = true
+trail-ios-device-diagnostics.workspace = true
+trail-ios-shared.workspace = true
+async-trait.workspace = true
+futures-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+plist = { version = "1", default-features = false }
+trail-base = { workspace = true, features = ["testing"] }
+trail-session = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

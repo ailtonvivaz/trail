@@ -1,0 +1,30 @@
+[package]
+name = "trail-ios-device-applications"
+description = "The applications of a physical iPhone or iPad: inventory, lifecycle, install checks and the application in front."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-application.workspace = true
+trail-base.workspace = true
+trail-device.workspace = true
+trail-ios-device-contracts.workspace = true
+trail-ios-device-link.workspace = true
+trail-ios-toolchain.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+futures-util.workspace = true
+percent-encoding.workspace = true
+plist = "1"
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
