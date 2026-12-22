@@ -1931,6 +1931,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-image-io"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32b0446e98cf4a784cc7a0177715ff317eeaa8463841c616cfc78aa4f953c4ea"
+dependencies = [
+ "objc2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+]
+
+[[package]]
 name = "objc2-io-kit"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4153,6 +4164,27 @@ dependencies = [
  "trail-host",
  "trail-logging",
  "yaml-rust2",
+]
+
+[[package]]
+name = "trail-ios-frame"
+version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-image-io",
+ "plist",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "trail-base",
+ "trail-ios-toolchain",
+ "trail-logging",
+ "trail-runtime",
 ]
 
 [[package]]
