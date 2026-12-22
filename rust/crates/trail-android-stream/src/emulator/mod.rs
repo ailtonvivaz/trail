@@ -6,6 +6,8 @@ mod android_emulator_frame_converter;
 mod android_emulator_screen_stream_source;
 mod android_host_frame_capture;
 mod h264_encoder;
+#[cfg(test)]
+mod test_picture;
 
 pub use android_display_rotation_signal::*;
 pub use android_emulator_audio_source::*;

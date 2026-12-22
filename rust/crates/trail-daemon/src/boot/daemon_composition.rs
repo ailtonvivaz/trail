@@ -24,6 +24,7 @@ use trail_host::paths::{TrailPaths, device_owners_directory, user_home};
 use trail_logging::{Area, LogValue, Logger};
 use trail_session::SessionAdapter;
 use trail_tools::ToolProvider;
+use trail_videotoolbox::VideoToolboxH264EncoderFactory;
 
 use super::{DaemonBootResources, TrailDaemonConfiguration};
 use crate::observations::{DaemonObservationChannelContext, ObservationHub, ObservationTopicRegistry};
@@ -74,8 +75,7 @@ impl DaemonComposition {
         )));
 
         let platforms = platforms(configuration, &clock);
-        let mut runtime =
-            DaemonRuntimeServiceConfiguration::new(resources.daemon_boot_id.clone(), platforms.adapters);
+        let mut runtime = DaemonRuntimeServiceConfiguration::new(resources.daemon_boot_id.clone(), platforms.adapters);
         runtime.tool_providers = platforms.tool_providers;
         runtime.clock = clock.clone();
         runtime.lifecycle_sink = Arc::new(RuntimeLifecycleLogSink);
@@ -159,6 +159,7 @@ fn platforms(configuration: &TrailDaemonConfiguration, clock: &SharedClock) -> P
         configuration: emulator_configuration,
         device_changes: Some(Arc::new(move || of_adapter.changes())),
         clock: clock.clone(),
+        encoder_factory: Arc::new(VideoToolboxH264EncoderFactory),
         ..AndroidEmulatorAdapterHost::default()
     });
     Platforms {

@@ -82,6 +82,10 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+[profile.dev.package.trail-android-stream]
+# Turning and converting an Emulator frame takes longer than the frame lasts without optimization.
+opt-level = 3
+
 [profile.release]
 # Default optimization, no LTO or allocator tuning: the benchmark compares the shipping
 # candidate configuration, not a tuned one.

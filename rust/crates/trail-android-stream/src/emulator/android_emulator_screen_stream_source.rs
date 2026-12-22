@@ -41,7 +41,7 @@ use super::android_display_rotation_signal::{
 };
 use super::android_emulator_frame_converter::AndroidEmulatorFrameConverter;
 use super::h264_encoder::{
-    H264CompressionOutcome, H264Encoder, H264EncoderConfiguration, H264EncoderFactory, H264Frame,
+    H264CompressionOutcome, H264Encoder, H264EncoderConfiguration, H264EncoderFactory, H264Picture,
 };
 use crate::shared::{
     AndroidGeometryResolver, AndroidScreenStreamEventHandler, AndroidScreenStreamPacket,
@@ -283,19 +283,11 @@ struct Encoder {
     frame_index: u64,
 }
 
-/// An upright picture ready to encode.
-struct Picture {
-    bgra: Bytes,
-    width: i64,
-    height: i64,
-}
-
 struct Pipeline {
     dependencies: AndroidEmulatorScreenStreamDependencies,
     declared_geometry: ScreenGeometry,
     callbacks: Arc<AndroidStreamSourceCallbacks>,
     commands: mpsc::UnboundedSender<Command>,
-    converter: AndroidEmulatorFrameConverter,
     metrics: ScreenStreamProducerMetricsRecorder,
     mapping: Option<AndroidEmulatorFrameFile>,
     /// Reused for reads of the mapping.
@@ -307,7 +299,8 @@ struct Pipeline {
     /// The newest frame (pixels empty when they live in the mapping), re-rendered when the rotation
     /// changes after the screen went still.
     last_frame: Option<AndroidEmulatorScreenFrame>,
-    last_picture: Option<Picture>,
+    /// The upright picture of the newest frame, encoded again for a key frame.
+    last_picture: Option<Box<dyn H264Picture>>,
     keyframe_pending: bool,
     visual_pending: bool,
     /// Producer statistics follow the iOS cadence: the first keyframe, then at most every 30
@@ -328,7 +321,6 @@ impl Pipeline {
             declared_geometry,
             callbacks,
             commands,
-            converter: AndroidEmulatorFrameConverter::default(),
             metrics: ScreenStreamProducerMetricsRecorder::new(),
             mapping: None,
             mapped: Vec::new(),
@@ -531,20 +523,21 @@ impl Pipeline {
         let Some(surface_rotation) = self.surface_rotation else { return Ok(()) };
         let captured_at = self.dependencies.clock.now();
         let turns = AndroidEmulatorFrameRotation::upright_turns(frame.rotation, surface_rotation);
-        let same_epoch = self.layout.is_some_and(|layout| {
-            layout.frame_width == frame.width
-                && layout.frame_height == frame.height
-                && layout.physical_rotation == frame.rotation
-                && layout.surface_rotation == surface_rotation
-        });
+        // An epoch whose encoder could not start is begun again, or it would never send a frame.
+        let same_epoch = self.encoder.is_some()
+            && self.layout.is_some_and(|layout| {
+                layout.frame_width == frame.width
+                    && layout.frame_height == frame.height
+                    && layout.physical_rotation == frame.rotation
+                    && layout.surface_rotation == surface_rotation
+            });
         if !same_epoch {
             self.begin_epoch(&frame, surface_rotation, turns).await?;
         }
-        let picture = self.convert(&frame, turns)?;
+        // The previous picture is released only now, so the encoder cannot hand its memory out
+        // while it is still the newest one.
+        self.last_picture = self.convert(&frame, turns)?;
         self.last_frame = Some(frame);
-        if let Some(previous) = self.last_picture.replace(picture) {
-            self.converter.recycle(previous.bgra);
-        }
         if let Some(encoder) = &self.encoder {
             self.metrics.record_captured_frame(encoder.epoch);
         }
@@ -558,7 +551,8 @@ impl Pipeline {
         Ok(())
     }
 
-    fn convert(&mut self, frame: &AndroidEmulatorScreenFrame, turns: i64) -> TrailResult<Picture> {
+    /// `None` without an encoder to lend the picture.
+    fn convert(&mut self, frame: &AndroidEmulatorScreenFrame, turns: i64) -> TrailResult<Option<Box<dyn H264Picture>>> {
         let Some(bytes_per_pixel) = frame.format.bytes_per_pixel() else {
             return Err(TrailError::new(
                 TrailErrorCode::ProtocolMismatch,
@@ -587,9 +581,10 @@ impl Pipeline {
             }
             &frame.pixels
         };
-        let bgra = self.converter.upright(pixels, frame.format, width, height, turns)?;
-        let (width, height) = AndroidEmulatorFrameConverter::upright_size(width, height, turns);
-        Ok(Picture { bgra, width, height })
+        let Some(encoder) = &self.encoder else { return Ok(None) };
+        let mut picture = encoder.session.make_picture()?;
+        AndroidEmulatorFrameConverter::upright(picture.as_mut(), pixels, frame.format, width, height, turns)?;
+        Ok(Some(picture))
     }
 
     /// A new shape or rotation: the geometry is resolved again and the encoder restarts, so the
@@ -720,22 +715,18 @@ impl Pipeline {
             return Ok(());
         };
         let force = std::mem::take(&mut self.keyframe_pending);
-        let frame = H264Frame {
-            bgra: picture.bgra.clone(),
-            width: picture.width,
-            height: picture.height,
-            frame_index: encoder.frame_index,
-        };
+        let frame_index = encoder.frame_index;
         encoder.frame_index += 1;
         let epoch = encoder.epoch;
         let encode_start = self.dependencies.clock.now();
         self.metrics.record_capture_to_encode_start(epoch, encode_start.saturating_sub(captured_at));
         self.metrics.set_encode_in_flight(true);
-        let outcome = encoder.session.encode(frame, force).await;
+        let outcome = encoder.session.encode(picture.as_ref(), frame_index, force).await;
         self.metrics.set_encode_in_flight(false);
         self.metrics.record_encode(epoch.raw_value(), self.dependencies.clock.now().saturating_sub(encode_start));
         match outcome? {
             H264CompressionOutcome::Encoded(output) => {
+                self.metrics.record_encoded_payload_materialization(epoch.raw_value(), output.payload.len());
                 self.metrics.record_encoded_frame(epoch, output.payload.len(), output.is_keyframe);
                 if let Some(configuration) = output.decoder_configuration {
                     self.emit_packet(ScreenStreamChunkKind::Configuration, captured_at, layout.geometry, configuration);
@@ -787,7 +778,7 @@ impl Pipeline {
 
     fn emit_visual(&self, geometry: ScreenGeometry) {
         let Some(picture) = &self.last_picture else { return };
-        match AndroidEmulatorFrameConverter::luma(&picture.bgra, picture.width, picture.height) {
+        match AndroidEmulatorFrameConverter::luma(picture.as_ref()) {
             Ok(luma) => self.callbacks.emit(AndroidScreenStreamSourceEvent::Visual(AndroidScreenStreamVisualFrame {
                 captured_at_monotonic_nanoseconds: self.dependencies.clock.now(),
                 geometry,
