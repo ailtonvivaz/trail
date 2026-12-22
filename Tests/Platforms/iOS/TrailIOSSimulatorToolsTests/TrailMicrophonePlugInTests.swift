@@ -1,0 +1,162 @@
+import CoreAudio
+import CoreAudio.AudioServerPlugIn
+import Foundation
+import Testing
+@testable import TrailIOSSimulatorTools
+
+/// The driver's own code, compiled and called in this process as Core Audio calls it. Nothing is installed.
+@Suite("Trail Microphone plug-in")
+struct TrailMicrophonePlugInTests {
+    @Test("It publishes the input, its hidden feed and a visible silent output")
+    func devices() throws {
+        let plugIn = try PlugIn()
+        let devices = try plugIn.devices()
+
+        #expect(try devices.map(plugIn.uid) == [
+            TrailMicrophoneDriver.deviceUID, TrailMicrophoneDriver.feedUID, TrailMicrophoneDriver.silentUID,
+        ])
+        // A simulator only takes a visible device that can be the default in its scope; it plays on the
+        // Mac's speakers instead of a hidden one.
+        #expect(try devices.map { try plugIn.number($0, kAudioDevicePropertyIsHidden) } == [0, 1, 0])
+        let canBeDefault = kAudioDevicePropertyDeviceCanBeDefaultDevice
+        #expect(try devices.map { try plugIn.number($0, canBeDefault, kAudioObjectPropertyScopeInput) } == [1, 0, 0])
+        #expect(try devices.map { try plugIn.number($0, canBeDefault, kAudioObjectPropertyScopeOutput) } == [0, 0, 1])
+        #expect(try devices.map { try plugIn.number($0, kAudioDevicePropertyDeviceCanBeDefaultSystemDevice) } == [0, 0, 0])
+    }
+
+    @Test("Playing into the silent output never makes the microphone look in use")
+    func silentOutputIsIndependent() throws {
+        let plugIn = try PlugIn()
+        let devices = try plugIn.devices()
+        let running = { try devices.map { try plugIn.number($0, kAudioDevicePropertyDeviceIsRunning) } }
+
+        try plugIn.start(devices[2])
+        #expect(try running() == [0, 0, 1])
+        try plugIn.start(devices[1])
+        try plugIn.stop(devices[2])
+        #expect(try running() == [1, 1, 0])
+        try plugIn.stop(devices[1])
+        #expect(try running() == [0, 0, 0])
+    }
+
+    @Test("What plays into the silent output goes nowhere; the feed still reaches the microphone")
+    func silentOutputDiscards() throws {
+        let plugIn = try PlugIn()
+        let devices = try plugIn.devices()
+        for device in devices { try plugIn.start(device) }
+        defer { for device in devices { try? plugIn.stop(device) } }
+
+        try plugIn.write(0.5, to: devices[2], at: 48_000)
+        #expect(try plugIn.read(from: devices[0], at: 48_000) == 0)
+        try plugIn.write(0.25, to: devices[1], at: 48_000)
+        #expect(try plugIn.read(from: devices[0], at: 48_000) == 0.25)
+    }
+}
+
+private final class PlugIn {
+    typealias Reference = AudioServerPlugInDriverRef
+    private typealias Factory = @convention(c) (CFAllocator?, CFUUID) -> UnsafeMutableRawPointer?
+
+    /// Compiled once for the suite, for this Mac's architecture.
+    private static let library = Result<URL, any Error> {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent("trail-plug-in-\(UUID().uuidString)")
+        let clang = Process()
+        clang.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        clang.arguments = [
+            "--sdk", "macosx", "clang", "-std=c17", "-O0", "-Wall", "-Werror", "-fblocks", "-bundle", "-fvisibility=hidden",
+            root.appendingPathComponent("ios/TrailMicrophone/TrailMicrophone.c").path,
+            "-framework", "CoreAudio", "-framework", "CoreFoundation", "-o", output.path,
+        ]
+        try clang.run()
+        clang.waitUntilExit()
+        guard clang.terminationStatus == 0 else { throw CocoaError(.executableLoad) }
+        return output
+    }
+
+    private let reference: Reference
+    private var table: AudioServerPlugInDriverInterface { reference.pointee!.pointee }
+
+    init() throws {
+        let handle = try #require(dlopen(try Self.library.get().path, RTLD_NOW))
+        let factory = unsafeBitCast(try #require(dlsym(handle, "TrailMicrophoneFactory")), to: Factory.self)
+        let type = CFUUIDCreateFromString(nil, "443ABAB8-E7B3-491A-B985-BEB9187030DB" as CFString)!
+        reference = try #require(factory(nil, type)).assumingMemoryBound(to: UnsafeMutablePointer<AudioServerPlugInDriverInterface>?.self)
+        // The driver never calls the host back, so an empty one will do.
+        let host = UnsafeMutableRawPointer.allocate(
+            byteCount: MemoryLayout<AudioServerPlugInHostInterface>.size,
+            alignment: MemoryLayout<AudioServerPlugInHostInterface>.alignment
+        )
+        defer { host.deallocate() }
+        host.initializeMemory(as: UInt8.self, repeating: 0, count: MemoryLayout<AudioServerPlugInHostInterface>.size)
+        try check(table.Initialize(reference, host.assumingMemoryBound(to: AudioServerPlugInHostInterface.self)))
+    }
+
+    private func check(_ status: OSStatus) throws {
+        guard status == noErr else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+    }
+
+    private func get<Value>(
+        _ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope,
+        into value: inout Value, capacity: Int = MemoryLayout<Value>.size
+    ) throws -> Int {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+        var used = UInt32(0)
+        try withUnsafeMutablePointer(to: &value) {
+            try check(table.GetPropertyData(reference, object, 0, &address, 0, nil, UInt32(capacity), &used, $0))
+        }
+        return Int(used)
+    }
+
+    func devices() throws -> [AudioObjectID] {
+        var ids: (AudioObjectID, AudioObjectID, AudioObjectID) = (0, 0, 0)
+        let used = try get(AudioObjectID(kAudioObjectPlugInObject), kAudioPlugInPropertyDeviceList, kAudioObjectPropertyScopeGlobal, into: &ids)
+        #expect(used == 3 * MemoryLayout<AudioObjectID>.size)
+        return [ids.0, ids.1, ids.2]
+    }
+
+    func uid(_ device: AudioObjectID) throws -> String {
+        var uid = "" as CFString
+        _ = try get(device, kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal, into: &uid)
+        return uid as String
+    }
+
+    func number(
+        _ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+        _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal
+    ) throws -> UInt32 {
+        var value = UInt32(0)
+        _ = try get(object, selector, scope, into: &value)
+        return value
+    }
+
+    func start(_ device: AudioObjectID) throws { try check(table.StartIO(reference, device, 0)) }
+    func stop(_ device: AudioObjectID) throws { try check(table.StopIO(reference, device, 0)) }
+
+    private func stream(_ device: AudioObjectID, _ scope: AudioObjectPropertyScope) throws -> AudioObjectID {
+        try number(device, kAudioDevicePropertyStreams, scope)
+    }
+
+    func write(_ sample: Float, to device: AudioObjectID, at time: Float64) throws {
+        var frame = SIMD2<Float>(sample, sample)
+        var cycle = AudioServerPlugInIOCycleInfo()
+        cycle.mOutputTime.mSampleTime = time
+        try check(table.DoIOOperation(
+            reference, device, try stream(device, kAudioObjectPropertyScopeOutput), 0,
+            AudioServerPlugInIOOperation.writeMix.rawValue, 1, &cycle, &frame, nil
+        ))
+    }
+
+    /// The frame the input returns for what was written at `time`.
+    func read(from device: AudioObjectID, at time: Float64) throws -> Float {
+        var frame = SIMD2<Float>(-1, -1)
+        var cycle = AudioServerPlugInIOCycleInfo()
+        cycle.mInputTime.mSampleTime = time + Float64(try number(device, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeInput))
+        try check(table.DoIOOperation(
+            reference, device, try stream(device, kAudioObjectPropertyScopeInput), 0,
+            AudioServerPlugInIOOperation.readInput.rawValue, 1, &cycle, &frame, nil
+        ))
+        return frame.x
+    }
+}

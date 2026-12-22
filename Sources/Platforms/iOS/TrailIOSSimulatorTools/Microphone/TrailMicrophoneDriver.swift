@@ -31,6 +31,8 @@ public actor TrailMicrophoneDriver {
     public static let deviceUID = "app.vivaz.trail.microphone"
     /// The hidden, output-only device Trail plays into; what it gets comes back on Trail Microphone.
     public static let feedUID = "app.vivaz.trail.microphone.feed"
+    /// The output that discards what it gets: a simulator routed to it is silent on the Mac.
+    public static let silentUID = "app.vivaz.trail.no-sound"
     static let bundleName = "TrailMicrophone.driver"
     static let executableName = "TrailMicrophone"
     static let sourceFiles = ["TrailMicrophone.c", "Info.plist"]
