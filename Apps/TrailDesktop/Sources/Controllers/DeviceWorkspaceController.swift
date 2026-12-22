@@ -347,7 +347,14 @@ final class DeviceWorkspaceController {
         }
         crashes.setTarget(applicationID: applications.selectedApplicationID)
         screenReader.onEnabledChange = { [toolAvailability] in toolAvailability.refresh() }
-        screenReader.onHiddenError = { [weak self] error in self?.presentedError = error }
+        screenReader.onHiddenError = { [weak self] error in
+            // The device turned off or restarted with a command on its way: the canvas already says so.
+            guard error.localizationKey.key != "error.device_unavailable" else {
+                DesktopLog.runtime.debug("Screen reader shortcut lost its device code=\(error.technicalCode, privacy: .private)")
+                return
+            }
+            self?.presentedError = error
+        }
         // The reader's speech and cursor are followed where the daemon reports their reads ready.
         toolAvailability.observeReports { [screenReader] availability in
             let capability = ToolCapabilityID.screenReader.rawValue
