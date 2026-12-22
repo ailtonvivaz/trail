@@ -20,11 +20,13 @@ mod process;
 mod process_supervisor;
 mod protocol;
 mod request_gate;
+mod runner_handle;
 mod session_cleanup;
 mod session_opener;
-mod single_display;
 mod socket;
 mod source_freshness;
+#[cfg(test)]
+mod test_support;
 mod timeout;
 mod transport;
 
@@ -71,7 +73,6 @@ pub use protocol::*;
 pub use request_gate::AndroidRunnerRequestGateError;
 pub use session_cleanup::AndroidRunnerSessionCleanup;
 pub use session_opener::{AndroidRunnerSessionOpenRequest, AndroidRunnerSessionOpener, AndroidRunnerSessionOpening};
-pub use single_display::AndroidSingleDisplay;
 pub use socket::{AndroidRunnerSocket, AndroidRunnerSocketConnecting, TcpAndroidRunnerSocketConnector};
 pub use source_freshness::{AndroidRunnerSourceFreshness, AndroidRunnerSourceInput, AndroidRunnerStaleInput};
 pub use timeout::{android_runner_deadline, with_android_runner_timeout};

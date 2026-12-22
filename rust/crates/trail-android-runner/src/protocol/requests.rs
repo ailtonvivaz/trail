@@ -5,9 +5,8 @@ use base64::engine::general_purpose::STANDARD;
 use serde::Serialize;
 use trail_base::{TrailError, TrailErrorCode};
 use trail_runtime::{
-    ElementTarget, InputActionKind, InputKey, InputScope, InteractivePointerEvent, NormalizedPoint,
-    PerceptionRequest, PhysicalInputAction, PlatformElementInputAction, PlatformInputAction,
-    PlatformInputActionRequest,
+    ElementTarget, InputActionKind, InputKey, InputScope, InteractivePointerEvent, NormalizedPoint, PerceptionRequest,
+    PhysicalInputAction, PlatformElementInputAction, PlatformInputAction, PlatformInputActionRequest,
 };
 
 use super::*;
@@ -85,10 +84,9 @@ impl PlatformActionSummary {
             Action::Back { .. } => empty(Kind::Back),
             Action::AppSwitcher => empty(Kind::AppSwitcher),
             Action::Shake => empty(Kind::Shake),
-            Action::PressButton { hold, .. } => Self {
-                hold_duration_milliseconds: Some(hold.milliseconds),
-                ..empty(Kind::PressButton)
-            },
+            Action::PressButton { hold, .. } => {
+                Self { hold_duration_milliseconds: Some(hold.milliseconds), ..empty(Kind::PressButton) }
+            }
             // Several fingers never reach the Runner: the Emulator's `sendTouch` and scrcpy inject
             // them below the guest. The Runner refuses the kind by name if one ever does.
             Action::MultiTouch(gesture) => {
@@ -200,8 +198,7 @@ impl AndroidRunnerPrivateProtocol {
 
     pub fn frame(body: &[u8], maximum_body_size: usize) -> Result<Vec<u8>, AndroidRunnerPrivateProtocolError> {
         Self::require_body_size(body.len(), maximum_body_size)?;
-        let length =
-            u32::try_from(body.len()).map_err(|_| AndroidRunnerPrivateProtocolError::FrameTooLarge)?;
+        let length = u32::try_from(body.len()).map_err(|_| AndroidRunnerPrivateProtocolError::FrameTooLarge)?;
         let mut frame = Vec::with_capacity(body.len() + 4);
         frame.extend_from_slice(&length.to_be_bytes());
         frame.extend_from_slice(body);
@@ -209,10 +206,7 @@ impl AndroidRunnerPrivateProtocol {
     }
 
     /// The bound `decode_frame_length` applies, for a body the reader already took off the socket.
-    pub fn require_body_size(
-        count: usize,
-        maximum_body_size: usize,
-    ) -> Result<(), AndroidRunnerPrivateProtocolError> {
+    pub fn require_body_size(count: usize, maximum_body_size: usize) -> Result<(), AndroidRunnerPrivateProtocolError> {
         if count == 0 {
             return Err(AndroidRunnerPrivateProtocolError::MalformedFrame);
         }
@@ -227,8 +221,7 @@ impl AndroidRunnerPrivateProtocol {
         header: &[u8],
         maximum_body_size: usize,
     ) -> Result<usize, AndroidRunnerPrivateProtocolError> {
-        let header: [u8; 4] =
-            header.try_into().map_err(|_| AndroidRunnerPrivateProtocolError::MalformedFrame)?;
+        let header: [u8; 4] = header.try_into().map_err(|_| AndroidRunnerPrivateProtocolError::MalformedFrame)?;
         let length = usize::try_from(u32::from_be_bytes(header))
             .map_err(|_| AndroidRunnerPrivateProtocolError::FrameTooLarge)?;
         Self::require_body_size(length, maximum_body_size)?;
@@ -250,11 +243,7 @@ impl AndroidRunnerPrivateProtocol {
         Ok(())
     }
 
-    fn request_body<Payload: Serialize>(
-        kind: &str,
-        request_id: &str,
-        payload: Payload,
-    ) -> RunnerResult<Vec<u8>> {
+    fn request_body<Payload: Serialize>(kind: &str, request_id: &str, payload: Payload) -> RunnerResult<Vec<u8>> {
         Self::bounded_request_body(kind, request_id, payload, Self::MAXIMUM_CONTROL_FRAME_SIZE)
     }
 
@@ -404,11 +393,9 @@ impl AndroidRunnerPrivateProtocol {
         if !(1..=Self::MAXIMUM_REGIONAL_LOCALES).contains(&languages.len())
             || !languages.iter().all(|tag| Self::is_locale_tag(tag))
         {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "Locale list must hold 1 to 16 BCP 47 tags.",
-            )
-            .into());
+            return Err(
+                TrailError::new(TrailErrorCode::InvalidArgument, "Locale list must hold 1 to 16 BCP 47 tags.").into()
+            );
         }
         Self::request_body(
             message_type::REGIONAL_LOCALES_WRITE,
@@ -473,17 +460,12 @@ impl AndroidRunnerPrivateProtocol {
         Self::request_body(
             message_type::MICROPHONE_SET,
             request_id,
-            AndroidRunnerMicrophoneSetPayload {
-                package_name: package_name.to_owned(),
-                audio_bytes,
-                loop_audio,
-                live,
-            },
+            AndroidRunnerMicrophoneSetPayload { package_name: package_name.to_owned(), audio_bytes, loop_audio, live },
         )
     }
 
     fn is_audio_chunk(chunk: &[u8]) -> bool {
-        (2..=Self::MAXIMUM_MICROPHONE_CHUNK_BYTES).contains(&chunk.len()) && chunk.len() % 2 == 0
+        (2..=Self::MAXIMUM_MICROPHONE_CHUNK_BYTES).contains(&chunk.len()) && chunk.len().is_multiple_of(2)
     }
 
     pub(crate) fn microphone_stream_body(request_id: &str, chunk: &[u8]) -> RunnerResult<Vec<u8>> {
@@ -524,9 +506,8 @@ impl AndroidRunnerPrivateProtocol {
     }
 
     pub(crate) fn action_body(request_id: &str, request: &PlatformInputActionRequest) -> RunnerResult<Vec<u8>> {
-        let unsupported = |message| {
-            AndroidRunnerError::from(TrailError::new(TrailErrorCode::InputUnsupported, message))
-        };
+        let unsupported =
+            |message| AndroidRunnerError::from(TrailError::new(TrailErrorCode::InputUnsupported, message));
         match &request.action {
             PlatformInputAction::Physical(PhysicalInputAction::Shake) => {
                 return Err(unsupported("Android Shake is a host-fenced sensor action, not a Runner action."));
@@ -557,13 +538,8 @@ impl AndroidRunnerPrivateProtocol {
         )
     }
 
-    pub(crate) fn interactive_pointer_body(
-        request_id: &str,
-        event: &InteractivePointerEvent,
-    ) -> RunnerResult<Vec<u8>> {
-        let invalid = |message| {
-            AndroidRunnerError::from(TrailError::new(TrailErrorCode::InvalidArgument, message))
-        };
+    pub(crate) fn interactive_pointer_body(request_id: &str, event: &InteractivePointerEvent) -> RunnerResult<Vec<u8>> {
+        let invalid = |message| AndroidRunnerError::from(TrailError::new(TrailErrorCode::InvalidArgument, message));
         if event.gesture_id.len() > 256 {
             return Err(invalid("The Android Runner pointer gesture ID exceeds its private protocol limit."));
         }

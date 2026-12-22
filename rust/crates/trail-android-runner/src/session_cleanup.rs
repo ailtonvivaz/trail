@@ -47,12 +47,11 @@ pub struct AndroidRunnerSessionCleanup {
 async fn settle(watcher: Option<UnlockWatcher>) {
     let Some(watcher) = watcher else { return };
     let mut watcher = watcher.lock().await;
-    if let Some(task) = watcher.as_mut() {
+    if let Some(task) = watcher.take() {
         task.cancel();
         // A cancelled watcher has no value; only that it ended matters.
         let _ = task.value().await;
     }
-    *watcher = None;
 }
 
 fn proven() -> SessionTeardownReport {

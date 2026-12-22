@@ -31,9 +31,7 @@ impl fmt::Display for AndroidRunnerPrivateProtocolError {
             Self::UnexpectedMessage { expected, actual } => {
                 write!(f, "Expected private Android Runner message {expected}, received {actual}.")
             }
-            Self::RequestMismatch => {
-                f.write_str("The private Android Runner response does not match its request.")
-            }
+            Self::RequestMismatch => f.write_str("The private Android Runner response does not match its request."),
             Self::RunnerInstanceMismatch => {
                 f.write_str("The private Android Runner response came from another Runner instance.")
             }

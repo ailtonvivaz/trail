@@ -70,3 +70,6 @@ impl AndroidRunnerJournalTimebase {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

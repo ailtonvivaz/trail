@@ -62,8 +62,7 @@ impl AndroidRunnerSessionOpening for AndroidRunnerSessionOpener {
     ) -> Result<Arc<dyn AndroidRunnerSessionCapabilityConnection>, AndroidRunnerLaunchError> {
         let clock = self.clock.as_ref();
         let policy = request.policy;
-        let deadline =
-            monotonic_deadline(Duration::from_nanos(policy.runner_start_deadline_nanoseconds), clock.now());
+        let deadline = monotonic_deadline(Duration::from_nanos(policy.runner_start_deadline_nanoseconds), clock.now());
         let mut last_error: Option<TrailError> = None;
 
         while clock.now() < deadline {

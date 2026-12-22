@@ -219,9 +219,7 @@ impl AndroidRunnerConnection {
         let mut state = self.inner.state();
         let inner = self.inner.clone();
         let graceful = !state.mutation_outcome_uncertain;
-        let report =
-            state.shutdown.get_or_insert_with(|| MemoizedTeardown::start(shut_down(inner, graceful))).report();
-        report
+        state.shutdown.get_or_insert_with(|| MemoizedTeardown::start(shut_down(inner, graceful))).report()
     }
 }
 

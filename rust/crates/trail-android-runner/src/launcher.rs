@@ -12,13 +12,12 @@ use base64::engine::general_purpose::STANDARD;
 use trail_android::command::{AndroidCommand, CommandRunner, CommandTermination, SharedCommandRunner};
 use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult};
 use trail_logging::{Area, LogValue, Logger};
-use trail_runtime::{DeviceSessionConnection, GenerationToken, SessionSetupFailure};
+use trail_runtime::{GenerationToken, SessionSetupFailure};
 use trail_session::RuntimePolicy;
 
 use crate::artifact::AndroidRunnerArtifactInputs;
 use crate::artifact_materializer::AndroidRunnerArtifactMaterializing;
 use crate::connection::{AndroidRunnerSessionCapabilityConnection, LOG};
-use trail_android::AndroidDeviceUser;
 use crate::installer::{AndroidRunnerInstallTarget, AndroidRunnerInstallerError, AndroidRunnerInstalling};
 use crate::launch_error::AndroidRunnerLaunchError;
 use crate::process::{AndroidRunnerLaunchRequest, AndroidRunnerLaunchRequestInit, AndroidRunnerRunningProcess};
@@ -28,6 +27,7 @@ use crate::process_supervisor::{
 use crate::protocol::{AndroidRunnerHandshakeExpectation, AndroidRunnerPrivateProtocol};
 use crate::session_cleanup::AndroidRunnerSessionCleanup;
 use crate::session_opener::{AndroidRunnerSessionOpenRequest, AndroidRunnerSessionOpening};
+use trail_android::AndroidDeviceUser;
 
 static DEVICE_LOG: Logger = Logger::new(Area::Android, "device");
 
@@ -49,9 +49,8 @@ pub struct AndroidRunnerLaunchContext {
 
 /// Re-resolves the device just before the Runner starts and returns the adb serial to start it on;
 /// fails when the device changed under the setup (another boot, another transport).
-pub type AndroidRunnerTargetConfirmation = Arc<
-    dyn Fn(AndroidRunnerLaunchContext) -> Pin<Box<dyn Future<Output = TrailResult<String>> + Send>> + Send + Sync,
->;
+pub type AndroidRunnerTargetConfirmation =
+    Arc<dyn Fn(AndroidRunnerLaunchContext) -> Pin<Box<dyn Future<Output = TrailResult<String>> + Send>> + Send + Sync>;
 
 pub struct AndroidRunnerLauncherParts {
     pub artifact_materializer: Arc<dyn AndroidRunnerArtifactMaterializing>,
@@ -93,9 +92,8 @@ impl ReinstallRetryReason {
     /// answered with another build's identity. Anything else (a deadline, an authentication
     /// failure, a transport error) is not fixed by installing again.
     fn of(error: &AndroidRunnerLaunchError) -> Option<Self> {
-        let incompatible = |code: TrailErrorCode| {
-            (code == TrailErrorCode::RunnerIncompatible).then_some(Self::RunnerIncompatible)
-        };
+        let incompatible =
+            |code: TrailErrorCode| (code == TrailErrorCode::RunnerIncompatible).then_some(Self::RunnerIncompatible);
         match error {
             AndroidRunnerLaunchError::ExitedBeforeReady { exit_reason, .. } => Some(match exit_reason {
                 AndroidRunnerExitReason::BuildMismatch => Self::BuildMismatch,
@@ -175,9 +173,12 @@ fn reinstall_failure(error: AndroidRunnerLaunchError) -> AndroidRunnerLaunchErro
                 resource_absence_proven: failure.resource_absence_proven,
             })
         }
-        Launch::Trail(underlying) if underlying.code == TrailErrorCode::RunnerIncompatible => {
-            Launch::Trail(definite(underlying, underlying.code, still_incompatible_message(), RUNNER_STILL_INCOMPATIBLE))
-        }
+        Launch::Trail(underlying) if underlying.code == TrailErrorCode::RunnerIncompatible => Launch::Trail(definite(
+            underlying,
+            underlying.code,
+            still_incompatible_message(),
+            RUNNER_STILL_INCOMPATIBLE,
+        )),
         Launch::Installer(installer)
             if matches!(
                 installer,
@@ -375,10 +376,8 @@ impl AndroidRunnerLauncher {
         serial: &str,
         runner: &R,
     ) -> AndroidRunnerUserStorageState {
-        let mut command = AndroidCommand::new(
-            adb_path.to_path_buf(),
-            ["-s", serial, "shell", "getprop", "sys.user.0.ce_available"],
-        );
+        let mut command =
+            AndroidCommand::new(adb_path.to_path_buf(), ["-s", serial, "shell", "getprop", "sys.user.0.ce_available"]);
         command.output_limit_bytes = 4 * 1024;
         let result = match runner.run(command, Duration::from_secs(10)).await {
             Ok(result) => result,

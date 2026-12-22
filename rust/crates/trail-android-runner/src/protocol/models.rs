@@ -1,8 +1,8 @@
 //! What the Runner's answers mean to the host, and the tool surfaces the connection offers.
 
-use trail_android::{AndroidRunnerMicrophone, AndroidRunnerMicrophoneResult, AndroidRunnerMicrophoneState};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use trail_android::AndroidRunnerMicrophone;
 use trail_base::TrailResult;
 use trail_runtime::{NormalizedPoint, ScreenGeometry, ScreenRect};
 

@@ -23,7 +23,13 @@ impl AndroidRunnerAccessibilityToolsConnection for AndroidRunnerConnection {
         self.perform_exchange("android-runner-accessibility-tree", true, move |inner, request_id| async move {
             let body = Protocol::accessibility_tree_body(&request_id, maximum_node_count, maximum_depth)?;
             let response = inner.round_trip(&body, Protocol::MAXIMUM_TOOL_FRAME_SIZE).await?;
-            Protocol::accessibility_tree_snapshot(&response, &request_id, &inner.runner_instance_id, maximum_node_count, maximum_depth)
+            Protocol::accessibility_tree_snapshot(
+                &response,
+                &request_id,
+                &inner.runner_instance_id,
+                maximum_node_count,
+                maximum_depth,
+            )
         })
         .await
     }
@@ -38,7 +44,13 @@ impl AndroidRunnerAccessibilityToolsConnection for AndroidRunnerConnection {
         self.perform_exchange("android-runner-accessibility-hit-test", true, move |inner, request_id| async move {
             let body = Protocol::accessibility_hit_test_body(&request_id, point, maximum_node_count, maximum_depth)?;
             let response = inner.round_trip(&body, Protocol::MAXIMUM_TOOL_FRAME_SIZE).await?;
-            Protocol::accessibility_hit_test_result(&response, &request_id, &inner.runner_instance_id, maximum_node_count, maximum_depth)
+            Protocol::accessibility_hit_test_result(
+                &response,
+                &request_id,
+                &inner.runner_instance_id,
+                maximum_node_count,
+                maximum_depth,
+            )
         })
         .await
     }
@@ -101,7 +113,12 @@ impl AndroidRunnerConnection {
         self.perform_exchange("android-runner-microphone-set", false, move |inner, request_id| async move {
             let body = Protocol::microphone_set_body(&request_id, &package_name, audio_bytes, loop_audio, live)?;
             let response = inner.round_trip(&body, Protocol::MAXIMUM_CONTROL_FRAME_SIZE).await?;
-            Protocol::microphone_result(&response, &request_id, &inner.runner_instance_id, message_type::MICROPHONE_SET_RESULT)
+            Protocol::microphone_result(
+                &response,
+                &request_id,
+                &inner.runner_instance_id,
+                message_type::MICROPHONE_SET_RESULT,
+            )
         })
         .await
     }
@@ -163,7 +180,12 @@ impl AndroidRunnerRegionalToolsConnection for AndroidRunnerConnection {
         self.perform_exchange("android-runner-regional-locales-read", false, |inner, request_id| async move {
             let body = Protocol::regional_locales_read_body(&request_id)?;
             let response = inner.round_trip(&body, Protocol::MAXIMUM_CONTROL_FRAME_SIZE).await?;
-            Protocol::regional_locales(&response, &request_id, &inner.runner_instance_id, message_type::REGIONAL_LOCALES_READ_RESULT)
+            Protocol::regional_locales(
+                &response,
+                &request_id,
+                &inner.runner_instance_id,
+                message_type::REGIONAL_LOCALES_READ_RESULT,
+            )
         })
         .await
     }
@@ -173,7 +195,12 @@ impl AndroidRunnerRegionalToolsConnection for AndroidRunnerConnection {
         self.perform_exchange("android-runner-regional-locales-write", false, move |inner, request_id| async move {
             let body = Protocol::regional_locales_write_body(&request_id, &languages)?;
             let response = inner.round_trip(&body, Protocol::MAXIMUM_CONTROL_FRAME_SIZE).await?;
-            Protocol::regional_locales(&response, &request_id, &inner.runner_instance_id, message_type::REGIONAL_LOCALES_WRITE_RESULT)
+            Protocol::regional_locales(
+                &response,
+                &request_id,
+                &inner.runner_instance_id,
+                message_type::REGIONAL_LOCALES_WRITE_RESULT,
+            )
         })
         .await
     }
@@ -207,7 +234,12 @@ impl AndroidRunnerFusedMockLocationConnection for AndroidRunnerConnection {
         self.perform_exchange("android-runner-location-fused-mock-set", false, move |inner, request_id| async move {
             let body = Protocol::location_fused_mock_set_body(&request_id, latitude, longitude)?;
             let response = inner.round_trip(&body, Protocol::MAXIMUM_CONTROL_FRAME_SIZE).await?;
-            Protocol::fused_mock_result(&response, &request_id, &inner.runner_instance_id, message_type::LOCATION_FUSED_MOCK_SET_RESULT)
+            Protocol::fused_mock_result(
+                &response,
+                &request_id,
+                &inner.runner_instance_id,
+                message_type::LOCATION_FUSED_MOCK_SET_RESULT,
+            )
         })
         .await
     }
@@ -217,7 +249,12 @@ impl AndroidRunnerFusedMockLocationConnection for AndroidRunnerConnection {
         self.perform_exchange("android-runner-location-fused-mock-clear", false, |inner, request_id| async move {
             let body = Protocol::location_fused_mock_clear_body(&request_id)?;
             let response = inner.round_trip(&body, Protocol::MAXIMUM_CONTROL_FRAME_SIZE).await?;
-            Protocol::fused_mock_result(&response, &request_id, &inner.runner_instance_id, message_type::LOCATION_FUSED_MOCK_CLEAR_RESULT)
+            Protocol::fused_mock_result(
+                &response,
+                &request_id,
+                &inner.runner_instance_id,
+                message_type::LOCATION_FUSED_MOCK_CLEAR_RESULT,
+            )
         })
         .await
     }
@@ -246,7 +283,12 @@ impl AndroidRunnerMicrophone for AndroidRunnerConnection {
         self.perform_exchange("android-runner-microphone-stream", false, move |inner, request_id| async move {
             let body = Protocol::microphone_stream_body(&request_id, &chunk)?;
             let response = inner.round_trip(&body, Protocol::MAXIMUM_CONTROL_FRAME_SIZE).await?;
-            Protocol::microphone_audio_accepted(&response, &request_id, &inner.runner_instance_id, message_type::MICROPHONE_STREAM_RESULT)
+            Protocol::microphone_audio_accepted(
+                &response,
+                &request_id,
+                &inner.runner_instance_id,
+                message_type::MICROPHONE_STREAM_RESULT,
+            )
         })
         .await
     }
@@ -258,7 +300,12 @@ impl AndroidRunnerMicrophone for AndroidRunnerConnection {
         self.perform_exchange("android-runner-microphone-audio", false, move |inner, request_id| async move {
             let body = Protocol::microphone_audio_body(&request_id, offset, &chunk)?;
             let response = inner.round_trip(&body, Protocol::MAXIMUM_CONTROL_FRAME_SIZE).await?;
-            Protocol::microphone_audio_accepted(&response, &request_id, &inner.runner_instance_id, message_type::MICROPHONE_AUDIO_RESULT)
+            Protocol::microphone_audio_accepted(
+                &response,
+                &request_id,
+                &inner.runner_instance_id,
+                message_type::MICROPHONE_AUDIO_RESULT,
+            )
         })
         .await
     }
@@ -268,7 +315,12 @@ impl AndroidRunnerMicrophone for AndroidRunnerConnection {
         self.perform_exchange("android-runner-microphone-clear", false, |inner, request_id| async move {
             let body = Protocol::microphone_clear_body(&request_id)?;
             let response = inner.round_trip(&body, Protocol::MAXIMUM_CONTROL_FRAME_SIZE).await?;
-            Protocol::microphone_result(&response, &request_id, &inner.runner_instance_id, message_type::MICROPHONE_CLEAR_RESULT)
+            Protocol::microphone_result(
+                &response,
+                &request_id,
+                &inner.runner_instance_id,
+                message_type::MICROPHONE_CLEAR_RESULT,
+            )
         })
         .await
     }

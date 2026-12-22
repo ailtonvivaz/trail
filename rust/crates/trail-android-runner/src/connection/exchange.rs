@@ -113,10 +113,7 @@ fn task_lost(operation: &str) -> TrailError {
 }
 
 /// The value of an exchange's task. A panic in it continues in the caller.
-pub(crate) fn joined<T>(
-    result: Result<TrailResult<T>, tokio::task::JoinError>,
-    operation: &str,
-) -> TrailResult<T> {
+pub(crate) fn joined<T>(result: Result<TrailResult<T>, tokio::task::JoinError>, operation: &str) -> TrailResult<T> {
     match result {
         Ok(result) => result,
         Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
@@ -161,11 +158,8 @@ impl AndroidRunnerConnection {
         let inner = self.inner.clone();
         let dispatch = DispatchState::default();
         let response_timeout = inner.response_timeout;
-        let bound = if drains_late_response {
-            inner.late_response_drain.max(response_timeout)
-        } else {
-            response_timeout
-        };
+        let bound =
+            if drains_late_response { inner.late_response_drain.max(response_timeout) } else { response_timeout };
         let (cancel, cancel_requested) = oneshot::channel();
         let timer_deadline = android_runner_deadline(response_timeout, inner.clock.as_ref());
         let mut exchange = tokio::spawn({

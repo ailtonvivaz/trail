@@ -19,8 +19,8 @@ use trail_runtime::GenerationToken;
 use trail_stream::SpawnLedger;
 use uuid::Uuid;
 
-use trail_android::AndroidDeviceUser;
 use crate::protocol::{AndroidRunnerHandshakeExpectation, AndroidRunnerPrivateProtocol};
+use trail_android::AndroidDeviceUser;
 use trail_android::{AndroidShellCommand, AndroidShellWord};
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -170,10 +170,12 @@ impl AndroidRunnerProcessError {
             _ => (TrailErrorCode::RunnerUnavailable, true),
         };
         let diagnostic = self.diagnostic();
-        diagnostic.fields.iter().fold(
-            TrailError::new(code, diagnostic.message.clone()).retryable(retryable),
-            |error, field| error.detail(field.key.clone(), field.value.clone()),
-        )
+        diagnostic
+            .fields
+            .iter()
+            .fold(TrailError::new(code, diagnostic.message.clone()).retryable(retryable), |error, field| {
+                error.detail(field.key.clone(), field.value.clone())
+            })
     }
 }
 

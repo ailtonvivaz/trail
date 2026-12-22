@@ -148,11 +148,7 @@ impl AndroidRunnerGenerationState {
     pub fn release(&self, token: &GenerationToken) {
         let removed = {
             let mut state = self.state();
-            if state.reservation_of(token).is_some() {
-                state.reservations.remove(&token.device_id)
-            } else {
-                None
-            }
+            if state.reservation_of(token).is_some() { state.reservations.remove(&token.device_id) } else { None }
         };
         // Outside the lock: a reservation holds the generation's connection.
         drop(removed);
@@ -203,3 +199,6 @@ impl AndroidRunnerGenerationState {
         drop(removed);
     }
 }
+
+#[cfg(test)]
+mod tests;

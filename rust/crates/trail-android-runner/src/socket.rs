@@ -20,11 +20,8 @@ pub trait AndroidRunnerSocket: Send + Sync {
 
 #[async_trait]
 pub trait AndroidRunnerSocketConnecting: Send + Sync {
-    async fn connect(
-        &self,
-        host: &str,
-        port: u16,
-    ) -> Result<Arc<dyn AndroidRunnerSocket>, AndroidRunnerTransportError>;
+    async fn connect(&self, host: &str, port: u16)
+    -> Result<Arc<dyn AndroidRunnerSocket>, AndroidRunnerTransportError>;
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -65,8 +62,7 @@ impl AndroidRunnerSocket for TcpRunnerSocket {
         let mut reader = self.reader.lock().await;
         let Some(reader) = reader.as_mut() else { return Ok(Vec::new()) };
         let mut buffer = vec![0; maximum_bytes];
-        let count =
-            reader.read(&mut buffer).await.map_err(|_| AndroidRunnerTransportError::ConnectionClosed)?;
+        let count = reader.read(&mut buffer).await.map_err(|_| AndroidRunnerTransportError::ConnectionClosed)?;
         buffer.truncate(count);
         Ok(buffer)
     }

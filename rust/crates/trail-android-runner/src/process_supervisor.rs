@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -11,10 +12,11 @@ use trail_device::{DiagnosticField, SafeDiagnostic};
 use trail_logging::{LogLevel, LogValue};
 
 use crate::connection::LOG;
-use trail_android::AndroidDeviceUserResolver;
 use crate::process::{
     AndroidRunnerLaunchRequest, AndroidRunnerProcessError, AndroidRunnerProcessExecuting, AndroidRunnerRunningProcess,
 };
+use crate::runner_handle::RunnerHandle;
+use trail_android::AndroidDeviceUserResolver;
 use trail_android::{AndroidShellCommand, AndroidShellWord};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -45,7 +47,7 @@ fn lock(entries: &Entries) -> MutexGuard<'_, HashMap<String, Entry>> {
 
 pub struct AndroidRunnerProcessSupervisor {
     process_executor: Arc<dyn AndroidRunnerProcessExecuting>,
-    command_runner: SharedCommandRunner,
+    command_runner: RunnerHandle,
     clock: SharedClock,
     user_resolver: AndroidDeviceUserResolver,
     entries: Entries,
@@ -59,7 +61,7 @@ impl AndroidRunnerProcessSupervisor {
     ) -> Self {
         Self {
             process_executor,
-            command_runner,
+            command_runner: RunnerHandle(command_runner),
             clock,
             user_resolver: AndroidDeviceUserResolver::new(),
             entries: Entries::default(),
@@ -113,7 +115,19 @@ impl AndroidRunnerProcessSupervisor {
 
     /// Stops the host-side `adb` child, force-stops the guest package, then proves no package
     /// process remains. A transport failure is an error, never evidence of absence.
-    pub async fn stop_and_prove_absence(
+    ///
+    /// Boxed so that it stays `Send` inside the teardown tasks that await it.
+    pub fn stop_and_prove_absence<'a>(
+        &'a self,
+        adb_path: &'a Path,
+        serial: &'a str,
+        guest_serial: Option<&'a str>,
+        timeout: Duration,
+    ) -> Pin<Box<dyn Future<Output = Result<AndroidRunnerAbsenceReport, AndroidRunnerProcessError>> + Send + 'a>> {
+        Box::pin(self.prove_absence(adb_path, serial, guest_serial, timeout))
+    }
+
+    async fn prove_absence(
         &self,
         adb_path: &Path,
         serial: &str,
@@ -361,9 +375,10 @@ impl AndroidRunnerInstrumentationOutcome {
         }
         let error_type = self.error_type.as_deref();
         if error_type == Some("java.lang.IllegalArgumentException") {
-            let names_identity = self.message.as_deref().is_some_and(|message| {
-                message.contains("buildIdentity") || message.contains("artifactGeneration")
-            });
+            let names_identity = self
+                .message
+                .as_deref()
+                .is_some_and(|message| message.contains("buildIdentity") || message.contains("artifactGeneration"));
             return if names_identity { Reason::BuildMismatch } else { Reason::InvalidArguments };
         }
         if error_type.is_some_and(|name| name.ends_with("RunnerProtocolException")) {

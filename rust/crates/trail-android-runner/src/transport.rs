@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use tokio::sync::mpsc;
-use trail_base::{Buffering, EventSender, EventStream, OwnedTask, RuntimeClock, TrailError, TrailErrorCode, event_stream};
+use trail_base::{
+    Buffering, EventSender, EventStream, OwnedTask, RuntimeClock, TrailError, TrailErrorCode, event_stream,
+};
 use trail_runtime::{CleanupFailure, SessionSetupFailure, SessionTeardownReport};
 
 use crate::error::{AndroidRunnerError, RunnerResult, cancelled_error};
@@ -64,9 +66,7 @@ impl AndroidRunnerTransportError {
             Self::InvalidConfiguration { .. } | Self::InvalidForwardPort | Self::MalformedSocketRead => {
                 TrailError::new(TrailErrorCode::InvalidArgument, message)
             }
-            Self::ForwardFailed => {
-                TrailError::new(TrailErrorCode::HostTransportUnavailable, message).retryable(true)
-            }
+            Self::ForwardFailed => TrailError::new(TrailErrorCode::HostTransportUnavailable, message).retryable(true),
             Self::ConnectionFailed | Self::ConnectionClosed | Self::InboundBufferExceeded => {
                 TrailError::new(TrailErrorCode::RunnerUnavailable, message).retryable(true)
             }
@@ -331,7 +331,7 @@ impl AndroidRunnerTransport {
         let reader = inbound.reader.take();
         self.shared.pushes.finish();
         let shared = self.shared.clone();
-        let report = inbound
+        inbound
             .close
             .get_or_insert_with(|| {
                 MemoizedTeardown::start(async move {
@@ -343,8 +343,7 @@ impl AndroidRunnerTransport {
                     shared.close_resources().await
                 })
             })
-            .report();
-        report
+            .report()
     }
 
     pub async fn close(&self) -> SessionTeardownReport {
@@ -401,10 +400,8 @@ pub enum AndroidRunnerTransportOpenError {
 async fn read_exactly(socket: &dyn AndroidRunnerSocket, count: usize) -> RunnerResult<Vec<u8>> {
     let mut result = Vec::with_capacity(count);
     while result.len() < count {
-        let chunk = socket
-            .read(count - result.len())
-            .await
-            .map_err(|_| AndroidRunnerTransportError::ConnectionClosed)?;
+        let chunk =
+            socket.read(count - result.len()).await.map_err(|_| AndroidRunnerTransportError::ConnectionClosed)?;
         if chunk.is_empty() {
             return Err(AndroidRunnerTransportError::ConnectionClosed.into());
         }
@@ -422,3 +419,6 @@ async fn read_frame(socket: &dyn AndroidRunnerSocket) -> RunnerResult<Vec<u8>> {
     let length = Protocol::decode_frame_length(&header, Protocol::MAXIMUM_PERCEPTION_FRAME_SIZE)?;
     read_exactly(socket, length).await
 }
+
+#[cfg(test)]
+mod tests;

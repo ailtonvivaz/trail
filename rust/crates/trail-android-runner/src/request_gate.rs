@@ -21,10 +21,9 @@ impl AndroidRunnerRequestGateError {
                     .retryable(true)
                     .detail("maximumQueuedRequests", maximum_queued_requests.to_string())
             }
-            Self::CancelledBeforeAdmission => TrailError::new(
-                TrailErrorCode::Cancelled,
-                "The Android Runner request was cancelled before dispatch.",
-            ),
+            Self::CancelledBeforeAdmission => {
+                TrailError::new(TrailErrorCode::Cancelled, "The Android Runner request was cancelled before dispatch.")
+            }
             Self::Invalidated => TrailError::new(
                 TrailErrorCode::RunnerUnavailable,
                 "The Android Runner generation was fenced before dispatch.",

@@ -17,7 +17,10 @@ pub enum AndroidRunnerLaunchError {
     Trail(TrailError),
     Setup(SessionSetupFailure),
     /// The Runner's process ended before its private channel was ready.
-    ExitedBeforeReady { exit_reason: AndroidRunnerExitReason, error: TrailError },
+    ExitedBeforeReady {
+        exit_reason: AndroidRunnerExitReason,
+        error: TrailError,
+    },
     Protocol(AndroidRunnerPrivateProtocolError),
     Transport(AndroidRunnerTransportError),
     Process(AndroidRunnerProcessError),

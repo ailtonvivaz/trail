@@ -1,24 +1,24 @@
 //! Decoding and validating everything the Runner sends back.
 
-use trail_android::{AndroidRunnerMicrophoneResult, AndroidRunnerMicrophoneState};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::de::DeserializeOwned;
 use serde::de::value::{Error as ValueError, StrDeserializer};
 use serde::{Deserialize, de::IntoDeserializer};
+use trail_android::{AndroidRunnerMicrophoneResult, AndroidRunnerMicrophoneState};
 use trail_base::{TrailError, TrailErrorCode};
 use trail_runtime::{
     DevicePhysicalOrientation, ElementTarget, ElementTargetSelectors, InputActionKind, InputResolution,
     InputResolutionMethod, InputScope, InteractivePointerEvent, NormalizedPoint, PerceptionRequest, PerceptionRole,
-    PerformedTouch, PerformedTouchPoint, PlatformActionResult, PlatformInputActionRequest,
-    PlatformPerceptionNode, PlatformPerceptionObservation, ScreenCornerRadii, ScreenGeometry, ScreenOrientation,
-    ScreenPixelSize, ScreenRect, ScreenTouchKind, perception_limits,
+    PerformedTouch, PerformedTouchPoint, PlatformActionResult, PlatformInputActionRequest, PlatformPerceptionNode,
+    PlatformPerceptionObservation, ScreenCornerRadii, ScreenGeometry, ScreenOrientation, ScreenPixelSize, ScreenRect,
+    ScreenTouchKind, perception_limits,
 };
 
 use super::requests::{PlatformActionSummary, target_payload};
 use super::*;
 use crate::error::{AndroidRunnerError, RunnerResult};
-use crate::single_display::AndroidSingleDisplay;
+use trail_android::single_display;
 
 const FUSED_MOCK_REASONS: [&str; 2] = ["play_services_unavailable", "mock_mode_refused"];
 const MICROPHONE_REASONS: [&str; 2] = ["app_not_found", "routing_refused"];
@@ -80,10 +80,7 @@ impl AndroidRunnerPrivateProtocol {
         serde_json::from_slice(body).map_err(|_| AndroidRunnerPrivateProtocolError::MalformedFrame.into())
     }
 
-    pub(crate) fn require_exact_version(
-        actual: AndroidRunnerProtocolVersion,
-        field: &'static str,
-    ) -> RunnerResult<()> {
+    pub(crate) fn require_exact_version(actual: AndroidRunnerProtocolVersion, field: &'static str) -> RunnerResult<()> {
         if actual == Self::VERSION { Ok(()) } else { Err(mismatch(field)) }
     }
 
@@ -297,8 +294,7 @@ impl AndroidRunnerPrivateProtocol {
             .collect::<RunnerResult<Vec<_>>>()?;
         let reason_known =
             payload.truncation_reason.as_deref().is_none_or(|reason| ["node_limit", "depth_limit"].contains(&reason));
-        let application_bounded =
-            payload.application_id.as_deref().is_none_or(|id| !id.is_empty() && id.len() <= 255);
+        let application_bounded = payload.application_id.as_deref().is_none_or(|id| !id.is_empty() && id.len() <= 255);
         if !reason_known || !application_bounded {
             return Err(mismatch("accessibility.tree"));
         }
@@ -338,11 +334,7 @@ impl AndroidRunnerPrivateProtocol {
         })
     }
 
-    pub(crate) fn screen_reader_focused(
-        body: &[u8],
-        request_id: &str,
-        runner_instance_id: &str,
-    ) -> RunnerResult<bool> {
+    pub(crate) fn screen_reader_focused(body: &[u8], request_id: &str, runner_instance_id: &str) -> RunnerResult<bool> {
         let payload: AndroidRunnerScreenReaderFocusResult = Self::response(
             body,
             message_type::SCREEN_READER_FOCUS_RESULT,
@@ -452,11 +444,7 @@ impl AndroidRunnerPrivateProtocol {
             Self::MAXIMUM_CONTROL_FRAME_SIZE,
             |payload: &AndroidRunnerMicrophoneResultPayload| &payload.runner_instance_id,
         )?;
-        if payload
-            .reason
-            .as_deref()
-            .is_some_and(|reason| payload.active || !MICROPHONE_REASONS.contains(&reason))
-        {
+        if payload.reason.as_deref().is_some_and(|reason| payload.active || !MICROPHONE_REASONS.contains(&reason)) {
             return Err(mismatch("microphone.reason"));
         }
         Ok(AndroidRunnerMicrophoneResult { active: payload.active, reason: payload.reason })
@@ -518,11 +506,7 @@ impl AndroidRunnerPrivateProtocol {
         Ok(AndroidRunnerClipboardToolsSupport { read: payload.read, write: payload.write })
     }
 
-    pub(crate) fn clipboard_read_text(
-        body: &[u8],
-        request_id: &str,
-        runner_instance_id: &str,
-    ) -> RunnerResult<String> {
+    pub(crate) fn clipboard_read_text(body: &[u8], request_id: &str, runner_instance_id: &str) -> RunnerResult<String> {
         let payload: AndroidRunnerClipboardReadPayload = Self::response(
             body,
             message_type::CLIPBOARD_READ_RESULT,
@@ -653,15 +637,14 @@ fn geometry(payload: &AndroidRunnerScreenGeometryPayload) -> RunnerResult<Screen
         .device_physical_orientation
         .as_deref()
         .map(|raw| {
-            wire_enum::<DevicePhysicalOrientation>(raw)
-                .ok_or_else(|| mismatch("geometry.devicePhysicalOrientation"))
+            wire_enum::<DevicePhysicalOrientation>(raw).ok_or_else(|| mismatch("geometry.devicePhysicalOrientation"))
         })
         .transpose()?;
     let display = match payload.surface_rotation {
         Some(surface_rotation) => {
             let pixel_size = pixel_size.ok_or_else(|| mismatch("geometry.pixelSize"))?;
             Some(
-                AndroidSingleDisplay::display(pixel_size, surface_rotation, None)
+                single_display::display(pixel_size, surface_rotation, None)
                     .map_err(|_| mismatch("geometry.surfaceRotation"))?,
             )
         }
@@ -741,11 +724,8 @@ fn validate_action_resolution(
             resolution.is_none().then_some(()).ok_or_else(failed)
         }
         (InputScope::Element, Kind::Tap | Kind::DoubleTap | Kind::LongPress | Kind::Type | Kind::Fill) => {
-            let expected = summary
-                .target
-                .as_ref()
-                .map(|target| element_target(&target_payload(target)?))
-                .transpose()?;
+            let expected =
+                summary.target.as_ref().map(|target| element_target(&target_payload(target)?)).transpose()?;
             let resolution = resolution.ok_or_else(failed)?;
             let valid = resolution.method == InputResolutionMethod::NativeElement
                 && resolution.target == expected
@@ -794,15 +774,10 @@ fn perception_node(
         true,
         perception_limits::MAXIMUM_PLATFORM_ROLE_BYTES,
     )?;
-    for text in [
-        &payload.accessibility_identifier,
-        &payload.label,
-        &payload.title,
-        &payload.value,
-        &payload.placeholder,
-    ]
-    .into_iter()
-    .flatten()
+    for text in
+        [&payload.accessibility_identifier, &payload.label, &payload.title, &payload.value, &payload.placeholder]
+            .into_iter()
+            .flatten()
     {
         validate_perception_text(text, "perception.text", false, perception_limits::MAXIMUM_TEXT_BYTES)?;
     }
@@ -876,12 +851,9 @@ fn validate_perception_preorder(nodes: &[AndroidRunnerPerceptionNodePayload]) ->
 
 fn validate_truncation(truncated: bool, reason: Option<&str>) -> RunnerResult<()> {
     match (truncated, reason) {
-        (true, Some(reason)) => validate_perception_text(
-            reason,
-            "perception.truncationReason",
-            true,
-            perception_limits::MAXIMUM_TEXT_BYTES,
-        ),
+        (true, Some(reason)) => {
+            validate_perception_text(reason, "perception.truncationReason", true, perception_limits::MAXIMUM_TEXT_BYTES)
+        }
         (false, None) => Ok(()),
         _ => Err(mismatch("perception.truncationReason")),
     }
@@ -939,9 +911,7 @@ fn validate_accessibility_preorder(
     Ok(())
 }
 
-fn validate_accessibility_aggregate_text_bytes(
-    nodes: &[AndroidRunnerAccessibilityNodePayload],
-) -> RunnerResult<()> {
+fn validate_accessibility_aggregate_text_bytes(nodes: &[AndroidRunnerAccessibilityNodePayload]) -> RunnerResult<()> {
     let mut remaining = AndroidRunnerPrivateProtocol::MAXIMUM_ACCESSIBILITY_AGGREGATE_TEXT_BYTES;
     for node in nodes {
         let fields = [
@@ -1017,8 +987,7 @@ fn decode_clipboard_text(text_base64: &str) -> RunnerResult<String> {
         return Err(failed());
     }
     let data = STANDARD.decode(text_base64).map_err(|_| failed())?;
-    if data.len() > AndroidRunnerPrivateProtocol::MAXIMUM_CLIPBOARD_UTF8_BYTES
-        || STANDARD.encode(&data) != text_base64
+    if data.len() > AndroidRunnerPrivateProtocol::MAXIMUM_CLIPBOARD_UTF8_BYTES || STANDARD.encode(&data) != text_base64
     {
         return Err(failed());
     }

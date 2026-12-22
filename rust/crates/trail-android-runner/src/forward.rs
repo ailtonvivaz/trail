@@ -21,12 +21,7 @@ pub struct AndroidRunnerForwardLease {
 
 #[async_trait]
 pub trait AndroidRunnerForwardControlling: Send + Sync {
-    async fn open(
-        &self,
-        serial: &str,
-        guest_port: u16,
-        timeout: Duration,
-    ) -> RunnerResult<AndroidRunnerForwardLease>;
+    async fn open(&self, serial: &str, guest_port: u16, timeout: Duration) -> RunnerResult<AndroidRunnerForwardLease>;
 
     async fn close(&self, lease: &AndroidRunnerForwardLease, timeout: Duration) -> SessionTeardownReport;
 }
@@ -50,12 +45,7 @@ impl<R: CommandRunner> AndroidRunnerADBForwardController<R> {
 
 #[async_trait]
 impl<R: CommandRunner> AndroidRunnerForwardControlling for AndroidRunnerADBForwardController<R> {
-    async fn open(
-        &self,
-        serial: &str,
-        guest_port: u16,
-        timeout: Duration,
-    ) -> RunnerResult<AndroidRunnerForwardLease> {
+    async fn open(&self, serial: &str, guest_port: u16, timeout: Duration) -> RunnerResult<AndroidRunnerForwardLease> {
         if serial.is_empty() {
             return Err(AndroidRunnerTransportError::InvalidConfiguration { field: "serial" }.into());
         }
@@ -64,11 +54,7 @@ impl<R: CommandRunner> AndroidRunnerForwardControlling for AndroidRunnerADBForwa
         }
         let guest = format!("tcp:{guest_port}");
         let command = self.command(&["-s", serial, "forward", "tcp:0", &guest], 64 * 1024);
-        let result = self
-            .runner
-            .run(command, timeout)
-            .await
-            .map_err(|_| AndroidRunnerTransportError::ForwardFailed)?;
+        let result = self.runner.run(command, timeout).await.map_err(|_| AndroidRunnerTransportError::ForwardFailed)?;
         if !result.termination.succeeded() {
             return Err(AndroidRunnerTransportError::ForwardFailed.into());
         }

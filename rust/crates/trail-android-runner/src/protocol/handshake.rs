@@ -145,8 +145,9 @@ impl AndroidRunnerPrivateProtocol {
         if authentication.len() != Self::AUTHENTICATION_BASE64_BYTE_COUNT {
             return Err(ProtocolError::AuthenticationFailed.into());
         }
-        let supplied =
-            STANDARD.decode(&authentication).map_err(|_| AndroidRunnerError::from(ProtocolError::AuthenticationFailed))?;
+        let supplied = STANDARD
+            .decode(&authentication)
+            .map_err(|_| AndroidRunnerError::from(ProtocolError::AuthenticationFailed))?;
         if supplied.len() != Self::AUTHENTICATION_BYTE_COUNT {
             return Err(ProtocolError::AuthenticationFailed.into());
         }
@@ -192,8 +193,7 @@ impl AndroidRunnerPrivateProtocol {
         if secret.len() < Self::MINIMUM_SECRET_BYTES {
             return Err(ProtocolError::InvalidSecret.into());
         }
-        let message =
-            [Self::ACCEPTED_PROOF_DOMAIN, runner_challenge, runner_instance_id, nonce].join("\0");
+        let message = [Self::ACCEPTED_PROOF_DOMAIN, runner_challenge, runner_instance_id, nonce].join("\0");
         let mut mac = keyed(secret)?;
         mac.update(message.as_bytes());
         Ok(STANDARD.encode(mac.finalize().into_bytes()))
@@ -224,9 +224,8 @@ impl AndroidRunnerPrivateProtocol {
 
 fn random_bytes(count: usize) -> TrailResult<Vec<u8>> {
     let mut bytes = vec![0; count];
-    getrandom::fill(&mut bytes).map_err(|_| {
-        TrailError::new(TrailErrorCode::Internal, "The host could not produce random bytes.")
-    })?;
+    getrandom::fill(&mut bytes)
+        .map_err(|_| TrailError::new(TrailErrorCode::Internal, "The host could not produce random bytes."))?;
     Ok(bytes)
 }
 
@@ -235,8 +234,8 @@ fn keyed(secret: &[u8]) -> Result<Hmac<Sha256>, AndroidRunnerError> {
 }
 
 fn signature(claims: &AndroidRunnerHandshakeClaims, secret: &[u8]) -> Result<Hmac<Sha256>, AndroidRunnerError> {
-    let canonical = canonical_json::to_vec(claims)
-        .map_err(|_| AndroidRunnerError::from(ProtocolError::MalformedFrame))?;
+    let canonical =
+        canonical_json::to_vec(claims).map_err(|_| AndroidRunnerError::from(ProtocolError::MalformedFrame))?;
     let mut mac = keyed(secret)?;
     mac.update(&canonical);
     Ok(mac)
