@@ -538,12 +538,13 @@ impl DaemonApplication {
 
     /// A signal each time the host readiness may read differently: a device appeared or went (the
     /// catalog), another Trail took or let go of one, the adb local-network evidence, a frame
-    /// repair, or one of the signals the daemon was made with. Nothing here is a timer.
+    /// repair, the host's microphone grant, or one of the signals the daemon was made with. Nothing here is a timer.
     pub fn host_readiness_changes(&self) -> EventStream<()> {
         let mut signals = vec![
             self.runtime.device_availability_changes(),
             self.runtime.adb_local_network_evidence_changes(),
             self.frame_repair_signal.changes(None),
+            self.microphone.grant_signal.changes(None),
         ];
         signals.extend(self.readiness_changes.iter().map(|signal| signal.changes(None)));
         merged_signals(signals)

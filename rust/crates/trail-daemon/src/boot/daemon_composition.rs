@@ -58,7 +58,10 @@ use super::ios_platform::{self, IosPlatform, MacMicrophoneRenderer};
 use super::xcode_model_source::{HostDeviceModelSource, XcodeDeviceModelSource};
 use super::{DaemonBootResources, TrailDaemonConfiguration};
 use crate::ios::IosDevices;
-use crate::observations::{DaemonObservationChannelContext, ObservationHub, ObservationTopicRegistry};
+use crate::observations::{
+    DaemonObservationChannelContext, ObservationHub, ObservationPollExceptionEntry, ObservationPollExceptions,
+    ObservationTopicRegistry,
+};
 use crate::transport::{DaemonOperations, RemoteHostTransport, RemoteHostTransportOptions};
 use crate::wire::ForeignWatchStreamRelay;
 
@@ -241,6 +244,8 @@ impl DaemonComposition {
         {
             application.device_model_source = Arc::new(android_models);
         }
+        application.poll_exceptions =
+            ObservationPollExceptions::ALL.iter().map(ObservationPollExceptionEntry::report).collect();
         application.crash_evidence_providers = platforms.crash_evidence_providers;
         application.platform_setup_providers = vec![android_platform_setup(data_directory, platforms.emulator)];
         #[cfg(target_os = "macos")]
