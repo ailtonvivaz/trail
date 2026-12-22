@@ -122,6 +122,12 @@ pub fn host_readiness(
     let ios: Vec<_> = provider.probes.into_iter().filter(|probe| probe.platform == api::DevicePlatform::Ios).collect();
     own.can_use_trail |= ios.iter().any(|probe| probe.status == api::HostReadinessStatus::Ready);
     own.probes.extend(ios);
+    // Clients refuse a report in another order: iOS first, then by adapter.
+    own.probes.sort_by(|left, right| {
+        let key =
+            |probe: &api::HostReadinessProbe| (probe.platform != api::DevicePlatform::Ios, probe.adapter_id.clone());
+        key(left).cmp(&key(right))
+    });
     own.configuration_required = Some(
         !own.probes.is_empty()
             && own.probes.iter().all(|probe| probe.status == api::HostReadinessStatus::NotConfigured),
@@ -182,4 +188,44 @@ fn connection(source: &api::PhysicalDeviceConnection) -> TrailResult<PhysicalDev
         source.wireless_set_up,
         source.network_address.clone(),
     )
+}
+
+#[cfg(test)]
+mod readiness_tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn report(probes: Value) -> api::HostReadinessResponse {
+        serde_json::from_value(json!({
+            "canUseTrail": false,
+            "probes": probes,
+            "metadata": { "correlationId": "corr-1", "protocolVersion": { "major": 0, "minor": 5 } },
+        }))
+        .unwrap()
+    }
+
+    fn probe(adapter: &str, platform: &str, status: &str) -> Value {
+        json!({ "adapterId": adapter, "platform": platform, "status": status, "availableDeviceCount": 0 })
+    }
+
+    #[test]
+    fn readiness_lists_ios_first_and_then_by_adapter() {
+        let own = report(json!([
+            probe("android-device", "android", "unavailable"),
+            probe("android-emulator", "android", "unavailable"),
+        ]));
+        let provider = report(json!([
+            probe("ios-simulator", "ios", "ready"),
+            probe("ios-device", "ios", "unavailable"),
+            probe("android-other", "android", "ready"),
+        ]));
+
+        let merged = host_readiness(own, provider);
+
+        let adapters: Vec<_> = merged.probes.iter().map(|probe| probe.adapter_id.as_str()).collect();
+        assert_eq!(adapters, ["ios-device", "ios-simulator", "android-device", "android-emulator"]);
+        assert!(merged.can_use_trail);
+        assert_eq!(merged.configuration_required, Some(false));
+    }
 }

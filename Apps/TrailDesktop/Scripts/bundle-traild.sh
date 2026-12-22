@@ -14,6 +14,16 @@ DESTINATION_DIR="${TARGET_BUILD_DIR:?TARGET_BUILD_DIR is required}/${EXECUTABLE_
 # person running it from a terminal should never have to wonder which answered. The SwiftPM
 # product keeps its own name; this is the shipped name, and it is temporary.
 HELPERS=(traild:traild trail:trail)
+# With TRAIL_RUST_TRAILD (a build setting: the path of a Rust `traild`), the app ships that daemon as
+# `traild` instead of the Swift one. The app and the CLI start `traild` either way.
+RUST_TRAILD="${TRAIL_RUST_TRAILD:-}"
+if [[ -n "$RUST_TRAILD" ]]; then
+  if [[ ! -x "$RUST_TRAILD" ]]; then
+    echo "TRAIL_RUST_TRAILD is not an executable: $RUST_TRAILD" >&2
+    exit 1
+  fi
+  HELPERS=(trail:trail)
+fi
 
 # Xcode built both products (package `Executables`) as dependencies of the Desktop target. They link
 # TrailKit.framework, which the Desktop target embeds in Contents/Frameworks; their rpath
@@ -44,6 +54,11 @@ for helper in "${HELPERS[@]}"; do
   fi
   install -m 755 "$BIN_DIRECTORY/$product" "$DESTINATION_DIR/${helper##*:}"
 done
+
+if [[ -n "$RUST_TRAILD" ]]; then
+  install -m 755 "$RUST_TRAILD" "$DESTINATION_DIR/traild"
+  HELPERS+=(rust:traild)
+fi
 
 # Proof the install did not land on top of the app: four distinct files, by inode.
 for helper in "${HELPERS[@]}"; do

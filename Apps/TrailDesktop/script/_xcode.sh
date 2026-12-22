@@ -12,6 +12,10 @@ XCODEBUILD_ARGS=(
   -skipPackagePluginValidation
   -skipMacroValidation
 )
+# The app with the Rust daemon: TRAIL_RUST_TRAILD=<path of its traild> build.sh (bundle-traild.sh).
+if [[ -n "${TRAIL_RUST_TRAILD:-}" ]]; then
+  XCODEBUILD_ARGS+=("TRAIL_RUST_TRAILD=$TRAIL_RUST_TRAILD")
+fi
 
 measure_step() {
   local label="$1"
