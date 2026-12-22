@@ -65,12 +65,17 @@ private struct SoundWave: View {
         .task(id: reduceMotion) { await draw() }
     }
 
+    /// In decibels, as one hears: speech from a simulator peaks near -14 dB and quiet sound near -30.
+    private static func height(_ level: Double) -> Double {
+        guard level > 0 else { return 0 }
+        return min(1, max(0, (20 * log10(level) + 50) / 44))
+    }
+
     /// Moves the level the topic last pushed one bar along at each step.
     private func draw() async {
         while !Task.isCancelled {
             let level = sound.level ?? 0
-            // A peak grows faster than it sounds: its root reads closer to what one hears.
-            let next = reduceMotion ? (level > 0 ? Self.still : Self.still.map { _ in 0 }) : heights.dropFirst() + [level.squareRoot()]
+            let next = reduceMotion ? (level > 0 ? Self.still : Self.still.map { _ in 0 }) : heights.dropFirst() + [Self.height(level)]
             if next != heights {
                 withAnimation(reduceMotion ? nil : .linear(duration: 0.1)) { heights = next }
             }
