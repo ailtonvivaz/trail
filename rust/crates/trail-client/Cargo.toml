@@ -23,6 +23,7 @@ bytes = "1"
 flate2 = "1"
 futures-util.workspace = true
 hyper = { version = "1", features = ["client", "http1"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 http-body-util = "0.1"
 percent-encoding.workspace = true

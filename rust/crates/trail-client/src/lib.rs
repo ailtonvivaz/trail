@@ -18,6 +18,7 @@ mod action_batch_variables;
 mod application_install_launch;
 mod error_guidance;
 mod error_report;
+mod facade;
 mod network_body_decoder;
 mod network_traffic_relaunch;
 mod progress;
@@ -26,6 +27,7 @@ mod timing;
 mod channel;
 pub mod logs;
 pub mod network_events;
+mod screen_image;
 pub mod session_hold;
 
 pub use action_batch_variables::{TrailActionBatchStep, TrailActionBatchVariables};
@@ -34,6 +36,7 @@ pub use client::{TrailClient, TrailClientConfiguration, session_device_selector}
 pub use error::{TrailClientError, TrailClientErrorCode, TrailClientResult};
 pub use error_guidance::{Surface, TrailClientErrorGuidance};
 pub use error_report::{Line, TrailErrorReport};
+pub use facade::{InputOptions, ShutdownProgress};
 pub use identity::{ClientIdentityDetector, ClientParentProcess, KnownAgent, TrailClientIdentity};
 pub use lifecycle::{DaemonStatus, RunningDaemon};
 pub use network_body_decoder::{NetworkBodyDecoder, NetworkDecodedBody};
@@ -57,3 +60,8 @@ pub use channel::ChannelEvents;
 pub use logs::{LogFollow, LogFollowCloser};
 pub use network_events::{NetworkEventStream, NetworkEventStreamCloser};
 pub use session_hold::{SessionHold, SessionHoldReleaser};
+pub use screen_image::{
+    DeliveredScreenImage, LinearRgbMatrix3x3, ScreenCaptureDelivery, ScreenImageFormat, ScreenImageResolution,
+    VisualAccessibilityEffect, VisualAccessibilityLevel, VisualAccessibilityMode, VisualAccessibilitySimulation,
+    reduced,
+};

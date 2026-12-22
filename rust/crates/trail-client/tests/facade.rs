@@ -1,0 +1,361 @@
+//! The typed operations against a fake daemon on a loopback port of its own.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::{TcpListener, TcpStream};
+use trail_api::{ClientKind, ProtocolVersion};
+use trail_client::installation::Notice;
+use trail_client::lifecycle::{LoadedDaemonState, TrailClientDaemonLifecycle};
+use trail_client::{
+    DaemonEndpoint, DaemonStatus, RunningDaemon, TrailClient, TrailClientConfiguration, TrailClientErrorCode as Code,
+    TrailClientResult,
+};
+
+const DEVICE: &str = "ios-simulator:00008150-001A2B3C4D5E6F70";
+const PHYSICAL: &str = "android-device:TESTSERIAL01";
+
+/// What the daemon answers to one request: the status and the JSON body.
+type Answer = (u16, Value);
+type Route = Box<dyn Fn(&str, &Value) -> Answer + Send + Sync>;
+
+#[derive(Debug, Clone)]
+struct Received {
+    path: String,
+    body: Value,
+}
+
+struct FakeDaemon {
+    host: String,
+    received: Arc<Mutex<Vec<Received>>>,
+}
+
+impl FakeDaemon {
+    async fn start(route: impl Fn(&str, &Value) -> Answer + Send + Sync + 'static) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        let received: Arc<Mutex<Vec<Received>>> = Arc::default();
+        let route: Arc<Route> = Arc::new(Box::new(route));
+        let log = received.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(serve(stream, route.clone(), log.clone()));
+            }
+        });
+        Self { host, received }
+    }
+
+    fn paths(&self) -> Vec<String> {
+        self.received.lock().unwrap().iter().map(|request| request.path.clone()).collect()
+    }
+
+    fn bodies(&self, path: &str) -> Vec<Value> {
+        let received = self.received.lock().unwrap();
+        received.iter().filter(|request| request.path == path).map(|request| request.body.clone()).collect()
+    }
+
+    fn client(&self) -> (TrailClient, Arc<Lifecycle>) {
+        let lifecycle = Arc::new(Lifecycle { host: self.host.clone(), calls: Mutex::default() });
+        let configuration = TrailClientConfiguration::new(std::env::temp_dir().join("trail-facade-unused"), None);
+        let client = TrailClient::with_lifecycle(configuration, ClientKind::Cli, "cli-test", lifecycle.clone());
+        (client, lifecycle)
+    }
+}
+
+async fn serve(mut stream: TcpStream, route: Arc<Route>, log: Arc<Mutex<Vec<Received>>>) {
+    let mut buffer = Vec::new();
+    loop {
+        let (head, body) = loop {
+            if let Some(end) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&buffer[..end]).into_owned();
+                let length = head
+                    .lines()
+                    .find_map(|line| line.to_lowercase().strip_prefix("content-length:")?.trim().parse().ok())
+                    .unwrap_or(0usize);
+                if buffer.len() >= end + 4 + length {
+                    let body = serde_json::from_slice(&buffer[end + 4..end + 4 + length]).unwrap_or(Value::Null);
+                    buffer.drain(..end + 4 + length);
+                    break (head, body);
+                }
+            }
+            let mut chunk = [0; 4096];
+            match stream.read(&mut chunk).await {
+                Ok(0) | Err(_) => return,
+                Ok(count) => buffer.extend_from_slice(&chunk[..count]),
+            }
+        };
+        let path = head.split_whitespace().nth(1).unwrap_or_default().to_owned();
+        let (status, answer) = route(&path, &body);
+        log.lock().unwrap().push(Received { path, body });
+        let answer = answer.to_string();
+        let response = format!(
+            "HTTP/1.1 {status} Status\r\nContent-Length: {}\r\nX-Trail-Protocol-Version: {}\r\n\r\n{answer}",
+            answer.len(),
+            ProtocolVersion::CURRENT
+        );
+        if stream.write_all(response.as_bytes()).await.is_err() {
+            return;
+        }
+    }
+}
+
+struct Lifecycle {
+    host: String,
+    calls: Mutex<Vec<&'static str>>,
+}
+
+impl Lifecycle {
+    fn calls(&self) -> Vec<&'static str> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn state(&self) -> LoadedDaemonState {
+        let registry = serde_json::from_value(json!({
+            "schemaVersion": 1,
+            "protocolVersion": ProtocolVersion::CURRENT,
+            "pid": 1,
+            "processStartIdentity": "darwin:1:100:1",
+            "daemonBootId": "boot",
+            "baseUrl": format!("http://{}", self.host),
+            "canonicalHost": self.host,
+            "tokenRelativePath": "credentials/boot.token",
+            "createdAt": "2026-08-07T12:00:00Z",
+            "readyAt": "2026-08-07T12:00:01Z",
+        }))
+        .unwrap();
+        let endpoint = DaemonEndpoint {
+            base_url: format!("http://{}", self.host),
+            canonical_host: self.host.clone(),
+            bearer_token: "secret".to_owned(),
+            daemon_boot_id: "boot".to_owned(),
+            process_id: 1,
+            protocol_version: ProtocolVersion::CURRENT,
+            client_name: None,
+        };
+        LoadedDaemonState { registry, endpoint, notice: None::<Notice> }
+    }
+}
+
+#[async_trait]
+impl TrailClientDaemonLifecycle for Lifecycle {
+    async fn status(&self) -> DaemonStatus {
+        DaemonStatus::Running(RunningDaemon {
+            daemon_boot_id: "boot".to_owned(),
+            process_id: 1,
+            base_url: format!("http://{}", self.host),
+            protocol_version: ProtocolVersion::CURRENT,
+            product_version: None,
+            executable: None,
+        })
+    }
+
+    async fn ensure(&self) -> TrailClientResult<LoadedDaemonState> {
+        self.calls.lock().unwrap().push("ensure");
+        Ok(self.state())
+    }
+
+    async fn existing_endpoint(&self) -> TrailClientResult<Option<LoadedDaemonState>> {
+        self.calls.lock().unwrap().push("existing");
+        Ok(Some(self.state()))
+    }
+}
+
+fn metadata() -> Value {
+    json!({ "protocolVersion": ProtocolVersion::CURRENT, "correlationId": "corr-facade" })
+}
+
+fn device(id: &str, environment: &str, name: &str, state: &str) -> Value {
+    json!({
+        "deviceId": id,
+        "reference": "d1",
+        "platform": if id.starts_with("ios") { "ios" } else { "android" },
+        "environment": environment,
+        "name": name,
+        "runtime": "iOS 27.2",
+        "observedState": state,
+        "sessionReadiness": "notProbed",
+        "observedMonotonicNanoseconds": 45_000_000,
+    })
+}
+
+fn devices() -> Value {
+    json!({
+        "devices": [
+            device(DEVICE, "simulator", "Ada's iPhone", "started"),
+            device(PHYSICAL, "physical", "Grace's Pixel", "started"),
+        ],
+        "diagnostics": [],
+        "metadata": metadata(),
+    })
+}
+
+fn stopped() -> Value {
+    json!({
+        "device": device(DEVICE, "simulator", "Ada's iPhone", "stopped"),
+        "alreadyStopped": false,
+        "metadata": metadata(),
+    })
+}
+
+fn failure(code: &str) -> Value {
+    json!({
+        "ok": false,
+        "error": {
+            "code": code,
+            "message": "The device did not answer.",
+            "retryable": false,
+            "correlationId": "corr-refused",
+            "details": [],
+            "causes": [],
+        },
+    })
+}
+
+/// Devices to list, a daemon that accepts its shutdown, and a stop that fails `failures` times.
+async fn shutting_down(failures: usize) -> FakeDaemon {
+    let failed = Mutex::new(0);
+    FakeDaemon::start(move |path, _| match path {
+        "/v0/devices" => (200, devices()),
+        "/v0/device-stops" => {
+            let mut failed = failed.lock().unwrap();
+            if *failed < failures {
+                *failed += 1;
+                (503, failure("host_transport_unavailable"))
+            } else {
+                (200, stopped())
+            }
+        }
+        _ => (200, json!({ "accepted": true, "daemonBootId": "boot", "metadata": metadata() })),
+    })
+    .await
+}
+
+fn stopped_devices(daemon: &FakeDaemon) -> Vec<Value> {
+    daemon.bodies("/v0/device-stops").into_iter().map(|body| body["deviceId"].clone()).collect()
+}
+
+fn shutdowns(daemon: &FakeDaemon) -> usize {
+    daemon.paths().iter().filter(|path| path.contains("shutdown")).count()
+}
+
+#[tokio::test]
+async fn shutting_down_with_devices_stops_the_virtual_ones_and_leaves_physical_devices_on() {
+    let daemon = shutting_down(0).await;
+    let (client, _) = daemon.client();
+    let result = client.shutdown_daemon_and_devices(None).await.unwrap();
+    assert!(result.is_some_and(|result| result.accepted));
+    assert_eq!(stopped_devices(&daemon), [json!(DEVICE)]);
+    assert_eq!(shutdowns(&daemon), 1);
+}
+
+#[tokio::test]
+async fn a_device_whose_shutdown_fails_once_is_retried_and_the_daemon_still_stops() {
+    let daemon = shutting_down(1).await;
+    let (client, _) = daemon.client();
+    let names: Arc<Mutex<Vec<Vec<String>>>> = Arc::default();
+    let seen = names.clone();
+    let progress = Arc::new(move |shutting: &[String]| seen.lock().unwrap().push(shutting.to_vec()));
+    client.shutdown_daemon_and_devices(Some(progress)).await.unwrap();
+    assert_eq!(stopped_devices(&daemon).len(), 2);
+    assert_eq!(shutdowns(&daemon), 1);
+    assert_eq!(*names.lock().unwrap(), [vec!["Ada's iPhone".to_owned()], Vec::new()]);
+}
+
+#[tokio::test]
+async fn a_device_that_still_fails_is_named_and_the_daemon_stays_up() {
+    let daemon = shutting_down(2).await;
+    let (client, _) = daemon.client();
+    let error = client.shutdown_daemon_and_devices(None).await.unwrap_err();
+    assert_eq!(error.code, Code::HostTransportUnavailable);
+    assert_eq!(error.message, "These devices did not shut down, so the Trail daemon is still running: Ada's iPhone.");
+    assert_eq!(error.detail_value("failedDevice"), Some("Ada's iPhone"));
+    assert_eq!(error.detail_value("failedDeviceId"), Some(DEVICE));
+    assert_eq!(shutdowns(&daemon), 0);
+}
+
+#[tokio::test]
+async fn an_invalid_identity_or_application_fails_before_the_daemon_is_started() {
+    let daemon = FakeDaemon::start(|_, _| (500, failure("internal"))).await;
+    let (client, lifecycle) = daemon.client();
+    let error = client.start_device("", false).await.unwrap_err();
+    assert_eq!((error.code, error.detail_value("field")), (Code::InvalidArgument, Some("deviceId")));
+    let error = client.capture_perception_snapshot(DEVICE, Some("com example")).await.unwrap_err();
+    assert_eq!(error.message, "The application ID is invalid.");
+    let error = client.open_url(DEVICE, "/no/scheme").await.unwrap_err();
+    assert_eq!(error.message, "Application URL must be absolute and include a scheme.");
+    let action = trail_client_models::InputAction::Physical(trail_client_models::PhysicalInputAction::Tap {
+        point: trail_client_models::NormalizedPoint::new(0.5, 0.5).unwrap(),
+    });
+    let error = client
+        .perform_input(DEVICE, action, trail_client_models::InputCompletionPolicy::dispatch(), true, None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.message, "scrollIntoView only applies to an element action.");
+    assert_eq!(lifecycle.calls(), Vec::<&str>::new());
+}
+
+#[tokio::test]
+async fn starting_a_device_sends_cold_boot_only_when_asked() {
+    let daemon = FakeDaemon::start(|_, _| {
+        let device = device(DEVICE, "simulator", "Ada's iPhone", "started");
+        (200, json!({ "device": device, "alreadyStarted": true, "metadata": metadata() }))
+    })
+    .await;
+    let (client, _) = daemon.client();
+    assert!(client.start_device(DEVICE, false).await.unwrap().already_started);
+    client.start_device(DEVICE, true).await.unwrap();
+    assert_eq!(
+        daemon.bodies("/v0/device-starts"),
+        [json!({ "deviceId": DEVICE }), json!({ "deviceId": DEVICE, "coldBoot": true })]
+    );
+}
+
+#[tokio::test]
+async fn an_install_forwards_the_standardized_path() {
+    let daemon = FakeDaemon::start(|_, _| {
+        (
+            200,
+            json!({
+                "operation": "install",
+                "deviceId": DEVICE,
+                "sessionId": "session-1",
+                "generation": 1,
+                "sequence": 1,
+                "metadata": metadata(),
+            }),
+        )
+    })
+    .await;
+    let (client, _) = daemon.client();
+    client.install_application(DEVICE, Path::new("/Users/dev/build/../Example.apk")).await.unwrap();
+    let sent = &daemon.bodies("/v0/application-operations")[0];
+    assert_eq!(sent["bundlePath"], json!("/Users/dev/Example.apk"));
+    assert_eq!(sent["operation"], json!("install"));
+    assert_eq!(sent["clientInstanceId"], json!("cli-test"));
+}
+
+#[tokio::test]
+async fn a_batch_step_goes_on_the_wire_as_the_same_json_object_and_empty_secrets_are_left_out() {
+    let daemon = FakeDaemon::start(|_, body| {
+        let result = json!({
+            "batchId": body["batchId"],
+            "deviceId": DEVICE,
+            "verdict": "passed",
+            "startedAt": "2026-08-07T12:00:00Z",
+            "steps": [],
+        });
+        (200, json!({ "result": result, "metadata": metadata() }))
+    })
+    .await;
+    let (client, _) = daemon.client();
+    let step = BTreeMap::from([("tap".to_owned(), json!({ "query": "Continue" }))]);
+    let result = client.run_action_batch(DEVICE, &[step], &BTreeMap::new(), "batch-1", false).await.unwrap();
+    assert_eq!(result.batch_id, "batch-1");
+    let sent = &daemon.bodies("/v0/action-batches")[0];
+    assert_eq!(sent["steps"], json!([{ "tap": { "query": "Continue" } }]));
+    assert_eq!(sent.get("secrets"), None);
+}

@@ -1,0 +1,111 @@
+//! The typed operations of a client: validate, build the request, call the daemon, map the answer.
+//! Generated wire types stop here, except for the few contract enums a caller passes straight through.
+
+mod action_batch;
+mod client;
+mod device_drivers;
+mod device_use;
+mod host_operations;
+mod progress;
+
+pub use client::InputOptions;
+pub use host_operations::ShutdownProgress;
+
+use std::convert::Infallible;
+
+use trail_base::TrailErrorCode;
+use trail_client_models::{PerceptionProjection, PerceptionSnapshot};
+
+use crate::channel::{model_error, require_resolved_device_id};
+use crate::{TrailClient, TrailClientError, TrailClientResult};
+
+/// Sends one REST operation through `TrailClient::call`, so it gets the ready daemon, the single
+/// credential refresh and the timing of every other call.
+macro_rules! send {
+    ($client:expr, $operation:ident, $body:expr) => {{
+        let body = $body;
+        $client
+            .call(|wire| {
+                let body = &body;
+                async move { wire.$operation(body).await }
+            })
+            .await?
+    }};
+    ($client:expr, $operation:ident) => {
+        $client.call(|wire| async move { wire.$operation().await }).await?
+    };
+}
+pub(crate) use send;
+
+/// Why a model refused an answer; a model that takes every answer never does.
+pub(crate) trait Refusal {
+    fn into_client(self) -> TrailClientError;
+}
+
+impl Refusal for trail_client_models::TrailClientError {
+    fn into_client(self) -> TrailClientError {
+        model_error(self)
+    }
+}
+
+impl Refusal for Infallible {
+    fn into_client(self) -> TrailClientError {
+        match self {}
+    }
+}
+
+/// The answer as the client's model; an answer the model refuses is the client's own failure.
+pub(crate) fn mapped<M, W>(answer: W) -> TrailClientResult<M>
+where
+    M: TryFrom<W>,
+    M::Error: Refusal,
+{
+    M::try_from(answer).map_err(Refusal::into_client)
+}
+
+pub(crate) fn invalid_argument(message: impl Into<String>) -> TrailClientError {
+    TrailClientError::new(TrailErrorCode::InvalidArgument, message)
+}
+
+pub(crate) fn protocol_mismatch(message: impl Into<String>) -> TrailClientError {
+    TrailClientError::new(TrailErrorCode::ProtocolMismatch, message)
+}
+
+impl TrailClient {
+    pub(crate) fn validate_operation_identity(&self, device_id: &str) -> TrailClientResult<()> {
+        if device_id.is_empty() {
+            return Err(invalid_argument("The device ID must not be empty.").detail("field", "deviceId"));
+        }
+        if self.client_instance_id.is_empty() {
+            return Err(
+                invalid_argument("The client instance ID must not be empty.").detail("field", "clientInstanceId")
+            );
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_application_identity(&self, application_id: &str) -> TrailClientResult<()> {
+        let blank_or_control = |c: char| c.is_whitespace() || c.is_control() || c == '\u{200B}';
+        if application_id.is_empty() || application_id.len() > 255 || application_id.chars().any(blank_or_control) {
+            return Err(invalid_argument("The application ID is invalid.").detail("field", "applicationId"));
+        }
+        Ok(())
+    }
+}
+
+/// The daemon must answer with the element shape the request selected; a request that names no
+/// projection selects the canonical tree.
+pub(crate) fn require_projection(snapshot: Option<&PerceptionSnapshot>, agent_evidence: bool) -> TrailClientResult<()> {
+    let Some(snapshot) = snapshot else { return Ok(()) };
+    let expected = if agent_evidence { PerceptionProjection::Agent } else { PerceptionProjection::Canonical };
+    if snapshot.projection != expected {
+        return Err(protocol_mismatch("The daemon returned perception in a different projection.")
+            .detail("requested", expected.as_str())
+            .detail("received", snapshot.projection.as_str()));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_resolved_device_id(device_id: &str, context: &str) -> TrailClientResult<()> {
+    require_resolved_device_id(device_id, context)
+}
