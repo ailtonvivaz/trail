@@ -1,5 +1,6 @@
 //! A host command that could not run, as the Trail error its caller returns.
 
+use trail_android::DisplayReadError;
 use trail_android::command::{CommandError, CommandErrorKind};
 use trail_base::{TrailError, TrailErrorCode};
 
@@ -18,4 +19,12 @@ pub(crate) fn command_failure(error: &CommandError, operation: &'static str) -> 
         .retryable(retryable)
         .detail("operation", operation)
         .detail("executorCode", error.code())
+}
+
+/// A failed display read as the Trail error its caller returns.
+pub(crate) fn display_read_error(error: DisplayReadError) -> TrailError {
+    match error {
+        DisplayReadError::Command(error) => command_failure(&error, "android-display-geometry"),
+        DisplayReadError::Trail(error) => error,
+    }
 }

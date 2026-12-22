@@ -4,19 +4,25 @@
 
 mod android_emulator_camera_scene;
 mod android_emulator_configuration;
+mod android_emulator_device_provider;
 mod android_emulator_input_driver;
 mod android_emulator_launcher;
+mod android_emulator_session_connection;
 mod android_emulator_session_emulator_connection;
 mod command_failure;
+mod device_art;
 mod files;
-pub mod fold;
+mod fold;
 #[cfg(test)]
 mod test_support;
 mod text;
 
 pub use android_emulator_camera_scene::*;
 pub use android_emulator_configuration::*;
+pub use android_emulator_device_provider::*;
 pub use android_emulator_input_driver::*;
 pub use android_emulator_launcher::*;
+pub use android_emulator_session_connection::*;
 pub use android_emulator_session_emulator_connection::*;
+pub use device_art::*;
 pub use fold::*;

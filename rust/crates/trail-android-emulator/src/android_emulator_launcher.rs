@@ -6,6 +6,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
+use trail_android::command::mdns_overrides;
 use trail_android::log::DEVICE as LOG;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_logging::LogValue;
@@ -112,7 +113,8 @@ impl AndroidEmulatorLaunching for LocalAndroidEmulatorLauncher {
         );
         let mut command =
             tokio::process::Command::from(trail_host::process::detached_command(executable_path.as_os_str()));
-        command.args(&arguments).stdin(Stdio::null());
+        // The Emulator starts an adb server when it finds none.
+        command.args(&arguments).envs(mdns_overrides()).stdin(Stdio::null());
         // The Emulator says whether it restored the snapshot on its own output; a file beside the
         // AVD keeps that for `restored_snapshot` (no log file: the output is dropped).
         let log = AndroidEmulatorQuickbootSnapshot::log_url(avd_name, &self.avd_home);

@@ -54,3 +54,33 @@ impl CommandRunner for LockedADBExecutor {
         })
     }
 }
+
+/// Answers each manifest path with fixed bytes and records what was asked.
+pub(crate) struct StaticArtFetcher {
+    files: std::collections::HashMap<String, Vec<u8>>,
+    requested: Mutex<Vec<String>>,
+}
+
+impl StaticArtFetcher {
+    pub(crate) fn new(files: std::collections::HashMap<String, Vec<u8>>) -> Self {
+        Self { files, requested: Mutex::default() }
+    }
+
+    pub(crate) fn requested(&self) -> Vec<String> {
+        locked(&self.requested).clone()
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::AndroidDeviceArtFetching for StaticArtFetcher {
+    async fn fetch(&self, url: &str) -> Result<Vec<u8>, crate::AndroidDeviceArtError> {
+        locked(&self.requested).push(url.to_owned());
+        let path = reqwest::Url::parse(url).map(|url| url.path().to_owned()).unwrap_or_default();
+        let path = path
+            .split("/device-art-resources/")
+            .last()
+            .and_then(|rest| rest.split_once('/').map(|(_, path)| path.to_owned()).or(Some(rest.to_owned())))
+            .unwrap_or_default();
+        self.files.get(&path).cloned().ok_or(crate::AndroidDeviceArtError::HttpStatus(404))
+    }
+}
