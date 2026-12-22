@@ -14,6 +14,7 @@ use trail_runtime::SessionOwnerRequest;
 use trail_session::DeviceSessionAccess;
 
 use super::DaemonRuntimeService;
+use crate::DaemonReactNativeInspector;
 use crate::daemon_java_script_logs::LOG as JAVASCRIPT_LOG;
 
 impl DaemonRuntimeService {
@@ -105,6 +106,11 @@ impl DaemonRuntimeService {
             Ok(self.react_native.locate(application_id, &access).await?.status)
         })
         .await
+    }
+
+    /// The React Native apps of the devices, for a reader that holds its own Session.
+    pub fn react_native_inspector(&self) -> &DaemonReactNativeInspector {
+        &self.react_native
     }
 
     /// Signals when an app is displaced by another debugger or taken back by a reconnect.

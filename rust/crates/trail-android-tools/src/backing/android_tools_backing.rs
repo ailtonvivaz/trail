@@ -24,15 +24,21 @@ use trail_base::{
     TrailErrorCode, TrailResult,
 };
 use trail_device::{DeviceRestoreKey, DeviceRestoreLifetime, DiagnosticField, SafeDiagnostic};
-use trail_diagnostics::{LogsToolProvider, PerformanceSamplingCoordinator, PerformanceToolProvider};
+use trail_diagnostics::{
+    AppDataChangeObserving, AppDataToolProvider, LogsToolProvider, PerformanceSamplingCoordinator,
+    PerformanceToolProvider,
+};
 use trail_logging::{Area, LogValue, Logger};
 use trail_react_native::ReactNativeToolProvider;
 use trail_runtime::{ConfirmableEffect, ConfirmationRequest, SessionCallConfirmation};
 use trail_tools::{
-    ClipboardToolProvider, PermissionsChangeObserving, PermissionsToolProvider, RegionalToolProvider,
-    ToolCapabilityAvailability, ToolCapabilityId, ToolCapabilityStatus, ToolOperationAvailability, ToolProvider,
-    ToolSessionContext,
+    AccessibilityToolProvider, ClipboardToolProvider, PermissionsChangeObserving, PermissionsToolProvider,
+    RegionalToolProvider, ScreenReaderSpeechChangeObserving, ScreenReaderToolProvider, ToolCapabilityAvailability,
+    ToolCapabilityId, ToolCapabilityStatus, ToolOperationAvailability, ToolProvider, ToolSessionContext,
 };
+
+use crate::accessibility::AndroidAccessibilitySettingsRestoreStore;
+use crate::screen_reader::AndroidScreenReaderRestoreStore;
 
 static LOG: Logger = Logger::new(Area::Android, "environment");
 
@@ -106,6 +112,10 @@ pub struct AndroidToolsBacking<P> {
     pub command_runner: SharedCommandRunner,
     pub policy: AndroidToolsPolicy,
     pub performance_sampling: Arc<PerformanceSamplingCoordinator>,
+    /// What each Session found before it changed an accessibility setting.
+    pub accessibility_restore_store: Arc<AndroidAccessibilitySettingsRestoreStore>,
+    /// The TalkBack settings Trail changed, given back when it turns TalkBack off.
+    pub screen_reader_restore_store: Arc<AndroidScreenReaderRestoreStore>,
     /// The adb server's device-list change signal (one fresh stream per call): what wakes the log
     /// follow's boot fence. Where it gives no signal (tests, adb server away) the fence's safety
     /// interval is what notices a changed instance.
@@ -123,6 +133,8 @@ impl<P> Clone for AndroidToolsBacking<P> {
             command_runner: self.command_runner.clone(),
             policy: self.policy,
             performance_sampling: self.performance_sampling.clone(),
+            accessibility_restore_store: self.accessibility_restore_store.clone(),
+            screen_reader_restore_store: self.screen_reader_restore_store.clone(),
             device_changes: self.device_changes.clone(),
             log_follower: self.log_follower.clone(),
             clock: self.clock.clone(),
@@ -159,6 +171,8 @@ impl<P: AndroidToolsPlatform> AndroidToolsBacking<P> {
             command_runner,
             policy: AndroidToolsPolicy::default(),
             performance_sampling: Arc::default(),
+            accessibility_restore_store: Arc::default(),
+            screen_reader_restore_store: Arc::default(),
             device_changes: adb_device_changes(),
             log_follower: Arc::new(AndroidSubprocessLogFollower),
             clock: Arc::new(ContinuousRuntimeClock),
@@ -454,6 +468,11 @@ impl<P: AndroidToolsPlatform> Capabilities for AndroidToolsBacking<P> {
         request.offer::<dyn PermissionsToolProvider>(|| self.clone());
         request.offer::<dyn PermissionsChangeObserving>(|| self.clone());
         request.offer::<dyn RegionalToolProvider>(|| self.clone());
+        request.offer::<dyn AppDataToolProvider<ToolSessionContext>>(|| self.clone());
+        request.offer::<dyn AppDataChangeObserving<ToolSessionContext>>(|| self.clone());
+        request.offer::<dyn AccessibilityToolProvider>(|| self.clone());
+        request.offer::<dyn ScreenReaderToolProvider>(|| self.clone());
+        request.offer::<dyn ScreenReaderSpeechChangeObserving>(|| self.clone());
         P::offer(&self, request);
     }
 }

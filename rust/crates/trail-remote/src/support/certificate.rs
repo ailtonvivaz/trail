@@ -7,29 +7,29 @@ use crate::support::dates;
 use crate::support::der::{self, Identifier, Reader, oid};
 
 /// `digitalSignature`, the first bit of a KeyUsage.
-pub(crate) const DIGITAL_SIGNATURE: u8 = 0x80;
+pub const DIGITAL_SIGNATURE: u8 = 0x80;
 /// `keyCertSign`, the sixth bit.
-pub(crate) const KEY_CERT_SIGN: u8 = 0x04;
+pub const KEY_CERT_SIGN: u8 = 0x04;
 /// `cRLSign`, the seventh bit.
-pub(crate) const CRL_SIGN: u8 = 0x02;
+pub const CRL_SIGN: u8 = 0x02;
 
 /// What a certificate says before it is signed.
-pub(crate) struct CertificateFields<'a> {
+pub struct CertificateFields<'a> {
     /// The serial number's big-endian magnitude.
-    pub(crate) serial_number: &'a [u8],
-    pub(crate) not_before: SystemTime,
-    pub(crate) not_after: SystemTime,
+    pub serial_number: &'a [u8],
+    pub not_before: SystemTime,
+    pub not_after: SystemTime,
     /// The issuer's Name, DER.
-    pub(crate) issuer: &'a [u8],
+    pub issuer: &'a [u8],
     /// The subject's Name, DER.
-    pub(crate) subject: &'a [u8],
-    pub(crate) subject_public_key_info: &'a [u8],
+    pub subject: &'a [u8],
+    pub subject_public_key_info: &'a [u8],
     /// Each extension, DER.
-    pub(crate) extensions: &'a [Vec<u8>],
+    pub extensions: &'a [Vec<u8>],
 }
 
 /// A Name of a single common name, as a UTF8String.
-pub(crate) fn common_name(name: &str) -> Vec<u8> {
+pub fn common_name(name: &str) -> Vec<u8> {
     der::sequence(&[&der::set(&[&der::sequence(&[
         &der::object_identifier_encoding(oid::COMMON_NAME),
         &der::encode(der::UTF8_STRING, name.as_bytes()),
@@ -47,25 +47,25 @@ fn extension(identifier: &[u8], critical: bool, value: &[u8]) -> Vec<u8> {
 }
 
 /// The critical BasicConstraints of an authority that issues only end-entity certificates.
-pub(crate) fn authority_basic_constraints(maximum_path_length: u8) -> Vec<u8> {
+pub fn authority_basic_constraints(maximum_path_length: u8) -> Vec<u8> {
     let value = der::sequence(&[&der::boolean_true(), &der::small_integer_encoding(maximum_path_length)]);
     extension(oid::BASIC_CONSTRAINTS, true, &value)
 }
 
 /// The critical BasicConstraints of a certificate that is no authority: `cA` left at its default.
-pub(crate) fn end_entity_basic_constraints() -> Vec<u8> {
+pub fn end_entity_basic_constraints() -> Vec<u8> {
     extension(oid::BASIC_CONSTRAINTS, true, &der::sequence(&[]))
 }
 
 /// A critical KeyUsage of the bits in `usage` (the first eight bits only), its unused bits the
 /// trailing zeros.
-pub(crate) fn key_usage(usage: u8) -> Vec<u8> {
+pub fn key_usage(usage: u8) -> Vec<u8> {
     let unused_bits = u8::try_from(usage.trailing_zeros()).unwrap_or(0);
     extension(oid::KEY_USAGE, true, &der::bit_string_encoding(unused_bits, &[usage]))
 }
 
 /// A non-critical ExtendedKeyUsage of `purposes`, in order.
-pub(crate) fn extended_key_usage(purposes: &[&[u8]]) -> Vec<u8> {
+pub fn extended_key_usage(purposes: &[&[u8]]) -> Vec<u8> {
     let identifiers: Vec<Vec<u8>> = purposes.iter().map(|purpose| der::object_identifier_encoding(purpose)).collect();
     let parts: Vec<&[u8]> = identifiers.iter().map(Vec::as_slice).collect();
     extension(oid::EXTENDED_KEY_USAGE, false, &der::sequence(&parts))
@@ -73,7 +73,7 @@ pub(crate) fn extended_key_usage(purposes: &[&[u8]]) -> Vec<u8> {
 
 /// The TBSCertificate of a version 3 certificate signed with ECDSA over SHA-256; `None` when a
 /// date has no certificate time.
-pub(crate) fn tbs_certificate(fields: &CertificateFields<'_>) -> Option<Vec<u8>> {
+pub fn tbs_certificate(fields: &CertificateFields<'_>) -> Option<Vec<u8>> {
     let time = |date: SystemTime| -> Option<Vec<u8>> {
         let (tag, text) = dates::certificate_time(dates::certificate_seconds(date))?;
         Some(der::encode(tag, text.as_bytes()))
@@ -93,7 +93,7 @@ pub(crate) fn tbs_certificate(fields: &CertificateFields<'_>) -> Option<Vec<u8>>
 }
 
 /// The certificate of `tbs` and its DER ECDSA signature.
-pub(crate) fn signed_certificate(tbs: &[u8], signature: &[u8]) -> Vec<u8> {
+pub fn signed_certificate(tbs: &[u8], signature: &[u8]) -> Vec<u8> {
     der::sequence(&[tbs, &ecdsa_with_sha256(), &der::bit_string_encoding(0, signature)])
 }
 
@@ -103,18 +103,18 @@ fn ecdsa_with_sha256() -> Vec<u8> {
 
 /// The parts of a certificate the identity compares and checks.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CertificateParts {
+pub struct CertificateParts {
     /// The subject's Name, DER.
-    pub(crate) subject: Vec<u8>,
+    pub subject: Vec<u8>,
     /// The issuer's Name, DER.
-    pub(crate) issuer: Vec<u8>,
-    pub(crate) subject_public_key_info: Vec<u8>,
-    pub(crate) not_before: SystemTime,
-    pub(crate) not_after: SystemTime,
+    pub issuer: Vec<u8>,
+    pub subject_public_key_info: Vec<u8>,
+    pub not_before: SystemTime,
+    pub not_after: SystemTime,
 }
 
 /// The parts of a DER certificate; `None` when the bytes are not exactly one certificate.
-pub(crate) fn read_certificate(certificate_der: &[u8]) -> Option<CertificateParts> {
+pub fn read_certificate(certificate_der: &[u8]) -> Option<CertificateParts> {
     let (rest, certificate) = x509_parser::parse_x509_certificate(certificate_der).ok()?;
     if !rest.is_empty() {
         return None;

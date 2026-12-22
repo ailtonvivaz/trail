@@ -20,10 +20,16 @@ use trail_base::{
 };
 use trail_device::{DiagnosticField, SafeDiagnostic};
 use trail_location::LocationToolProvider;
-use trail_tools::{ToolCapabilityAvailability, ToolSessionContext};
+use trail_tools::{
+    BiometricsToolProvider, CameraToolProvider, NetworkToolProvider, ToolCapabilityAvailability, ToolSessionContext,
+};
 
 use super::{AndroidCameraDiscoveryLocator, AndroidCameraEmulatorLocating};
-use crate::backing::{AndroidToolsBacking, AndroidToolsPlatform};
+use crate::backing::{AndroidToolsBacking, AndroidToolsPlatform, AndroidToolsPolicy};
+use crate::biometrics::AndroidFingerprintPacer;
+use crate::camera::AndroidCameraRegistry;
+use crate::network::AndroidNetworkCoordinator;
+use crate::screen_reader::AndroidScreenReaderRestoreStore;
 
 const PROVIDER_ID: &str = "android-emulator-tools";
 
@@ -32,6 +38,9 @@ pub struct AndroidEmulatorPlatform {
     pub configuration: AndroidEmulatorConfiguration,
     pub(crate) tools: Option<HostToolResolution>,
     instance_resolver: Option<EmulatorInstanceResolver<SharedCommandRunner>>,
+    pub camera_registry: AndroidCameraRegistry,
+    pub(crate) fingerprint_pacer: AndroidFingerprintPacer,
+    pub(crate) network: Option<Arc<AndroidNetworkCoordinator>>,
     /// How Trail reaches each running Emulator's own control endpoint (gRPC).
     pub emulator_locator: Arc<dyn AndroidCameraEmulatorLocating>,
 }
@@ -82,13 +91,24 @@ impl AndroidEmulatorPlatform {
             }
         };
         let adb = tools.as_ref().map(|tools| tools.adb.executable_path.clone());
+        let screen_reader_restore_store =
+            Arc::new(AndroidScreenReaderRestoreStore::in_data_directory(&configuration.data_directory));
+        let camera_registry = AndroidCameraRegistry::new(&configuration, emulator_locator.clone());
         let platform = Self {
+            camera_registry,
+            fingerprint_pacer: AndroidFingerprintPacer::default(),
             configuration,
             instance_resolver: adb.as_ref().map(|adb| EmulatorInstanceResolver::new(adb, command_runner.clone())),
+            network: adb.as_ref().map(|adb| {
+                let timeout = AndroidToolsPolicy::default().command_timeout;
+                Arc::new(AndroidNetworkCoordinator::new(adb, command_runner.clone(), timeout))
+            }),
             tools,
             emulator_locator,
         };
-        AndroidToolsBacking::new(platform, adb, diagnostic, command_runner)
+        let mut provider = AndroidToolsBacking::new(platform, adb, diagnostic, command_runner);
+        provider.screen_reader_restore_store = screen_reader_restore_store;
+        provider
     }
 }
 
@@ -179,9 +199,15 @@ impl AndroidToolsPlatform for AndroidEmulatorPlatform {
         let runner = tools.runner_tools_readiness(context).await?;
         // Every capability's entry goes here, in the catalog's order.
         let mut catalog = tools.observability_capabilities();
+        catalog.push(tools.screen_reader_capability(runner.talkback_installed));
+        catalog.push(tools.accessibility_capability(runner.accessibility));
         catalog.push(tools.clipboard_capability(runner.clipboard, runner.clipboard_write));
         catalog.push(tools.location_capability());
         catalog.push(tools.permissions_capability());
+        catalog.push(tools.app_data_capability());
+        catalog.push(tools.network_capability());
+        catalog.push(tools.biometrics_capability());
+        catalog.push(tools.camera_capability());
         catalog.push(tools.regional_capability(runner.regional));
         Ok(catalog)
     }
@@ -189,5 +215,8 @@ impl AndroidToolsPlatform for AndroidEmulatorPlatform {
     /// The Emulator's own tools are offered here.
     fn offer(tools: &Arc<AndroidEmulatorToolsProvider>, request: &mut CapabilityRequest) {
         request.offer::<dyn LocationToolProvider>(|| tools.clone());
+        request.offer::<dyn NetworkToolProvider>(|| tools.clone());
+        request.offer::<dyn BiometricsToolProvider>(|| tools.clone());
+        request.offer::<dyn CameraToolProvider>(|| tools.clone());
     }
 }

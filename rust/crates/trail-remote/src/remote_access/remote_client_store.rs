@@ -96,7 +96,9 @@ impl RemoteClientStore {
         let mut state = self.state();
         self.load_if_needed(&mut state)?;
         let mut records: Vec<RemoteClientRecord> = state.records.values().cloned().collect();
-        records.sort_by(|left, right| left.paired_at.cmp(&right.paired_at).then_with(|| left.client_id.cmp(&right.client_id)));
+        records.sort_by(|left, right| {
+            left.paired_at.cmp(&right.paired_at).then_with(|| left.client_id.cmp(&right.client_id))
+        });
         Ok(records)
     }
 
@@ -211,9 +213,12 @@ impl RemoteClientStore {
     }
 
     fn read_record(&self, path: &Path, name: &str) -> Result<RemoteClientRecord, &'static str> {
-        let data = DaemonSecureFile::read_user_only(path, Self::MAXIMUM_FILE_BYTES).map_err(|_| "DaemonInfrastructureError")?;
+        let data = DaemonSecureFile::read_user_only(path, Self::MAXIMUM_FILE_BYTES)
+            .map_err(|_| "DaemonInfrastructureError")?;
         let record: RemoteClientRecord = serde_json::from_slice(&data).map_err(|_| "DecodingError")?;
-        if self.file(&record.client_id).file_name().map(|file| file.to_string_lossy().into_owned()).as_deref() != Some(name) {
+        if self.file(&record.client_id).file_name().map(|file| file.to_string_lossy().into_owned()).as_deref()
+            != Some(name)
+        {
             return Err("DaemonInfrastructureError");
         }
         Ok(record)
@@ -228,8 +233,10 @@ impl RemoteClientStore {
 
     fn file(&self, client_id: &str) -> PathBuf {
         // Client IDs are daemon-made (`client-<hex>`); never a path from the wire.
-        let safe: String =
-            client_id.chars().filter(|character| character.is_alphabetic() || character.is_numeric() || *character == '-').collect();
+        let safe: String = client_id
+            .chars()
+            .filter(|character| character.is_alphabetic() || character.is_numeric() || *character == '-')
+            .collect();
         self.directory.join(format!("{safe}.json"))
     }
 }

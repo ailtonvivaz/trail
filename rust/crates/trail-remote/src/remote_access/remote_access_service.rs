@@ -19,8 +19,8 @@ use crate::remote_access::daemon_remote_identity::{DaemonRemoteIdentity, DaemonR
 use crate::remote_access::local_network_device_name::LocalNetworkDeviceName;
 use crate::remote_access::remote_client_store::{RemoteClientRecord, RemoteClientStore};
 use crate::remote_access::remote_pairing_coordinator::{
-    RemoteNearbyPairingState, RemotePairingCoordinator, RemotePairingKind, RemotePairingRequest, RemotePairingSecretKind,
-    RemotePairingSession,
+    RemoteNearbyPairingState, RemotePairingCoordinator, RemotePairingKind, RemotePairingRequest,
+    RemotePairingSecretKind, RemotePairingSession,
 };
 use crate::support::dates::{WallClock, system_wall_clock};
 use crate::support::swift_json;
@@ -261,9 +261,8 @@ impl RemoteAccessService {
             (Some(listener), true) => listener.local_network_denied().await,
             _ => false,
         };
-        let pairing_url = session
-            .as_ref()
-            .map(|session| self.pairing_url(session, &identity, settings.port, &addresses));
+        let pairing_url =
+            session.as_ref().map(|session| self.pairing_url(session, &identity, settings.port, &addresses));
         let pending_requests = self.pairing.pending_requests(now);
         let recent_direct_pairings = self
             .pairing
@@ -499,11 +498,8 @@ impl RemoteAccessService {
         let request = self.pairing.begin_allowing(request_id, now)?;
         let allowed = async {
             let client_id = format!("client-{}", random_hex(8)?);
-            let certificate = self.load_identity()?.issue_client_certificate(
-                &request.signing_request_der,
-                &client_id,
-                now,
-            )?;
+            let certificate =
+                self.load_identity()?.issue_client_certificate(&request.signing_request_der, &client_id, now)?;
             let superseded = self.clients.add(RemoteClientRecord {
                 client_id: client_id.clone(),
                 device_name: request.device_name.clone(),
@@ -531,7 +527,8 @@ impl RemoteAccessService {
     }
 
     pub async fn revoke(&self, client_id: &str) -> TrailResult<RemoteAccessSnapshot> {
-        let revoked = self.clients.revoke(client_id).map_err(|error| RemoteAccessFailure::from(error).into_trail_error())?;
+        let revoked =
+            self.clients.revoke(client_id).map_err(|error| RemoteAccessFailure::from(error).into_trail_error())?;
         if !revoked {
             return Err(TrailError::new(TrailErrorCode::TargetNotFound, "No paired device has that ID.")
                 .detail("clientId", client_id));
@@ -553,7 +550,8 @@ impl RemoteAccessService {
             let Some(record) = self.clients.list()?.into_iter().find(|record| record.client_id == client_id) else {
                 return Err(Self::not_paired().into());
             };
-            let certificate = self.load_identity()?.renew_client_certificate(&record.certificate_der, client_id, now)?;
+            let certificate =
+                self.load_identity()?.renew_client_certificate(&record.certificate_der, client_id, now)?;
             // Revoked between the two reads: the new certificate is thrown away, never handed out.
             if self.clients.replace_certificate(client_id, certificate.der.clone())?.is_none() {
                 return Err(Self::not_paired().into());
@@ -606,7 +604,10 @@ impl RemoteAccessService {
                 Err(error)
                     if Self::port_in_use(&error) && attempt < Self::PORT_ATTEMPTS && port < i64::from(u16::MAX) =>
                 {
-                    LOG.notice("Remote access port is in use; trying the next one", &[("port", LogValue::public(port))]);
+                    LOG.notice(
+                        "Remote access port is in use; trying the next one",
+                        &[("port", LogValue::public(port))],
+                    );
                     port += 1;
                     attempt += 1;
                 }
@@ -653,8 +654,10 @@ impl RemoteAccessService {
         if let Some(identity) = &cache.identity {
             return Ok(identity.clone());
         }
-        let loaded =
-            DaemonRemoteIdentity::load_or_create(&self.directory.join(DaemonRemoteIdentity::DIRECTORY_NAME), self.now())?;
+        let loaded = DaemonRemoteIdentity::load_or_create(
+            &self.directory.join(DaemonRemoteIdentity::DIRECTORY_NAME),
+            self.now(),
+        )?;
         cache.identity = Some(loaded.clone());
         Ok(loaded)
     }

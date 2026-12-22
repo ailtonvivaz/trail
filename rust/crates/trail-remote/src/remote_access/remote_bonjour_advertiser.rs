@@ -93,7 +93,8 @@ impl RemoteBonjourReplies {
             RemoteBonjourRegistrationOutcome::Registered => {
                 let was = std::mem::replace(&mut *self.denied.lock().unwrap_or_else(PoisonError::into_inner), false);
                 if was {
-                    self.logger.notice("Remote listener announced on Bonjour again: Local Network permission is back", &[]);
+                    self.logger
+                        .notice("Remote listener announced on Bonjour again: Local Network permission is back", &[]);
                 }
             }
             RemoteBonjourRegistrationOutcome::LocalNetworkDenied => {

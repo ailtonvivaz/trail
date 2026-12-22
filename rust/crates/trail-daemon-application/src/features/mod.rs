@@ -9,5 +9,6 @@ pub(crate) mod microphone;
 pub(crate) mod microphone_driver;
 pub(crate) mod microphone_presets;
 pub(crate) mod network_events;
+pub(crate) mod network_traffic;
 pub(crate) mod platform_setup;
 pub(crate) mod scenario_runs;

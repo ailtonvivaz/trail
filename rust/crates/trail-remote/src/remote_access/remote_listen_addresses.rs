@@ -74,7 +74,10 @@ impl RemoteListenAddresses {
 
     /// True only when a later snapshot of the network differs from the previous one. The first
     /// snapshot is absorbed without a change.
-    pub fn should_emit_change(previous: Option<&RemoteListenPathSignature>, current: &RemoteListenPathSignature) -> bool {
+    pub fn should_emit_change(
+        previous: Option<&RemoteListenPathSignature>,
+        current: &RemoteListenPathSignature,
+    ) -> bool {
         previous.is_some_and(|previous| previous != current)
     }
 

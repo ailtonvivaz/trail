@@ -107,3 +107,114 @@ pub fn microphone_driver_state(
         simulators_without_sound: simulators(simulators_without_sound),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+    use trail_runtime::MicrophoneEvent;
+    use trail_tools::MicrophoneInput;
+
+    use super::*;
+
+    const DEVICE: &str = "ios-simulator:00008150-001A2B3C4D5E6F70";
+    const APP: &str = "com.example.app";
+
+    fn wire<T: serde::Serialize>(value: T) -> Value {
+        serde_json::to_value(value).unwrap()
+    }
+
+    fn speech() -> MicrophoneSelection {
+        let mut selection = MicrophoneSelection::of("speech", Some(APP));
+        selection.text = Some("Hello".to_owned());
+        selection
+    }
+
+    fn state() -> MicrophoneState {
+        MicrophoneState {
+            device_id: DEVICE.to_owned(),
+            supported_sources: vec!["silence".to_owned(), "speech".to_owned()],
+            unsupported_reason: None,
+            source: "speech".to_owned(),
+            application_id: Some(APP.to_owned()),
+            injecting: true,
+            pending: false,
+            permission: "authorized".to_owned(),
+            history: vec![MicrophoneEvent {
+                source: "file".to_owned(),
+                kind: "finished".to_owned(),
+                timestamp: 42.0,
+                duration: Some(1.0),
+                text: None,
+                file_name: Some("test.wav".to_owned()),
+            }],
+            level: Some(0.5),
+            selection: Some(speech()),
+            audio_duration: Some(2.0),
+            inputs: vec![MicrophoneInput { id: "built-in".to_owned(), name: "Built-in".to_owned() }],
+            default_input: Some("built-in".to_owned()),
+        }
+    }
+
+    #[test]
+    fn a_state_keeps_its_selection_history_and_inputs() {
+        let value = wire(microphone_state(&state()).unwrap());
+
+        assert_eq!(value["deviceId"], DEVICE);
+        assert_eq!(value["supportedSources"], json!(["silence", "speech"]));
+        assert_eq!(value["source"], "speech");
+        assert_eq!(value["applicationId"], APP);
+        assert_eq!(value["injecting"], true);
+        assert_eq!(value["selection"], json!({ "source": "speech", "applicationId": APP, "text": "Hello" }));
+        assert_eq!(value["history"][0]["kind"], "finished");
+        assert_eq!(value["history"][0]["fileName"], "test.wav");
+        assert_eq!(value["inputs"], json!([{ "id": "built-in", "name": "Built-in" }]));
+        assert_eq!(value["defaultInput"], "built-in");
+        assert_eq!(value.get("unsupportedReason"), None);
+    }
+
+    #[test]
+    fn a_state_lists_at_most_64_inputs() {
+        let mut many = state();
+        many.inputs =
+            (0..80).map(|index| MicrophoneInput { id: index.to_string(), name: format!("Input {index}") }).collect();
+
+        let value = wire(microphone_state(&many).unwrap());
+
+        assert_eq!(value["inputs"].as_array().unwrap().len(), 64);
+    }
+
+    #[test]
+    fn a_selection_without_an_app_stays_off_the_wire() {
+        assert!(microphone_selection(&MicrophoneSelection::of("silence", None)).is_none());
+    }
+
+    #[test]
+    fn a_preset_names_its_app_and_leaves_out_the_input() {
+        let mut selection = speech();
+        selection.input = Some("built-in".to_owned());
+
+        let value = wire(microphone_preset(APP, "greeting", "Greeting", &selection, true, None));
+
+        assert_eq!(value["selection"], json!({ "source": "speech", "applicationId": APP, "text": "Hello" }));
+        assert_eq!(value["pinned"], true);
+    }
+
+    #[test]
+    fn the_driver_state_carries_its_status_and_the_open_simulators() {
+        let open = [(DEVICE, "iPhone")];
+
+        let value = wire(microphone_driver_state("not_loaded", &open, &[]).unwrap());
+
+        assert_eq!(value["status"], "not_loaded");
+        assert_eq!(value["openSimulators"], json!([{ "deviceId": DEVICE, "name": "iPhone" }]));
+        assert_eq!(value["simulatorsWithoutSound"], json!([]));
+    }
+
+    #[test]
+    fn a_driver_status_outside_the_contract_is_an_internal_error() {
+        let error = microphone_driver_state("notLoaded", &[], &[]).unwrap_err();
+
+        assert_eq!(error.code, TrailErrorCode::Internal);
+        assert_eq!(error.detail_value("value"), Some("notLoaded"));
+    }
+}

@@ -14,8 +14,7 @@ use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 use trail_android::{AndroidMicrophoneChannel, AndroidMicrophoneConnection};
 use trail_base::{
-    DeviceId, DeviceNamespace, EventStream, OwnedTask, SharedClock, TrailError, TrailErrorCode,
-    TrailResult,
+    DeviceId, DeviceNamespace, EventStream, OwnedTask, SharedClock, TrailError, TrailErrorCode, TrailResult,
 };
 use trail_logging::{Area, LogValue, Logger};
 use trail_session::DeviceSessionAccess;

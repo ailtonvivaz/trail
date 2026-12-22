@@ -22,15 +22,11 @@ use trail_tools::ToolSessionContext;
 
 use super::{AndroidLogBackfillParser, AndroidLogFollowLine, AndroidLogcatTime};
 use crate::backing::{AndroidToolsBacking, AndroidToolsPlatform, OBSERVABILITY_LOG as LOG};
-use crate::text::utf8_prefix;
+use crate::text::head;
 
 /// How often the follow's boot fence re-reads the instance with no device-list change: only the net
 /// under adb tracking, which may be away.
 const LOG_FOLLOW_FENCE_SAFETY_INTERVAL: Duration = Duration::from_secs(30);
-
-fn head(text: &str, bytes: usize) -> &str {
-    if text.len() <= bytes { text } else { utf8_prefix(text.as_bytes(), bytes).unwrap_or("") }
-}
 
 fn shell(instance: &AndroidRunningInstance, words: Vec<AndroidShellWord>) -> Vec<String> {
     let mut arguments = vec!["-s".to_owned(), instance.serial.clone()];

@@ -1,8 +1,16 @@
 mod app_data_parsers;
+mod biometrics_provider;
 mod boot_fence;
+mod camera_geometry;
+mod camera_provider;
+mod camera_registry;
+mod camera_storage;
+mod camera_support;
+mod camera_video;
 mod clipboard_provider;
 mod crash_parsing;
 mod emulator_catalog;
+mod fingerprint_pacer;
 mod location_provider;
 mod log_backfill_parser;
 mod logs_provider;

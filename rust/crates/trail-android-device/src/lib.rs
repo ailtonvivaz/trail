@@ -4,6 +4,7 @@
 
 mod android_adb_server_starter;
 mod android_adb_server_steward;
+mod android_device_adapter;
 mod android_device_descriptor_mapper;
 mod android_device_readiness_probe;
 mod android_device_session_connection;
@@ -19,6 +20,7 @@ mod tools;
 
 pub use android_adb_server_starter::*;
 pub use android_adb_server_steward::*;
+pub use android_device_adapter::*;
 pub use android_device_descriptor_mapper::*;
 pub use android_device_readiness_probe::*;
 pub use android_device_session_connection::*;

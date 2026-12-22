@@ -183,16 +183,8 @@ impl<'a> UrlComponents<'a> {
             Some((before, query)) => (before, Some(query)),
             None => (rest, None),
         };
-        let mut components = Self {
-            scheme,
-            user: None,
-            password: None,
-            host: None,
-            port: None,
-            path: String::new(),
-            query,
-            fragment,
-        };
+        let mut components =
+            Self { scheme, user: None, password: None, host: None, port: None, path: String::new(), query, fragment };
         let path = match hierarchy.strip_prefix("//") {
             Some(after) => {
                 let end = after.find('/').unwrap_or(after.len());

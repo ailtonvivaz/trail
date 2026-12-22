@@ -6,13 +6,13 @@
 //! request is read the same way the device's own library reads it.
 
 /// The class bits of an identifier octet.
-pub(crate) const CONTEXT_SPECIFIC: u8 = 0x80;
+pub const CONTEXT_SPECIFIC: u8 = 0x80;
 pub(crate) const CONSTRUCTED: u8 = 0x20;
 
 pub(crate) const BOOLEAN: u8 = 0x01;
 pub(crate) const INTEGER: u8 = 0x02;
 pub(crate) const BIT_STRING: u8 = 0x03;
-pub(crate) const OCTET_STRING: u8 = 0x04;
+pub const OCTET_STRING: u8 = 0x04;
 pub(crate) const NULL: u8 = 0x05;
 pub(crate) const OBJECT_IDENTIFIER: u8 = 0x06;
 pub(crate) const UTF8_STRING: u8 = 0x0C;
@@ -22,7 +22,7 @@ pub(crate) const SEQUENCE: u8 = 0x30;
 pub(crate) const SET: u8 = 0x31;
 
 /// Object identifiers, as their DER contents.
-pub(crate) mod oid {
+pub mod oid {
     pub(crate) const EC_PUBLIC_KEY: &[u8] = &[0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01];
     pub(crate) const PRIME256V1: &[u8] = &[0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07];
     pub(crate) const SECP384R1: &[u8] = &[0x2B, 0x81, 0x04, 0x00, 0x22];
@@ -36,11 +36,11 @@ pub(crate) mod oid {
     pub(crate) const SHA256_WITH_RSA: &[u8] = &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B];
     pub(crate) const SHA384_WITH_RSA: &[u8] = &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0C];
     pub(crate) const SHA512_WITH_RSA: &[u8] = &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0D];
-    pub(crate) const COMMON_NAME: &[u8] = &[0x55, 0x04, 0x03];
+    pub const COMMON_NAME: &[u8] = &[0x55, 0x04, 0x03];
     pub(crate) const BASIC_CONSTRAINTS: &[u8] = &[0x55, 0x1D, 0x13];
     pub(crate) const KEY_USAGE: &[u8] = &[0x55, 0x1D, 0x0F];
     pub(crate) const EXTENDED_KEY_USAGE: &[u8] = &[0x55, 0x1D, 0x25];
-    pub(crate) const SERVER_AUTH: &[u8] = &[0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01];
+    pub const SERVER_AUTH: &[u8] = &[0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01];
     pub(crate) const CLIENT_AUTH: &[u8] = &[0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x02];
 }
 
@@ -110,11 +110,7 @@ impl<'a> Reader<'a> {
             return Err(DerError);
         }
         let header = start.len() - after_length.len();
-        let element = Element {
-            identifier,
-            contents: &after_length[..length],
-            encoded: &start[..header + length],
-        };
+        let element = Element { identifier, contents: &after_length[..length], encoded: &start[..header + length] };
         self.data = &after_length[length..];
         Ok(Some(element))
     }
@@ -278,7 +274,7 @@ pub(crate) fn object_identifier<'a>(element: &Element<'a>) -> DerResult<&'a [u8]
 // MARK: - Writing
 
 /// `tag`, a definite length and `contents`.
-pub(crate) fn encode(tag: u8, contents: &[u8]) -> Vec<u8> {
+pub fn encode(tag: u8, contents: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(contents.len() + 6);
     output.push(tag);
     push_length(&mut output, contents.len());
@@ -301,7 +297,7 @@ pub(crate) fn constructed(tag: u8, parts: &[&[u8]]) -> Vec<u8> {
     encode(tag, &parts.concat())
 }
 
-pub(crate) fn sequence(parts: &[&[u8]]) -> Vec<u8> {
+pub fn sequence(parts: &[&[u8]]) -> Vec<u8> {
     constructed(SEQUENCE, parts)
 }
 
@@ -328,7 +324,7 @@ pub(crate) fn small_integer_encoding(value: u8) -> Vec<u8> {
     unsigned_integer_encoding(&[value])
 }
 
-pub(crate) fn object_identifier_encoding(contents: &[u8]) -> Vec<u8> {
+pub fn object_identifier_encoding(contents: &[u8]) -> Vec<u8> {
     encode(OBJECT_IDENTIFIER, contents)
 }
 

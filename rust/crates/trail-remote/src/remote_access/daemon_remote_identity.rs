@@ -355,7 +355,9 @@ impl DaemonRemoteIdentity {
             },
             &authority_key,
         )?;
-        let made = |der| IdentityCertificate::from_der(der).ok_or(DaemonRemoteIdentityError::Cryptography("read back a certificate"));
+        let made = |der| {
+            IdentityCertificate::from_der(der).ok_or(DaemonRemoteIdentityError::Cryptography("read back a certificate"))
+        };
         Ok(Self {
             state: Arc::new(IdentityState {
                 daemon_id,

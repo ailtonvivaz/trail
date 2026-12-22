@@ -48,3 +48,8 @@ pub(crate) fn utf8_prefix(bytes: &[u8], limit: usize) -> Option<&str> {
         }
     }
 }
+
+/// The start of `text`, at most `bytes` long.
+pub(crate) fn head(text: &str, bytes: usize) -> &str {
+    if text.len() <= bytes { text } else { utf8_prefix(text.as_bytes(), bytes).unwrap_or("") }
+}

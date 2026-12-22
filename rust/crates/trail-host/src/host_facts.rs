@@ -46,6 +46,26 @@ fn host_computer_name() -> Option<String> {
     std::fs::read_to_string("/proc/sys/kernel/hostname").ok()
 }
 
+/// This computer's name on the local network, such as `ada-mac.local`: it stays when the address
+/// changes. `None` when the host does not say.
+pub fn local_host_name() -> Option<String> {
+    let name = host_local_host_name()?;
+    let name = name.trim();
+    (!name.is_empty()).then(|| format!("{name}.local").to_lowercase())
+}
+
+#[cfg(target_os = "macos")]
+fn host_local_host_name() -> Option<String> {
+    let preferences = plist::Value::from_file("/Library/Preferences/SystemConfiguration/preferences.plist").ok()?;
+    let network = preferences.as_dictionary()?.get("System")?.as_dictionary()?.get("Network")?.as_dictionary()?;
+    network.get("HostNames")?.as_dictionary()?.get("LocalHostName")?.as_string().map(str::to_owned)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn host_local_host_name() -> Option<String> {
+    None
+}
+
 /// The text of `<key>key</key><string>…</string>` in an XML property list.
 fn plist_string(text: &str, key: &str) -> Option<String> {
     let marker = format!("<key>{key}</key>");

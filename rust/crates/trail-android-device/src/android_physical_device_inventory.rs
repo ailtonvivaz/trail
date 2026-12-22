@@ -101,7 +101,7 @@ impl AndroidPhysicalDeviceObservation {
     }
 }
 
-fn describe(state: &AdbConnectionState) -> &'static str {
+pub(crate) fn describe(state: &AdbConnectionState) -> &'static str {
     match state {
         AdbConnectionState::Device => "device",
         AdbConnectionState::Offline => "offline",

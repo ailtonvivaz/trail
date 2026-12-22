@@ -18,7 +18,9 @@ path = "src/main.rs"
 
 [dependencies]
 trail-android.workspace = true
+trail-android-device = { path = "../trail-android-device" }
 trail-android-emulator.workspace = true
+trail-android-setup = { path = "../trail-android-setup" }
 trail-android-tools.workspace = true
 trail-api.workspace = true
 trail-base.workspace = true

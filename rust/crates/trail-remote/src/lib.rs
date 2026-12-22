@@ -9,6 +9,17 @@ mod support;
 pub mod testing;
 pub mod trail_remote_pairing;
 
+/// The certificate encoding Trail's own authorities share: this one and the network proxy's.
+pub mod x509 {
+    pub use crate::support::certificate::{
+        CRL_SIGN, CertificateFields, CertificateParts, DIGITAL_SIGNATURE, KEY_CERT_SIGN, authority_basic_constraints,
+        common_name, end_entity_basic_constraints, extended_key_usage, key_usage, read_certificate, signed_certificate,
+        tbs_certificate,
+    };
+    pub use crate::support::der::{CONTEXT_SPECIFIC, OCTET_STRING, encode, object_identifier_encoding, oid, sequence};
+    pub use crate::support::signing_request::p256_subject_public_key_info;
+}
+
 pub use remote_access::daemon_remote_identity::{
     DaemonRemoteIdentity, DaemonRemoteIdentityError, DaemonRemoteIdentityResult, IssuedCertificate,
 };

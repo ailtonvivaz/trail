@@ -28,17 +28,39 @@ impl TrailPaths {
     pub fn new(data_home: impl Into<PathBuf>) -> Self {
         Self { data_home: data_home.into() }
     }
-    pub fn cache(&self) -> PathBuf { self.data_home.join("cache") }
-    pub fn logs(&self) -> PathBuf { self.data_home.join("logs") }
-    pub fn runtime(&self) -> PathBuf { self.data_home.join("runtime") }
-    pub fn captures(&self) -> PathBuf { self.data_home.join("captures") }
-    pub fn network_traffic(&self) -> PathBuf { self.data_home.join("network-traffic") }
-    pub fn certificate_authority(&self) -> PathBuf { self.data_home.join("ca") }
-    pub fn sessions(&self) -> PathBuf { self.data_home.join("sessions") }
-    pub fn diagnostics(&self) -> PathBuf { self.data_home.join("diagnostics") }
-    pub fn credentials(&self) -> PathBuf { self.runtime().join("credentials") }
-    pub fn registry(&self) -> PathBuf { self.runtime().join("registry-v1.json") }
-    pub fn startup_lock(&self) -> PathBuf { self.runtime().join("startup.lock") }
+    pub fn cache(&self) -> PathBuf {
+        self.data_home.join("cache")
+    }
+    pub fn logs(&self) -> PathBuf {
+        self.data_home.join("logs")
+    }
+    pub fn runtime(&self) -> PathBuf {
+        self.data_home.join("runtime")
+    }
+    pub fn captures(&self) -> PathBuf {
+        self.data_home.join("captures")
+    }
+    pub fn network_traffic(&self) -> PathBuf {
+        self.data_home.join("network-traffic")
+    }
+    pub fn certificate_authority(&self) -> PathBuf {
+        self.data_home.join("ca")
+    }
+    pub fn sessions(&self) -> PathBuf {
+        self.data_home.join("sessions")
+    }
+    pub fn diagnostics(&self) -> PathBuf {
+        self.data_home.join("diagnostics")
+    }
+    pub fn credentials(&self) -> PathBuf {
+        self.runtime().join("credentials")
+    }
+    pub fn registry(&self) -> PathBuf {
+        self.runtime().join("registry-v1.json")
+    }
+    pub fn startup_lock(&self) -> PathBuf {
+        self.runtime().join("startup.lock")
+    }
 }
 
 /// Resolves the data folder. `daemon_executable` is the `traild` this process runs or would
@@ -60,10 +82,8 @@ pub fn resolve_data_home(
     let base = release_home(environment, home_directory);
     match (development, daemon_executable) {
         (true, Some(executable)) => {
-            let name = format!(
-                "{}-dev",
-                base.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-            );
+            let name =
+                format!("{}-dev", base.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
             let home = standardized(&base.with_file_name(name).join(development_key(executable)));
             LOG.debug(
                 "Data folder resolved",
@@ -94,6 +114,17 @@ pub fn device_owners_directory(environment: &dyn Fn(&str) -> Option<String>, hom
     let release = release_home(environment, home_directory);
     let name = format!("{}-devices", release.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
     standardized(&release.with_file_name(name))
+}
+
+/// The one record of the adb server a Trail of this user started, shared by all of them beside the
+/// release folder. `TRAIL_ADB_SERVER_RECORD` replaces it (tests).
+pub fn adb_server_record_file(environment: &dyn Fn(&str) -> Option<String>, home_directory: &Path) -> PathBuf {
+    if let Some(value) = environment("TRAIL_ADB_SERVER_RECORD").filter(|v| !v.is_empty()) {
+        return standardized(Path::new(&value));
+    }
+    let release = release_home(environment, home_directory);
+    let folder = release.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    standardized(&release.with_file_name(format!("{folder}-adb-server.json")))
 }
 
 /// `path` made absolute against the current folder, with `.` and `..` resolved by name (links are
@@ -171,10 +202,8 @@ pub fn resources_directory(executable: Option<&Path>) -> Option<PathBuf> {
     let executable = executable?;
     let directory = resolving_symlinks(executable).parent().map(Path::to_path_buf).unwrap_or_default();
     let contents = directory.parent().map(Path::to_path_buf).unwrap_or_default();
-    let bundle_extension = contents
-        .parent()
-        .and_then(Path::extension)
-        .map(|extension| extension.to_string_lossy().to_lowercase());
+    let bundle_extension =
+        contents.parent().and_then(Path::extension).map(|extension| extension.to_string_lossy().to_lowercase());
     let in_bundle = directory.file_name().is_some_and(|name| name == "MacOS")
         && contents.file_name().is_some_and(|name| name == "Contents")
         && bundle_extension.as_deref() == Some("app");

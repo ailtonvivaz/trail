@@ -1,5 +1,5 @@
-//! The slow tool states: performance, accessibility settings, React Native, biometric enrollment,
-//! permissions, language and region. Each is the finite read its REST route does, with the same
+//! The slow tool states: performance, accessibility settings, React Native, network traffic and its
+//! condition, biometric enrollment, permissions, language and region. Each is the finite read its REST route does, with the same
 //! payload. Performance is a sample by nature and stays on its interval; the others are read again
 //! on the change signal of their source, with a safety read for a change nothing signals.
 
@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use trail_api as api;
-use trail_base::{DeviceId, DeviceNamespace, EventStream, TrailError, TrailErrorCode, TrailResult};
+use trail_base::{DeviceId, DeviceNamespace, EventStream, TrailError, TrailErrorCode, TrailResult, merged_signals};
 use trail_daemon_application::DaemonApplication;
 use trail_diagnostics::PerformanceSampleRequest;
 use trail_runtime::SessionClientKind::{Daemon, Unknown};
@@ -17,7 +17,7 @@ use super::device_topic::{
     SAFETY_INTERVAL, device_topic, keyed_topic, observer, observer_for, required_parameter, sampled_topic,
     unknown_parameter,
 };
-use super::{CORRELATION, VERSION};
+use super::{CORRELATION, VERSION, refuse_parameters};
 use crate::observations::{
     ObservationKey, ObservationPollExceptions, ObservationTopicDescriptor, SignaledDeviceTopic, device_of,
 };
@@ -114,6 +114,57 @@ pub(super) fn react_native(application: &Arc<DaemonApplication>) -> ObservationT
             },
         );
         Ok(SignaledDeviceTopic { poll_exception: Some(exception), ..topic })
+    })
+}
+
+/// `networkTraffic`: the device's network capture, read again when it changes (start, stop,
+/// attachment or inspector change). The open connection count moves with every request and is not
+/// signaled: it shows on the safety interval.
+pub(super) fn network_traffic(application: &Arc<DaemonApplication>) -> ObservationTopicDescriptor {
+    device_topic(
+        application,
+        "networkTraffic",
+        SAFETY_INTERVAL,
+        |application, device_id, _| async move { Ok(application.network_traffic_changes(&device_id)) },
+        |application, device_id, _| async move {
+            let state = application.network_traffic_state(&device_id).await?;
+            trail_wire::network_traffic_state(&state, CORRELATION, VERSION)
+        },
+    )
+    .descriptor()
+}
+
+/// `networkCondition` (device, state): the condition of the device's current traffic. Unavailable
+/// while the device has no traffic, or one that cannot be shaped (the JavaScript source, a traffic
+/// starting or stopping). The condition lives in the daemon's proxy, so every change goes through
+/// the daemon: read again after each apply, clear or reconcile and each change of the traffic.
+pub(super) fn network_condition(application: &Arc<DaemonApplication>) -> ObservationTopicDescriptor {
+    let application = application.clone();
+    keyed_topic("networkCondition", move |key| {
+        refuse_parameters(key)?;
+        Ok(device_topic(
+            &application,
+            "networkCondition",
+            SAFETY_INTERVAL,
+            |application, device_id, _| async move {
+                Ok(merged_signals(vec![
+                    application.network_condition_changes(),
+                    application.network_traffic_changes(&device_id),
+                ]))
+            },
+            |application, device_id, _| async move {
+                let traffic = application.network_traffic_state(&device_id).await?;
+                let traffic_id = traffic.traffic_id.filter(|traffic_id| !traffic_id.is_empty()).ok_or_else(|| {
+                    TrailError::new(
+                        TrailErrorCode::TargetNotFound,
+                        "The device has no network traffic; start one to shape its network.",
+                    )
+                    .detail("deviceId", device_id.as_str())
+                })?;
+                let condition = application.network_condition_state(&traffic_id)?;
+                trail_wire::network_condition_state(&condition, CORRELATION, VERSION)
+            },
+        ))
     })
 }
 

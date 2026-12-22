@@ -2,6 +2,7 @@
 
 mod android_crash_log_reader;
 mod android_crash_text;
+mod android_crash_watcher;
 mod android_dropbox_parser;
 
 pub use android_crash_log_reader::*;

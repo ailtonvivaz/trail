@@ -9,7 +9,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use chrono::{DateTime, Datelike, NaiveDate, TimeDelta, TimeZone, Utc};
-use chrono_tz::Tz;
 use trail_diagnostics::{
     CrashApplicationInfo, CrashAttachment, CrashException, CrashFrame, CrashKind, CrashProcessRole, CrashSource,
     CrashSourceKind, CrashSystemReport, CrashThread,
@@ -125,7 +124,7 @@ impl AndroidDropboxParser {
     }
 
     /// `date`'s day as dropbox prints it in `time_zone` (the device's).
-    pub fn day(date: SystemTime, time_zone: Tz) -> String {
+    pub fn day(date: SystemTime, time_zone: impl TimeZone) -> String {
         let local = DateTime::<Utc>::from(date).with_timezone(&time_zone);
         format!("{:04}-{:02}-{:02}", local.year(), local.month(), local.day())
     }
@@ -137,10 +136,13 @@ impl AndroidDropboxParser {
         &self,
         output: &[u8],
         tag: Option<&str>,
-        time_zone: Tz,
+        time_zone: impl TimeZone,
         captured_at: SystemTime,
     ) -> Vec<CrashSystemReport> {
-        Self::entries(output, tag).iter().filter_map(|entry| Self::parse_entry(entry, time_zone, captured_at)).collect()
+        Self::entries(output, tag)
+            .iter()
+            .filter_map(|entry| Self::parse_entry(entry, time_zone.clone(), captured_at))
+            .collect()
     }
 
     /// Splits the dump into entries. A body is untrusted text and may itself contain the separator
@@ -155,7 +157,7 @@ impl AndroidDropboxParser {
         let lines = Self::raw_lines(output);
         // UTC only to recognize a header while splitting; dates are read again with the device's
         // zone.
-        let header = |line: &str| Self::header(line, Tz::UTC);
+        let header = |line: &str| Self::header(line, Utc);
         let mut entries = Vec::new();
         let mut current: Option<DropboxEntry> = None;
         let mut current_header: Option<DropboxHeader> = None;
@@ -214,7 +216,11 @@ impl AndroidDropboxParser {
             .collect()
     }
 
-    fn parse_entry(entry: &DropboxEntry, time_zone: Tz, captured_at: SystemTime) -> Option<CrashSystemReport> {
+    fn parse_entry(
+        entry: &DropboxEntry,
+        time_zone: impl TimeZone,
+        captured_at: SystemTime,
+    ) -> Option<CrashSystemReport> {
         let lines = &entry.lines;
         let header_index = lines.iter().position(|line| !line.is_empty())?;
         let header = Self::header(&lines[header_index], time_zone)?;
@@ -341,7 +347,7 @@ impl AndroidDropboxParser {
     }
 
     /// `2026-11-07 14:00:31 data_app_crash (text, 1210 bytes)`; the time may carry milliseconds.
-    pub fn header(line: &str, time_zone: Tz) -> Option<DropboxHeader> {
+    pub fn header(line: &str, time_zone: impl TimeZone) -> Option<DropboxHeader> {
         let tokens = split_runs(line, ' ', 3);
         if tokens.len() < 3 {
             return None;

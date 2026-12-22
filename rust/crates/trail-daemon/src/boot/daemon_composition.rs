@@ -2,31 +2,37 @@
 //! that serves both.
 
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use trail_android::adb_device_tracker::AndroidAdbDeviceTracker;
-use trail_android::command::bind_mdns_intent;
-use trail_android::tooling::{HostEnvironment, HostToolOverrides};
+use trail_android::command::{SubprocessRunner, bind_mdns_intent};
+use trail_android::tooling::{HostEnvironment, HostToolOverrides, HostToolResolver, LocalHostToolFileSystem};
+use trail_android_device::{
+    AndroidDeviceAdapter, AndroidDeviceAdapterParts, AndroidDeviceRunnerSetup, AnotherTrailUsesAdb,
+};
 use trail_android_emulator::{
     AndroidEmulatorAdapter, AndroidEmulatorAdapterHost, AndroidEmulatorConfiguration, AndroidFoldArtSources,
 };
-use trail_android_tools::AndroidEmulatorPlatform;
-use trail_base::{OwnedTask, SharedClock, TrailResult};
+use trail_android_setup::{AndroidPlatformSetupProvider, system_free_disk_bytes};
+use trail_android_tools::{AndroidDevicePlatform, AndroidEmulatorMicrophoneProvider, AndroidEmulatorPlatform};
+use trail_base::{DeviceNamespace, OwnedTask, SharedClock, TrailResult};
 use trail_daemon_application::{DaemonApplication, DaemonApplicationConfiguration};
 use trail_daemon_operations::{OperationServices, OperationTable};
 use trail_daemon_runtime::{
     DaemonDeviceCatalogChanges, DaemonRuntimeService, DaemonRuntimeServiceConfiguration, RuntimeLifecycleLogSink,
 };
 use trail_daemon_services::{
-    FileDeviceOwnershipRegistry, FileDeviceOwnershipRegistryConfiguration, FileKnownDeviceStore,
-    FilePhysicalDevicePreferencesStore, PhysicalDevicePreferencesController,
+    DaemonCrashEvidenceProvider, FileDeviceOwnershipRegistry, FileDeviceOwnershipRegistryConfiguration,
+    FileKnownDeviceStore, FilePhysicalDevicePreferencesStore, PhysicalDevicePreferencesController,
 };
-use trail_device::{FileDeviceRestoreLedger, LocalNetworkIntent, WirelessOnPlugPolicy};
-use trail_host::paths::{TrailPaths, current_executable, device_owners_directory, user_home};
+use trail_device::{DeviceState, FileDeviceRestoreLedger, HostDiskSpace, LocalNetworkIntent, WirelessOnPlugPolicy};
+use trail_host::paths::{TrailPaths, adb_server_record_file, current_executable, device_owners_directory, user_home};
 use trail_ios::{IosProvider, IosProviderConfiguration};
 use trail_logging::{Area, LogValue, Logger};
 use trail_session::SessionAdapter;
-use trail_tools::ToolProvider;
+use trail_tools::{MicrophoneProvider, MicrophoneProviders, ToolProvider};
 use trail_videotoolbox::VideoToolboxH264EncoderFactory;
 
 use super::android_fold_model_source::AndroidFoldModelSource;
@@ -50,6 +56,8 @@ pub struct DaemonComposition {
 struct Platforms {
     adapters: Vec<Arc<dyn SessionAdapter>>,
     tool_providers: Vec<Arc<dyn ToolProvider>>,
+    crash_evidence_providers: Vec<DaemonCrashEvidenceProvider>,
+    emulator: Arc<AndroidEmulatorAdapter>,
     /// The host's signals that a device appeared, left, or changed state.
     device_catalog_changes: DaemonDeviceCatalogChanges,
 }
@@ -80,7 +88,19 @@ impl DaemonComposition {
             data_directory.clone(),
         )));
 
-        let platforms = platforms(configuration, &clock);
+        let adb_owners = ownership.clone();
+        let adb_in_use_by_another_trail: AnotherTrailUsesAdb = Arc::new(move || {
+            let holds = adb_owners
+                .another_trail_holds_device(&[DeviceNamespace::AndroidDevice, DeviceNamespace::AndroidEmulator]);
+            Box::pin(std::future::ready(holds))
+        });
+        let platforms = platforms(
+            configuration,
+            &clock,
+            wireless_on_plug.clone(),
+            local_network.clone(),
+            adb_in_use_by_another_trail,
+        );
         let mut runtime = DaemonRuntimeServiceConfiguration::new(resources.daemon_boot_id.clone(), platforms.adapters);
         runtime.tool_providers = platforms.tool_providers;
         runtime.clock = clock.clone();
@@ -112,6 +132,18 @@ impl DaemonComposition {
         application.device_model_source = Arc::new(AndroidFoldModelSource {
             sources: AndroidFoldArtSources::process(data_directory),
             cache_directory: TrailPaths::new(data_directory).cache().join("device-models"),
+        });
+        application.crash_evidence_providers = platforms.crash_evidence_providers;
+        let microphone = AndroidEmulatorMicrophoneProvider::new(None, None, clock.clone());
+        application.microphone_provider = Some(Arc::new(MicrophoneProviders::new(
+            [(DeviceNamespace::AndroidEmulator, Arc::new(microphone) as Arc<dyn MicrophoneProvider>)],
+            None,
+        )));
+        application.platform_setup_providers = vec![android_platform_setup(data_directory, platforms.emulator)];
+        application.platform_setup_disk_space = Arc::new(|| {
+            let volume = Path::new("/");
+            system_free_disk_bytes(volume)
+                .map(|free_bytes| HostDiskSpace { free_bytes, volume: volume.display().to_string() })
         });
         application.stream_clock = clock;
         application.physical_device_preferences = physical_device_preferences;
@@ -171,7 +203,64 @@ fn follow_usage(runtime: Arc<DaemonRuntimeService>, wireless_on_plug: Arc<Wirele
     })
 }
 
-fn platforms(configuration: &TrailDaemonConfiguration, clock: &SharedClock) -> Platforms {
+/// Android tools, system image and AVD without Android Studio; an update of the emulator waits while
+/// one runs.
+fn android_platform_setup(
+    data_directory: &Path,
+    emulator: Arc<AndroidEmulatorAdapter>,
+) -> Arc<AndroidPlatformSetupProvider> {
+    let cache_directory = TrailPaths::new(data_directory).cache().join("android-repository");
+    let running_emulator = Arc::new(move || {
+        let emulator = emulator.clone();
+        Box::pin(async move {
+            let devices = emulator
+                .discover_devices()
+                .await
+                .inspect_err(|error| {
+                    DEVICE_CATALOG_LOG.debug(
+                        "Platform setup could not read the running emulators",
+                        &[("error", LogValue::error(error))],
+                    );
+                })
+                .ok()?;
+            devices
+                .into_iter()
+                .find(|device| matches!(device.observed_state, DeviceState::Started | DeviceState::Transitioning))
+                .map(|device| device.device_id.as_str().to_owned())
+        }) as futures_util::future::BoxFuture<'static, Option<String>>
+    });
+    Arc::new(AndroidPlatformSetupProvider::production(cache_directory, running_emulator))
+}
+
+/// `None` when no adb executable is found: physical devices are still listed, without Sessions.
+fn android_device_runner_setup(configuration: &AndroidEmulatorConfiguration) -> Option<AndroidDeviceRunnerSetup> {
+    let tools = HostToolResolver::new(LocalHostToolFileSystem)
+        .resolve(&HostToolOverrides::default(), &HostEnvironment::process())
+        .inspect_err(|error| {
+            DEVICE_CATALOG_LOG
+                .debug("android device Sessions unavailable: adb not resolved", &[("error", LogValue::error(error))]);
+        })
+        .ok()?;
+    let data_directory = &configuration.data_directory;
+    let mut setup = AndroidDeviceRunnerSetup::new(
+        tools.adb.executable_path,
+        configuration.artifact_inputs(),
+        configuration.guest_port,
+    );
+    setup.unlock_poll_interval = Duration::from_nanos(configuration.unlock_poll_interval_nanoseconds);
+    setup.scrcpy_cache_directory = Some(TrailPaths::new(data_directory).cache().join("scrcpy"));
+    setup.rotation_journal_directory = Some(data_directory.join("android-rotation"));
+    setup.data_directory = Some(data_directory.clone());
+    Some(setup)
+}
+
+fn platforms(
+    configuration: &TrailDaemonConfiguration,
+    clock: &SharedClock,
+    wireless_on_plug: Arc<WirelessOnPlugPolicy>,
+    local_network: Arc<LocalNetworkIntent>,
+    adb_in_use_by_another_trail: AnotherTrailUsesAdb,
+) -> Platforms {
     // adb's own device tracking (`host:track-devices-l`): no `adb devices` poll. The same signal
     // feeds the device catalog and the waits of a start or a restart.
     let tracker = AndroidAdbDeviceTracker::new(
@@ -184,11 +273,28 @@ fn platforms(configuration: &TrailDaemonConfiguration, clock: &SharedClock) -> P
         &configuration.runner_android_development_artifact_directory,
         configuration.runner_android_source_directory.join("Artifacts"),
     );
-    let emulator_tools = AndroidEmulatorPlatform::provider(
+    let emulator_tools = Arc::new(AndroidEmulatorPlatform::provider(
         emulator_configuration.clone(),
         &HostToolOverrides::default(),
         &HostEnvironment::process(),
-    );
+    ));
+    // Physical Android devices: presence pushed by the adb server, never polled; Sessions install
+    // the emulator's Runner APK with the same adb.
+    let mut parts =
+        AndroidDeviceAdapterParts::host(android_device_runner_setup(&emulator_configuration), clock.clone());
+    let home = user_home().unwrap_or_default();
+    parts.adb_server_record = Some(adb_server_record_file(&|key| std::env::var(key).ok(), &home));
+    parts.wireless_on_plug = wireless_on_plug;
+    parts.local_network = local_network;
+    parts.adb_in_use_by_another_trail = adb_in_use_by_another_trail;
+    let device = AndroidDeviceAdapter::new(parts);
+    let of_device_tools = tracker.clone();
+    let device_tools = Arc::new(AndroidDevicePlatform::provider(
+        &device,
+        &configuration.data_directory,
+        Arc::new(SubprocessRunner),
+        Arc::new(move || of_device_tools.changes()),
+    ));
     let emulator = AndroidEmulatorAdapter::new(AndroidEmulatorAdapterHost {
         configuration: emulator_configuration,
         device_changes: Some(Arc::new(move || of_adapter.changes())),
@@ -197,8 +303,14 @@ fn platforms(configuration: &TrailDaemonConfiguration, clock: &SharedClock) -> P
         ..AndroidEmulatorAdapterHost::default()
     });
     Platforms {
-        adapters: vec![emulator],
-        tool_providers: vec![Arc::new(emulator_tools)],
-        device_catalog_changes: DaemonDeviceCatalogChanges::new(move || tracker.changes()),
+        adapters: vec![emulator.clone(), device.clone()],
+        // Every provider that can watch its platform for crashes does.
+        crash_evidence_providers: vec![emulator_tools.clone(), device_tools.clone()],
+        tool_providers: vec![emulator_tools, device_tools],
+        emulator,
+        device_catalog_changes: DaemonDeviceCatalogChanges::merging(vec![
+            DaemonDeviceCatalogChanges::new(move || tracker.changes()),
+            DaemonDeviceCatalogChanges::new(move || device.catalog_changes()),
+        ]),
     }
 }

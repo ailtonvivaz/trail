@@ -18,6 +18,10 @@ pub use features::microphone_driver::{
     DaemonMicrophoneDriverSimulator, DaemonMicrophoneDriverStatus,
 };
 pub use features::microphone_presets::{DaemonMicrophonePreset, DaemonMicrophonePresetLibrary};
+pub use features::network_traffic::{
+    DaemonNetworkTrafficController, NetworkProxyFactory, NetworkProxyServing, NetworkTrafficConfiguration,
+    ReactNativeLocating, materially_differs,
+};
 pub use features::platform_setup::{
     PlatformSetupClock, PlatformSetupDiskSpace, PlatformSetupJobStore, PlatformSetupNetworkMonitoring,
     PlatformSetupService, PlatformSetupServiceConfiguration, PlatformSetupStart, PlatformSetupTimings,

@@ -36,17 +36,26 @@ async fn the_catalog_lists_only_the_served_capabilities_and_probes_the_runner() 
 
     assert_eq!(report.provider_id, "android-emulator-tools");
     let listed: Vec<_> = report.capabilities.iter().map(|capability| (capability.id, capability.status)).collect();
-    use ToolCapabilityId::{Clipboard, Location, Logs, Performance, Permissions, Regional};
-    use ToolCapabilityStatus::{Ready, Unavailable};
+    use ToolCapabilityId::{
+        Accessibility, AppData, Biometrics, Camera, Clipboard, Location, Logs, Network, Performance, Permissions,
+        Regional, ScreenReader,
+    };
+    use ToolCapabilityStatus::{Degraded, Ready, Unavailable};
     assert_eq!(
         listed,
         [
+            (Accessibility, Degraded),
+            (AppData, Unavailable),
+            (Biometrics, Unavailable),
+            (Camera, Unavailable),
             (Clipboard, Ready),
             (Location, Unavailable),
             (Logs, Unavailable),
+            (Network, Unavailable),
             (Performance, Unavailable),
             (Permissions, Unavailable),
             (Regional, Unavailable),
+            (ScreenReader, Unavailable),
         ]
     );
 }

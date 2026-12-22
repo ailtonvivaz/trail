@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use trail_android::command::{AndroidCommand, CommandRunner, SharedCommandRunner};
+use trail_android::command_failure;
 use trail_android::display_geometry_reader::surface_rotation_from_dumpsys_display;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_device::{DeviceRotationLock, HeldOrientation};
@@ -156,7 +157,7 @@ impl AndroidInterfaceRotation {
             .executor
             .run(command, Duration::from_secs(5))
             .await
-            .map_err(|error| failure("Android rejected the rotation command.").detail("reason", error.code()))?;
+            .map_err(|error| command_failure(&error, "android-interface-rotation"))?;
         if !result.termination.succeeded() {
             return Err(failure("Android rejected the rotation command."));
         }

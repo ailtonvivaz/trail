@@ -28,11 +28,7 @@ pub(crate) fn interval(later: SystemTime, earlier: SystemTime) -> f64 {
 /// `date` moved by `seconds`, which may be negative.
 pub(crate) fn adding(date: SystemTime, seconds: f64) -> SystemTime {
     let span = Duration::from_secs_f64(seconds.abs());
-    if seconds >= 0.0 {
-        date.checked_add(span).unwrap_or(date)
-    } else {
-        date.checked_sub(span).unwrap_or(date)
-    }
+    if seconds >= 0.0 { date.checked_add(span).unwrap_or(date) } else { date.checked_sub(span).unwrap_or(date) }
 }
 
 /// Seconds since 1970, signed.
@@ -78,7 +74,11 @@ pub(crate) fn parse_iso8601(text: &str) -> Option<SystemTime> {
         let part = text.get(range)?;
         if part.bytes().all(|byte| byte.is_ascii_digit()) { part.parse().ok() } else { None }
     };
-    if bytes[4] != b'-' || bytes[7] != b'-' || !matches!(bytes[10], b'T' | b't') || bytes[13] != b':' || bytes[16] != b':'
+    if bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !matches!(bytes[10], b'T' | b't')
+        || bytes[13] != b':'
+        || bytes[16] != b':'
     {
         return None;
     }
@@ -96,8 +96,8 @@ pub(crate) fn parse_iso8601(text: &str) -> Option<SystemTime> {
     };
     let month = time::Month::try_from(u8::try_from(month).ok()?).ok()?;
     let date = time::Date::from_calendar_date(i32::try_from(year).ok()?, month, u8::try_from(day).ok()?).ok()?;
-    let clock = time::Time::from_hms(u8::try_from(hour).ok()?, u8::try_from(minute).ok()?, u8::try_from(second).ok()?)
-        .ok()?;
+    let clock =
+        time::Time::from_hms(u8::try_from(hour).ok()?, u8::try_from(minute).ok()?, u8::try_from(second).ok()?).ok()?;
     let moment = date.with_time(clock).assume_utc();
     Some(from_unix_seconds((moment.unix_timestamp() - offset_seconds) as f64))
 }

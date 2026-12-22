@@ -11,7 +11,7 @@ use trail_daemon_services::{
     VideoCaptureSessions,
 };
 use trail_runtime::{
-    PlatformScreenVideoRecording, ScreenVideo, ScreenVideoEnding, ScreenVideoRequest, ScreenVideoStop,
+    MicrophoneEvent, PlatformScreenVideoRecording, ScreenVideo, ScreenVideoEnding, ScreenVideoRequest, ScreenVideoStop,
     ScreenVideoTermination, SessionClientKind, SessionOwnerRequest,
 };
 use trail_session::testing::{FakeScreenVideoDevice, FakeScreenVideoRecording};
@@ -279,4 +279,37 @@ async fn a_stop_right_after_a_loss_that_cannot_continue_is_interrupted_too() {
     assert!(!controller.resume(termination).await);
 
     assert_eq!(controller.stop(false).await.phase, DaemonCapturePhase::Interrupted);
+}
+
+#[tokio::test]
+async fn a_microphone_event_joins_the_timeline_until_the_video_stops() {
+    let fixture = Fixture::new(true);
+    let (controller, _) = fixture.record().await;
+    let path = controller.timeline().path().to_owned();
+    let event = MicrophoneEvent {
+        source: "file".to_owned(),
+        kind: "finished".to_owned(),
+        timestamp: 42.0,
+        duration: Some(1.0),
+        text: None,
+        file_name: Some("test.wav".to_owned()),
+    };
+    let microphone_entries = || -> Vec<serde_json::Value> {
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .filter(|entry| entry["kind"] == "microphone")
+            .collect()
+    };
+
+    controller.append_microphone(&event);
+    let entries = microphone_entries();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["microphone"], serde_json::to_value(&event).unwrap());
+    assert!(entries[0]["t"].is_u64());
+
+    controller.stop(false).await;
+    controller.append_microphone(&event);
+    assert_eq!(microphone_entries().len(), 1);
 }

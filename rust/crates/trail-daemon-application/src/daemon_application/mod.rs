@@ -12,6 +12,7 @@ mod devices;
 mod location;
 mod microphone;
 mod network_events;
+mod network_traffic;
 mod pairing;
 mod platform_setup;
 mod posture;
@@ -66,6 +67,7 @@ use crate::features::location::{Location, UnavailableLocationGeoService};
 use crate::features::microphone::{DaemonMicrophoneSessions, Microphone};
 use crate::features::microphone_presets::DaemonMicrophonePresetStore;
 use crate::features::network_events::NetworkEvents;
+use crate::features::network_traffic::{DaemonNetworkTrafficController, NetworkTraffic, NetworkTrafficConfiguration};
 use crate::features::platform_setup::PlatformSetup;
 use crate::features::scenario_runs::ScenarioRuns;
 use crate::{
@@ -257,6 +259,7 @@ pub struct DaemonApplication {
     crashes: Arc<Crashes>,
     location: Arc<Location>,
     network_events: Arc<NetworkEvents>,
+    network_traffic: Arc<NetworkTraffic>,
     captures: Arc<Captures>,
     camera: Arc<DaemonCameraController>,
     microphone: MicrophoneParts,
@@ -328,6 +331,17 @@ impl DaemonApplication {
         features.push(crashes.clone());
         let location = Arc::new(Location::new(runtime.clone(), location_geo, &product_data_directory));
         features.push(location.clone());
+        let traffic_configuration = NetworkTrafficConfiguration::new(
+            runtime.clone(),
+            network_event_broker.clone(),
+            product_data_directory.clone(),
+            stream_clock.clone(),
+        );
+        let network_traffic = Arc::new(NetworkTraffic {
+            controller: DaemonNetworkTrafficController::new(traffic_configuration),
+            condition_signal: ChangeSignal::new(),
+        });
+        features.push(network_traffic.clone());
         let network_events = Arc::new(NetworkEvents::new(network_event_broker));
         features.push(network_events.clone());
         let captures = Arc::new(Captures::new(runtime.clone(), capture_media_codec, &product_data_directory));
@@ -368,6 +382,7 @@ impl DaemonApplication {
             crashes,
             location,
             network_events,
+            network_traffic,
             captures,
             camera,
             microphone,

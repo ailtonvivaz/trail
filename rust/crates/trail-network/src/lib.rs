@@ -17,6 +17,7 @@ pub use application::network_event_broker::{
     NetworkEventStreamCloseReason, NetworkEventSubscriber, NetworkEventSubscription,
 };
 
+pub use application::network_flow_filter::NetworkFlowFilter;
 pub use network::network_body_capture::{
     NetworkBodyCapture, NetworkProxyObservation, NetworkTrafficLimits, NetworkTrafficdBody,
 };
@@ -28,15 +29,36 @@ pub use network::network_conditioner::{
     NetworkConditionRuntimeState, NetworkConditionTimingRecorder, NetworkConditionWait, NetworkConditionWaitScheduler,
     NetworkFlowConditioner,
 };
+pub use network::network_direct_dns::{
+    AddressClassification, DnsDecodeError, Nameserver, ResolutionSource, classify, decode_a_response, decode_name,
+    encode_a_query, is_ip_literal, is_local_or_literal, is_public_only, nameservers_from, parse_resolv_conf,
+    resolve_direct_a, system_nameservers,
+};
 pub use network::network_har_exporter::{
     NetworkHARBody, NetworkHARCookie, NetworkHARExporter, NetworkHARExporterError, NetworkHARFlow, NetworkHARHeader,
     NetworkHARQueryItem, NetworkHARRequest, NetworkHARResponse, NetworkHARTimings,
 };
+pub use network::network_proxy_certificate_authority::{
+    NetworkProxyCertificateAuthority, NetworkProxyCertificateAuthorityError, NetworkProxyCertificateAuthorityStore,
+    NetworkProxyTLSIdentity,
+};
 pub use network::network_proxy_event_pump::{
     NetworkProxyDroppedEventSink, NetworkProxyEventOffer, NetworkProxyEventPump, NetworkProxyEventSink,
 };
+pub use network::network_proxy_pipeline::{NetworkFlowOutcome, NetworkProxyTarget, NetworkProxyTargetError};
+pub use network::network_proxy_server::{
+    NetworkProxyServer, NetworkProxyServerConfiguration, NetworkProxyServerEndpoint, NetworkProxyServerError,
+    NetworkProxyServerProbe,
+};
 pub use network::network_traffic_artifact_store::{
     NetworkTrafficArtifactError, NetworkTrafficArtifactRegistry, NetworkTrafficArtifactStore,
+};
+pub use network::react_native::react_native_network_mapper::{
+    CdpResponseBody, ReactNativeNetworkMapper, ReactNativeNetworkMappingError,
+};
+pub use network::react_native::react_native_traffic_source::{
+    ReactNativeStatusChange, ReactNativeTrafficConnect, ReactNativeTrafficRelocate, ReactNativeTrafficSource,
+    ReactNativeTrafficSourceConfiguration, ReactNativeTrafficStatus,
 };
 pub use tools::network_condition_models::{NetworkCondition, NetworkConditionProfile, NetworkConditionState};
 pub use tools::network_event_models::{

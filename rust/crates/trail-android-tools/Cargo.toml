@@ -8,21 +8,28 @@ publish.workspace = true
 
 [dependencies]
 trail-android = { path = "../trail-android" }
+trail-android-device = { path = "../trail-android-device" }
 trail-android-control = { path = "../trail-android-control" }
 trail-android-emulator = { path = "../trail-android-emulator" }
 trail-android-runner = { path = "../trail-android-runner" }
 trail-location = { path = "../trail-location" }
+trail-network = { path = "../trail-network" }
 trail-react-native = { path = "../trail-react-native" }
 trail-runtime = { path = "../trail-runtime" }
 trail-session = { path = "../trail-session" }
 trail-tools = { path = "../trail-tools" }
 trail-base.workspace = true
 trail-device.workspace = true
+trail-host.workspace = true
 trail-diagnostics.workspace = true
 trail-logging.workspace = true
 async-trait.workspace = true
+futures-util.workspace = true
 serde.workspace = true
 base64.workspace = true
+# The still picture the Emulator's virtual camera shows.
+png = "0.17"
+serde_json.workspace = true
 # Device-local times, in the device's own time zone.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 chrono-tz = "0.10"
@@ -35,7 +42,6 @@ uuid.workspace = true
 
 [dev-dependencies]
 trail-base = { workspace = true, features = ["testing"] }
-serde_json.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -10,6 +10,9 @@ publish.workspace = true
 trail-base.workspace = true
 trail-host.workspace = true
 trail-logging.workspace = true
+trail-react-native.workspace = true
+# The certificate encoders are shared with remote access.
+trail-remote.workspace = true
 async-trait.workspace = true
 base64.workspace = true
 futures-util.workspace = true
@@ -26,13 +29,12 @@ http-body = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
-# The capture proxy's TLS: ring as the one crypto provider, so no C toolchain beyond ring's own.
-rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "x509-parser"] }
+# The capture proxy's TLS and keys: ring as the one crypto provider, so no C toolchain beyond ring's own.
+ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # The operating system decides which servers an intercepted app may trust upstream.
 rustls-platform-verifier = "0.7"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
-x509-parser = "0.18"
 
 [dev-dependencies]
 tempfile.workspace = true

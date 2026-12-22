@@ -38,7 +38,10 @@ enum SignatureAlgorithm {
 #[derive(Debug, Clone)]
 enum RequestSignature {
     /// `r` and `s` without leading zeros.
-    Ecdsa { r: Vec<u8>, s: Vec<u8> },
+    Ecdsa {
+        r: Vec<u8>,
+        s: Vec<u8>,
+    },
     Other,
 }
 
@@ -66,7 +69,9 @@ impl SigningRequest {
         let algorithm = signature_algorithm(&algorithm_node)?;
         let bits = der::bit_string(&signature_node)?;
         let signature = match algorithm {
-            SignatureAlgorithm::EcdsaWithSha256 | SignatureAlgorithm::EcdsaWithSha384 | SignatureAlgorithm::EcdsaWithSha512 => {
+            SignatureAlgorithm::EcdsaWithSha256
+            | SignatureAlgorithm::EcdsaWithSha384
+            | SignatureAlgorithm::EcdsaWithSha512 => {
                 let (r, s) = ecdsa_signature(bits.bytes)?;
                 RequestSignature::Ecdsa { r, s }
             }
@@ -108,7 +113,7 @@ impl SigningRequest {
 
 /// The SubjectPublicKeyInfo DER of an uncompressed P-256 point: the form a certificate carries and
 /// the TLS layer reads back from the device's certificate.
-pub(crate) fn p256_subject_public_key_info(point: &[u8; 65]) -> Vec<u8> {
+pub fn p256_subject_public_key_info(point: &[u8; 65]) -> Vec<u8> {
     let algorithm = der::sequence(&[
         &der::object_identifier_encoding(oid::EC_PUBLIC_KEY),
         &der::object_identifier_encoding(oid::PRIME256V1),

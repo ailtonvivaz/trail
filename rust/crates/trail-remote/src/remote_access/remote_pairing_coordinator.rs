@@ -322,7 +322,11 @@ impl RemotePairingCoordinator {
         self.expire_stale(&mut state, now);
         let paused = Self::active_pause(&state, now);
         let present = Self::approver_present_in(&state, now);
-        RemoteNearbyPairingState { accepting: present && paused.is_none(), approver_present: present, paused_until: paused }
+        RemoteNearbyPairingState {
+            accepting: present && paused.is_none(),
+            approver_present: present,
+            paused_until: paused,
+        }
     }
 
     /// Lifts the pause three refusals or expirations in a row started.
@@ -439,7 +443,8 @@ impl RemotePairingCoordinator {
             state.sessions.insert(session.kind, session);
             return Err(Self::refusal("pairing_secret_mismatch"));
         }
-        let (device_name, device_model, key_info) = Self::parsed_device(device_name, device_model, signing_request_der)?;
+        let (device_name, device_model, key_info) =
+            Self::parsed_device(device_name, device_model, signing_request_der)?;
         // One device per window: the secret is spent once its request is in.
         session.used = true;
         state.sessions.insert(session.kind, session.clone());
@@ -494,7 +499,11 @@ impl RemotePairingCoordinator {
         }
         // Busy before any budget: a request turned away because another one is in flight must not
         // spend the minute budget the person at the Mac needs for their own.
-        if state.requests.values().any(|request| request.kind == RemotePairingKind::Nearby && request.state.is_waiting()) {
+        if state
+            .requests
+            .values()
+            .any(|request| request.kind == RemotePairingKind::Nearby && request.state.is_waiting())
+        {
             return Err(Self::refusal("pairing_nearby_busy"));
         }
         let address = Self::origin_bucket(origin);
@@ -510,7 +519,8 @@ impl RemotePairingCoordinator {
             return Err(Self::refusal("pairing_rate_limited"));
         }
         state.recent_nearby_attempts.push(now);
-        let (device_name, device_model, key_info) = Self::parsed_device(device_name, device_model, signing_request_der)?;
+        let (device_name, device_model, key_info) =
+            Self::parsed_device(device_name, device_model, signing_request_der)?;
         let key_hash = TrailRemotePairingSAS::key_hash(&key_info);
         let mac_nonce = TrailRemotePairingSAS::make_nonce()?;
         let commitment = TrailRemotePairingSAS::commitment(authority_fingerprint, &key_hash, &mac_nonce)
@@ -558,14 +568,16 @@ impl RemotePairingCoordinator {
             return Err(Self::no_pending_request(request_id));
         };
         if request.state != RemotePairingState::AwaitingReveal || !request.device_nonce.is_empty() {
-            let reason = if request.device_nonce.is_empty() { "pairing_reveal_expired" } else { "pairing_reveal_repeated" };
+            let reason =
+                if request.device_nonce.is_empty() { "pairing_reveal_expired" } else { "pairing_reveal_repeated" };
             return Err(Self::refusal(reason));
         }
         if device_nonce.len() != TrailRemotePairingSAS::NONCE_LENGTH {
             return Err(TrailError::new(TrailErrorCode::InvalidArgument, "The device nonce must be 32 bytes."));
         }
-        let code = TrailRemotePairingSAS::code(authority_fingerprint, &request.key_hash, device_nonce, &request.mac_nonce)
-            .map_err(|_| TrailError::new(TrailErrorCode::Internal, "The pairing code could not be made."))?;
+        let code =
+            TrailRemotePairingSAS::code(authority_fingerprint, &request.key_hash, device_nonce, &request.mac_nonce)
+                .map_err(|_| TrailError::new(TrailErrorCode::Internal, "The pairing code could not be made."))?;
         request.device_nonce = device_nonce.to_vec();
         request.confirmation_code = code;
         request.state = RemotePairingState::Pending;
@@ -580,9 +592,11 @@ impl RemotePairingCoordinator {
     pub fn mark_shown(&self, request_id: &str, now: SystemTime) -> TrailResult<RemotePairingRequest> {
         let mut state = self.state();
         self.expire_stale(&mut state, now);
-        let Some(request) = state.requests.get_mut(request_id).filter(|request| {
-            request.state == RemotePairingState::Pending && request.kind != RemotePairingKind::Qr
-        }) else {
+        let Some(request) = state
+            .requests
+            .get_mut(request_id)
+            .filter(|request| request.state == RemotePairingState::Pending && request.kind != RemotePairingKind::Qr)
+        else {
             return Err(Self::no_pending_request(request_id));
         };
         if request.shown_at.is_none() {
@@ -596,7 +610,8 @@ impl RemotePairingCoordinator {
     pub fn verify_code(&self, code: &str, request_id: &str, now: SystemTime) -> TrailResult<()> {
         let mut state = self.state();
         self.expire_stale(&mut state, now);
-        let Some(request) = state.requests.get(request_id).filter(|request| request.state == RemotePairingState::Pending)
+        let Some(request) =
+            state.requests.get(request_id).filter(|request| request.state == RemotePairingState::Pending)
         else {
             return Err(Self::no_pending_request(request_id));
         };
@@ -742,7 +757,9 @@ impl RemotePairingCoordinator {
             request.state = RemotePairingState::Expired;
             // Only a request the person saw (an approver showed its prompt) and ignored is a strike:
             // one revealed but never shown (no approver put it on screen) is not.
-            if request.kind == RemotePairingKind::Nearby && was == RemotePairingState::Pending && request.shown_at.is_some()
+            if request.kind == RemotePairingKind::Nearby
+                && was == RemotePairingState::Pending
+                && request.shown_at.is_some()
             {
                 strikes += 1;
             }
@@ -843,8 +860,5 @@ fn is_unprintable(character: char) -> bool {
 
 /// The space separators (Zs) and the tab: what trimming a name removes.
 fn is_horizontal_whitespace(character: char) -> bool {
-    matches!(
-        u32::from(character),
-        0x9 | 0x20 | 0xA0 | 0x1680 | 0x2000..=0x200B | 0x202F | 0x205F | 0x3000
-    )
+    matches!(u32::from(character), 0x9 | 0x20 | 0xA0 | 0x1680 | 0x2000..=0x200B | 0x202F | 0x205F | 0x3000)
 }
