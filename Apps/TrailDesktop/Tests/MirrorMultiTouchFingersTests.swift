@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import Testing
 import TrailGestureGeometry
 @testable import TrailDesktop
@@ -49,5 +49,14 @@ struct MirrorMultiTouchFingersTests {
         let size = fingers.screenViewSize
         #expect(abs(size.width - Self.width * 2) < 1e-6)
         #expect(abs(size.height - Self.height * 2) < 1e-6)
+    }
+
+    @Test("⌃⌥ is the screen reader's: no fingers, unless a ⌥ drag already runs")
+    func controlOptionShowsNoFingers() {
+        #expect(MirrorMultiTouchFingers.showsFingers(.option, isDragging: false))
+        #expect(MirrorMultiTouchFingers.showsFingers([.option, .shift], isDragging: false))
+        #expect(!MirrorMultiTouchFingers.showsFingers([.control, .option], isDragging: false))
+        #expect(MirrorMultiTouchFingers.showsFingers([.control, .option], isDragging: true))
+        #expect(!MirrorMultiTouchFingers.showsFingers(.control, isDragging: true))
     }
 }

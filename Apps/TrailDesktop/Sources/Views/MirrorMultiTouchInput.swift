@@ -15,6 +15,7 @@ import TrailMirror
 //  - trackpad `magnify` / `rotate` over the mirror is a two-finger pinch / rotation at the cursor, with the real
 //    positions of the two trackpad touches;
 //  - ⌥ + mouse wheel is a pinch zoom around the cursor (ends ~250 ms after the last tick).
+//  - ⌃⌥ is the screen reader's: no fingers.
 // Fingers live in the device's upright normalized space (0...1), the space `ScreenPointerPump` takes; the surface's
 // geometry maps them to and from view points.
 
@@ -98,6 +99,12 @@ final class MirrorMultiTouchFingers {
     static let rowSpreadDuration = 0.22
     /// The pinch's ring splitting into the fingers: slower than the ⌥ spread, the fingers are already moving.
     static let cursorSplitDuration = 0.35
+
+    /// Whether these keys ask for the ⌥ fingers. With ⌃ they are a screen reader shortcut, unless a ⌥ drag
+    /// already runs: that one goes on until ⌥ is released.
+    nonisolated static func showsFingers(_ flags: NSEvent.ModifierFlags, isDragging: Bool) -> Bool {
+        flags.contains(.option) && (isDragging || !flags.contains(.control))
+    }
 
     /// The ⌥ markers are over the mirror (or a ⌥ drag runs).
     var claimsPointer: Bool { (optionHeld && hover != nil) || isDragging }
@@ -573,7 +580,7 @@ private struct MirrorMultiTouchEventView: NSViewRepresentable {
             }
             let enabled = fingers.sink.canTouch()
             let flags = event.modifierFlags
-            fingers.optionHeld = flags.contains(.option) && enabled
+            fingers.optionHeld = enabled && MirrorMultiTouchFingers.showsFingers(flags, isDragging: fingers.isDragging)
             fingers.shiftHeld = flags.contains(.shift)
 
             let point = cursor(in: view, of: window)
