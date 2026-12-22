@@ -18,7 +18,8 @@ use trail_tools::{ScreenReaderCommand, ScreenReaderOperation, ToolCapabilityStat
 use super::screen_reader_fakes::{FakeMultiTouchSender, FakeVoiceOver, VoiceOverCall};
 use super::{FakeChangeGuard, GuardEvent};
 use crate::screen_reader::{
-    IosDeviceScreenReaderError, IosDeviceTouchPause, IosDeviceVoiceOverGestures, IosDeviceVoiceOverKeys,
+    IosDeviceMultiTouchSending, IosDeviceScreenReaderError, IosDeviceTouchPause, IosDeviceVoiceOverGestures,
+    IosDeviceVoiceOverKeys,
 };
 use crate::{IosDeviceStateCapabilities, IosDeviceToolsProvider};
 
@@ -306,6 +307,35 @@ async fn a_cancellation_during_a_pause_releases_the_active_contacts() {
     gesture.abort();
     wait_for_sends(&sender, 2).await;
     assert_eq!(sender.sent(), [frames[0].contacts.clone(), released(&frames[0].contacts)]);
+}
+
+/// A send that never answers: the frame may be on the device already.
+#[derive(Default)]
+struct StalledTouchDown(FakeMultiTouchSender);
+
+#[async_trait::async_trait]
+impl IosDeviceMultiTouchSending for StalledTouchDown {
+    async fn send_touch_contacts(&self, contacts: &[IosDeviceTouchContact]) -> Result<(), IosDeviceScreenReaderError> {
+        self.0.send_touch_contacts(contacts).await?;
+        if contacts.iter().any(|contact| contact.touching) {
+            std::future::pending::<()>().await;
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_cancellation_during_the_touch_down_releases_its_contacts() {
+    let frames = IosDeviceVoiceOverGestures::frames_for_explore_point(point(0.5, 0.5));
+    let sender = Arc::new(StalledTouchDown::default());
+    let gesture = tokio::spawn({
+        let (frames, sender) = (frames.clone(), sender.clone());
+        async move { IosDeviceVoiceOverGestures::perform(&frames, sender, &no_pause()).await }
+    });
+    wait_for_sends(&sender.0, 1).await;
+    gesture.abort();
+    wait_for_sends(&sender.0, 2).await;
+    assert_eq!(sender.0.sent(), [frames[0].contacts.clone(), released(&frames[0].contacts)]);
 }
 
 #[tokio::test]

@@ -53,8 +53,11 @@ impl IosDeviceVoiceOverGestures {
         let mut contacts = ActiveContacts { sender, active: Vec::new() };
         for frame in frames {
             // Down before the send: dropped during it, the frame may still reach the device.
+            let before = contacts.active.clone();
             contacts.touch(&frame.contacts);
             if let Err(error) = contacts.sender.send_touch_contacts(&frame.contacts).await {
+                // A refused frame put nothing down.
+                contacts.active = before;
                 if let Some((sender, release)) = contacts.take_release() {
                     send_release(sender, release).await;
                 }
