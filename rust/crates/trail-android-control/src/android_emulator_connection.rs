@@ -13,8 +13,9 @@ use tonic::metadata::{Ascii, MetadataValue};
 use tonic::transport::{Channel, Endpoint};
 use tonic::{Code, Request, Response, Status};
 use trail_base::{
-    Buffering, ContinuousRuntimeClock, EventSender, EventStream, OwnedTask, SharedClock, TrailError, TrailErrorCode,
-    Termination, TrailResult, event_stream,
+    Buffering, ContinuousRuntimeClock, OwnedTask, SharedClock, TrailError, TrailErrorCode,
+    Termination, ThrowingEventSender, ThrowingEventStream, TrailResult,
+    throwing_event_stream,
 };
 use trail_logging::LogValue;
 
@@ -376,20 +377,20 @@ impl AndroidEmulatorConnection {
     }
 
     /// Runs one server stream as a task the connection tracks, so `close` can end it.
-    fn server_stream<T, F, Fut>(&self, operation: &'static str, buffering: Buffering, body: F) -> EventStream<TrailResult<T>>
+    fn server_stream<T, F, Fut>(&self, operation: &'static str, buffering: Buffering, body: F) -> ThrowingEventStream<T, TrailError>
     where
         T: Send + 'static,
-        F: FnOnce(Client, EventSender<TrailResult<T>>) -> Fut + Send + 'static,
+        F: FnOnce(Client, ThrowingEventSender<T, TrailError>) -> Fut + Send + 'static,
         Fut: Future<Output = Result<(), Status>> + Send + 'static,
     {
-        let (sender, stream) = event_stream(buffering);
+        let (sender, stream) = throwing_event_stream(buffering);
         let avd = self.avd_name.clone();
         // `close` holds the write lock only after it marked the streams closed, so a failure to
         // read here means closed as well.
         let channel = self.channel.try_read().ok().and_then(|channel| channel.clone());
         let mut open = lock(&self.streams);
         let Some(channel) = channel.filter(|_| !open.closed) else {
-            sender.send(Err(Self::closed_error(operation, &avd)));
+            sender.fail(Self::closed_error(operation, &avd));
             return stream;
         };
         open.next += 1;
@@ -400,7 +401,7 @@ impl AndroidEmulatorConnection {
         let task = OwnedTask::spawn(async move {
             let call = body(EmulatorControllerClient::new(channel), values);
             if let Err(status) = call.await {
-                sender.send(Err(Self::mapped(&status, operation, &avd)));
+                sender.fail(Self::mapped(&status, operation, &avd));
             }
             sender.finish();
             // The entry exists once `registered` resolves.
@@ -613,7 +614,7 @@ impl AndroidEmulatorControlling for AndroidEmulatorConnection {
         })
     }
 
-    fn logcat(&self) -> EventStream<TrailResult<AndroidEmulatorLogcatEntry>> {
+    fn logcat(&self) -> ThrowingEventStream<AndroidEmulatorLogcatEntry, TrailError> {
         let message = proto::LogMessage { sort: proto::log_message::LogType::Text.into(), ..Default::default() };
         let request = self.request(message, None);
         self.server_stream("streamLogcat", Buffering::Unbounded, |mut client, sender| async move {
@@ -623,7 +624,7 @@ impl AndroidEmulatorControlling for AndroidEmulatorConnection {
                 // carries one `threadtime` line per message.
                 let line = message.contents.trim_matches(is_newline);
                 if !line.is_empty() {
-                    sender.send(Ok(AndroidEmulatorLogcatEntry::from_threadtime_line(line)));
+                    sender.send(AndroidEmulatorLogcatEntry::from_threadtime_line(line));
                 }
             }
             Ok(())
@@ -632,10 +633,10 @@ impl AndroidEmulatorControlling for AndroidEmulatorConnection {
 
     /// Packets can be absent while the guest is quiet. An Emulator running without audio output
     /// fails at once with `capability_unavailable`: it has no sound to send.
-    fn audio_packets(&self) -> EventStream<TrailResult<AndroidEmulatorAudioPacket>> {
+    fn audio_packets(&self) -> ThrowingEventStream<AndroidEmulatorAudioPacket, TrailError> {
         if !self.has_audio_output {
-            let (sender, stream) = event_stream(Buffering::Unbounded);
-            sender.send(Err(Self::audio_output_off(&self.avd_name)));
+            let (sender, stream) = throwing_event_stream(Buffering::Unbounded);
+            sender.fail(Self::audio_output_off(&self.avd_name));
             return stream;
         }
         use proto::audio_format::{Channels, DeliveryMode, SampleFormat};
@@ -650,10 +651,10 @@ impl AndroidEmulatorControlling for AndroidEmulatorConnection {
             let mut packets = client.stream_audio(request).await?.into_inner();
             while let Some(packet) = packets.message().await? {
                 if !packet.audio.is_empty() {
-                    sender.send(Ok(AndroidEmulatorAudioPacket {
+                    sender.send(AndroidEmulatorAudioPacket {
                         pcm: packet.audio,
                         timestamp_microseconds: packet.timestamp,
-                    }));
+                    });
                 }
             }
             Ok(())
@@ -681,7 +682,7 @@ impl AndroidEmulatorScreenCapturing for AndroidEmulatorConnection {
         display: i64,
         shared_memory_handle: Option<&str>,
         buffering: Buffering,
-    ) -> EventStream<TrailResult<AndroidEmulatorScreenFrame>> {
+    ) -> ThrowingEventStream<AndroidEmulatorScreenFrame, TrailError> {
         let mut format = Self::image_format(format, maximum_width, maximum_height, display);
         if let Some(handle) = shared_memory_handle {
             format.transport = Some(proto::ImageTransport {
@@ -693,7 +694,7 @@ impl AndroidEmulatorScreenCapturing for AndroidEmulatorConnection {
         self.server_stream("streamScreenshot", buffering, |client, sender| async move {
             let mut images = allowing_frames(client).stream_screenshot(request).await?.into_inner();
             while let Some(image) = images.message().await? {
-                sender.send(Ok(Self::frame(image, SystemTime::now())));
+                sender.send(Self::frame(image, SystemTime::now()));
             }
             Ok(())
         })
@@ -790,13 +791,13 @@ impl AndroidEmulatorFoldControlling for AndroidEmulatorConnection {
         self.set_physical_model(PhysicalType::Rotation, data, "setPhysicalModel.rotation").await
     }
 
-    fn posture_changes(&self) -> EventStream<TrailResult<Option<AndroidEmulatorPosture>>> {
+    fn posture_changes(&self) -> ThrowingEventStream<Option<AndroidEmulatorPosture>, TrailError> {
         let request = self.request((), None);
         self.server_stream("streamNotification", Buffering::Unbounded, |mut client, sender| async move {
             let mut notifications = client.stream_notification(request).await?.into_inner();
             while let Some(notification) = notifications.message().await? {
                 let Some(proto::notification::Type::Posture(posture)) = notification.r#type else { continue };
-                sender.send(Ok(Self::posture_from_number(posture.value)));
+                sender.send(Self::posture_from_number(posture.value));
             }
             Ok(())
         })

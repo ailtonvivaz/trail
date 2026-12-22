@@ -5,7 +5,7 @@ use bytes::Bytes;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::SystemTime;
-use trail_base::{Buffering, EventStream, TrailResult};
+use trail_base::{Buffering, ThrowingEventStream, TrailError, TrailResult};
 use trail_logging::LogValue;
 
 use crate::android_emulator_control_log::LOG;
@@ -41,10 +41,10 @@ pub trait AndroidEmulatorControlling: Send + Sync {
     async fn status(&self) -> TrailResult<AndroidEmulatorStatus>;
     /// The guest's logcat as it is written, one entry per line. The stream ends when the consumer
     /// drops it or the endpoint goes away.
-    fn logcat(&self) -> EventStream<TrailResult<AndroidEmulatorLogcatEntry>>;
+    fn logcat(&self) -> ThrowingEventStream<AndroidEmulatorLogcatEntry, TrailError>;
     /// The guest's sound in real time (48 kHz stereo signed 16-bit PCM at the device volume). The
     /// stream ends when the consumer drops it or the endpoint goes away.
-    fn audio_packets(&self) -> EventStream<TrailResult<AndroidEmulatorAudioPacket>>;
+    fn audio_packets(&self) -> ThrowingEventStream<AndroidEmulatorAudioPacket, TrailError>;
 }
 
 /// A sensor the Emulator lets Trail read and override (`SensorValue.SensorType`).
@@ -245,7 +245,7 @@ pub trait AndroidEmulatorScreenCapturing: Send + Sync {
         display: i64,
         shared_memory_handle: Option<&str>,
         buffering: Buffering,
-    ) -> EventStream<TrailResult<AndroidEmulatorScreenFrame>>;
+    ) -> ThrowingEventStream<AndroidEmulatorScreenFrame, TrailError>;
 }
 
 /// One finger in an Emulator touch event: a position on the display in its pixels, held while

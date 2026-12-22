@@ -171,13 +171,13 @@ async fn streams_deliver_what_the_emulator_sends_and_report_how_they_failed() {
     let connection = AndroidEmulatorConnection::new(&emulator.endpoint()).unwrap();
 
     let mut postures = connection.posture_changes();
-    assert_eq!(postures.next().await, Some(Ok(Some(AndroidEmulatorPosture::Closed))));
-    let error = postures.next().await.unwrap().unwrap_err();
+    assert_eq!(postures.next().await, Ok(Some(Some(AndroidEmulatorPosture::Closed))));
+    let error = postures.next().await.unwrap_err();
     assert_eq!(error.code, TrailErrorCode::HostTransportUnavailable);
     assert_eq!(error.detail_value("operation"), Some("streamNotification"));
     assert_eq!(error.detail_value("rpcCode"), Some("internalError"));
     assert_eq!(error.detail_value("rpcMessage"), Some("gone"));
-    assert_eq!(postures.next().await, None);
+    assert_eq!(postures.next().await, Ok(None));
 
     let mut lines = connection.logcat();
     assert_eq!(lines.next().await.unwrap().unwrap().message, "hi");
@@ -194,9 +194,9 @@ async fn an_emulator_without_audio_output_fails_at_once() {
     silent.avd_directory = Some(avd.path().to_path_buf());
     let connection = AndroidEmulatorConnection::new(&silent).unwrap();
     let mut audio = connection.audio_packets();
-    let error = audio.next().await.unwrap().unwrap_err();
+    let error = audio.next().await.unwrap_err();
     assert_eq!(error.detail_value("reason"), Some("emulator_audio_output_off"));
-    assert_eq!(audio.next().await, None);
+    assert_eq!(audio.next().await, Ok(None));
 }
 
 #[tokio::test]
@@ -230,14 +230,14 @@ async fn close_ends_open_streams_and_calls_after_it_fail_as_closed() {
     let mut postures = connection.posture_changes();
     connection.status().await.unwrap();
     connection.close().await;
-    assert_eq!(frames.next().await, None);
-    assert_eq!(postures.next().await, None);
+    assert_eq!(frames.next().await, Ok(None));
+    assert_eq!(postures.next().await, Ok(None));
 
     let error = connection.hinge_angle().await.unwrap_err();
     assert_eq!(error.code, TrailErrorCode::RunnerUnavailable);
     assert_eq!(error.message, "The Android Emulator connection is closed.");
     let mut refused = connection.screen_frames(rgb, 0, 0, 0, None, Buffering::Newest(1));
-    assert_eq!(refused.next().await.unwrap().unwrap_err().code, TrailErrorCode::RunnerUnavailable);
+    assert_eq!(refused.next().await.unwrap_err().code, TrailErrorCode::RunnerUnavailable);
     connection.close().await;
 }
 

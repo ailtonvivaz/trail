@@ -9,11 +9,31 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-trail-api.workspace = true
+sha2.workspace = true
+jiff = "0.2"
+futures-util.workspace = true
+percent-encoding.workspace = true
+url = "2"
+async-trait.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
-tracing.workspace = true
-trail-runtime.workspace = true
+trail-application.workspace = true
+trail-base.workspace = true
+trail-device.workspace = true
 trail-host.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+regex.workspace = true
+time.workspace = true
+base64.workspace = true
+uuid.workspace = true
+flate2 = "1"
+quick-xml = "0.38"
+sysinfo = { version = "0.38", default-features = false, features = ["system"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+
+[dev-dependencies]
+tempfile = "3"
+trail-base = { workspace = true, features = ["testing"] }

@@ -1,7 +1,7 @@
 //! A foldable Emulator's physical model: hinge, posture and device rotation.
 
 use async_trait::async_trait;
-use trail_base::{EventStream, TrailResult};
+use trail_base::{ThrowingEventStream, TrailError, TrailResult};
 
 /// A foldable's posture as the Emulator's physical model holds it (`Posture.PostureValue`). The
 /// Emulator derives it from the hinge angle through the AVD's posture ranges (Pixel Fold:
@@ -45,5 +45,5 @@ pub trait AndroidEmulatorFoldControlling: Send + Sync {
     async fn set_rotation(&self, rotation: AndroidEmulatorRotation) -> TrailResult<()>;
     /// The current posture on subscription, then every change — including changes made outside
     /// Trail (the Emulator's own window, another client). Ends when the connection closes.
-    fn posture_changes(&self) -> EventStream<TrailResult<Option<AndroidEmulatorPosture>>>;
+    fn posture_changes(&self) -> ThrowingEventStream<Option<AndroidEmulatorPosture>, TrailError>;
 }
