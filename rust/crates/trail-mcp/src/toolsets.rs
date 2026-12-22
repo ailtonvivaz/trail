@@ -3,6 +3,8 @@
 
 use std::collections::{BTreeSet, HashSet};
 
+use trail_client_models::TrailToolsetSettings;
+
 use crate::values::TrailToolset;
 
 /// What to do about a toolset that is off: the same sentence in the instructions, `list_toolsets`,
@@ -25,6 +27,11 @@ pub type Toolsets = BTreeSet<TrailToolset>;
 /// What a client assumes before its first reading of the daemon's setting: only `basic`.
 pub fn default_toolsets() -> Toolsets {
     Toolsets::from([TrailToolset::Basic])
+}
+
+/// The enabled toolsets of the settings, as this server names them.
+pub fn enabled_toolsets(settings: &TrailToolsetSettings) -> Toolsets {
+    settings.enabled.iter().filter_map(|toolset| TrailToolset::from_raw(toolset.as_str())).collect()
 }
 
 /// The ids, for messages.

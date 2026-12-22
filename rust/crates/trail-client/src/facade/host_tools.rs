@@ -468,9 +468,17 @@ impl TrailClient {
     }
 
     pub async fn network_traffic_state(&self, device_id: &str) -> TrailClientResult<NetworkTrafficState> {
+        mapped(self.network_traffic_state_response(device_id).await?)
+    }
+
+    /// The state as the daemon sends it, which is what its observation yields too.
+    pub(super) async fn network_traffic_state_response(
+        &self,
+        device_id: &str,
+    ) -> TrailClientResult<api::NetworkTrafficStateResponse> {
         self.validate_operation_identity(device_id)?;
         let request = self.traffic_request(device_id);
-        let state: NetworkTrafficState = mapped(send!(self, get_network_traffic_state, request))?;
+        let state = send!(self, get_network_traffic_state, request);
         validate_resolved_device_id(&state.device_id, "network.capture.state")?;
         Ok(state)
     }

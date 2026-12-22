@@ -1,5 +1,9 @@
+use async_trait::async_trait;
 use trail_args::{Arg, arguments};
+use trail_client::{TrailCallConfirmation, TrailClientError, TrailClientErrorCode};
+use trail_client_models::ClipboardContract;
 
+use crate::environment::CommandEnvironment;
 use crate::*;
 
 pub struct ClipboardCommand;
@@ -39,5 +43,48 @@ arguments! {
 impl ClipboardCommandWrite {
     pub fn command() -> Command {
         Command::new("write").about("Write exact clipboard text from an argument or standard input.").parses::<Self>()
+    }
+}
+
+#[async_trait]
+impl TrailRun for ClipboardCommandRead {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let result = environment.read_clipboard(&selected).await?;
+            output.success("clipboard.read", &result, self.json, &result.text)
+        }
+        .await;
+        output.finish("clipboard.read", self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for ClipboardCommandWrite {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let invalid = |message: &str| TrailClientError::new(TrailClientErrorCode::InvalidArgument, message);
+            if self.text.is_none() != self.stdin {
+                return Err(invalid("Provide either clipboard text or --stdin, but not both.").into());
+            }
+            let value = match &self.text {
+                Some(text) => text.clone(),
+                None => String::from_utf8(environment.read_standard_input()?)
+                    .map_err(|_| invalid("Clipboard standard input must be valid UTF-8."))?,
+            };
+            ClipboardContract::validate(&value)?;
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let result = TrailCallConfirmation::confirmed(
+                self.confirmation.confirm,
+                environment.write_clipboard(&selected, &value),
+            )
+            .await?;
+            let human = format!("Wrote {} UTF-8 bytes.", result.byte_count);
+            output.success("clipboard.write", &result, self.json, &human)
+        }
+        .await;
+        output.finish("clipboard.write", self.json, outcome)
     }
 }

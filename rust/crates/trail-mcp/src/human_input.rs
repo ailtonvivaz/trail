@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
-use trail_client::{TrailClientError, TrailClientResult};
+use trail_client::TrailClientError;
 use trail_logging::{Area, LogValue, Logger};
 
 use crate::client::TrailMcpClient;
@@ -21,6 +21,7 @@ use crate::confirmation::{
 };
 use crate::result::{self, CallToolResult, ToolFailure, TrailMcpErrorPayload};
 use crate::tool::Tool;
+use crate::tool_context::structured;
 
 static LOG: Logger = Logger::new(Area::Mcp, "server");
 
@@ -335,8 +336,7 @@ impl TrailMcpHumanInput {
         {
             return Ok(None);
         }
-        let list: TrailClientResult<Value> = client.devices().await;
-        let list = list?;
+        let list = structured(&client.devices().await?)?;
         let started: Vec<&Value> = list
             .get("devices")
             .and_then(Value::as_array)

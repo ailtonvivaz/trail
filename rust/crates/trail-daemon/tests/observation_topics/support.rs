@@ -15,6 +15,7 @@ use trail_daemon_runtime::{DaemonRuntimeService, DaemonRuntimeServiceConfigurati
 use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState};
 use trail_runtime::{SessionClientKind, SessionOwnerRequest};
 use trail_session::testing::{FakeFoldFixture, FakeIdGenerator, FakeOutputFixture, FakeSessionAdapter};
+use trail_tools::ToolProvider;
 
 pub struct Daemon {
     pub device_id: DeviceId,
@@ -31,6 +32,19 @@ impl Daemon {
 
     /// A device whose Session can read its screen, turn it and fold it.
     pub fn with(output: Option<FakeOutputFixture>, fold: Option<Arc<FakeFoldFixture>>) -> Self {
+        Self::build(output, fold, Vec::new())
+    }
+
+    /// A device whose Session answers through `tools`.
+    pub fn with_tools(tools: Arc<dyn ToolProvider>) -> Self {
+        Self::build(None, None, vec![tools])
+    }
+
+    fn build(
+        output: Option<FakeOutputFixture>,
+        fold: Option<Arc<FakeFoldFixture>>,
+        tools: Vec<Arc<dyn ToolProvider>>,
+    ) -> Self {
         let device_id = DeviceId::new(DeviceNamespace::IosSimulator, "topic-device").unwrap();
         let mut device =
             DeviceDescriptorInit::new(device_id.clone(), "Topic iPhone", "iOS Test", DeviceObservedState::Started, 1);
@@ -45,6 +59,7 @@ impl Daemon {
         ));
         let mut configuration = DaemonRuntimeServiceConfiguration::new("daemon-topic-boot", vec![adapter.clone()]);
         configuration.id_generator = Arc::new(FakeIdGenerator::new());
+        configuration.tool_providers = tools;
         let directory = tempfile::tempdir().unwrap();
         let application = DaemonApplication::new(DaemonApplicationConfiguration::new(
             DaemonRuntimeService::new(configuration).unwrap(),

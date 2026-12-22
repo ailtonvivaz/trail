@@ -22,6 +22,7 @@ trail-network.workspace = true
 trail-runtime.workspace = true
 trail-tools.workspace = true
 trail-wire.workspace = true
+trail-workspace.workspace = true
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true

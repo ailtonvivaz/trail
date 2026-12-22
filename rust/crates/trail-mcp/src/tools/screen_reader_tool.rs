@@ -1,11 +1,19 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::common;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, operation, refuse};
 use crate::values::*;
+use serde::Deserialize;
 use serde_json::Value;
+use trail_api as api;
+use trail_client_models::{
+    NormalizedPoint, ScreenReaderCommandResult, ScreenReaderCursorTarget, ScreenReaderReadKind, ScreenReaderReadResult,
+    ScreenReaderStateResult,
+};
 
 pub(crate) fn get_screen_reader() -> Tool {
     Tool {
@@ -99,4 +107,141 @@ fn utterances_schema() -> Value {
 
 fn command_schema() -> Value {
     schema::enumeration(&values::<ScreenReaderCommand>())
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.split("get_screen_reader", ToolSplit::of(&["status", "read"]), run);
+    handlers.split("set_screen_reader", ToolSplit::of(&["set", "rate", "captionPanel"]), run);
+    handlers.split("perform_screen_reader_action", ToolSplit::of(&["do", "move"]), run);
+}
+
+#[derive(Clone, Copy)]
+enum Operation {
+    Status,
+    Read,
+    Set,
+    Command,
+    Move,
+    Rate,
+    CaptionPanel,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_id: Option<String>,
+    enabled: Option<bool>,
+    read: Option<api::ScreenReaderReadKind>,
+    since: Option<u64>,
+    command: Option<api::ScreenReaderCommand>,
+    element_id: Option<String>,
+    x: Option<f64>,
+    y: Option<f64>,
+    value: Option<f64>,
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let (operation, keys) = operation(
+        &arguments,
+        &[
+            ("status", Operation::Status, &["deviceId"]),
+            ("set", Operation::Set, &["deviceId", "enabled"]),
+            ("read", Operation::Read, &["deviceId", "read", "since"]),
+            ("do", Operation::Command, &["deviceId", "command"]),
+            ("move", Operation::Move, &["deviceId", "elementId", "x", "y"]),
+            ("rate", Operation::Rate, &["deviceId", "value"]),
+            ("captionPanel", Operation::CaptionPanel, &["deviceId", "enabled"]),
+        ],
+        "operation must be status, read, set, rate, captionPanel, do or move.",
+    )?;
+    let arguments: Arguments = decode(arguments, &keys)?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    let client = &context.client;
+    match operation {
+        Operation::Status => told_state(&client.screen_reader_state(&device, None).await?),
+        Operation::Set => told_state(&client.screen_reader_state(&device, arguments.enabled).await?),
+        Operation::Rate => {
+            let Some(value) = arguments.value else {
+                return refuse("rate needs value, in the reader's scale (status shows it).");
+            };
+            told_state(&client.set_screen_reader_speech_rate(&device, value).await?)
+        }
+        Operation::CaptionPanel => {
+            let Some(shown) = arguments.enabled else {
+                return refuse("captionPanel needs enabled: true shows the panel, false hides it.");
+            };
+            told_state(&client.set_screen_reader_caption_panel(&device, shown).await?)
+        }
+        Operation::Read => {
+            let Some(read) = arguments.read else {
+                return refuse("read needs read: cursor, speech or announcements.");
+            };
+            let result = client.read_screen_reader(&device, read, arguments.since).await?;
+            answer(&read_summary(&result), &result)
+        }
+        Operation::Command => {
+            let Some(command) = arguments.command else {
+                return refuse("do needs command.");
+            };
+            told_receipt(&client.perform_screen_reader_command(&device, command).await?)
+        }
+        Operation::Move => {
+            let target = match (arguments.element_id, arguments.x, arguments.y) {
+                (Some(id), None, None) => ScreenReaderCursorTarget::Element { id },
+                (None, Some(x), Some(y)) => ScreenReaderCursorTarget::Point(NormalizedPoint::new(x, y)?),
+                _ => return refuse("move needs elementId, or x and y."),
+            };
+            told_receipt(&client.move_screen_reader_cursor(&device, &target).await?)
+        }
+    }
+}
+
+fn told_state(result: &ScreenReaderStateResult) -> ToolAnswer {
+    let mut text = result.state.summary();
+    if let Some(rate) = &result.speech_rate {
+        text += &format!(
+            ", speech rate {} ({}-{}, default {})",
+            rate.summary(),
+            rate.with(rate.minimum).summary(),
+            rate.with(rate.maximum).summary(),
+            rate.with(rate.default_value).summary()
+        );
+    }
+    if let Some(panel) = result.caption_panel {
+        text += &format!(", caption panel {}", if panel { "on" } else { "off" });
+    }
+    answer(&(text + "."), result)
+}
+
+fn told_receipt(receipt: &ScreenReaderCommandResult) -> ToolAnswer {
+    let command = receipt.command.as_ref().map_or("move", |command| command.as_str());
+    let mut text = format!("{command} via {}", receipt.path.as_str());
+    if let Some(label) = receipt.cursor.as_ref().and_then(|cursor| cursor.label.as_ref()) {
+        text += &format!(", cursor: {label}");
+    }
+    if !receipt.utterances.is_empty() {
+        let said: Vec<String> = receipt.utterances.iter().map(|utterance| utterance.summary_text()).collect();
+        text += &format!(", said: {}", said.join(" | "));
+    }
+    text += ".";
+    if let Some(warning) = receipt.no_effect_warning() {
+        text += &format!(" Warning: {warning}");
+    }
+    answer(&text, receipt)
+}
+
+fn read_summary(result: &ScreenReaderReadResult) -> String {
+    let next = result.next.unwrap_or(0);
+    match result.read {
+        ScreenReaderReadKind::Cursor => match result.cursor.as_ref().and_then(|cursor| cursor.label.as_ref()) {
+            Some(label) => format!("Cursor on {label}."),
+            None => "No element under the reader's focus.".to_owned(),
+        },
+        ScreenReaderReadKind::Speech => {
+            format!("{} phrases; next {next}.", result.utterances.as_ref().map_or(0, Vec::len))
+        }
+        ScreenReaderReadKind::Announcements => {
+            format!("{} announcements; next {next}.", result.announcements.as_ref().map_or(0, Vec::len))
+        }
+    }
 }

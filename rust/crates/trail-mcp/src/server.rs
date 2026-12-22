@@ -10,12 +10,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use futures_util::StreamExt;
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::{AbortHandle, JoinSet};
 use trail_base::{ContinuousRuntimeClock, OwnedTask, RuntimeDeadlineOutcome, SharedClock, with_runtime_deadline};
-use trail_client::{TrailCallConfirmation, TrailClientErrorCode, TrailProgress, TrailProgressReporter};
+use trail_client::{TrailCallConfirmation, TrailClientErrorCode, TrailObserved, TrailProgress, TrailProgressReporter};
+use trail_client_models::TrailToolsetSettings;
 use trail_logging::{Area, LogValue, Logger};
 
 use crate::client::TrailMcpClient;
@@ -181,7 +183,7 @@ impl TrailMcpServer {
         let deadline = trail_base::monotonic_deadline(INITIAL_TOOLSETS_DEADLINE, clock.now());
         let failure = match with_runtime_deadline(deadline, clock, async move { client.toolsets().await }).await {
             RuntimeDeadlineOutcome::Completed(Ok(settings)) => {
-                self.publication.update(enabled_toolsets(&settings));
+                self.publication.update(toolsets::enabled_toolsets(&settings));
                 return true;
             }
             RuntimeDeadlineOutcome::Completed(Err(error)) => error.code.as_str(),
@@ -196,33 +198,23 @@ impl TrailMcpServer {
     }
 }
 
-/// The enabled toolsets of a settings document. An id this client does not know (a newer daemon) is
-/// skipped.
-fn enabled_toolsets(settings: &Value) -> Toolsets {
-    settings["enabled"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .filter_map(TrailToolset::from_raw)
-        .collect()
-}
-
 /// Follows the `toolsets` topic: every change recomputes what is published and tells the client.
 async fn follow_toolsets(shared: Arc<Shared>, client: Arc<dyn TrailMcpClient>) {
     let mut observations = client.observe_toolsets();
     while let Some(observed) = observations.next().await {
         match observed {
-            Ok(observed) if observed.stale => {}
-            Ok(observed) => {
+            Ok(TrailObserved::Value { value, .. }) => {
+                let settings = TrailToolsetSettings::from(value);
                 let notify = {
                     let mut publication = lock(&shared.publication);
-                    publication.update(enabled_toolsets(&observed.value)) && publication.client_initialized
+                    publication.update(toolsets::enabled_toolsets(&settings)) && publication.client_initialized
                 };
                 if notify {
                     shared.send(protocol::notification("notifications/tools/list_changed", None));
                 }
             }
+            // The topic is reconnecting, or came back with the value already published.
+            Ok(_) => {}
             Err(error) => {
                 LOG.debug(
                     "Trail MCP stopped following the toolsets",

@@ -36,6 +36,7 @@ use trail_wire::ResponseHeaders;
 
 use super::daemon_web_socket::{ClosePhase, DaemonWebSocket, NORMAL_CLOSURE, WebSocketError, WebSocketMessage};
 use super::log_follow_connection::serve_log_follow;
+use super::network_event_connection::serve_network_events;
 use super::screen_stream_connection::{ScreenStreamEnding, serve_screen_stream};
 use super::session_hold_connection::serve_session_hold;
 use super::{
@@ -47,12 +48,12 @@ use super::{
 use crate::observations::DaemonObservationChannelContext;
 use crate::wire::{
     DaemonCorrelationIdGenerating, DaemonHandlerFailure, DaemonLogFollowWireSession, DaemonLogFollowWireSessionOptions,
-    DaemonNetworkEventWireProtocol, DaemonObservationChannelProtocol, DaemonObservationChannelWireSession,
-    DaemonObservationChannelWireSessionOptions, DaemonRequestGuard, DaemonScreenStreamOutbound,
-    DaemonScreenStreamWireProtocol, DaemonScreenStreamWireSession, DaemonScreenStreamWireSessionOptions,
-    DaemonSessionHoldWireSession, DaemonSessionHoldWireSessionOptions, DaemonWireBody, DaemonWireHeaders,
-    DaemonWireProtocol, DaemonWireRequestContext, DaemonWireResponse, ScreenStreamWireCodec,
-    UuidDaemonCorrelationIdGenerator, header_value, protocol_header, wire_json, wire_json_pretty,
+    DaemonNetworkEventWireProtocol, DaemonNetworkEventWireSession, DaemonNetworkEventWireSessionOptions,
+    DaemonObservationChannelProtocol, DaemonObservationChannelWireSession, DaemonObservationChannelWireSessionOptions,
+    DaemonRequestGuard, DaemonScreenStreamOutbound, DaemonScreenStreamWireProtocol, DaemonScreenStreamWireSession,
+    DaemonScreenStreamWireSessionOptions, DaemonSessionHoldWireSession, DaemonSessionHoldWireSessionOptions,
+    DaemonWireBody, DaemonWireHeaders, DaemonWireProtocol, DaemonWireRequestContext, DaemonWireResponse,
+    ScreenStreamWireCodec, UuidDaemonCorrelationIdGenerator, header_value, protocol_header, wire_json_pretty,
 };
 
 static LOG: Logger = Logger::new(Area::Daemon, "transport");
@@ -995,9 +996,18 @@ async fn upgrade(shared: &Arc<ServerShared>, key: &str, mut request: Request<Inc
             });
         }
         DaemonWebSocketChannel::NetworkEvents => {
-            let mut response = web_socket_not_served(channel, selected);
-            response.headers_mut().insert(header::SERVER, HeaderValue::from_static("Trail"));
-            return response;
+            tokio::spawn(async move {
+                let _open = open;
+                match upgrading.await {
+                    Ok(upgraded) => {
+                        run_network_event_connection(connection, TokioIo::new(upgraded), selected, client_name).await;
+                    }
+                    Err(error) => WEB_SOCKET_LOG.debug(
+                        "Network event WebSocket transport ended with an error",
+                        &[("error.type", LogValue::error_type(&error))],
+                    ),
+                }
+            });
         }
     }
     let mut response = Response::new(DaemonWireBody::empty());
@@ -1009,21 +1019,6 @@ async fn upgrade(shared: &Arc<ServerShared>, key: &str, mut request: Request<Inc
         headers.insert(header::SEC_WEBSOCKET_ACCEPT, accept);
     }
     headers.insert(header::CONNECTION, HeaderValue::from_static("upgrade"));
-    response
-}
-
-/// A channel of the contract this daemon does not serve, refused after the guard; like any upgrade
-/// that does not happen, the connection then closes.
-fn web_socket_not_served(channel: DaemonWebSocketChannel, selected: ProtocolVersion) -> DaemonWireResponse {
-    let correlation_id = UuidDaemonCorrelationIdGenerator.make_correlation_id();
-    let mapped = trail_wire::wire_error(&not_served_error(channel.as_str()), &correlation_id);
-    let body = wire_json(&mapped.envelope).unwrap_or_default();
-    let mut response = Response::new(DaemonWireBody::from_bytes(body));
-    *response.status_mut() = StatusCode::from_u16(mapped.status_code).unwrap_or(StatusCode::SERVICE_UNAVAILABLE);
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    headers.insert(DaemonWireHeaders::PROTOCOL_VERSION, protocol_header(selected));
-    headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
     response
 }
 
@@ -1203,10 +1198,47 @@ async fn run_log_follow_connection<S>(
         }
     };
     let mut stopping = shared.stopping.clone();
-    let close = serve_log_follow(&mut socket, &wire, outbound, &connection_id, &mut stopping, WEB_SOCKET_LOG).await;
-    // The follow's reader is done: the daemon does not wait for the client's own close.
-    if let Some(code) = close {
-        close_web_socket(socket, &shared, code, false).await;
+    let ending = serve_log_follow(&mut socket, &wire, outbound, &connection_id, &mut stopping, WEB_SOCKET_LOG).await;
+    // Once the listener stops, nothing more goes out.
+    if let Some(await_client) = ending {
+        close_web_socket(socket, &shared, NORMAL_CLOSURE, await_client).await;
+    }
+}
+
+/// `/v0/network-events` on one connection: the client's messages and the stream's events, until
+/// the stream ends, the client leaves or the listener stops.
+async fn run_network_event_connection<S>(
+    shared: Arc<ServerShared>,
+    stream: S,
+    selected: ProtocolVersion,
+    client_name: Option<String>,
+) where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+{
+    let connection_id = format!("network-ws-{}", uuid::Uuid::new_v4());
+    let limit = shared.maximum_web_socket_message_bytes;
+    let mut socket = DaemonWebSocket::new(stream, limit);
+    let wire = DaemonNetworkEventWireSession::new(DaemonNetworkEventWireSessionOptions {
+        application: shared.application.clone(),
+        connection_id: connection_id.clone(),
+        selected_version: selected,
+        client_name,
+        maximum_message_bytes: limit,
+        logger: WEB_SOCKET_LOG,
+    });
+    let Ok(wire) = wire else {
+        WEB_SOCKET_LOG.debug(
+            "Network event WebSocket transport ended with an error",
+            &[("connection", LogValue::id(&connection_id)), ("error.type", LogValue::public("TrailError"))],
+        );
+        close_web_socket(socket, &shared, NORMAL_CLOSURE, true).await;
+        return;
+    };
+    let mut stopping = shared.stopping.clone();
+    let ending = serve_network_events(&mut socket, &wire, &connection_id, &mut stopping, WEB_SOCKET_LOG).await;
+    // Once the listener stops, nothing more goes out.
+    if let Some(await_client) = ending {
+        close_web_socket(socket, &shared, NORMAL_CLOSURE, await_client).await;
     }
 }
 

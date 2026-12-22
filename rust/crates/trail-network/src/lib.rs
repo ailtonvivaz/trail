@@ -7,9 +7,15 @@
 
 #![forbid(unsafe_code)]
 
+pub mod application;
 pub mod network;
 mod support;
 pub mod tools;
+
+pub use application::network_event_broker::{
+    NetworkEventBroker, NetworkEventBrokerLimits, NetworkEventDelivery, NetworkEventRetention,
+    NetworkEventStreamCloseReason, NetworkEventSubscriber, NetworkEventSubscription,
+};
 
 pub use network::network_body_capture::{
     NetworkBodyCapture, NetworkProxyObservation, NetworkTrafficLimits, NetworkTrafficdBody,

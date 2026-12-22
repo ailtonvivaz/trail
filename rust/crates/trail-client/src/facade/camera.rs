@@ -7,9 +7,35 @@ use trail_client_models::{
     TrailProtocolVersion, camera_device_request,
 };
 
-use super::{Refusal, mapped, protocol_mismatch, send, validate_resolved_device_id};
-use crate::wire::BinaryResponse;
-use crate::{TrailClient, TrailClientResult};
+use super::{Refusal, mapped, protocol_mismatch, validate_resolved_device_id};
+use crate::wire::{BinaryResponse, unreachable_daemon};
+use crate::{TrailClient, TrailClientError, TrailClientErrorCode, TrailClientResult};
+
+/// `send!` for a camera route: a daemon that cannot be reached is named as a camera failure.
+macro_rules! send_camera {
+    ($client:expr, $operation:ident, $body:expr) => {{
+        let body = $body;
+        $client
+            .call(|wire| {
+                let body = &body;
+                async move { wire.$operation(body).await }
+            })
+            .await
+            .map_err(camera_failure)?
+    }};
+}
+
+fn camera_failure(error: TrailClientError) -> TrailClientError {
+    if error != unreachable_daemon() {
+        return error;
+    }
+    TrailClientError::new(
+        TrailClientErrorCode::DaemonUnavailable,
+        "The Trail daemon could not be reached for the Camera operation.",
+    )
+    .retryable(true)
+    .cause(TrailClientErrorCode::Internal)
+}
 
 impl TrailClient {
     fn model_client_kind(&self) -> TrailClientKind {
@@ -23,7 +49,7 @@ impl TrailClient {
     pub async fn describe_camera(&self, device_id: &str) -> TrailClientResult<CameraDescriptionResult> {
         self.validate_operation_identity(device_id)?;
         let request = self.camera_request(device_id);
-        let result: CameraDescriptionResult = mapped(send!(self, describe_camera, request))?;
+        let result: CameraDescriptionResult = mapped(send_camera!(self, describe_camera, request))?;
         validate_resolved_device_id(&result.device_id, "camera")?;
         Ok(result)
     }
@@ -35,19 +61,19 @@ impl TrailClient {
     ) -> TrailClientResult<CameraMutationResult> {
         self.validate_operation_identity(device_id)?;
         let request = selection.wire_request(device_id, self.model_client_kind(), &self.client_instance_id);
-        camera_mutation(send!(self, set_camera_source, request))
+        camera_mutation(send_camera!(self, set_camera_source, request))
     }
 
     pub async fn clear_camera(&self, device_id: &str) -> TrailClientResult<CameraMutationResult> {
         self.validate_operation_identity(device_id)?;
         let request = self.camera_request(device_id);
-        camera_mutation(send!(self, clear_camera, request))
+        camera_mutation(send_camera!(self, clear_camera, request))
     }
 
     pub async fn camera_runtime_health(&self, device_id: &str) -> TrailClientResult<CameraRuntimeHealthResult> {
         self.validate_operation_identity(device_id)?;
         let request = self.camera_request(device_id);
-        let result: CameraRuntimeHealthResult = mapped(send!(self, get_camera_runtime_health, request))?;
+        let result: CameraRuntimeHealthResult = mapped(send_camera!(self, get_camera_runtime_health, request))?;
         validate_resolved_device_id(&result.device_id, "camera")?;
         Ok(result)
     }
@@ -55,13 +81,13 @@ impl TrailClient {
     pub async fn restart_camera_runtime(&self, device_id: &str) -> TrailClientResult<CameraMutationResult> {
         self.validate_operation_identity(device_id)?;
         let request = self.camera_request(device_id);
-        camera_mutation(send!(self, restart_camera_runtime, request))
+        camera_mutation(send_camera!(self, restart_camera_runtime, request))
     }
 
     pub async fn release_camera_runtime(&self, device_id: &str) -> TrailClientResult<CameraMutationResult> {
         self.validate_operation_identity(device_id)?;
         let request = self.camera_request(device_id);
-        camera_mutation(send!(self, release_camera_runtime, request))
+        camera_mutation(send_camera!(self, release_camera_runtime, request))
     }
 
     pub async fn confirm_camera_active(
@@ -70,7 +96,7 @@ impl TrailClient {
     ) -> TrailClientResult<CameraActivationConfirmationResult> {
         self.validate_operation_identity(device_id)?;
         let request = self.camera_request(device_id);
-        let result: CameraActivationConfirmationResult = mapped(send!(self, confirm_camera_active, request))?;
+        let result: CameraActivationConfirmationResult = mapped(send_camera!(self, confirm_camera_active, request))?;
         validate_resolved_device_id(&result.device_id, "camera")?;
         Ok(result)
     }
@@ -84,13 +110,13 @@ impl TrailClient {
         self.validate_operation_identity(device_id)?;
         let preview = CameraPreviewRequest::new(max_width, format).map_err(Refusal::into_client)?;
         let request = preview.wire_request(device_id, self.model_client_kind(), &self.client_instance_id);
-        preview_of(send!(self, capture_camera_preview, request))
+        preview_of(send_camera!(self, capture_camera_preview, request))
     }
 
     pub async fn read_camera_codes(&self, device_id: &str) -> TrailClientResult<CameraCodesResult> {
         self.validate_operation_identity(device_id)?;
         let request = self.camera_request(device_id);
-        let result: CameraCodesResult = mapped(send!(self, read_camera_codes, request))?;
+        let result: CameraCodesResult = mapped(send_camera!(self, read_camera_codes, request))?;
         validate_resolved_device_id(&result.device_id, "camera")?;
         Ok(result)
     }

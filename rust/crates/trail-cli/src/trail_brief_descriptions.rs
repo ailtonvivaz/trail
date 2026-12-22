@@ -45,7 +45,7 @@ pub fn input_brief_description(receipt: &ActionReceipt) -> String {
         line.push('\n');
         line.push_str(&notice);
     }
-    brief_text(line, wait.and_then(|wait| wait.terminal_snapshot.as_ref()))
+    brief_text(line, wait.and_then(|wait| wait.terminal_snapshot.as_deref()))
 }
 
 /// `wait changed`, `wait settled · unchanged`, `element wait satisfied · actionable`, then the screen.
@@ -61,7 +61,7 @@ pub fn synchronization_brief_description(result: &SynchronizationResult, label: 
     if let Some(failure) = brief.failure_code {
         parts.push(format!("failure {}", failure.as_str()));
     }
-    brief_text(parts.join(" · "), result.terminal_snapshot.as_ref())
+    brief_text(parts.join(" · "), result.terminal_snapshot.as_deref())
 }
 
 /// `scrolled 3 swipes down, reached the end · element actionable`, then the screen.

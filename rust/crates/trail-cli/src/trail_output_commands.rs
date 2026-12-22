@@ -1,9 +1,16 @@
+use std::path::Path;
+
 use async_trait::async_trait;
+use serde::Serialize;
 use trail_api as api;
 use trail_args::{Arg, Parsing, arguments};
-use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult};
+use trail_client::{
+    ScreenCaptureDelivery, ScreenImageFormat, ScreenImageResolution, TrailClientError, TrailClientErrorCode,
+    TrailClientResult, VisualAccessibilityLevel, VisualAccessibilityMode, VisualAccessibilitySimulation,
+};
 use trail_client_models::{
-    PerceptionCompactRenderer, ProtectedScreen, ProtectedScreenCredential, ProtectedScreenKind, ScreenInfoBrief,
+    PerceptionCompactRenderer, ProtectedScreen, ProtectedScreenCredential, ProtectedScreenKind, ResponseMetadata,
+    ScreenGeometry, ScreenInfoBrief,
 };
 
 use crate::environment::CommandEnvironment;
@@ -112,8 +119,9 @@ pub(crate) fn protected_screen_description(screen: Option<&ProtectedScreen>, cap
             Some(ProtectedScreenCredential::Pattern) => "Android asking for the device pattern".to_owned(),
             Some(ProtectedScreenCredential::Swipe) | None => "Android asking for the device credential".to_owned(),
         },
-        ProtectedScreenKind::BiometricPrompt => package
-            .map_or_else(|| "Fingerprint prompt".to_owned(), |name| format!("Fingerprint prompt for {name}")),
+        ProtectedScreenKind::BiometricPrompt => {
+            package.map_or_else(|| "Fingerprint prompt".to_owned(), |name| format!("Fingerprint prompt for {name}"))
+        }
         ProtectedScreenKind::Application => {
             package.map_or_else(|| "Secure app screen".to_owned(), |name| format!("Secure screen of {name}"))
         }
@@ -187,10 +195,8 @@ impl TrailRun for ScreenProtectedCommand {
             let result =
                 with_progress(environment, self.json, "Reading screen…", environment.protected_screen(&selected))
                     .await?;
-            let human = protected_screen_description(
-                result.protected_screen.as_ref(),
-                result.capture_shows_protected_screens,
-            );
+            let human =
+                protected_screen_description(result.protected_screen.as_ref(), result.capture_shows_protected_screens);
             output.success("screen.protected", &result, self.json, &human)
         }
         .await;
@@ -225,5 +231,109 @@ impl TrailRun for SnapshotCommand {
         }
         .await;
         output.finish("snapshot", self.json, outcome)
+    }
+}
+
+/// The file's format follows its extension; the path is never renamed.
+pub(crate) fn screen_image_format(path: &Path) -> TrailClientResult<ScreenImageFormat> {
+    match path.extension().and_then(|extension| extension.to_str()).map(str::to_lowercase).as_deref() {
+        Some("png") => Ok(ScreenImageFormat::Png),
+        Some("jpg" | "jpeg") => Ok(ScreenImageFormat::Jpeg),
+        _ => Err(TrailClientError::new(
+            TrailClientErrorCode::InvalidArgument,
+            "The destination needs a .png or .jpg extension: it sets the image format.",
+        )),
+    }
+}
+
+fn screen_image_resolution(value: Option<&str>) -> Result<ScreenImageResolution, CommandFailure> {
+    match value {
+        None => Ok(ScreenImageResolution::Default),
+        Some(raw) => ScreenImageResolution::from_raw(raw)
+            .ok_or_else(|| CommandFailure::Usage("--resolution must be default or native.".to_owned())),
+    }
+}
+
+/// `--vision` and `--level` as a simulation; `None` when no vision difference is asked.
+type Vision = Option<(VisualAccessibilityMode, VisualAccessibilitySimulation)>;
+
+fn vision_simulation(vision: Option<&str>, level: Option<i64>) -> Result<Vision, CommandFailure> {
+    let usage = |message: &str| CommandFailure::Usage(message.to_owned());
+    let Some(vision) = vision else {
+        return if level.is_none() { Ok(None) } else { Err(usage("--level needs --vision.")) };
+    };
+    let mode = VisualAccessibilityMode::ALL
+        .into_iter()
+        .find(|mode| mode.as_str() == vision)
+        .ok_or_else(|| usage("--vision must be normal, blurred, protan, deutan, tritan, or grayscale."))?;
+    let level = level
+        .map(|value| VisualAccessibilityLevel::new(value).ok_or_else(|| usage("--level must be 0 through 10.")))
+        .transpose()?;
+    Ok(Some((mode, VisualAccessibilitySimulation::with_level(mode, level))))
+}
+
+#[derive(Serialize)]
+struct ScreenImageCommandResult<'a> {
+    #[serde(rename = "deviceId")]
+    device_id: &'a str,
+    #[serde(rename = "outputPath")]
+    output_path: &'a str,
+    #[serde(rename = "byteCount")]
+    byte_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vision: Option<&'static str>,
+    sha256: &'a str,
+    geometry: &'a ScreenGeometry,
+    #[serde(rename = "sessionId")]
+    session_id: &'a str,
+    generation: u64,
+    #[serde(rename = "capturedAtMonotonicNanoseconds")]
+    captured_at_monotonic_nanoseconds: u64,
+    metadata: &'a ResponseMetadata,
+}
+
+#[async_trait]
+impl TrailRun for ScreenImageCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let simulation = vision_simulation(self.vision.as_deref(), self.level)?;
+        let resolution = screen_image_resolution(self.resolution.as_deref())?;
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let destination = absolute_output_path(&self.output_path, &environment.current_directory())?;
+            let format = screen_image_format(&destination)?;
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let capture = with_progress(
+                environment,
+                self.json,
+                "Reading the screen…",
+                environment.capture_screen_image(&selected),
+            )
+            .await?;
+            let image = capture.delivered_image(simulation.as_ref().map(|(_, found)| found), resolution, format)?;
+            environment.write_file(&image.data, &destination, self.force)?;
+            let path = destination.display().to_string();
+            let vision = simulation.as_ref().map(|(mode, _)| mode.as_str());
+            let result = ScreenImageCommandResult {
+                device_id: &capture.device_id,
+                output_path: &path,
+                byte_count: image.data.len(),
+                vision,
+                sha256: &capture.sha256,
+                geometry: &capture.geometry,
+                session_id: &capture.session_id,
+                generation: capture.generation,
+                captured_at_monotonic_nanoseconds: capture.captured_at_monotonic_nanoseconds,
+                metadata: &capture.metadata,
+            };
+            let vision = vision.map(|mode| format!("Vision: {mode}\n")).unwrap_or_default();
+            let human = format!(
+                "Screen image written to {path}\n{vision}Size: {} bytes\nSHA-256 of the captured frame: {}",
+                image.data.len(),
+                capture.sha256
+            );
+            output.success("screen.image", &result, self.json, &human)
+        }
+        .await;
+        output.finish("screen.image", self.json, outcome)
     }
 }

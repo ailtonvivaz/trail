@@ -54,6 +54,8 @@ mod trail_scenario_command;
 mod trail_screen_reader_command;
 mod trail_scroll_command;
 mod trail_setup_command;
+mod trail_setup_formatting;
+mod trail_text_file;
 mod trail_simulator_command;
 mod trail_stream_command;
 mod trail_tools_command;

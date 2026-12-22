@@ -454,7 +454,7 @@ fn close_payload(code: u16) -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn a_declined_upgrade_answers_400_and_closes_and_an_unserved_channel_is_unavailable() {
+async fn a_declined_upgrade_answers_400_and_closes() {
     let daemon = start().await;
     let other_version = upgrade_request(&daemon, "/v0/observations", &[]).replace("Version: 0.5", "Version: 0.2");
     let declined = [
@@ -476,12 +476,6 @@ async fn a_declined_upgrade_answers_400_and_closes_and_an_unserved_channel_is_un
         );
     }
 
-    let unserved = send(daemon.port, upgrade_request(&daemon, "/v0/network-events", &[])).await;
-    assert_eq!(unserved.status_line, "HTTP/1.1 503 Service Unavailable");
-    assert_eq!(
-        unserved.json()["error"]["details"][1],
-        serde_json::json!({"key": "operation", "value": "networkEvents"})
-    );
     shut_down(daemon).await;
 }
 

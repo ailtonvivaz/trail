@@ -6,13 +6,14 @@ use std::time::Duration;
 
 use futures_util::{StreamExt as _, stream};
 use serde_json::{Value, json};
-use trail_api::{ApplicationOperationResponse, NetworkTrafficStateResponse, ProtocolVersion};
+use trail_api::{NetworkTrafficStateResponse, ProtocolVersion};
 use trail_base::SharedClock;
 use trail_base::testing::FakeRuntimeClock;
 use trail_client::{
     ApplicationInstallLaunch, NetworkBodyDecoder, NetworkTrafficRelaunch, TrailClientError,
     TrailClientErrorCode as Code, TrailProgress, TrailProgressReporter, TrailProgressUpdate,
 };
+use trail_client_models::ApplicationOperationReceipt;
 
 // Progress. The reporter follows tokio's clock, paused here.
 
@@ -269,17 +270,17 @@ async fn an_observation_that_ends_without_attaching_is_decided_by_the_finite_rea
 
 // Install then launch.
 
-fn receipt(operation: &str, application: Option<&str>) -> ApplicationOperationResponse {
+fn receipt(operation: &str, application: Option<&str>) -> ApplicationOperationReceipt {
     let mut receipt = json!({
         "operation": operation,
-        "deviceId": "ios:one",
-        "sessionId": "session",
+        "deviceID": "ios:one",
+        "sessionID": "session",
         "generation": 1,
         "sequence": 1,
         "metadata": metadata(),
     });
     if let Some(application) = application {
-        receipt["applicationId"] = application.into();
+        receipt["applicationID"] = application.into();
     }
     serde_json::from_value(receipt).unwrap()
 }

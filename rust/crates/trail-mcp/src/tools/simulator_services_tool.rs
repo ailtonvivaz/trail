@@ -1,9 +1,15 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, operation, refuse};
+use serde::Deserialize;
 use serde_json::Value;
+use trail_client_models::{
+    TrailSimulatorHomeLayoutChange, TrailSimulatorMeasurement, TrailSimulatorProfile, TrailSimulatorProfileChange,
+};
 
 pub(crate) fn get_simulator_services() -> Tool {
     Tool {
@@ -152,4 +158,176 @@ fn state_schema() -> Value {
         ],
         &["condition", "catalogVersion", "runtimeBuild"],
     )
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    let change =
+        ToolSplit::of(&["enable", "disable", "slim_now", "enable_all", "disable_all", "cancel_home_layout_change"]);
+    let restore = ToolSplit::of(&["restore_stock", "reset", "clear_apple_widgets", "restore_home_layout"]);
+    handlers.split("get_simulator_services", ToolSplit::of(&["catalog", "get", "measure"]), run);
+    handlers.split("set_simulator_services", change, run);
+    handlers.split("restore_simulator_services", restore, run);
+}
+
+#[derive(Clone, Copy)]
+enum Operation {
+    Catalog,
+    Get,
+    Feature { on: bool },
+    SlimNow,
+    RestoreStock,
+    Reset,
+    Measure,
+    ClearAppleWidgets,
+    RestoreHomeLayout,
+    CancelHomeLayoutChange,
+    All { on: bool },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_id: Option<String>,
+    bundle_id: Option<String>,
+    feature: Option<String>,
+    reason: Option<String>,
+    top_count: Option<i64>,
+}
+
+const MEGABYTE: u64 = 1_048_576;
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let (operation, keys) = operation(
+        &arguments,
+        &[
+            ("catalog", Operation::Catalog, &[]),
+            ("get", Operation::Get, &["deviceId", "bundleId"]),
+            ("enable", Operation::Feature { on: true }, &["deviceId", "feature", "reason"]),
+            ("disable", Operation::Feature { on: false }, &["deviceId", "feature", "reason"]),
+            ("slim_now", Operation::SlimNow, &["deviceId"]),
+            ("restore_stock", Operation::RestoreStock, &["deviceId"]),
+            ("reset", Operation::Reset, &["deviceId"]),
+            ("measure", Operation::Measure, &["deviceId", "topCount"]),
+            ("clear_apple_widgets", Operation::ClearAppleWidgets, &["deviceId"]),
+            ("restore_home_layout", Operation::RestoreHomeLayout, &["deviceId"]),
+            ("cancel_home_layout_change", Operation::CancelHomeLayoutChange, &["deviceId"]),
+            ("enable_all", Operation::All { on: true }, &["deviceId", "reason"]),
+            ("disable_all", Operation::All { on: false }, &["deviceId", "reason"]),
+        ],
+        "Simulator services operation must be catalog, get, enable, disable, slim_now, restore_stock, reset, measure, clear_apple_widgets, restore_home_layout, cancel_home_layout_change, enable_all, or disable_all.",
+    )?;
+    let arguments: Arguments = decode(arguments, &keys)?;
+    let named = arguments.device_id.as_deref();
+    if let Operation::Catalog = operation {
+        let catalog = context.client.simulator_profile_catalog().await?;
+        let text = format!("Catalog v{}: {} features.", catalog.version, catalog.features.len());
+        return answer(&text, &catalog);
+    }
+    if matches!(operation, Operation::Get) && named.is_none() && context.environment_device_id.is_none() {
+        let profile = context.client.simulator_profile(None, None).await?;
+        return answer(&summary(&profile), &profile);
+    }
+    let device = context.device(named)?;
+    let reason = arguments.reason.unwrap_or_else(|| "agent".to_owned());
+    let word = |on: bool| if on { "on" } else { "off" };
+    let (change, text) = match operation {
+        Operation::Catalog | Operation::Get => {
+            let profile = context.client.simulator_profile(Some(&device), arguments.bundle_id.as_deref()).await?;
+            return answer(&summary(&profile), &profile);
+        }
+        Operation::Measure => {
+            let top = arguments.top_count.unwrap_or(0);
+            let measurement = context.client.measure_simulator_profile(&device, top).await?;
+            return answer(&measurement_summary(&measurement), &measurement);
+        }
+        Operation::Feature { on } => {
+            let Some(feature) = arguments.feature else {
+                return refuse("Turning a Simulator service on or off requires feature.");
+            };
+            let text = format!("{feature} is now {} on {device}.", word(on));
+            let change = if on {
+                TrailSimulatorProfileChange::EnableFeature { feature, reason }
+            } else {
+                TrailSimulatorProfileChange::DisableFeature { feature, reason }
+            };
+            (change, text)
+        }
+        Operation::SlimNow => (TrailSimulatorProfileChange::SlimNow, format!("Slimmed {device} in place.")),
+        Operation::RestoreStock => {
+            (TrailSimulatorProfileChange::RestoreStock, format!("Every service is back on {device} for this session."))
+        }
+        Operation::Reset => {
+            (TrailSimulatorProfileChange::ResetDevice, format!("{device} follows the global Simulator profile again."))
+        }
+        Operation::ClearAppleWidgets => (
+            TrailSimulatorProfileChange::ClearAppleWidgets,
+            format!("Apple's widgets come off {device}'s home screen at the next boot Trail does; a copy is kept."),
+        ),
+        Operation::RestoreHomeLayout => (
+            TrailSimulatorProfileChange::RestoreHomeLayout,
+            format!("{device}'s home screen from before the clear comes back at the next boot Trail does."),
+        ),
+        Operation::CancelHomeLayoutChange => (
+            TrailSimulatorProfileChange::CancelHomeLayoutChange,
+            format!("The home screen change waiting on {device} was taken back."),
+        ),
+        Operation::All { on } => (
+            TrailSimulatorProfileChange::SetAll { enabled: on, reason },
+            format!("Every listed service is now {} on {device}.", word(on)),
+        ),
+    };
+    let profile = context.client.change_simulator_profile(change, Some(&device)).await?;
+    // These change many services at once, so their line also says where the device ended up.
+    let text = match operation {
+        Operation::SlimNow | Operation::All { .. } => format!("{text} {}", summary(&profile)),
+        _ => text,
+    };
+    answer(&text, &profile)
+}
+
+fn summary(profile: &TrailSimulatorProfile) -> String {
+    let mut text = if profile.slim_enabled { "Trail slims Simulators." } else { "Simulators run stock." }.to_owned();
+    if let Some(state) = &profile.state {
+        text += &format!(
+            " {} is {} with {} services off.",
+            profile.device_id.as_deref().unwrap_or("device"),
+            state.condition.as_str(),
+            state.effective_disabled.len()
+        );
+    }
+    if !profile.notices.is_empty() {
+        let features: Vec<&str> = profile.notices.iter().map(|notice| notice.feature.as_str()).collect();
+        text += &format!(" Waiting on the person: {}.", features.join(", "));
+    }
+    let Some(layout) = &profile.home_layout else {
+        return text;
+    };
+    match (layout.pending, layout.apple_widgets) {
+        (Some(TrailSimulatorHomeLayoutChange::ClearAppleWidgets), _) => {
+            text += " Apple's widgets come off the home screen at the next boot.";
+        }
+        (Some(TrailSimulatorHomeLayoutChange::Restore), _) => {
+            text += " The home screen comes back at the next boot.";
+        }
+        (None, Some(count)) if count > 0 => {
+            let holding = match layout.apple_widgets_footprint_bytes {
+                Some(bytes) => format!(", holding {} MB", bytes / MEGABYTE),
+                None => String::new(),
+            };
+            text += &format!(" {count} Apple widget(s) on the home screen{holding}; ask before clear_apple_widgets.");
+        }
+        (None, _) => {}
+    }
+    text
+}
+
+fn measurement_summary(measurement: &TrailSimulatorMeasurement) -> String {
+    let device = &measurement.device_id;
+    match measurement.process_count {
+        Some(count) if measurement.booted => {
+            let megabytes = measurement.physical_footprint_bytes.unwrap_or(0) / MEGABYTE;
+            format!("{device}: {count} processes, {megabytes} MB.")
+        }
+        _ => format!("{device} is not booted."),
+    }
 }

@@ -11,12 +11,14 @@ mod desktop_parity;
 mod device_drivers;
 mod device_pairing;
 mod device_use;
+mod diagnostics;
 mod host_operations;
 mod host_tools;
 mod location_places;
 mod microphone;
 mod microphone_presets;
 mod network_body;
+mod network_relaunch;
 mod network_sharing;
 mod platform_setup;
 mod progress;
@@ -30,7 +32,10 @@ mod toolsets;
 
 pub use client::InputOptions;
 pub use desktop_link::TrailDesktopLink;
+pub use device_use::device_use_failure;
+pub use diagnostics::modeled_error;
 pub use host_operations::ShutdownProgress;
+pub use remote_access::TrailRemoteAccessAction;
 pub use scenario::TrailScenarioEnvironment;
 
 use std::convert::Infallible;
@@ -60,7 +65,7 @@ macro_rules! send {
 pub(crate) use send;
 
 /// Why a model refused an answer; a model that takes every answer never does.
-pub(crate) trait Refusal {
+pub trait Refusal {
     fn into_client(self) -> TrailClientError;
 }
 
@@ -77,7 +82,7 @@ impl Refusal for Infallible {
 }
 
 /// The answer as the client's model; an answer the model refuses is the client's own failure.
-pub(crate) fn mapped<M, W>(answer: W) -> TrailClientResult<M>
+pub fn mapped<M, W>(answer: W) -> TrailClientResult<M>
 where
     M: TryFrom<W>,
     M::Error: Refusal,

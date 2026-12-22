@@ -1,12 +1,17 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::common;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, operation, refuse};
 use crate::values::*;
+use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
+use trail_api as api;
+use trail_client_models::{DeviceFoldState, DeviceFoldTarget, DevicePose, DevicePosture};
 
 pub(crate) fn get_fold() -> Tool {
     Tool {
@@ -45,4 +50,88 @@ fn before_schema() -> Value {
         ],
         &["posture", "displayIdentifier", "panelCount", "supportedPoses"],
     )
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.split("get_fold", ToolSplit::of(&["status"]), run);
+    handlers.split("set_fold", ToolSplit::of(&["set"]), run);
+}
+
+#[derive(Clone, Copy)]
+enum Operation {
+    Status,
+    Set,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_id: Option<String>,
+    posture: Option<DevicePosture>,
+    pose: Option<DevicePose>,
+    angle_degrees: Option<f64>,
+    orientation: Option<api::DevicePhysicalOrientation>,
+    sweep_milliseconds: Option<i64>,
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let (operation, keys) = operation(
+        &arguments,
+        &[
+            ("status", Operation::Status, &["deviceId"]),
+            (
+                "set",
+                Operation::Set,
+                &["deviceId", "posture", "pose", "angleDegrees", "orientation", "sweepMilliseconds"],
+            ),
+        ],
+        "Fold operation is invalid.",
+    )?;
+    let arguments: Arguments = decode(arguments, &keys)?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    match operation {
+        Operation::Status => {
+            let result = context.client.device_fold(&device).await?;
+            answer(
+                &summary(&result.state),
+                &json!({
+                    "deviceId": result.device_id,
+                    "sessionId": result.session_id,
+                    "generation": result.generation,
+                    "state": result.state,
+                    "metadata": result.metadata,
+                }),
+            )
+        }
+        Operation::Set => {
+            let target = match (arguments.posture, arguments.pose, arguments.angle_degrees) {
+                (Some(posture), None, None) => DeviceFoldTarget::Posture(posture),
+                (None, Some(pose), None) => DeviceFoldTarget::Pose(pose),
+                (None, None, Some(angle)) => DeviceFoldTarget::Angle(angle),
+                _ => return refuse("Fold set takes exactly one of posture, pose or angleDegrees."),
+            };
+            let result = context
+                .client
+                .change_device_fold(&device, target, arguments.orientation, arguments.sweep_milliseconds)
+                .await?;
+            answer(
+                &summary(&result.after),
+                &json!({
+                    "deviceId": result.device_id,
+                    "sessionId": result.session_id,
+                    "generation": result.generation,
+                    "state": result.after,
+                    "before": result.before,
+                    "durationMilliseconds": result.duration_milliseconds,
+                    "metadata": result.metadata,
+                }),
+            )
+        }
+    }
+}
+
+fn summary(state: &DeviceFoldState) -> String {
+    let pose = state.pose.map(|pose| format!(", pose {}", pose.as_str())).unwrap_or_default();
+    let poses: Vec<&str> = state.supported_poses.iter().map(|pose| pose.as_str()).collect();
+    format!("Posture {}{pose}. Poses: {}.", state.posture.as_str(), poses.join(", "))
 }

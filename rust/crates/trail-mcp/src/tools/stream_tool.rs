@@ -1,8 +1,10 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
 use crate::schema;
 use crate::tool::Annotations;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer};
+use trail_logging::{Area, LogValue, Logger};
 
 pub(crate) fn probe_stream() -> Tool {
     Tool {
@@ -37,4 +39,38 @@ pub(crate) fn probe_stream() -> Tool {
         )),
         meta: None,
     }
+}
+
+static LOG: Logger = Logger::new(Area::Mcp, "stream");
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("probe_stream", run);
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let device = context.only_device(arguments)?;
+    let stream = context.client.open_screen_stream_probe(&device).await?;
+    let opened = stream.opened();
+    if let Err(error) = stream.close().await {
+        LOG.debug(
+            "Trail MCP screen stream close failed",
+            &[
+                ("tool", LogValue::public("probe_stream")),
+                ("device", LogValue::id(&opened.device_id)),
+                ("stream", LogValue::id(&opened.stream_id)),
+                ("error.type", LogValue::error_type(&error)),
+            ],
+        );
+        return Err(error.into());
+    }
+    answer(
+        "Screen stream opened and closed.",
+        &json!({
+            "streamId": opened.stream_id,
+            "deviceId": opened.device_id,
+            "sessionId": opened.session_id,
+            "generation": opened.generation,
+            "reconnected": opened.reconnected,
+        }),
+    )
 }

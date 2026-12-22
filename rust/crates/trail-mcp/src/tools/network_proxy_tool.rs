@@ -1,9 +1,13 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::{self, decode, reject_unknown_keys};
 use crate::common;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, operation, required};
+use serde::Deserialize;
+use trail_client_models::NetworkProxyConfiguration;
 
 pub(crate) fn get_network_proxy() -> Tool {
     Tool {
@@ -90,5 +94,79 @@ pub(crate) fn set_network_proxy() -> Tool {
             ),
         ])),
         meta: None,
+    }
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.split("get_network_proxy", ToolSplit::of(&["probe"]), run);
+    handlers.split("set_network_proxy", ToolSplit::of(&["configure", "clear"]), run);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Operation {
+    Configure,
+    Clear,
+    Probe,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_id: Option<String>,
+    configuration: Option<Configuration>,
+    traffic_id: Option<String>,
+    application_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Configuration {
+    host: Option<String>,
+    port: i64,
+    ca_certificate_path: Option<String>,
+    traffic_id: String,
+    application_id: String,
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let (operation, keys) = operation(
+        &arguments,
+        &[
+            ("configure", Operation::Configure, &["deviceId", "configuration"]),
+            ("clear", Operation::Clear, &["deviceId"]),
+            ("probe", Operation::Probe, &["deviceId", "trafficId", "applicationId"]),
+        ],
+        "Network proxy operation is invalid.",
+    )?;
+    reject_unknown_keys(&arguments, &keys, None)?;
+    if operation == Operation::Configure {
+        arguments::object(
+            arguments.get("configuration"),
+            "configuration",
+            &["host", "port", "caCertificatePath", "trafficId", "applicationId"],
+        )?;
+    }
+    let arguments: Arguments = decode(arguments, &keys)?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    match operation {
+        Operation::Configure => {
+            let configuration = required(arguments.configuration, "configuration")?;
+            let configuration = NetworkProxyConfiguration::new(
+                configuration.host.as_deref().unwrap_or(NetworkProxyConfiguration::LOCAL_HOST),
+                configuration.port,
+                configuration.ca_certificate_path,
+                configuration.traffic_id,
+                configuration.application_id,
+            )?;
+            let result = context.client.configure_network_proxy(&device, &configuration).await?;
+            answer("Network proxy configured.", &result)
+        }
+        Operation::Clear => answer("Network proxy cleared.", &context.client.clear_network_proxy(&device).await?),
+        Operation::Probe => {
+            let traffic = required(arguments.traffic_id, "trafficId")?;
+            let application = required(arguments.application_id, "applicationId")?;
+            let result = context.client.probe_network_proxy(&device, &traffic, &application).await?;
+            answer("Network proxy probe completed.", &result)
+        }
     }
 }

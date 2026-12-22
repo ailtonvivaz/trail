@@ -1,11 +1,15 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::common;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer};
 use crate::values::*;
+use serde::Deserialize;
 use serde_json::Value;
+use trail_client::device_use_failure;
 
 pub(crate) fn use_device() -> Tool {
     Tool {
@@ -79,4 +83,58 @@ fn usage_schema() -> Value {
         ],
         &["state", "requested", "activeOperations", "clients"],
     )
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.split("use_device", ToolSplit::of(&["use"]), run);
+    handlers.split("release_device", ToolSplit::of(&["release"]), run);
+    handlers.split("take_over_device", ToolSplit::of(&["take_over"]), run);
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Operation {
+    Use,
+    Release,
+    TakeOver,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    operation: Operation,
+    device_id: String,
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let arguments: Arguments = decode(arguments, &["operation", "deviceId"])?;
+    let device = &arguments.device_id;
+    match arguments.operation {
+        Operation::Use => {
+            let receipt = context.client.use_device(device).await?;
+            if let Some(failure) = device_use_failure(&receipt) {
+                return Err(failure.into());
+            }
+            answer(&format!("{} is in use.", receipt.device_id), &receipt)
+        }
+        Operation::Release => {
+            let receipt = context.client.release_device(device).await?;
+            let text = if receipt.released {
+                format!("Stopped using {}.", receipt.device_id)
+            } else {
+                format!("{} was not in use.", receipt.device_id)
+            };
+            answer(&text, &receipt)
+        }
+        Operation::TakeOver => {
+            let receipt = context.client.take_over_device(device).await?;
+            let text = match &receipt.previous_holder {
+                Some(holder) => {
+                    format!("{} is yours now; the Trail at {} let it go.", receipt.device_id, holder.data_home)
+                }
+                None => format!("{} was free; nothing to take over.", receipt.device_id),
+            };
+            answer(&text, &receipt)
+        }
+    }
 }

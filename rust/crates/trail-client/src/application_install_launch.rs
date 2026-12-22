@@ -4,15 +4,15 @@
 use std::future::Future;
 
 use serde::{Deserialize, Serialize};
-use trail_api::ApplicationOperationResponse;
+use trail_client_models::ApplicationOperationReceipt;
 
 use crate::{TrailClientError, TrailClientErrorCode, TrailClientResult};
 
 /// The install receipt and, because the app was launched right after, the launch receipt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ApplicationInstallLaunchResult {
-    pub install: ApplicationOperationResponse,
-    pub launch: ApplicationOperationResponse,
+    pub install: ApplicationOperationReceipt,
+    pub launch: ApplicationOperationReceipt,
 }
 
 pub struct ApplicationInstallLaunch;
@@ -23,9 +23,9 @@ impl ApplicationInstallLaunch {
     /// selected", which could be a different app.
     pub async fn perform<I, L, F>(install: I, launch: L) -> TrailClientResult<ApplicationInstallLaunchResult>
     where
-        I: Future<Output = TrailClientResult<ApplicationOperationResponse>>,
+        I: Future<Output = TrailClientResult<ApplicationOperationReceipt>>,
         L: FnOnce(String) -> F,
-        F: Future<Output = TrailClientResult<ApplicationOperationResponse>>,
+        F: Future<Output = TrailClientResult<ApplicationOperationReceipt>>,
     {
         let installed = install.await?;
         let Some(application_id) = installed.application_id.clone() else {

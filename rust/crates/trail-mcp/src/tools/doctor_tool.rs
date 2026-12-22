@@ -1,12 +1,19 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
 use crate::common;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, no_arguments};
 use crate::values::*;
+use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
+use trail_client::modeled_error;
+use trail_client_models::{
+    DeviceEnvironment, HostReadinessProbe, HostReadinessReport, HostReadinessStatus, ReadinessCheckStatus,
+    TrailPlatformSetupSnapshot, TrailPlatformSetupUnavailable,
+};
 
 pub(crate) fn run_doctor() -> Tool {
     Tool {
@@ -42,4 +49,92 @@ fn unsupported_reason_schema() -> Value {
         "tools_missing",
         "tools_outdated",
     ])
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("run_doctor", run);
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Output {
+    #[serde(flatten)]
+    report: HostReadinessReport,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    setup: Option<TrailPlatformSetupSnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    setup_unavailable: Option<TrailPlatformSetupUnavailable>,
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    no_arguments(&arguments)?;
+    let report = context.client.host_readiness().await?;
+    // The same platform setup detection `get_platform_setup` reads; a failed read is stated in the
+    // text, never dropped.
+    let (setup, setup_unavailable) = match context.client.platform_setup().await {
+        Ok(setup) => (Some(setup), None),
+        Err(error) => (None, Some(TrailPlatformSetupUnavailable::from(&modeled_error(error)))),
+    };
+    let text = summary(&report) + &setup_summary(setup.as_ref(), setup_unavailable.as_ref());
+    answer(&text, &Output { report, setup, setup_unavailable })
+}
+
+fn setup_summary(
+    setup: Option<&TrailPlatformSetupSnapshot>,
+    failure: Option<&TrailPlatformSetupUnavailable>,
+) -> String {
+    let Some(setup) = setup else {
+        let cause = failure.map_or("unknown error", |failure| failure.message.as_str()).trim_matches('.');
+        return format!(" Setup state unavailable: {cause}.");
+    };
+    if setup.platforms.is_empty() {
+        return String::new();
+    }
+    let platforms: Vec<String> = setup
+        .platforms
+        .iter()
+        .map(|entry| {
+            let state = entry.reason.as_ref().map_or(entry.status.as_str(), |reason| reason.as_str());
+            format!("{} {state}", entry.platform.as_str())
+        })
+        .collect();
+    format!(" Setup: {}; get_platform_setup has the plan.", platforms.join(", "))
+}
+
+fn summary(report: &HostReadinessReport) -> String {
+    let verdict = if report.can_use_trail { "Trail can run on this Mac" } else { "Trail cannot run on this Mac" };
+    let platforms: Vec<String> = report.probes.iter().map(probe_summary).collect();
+    let platforms = if platforms.is_empty() { "no platform adapters".to_owned() } else { platforms.join(", ") };
+    let mut text = format!("{verdict}; platforms: {platforms}.");
+    let without_shell: Vec<_> = report.probes.iter().flat_map(|probe| &probe.shell_frame_advisories).collect();
+    if !without_shell.is_empty() {
+        let repairable = without_shell.iter().filter(|advisory| advisory.repair.is_some()).count();
+        text += &format!(
+            " {} device(s) whose configuration lacks its frame ({repairable} shown by Trail anyway; repair_device_frame repairs the Emulator's window).",
+            without_shell.len()
+        );
+    }
+    if !report.poll_exceptions.is_empty() {
+        let codes: Vec<&str> = report.poll_exceptions.iter().map(|exception| exception.code.as_str()).collect();
+        text += &format!(" Read on a timer (no platform event): {}; see pollExceptions.", codes.join(", "));
+    }
+    text
+}
+
+fn probe_summary(probe: &HostReadinessProbe) -> String {
+    let platform = probe.platform.as_str();
+    let device = if probe.environment == DeviceEnvironment::Physical { " device" } else { "" };
+    let mut line = format!("{platform}{device} {}", probe.status.as_str());
+    if probe.status == HostReadinessStatus::Ready {
+        let count = probe.available_device_count;
+        line += &format!(" ({count} {})", if count == 1 { "device" } else { "devices" });
+    } else if let Some(diagnostic) = &probe.diagnostic {
+        line += &format!(" [{}]", diagnostic.code);
+    }
+    let checks = probe.host_checks.iter().chain(probe.physical_devices.iter().flat_map(|device| &device.checks));
+    let need_attention = checks.filter(|check| check.status != ReadinessCheckStatus::Passed).count();
+    if need_attention > 0 {
+        line += &format!(", {need_attention} check(s) need attention");
+    }
+    line
 }

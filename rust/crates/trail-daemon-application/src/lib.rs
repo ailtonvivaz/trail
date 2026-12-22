@@ -11,7 +11,9 @@ mod device_driver_directory;
 mod device_driver_presence;
 mod device_occupants;
 mod features;
+pub use features::camera::{CameraBackend, CameraLeaseOwnership, DaemonCameraController, DaemonCameraState};
 pub use features::captures::ScreenReaderSpeechBatches;
+pub use features::scenario_runs::{ScenarioRunSelector, ScenarioRunStart};
 mod platform_signals;
 
 pub use daemon_application::*;

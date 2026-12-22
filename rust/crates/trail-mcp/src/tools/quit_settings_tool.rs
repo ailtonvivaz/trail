@@ -1,9 +1,14 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, no_arguments, refuse};
 use crate::values::*;
+use serde::Deserialize;
+use trail_api as api;
+use trail_client_models::TrailQuitSettings;
 
 pub(crate) fn get_quit_settings() -> Tool {
     Tool {
@@ -27,4 +32,38 @@ pub(crate) fn set_quit_settings() -> Tool {
         output_schema: Some(schema::root_object(&[("devicesOnQuit", schema::enumeration(&values::<TrailQuitDevicesPolicy>())),("keepInMenuBar", schema::boolean())], &["keepInMenuBar","devicesOnQuit"])),
         meta: None,
     }
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("get_quit_settings", read);
+    handlers.tool("set_quit_settings", change);
+}
+
+async fn read(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    no_arguments(&arguments)?;
+    told(&context.client.quit_settings().await?)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    keep_in_menu_bar: Option<bool>,
+    devices_on_quit: Option<api::QuitDevicesPolicy>,
+}
+
+async fn change(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let arguments: Arguments = decode(arguments, &["keepInMenuBar", "devicesOnQuit"])?;
+    if arguments.keep_in_menu_bar.is_none() && arguments.devices_on_quit.is_none() {
+        return refuse("Pass keepInMenuBar, devicesOnQuit, or both.");
+    }
+    told(&context.client.change_quit_settings(arguments.keep_in_menu_bar, arguments.devices_on_quit).await?)
+}
+
+fn told(settings: &TrailQuitSettings) -> ToolAnswer {
+    let quit = if settings.keep_in_menu_bar {
+        "⌘Q closes only Trail Desktop; Trail stays in the menu bar"
+    } else {
+        "⌘Q quits Trail completely"
+    };
+    answer(&format!("{quit}; devices on quit: {}.", settings.devices_on_quit.as_str()), settings)
 }

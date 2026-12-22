@@ -1,10 +1,14 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::common;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer};
 use crate::values::*;
+use serde::Deserialize;
+use trail_api as api;
 
 pub(crate) fn get_logs() -> Tool {
     Tool {
@@ -28,4 +32,59 @@ pub(crate) fn export_logs() -> Tool {
         output_schema: Some(schema::root_object(&[("bytes", schema::integer_range(Some(0), None)),("durationMilliseconds", schema::integer_range(Some(0), None)),("metadata", common::response_metadata()),("path", schema::string())], &["path","bytes","durationMilliseconds","metadata"])),
         meta: None,
     }
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("get_logs", read);
+    handlers.tool("export_logs", export);
+}
+
+const DEFAULT_LIMIT: i64 = 50;
+const DEFAULT_LOOKBACK_SECONDS: i64 = 30;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_id: Option<String>,
+    scope: api::LogBackfillScope,
+    application_id: Option<String>,
+    limit: Option<i64>,
+    lookback_seconds: Option<i64>,
+    source: Option<api::LogSource>,
+}
+
+async fn read(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let arguments: Arguments =
+        decode(arguments, &["deviceId", "scope", "applicationId", "limit", "lookbackSeconds", "source"])?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    let output = context
+        .client
+        .read_log_backfill(
+            &device,
+            arguments.scope,
+            arguments.application_id.as_deref(),
+            arguments.limit.unwrap_or(DEFAULT_LIMIT),
+            arguments.lookback_seconds.unwrap_or(DEFAULT_LOOKBACK_SECONDS),
+            arguments.source,
+        )
+        .await?;
+    answer(&format!("Read {} Trail log entries.", output.entries.len()), &output)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportArguments {
+    device_id: Option<String>,
+    lookback_seconds: Option<i64>,
+    destination_directory: String,
+}
+
+async fn export(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let arguments: ExportArguments = decode(arguments, &["deviceId", "lookbackSeconds", "destinationDirectory"])?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    let output = context
+        .client
+        .export_log_archive(&device, arguments.lookback_seconds, &arguments.destination_directory)
+        .await?;
+    answer(&format!("Wrote the device log archive to {}.", output.path), &output)
 }

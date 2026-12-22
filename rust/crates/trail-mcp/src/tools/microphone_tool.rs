@@ -1,9 +1,14 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::{decode, reject_unknown_keys};
+use crate::result::ToolFailure;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, refuse, structured};
+use serde::Deserialize;
 use serde_json::Value;
+use trail_client_models::{MicrophonePreset, MicrophoneSelection, MicrophoneState};
 
 pub(crate) fn get_microphone() -> Tool {
     Tool {
@@ -110,4 +115,102 @@ fn presets_schema() -> Value {
         ],
         &["id", "name", "selection", "pinned"],
     ))
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("get_microphone", read);
+    handlers.tool("set_microphone", set);
+    handlers.tool("list_microphone_presets", list_presets);
+    handlers.tool("save_microphone_preset", save_preset);
+    handlers.tool("delete_microphone_preset", delete_preset);
+}
+
+/// The sources an agent chooses; the computer's own microphone is not one of them.
+const SOURCES: &[&str] = &["file", "speech", "silence", "off"];
+
+fn selected_device(context: &ToolContext, arguments: &ToolArguments) -> Result<String, ToolFailure> {
+    match arguments.get("deviceId") {
+        None => context.device(None),
+        Some(Value::String(device)) => context.device(Some(device)),
+        Some(_) => refuse("deviceId must be a string."),
+    }
+}
+
+async fn read(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    reject_unknown_keys(&arguments, &["deviceId"], None)?;
+    let device = selected_device(&context, &arguments)?;
+    told(&context.client.microphone(&device).await?)
+}
+
+async fn set(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let device = selected_device(&context, &arguments)?;
+    let selection: MicrophoneSelection =
+        decode(arguments, &["deviceId", "source", "applicationId", "path", "loop", "text", "voice", "language"])?;
+    if !SOURCES.contains(&selection.source.as_str()) {
+        return refuse(format!("source must be one of {}.", SOURCES.join(", ")));
+    }
+    told(&context.client.set_microphone(&selection, &device).await?)
+}
+
+/// The state without what only a person at the computer uses: its inputs and the host source.
+fn told(state: &MicrophoneState) -> ToolAnswer {
+    let mut output = structured(state)?;
+    if let Some(fields) = output.as_object_mut() {
+        for host_only in ["selection", "inputs", "defaultInput"] {
+            fields.remove(host_only);
+        }
+        let sources: Vec<&String> = state.supported_sources.iter().filter(|source| *source != "host").collect();
+        fields.insert("supportedSources".to_owned(), json!(sources));
+    }
+    answer(&format!("Microphone on {}: {}.", state.device_id, state.source), &output)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListArguments {
+    application_id: String,
+}
+
+async fn list_presets(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let arguments: ListArguments = decode(arguments, &["applicationId"])?;
+    let result = context.client.microphone_presets(&arguments.application_id).await?;
+    answer(&format!("{} microphone presets.", result.presets.len()), &result)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveArguments {
+    application_id: String,
+    name: String,
+    preset_id: Option<String>,
+    pinned: Option<bool>,
+}
+
+async fn save_preset(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    const KEYS: &[&str] =
+        &["source", "applicationId", "path", "loop", "text", "voice", "language", "name", "presetId", "pinned"];
+    let fields: SaveArguments = decode(arguments.clone(), KEYS)?;
+    let selection: MicrophoneSelection = decode(arguments, KEYS)?;
+    let preset = MicrophonePreset {
+        id: fields.preset_id.unwrap_or_default(),
+        name: fields.name,
+        selection,
+        pinned: fields.pinned.unwrap_or(true),
+        used_at: None,
+    };
+    let result = context.client.save_microphone_preset(&preset).await?;
+    answer(&format!("Saved microphone preset for {}.", fields.application_id), &result)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeleteArguments {
+    application_id: String,
+    preset_id: String,
+}
+
+async fn delete_preset(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let arguments: DeleteArguments = decode(arguments, &["applicationId", "presetId"])?;
+    let result = context.client.delete_microphone_preset(&arguments.preset_id, &arguments.application_id).await?;
+    answer(&format!("Deleted microphone preset {}.", arguments.preset_id), &result)
 }

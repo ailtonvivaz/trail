@@ -1,5 +1,14 @@
-use trail_args::{Arg, arguments};
+use std::time::Duration;
 
+use async_trait::async_trait;
+use time::OffsetDateTime;
+use trail_api as api;
+use trail_args::{Arg, arguments};
+use trail_client_models::{
+    CrashDeletion, CrashDiscovery, CrashFrame, CrashListQuery, CrashProcessRole, CrashReadResult, CrashSummary,
+};
+
+use crate::environment::CommandEnvironment;
 use crate::*;
 
 /// `trail crash`: the crash collection the daemon keeps, the same one the desktop
@@ -88,5 +97,204 @@ impl CrashClearCommand {
             .about("Delete crashes from the collection: the given ids, or every crash matching the filters.")
             .discussion("Without ids, every crash of the user's apps (narrowed by --device and --app) is deleted; --all includes system processes. The system keeps its own reports; Trail remembers them so they never come back.")
             .parses::<Self>()
+    }
+}
+
+/// One block per crash: id, kind, completeness, when, app, then its headline.
+pub(crate) fn crash_summary_text(crash: &CrashSummary) -> String {
+    let mut first = format!("{}  {}  {}", crash.id, crash.kind.as_str(), crash.completeness.as_str());
+    if let Some(reason) = crash.pending_reason {
+        first += &format!(" ({})", reason.as_str());
+    }
+    first += &format!("  {}", timestamp_with_milliseconds(crash.occurred_at));
+    let mut process = format!("  {}", crash.application_id.as_deref().unwrap_or(&crash.process_name));
+    if let Some(pid) = crash.process_id {
+        process += &format!("  pid {pid}");
+    }
+    if crash.process_role == CrashProcessRole::System {
+        process += "  system";
+    }
+    if crash.discovery == CrashDiscovery::History {
+        process += "  history";
+    }
+    let headline = crash.headline.as_deref().unwrap_or("No message or exception was recorded.");
+    format!("{first}\n{process}\n  {headline}")
+}
+
+/// The frames as the report wrote them.
+fn crash_frame_lines(frames: &[CrashFrame]) -> Vec<String> {
+    frames
+        .iter()
+        .map(|frame| {
+            let symbol = frame.symbol.as_deref().or(frame.raw.as_deref()).unwrap_or("?");
+            let mut line = format!("  #{}  {symbol}", frame.index);
+            if let Some(image) = &frame.image {
+                line += &format!("  {image}");
+            }
+            if let Some(location) = frame.source_location() {
+                line += &format!("  ({location})");
+            }
+            line
+        })
+        .collect()
+}
+
+pub(crate) fn crash_read_text(result: &CrashReadResult) -> String {
+    let mut lines = vec![crash_summary_text(&result.summary)];
+    if let Some(exception) = &result.summary.exception {
+        let parts: Vec<&str> = [&exception.kind, &exception.signal, &exception.subtype, &exception.termination]
+            .into_iter()
+            .filter_map(Option::as_deref)
+            .collect();
+        if !parts.is_empty() {
+            lines.push(format!("  exception: {}", parts.join("  ")));
+        }
+    }
+    if let Some(report) = &result.report {
+        if let Some(thread) = &report.crashed_thread {
+            let mut header = "stack trace".to_owned();
+            if let Some(index) = thread.index {
+                header += &format!(" · thread {index}");
+            }
+            if let Some(name) = thread.name.as_ref().or(thread.queue.as_ref()) {
+                header += &format!(" · {name}");
+            }
+            lines.push(header);
+            lines.extend(crash_frame_lines(&thread.frames));
+        }
+        if let Some(frames) = report.exception_frames.as_deref().filter(|frames| !frames.is_empty()) {
+            lines.push("exception backtrace".to_owned());
+            lines.extend(crash_frame_lines(frames));
+        }
+        if let Some(frames) = report.javascript_frames.as_deref().filter(|frames| !frames.is_empty()) {
+            lines.push("JavaScript stack trace".to_owned());
+            lines.extend(frames.iter().map(|frame| {
+                let mut text = format!("  {}", frame.function_name.as_deref().unwrap_or("?"));
+                if let Some(url) = &frame.url {
+                    text += &format!("  {url}");
+                }
+                if let Some(number) = frame.line {
+                    text += &format!(":{number}");
+                }
+                text
+            }));
+        }
+        lines.push(format!("sources  ({})", result.path));
+        lines.extend(report.sources.iter().map(|source| {
+            let origin = source.file.as_deref().or(source.reference.as_deref()).unwrap_or("");
+            format!("  {}  {origin}", source.kind.as_str())
+        }));
+    } else if !result.summary.frames.is_empty() {
+        lines.push("stack trace (summary; --full for all)".to_owned());
+        lines.extend(crash_frame_lines(&result.summary.frames));
+    }
+    lines.join("\n")
+}
+
+#[async_trait]
+impl TrailRun for CrashListCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let since = self
+                .since
+                .as_deref()
+                .map(|text| CrashListQuery::since_parsing(text, OffsetDateTime::now_utc()))
+                .transpose()?;
+            let query = CrashListQuery {
+                device_id: self.device.clone(),
+                application_id: self.app.clone(),
+                since,
+                include_system: self.all,
+                limit: self.limit,
+            };
+            let result = environment.list_crashes(query).await?;
+            let human = if result.crashes.is_empty() {
+                "No crashes.".to_owned()
+            } else {
+                result.crashes.iter().map(crash_summary_text).collect::<Vec<_>>().join("\n\n")
+            };
+            output.success("crash.list", &result, self.json, &human)
+        }
+        .await;
+        output.finish("crash.list", self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for CrashShowCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let detail = if self.full { api::CrashDetail::Full } else { api::CrashDetail::Summary };
+            let result = match self.wait.filter(|wait| *wait > 0) {
+                Some(wait) => {
+                    let wait = Duration::from_secs(u64::try_from(wait).unwrap_or_default());
+                    with_progress(
+                        environment,
+                        self.json,
+                        "Waiting for the crash report…",
+                        environment.read_crash(&self.crash, detail, Some(wait)),
+                    )
+                    .await?
+                }
+                None => environment.read_crash(&self.crash, detail, None).await?,
+            };
+            output.success("crash.show", &result, self.json, &crash_read_text(&result))
+        }
+        .await;
+        output.finish("crash.show", self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for CrashExportCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let directory = standardized_path(&self.output, &environment.current_directory());
+            let result = environment.export_crash(&self.crash, &directory.display().to_string()).await?;
+            let mut lines = vec![result.path.clone()];
+            lines.extend(result.files.iter().map(|file| format!("  {file}")));
+            output.success("crash.export", &result, self.json, &lines.join("\n"))
+        }
+        .await;
+        output.finish("crash.export", self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for CrashClearCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        if !self.yes {
+            return Err(CommandFailure::Usage("Deleting crashes needs --yes.".to_owned()));
+        }
+        if !self.crash_i_ds.is_empty() && (self.device.is_some() || self.app.is_some() || self.all) {
+            return Err(CommandFailure::Usage(
+                "Give crash ids or filters (--device, --app, --all), not both.".to_owned(),
+            ));
+        }
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let deletion = if self.crash_i_ds.is_empty() {
+                CrashDeletion::Matching {
+                    device_id: self.device.clone(),
+                    application_id: self.app.clone(),
+                    include_system: self.all,
+                }
+            } else {
+                CrashDeletion::Ids(self.crash_i_ds.clone())
+            };
+            let result = environment.delete_crashes(deletion).await?;
+            let count = result.deleted.len();
+            let human = if count == 0 {
+                "Nothing deleted.".to_owned()
+            } else {
+                format!("Deleted {count} crash{}.", if count == 1 { "" } else { "es" })
+            };
+            output.success("crash.clear", &result, self.json, &human)
+        }
+        .await;
+        output.finish("crash.clear", self.json, outcome)
     }
 }

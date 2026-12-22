@@ -7,13 +7,9 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::watch;
 use trail_logging::{LogValue, Logger};
 
-use super::daemon_web_socket::{
-    DaemonWebSocket, NORMAL_CLOSURE, WebSocketError, WebSocketMessage, WebSocketReader, WebSocketWriter,
-};
+use super::daemon_web_socket::{DaemonWebSocket, WebSocketError, WebSocketMessage, WebSocketReader, WebSocketWriter};
 use super::http_daemon_host_transport::until_stopping;
 use crate::wire::{DaemonLogFollowOutbound, DaemonLogFollowWireSession};
-
-const UNEXPECTED_SERVER_ERROR: u16 = 1011;
 
 /// Why one side of the connection gave up.
 enum LogFollowFailure {
@@ -29,14 +25,6 @@ impl LogFollowFailure {
             Self::Output => "TrailError",
         }
     }
-
-    /// A message the protocol refuses closes with its own code, anything else with `1011`.
-    fn close_code(&self) -> u16 {
-        match self {
-            Self::Socket(WebSocketError::Message(code)) => *code,
-            _ => UNEXPECTED_SERVER_ERROR,
-        }
-    }
 }
 
 /// Which side ended first.
@@ -46,8 +34,12 @@ enum First {
 }
 
 /// Serves the follow until it ends, the client leaves or the listener stops, and leaves no
-/// Session behind. Answers the close the socket still needs, or `None` once the listener stops and
-/// nothing more goes out.
+/// Session behind. Answers whether the socket's normal close should then wait for the client's own
+/// close, which it does unless the client's side was no longer being read; `None` once the
+/// listener stops and nothing more goes out.
+///
+/// The close is a normal one even when a side failed: the failure is logged, and a frame the
+/// connection could not take was already answered with its own code.
 pub(super) async fn serve_log_follow<S>(
     socket: &mut DaemonWebSocket<S>,
     wire: &DaemonLogFollowWireSession,
@@ -55,7 +47,7 @@ pub(super) async fn serve_log_follow<S>(
     connection_id: &str,
     stopping: &mut watch::Receiver<bool>,
     logger: Logger,
-) -> Option<u16>
+) -> Option<bool>
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
@@ -73,7 +65,7 @@ where
     // Whatever the follow still sends from here on has no writer.
     drop(writing);
     let connection = || ("connection", LogValue::id(connection_id));
-    let outcome = match first {
+    let (outcome, reader_stopped) = match first {
         None => {
             // A message being answered runs to its end; an open under way then closes what it
             // opened.
@@ -84,7 +76,7 @@ where
             logger.debug("Log follow WebSocket handler was cancelled", &[connection()]);
             return None;
         }
-        Some(First::Reader(read)) => read,
+        Some(First::Reader(read)) => (read, false),
         Some(First::Writer(written)) => {
             let mut outcome = written;
             if answering.load(Ordering::SeqCst) {
@@ -93,20 +85,17 @@ where
                     outcome = read;
                 }
             }
-            outcome
+            (outcome, true)
         }
     };
     wire.disconnect().await;
-    match outcome {
-        Ok(()) => Some(NORMAL_CLOSURE),
-        Err(failure) => {
-            logger.debug(
-                "Log follow WebSocket transport ended with an error",
-                &[connection(), ("error.type", LogValue::public(failure.type_name()))],
-            );
-            Some(failure.close_code())
-        }
+    if let Err(failure) = outcome {
+        logger.debug(
+            "Log follow WebSocket transport ended with an error",
+            &[connection(), ("error.type", LogValue::public(failure.type_name()))],
+        );
     }
+    Some(!reader_stopped)
 }
 
 /// Hands each message to the protocol, waiting for its answer before reading the next. The client

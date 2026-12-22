@@ -1,5 +1,12 @@
+use async_trait::async_trait;
 use trail_args::{Arg, arguments};
+use trail_client::TrailClientResult;
+use trail_client_models::{
+    ElementQuery, ElementQuerySource, ElementWaitCondition, ElementWaitUntil, PerceptionFormat, PerceptionRole,
+    ScreenReaderExpectation, ScrollBrief, ScrollDirection, ScrollOptions, ScrollRequest,
+};
 
+use crate::environment::CommandEnvironment;
 use crate::*;
 
 arguments! {
@@ -31,5 +38,112 @@ impl ScrollCommand {
             .about("Scroll until an element qualifies, or one page.")
             .discussion("With an element query (the VALUE argument, --id, --label, --role, --index; the same query as `trail tap`), scrolls until the element is --until appears, actionable (default) or has-text (with --text), and stops at the end of the list. Without a query it scrolls one page. --direction auto follows the target, or goes down and turns back once at the end; down shows what is below. --within-* names the container to scroll (default: the target's scrollable ancestor, else the largest on screen). Failures report the swipes spent and the last direction.")
             .parses::<Self>()
+    }
+}
+
+impl ScrollCommand {
+    fn request(&self) -> TrailClientResult<ScrollRequest> {
+        let Some(direction) = ScrollDirection::from_raw(&self.direction) else {
+            return Err(invalid_field(
+                format!("Unknown direction '{}'. Use auto, up, down, left or right.", self.direction),
+                "direction",
+            ));
+        };
+        let timeout = u64::try_from(self.timeout_ms)
+            .ok()
+            .filter(|timeout| *timeout > 0)
+            .ok_or_else(|| invalid_field("The timeout must be greater than zero.", "timeoutMs"))?;
+        let until = self.condition()?;
+        let within = self.within()?;
+        let expect_screen_reader = match &self.expect_screen_reader {
+            None => None,
+            Some(raw) => Some(ScreenReaderExpectation::from_raw(raw).ok_or_else(|| {
+                invalid_field(
+                    format!("Unknown screen reader expectation '{raw}'. Use on or off."),
+                    "expectScreenReader",
+                )
+            })?),
+        };
+        let mut options = ScrollOptions::default();
+        options.application_id = self.app.clone();
+        options.until = until;
+        options.direction = direction;
+        options.within = within;
+        options.max_swipes = self.max_swipes;
+        options.timeout_milliseconds = timeout;
+        options.expect_screen_reader = expect_screen_reader;
+        ScrollRequest::new(options)
+    }
+
+    /// The target, or `None` for one page. `--until` and `--text` need a target to talk about.
+    fn condition(&self) -> TrailClientResult<Option<ElementWaitCondition>> {
+        if self.value.is_none() && self.selector.is_empty() {
+            if self.until.is_some() || self.text.is_some() {
+                return Err(invalid_field(
+                    "--until and --text need an element query (VALUE, --id, --label, --role or --index).",
+                    "until",
+                ));
+            }
+            return Ok(None);
+        }
+        let until = match self.until.as_deref() {
+            Some(raw) => {
+                let normalized = if raw == "has-text" { ElementWaitUntil::HasText.as_str() } else { raw };
+                ElementWaitUntil::from_raw(normalized)
+                    .filter(|until| *until != ElementWaitUntil::Disappears)
+                    .ok_or_else(|| {
+                        invalid_field(
+                            format!("Unknown scroll condition '{raw}'. Use appears, actionable or has-text."),
+                            "until",
+                        )
+                    })?
+            }
+            None if self.text.is_some() => ElementWaitUntil::HasText,
+            None => ElementWaitUntil::Actionable,
+        };
+        let query = self.selector.query(self.value.as_deref())?;
+        ElementWaitCondition::new(query, until, self.text.clone()).map(Some)
+    }
+
+    fn within(&self) -> TrailClientResult<Option<ElementQuery>> {
+        if self.within_identifier.is_none()
+            && self.within_label.is_none()
+            && self.within_value.is_none()
+            && self.within_role.is_none()
+        {
+            return Ok(None);
+        }
+        let role = match &self.within_role {
+            Some(raw) => Some(
+                PerceptionRole::from_raw(raw)
+                    .ok_or_else(|| invalid_field(format!("Unknown perception role '{raw}'."), "withinRole"))?,
+            ),
+            None => None,
+        };
+        ElementQuery::new(ElementQuerySource {
+            value: self.within_value.clone(),
+            label: self.within_label.clone(),
+            accessibility_identifier: self.within_identifier.clone(),
+            role,
+            ..ElementQuerySource::default()
+        })
+        .map(Some)
+    }
+}
+
+#[async_trait]
+impl TrailRun for ScrollCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let request = self.request()?;
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let result =
+                with_progress(environment, self.json, "Scrolling…", environment.scroll(&selected, request)).await?;
+            let brief = ScrollBrief::new(&result, PerceptionFormat::Compact);
+            output.success("scroll", &brief, self.json, &scroll_brief_description(&result))
+        }
+        .await;
+        output.finish("scroll", self.json, outcome)
     }
 }

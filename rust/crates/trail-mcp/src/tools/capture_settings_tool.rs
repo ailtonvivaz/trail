@@ -1,9 +1,13 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, no_arguments, refuse};
 use crate::values::*;
+use serde::Deserialize;
+use trail_client_models::TrailCaptureSettings;
 
 pub(crate) fn get_capture_settings() -> Tool {
     Tool {
@@ -27,4 +31,42 @@ pub(crate) fn set_capture_settings() -> Tool {
         output_schema: Some(schema::root_object(&[("deviceSound", schema::boolean()),("soundReminderSuppressed", schema::boolean()),("systemAudioPermission", schema::enumeration(&values::<TrailSystemAudioPermission>()))], &["deviceSound","soundReminderSuppressed","systemAudioPermission"])),
         meta: None,
     }
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("get_capture_settings", read);
+    handlers.tool("set_capture_settings", change);
+}
+
+async fn read(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    no_arguments(&arguments)?;
+    told(&context.client.capture_settings().await?)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_sound: Option<bool>,
+    sound_reminder_suppressed: Option<bool>,
+}
+
+async fn change(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let arguments: Arguments = decode(arguments, &["deviceSound", "soundReminderSuppressed"])?;
+    if arguments.device_sound.is_none() && arguments.sound_reminder_suppressed.is_none() {
+        return refuse("Pass deviceSound, soundReminderSuppressed, or both.");
+    }
+    told(&context.client.change_capture_settings(arguments.device_sound, arguments.sound_reminder_suppressed).await?)
+}
+
+fn told(settings: &TrailCaptureSettings) -> ToolAnswer {
+    let sound =
+        if settings.records_device_sound { "videos record the device's sound" } else { "videos record no sound" };
+    answer(
+        &format!("{sound}; System Audio Recording: {}.", settings.system_audio_permission.as_str()),
+        &json!({
+            "deviceSound": settings.records_device_sound,
+            "soundReminderSuppressed": settings.sound_reminder_suppressed,
+            "systemAudioPermission": settings.system_audio_permission,
+        }),
+    )
 }

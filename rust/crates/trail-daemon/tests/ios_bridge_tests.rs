@@ -7,15 +7,17 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use futures_util::{SinkExt as _, StreamExt as _};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
+use tokio_tungstenite::tungstenite::Message;
 use trail_api::ProtocolVersion;
 use trail_base::{
     ContinuousRuntimeClock, DeviceId, DeviceNamespace, OwnedTask, TrailError, TrailErrorCode, TrailResult,
 };
 use trail_client::lifecycle::{DaemonRegistry, LoadedDaemonState, TrailClientDaemonLifecycle};
-use trail_client::wire::DaemonEndpoint;
+use trail_client::wire::{DaemonEndpoint, connect_socket};
 use trail_client::{DaemonStatus, TrailClientError, TrailClientResult};
 use trail_daemon::boot::DaemonComposition;
 use trail_daemon::infrastructure::DaemonBearerToken;
@@ -68,6 +70,44 @@ async fn composed(
     DaemonComposition::assemble_with_ios(configuration, ios, Vec::new()).await
 }
 
+/// The daemon of `composition` on a port of its own.
+async fn listen(composition: DaemonComposition, boot_id: &str) -> (DaemonEndpoint, JoinHandle<TrailResult<()>>) {
+    let token = DaemonBearerToken::generate().unwrap();
+    let (listening, port) = oneshot::channel();
+    let options = DaemonHostTransportOptions {
+        application: composition.application.clone(),
+        operations: composition.operations.clone(),
+        observation_channel: composition.observation_channel.clone(),
+        token: token.clone(),
+        port: 0,
+        maximum_web_socket_message_bytes: DaemonHostTransport::DEFAULT_MAXIMUM_WEB_SOCKET_MESSAGE_BYTES,
+        logger: Logger::new(Area::Daemon, "transport"),
+        clock: ContinuousRuntimeClock::shared(),
+        termination_requests: None,
+        on_listening: Box::new(move |port| {
+            listening.send(port).unwrap();
+            Box::pin(std::future::ready(Ok(())))
+        }),
+        on_shutdown_requested: Box::new(move || {
+            Box::pin(async move {
+                drop(composition);
+            })
+        }),
+    };
+    let running = tokio::spawn(DaemonHostTransport::run(options));
+    let host = format!("127.0.0.1:{}", port.await.unwrap());
+    let endpoint = DaemonEndpoint {
+        base_url: format!("http://{host}"),
+        canonical_host: host,
+        bearer_token: token.raw_value().to_owned(),
+        daemon_boot_id: boot_id.to_owned(),
+        process_id: 1,
+        protocol_version: ProtocolVersion::CURRENT,
+        client_name: None,
+    };
+    (endpoint, running)
+}
+
 /// The provider's process: started by the first call that needs it.
 struct Provider {
     home: tempfile::TempDir,
@@ -92,30 +132,9 @@ impl TrailClientDaemonLifecycle for Provider {
             )));
         }
         let composition = composed("provider-boot", &self.home, vec![self.adapter.clone(), emulator()], None).await;
-        let token = DaemonBearerToken::generate().unwrap();
-        let (listening, port) = oneshot::channel();
-        let options = DaemonHostTransportOptions {
-            application: composition.application.clone(),
-            operations: composition.operations.clone(),
-            observation_channel: composition.observation_channel.clone(),
-            token: token.clone(),
-            port: 0,
-            maximum_web_socket_message_bytes: DaemonHostTransport::DEFAULT_MAXIMUM_WEB_SOCKET_MESSAGE_BYTES,
-            logger: Logger::new(Area::Daemon, "transport"),
-            clock: ContinuousRuntimeClock::shared(),
-            termination_requests: None,
-            on_listening: Box::new(move |port| {
-                listening.send(port).unwrap();
-                Box::pin(std::future::ready(Ok(())))
-            }),
-            on_shutdown_requested: Box::new(move || {
-                Box::pin(async move {
-                    drop(composition);
-                })
-            }),
-        };
-        *self.running.lock().unwrap() = Some(tokio::spawn(DaemonHostTransport::run(options)));
-        let host = format!("127.0.0.1:{}", port.await.unwrap());
+        let (endpoint, running) = listen(composition, "provider-boot").await;
+        *self.running.lock().unwrap() = Some(running);
+        let host = endpoint.canonical_host.clone();
         Ok(LoadedDaemonState {
             registry: DaemonRegistry {
                 schema_version: 1,
@@ -132,15 +151,7 @@ impl TrailClientDaemonLifecycle for Provider {
                 product_version: None,
                 executable: None,
             },
-            endpoint: DaemonEndpoint {
-                base_url: format!("http://{host}"),
-                canonical_host: host,
-                bearer_token: token.raw_value().to_owned(),
-                daemon_boot_id: "provider-boot".to_owned(),
-                process_id: 1,
-                protocol_version: ProtocolVersion::CURRENT,
-                client_name: None,
-            },
+            endpoint,
             notice: None,
         })
     }
@@ -384,4 +395,37 @@ async fn the_provider_stops_with_the_daemon() {
     daemon.composition.application.begin_shutdown().await;
     let provider = daemon.provider.running.lock().unwrap().take().unwrap();
     tokio::time::timeout(Duration::from_secs(10), provider).await.expect("the provider still runs").unwrap().unwrap();
+}
+
+/// A Session held over the daemon's own socket, by whichever process drives the device.
+#[tokio::test]
+async fn a_session_is_held_through_this_daemon_whoever_drives_the_device() {
+    let daemon = Daemon::start().await;
+    let provider = daemon.provider.clone();
+    let (endpoint, _running) = listen(daemon.composition, "own-boot").await;
+    for (selector, device_id, boot_id, starts) in
+        [("Pixel", EMULATOR, "own-boot", 1), ("iPhone", SIMULATOR, "provider-boot", 1)]
+    {
+        let mut socket = connect_socket(&endpoint, "/v0/session-holds", 1 << 20).await.unwrap();
+        let version = json!({ "major": 0, "minor": 5 });
+        let acquire = json!({
+            "version": version, "type": "session.acquire", "requestId": "r1",
+            "deviceId": selector, "clientKind": "test", "clientInstanceId": "client-1",
+        });
+        socket.send(Message::text(acquire.to_string())).await.unwrap();
+        let answer = socket.next().await.unwrap().unwrap().into_text().unwrap();
+        let answer: Value = serde_json::from_str(&answer).unwrap();
+        assert_eq!(answer["type"], "session.acquired", "{answer}");
+        assert_eq!(answer["session"]["deviceId"], device_id);
+        assert_eq!(answer["session"]["daemonBootId"], boot_id);
+        let release = json!({
+            "version": version, "type": "session.release", "requestId": "r2",
+            "sessionId": answer["session"]["sessionId"],
+        });
+        socket.send(Message::text(release.to_string())).await.unwrap();
+        let answer = socket.next().await.unwrap().unwrap().into_text().unwrap();
+        assert!(answer.contains("session.released"), "{answer}");
+        assert!(matches!(socket.next().await, Some(Ok(Message::Close(_)))));
+        assert_eq!(provider.starts.load(Ordering::SeqCst), starts);
+    }
 }

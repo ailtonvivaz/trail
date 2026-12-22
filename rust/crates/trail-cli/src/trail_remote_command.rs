@@ -1,5 +1,10 @@
+use async_trait::async_trait;
+use time::OffsetDateTime;
 use trail_args::{Arg, arguments};
+use trail_client::PhysicalDevicePairingQRCode;
+use trail_client_models::{TrailRemoteAccessStatus, TrailRemoteNearbyPairingState, is_control_scalar};
 
+use crate::environment::{CommandEnvironment, RemoteAccessAction};
 use crate::*;
 
 /// `trail remote …`: Trail Remote's access to this Mac, the same actions as the Desktop's
@@ -132,5 +137,275 @@ impl RemoteRevokeCommand {
         Command::new("revoke")
             .about("Forget a paired device and close its connections; it must pair again.")
             .parses::<Self>()
+    }
+}
+
+/// What the daemon sends, without control or format characters, so nothing a device chose for its
+/// name can drive the terminal (the daemon already refuses such names at pairing).
+pub(crate) fn printable_remote_text(text: &str) -> String {
+    text.chars()
+        .filter(|&character| !is_control_scalar(character) && !matches!(character, '\u{2028}' | '\u{2029}'))
+        .take(128)
+        .collect()
+}
+
+/// `ab12cd34...` in groups of four, so a person can compare it with the device.
+fn grouped(fingerprint: &str) -> String {
+    let characters: Vec<char> = fingerprint.chars().collect();
+    characters.chunks(4).map(|group| group.iter().collect::<String>()).collect::<Vec<_>>().join(" ")
+}
+
+/// The QR in half blocks: two modules per character row, with the quiet zone.
+pub(crate) fn qr_lines(text: &str) -> Vec<String> {
+    let Ok(code) = PhysicalDevicePairingQRCode::new(text) else {
+        return vec![format!("Pairing URL: {text}")];
+    };
+    // One module of border around the code and two of quiet zone.
+    let margin = 3;
+    let span = code.modules.len() + margin * 2;
+    let dark = |row: usize, column: usize| {
+        let (Some(row), Some(column)) = (row.checked_sub(margin), column.checked_sub(margin)) else {
+            return false;
+        };
+        code.modules.get(row).and_then(|line| line.get(column)).copied().unwrap_or(false)
+    };
+    (0..span)
+        .step_by(2)
+        .map(|row| {
+            (0..span)
+                // Light text on a dark terminal: a dark module is a space.
+                .map(|column| match (dark(row, column), dark(row + 1, column)) {
+                    (false, false) => '\u{2588}',
+                    (false, true) => '\u{2580}',
+                    (true, false) => '\u{2584}',
+                    (true, true) => ' ',
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn nearby_line(state: &TrailRemoteNearbyPairingState, now: OffsetDateTime) -> String {
+    if let Some(until) = state.paused_until
+        && until.0 > now
+    {
+        let seconds = (until.0 - now).as_seconds_f64().ceil() as i64;
+        return format!(
+            "Nearby pairing: paused for {seconds} s after refused requests (`trail remote resume` lifts it)"
+        );
+    }
+    if state.accepting {
+        return "Nearby pairing: accepting".to_owned();
+    }
+    if state.approver_present {
+        "Nearby pairing: not accepting".to_owned()
+    } else {
+        "Nearby pairing: not accepting (open Trail on this Mac to approve)".to_owned()
+    }
+}
+
+fn origin_text(origin: Option<&str>) -> String {
+    origin.map(|origin| format!(", from {}", printable_remote_text(origin))).unwrap_or_default()
+}
+
+fn remote_access_description(status: &TrailRemoteAccessStatus, showing_qr: bool, now: OffsetDateTime) -> String {
+    let mut lines = Vec::new();
+    if status.enabled {
+        let state = if status.listening { "on" } else { "on, but the listener is not running" };
+        lines.push(format!("Remote access: {state}, port {}", status.port));
+        if !status.addresses.is_empty() {
+            lines.push(format!("Addresses: {}", status.addresses.join(", ")));
+        }
+        if status.local_network_denied {
+            lines.push(
+                "Local Network: denied by macOS, so Trail for iPhone and iPad cannot find this Mac. Allow Trail in System Settings \u{203A} Privacy & Security \u{203A} Local Network."
+                    .to_owned(),
+            );
+        }
+    } else {
+        lines.push("Remote access: off (turn it on with `trail remote enable`)".to_owned());
+    }
+    lines.push(format!("Fingerprint: {}", grouped(&status.fingerprint)));
+
+    if let Some(session) = &status.pairing_session {
+        let seconds = (session.expires_at.0 - now).as_seconds_f64().round().max(0.0) as i64;
+        if showing_qr {
+            lines.push(String::new());
+            lines.extend(qr_lines(&session.pairing_url));
+            lines.push(format!("Pairing link: {}", session.pairing_url));
+            lines.push(format!(
+                "Scan the QR or open the link in Trail on the iPhone or iPad. It holds a secret: use it only on that device, never share or log it. Works once, for {seconds} s."
+            ));
+            lines.push("Then allow the device with `trail remote allow <request> --code <code>`.".to_owned());
+        } else {
+            lines.push(format!("Pairing open for {seconds} s (`trail remote pair` shows the QR)."));
+        }
+    }
+
+    if !status.pending_requests.is_empty() {
+        lines.push(String::new());
+        lines.push("Waiting to pair:".to_owned());
+        for request in &status.pending_requests {
+            lines.push(format!(
+                "  {}  {} ({})  {}{}  code {}",
+                printable_remote_text(&request.request_id),
+                printable_remote_text(&request.device_name),
+                printable_remote_text(&request.device_model),
+                request.kind.as_str(),
+                origin_text(request.origin.as_deref()),
+                printable_remote_text(&request.confirmation_code)
+            ));
+        }
+        lines.push(
+            "Allow with `trail remote allow <request> --code <code>`, typing the code the device shows.".to_owned(),
+        );
+    }
+
+    if !status.recent_direct_pairings.is_empty() {
+        lines.push(String::new());
+        lines.push("Paired by QR in the last minutes:".to_owned());
+        for pairing in &status.recent_direct_pairings {
+            lines.push(format!(
+                "  {}  {} ({}){}, {}",
+                printable_remote_text(&pairing.client_id),
+                printable_remote_text(&pairing.device_name),
+                printable_remote_text(&pairing.device_model),
+                origin_text(pairing.origin.as_deref()),
+                internet_date_time_text(pairing.paired_at)
+            ));
+        }
+        lines.push("Not you? Forget it with `trail remote revoke <client>`.".to_owned());
+    }
+
+    if status.enabled {
+        lines.push(String::new());
+        lines.push(nearby_line(&status.nearby_pairing, now));
+    }
+
+    lines.push(String::new());
+    if status.clients.is_empty() {
+        lines.push("Paired devices: none".to_owned());
+    } else {
+        lines.push("Paired devices:".to_owned());
+        for client in &status.clients {
+            let mut facts = client.last_seen_at.map_or_else(
+                || "never connected".to_owned(),
+                |seen| format!("last seen {}", internet_date_time_text(seen)),
+            );
+            // A device in use renews its certificate long before this date; one past it pairs again.
+            if let Some(expires) = client.certificate_expires_at {
+                let date = internet_date_time_text(expires);
+                facts += &if expires.0 > now {
+                    format!(", certificate until {date}")
+                } else {
+                    format!(", certificate expired {date}, must pair again")
+                };
+            }
+            lines.push(format!(
+                "  {}  {} ({})  {facts}",
+                printable_remote_text(&client.client_id),
+                printable_remote_text(&client.device_name),
+                printable_remote_text(&client.device_model)
+            ));
+        }
+    }
+    lines.join("\n")
+}
+
+async fn run_remote_access(
+    action: RemoteAccessAction,
+    command: &str,
+    json: bool,
+    environment: &dyn CommandEnvironment,
+) -> Result<(), CommandFailure> {
+    let output = TrailCommandOutput::new(environment);
+    let showing_qr = matches!(action, RemoteAccessAction::Pair);
+    let outcome: Operation = async {
+        let status = environment.remote_access(action).await?;
+        let human = remote_access_description(&status, showing_qr, OffsetDateTime::now_utc());
+        output.success(command, &status, json, &human)
+    }
+    .await;
+    output.finish(command, json, outcome)
+}
+
+#[async_trait]
+impl TrailRun for RemoteAllowCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        // A request that waits is a link or a nearby one (a QR pairs without waiting), and both
+        // need the code the device shows: the person types what is on the device in hand.
+        let code = self
+            .code
+            .clone()
+            .filter(|code| code.len() == 6 && code.bytes().all(|byte| byte.is_ascii_digit()))
+            .ok_or_else(|| {
+            CommandFailure::Usage(
+                "Allowing a device needs --code <6 digits>: the code shown on the iPhone or iPad that is asking."
+                    .to_owned(),
+            )
+        })?;
+        let action = RemoteAccessAction::Allow { request_id: self.request.clone(), code: Some(code) };
+        run_remote_access(action, "remote allow", self.json, environment).await
+    }
+}
+
+#[async_trait]
+impl TrailRun for RemoteStatusCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_remote_access(RemoteAccessAction::Status, "remote status", self.json, environment).await
+    }
+}
+
+#[async_trait]
+impl TrailRun for RemoteEnableCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_remote_access(RemoteAccessAction::Enable, "remote enable", self.json, environment).await
+    }
+}
+
+#[async_trait]
+impl TrailRun for RemoteDisableCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_remote_access(RemoteAccessAction::Disable, "remote disable", self.json, environment).await
+    }
+}
+
+#[async_trait]
+impl TrailRun for RemotePairCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_remote_access(RemoteAccessAction::Pair, "remote pair", self.json, environment).await
+    }
+}
+
+#[async_trait]
+impl TrailRun for RemoteResumeCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_remote_access(RemoteAccessAction::ResumeNearby, "remote resume", self.json, environment).await
+    }
+}
+
+#[async_trait]
+impl TrailRun for RemoteRefuseCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_remote_access(
+            RemoteAccessAction::Refuse { request_id: self.request.clone() },
+            "remote refuse",
+            self.json,
+            environment,
+        )
+        .await
+    }
+}
+
+#[async_trait]
+impl TrailRun for RemoteRevokeCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_remote_access(
+            RemoteAccessAction::Revoke { client_id: self.client.clone() },
+            "remote revoke",
+            self.json,
+            environment,
+        )
+        .await
     }
 }

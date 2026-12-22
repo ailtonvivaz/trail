@@ -1,10 +1,13 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::common;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer};
 use crate::values::*;
+use serde::Deserialize;
 use serde_json::Value;
 
 pub(crate) fn get_react_native() -> Tool {
@@ -47,4 +50,34 @@ fn target_schema() -> Value {
         ],
         &["id", "capabilities"],
     )
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.split("get_react_native", ToolSplit::of(&["status"]), run);
+    handlers.split("connect_react_native", ToolSplit::of(&["connect"]), run);
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Operation {
+    Status,
+    Connect,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    operation: Operation,
+    device_id: Option<String>,
+    application_id: String,
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let arguments: Arguments = decode(arguments, &["operation", "deviceId", "applicationId"])?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    let status = match arguments.operation {
+        Operation::Status => context.client.react_native_status(&device, &arguments.application_id).await?,
+        Operation::Connect => context.client.reconnect_react_native(&device, &arguments.application_id).await?,
+    };
+    answer(&format!("React Native status: {}.", status.state.as_str()), &status)
 }

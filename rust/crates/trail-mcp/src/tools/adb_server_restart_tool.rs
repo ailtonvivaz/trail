@@ -1,8 +1,9 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, answer, no_arguments};
 
 pub(crate) fn restart_adb_server() -> Tool {
     Tool {
@@ -14,4 +15,12 @@ pub(crate) fn restart_adb_server() -> Tool {
         output_schema: Some(schema::root_object(&[("restarted", schema::boolean())], &["restarted"])),
         meta: None,
     }
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("restart_adb_server", async |context, arguments| {
+        no_arguments(&arguments)?;
+        context.client.restart_adb_server().await?;
+        answer("The adb server was restarted and is running.", &json!({ "restarted": true }))
+    });
 }

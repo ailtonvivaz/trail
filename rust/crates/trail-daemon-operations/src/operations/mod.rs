@@ -17,6 +17,7 @@ mod pairing;
 mod perception;
 mod location;
 mod posture;
+mod scenarios;
 mod sessions;
 mod settings;
 mod simulation;
@@ -75,6 +76,7 @@ impl OperationTable {
             perception::OPERATIONS,
             location::OPERATIONS,
             posture::OPERATIONS,
+            scenarios::OPERATIONS,
             sessions::OPERATIONS,
             settings::OPERATIONS,
             simulation::OPERATIONS,

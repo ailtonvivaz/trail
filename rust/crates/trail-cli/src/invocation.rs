@@ -4,8 +4,8 @@ use async_trait::async_trait;
 use trail_args::Arguments;
 use trail_client::installation::TrailProductVersion;
 use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult};
-use trail_logging::{Area, LogValue, Logger};
 use trail_client_models::TrailProtocolVersion;
+use trail_logging::{Area, LogValue, Logger};
 
 use crate::environment::CommandEnvironment;
 
@@ -49,13 +49,44 @@ impl From<TrailClientError> for CommandError {
     }
 }
 
-impl From<std::io::Error> for CommandError {
-    fn from(error: std::io::Error) -> Self {
-        LOG.debug("The command's input or output failed.", &[("error", LogValue::private(error))]);
+/// A failure of the client models, raised as the client's own.
+pub(crate) fn client_error(source: trail_client_models::TrailClientError) -> TrailClientError {
+    let code = |code: trail_client_models::TrailClientErrorCode| {
+        TrailClientErrorCode::from_raw(code.as_str()).unwrap_or(TrailClientErrorCode::Internal)
+    };
+    let mut error = TrailClientError::new(code(source.code), source.message);
+    error.retryable = source.retryable;
+    error.correlation_id = source.correlation_id;
+    error.details =
+        source.details.into_iter().map(|detail| trail_base::TrailErrorDetail::new(detail.key, detail.value)).collect();
+    error.causes = source.causes.into_iter().map(code).collect();
+    error
+}
+
+impl From<trail_client_models::TrailClientError> for CommandError {
+    fn from(error: trail_client_models::TrailClientError) -> Self {
+        Self::Client(client_error(error))
+    }
+}
+
+impl CommandError {
+    /// A failure with no error of its own to show: logged, and reported as an internal one.
+    pub(crate) fn unexpected(error: impl Debug) -> Self {
+        LOG.debug("The command failed unexpectedly.", &[("error", LogValue::private(format!("{error:?}")))]);
         let mut failure = TrailClientError::new(TrailClientErrorCode::Internal, "The CLI operation failed.");
         failure.correlation_id = "cli".to_owned();
         failure.causes = vec![TrailClientErrorCode::Internal];
         Self::Client(failure)
+    }
+}
+
+/// The environment reports a failure it can word as a client error inside the I/O error.
+impl From<std::io::Error> for CommandError {
+    fn from(error: std::io::Error) -> Self {
+        match error.get_ref().and_then(|inner| inner.downcast_ref::<TrailClientError>()) {
+            Some(failure) => Self::Client(failure.clone()),
+            None => Self::unexpected(error),
+        }
     }
 }
 

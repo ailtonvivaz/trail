@@ -1,9 +1,12 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::common;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer};
+use serde::Deserialize;
 
 pub(crate) fn sample_performance() -> Tool {
     Tool {
@@ -137,4 +140,24 @@ pub(crate) fn sample_performance() -> Tool {
         )),
         meta: None,
     }
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("sample_performance", run);
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_id: Option<String>,
+    application_id: Option<String>,
+    process_id: Option<i64>,
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let arguments: Arguments = decode(arguments, &["deviceId", "applicationId", "processId"])?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    let sample =
+        context.client.sample_performance(&device, arguments.application_id.as_deref(), arguments.process_id).await?;
+    answer("Captured one Trail performance sample.", &sample)
 }

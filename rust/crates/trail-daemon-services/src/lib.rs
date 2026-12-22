@@ -40,6 +40,7 @@ mod following_watch_stream;
 mod foundation_json;
 mod known_device_tracker;
 mod log_follow_controller;
+mod network_event_stream_controller;
 mod physical_device_preferences_controller;
 mod screen_stream_controller;
 mod screen_stream_interactive_command;
@@ -106,6 +107,9 @@ pub use file_physical_device_preferences_store::FilePhysicalDevicePreferencesSto
 pub use following_watch_stream::{FollowingWatchStream, OpenNextStretch};
 pub use known_device_tracker::{DeferredNetworkDevices, DiscoverDevices, ExplainDisconnection, KnownDeviceTracker};
 pub use log_follow_controller::LogFollowController;
+pub use network_event_stream_controller::{
+    NetworkEventStreamController, NetworkEventStreamOpened, NetworkEventStreamRelease,
+};
 pub use physical_device_preferences_controller::{
     PhysicalDevicePreferences, PhysicalDevicePreferencesController, PhysicalDevicePreferencesStoring,
 };

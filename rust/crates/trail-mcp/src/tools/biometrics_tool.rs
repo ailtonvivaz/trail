@@ -1,10 +1,14 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::common;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, operation, refuse};
 use crate::values::*;
+use serde::Deserialize;
+use trail_api as api;
 
 pub(crate) fn get_biometrics() -> Tool {
     Tool {
@@ -56,5 +60,64 @@ pub(crate) fn respond_biometric_prompt() -> Tool {
         annotations: support::mutating_annotations("Respond to biometric prompt", false, false),
         output_schema: Some(schema::root_object(&[("deviceID", schema::string()),("generation", schema::integer_range(Some(0), None)),("metadata", common::response_metadata()),("outcome", schema::enumeration(&["match","non-match"])),("sessionID", schema::string())], &["deviceID","sessionID","generation","metadata","outcome"])),
         meta: None,
+    }
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.split("get_biometrics", ToolSplit::of(&["prompt", "enrollment"]), run);
+    handlers.split("set_biometric_enrollment", ToolSplit::of(&["set_enrollment"]), run);
+    handlers.split("respond_biometric_prompt", ToolSplit::of(&["respond"]), run);
+}
+
+#[derive(Clone, Copy)]
+enum Operation {
+    Prompt,
+    Enrollment,
+    SetEnrollment,
+    Respond,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_id: Option<String>,
+    enrolled: Option<bool>,
+    outcome: Option<api::BiometricMatchOutcome>,
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let (operation, keys) = operation(
+        &arguments,
+        &[
+            ("prompt", Operation::Prompt, &["deviceId"]),
+            ("enrollment", Operation::Enrollment, &["deviceId"]),
+            ("set_enrollment", Operation::SetEnrollment, &["deviceId", "enrolled"]),
+            ("respond", Operation::Respond, &["deviceId", "outcome"]),
+        ],
+        "Biometric operation must be prompt, enrollment, set_enrollment, or respond.",
+    )?;
+    let arguments: Arguments = decode(arguments, &keys)?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    match operation {
+        Operation::Prompt => {
+            answer("Read biometric prompt state.", &context.client.detect_biometric_prompt(&device).await?)
+        }
+        Operation::Enrollment => {
+            answer("Read biometric enrollment state.", &context.client.biometric_enrollment(&device).await?)
+        }
+        Operation::SetEnrollment => {
+            let Some(enrolled) = arguments.enrolled else {
+                return refuse("Biometric set_enrollment requires enrolled.");
+            };
+            let output = context.client.set_biometric_enrollment(&device, enrolled).await?;
+            answer("Set biometric enrollment state.", &output)
+        }
+        Operation::Respond => {
+            let Some(outcome) = arguments.outcome else {
+                return refuse("Biometric respond requires outcome.");
+            };
+            let output = context.client.respond_to_biometric_prompt(&device, outcome).await?;
+            answer("Responded to biometric prompt.", &output)
+        }
     }
 }

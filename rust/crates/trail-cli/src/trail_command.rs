@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use serde::Serialize;
@@ -576,7 +578,7 @@ impl TrailRun for DevicesListCommand {
             output.diagnostics(&diagnostics);
             // The brief list carries no lock state: it is a Session reading (`session probe`), and
             // reading it here would acquire a Session per device.
-            let brief = DeviceListBrief::new(&result);
+            let brief = DeviceListBrief::new(&result, &BTreeMap::new());
             output.success("devices", &brief, self.json, &device_list_brief_description(&brief))
         }
         .await;
@@ -965,7 +967,7 @@ pub(crate) fn host_platform_setup_line(setup: &HostPlatformSetup) -> String {
         HostPlatformSetupReason::XcodeUnsupported => {
             "the selected Xcode is older than 26.2; select a newer one to use iOS"
         }
-        HostPlatformSetupReason::MacosUnsupported => "iOS needs macOS 26.3 or newer",
+        HostPlatformSetupReason::MacOsUnsupported => "iOS needs macOS 26.3 or newer",
         HostPlatformSetupReason::AndroidSdkNotFound => {
             "Android SDK with the emulator not found; install it (set ANDROID_HOME) to use Android"
         }

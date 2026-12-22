@@ -1,8 +1,12 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, no_arguments};
+use serde::Deserialize;
+use trail_client_models::PhysicalDevicePreferences;
 
 pub(crate) fn get_device_preferences() -> Tool {
     Tool {
@@ -26,4 +30,32 @@ pub(crate) fn set_device_preferences() -> Tool {
         output_schema: Some(schema::root_object(&[("turnOnWirelessWhenPlugged", schema::described_boolean("Trail turns on a device's Wi-Fi debugging as soon as it is plugged in."))], &["turnOnWirelessWhenPlugged"])),
         meta: None,
     }
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("get_device_preferences", read);
+    handlers.tool("set_device_preferences", change);
+}
+
+async fn read(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    no_arguments(&arguments)?;
+    told(&context.client.physical_device_preferences().await?)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    turn_on_wireless_when_plugged: bool,
+}
+
+async fn change(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let arguments: Arguments = decode(arguments, &["turnOnWirelessWhenPlugged"])?;
+    let preferences =
+        PhysicalDevicePreferences { turn_on_wireless_when_plugged: arguments.turn_on_wireless_when_plugged };
+    told(&context.client.set_physical_device_preferences(preferences).await?)
+}
+
+fn told(preferences: &PhysicalDevicePreferences) -> ToolAnswer {
+    let state = if preferences.turn_on_wireless_when_plugged { "on" } else { "off" };
+    answer(&format!("wifi-on-plug: {state}"), preferences)
 }

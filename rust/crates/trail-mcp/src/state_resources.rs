@@ -5,10 +5,12 @@ use std::sync::Arc;
 
 use base64::Engine;
 use percent_encoding::percent_decode_str;
+use serde::Serialize;
 use serde_json::{Value, json};
+use trail_client_models::CaptureReference;
 use trail_logging::{Area, LogValue, Logger};
 
-use crate::client::{CaptureReference, TrailMcpClient};
+use crate::client::TrailMcpClient;
 use crate::protocol::RpcError;
 use crate::result::{Content, ToolFailure};
 
@@ -46,7 +48,7 @@ impl TrailMcpStateResources {
     /// The contents of the resource at `uri`, or `None` when the address is not Trail state.
     pub async fn read(&self, uri: &str) -> Result<Option<Vec<Value>>, RpcError> {
         if let Some(device_id) = identifier(uri, DEVICE_PREFIX) {
-            let list = self.client.devices().await.map_err(client_failure)?;
+            let list = document(&self.client.devices().await.map_err(client_failure)?)?;
             let device = list
                 .get("devices")
                 .and_then(Value::as_array)
@@ -62,7 +64,7 @@ impl TrailMcpStateResources {
         }
         if let Some(capture_id) = identifier(uri, CAPTURE_PREFIX) {
             let result = self.client.read_capture(&CaptureReference::Id(capture_id)).await.map_err(client_failure)?;
-            let capture = &result["capture"];
+            let capture = &document(&result.capture)?;
             let mut contents = vec![text_content(uri, capture)?];
             if let Some(file) = capture["image"]["file"].as_str()
                 && let Some(package) = capture["path"].as_str()
@@ -87,6 +89,10 @@ impl TrailMcpStateResources {
 
 fn client_failure(error: trail_client::TrailClientError) -> RpcError {
     RpcError::internal(error.to_string())
+}
+
+fn document<T: Serialize>(model: &T) -> Result<Value, RpcError> {
+    serde_json::to_value(model).map_err(|error| RpcError::internal(error.to_string()))
 }
 
 fn text_content(uri: &str, value: &Value) -> Result<Value, RpcError> {

@@ -9,10 +9,12 @@ mod connections;
 mod crashes;
 mod location;
 mod deep_links;
+mod network_events;
 mod devices;
 mod pairing;
 mod posture;
 mod react_native;
+mod scenario_runs;
 mod screen;
 mod screen_streams;
 mod shutdown;
@@ -45,6 +47,7 @@ use trail_device::{
 };
 use trail_location::LocationGeoService;
 use trail_logging::{Area, LogValue, Logger};
+use trail_network::NetworkEventBroker;
 use trail_runtime::{ScreenReaderState, SessionSnapshot};
 use trail_wire::DaemonHealthSnapshot;
 
@@ -53,10 +56,13 @@ pub use shutdown::DaemonShutdownResult;
 pub use signals::OBSERVER_CLIENT_INSTANCE_ID;
 
 use crate::features::action_batches::ActionBatches;
+use crate::features::camera::{Camera, RuntimeCameraBackend};
 use crate::features::captures::Captures;
 use crate::features::crashes::Crashes;
 use crate::features::location::{Location, UnavailableLocationGeoService};
-use crate::{DaemonFeature, DeviceDriverDirectory, DeviceOccupants};
+use crate::features::network_events::NetworkEvents;
+use crate::features::scenario_runs::ScenarioRuns;
+use crate::{DaemonCameraController, DaemonFeature, DeviceDriverDirectory, DeviceOccupants};
 use camera::HostCameraGrants;
 use react_native::MetroProcessExits;
 use shutdown::Shutdown;
@@ -104,6 +110,8 @@ pub struct DaemonApplicationConfiguration {
     pub capture_media_codec: Option<Arc<dyn CaptureMediaCodec>>,
     /// Place search, address lookup and road routing; by default a host with no map resolver.
     pub location_geo: Arc<dyn LocationGeoService>,
+    /// Where each traffic's live events go, for the streams and flow queries that read them.
+    pub network_event_broker: Arc<NetworkEventBroker>,
     /// The parts of the daemon that keep devices busy.
     pub features: Vec<Arc<dyn DaemonFeature>>,
     /// Signals beyond the device catalog after which the host readiness may read differently.
@@ -132,6 +140,7 @@ impl DaemonApplicationConfiguration {
             crash_evidence_providers: Vec::new(),
             capture_media_codec: None,
             location_geo: Arc::new(UnavailableLocationGeoService),
+            network_event_broker: Arc::new(NetworkEventBroker::new()),
             features: Vec::new(),
             readiness_changes: Vec::new(),
             poll_exceptions: Vec::new(),
@@ -156,7 +165,10 @@ pub struct DaemonApplication {
     action_batches: Arc<ActionBatches>,
     crashes: Arc<Crashes>,
     location: Arc<Location>,
+    network_events: Arc<NetworkEvents>,
     captures: Arc<Captures>,
+    camera: Arc<DaemonCameraController>,
+    scenario_runs: Arc<ScenarioRuns>,
     /// Who uses each device (`deviceDrivers` topic and its REST twin).
     device_drivers: Arc<DeviceDriverDirectory>,
     device_frames: DaemonDeviceFrameStore,
@@ -203,6 +215,7 @@ impl DaemonApplication {
             system_audio,
             crash_evidence_providers,
             location_geo,
+            network_event_broker,
             capture_media_codec,
             mut features,
             readiness_changes,
@@ -215,8 +228,15 @@ impl DaemonApplication {
         features.push(crashes.clone());
         let location = Arc::new(Location::new(runtime.clone(), location_geo, &product_data_directory));
         features.push(location.clone());
+        let network_events = Arc::new(NetworkEvents::new(network_event_broker));
+        features.push(network_events.clone());
         let captures = Arc::new(Captures::new(runtime.clone(), capture_media_codec, &product_data_directory));
         features.push(captures.clone());
+        let camera = DaemonCameraController::new(runtime.clone(), Arc::new(RuntimeCameraBackend(runtime.clone())));
+        features.push(Arc::new(Camera(camera.clone())));
+        let scenario_runs =
+            Arc::new(ScenarioRuns::new(runtime.clone(), stream_clock.clone(), &product_data_directory));
+        features.push(scenario_runs.clone());
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             device_drivers: DeviceDriverDirectory::new(stream_clock.clone(), runtime.clone()),
@@ -232,7 +252,10 @@ impl DaemonApplication {
             action_batches,
             crashes,
             location,
+            network_events,
             captures,
+            camera,
+            scenario_runs,
             device_frames: DaemonDeviceFrameStore::new(device_frame_cache_directory),
             device_models: DaemonDeviceModelStore::new(device_model_source),
             application_icons: DaemonApplicationIconStore::new(),

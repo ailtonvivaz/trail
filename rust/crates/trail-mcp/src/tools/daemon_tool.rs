@@ -1,11 +1,15 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
 use crate::common;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, no_arguments};
 use crate::values::*;
+use serde::Serialize;
 use serde_json::Value;
+use trail_client::mapped;
+use trail_client_models::{DaemonHealth, HostReadinessReport};
 
 pub(crate) fn get_daemon_status() -> Tool {
     Tool {
@@ -28,4 +32,36 @@ fn host_checks_schema() -> Value {
         ],
         &["code", "status"],
     ))
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("get_daemon_status", run);
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Output {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    health: Option<DaemonHealth>,
+    host_readiness: HostReadinessReport,
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    no_arguments(&arguments)?;
+    let host_readiness = context.client.host_readiness().await?;
+    let health: Option<DaemonHealth> = context.client.daemon_health().await?.map(mapped).transpose()?;
+    let usable =
+        if host_readiness.can_use_trail { "Trail can run on this Mac" } else { "Trail cannot run on this Mac" };
+    let adapters = match &health {
+        None => "daemon not running".to_owned(),
+        Some(health) => {
+            let adapters: Vec<String> = health
+                .adapters
+                .iter()
+                .map(|adapter| format!("{} {}", adapter.adapter_id, adapter.status.as_str()))
+                .collect();
+            adapters.join(", ")
+        }
+    };
+    answer(&format!("{usable}; adapters: {adapters}."), &Output { health, host_readiness })
 }

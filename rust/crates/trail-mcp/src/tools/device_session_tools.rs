@@ -1,11 +1,17 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::common;
+use crate::result::ToolFailure;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, no_arguments, refuse};
 use crate::values::*;
+use serde::Deserialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
+use trail_client_models::{DeviceDescriptor, DeviceListBrief, DeviceLockState, DevicePowerBrief};
 
 pub(crate) fn list_devices() -> Tool {
     Tool {
@@ -142,4 +148,119 @@ fn sessions_schema() -> Value {
             "staleReleaseCount",
         ],
     )
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.split("list_devices", ToolSplit::of(&["list"]), run);
+    handlers.split("start_device", ToolSplit::of(&["start"]), run);
+    handlers.split("stop_device", ToolSplit::of(&["stop", "restart"]), run);
+    handlers.split("get_device_model", ToolSplit::of(&["model"]), run);
+    handlers.tool("list_sessions", sessions);
+    handlers.tool("probe_session", probe);
+}
+
+#[derive(Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Operation {
+    List,
+    Start,
+    Stop,
+    Restart,
+    Model,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    operation: Option<Operation>,
+    device_id: Option<String>,
+    cold_boot: Option<bool>,
+}
+
+impl Arguments {
+    /// These act on a device by name: none is chosen for the agent.
+    fn device(&self, operation: &str) -> Result<&str, ToolFailure> {
+        match self.device_id.as_deref() {
+            Some(device) if !device.is_empty() => Ok(device),
+            _ => refuse(format!("Device {operation} requires deviceId.")),
+        }
+    }
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let keys: &[&str] = match arguments.get("operation").map(|operation| operation.as_str()) {
+        None | Some(Some("list")) => &["operation"],
+        Some(Some("start")) => &["operation", "deviceId", "coldBoot"],
+        Some(_) => &["operation", "deviceId"],
+    };
+    let arguments: Arguments = decode(arguments, keys)?;
+    let client = &context.client;
+    match arguments.operation.unwrap_or(Operation::List) {
+        Operation::List => {
+            let list = client.devices().await?;
+            let text = format!("Found {}.", counted(list.devices.len(), "device"));
+            answer(&text, &DeviceListBrief::new(&list, &BTreeMap::<String, DeviceLockState>::new()))
+        }
+        Operation::Start => {
+            let cold = arguments.cold_boot.unwrap_or(false);
+            let receipt = client.start_device(arguments.device("start")?, cold).await?;
+            let state = if receipt.already_started { "was already started" } else { "started" };
+            answer(&changed(&receipt.device, state), &DevicePowerBrief::from(&receipt))
+        }
+        Operation::Stop => {
+            let receipt = client.stop_device(arguments.device("stop")?).await?;
+            let state = if receipt.already_stopped { "was already stopped" } else { "stopped" };
+            answer(&changed(&receipt.device, state), &DevicePowerBrief::from(&receipt))
+        }
+        Operation::Restart => {
+            let receipt = client.restart_device(arguments.device("restart")?).await?;
+            let state = if receipt.was_stopped { "was stopped and is now started" } else { "restarted" };
+            answer(&changed(&receipt.device, state), &DevicePowerBrief::from(&receipt))
+        }
+        Operation::Model => {
+            let model = client.resolve_device_model(arguments.device("model")?).await?;
+            let (kind, format) = (model.kind.as_str(), model.format.as_str());
+            answer(
+                &format!("{kind} {format} model, {} bytes, sha256 {}.", model.byte_count, model.sha256),
+                &json!({
+                    "deviceId": model.device_id,
+                    "kind": kind,
+                    "format": format,
+                    "sha256": model.sha256,
+                    "byteCount": model.byte_count,
+                    "sourceRevision": model.source_revision,
+                    "variants": model.variants,
+                    "metadata": model.metadata,
+                }),
+            )
+        }
+    }
+}
+
+fn changed(device: &DeviceDescriptor, state: &str) -> String {
+    format!("{} ({}) {state}.", device.name, device.reference)
+}
+
+fn counted(count: usize, noun: &str) -> String {
+    format!("{count} Trail {noun}{}", if count == 1 { "" } else { "s" })
+}
+
+async fn sessions(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    no_arguments(&arguments)?;
+    let list = context.client.sessions().await?;
+    answer(&format!("Found {}.", counted(list.sessions.len(), "session")), &list)
+}
+
+async fn probe(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let device = context.only_device(arguments)?;
+    let probe = context.client.probe_session(&device).await?;
+    let lock = match probe.device_lock {
+        Some(DeviceLockState::Locked) => {
+            " The device is locked. Stop and ask the user to unlock it privately. Never request, enter or store the PIN."
+        }
+        Some(DeviceLockState::Unlocking) => " The device was just unlocked; Trail is preparing it, retry shortly.",
+        Some(DeviceLockState::Unlocked) | None => "",
+    };
+    let session = &probe.session;
+    answer(&format!("Probed Trail session {} for {}.{lock}", session.session_id, session.device_id), &probe)
 }

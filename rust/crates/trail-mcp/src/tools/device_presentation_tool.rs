@@ -1,9 +1,10 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
 use crate::common;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer};
 
 pub(crate) fn show_device() -> Tool {
     Tool {
@@ -15,4 +16,14 @@ pub(crate) fn show_device() -> Tool {
         output_schema: Some(schema::root_object(&[("deviceId", schema::string()),("metadata", common::response_metadata())], &["deviceId","metadata"])),
         meta: None,
     }
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("show_device", run);
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let device = context.only_device(arguments)?;
+    let result = context.client.present_device(&device).await?;
+    answer(&format!("Opened {} in Simulator.", result.device_id), &result)
 }

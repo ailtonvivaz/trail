@@ -1,9 +1,13 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, no_arguments, refuse};
 use crate::values::*;
+use serde::Deserialize;
+use trail_client::installation::{TrailCommandLinkAction, TrailCommandLinkReport};
 
 pub(crate) fn get_command_link() -> Tool {
     Tool {
@@ -27,4 +31,32 @@ pub(crate) fn set_command_link() -> Tool {
         output_schema: Some(schema::root_object(&[("channel", schema::enumeration(&values::<TrailInstallationChannel>())),("directoryOnPath", schema::boolean()),("firstOnPath", schema::string()),("location", schema::string()),("message", schema::string()),("pathHint", schema::string()),("state", schema::enumeration(&values::<TrailCommandLinkStatusState>())),("target", schema::string()),("targetExists", schema::boolean()),("targetVersion", schema::string())], &["state","directoryOnPath","channel"])),
         meta: None,
     }
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("get_command_link", read);
+    handlers.tool("set_command_link", change);
+}
+
+async fn read(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    no_arguments(&arguments)?;
+    told(&context.client.command_link_report()?)
+}
+
+#[derive(Deserialize)]
+struct Arguments {
+    operation: String,
+}
+
+async fn change(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let arguments: Arguments = decode(arguments, &["operation"])?;
+    let Some(action) = TrailCommandLinkAction::from_raw(&arguments.operation) else {
+        return refuse("operation must be install, replace or remove.");
+    };
+    told(&context.client.change_command_link(action)?)
+}
+
+fn told(report: &TrailCommandLinkReport) -> ToolAnswer {
+    let target = report.target.as_ref().map(|target| format!(" -> {target}")).unwrap_or_default();
+    answer(&format!("Command link {}{target}.", report.state.as_str()), report)
 }

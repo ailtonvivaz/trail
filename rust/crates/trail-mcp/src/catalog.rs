@@ -5,8 +5,10 @@ use std::collections::HashSet;
 use serde_json::Value;
 
 use crate::confirmation;
+use crate::publication::ToolDefinition;
 use crate::selection::{TrailMcpToolSelection, TrailMcpToolSelectionError};
 use crate::tool::Tool;
+use crate::tool_context::ToolContext;
 use crate::tools;
 use crate::toolsets::Toolsets;
 use crate::values::TrailToolset;
@@ -17,6 +19,20 @@ pub const ALWAYS_LOAD_METADATA_KEY: &str = "anthropic/alwaysLoad";
 
 /// The six tools Claude Code loads upfront.
 pub const ALWAYS_LOAD_TOOL_NAMES: [&str; 6] = ["snapshot", "tap", "type_text", "swipe", "scroll", "list_devices"];
+
+/// Every tool with its body, in the order of [`current`].
+pub fn definitions(context: ToolContext) -> Vec<ToolDefinition> {
+    let mut handlers = tools::handlers(context);
+    let definitions = current()
+        .into_iter()
+        .map(|tool| {
+            let handler = handlers.take(&tool);
+            ToolDefinition { tool, handler }
+        })
+        .collect();
+    assert!(handlers.is_empty(), "A tool body has no tool in the catalog.");
+    definitions
+}
 
 /// Every tool, as published when every toolset is on.
 pub fn current() -> Vec<Tool> {

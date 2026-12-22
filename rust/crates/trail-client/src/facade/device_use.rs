@@ -5,11 +5,14 @@ use futures_util::StreamExt as _;
 use futures_util::stream::BoxStream;
 use trail_api as api;
 use trail_client_models::{
-    DeviceUseReceipt, DeviceUseReleaseReceipt, PhysicalDeviceConnectionResult, PhysicalDevicePreferences,
+    DeviceUsageState, DeviceUseReceipt, DeviceUseReleaseReceipt, PhysicalDeviceConnectionResult,
+    PhysicalDevicePreferences,
 };
 
 use super::{mapped, send};
-use crate::{TrailClient, TrailClientResult, TrailObservationTopic, TrailObserved};
+use crate::{
+    TrailClient, TrailClientError, TrailClientErrorCode, TrailClientResult, TrailObservationTopic, TrailObserved,
+};
 
 impl TrailClient {
     /// The daemon-wide settings of physical devices.
@@ -73,4 +76,27 @@ impl TrailClient {
         send!(self, restart_adb_server);
         Ok(())
     }
+}
+
+/// The error a caller reports when the use settled as `failed`: the daemon's failure code (else
+/// `device_not_ready`) and its reason when it named one, not retryable by repeating the call.
+pub fn device_use_failure(receipt: &DeviceUseReceipt) -> Option<TrailClientError> {
+    let usage = &receipt.usage;
+    if usage.state != DeviceUsageState::Failed {
+        return None;
+    }
+    let code = usage
+        .failure_code
+        .as_deref()
+        .and_then(TrailClientErrorCode::from_raw)
+        .unwrap_or(TrailClientErrorCode::DeviceNotReady);
+    let error =
+        TrailClientError::new(code, "Trail could not open the device; it keeps the request until it is released.")
+            .correlation_id(receipt.metadata.correlation_id.clone())
+            .detail("deviceId", receipt.device_id.clone())
+            .detail("reason", "use_failed");
+    Some(match &usage.failure_reason {
+        Some(reason) => error.detail("failureReason", reason.clone()),
+        None => error,
+    })
 }

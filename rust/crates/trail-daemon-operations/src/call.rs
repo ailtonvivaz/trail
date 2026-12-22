@@ -37,6 +37,11 @@ impl Call {
         &self.request.correlation_id
     }
 
+    /// Whether the request came from a paired device over remote access.
+    pub(crate) fn through_remote(&self) -> bool {
+        self.request.through_remote
+    }
+
     pub(crate) fn version(&self) -> api::ProtocolVersion {
         self.request.protocol_version
     }

@@ -13,7 +13,54 @@ use crate::{TrailClient, TrailClientResult};
 
 static LOG: Logger = Logger::new(Area::Client, "remote-access");
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrailRemoteAccessAction {
+    Status,
+    Enable,
+    Disable,
+    /// Opens a pairing window for a link: the device that uses it still waits for the code and the
+    /// person's approval.
+    Pair,
+    /// Lifts the pause three refused or expired nearby requests started.
+    ResumeNearby,
+    Allow {
+        request_id: String,
+        code: Option<String>,
+    },
+    Refuse {
+        request_id: String,
+    },
+    Revoke {
+        client_id: String,
+    },
+}
+
 impl TrailClient {
+    /// One change of remote access and the status after it.
+    pub async fn perform_remote_access(
+        &self,
+        action: TrailRemoteAccessAction,
+    ) -> TrailClientResult<TrailRemoteAccessStatus> {
+        match action {
+            TrailRemoteAccessAction::Status => self.remote_access(false).await,
+            TrailRemoteAccessAction::Enable => self.set_remote_access(true).await,
+            TrailRemoteAccessAction::Disable => self.set_remote_access(false).await,
+            TrailRemoteAccessAction::Pair => {
+                let session = self.start_remote_pairing(TrailRemotePairingSecretKind::Link).await?;
+                let status = self.remote_access(false).await?;
+                Ok(TrailRemoteAccessStatus { pairing_session: Some(session), ..status })
+            }
+            TrailRemoteAccessAction::ResumeNearby => self.resume_nearby_pairing().await,
+            TrailRemoteAccessAction::Allow { request_id, code } => {
+                self.decide_remote_pairing(&request_id, true, code).await
+            }
+            TrailRemoteAccessAction::Refuse { request_id } => {
+                self.decide_remote_pairing(&request_id, false, None).await
+            }
+            TrailRemoteAccessAction::Revoke { client_id } => self.revoke_remote_client(&client_id).await,
+        }
+    }
+
     pub async fn remote_access(&self, as_approver: bool) -> TrailClientResult<TrailRemoteAccessStatus> {
         // Only an approver says so.
         let approver = as_approver.then_some("true");

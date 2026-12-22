@@ -2,6 +2,7 @@
 //! when this daemon has its real source.
 
 mod applications;
+mod camera;
 mod captures;
 mod crashes;
 mod device_topic;
@@ -10,6 +11,7 @@ mod drivers;
 mod location;
 mod pairings;
 mod posture;
+mod scenarios;
 mod screen;
 mod screen_reader;
 mod settings;
@@ -78,6 +80,9 @@ pub(super) fn topics(application: &Arc<DaemonApplication>) -> Vec<ObservationTop
         location::location_trip_path(application),
         location::location_places(application),
         captures::captures(application),
+        scenarios::scenario_run(application),
+        camera::camera(application),
+        camera::host_cameras(application),
     ]
 }
 

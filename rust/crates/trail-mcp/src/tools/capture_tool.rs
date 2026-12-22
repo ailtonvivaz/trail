@@ -1,11 +1,23 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::common;
+use crate::result::{self, ToolFailure};
 use crate::schema;
+use crate::state_resources;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, refuse, structured};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::json;
+use std::path::Path;
+use trail_api as api;
+use trail_client_models::{
+    Capture, CaptureAspect, CaptureCodec, CaptureExport, CaptureExportOptions, CaptureKind, CapturePauses,
+    CapturePhase, CaptureReference, CaptureResult, CaptureSoundAdviceSurface, ResponseMetadata,
+};
+use trail_logging::{Area, LogValue, Logger};
 
 pub(crate) fn list_captures() -> Tool {
     Tool {
@@ -314,4 +326,325 @@ fn result_schema() -> Value {
         ],
         &["captureId", "kind", "path", "width", "height", "byteCount"],
     )
+}
+
+static LOG: Logger = Logger::new(Area::Mcp, "capture");
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    let list = ToolSplit::of(&["list"]).without(&[
+        "applicationId",
+        "deviceSound",
+        "captureId",
+        "captureIds",
+        "path",
+        "framed",
+        "background",
+        "aspect",
+        "touches",
+        "touchColor",
+        "codec",
+        "captions",
+        "pauses",
+    ]);
+    let show = ToolSplit::of(&["show"]).without(&[
+        "applicationId",
+        "deviceSound",
+        "captureIds",
+        "kind",
+        "framed",
+        "background",
+        "aspect",
+        "touches",
+        "touchColor",
+        "codec",
+        "captions",
+        "pauses",
+    ]);
+    let take = ToolSplit::of(&["image", "start_video", "stop_video"]).without(&[
+        "captureIds",
+        "kind",
+        "path",
+        "framed",
+        "background",
+        "aspect",
+        "touches",
+        "touchColor",
+        "codec",
+        "captions",
+        "pauses",
+    ]);
+    let transfer =
+        ToolSplit::of(&["import", "export"]).without(&["applicationId", "deviceSound", "captureIds", "kind"]);
+    let delete = ToolSplit::of(&["delete"]).without(&[
+        "applicationId",
+        "deviceSound",
+        "captureId",
+        "path",
+        "kind",
+        "framed",
+        "background",
+        "aspect",
+        "touches",
+        "touchColor",
+        "codec",
+        "captions",
+        "pauses",
+    ]);
+    handlers.split("list_captures", list.by("action"), run);
+    handlers.split("get_capture", show.by("action"), run);
+    handlers.split("capture_screen", take.by("action"), run);
+    handlers.split("transfer_capture", transfer.by("action"), run);
+    handlers.split("delete_capture", delete.by("action"), run);
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Action {
+    Image,
+    StartVideo,
+    StopVideo,
+    List,
+    Show,
+    Import,
+    Export,
+    Delete,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    action: Action,
+    device_id: Option<String>,
+    application_id: Option<String>,
+    device_sound: Option<bool>,
+    capture_id: Option<String>,
+    capture_ids: Option<Vec<String>>,
+    path: Option<String>,
+    kind: Option<api::CaptureKind>,
+    framed: Option<bool>,
+    background: Option<String>,
+    aspect: Option<CaptureAspect>,
+    touches: Option<bool>,
+    touch_color: Option<String>,
+    codec: Option<CaptureCodec>,
+    captions: Option<bool>,
+    pauses: Option<CapturePauses>,
+}
+
+#[derive(Serialize)]
+struct Output<'a> {
+    captures: &'a [Capture],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    export: Option<&'a CaptureExport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deleted: Option<&'a [String]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    imported: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notes: Option<Vec<String>>,
+    metadata: &'a ResponseMetadata,
+}
+
+impl<'a> Output<'a> {
+    fn new(captures: &'a [Capture], metadata: &'a ResponseMetadata) -> Self {
+        Self { captures, export: None, deleted: None, imported: None, notes: None, metadata }
+    }
+
+    /// The structure, and a link to the Capture when the answer is about one.
+    fn told(&self, text: &str) -> ToolAnswer {
+        let links = match self.captures {
+            [capture] => vec![state_resources::link(&structured(capture)?)?],
+            _ => Vec::new(),
+        };
+        result::success(text, structured(self)?, links)
+    }
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let arguments: Arguments = decode(
+        arguments,
+        &[
+            "action",
+            "deviceId",
+            "applicationId",
+            "deviceSound",
+            "captureId",
+            "captureIds",
+            "path",
+            "kind",
+            "framed",
+            "background",
+            "aspect",
+            "touches",
+            "touchColor",
+            "codec",
+            "captions",
+            "pauses",
+        ],
+    )?;
+    let client = &context.client;
+    match arguments.action {
+        Action::Image => take_image(&context, &arguments).await,
+        Action::StartVideo => {
+            let device = context.device(arguments.device_id.as_deref())?;
+            let application = arguments.application_id.as_deref();
+            let result =
+                client.start_capture(&device, api::CaptureKind::Video, application, arguments.device_sound).await?;
+            told_video(format!("Recording {}.", result.capture.capture_id), &result)
+        }
+        Action::StopVideo => {
+            let Some(id) = arguments.capture_id.as_ref().filter(|id| !id.is_empty()) else {
+                return refuse("Missing required argument: captureId.");
+            };
+            let result = client.stop_capture(id).await?;
+            let capture = &result.capture;
+            told_video(format!("{}{}{}", stopped(capture), sound(capture), interruptions(capture)), &result)
+        }
+        Action::List => {
+            let mut result = client.list_captures(arguments.device_id.as_deref(), arguments.kind).await?;
+            for capture in &mut result.captures {
+                capture.exports = None;
+            }
+            let text = format!("{} Capture(s).", result.captures.len());
+            Output::new(&result.captures, &result.metadata).told(&text)
+        }
+        Action::Show => {
+            let result = client.read_capture(&reference(&arguments)?).await?;
+            let capture = &result.capture;
+            let mut text = format!("{} at {}.{}", capture.capture_id, capture.path, sound(capture));
+            for export in capture.exports.iter().flatten().take(3) {
+                text += &format!(" {}", export.summary());
+            }
+            Output::new(std::slice::from_ref(capture), &result.metadata).told(&text)
+        }
+        Action::Import => {
+            let Some(path) = arguments.path.as_ref().filter(|path| !path.is_empty()) else {
+                return refuse("Missing required argument: path.");
+            };
+            let result = client.import_capture(path).await?;
+            let id = &result.capture.capture_id;
+            let text = if result.imported {
+                format!("Imported {id} into the gallery.")
+            } else {
+                format!("The gallery already holds {id}; nothing copied.")
+            };
+            let output = Output::new(std::slice::from_ref(&result.capture), &result.metadata);
+            Output { imported: Some(result.imported), ..output }.told(&text)
+        }
+        Action::Export => export(&context, arguments).await,
+        Action::Delete => {
+            let ids = arguments.capture_ids.or_else(|| arguments.capture_id.map(|id| vec![id])).unwrap_or_default();
+            if ids.is_empty() {
+                return refuse("Missing required argument: captureIds.");
+            }
+            let result = client.delete_captures(&ids).await?;
+            let text = format!("Deleted {} Capture(s).", result.deleted.len());
+            Output { deleted: Some(&result.deleted), ..Output::new(&[], &result.metadata) }.told(&text)
+        }
+    }
+}
+
+async fn take_image(context: &ToolContext, arguments: &Arguments) -> ToolAnswer {
+    let device = context.device(arguments.device_id.as_deref())?;
+    let application = arguments.application_id.as_deref();
+    let result = context.client.start_capture(&device, api::CaptureKind::Image, application, None).await?;
+    let capture = &result.capture;
+    let output = Output::new(std::slice::from_ref(capture), &result.metadata);
+    let text = format!("Captured {} at {}.", capture.capture_id, capture.path);
+    let picture = match &capture.image {
+        Some(image) => read_file(&capture.url(&image.file)).await,
+        None => None,
+    };
+    match picture {
+        Some(png) => {
+            let link = state_resources::link(&structured(capture)?)?;
+            result::image(&text, &png, "image/png", structured(&output)?, vec![link])
+        }
+        None => output.told(&text),
+    }
+}
+
+async fn export(context: &ToolContext, arguments: Arguments) -> ToolAnswer {
+    let reference = reference(&arguments)?;
+    let options = CaptureExportOptions {
+        framed: arguments.framed,
+        background: arguments.background,
+        aspect: arguments.aspect,
+        touches: arguments.touches,
+        touch_color: arguments.touch_color,
+        codec: arguments.codec,
+        captions: arguments.captions,
+        pauses: arguments.pauses,
+        ..CaptureExportOptions::default()
+    };
+    let result = context.client.export_capture(&reference, options).await?;
+    let export = &result.export;
+    let mut text = format!("Exported {} to {}.", export.capture_id, export.path);
+    if let Some(id) = &export.export_id {
+        text += &format!(" Export {id} completed.");
+    }
+    if export.captions == Some(true) {
+        text += " It shows the screen reader's speech drawn and as subtitles.";
+    }
+    let output = Output { export: Some(export), ..Output::new(&[], &result.metadata) };
+    let picture = if export.kind == CaptureKind::Image { read_file(Path::new(&export.path)).await } else { None };
+    match picture {
+        Some(png) => result::image(&text, &png, "image/png", structured(&output)?, Vec::new()),
+        None => output.told(&text),
+    }
+}
+
+/// The answer to starting or stopping a video, with what it says about the device's sound.
+fn told_video(text: String, result: &CaptureResult) -> ToolAnswer {
+    let notes: Option<Vec<String>> = result
+        .sound_advice
+        .as_ref()
+        .map(|advice| advice.iter().map(|advice| advice.text(CaptureSoundAdviceSurface::Mcp)).collect());
+    let mut lines = vec![text];
+    lines.extend(notes.iter().flatten().cloned());
+    let output = Output::new(std::slice::from_ref(&result.capture), &result.metadata);
+    Output { notes, ..output }.told(&lines.join(" "))
+}
+
+async fn read_file(file: &Path) -> Option<Vec<u8>> {
+    match tokio::fs::read(file).await {
+        Ok(data) => Some(data),
+        Err(error) => {
+            LOG.debug(
+                "Capture image not attached",
+                &[("path", LogValue::private(file.display())), ("error", LogValue::private(&error))],
+            );
+            None
+        }
+    }
+}
+
+fn stopped(capture: &Capture) -> String {
+    let Capture { capture_id, path, .. } = capture;
+    if capture.phase == CapturePhase::Interrupted {
+        format!("{capture_id} ended before it was stopped; what it recorded is at {path}.")
+    } else {
+        format!("Stopped {capture_id} at {path}.")
+    }
+}
+
+fn sound(capture: &Capture) -> String {
+    capture.video.as_ref().map(|video| format!(" Sound: {}.", video.sound.summary())).unwrap_or_default()
+}
+
+fn interruptions(capture: &Capture) -> String {
+    let interruptions = capture.video.as_ref().and_then(|video| video.interruptions.as_deref()).unwrap_or_default();
+    if interruptions.is_empty() {
+        return String::new();
+    }
+    let summaries: Vec<String> = interruptions.iter().map(|interruption| interruption.summary()).collect();
+    format!(" Interrupted: {}.", summaries.join("; "))
+}
+
+fn reference(arguments: &Arguments) -> Result<CaptureReference, ToolFailure> {
+    match (&arguments.capture_id, &arguments.path) {
+        (Some(id), None) => Ok(CaptureReference::Id(id.clone())),
+        (None, Some(path)) => Ok(CaptureReference::Path(path.clone())),
+        _ => refuse("Give exactly one of captureId and path."),
+    }
 }

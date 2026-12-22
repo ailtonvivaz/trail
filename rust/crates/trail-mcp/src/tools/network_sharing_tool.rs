@@ -1,9 +1,12 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, no_arguments};
+use serde::Serialize;
 use serde_json::Value;
+use trail_client_models::{Timestamp, TrailNetworkSharingChange, TrailNetworkSharingStatus};
 
 pub(crate) fn get_network_sharing() -> Tool {
     Tool {
@@ -41,4 +44,86 @@ fn devices_schema() -> Value {
         ],
         &["id", "kind", "inUse", "addressChanged"],
     ))
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("get_network_sharing", read);
+    handlers.tool("disable_network_sharing", disable);
+}
+
+async fn read(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    no_arguments(&arguments)?;
+    told(&context.client.network_sharing().await?)
+}
+
+async fn disable(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    no_arguments(&arguments)?;
+    told(&context.client.change_network_sharing(TrailNetworkSharingChange::Enabled(false)).await?)
+}
+
+/// The status without the device's address, its name marked as the device's own text.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Output<'a> {
+    enabled: bool,
+    listening: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    issue: Option<&'a str>,
+    port: i64,
+    addresses: &'a [String],
+    domains: &'a [String],
+    devices: Vec<Device<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Device<'a> {
+    id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    untrusted_device_name: Option<&'a str>,
+    kind: &'a str,
+    in_use: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_used_at: Option<Timestamp>,
+    address_changed: bool,
+}
+
+fn told(status: &TrailNetworkSharingStatus) -> ToolAnswer {
+    let devices = status
+        .devices
+        .iter()
+        .map(|device| Device {
+            id: &device.id,
+            untrusted_device_name: device.name.as_deref(),
+            kind: device.kind.as_str(),
+            in_use: device.in_use,
+            last_used_at: device.last_used_at,
+            address_changed: device.address_changed,
+        })
+        .collect();
+    let output = Output {
+        enabled: status.enabled,
+        listening: status.listening,
+        issue: status.issue.as_ref().map(|issue| issue.as_str()),
+        port: status.port,
+        addresses: &status.addresses,
+        domains: &status.domains,
+        devices,
+    };
+    answer(&summary(status), &output)
+}
+
+fn summary(status: &TrailNetworkSharingStatus) -> String {
+    let domains = if status.domains.is_empty() {
+        "no domains".to_owned()
+    } else {
+        format!("domains {}", status.domains.join(", "))
+    };
+    let devices = format!("{} device(s)", status.devices.len());
+    if !status.enabled {
+        return format!("Network sharing is off; {domains}; {devices}.");
+    }
+    let state = if status.listening { "on" } else { "on, but this Mac is not reachable" };
+    let in_use = status.devices.iter().filter(|device| device.in_use).count();
+    format!("Network sharing is {state}; {domains}; {devices}, {in_use} in use.")
 }

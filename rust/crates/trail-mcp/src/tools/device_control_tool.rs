@@ -1,10 +1,12 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
 use crate::common;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer};
 use serde_json::Value;
+use trail_api as api;
 
 pub(crate) fn get_device_control() -> Tool {
     Tool {
@@ -45,4 +47,39 @@ fn controller_schema() -> Value {
         ],
         &["client", "active", "sinceMonotonicNanoseconds"],
     )
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("get_device_control", read);
+    handlers.tool("release_device_control", release);
+}
+
+async fn read(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let device = context.only_device(arguments)?;
+    let state = context.client.device_control(&device).await?;
+    let text = match &state.controller {
+        Some(controller) => format!("{} is controlled by {}.", state.device_id, label(controller)),
+        None => format!("{} is free.", state.device_id),
+    };
+    answer(&text, &state)
+}
+
+async fn release(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let device = context.only_device(arguments)?;
+    let receipt = context.client.release_device_control(&device).await?;
+    let text = match &receipt.previous_controller {
+        Some(previous) if receipt.released => {
+            format!("Released control of {} from {}.", receipt.device_id, label(previous))
+        }
+        _ => format!("{} was already free.", receipt.device_id),
+    };
+    answer(&text, &receipt)
+}
+
+fn label(driver: &api::DeviceDriver) -> String {
+    let client = &driver.client;
+    match &client.name {
+        Some(name) => name.to_string(),
+        None => format!("{} ({})", client.kind.as_str(), client.instance_id),
+    }
 }

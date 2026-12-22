@@ -1,18 +1,27 @@
 //! What a device's camera shows, and the Mac's cameras it can be given.
 
 use trail_api as api;
-use trail_base::{TrailError, TrailErrorCode};
-use trail_tools::{CameraPreviewFormat, CameraPreviewRequest};
+use trail_base::{DeviceId, TrailError, TrailErrorCode};
+use trail_runtime::SessionOwnerRequest;
+use trail_tools::{
+    CameraPreviewFormat, CameraPreviewRequest, CameraSource, CameraSourceFit, CameraSourceKind, CameraSourceSelection,
+};
 
 use super::operations;
 use crate::call::Call;
-use crate::{OperationReply, OperationResult};
+use crate::{OperationFailure, OperationReply, OperationResult};
 
 operations! {
     "describeCamera" => describe,
     "captureCameraPreview" => preview,
     "readCameraCodes" => codes,
     "listHostCameras" => host_cameras,
+    "setCameraSource" => set_source,
+    "confirmCameraActive" => confirm,
+    "clearCamera" => clear,
+    "getCameraRuntimeHealth" => health,
+    "restartCameraRuntime" => restart,
+    "releaseCameraRuntime" => release,
 }
 
 async fn describe(call: Call) -> OperationResult {
@@ -74,4 +83,60 @@ async fn host_cameras(call: Call) -> OperationResult {
         call.correlation_id(),
         call.version(),
     )?)
+}
+
+async fn set_source(call: Call) -> OperationResult {
+    let request: api::CameraSetSourceRequest = call.body()?;
+    let kind = match request.source.kind {
+        api::CameraSourceKind::Image => CameraSourceKind::Image,
+        api::CameraSourceKind::Video => CameraSourceKind::Video,
+        api::CameraSourceKind::Webcam => CameraSourceKind::Webcam,
+    };
+    let fit = match request.source.fit {
+        api::CameraSourceFit::Contain => CameraSourceFit::Contain,
+        api::CameraSourceFit::Cover => CameraSourceFit::Cover,
+    };
+    let source = CameraSource::new(kind, request.source.path, request.source.webcam_id, fit, request.source.mirror)?;
+    let selection = CameraSourceSelection::new(source, request.application_id)?;
+    let (device_id, owner) = call
+        .device_and_owner(&request.device_id, request.client_kind, &request.client_instance_id, "tools.camera.set")
+        .await?;
+    let result = call.application().set_camera_source(&device_id, selection, owner).await?;
+    OperationReply::json(&trail_wire::camera_mutation(&result, call.correlation_id(), call.version())?)
+}
+
+/// The device and owner of a request that names only them.
+async fn target(call: &Call, operation: &str) -> Result<(DeviceId, SessionOwnerRequest), OperationFailure> {
+    let request: api::CameraDeviceRequest = call.body()?;
+    Ok(call.device_and_owner(&request.device_id, request.client_kind, &request.client_instance_id, operation).await?)
+}
+
+async fn confirm(call: Call) -> OperationResult {
+    let (device_id, owner) = target(&call, "tools.camera.confirm").await?;
+    let result = call.application().confirm_camera_active(&device_id, owner).await?;
+    OperationReply::json(&trail_wire::camera_activation_confirmation(&result, call.correlation_id(), call.version())?)
+}
+
+async fn clear(call: Call) -> OperationResult {
+    let (device_id, owner) = target(&call, "tools.camera.clear").await?;
+    let result = call.application().clear_camera(&device_id, owner).await?;
+    OperationReply::json(&trail_wire::camera_mutation(&result, call.correlation_id(), call.version())?)
+}
+
+async fn health(call: Call) -> OperationResult {
+    let (device_id, owner) = target(&call, "tools.camera.health").await?;
+    let result = call.application().camera_runtime_health(&device_id, owner).await?;
+    OperationReply::json(&trail_wire::camera_runtime_health(&result, call.correlation_id(), call.version())?)
+}
+
+async fn restart(call: Call) -> OperationResult {
+    let (device_id, owner) = target(&call, "tools.camera.restart").await?;
+    let result = call.application().restart_camera_runtime(&device_id, owner).await?;
+    OperationReply::json(&trail_wire::camera_mutation(&result, call.correlation_id(), call.version())?)
+}
+
+async fn release(call: Call) -> OperationResult {
+    let (device_id, owner) = target(&call, "tools.camera.release").await?;
+    let result = call.application().release_camera_runtime(&device_id, owner).await?;
+    OperationReply::json(&trail_wire::camera_mutation(&result, call.correlation_id(), call.version())?)
 }

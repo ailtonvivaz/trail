@@ -1,5 +1,10 @@
+use async_trait::async_trait;
 use trail_args::{Arg, arguments};
+use trail_base::TrailErrorDetail;
+use trail_client::{TrailClientError, TrailClientErrorCode};
+use trail_client_models::{AppPermissionsResult, PermissionKind, PermissionStatus};
 
+use crate::environment::CommandEnvironment;
 use crate::*;
 
 pub struct PermissionsCommand;
@@ -55,5 +60,76 @@ arguments! {
 impl PermissionsCommandReset {
     pub fn command() -> Command {
         Command::new("reset").about("Reset all application permissions to Ask.").parses::<Self>()
+    }
+}
+
+fn permissions_description(result: &AppPermissionsResult) -> String {
+    let human = result
+        .permissions
+        .iter()
+        .map(|permission| {
+            let settable: Vec<&str> = permission.settable_statuses.iter().map(PermissionStatus::as_str).collect();
+            let suffix = permission.note.as_ref().map(|note| format!(" note={note}")).unwrap_or_default();
+            format!(
+                "{}\t{}\tsettable={}{suffix}",
+                permission.kind.as_str(),
+                permission.status.as_str(),
+                settable.join(",")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    if human.is_empty() { "No application permissions declared.".to_owned() } else { human }
+}
+
+fn unsupported_option(field: &str, value: &str) -> TrailClientError {
+    let mut error =
+        TrailClientError::new(TrailClientErrorCode::InvalidArgument, "The permission option is not supported.");
+    error.details = vec![TrailErrorDetail::new("field", field), TrailErrorDetail::new("value", value)];
+    error
+}
+
+#[async_trait]
+impl TrailRun for PermissionsCommandList {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let result = environment.list_app_permissions(&selected, &self.app).await?;
+            output.success("permissions list", &result, self.json, &permissions_description(&result))
+        }
+        .await;
+        output.finish("permissions list", self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for PermissionsCommandSet {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let kind = PermissionKind::from_raw(&self.kind).ok_or_else(|| unsupported_option("kind", &self.kind))?;
+            let status =
+                PermissionStatus::from_raw(&self.status).ok_or_else(|| unsupported_option("status", &self.status))?;
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let result = environment.set_app_permission(&selected, &self.app, kind, status.into()).await?;
+            output.success("permissions set", &result, self.json, &permissions_description(&result))
+        }
+        .await;
+        output.finish("permissions set", self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for PermissionsCommandReset {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let result = environment.reset_app_permissions(&selected, &self.app).await?;
+            output.success("permissions reset", &result, self.json, &permissions_description(&result))
+        }
+        .await;
+        output.finish("permissions reset", self.json, outcome)
     }
 }

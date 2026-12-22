@@ -23,6 +23,7 @@ trail-session.workspace = true
 trail-stream.workspace = true
 trail-tools.workspace = true
 trail-wire.workspace = true
+trail-workspace.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 plist = "1"

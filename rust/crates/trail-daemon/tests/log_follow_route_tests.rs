@@ -15,7 +15,8 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::handshake::client::Request;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
-use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::tungstenite::protocol::frame::Frame;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::{CloseCode, Data, OpCode};
 use tokio_tungstenite::tungstenite::{Error as SocketError, Message};
 use trail_api::ProtocolVersion;
 use trail_base::{
@@ -360,6 +361,23 @@ async fn an_oversized_message_closes_the_socket_with_message_too_large_and_lets_
 
     socket.send(Message::text("x".repeat(513))).await.unwrap();
     expect_close(&mut socket, 1009).await;
+    fixture.tools.wait_until_closed().await;
+    assert_eq!(fixture.refcount(), 0);
+    stop(daemon).await;
+}
+
+#[tokio::test]
+async fn a_message_that_grows_too_large_across_frames_ends_the_follow_with_a_normal_close() {
+    let fixture = fixture().await;
+    let daemon = start(&fixture, 512).await;
+    let mut socket = connect(&daemon).await;
+    open(&mut socket, &fixture).await;
+
+    // Each frame fits; the message they make does not. The failure is logged, and the close the
+    // client gets is a normal one.
+    socket.send(Message::Frame(Frame::message("x".repeat(300), OpCode::Data(Data::Text), false))).await.unwrap();
+    socket.send(Message::Frame(Frame::message("y".repeat(300), OpCode::Data(Data::Continue), true))).await.unwrap();
+    expect_close(&mut socket, 1000).await;
     fixture.tools.wait_until_closed().await;
     assert_eq!(fixture.refcount(), 0);
     stop(daemon).await;

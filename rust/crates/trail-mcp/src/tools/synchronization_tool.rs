@@ -1,12 +1,19 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::{self, TrailMcpArgumentError, decode, reject_unknown_keys};
 use crate::common;
 use crate::schema;
+use crate::support::{PolicyKnobs, QueryArguments, UntilArguments, text_queries};
 use crate::tool::Annotations;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, refuse};
 use crate::values::*;
+use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
+use trail_client_models::{
+    ElementWaitUntil, PerceptionFormat, SynchronizationBrief, SynchronizationMode, SynchronizationWaitResult,
+};
 
 pub(crate) fn wait_for_screen_change() -> Tool {
     Tool {
@@ -74,4 +81,151 @@ fn screen_schema() -> Value {
 
 fn role_schema() -> Value {
     schema::enumeration(&values::<PerceptionRole>())
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("wait_for_screen_change", |context, arguments| run(context, arguments, &CHANGE));
+    handlers.tool("wait_for_settled", |context, arguments| run(context, arguments, &SETTLED));
+    handlers.tool("wait_for_element", |context, arguments| run(context, arguments, &ELEMENT));
+}
+
+/// How these tools name an element.
+pub(super) const QUERY_KEYS: &[&str] = &["value", "accessibilityIdentifier", "role", "index", "elementId"];
+
+struct Wait {
+    mode: SynchronizationMode,
+    keys: &'static [&'static str],
+}
+
+static CHANGE: Wait = Wait {
+    mode: SynchronizationMode::Change,
+    keys: &[
+        "deviceId",
+        "applicationId",
+        "format",
+        "signal",
+        "timeoutMilliseconds",
+        "pollIntervalMilliseconds",
+        "visualDifferenceThresholdPermille",
+    ],
+};
+
+static SETTLED: Wait = Wait {
+    mode: SynchronizationMode::Settled,
+    keys: &[
+        "deviceId",
+        "applicationId",
+        "format",
+        "signal",
+        "timeoutMilliseconds",
+        "pollIntervalMilliseconds",
+        "quietWindowMilliseconds",
+        "visualDifferenceThresholdPermille",
+    ],
+};
+
+static ELEMENT: Wait = Wait {
+    mode: SynchronizationMode::Element,
+    keys: &[
+        "deviceId",
+        "applicationId",
+        "format",
+        "timeoutMilliseconds",
+        "pollIntervalMilliseconds",
+        "query",
+        "until",
+        "text",
+    ],
+};
+
+const NO_OBSERVATION: &str = "No screen to wait from yet. Read the screen with snapshot (or act with an input tool such as tap) first, then wait for a change; or use wait_for_settled to wait for the screen to stop moving.";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_id: Option<String>,
+    application_id: Option<String>,
+    format: Option<PerceptionFormat>,
+    #[serde(flatten)]
+    knobs: PolicyKnobs,
+    query: Option<QueryArguments>,
+    until: Option<ElementWaitUntil>,
+    text: Option<String>,
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments, wait: &'static Wait) -> ToolAnswer {
+    let arguments = text_queries(arguments);
+    reject_unknown_keys(&arguments, wait.keys, None)?;
+    let names_element = ["query", "until", "text"].iter().any(|key| arguments.contains_key(*key));
+    if names_element {
+        arguments::object(arguments.get("query"), "element.query", QUERY_KEYS)?;
+    }
+    let arguments: Arguments = decode(arguments, wait.keys)?;
+    if names_element && arguments.until.is_none() {
+        return Err(TrailMcpArgumentError::invalid().into());
+    }
+    let policy = arguments.knobs.policy(wait.mode, arguments.application_id.clone())?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    let application = arguments.application_id.as_deref();
+    let format = arguments.format.unwrap_or(PerceptionFormat::Compact);
+    if wait.mode == SynchronizationMode::Element {
+        let Some(query) = arguments.query else {
+            return refuse("element goes with policy.mode=element, and element mode needs element.");
+        };
+        let element = UntilArguments { query, until: arguments.until, text: arguments.text };
+        let result = context
+            .client
+            .wait_for_agent_element(
+                &device,
+                application,
+                element.condition()?,
+                policy.timeout_milliseconds,
+                policy.poll_interval_milliseconds,
+            )
+            .await?;
+        let state = match &result.synchronization.element {
+            Some(element) => format!(", state {}", element.state.as_str()),
+            None => String::new(),
+        };
+        let terminal = result.synchronization.terminal.as_str();
+        return told(
+            &context,
+            &device,
+            &format!("Element wait finished with terminal {terminal}{state}."),
+            &result,
+            format,
+        );
+    }
+    let baseline = if wait.mode == SynchronizationMode::Change {
+        let Some(observation) = context.observations.last_observation(&device, application) else {
+            return refuse(NO_OBSERVATION);
+        };
+        Some(observation)
+    } else {
+        None
+    };
+    let result = context
+        .client
+        .wait_for_agent_synchronization(
+            &device,
+            application,
+            &policy,
+            baseline.as_ref().map(|baseline| &baseline.semantic),
+            baseline.as_ref().and_then(|baseline| baseline.visual.as_ref()),
+        )
+        .await?;
+    let terminal = result.synchronization.terminal.as_str();
+    let text = format!("Synchronization wait finished with terminal {terminal}.");
+    told(&context, &device, &text, &result, format)
+}
+
+fn told(
+    context: &ToolContext,
+    device: &str,
+    text: &str,
+    result: &SynchronizationWaitResult,
+    format: PerceptionFormat,
+) -> ToolAnswer {
+    context.observations.record_synchronization(&result.synchronization, Some(device));
+    answer(text, &SynchronizationBrief::new(&result.synchronization, format))
 }

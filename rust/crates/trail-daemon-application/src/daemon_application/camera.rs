@@ -4,14 +4,17 @@ use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
 use trail_base::{ChangeSignal, DeviceId, EventStream, TrailResult};
-use trail_daemon_runtime::DaemonHostCameraCatalogResult;
+use trail_daemon_runtime::{DaemonDeviceStateBoard, DaemonHostCameraCatalogResult};
 use trail_logging::LogValue;
 use trail_runtime::SessionOwnerRequest;
 use trail_tools::{
-    CameraCodesResult, CameraDescriptionResult, CameraPreviewRequest, CameraPreviewResult, HostCameraAuthorizationState,
+    CameraActivationConfirmationResult, CameraCodesResult, CameraDescriptionResult, CameraMutationResult,
+    CameraPreviewRequest, CameraPreviewResult, CameraRuntimeHealthResult, CameraSourceSelection,
+    HostCameraAuthorizationState,
 };
 
 use super::DaemonApplication;
+use crate::DaemonCameraState;
 use crate::platform_signals::LOG;
 
 /// The Mac's camera grant, as the last catalog read of each device told it. The grant changes in
@@ -82,5 +85,75 @@ impl DaemonApplication {
     ) -> TrailResult<CameraCodesResult> {
         self.require_admission()?;
         self.runtime.read_camera_codes(device_id, owner).await
+    }
+
+    pub async fn set_camera_source(
+        &self,
+        device_id: &DeviceId,
+        selection: CameraSourceSelection,
+        owner: SessionOwnerRequest,
+    ) -> TrailResult<CameraMutationResult> {
+        self.require_admission()?;
+        self.camera.set_source(device_id, selection, owner, None).await
+    }
+
+    pub async fn confirm_camera_active(
+        &self,
+        device_id: &DeviceId,
+        owner: SessionOwnerRequest,
+    ) -> TrailResult<CameraActivationConfirmationResult> {
+        self.require_admission()?;
+        self.camera.confirm_active(device_id, owner, None).await
+    }
+
+    pub async fn clear_camera(
+        &self,
+        device_id: &DeviceId,
+        owner: SessionOwnerRequest,
+    ) -> TrailResult<CameraMutationResult> {
+        self.require_admission()?;
+        self.camera.clear(device_id, owner, None).await
+    }
+
+    pub async fn camera_runtime_health(
+        &self,
+        device_id: &DeviceId,
+        owner: SessionOwnerRequest,
+    ) -> TrailResult<CameraRuntimeHealthResult> {
+        self.require_admission()?;
+        self.camera.runtime_health(device_id, owner, None).await
+    }
+
+    pub async fn restart_camera_runtime(
+        &self,
+        device_id: &DeviceId,
+        owner: SessionOwnerRequest,
+    ) -> TrailResult<CameraMutationResult> {
+        self.require_admission()?;
+        self.camera.restart_runtime(device_id, owner, None).await
+    }
+
+    pub async fn release_camera_runtime(
+        &self,
+        device_id: &DeviceId,
+        owner: SessionOwnerRequest,
+    ) -> TrailResult<CameraMutationResult> {
+        self.require_admission()?;
+        self.camera.release_runtime(device_id, owner, None).await
+    }
+
+    /// Every Camera state the Camera controller leaves each device in (the `camera` topic).
+    pub fn camera_states(&self) -> &DaemonDeviceStateBoard<DaemonCameraState> {
+        self.camera.states()
+    }
+
+    /// The Camera state of a device for a new `camera` observer.
+    pub async fn observed_camera_state(
+        &self,
+        device_id: &DeviceId,
+        owner: SessionOwnerRequest,
+    ) -> TrailResult<DaemonCameraState> {
+        self.require_admission()?;
+        self.camera.observed_state(device_id, owner).await
     }
 }

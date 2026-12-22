@@ -1,11 +1,15 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::common;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, operation, refuse};
+use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
+use trail_client_models::{DeviceRotationLockResult, DeviceRotationLockState};
 
 pub(crate) fn get_rotation_lock() -> Tool {
     Tool {
@@ -40,4 +44,63 @@ fn state_schema() -> Value {
         ],
         &["automatic", "changedByTrail"],
     )
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.split("get_rotation_lock", ToolSplit::of(&["status"]), run);
+    handlers.split("set_rotation_lock", ToolSplit::of(&["set"]), run);
+}
+
+#[derive(Clone, Copy)]
+enum Operation {
+    Status,
+    Set,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_id: Option<String>,
+    automatic: Option<bool>,
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let (operation, keys) = operation(
+        &arguments,
+        &[("status", Operation::Status, &["deviceId"]), ("set", Operation::Set, &["deviceId", "automatic"])],
+        "Rotation lock operation is invalid.",
+    )?;
+    let arguments: Arguments = decode(arguments, &keys)?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    let result = match (operation, arguments.automatic) {
+        (Operation::Status, _) => context.client.device_rotation_lock(&device).await?,
+        (Operation::Set, Some(automatic)) => context.client.set_device_rotation_lock(&device, automatic).await?,
+        (Operation::Set, None) => return refuse("Rotation lock set needs automatic."),
+    };
+    told(&result)
+}
+
+fn told(result: &DeviceRotationLockResult) -> ToolAnswer {
+    answer(
+        &summary(&result.state),
+        &json!({
+            "deviceId": result.device_id,
+            "sessionId": result.session_id,
+            "generation": result.generation,
+            "state": result.state,
+            "metadata": result.metadata,
+        }),
+    )
+}
+
+fn summary(state: &DeviceRotationLockState) -> String {
+    if state.automatic {
+        return "Auto-rotate is on.".to_owned();
+    }
+    let who = if state.changed_by_trail {
+        "locked by Trail (restored when the Session ends)"
+    } else {
+        "locked on the device"
+    };
+    format!("Auto-rotate is off, held at {} quarter turns, {who}.", state.locked_turns.unwrap_or(0))
 }

@@ -1,10 +1,21 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
+use crate::confirmation::CONFIRM_ARGUMENT;
+use crate::result::ToolFailure;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, operation, refuse};
+use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tokio::time::Instant;
+use trail_client::{TrailScenarioEnvironment, TrailTextFile};
+use trail_client_models::{TrailScenarioDiagnostic, TrailScenarioRunResult, TrailScenarioRunSelector};
 
 pub(crate) fn get_scenario() -> Tool {
     Tool {
@@ -199,4 +210,199 @@ fn output_schema_schema_3() -> Value {
         &[("diagnostics", diagnostics_schema()), ("run", run_schema()), ("runDirectory", schema::string())],
         &["diagnostics"],
     )
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.split("get_scenario", ToolSplit::of(&["validate", "read", "schema"]), run);
+    handlers.split_pinned("run_scenario", ToolSplit::of(&["run"]), pin_source, run);
+    handlers.split("cancel_scenario", ToolSplit::of(&["cancel"]), run);
+}
+
+const DEFAULT_WAIT_SECONDS: i64 = 300;
+const MAXIMUM_WAIT_SECONDS: i64 = 1800;
+
+#[derive(Clone, Copy)]
+enum Operation {
+    Validate,
+    Schema,
+    Read,
+    Run,
+    Cancel,
+}
+
+#[derive(Deserialize)]
+struct EnvironmentEntry {
+    name: String,
+    value: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_id: Option<String>,
+    path: Option<String>,
+    source: Option<String>,
+    file_name: Option<String>,
+    env: Option<Vec<EnvironmentEntry>>,
+    run_id: Option<String>,
+    wait_seconds: Option<i64>,
+}
+
+fn decoded(arguments: ToolArguments) -> Result<(Operation, Arguments), ToolFailure> {
+    let (operation, keys) = operation(
+        &arguments,
+        &[
+            ("schema", Operation::Schema, &[]),
+            ("validate", Operation::Validate, &["path", "source", "fileName"]),
+            ("read", Operation::Read, &["runId", "deviceId"]),
+            ("cancel", Operation::Cancel, &["runId", "deviceId"]),
+            ("run", Operation::Run, &["deviceId", "path", "source", "fileName", "env", "waitSeconds"]),
+        ],
+        "Scenario operation must be validate, schema, read, run or cancel.",
+    )?;
+    Ok((operation, decode(arguments, &keys)?))
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let (operation, arguments) = decoded(arguments)?;
+    match operation {
+        Operation::Schema => {
+            let schema = context.client.scenario_schema().await?;
+            answer(
+                "The Scenario JSON Schema (draft 2020-12) is in `schemaJSON`.",
+                &json!({ "schemaJSON": String::from_utf8_lossy(&schema) }),
+            )
+        }
+        Operation::Validate => {
+            let (source, file) = source_and_name(&arguments)?;
+            let result = context.client.validate_scenario(&source, &file).await?;
+            let text = if result.valid {
+                let steps = result.summary.as_ref().map_or(0, |summary| summary.steps);
+                format!("{file} is a valid Scenario ({steps} steps).{}", result.erasure_warning())
+            } else {
+                formatted(&result.diagnostics, &file)
+            };
+            answer(&text, &result.brief())
+        }
+        Operation::Read => {
+            let result = context.client.read_scenario_run(&selector(&context, &arguments)?).await?;
+            answer(&summary(&result), &result.brief())
+        }
+        Operation::Cancel => {
+            let result = context.client.cancel_scenario_run(&selector(&context, &arguments)?).await?;
+            answer(&summary(&result), &result.brief())
+        }
+        Operation::Run => start(context, arguments).await,
+    }
+}
+
+async fn start(context: ToolContext, arguments: Arguments) -> ToolAnswer {
+    let (source, file) = source_and_name(&arguments)?;
+    let validation = context.client.validate_scenario(&source, &file).await?;
+    let scenario = match &validation.summary {
+        Some(scenario) if validation.valid => scenario,
+        _ => return answer(&formatted(&validation.diagnostics, &file), &validation.brief()),
+    };
+    let device = context.device(arguments.device_id.as_deref())?;
+    let explicit: BTreeMap<String, String> =
+        arguments.env.unwrap_or_default().into_iter().map(|entry| (entry.name, entry.value)).collect();
+    // The process's own environment stays out: the agent says every value it means to send.
+    let values = TrailScenarioEnvironment::gather(&scenario.variables, &explicit, None, &BTreeMap::new())?;
+    let started = context.client.start_scenario_run(&device, &source, &file, &values).await?;
+    let Some(run) = &started.run else {
+        return answer(&formatted(&started.diagnostics, &file), &started);
+    };
+    let wait = arguments.wait_seconds.unwrap_or(DEFAULT_WAIT_SECONDS).min(MAXIMUM_WAIT_SECONDS);
+    let deadline = Instant::now() + Duration::from_secs(u64::try_from(wait).unwrap_or(0));
+    let result = context.client.follow_scenario_run(&run.device.id, &run.id, Some(deadline), &|_| {}).await?;
+    let mut text = summary(&result);
+    if !result.run.is_finished() {
+        text += &format!("\nStill running after {wait} s: read it with get_scenario operation=read runId={}.", run.id);
+    }
+    answer(&text, &result.brief())
+}
+
+fn formatted(diagnostics: &[TrailScenarioDiagnostic], file: &str) -> String {
+    let lines: Vec<String> = diagnostics.iter().map(|diagnostic| diagnostic.formatted(file)).collect();
+    lines.join("\n")
+}
+
+fn summary(result: &TrailScenarioRunResult) -> String {
+    let run = &result.run;
+    let device = run.device.name.as_ref().unwrap_or(&run.device.id);
+    let mut lines = vec![format!("{} {} on {device} — run {}", run.verdict, run.scenario.name, run.id)];
+    for step in run.steps.iter().filter(|step| step.verdict != "pending") {
+        let title = step.title.as_ref().unwrap_or(&step.summary);
+        let mut line = format!("{}. [{}] {title}", step.index + 1, step.verdict);
+        if let Some(code) = &step.code {
+            line += &format!(" — {code}: {}", step.message.as_deref().unwrap_or_default());
+        }
+        lines.push(line);
+    }
+    if let Some(error) = &run.error {
+        lines.push(format!("{}: {}", error.code, error.message));
+    }
+    if let Some(directory) = &result.run_directory {
+        lines.push(format!("Evidence: {directory}"));
+    }
+    lines.join("\n")
+}
+
+/// Reads the file once, before the person confirms anything: what they confirm is what runs, even when
+/// the file changes meanwhile.
+fn pin_source(mut arguments: ToolArguments) -> Result<ToolArguments, ToolFailure> {
+    if !arguments.contains_key("path") {
+        return Ok(arguments);
+    }
+    let mut input = arguments.clone();
+    input.remove(CONFIRM_ARGUMENT);
+    if input.get("operation").is_some_and(|operation| operation != "run") {
+        return refuse("Expected a run operation.");
+    }
+    input.insert("operation".to_owned(), "run".into());
+    let (source, file) = source_and_name(&decoded(input)?.1)?;
+    arguments.remove("path");
+    arguments.insert("fileName".to_owned(), file.into());
+    arguments.insert("source".to_owned(), source.into());
+    Ok(arguments)
+}
+
+fn source_and_name(arguments: &Arguments) -> Result<(String, String), ToolFailure> {
+    match (&arguments.path, &arguments.source) {
+        (Some(path), None) => {
+            let file = resolved(path);
+            let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            Ok((read_scenario(&file, path)?, arguments.file_name.clone().unwrap_or(name)))
+        }
+        (None, Some(source)) => {
+            Ok((source.clone(), arguments.file_name.clone().unwrap_or_else(|| "scenario.trail".to_owned())))
+        }
+        _ => refuse("Pass exactly one of path or source."),
+    }
+}
+
+/// The file a path names: the home directory for `~`, and through symbolic links.
+fn resolved(path: &str) -> PathBuf {
+    let home = std::env::home_dir().filter(|_| path == "~" || path.starts_with("~/"));
+    let file = match home {
+        Some(home) => home.join(path.trim_start_matches('~').trim_start_matches('/')),
+        None => PathBuf::from(path),
+    };
+    // A file that does not exist keeps its name: reading it says what is wrong.
+    file.canonicalize().unwrap_or(file)
+}
+
+fn read_scenario(file: &Path, requested: &str) -> Result<String, ToolFailure> {
+    if !file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("trail")) {
+        return refuse("path must be a .trail Scenario file; pass JSON text as source.");
+    }
+    TrailTextFile::read(file, requested).or_else(refuse)
+}
+
+fn selector(context: &ToolContext, arguments: &Arguments) -> Result<TrailScenarioRunSelector, ToolFailure> {
+    match arguments.run_id.as_ref().filter(|id| !id.is_empty()) {
+        Some(_) if arguments.device_id.is_some() => refuse("Pass runId or deviceId, not both."),
+        Some(id) => Ok(TrailScenarioRunSelector::Run(id.clone())),
+        None => Ok(TrailScenarioRunSelector::Device(context.device(arguments.device_id.as_deref())?)),
+    }
 }

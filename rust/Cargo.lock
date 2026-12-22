@@ -2357,6 +2357,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
 
 [[package]]
+name = "qrcode"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
+
+[[package]]
 name = "quick-xml"
 version = "0.38.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2624,6 +2630,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rpassword"
+version = "7.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa2c5d9304b618df61ff17f3d3485c6e1854a3d94902a49abbb8d43dfbe0464"
+dependencies = [
+ "libc",
+ "rtoolbox",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "rtnetlink"
 version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2639,6 +2656,16 @@ dependencies = [
  "nix 0.30.1",
  "thiserror 1.0.69",
  "tokio",
+]
+
+[[package]]
+name = "rtoolbox"
+version = "0.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a1efe12a1469752d0e6ff5ebec0b6ef4924cc5c4c71046b0ec730040535819d"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3790,9 +3817,12 @@ name = "trail-cli"
 version = "0.4.0"
 dependencies = [
  "async-trait",
+ "chrono",
  "futures-util",
+ "rpassword",
  "serde",
  "serde_json",
+ "time",
  "tokio",
  "trail-api",
  "trail-args",
@@ -3802,6 +3832,7 @@ dependencies = [
  "trail-host",
  "trail-logging",
  "trail-mcp",
+ "trail-support-export",
  "uuid",
 ]
 
@@ -3821,6 +3852,7 @@ dependencies = [
  "image",
  "percent-encoding",
  "plist",
+ "qrcode",
  "serde",
  "serde_json",
  "sha2",
@@ -3834,6 +3866,7 @@ dependencies = [
  "trail-client-models",
  "trail-host",
  "trail-logging",
+ "trail-support-export",
  "unicode-segmentation",
  "uuid",
  "yaml-rust2",
@@ -3898,6 +3931,7 @@ dependencies = [
  "trail-host",
  "trail-ios",
  "trail-logging",
+ "trail-network",
  "trail-runtime",
  "trail-session",
  "trail-stream",
@@ -3936,6 +3970,7 @@ dependencies = [
  "trail-stream",
  "trail-tools",
  "trail-wire",
+ "trail-workspace",
  "uuid",
 ]
 
@@ -3964,6 +3999,7 @@ dependencies = [
  "trail-session",
  "trail-tools",
  "trail-wire",
+ "trail-workspace",
  "uuid",
 ]
 
@@ -4015,6 +4051,7 @@ dependencies = [
  "trail-host",
  "trail-location",
  "trail-logging",
+ "trail-network",
  "trail-runtime",
  "trail-session",
  "trail-stream",
@@ -4138,15 +4175,20 @@ version = "0.4.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "futures-util",
  "percent-encoding",
  "serde",
  "serde_json",
  "tempfile",
+ "time",
  "tokio",
+ "trail-api",
  "trail-base",
  "trail-client",
+ "trail-client-models",
  "trail-host",
  "trail-logging",
+ "trail-support-export",
  "unicode-segmentation",
  "uuid",
 ]
@@ -4343,6 +4385,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tokio-util",
  "trail-application",
  "trail-base",
  "trail-device",
@@ -4353,6 +4396,7 @@ dependencies = [
  "trail-react-native",
  "trail-runtime",
  "trail-session",
+ "unicode-segmentation",
 ]
 
 [[package]]

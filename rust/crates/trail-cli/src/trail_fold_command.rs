@@ -1,5 +1,10 @@
+use async_trait::async_trait;
+use trail_api as api;
 use trail_args::{Arg, arg_enum, arguments};
+use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult};
+use trail_client_models::{DeviceFoldState, DeviceFoldTarget};
 
+use crate::environment::CommandEnvironment;
 use crate::*;
 
 arg_enum! {
@@ -91,5 +96,139 @@ impl RotateCommand {
             .about("Hold the device in a physical orientation (any device: Simulator, Emulator or physical iPhone/Android, foldable or not).")
             .discussion("Headless, as Device Hub's orientation picker: the guest redraws for the turn, and an app that keeps one orientation stays as it is. On a physical iPhone the device turns as if held so (the UI follows unless the user's rotation lock is on). The screen geometry reports the turn a moment later, so snapshots and element references taken before it are stale.")
             .parses::<Self>()
+    }
+}
+
+impl HoldOrientation {
+    pub(crate) fn physical(self) -> api::DevicePhysicalOrientation {
+        match self {
+            Self::Portrait => api::DevicePhysicalOrientation::Portrait,
+            Self::PortraitUpsideDown => api::DevicePhysicalOrientation::PortraitUpsideDown,
+            Self::LandscapeLeft => api::DevicePhysicalOrientation::LandscapeLeft,
+            Self::LandscapeRight => api::DevicePhysicalOrientation::LandscapeRight,
+        }
+    }
+}
+
+impl DevicePosture {
+    fn model(self) -> trail_client_models::DevicePosture {
+        match self {
+            Self::Folded => trail_client_models::DevicePosture::Folded,
+            Self::Unfolded => trail_client_models::DevicePosture::Unfolded,
+        }
+    }
+}
+
+impl DevicePose {
+    fn model(self) -> trail_client_models::DevicePose {
+        match self {
+            Self::Closed => trail_client_models::DevicePose::Closed,
+            Self::Tent => trail_client_models::DevicePose::Tent,
+            Self::Laptop => trail_client_models::DevicePose::Laptop,
+            Self::Book => trail_client_models::DevicePose::Book,
+            Self::Open => trail_client_models::DevicePose::Open,
+        }
+    }
+}
+
+pub(crate) fn fold_state_text(state: &DeviceFoldState) -> String {
+    let hinge = state
+        .hinge_angle_degrees
+        .map_or_else(|| "Hinge: no reading".to_owned(), |angle| format!("Hinge: {angle:.1}°"));
+    let poses: Vec<&str> = state.supported_poses.iter().map(|pose| pose.as_str()).collect();
+    [
+        format!("Posture: {}", state.posture.as_str()),
+        hinge,
+        format!("Orientation: {}", state.orientation.as_ref().map(raw).unwrap_or_else(|| "unknown".to_owned())),
+        format!("Pose: {}", state.pose.map_or("none", |pose| pose.as_str())),
+        format!("Poses: {}", poses.join(", ")),
+        format!("Display: {} ({} panels)", state.display_identifier, state.panel_count),
+    ]
+    .join("\n")
+}
+
+/// Exactly one of a posture, a pose or an angle, as the API takes it.
+fn fold_target(
+    posture: Option<DevicePosture>,
+    pose: Option<DevicePose>,
+    angle: Option<f64>,
+) -> TrailClientResult<DeviceFoldTarget> {
+    match (posture, pose, angle) {
+        (Some(posture), None, None) => Ok(DeviceFoldTarget::Posture(posture.model())),
+        (None, Some(pose), None) => Ok(DeviceFoldTarget::Pose(pose.model())),
+        (None, None, Some(angle)) => Ok(DeviceFoldTarget::Angle(angle)),
+        _ => Err(TrailClientError::new(
+            TrailClientErrorCode::InvalidArgument,
+            "Pass exactly one of a posture (folded|unfolded), --pose or --angle.",
+        )),
+    }
+}
+
+#[async_trait]
+impl TrailRun for FoldStatusCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let result = environment.device_fold(&selected).await?;
+            let human = format!("Fold for {}\n{}", result.device_id, fold_state_text(&result.state));
+            output.success("fold.status", &result, self.json, &human)
+        }
+        .await;
+        output.finish("fold.status", self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for FoldSetCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let target = fold_target(self.posture, self.pose, self.angle)?;
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let pose = self.pose.map(|pose| pose.model().as_str());
+            let stage = pose.map_or_else(|| "Moving the hinge…".to_owned(), |pose| format!("Moving to the {pose} pose…"));
+            let orientation = self.orientation.map(HoldOrientation::physical);
+            let result = with_progress(
+                environment,
+                self.json,
+                &stage,
+                environment.change_device_fold(&selected, target, orientation, self.sweep_ms),
+            )
+            .await?;
+            let headline = pose.map_or_else(
+                || format!("Fold changed for {}", result.device_id),
+                |pose| format!("Pose {pose} for {}", result.device_id),
+            );
+            let human = format!(
+                "{headline} in {} ms\nBefore:\n{}\nAfter:\n{}",
+                result.duration_milliseconds,
+                fold_state_text(&result.before),
+                fold_state_text(&result.after)
+            );
+            output.success("fold.set", &result, self.json, &human)
+        }
+        .await;
+        output.finish("fold.set", self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for RotateCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let result = environment.change_device_orientation(&selected, self.orientation.physical()).await?;
+            let human = format!(
+                "Held {} {} in {} ms",
+                result.device_id,
+                raw(&result.orientation),
+                result.duration_milliseconds
+            );
+            output.success("device.rotate", &result, self.json, &human)
+        }
+        .await;
+        output.finish("device.rotate", self.json, outcome)
     }
 }

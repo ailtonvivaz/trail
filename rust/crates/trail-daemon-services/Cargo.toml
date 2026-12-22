@@ -18,6 +18,7 @@ trail-device.workspace = true
 trail-application.workspace = true
 trail-diagnostics.workspace = true
 trail-location.workspace = true
+trail-network.workspace = true
 trail-session.workspace = true
 trail-stream.workspace = true
 trail-tools.workspace = true

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use trail_client::{Surface, TrailClientError, TrailClientErrorCode};
+use trail_client::{Refusal, Surface, TrailClientError, TrailClientErrorCode};
 use trail_logging::{Area, LogValue, Logger};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -173,6 +173,13 @@ pub enum ToolFailure {
 impl From<TrailMcpArgumentError> for ToolFailure {
     fn from(error: TrailMcpArgumentError) -> Self {
         Self::Arguments(error)
+    }
+}
+
+impl From<trail_client_models::TrailClientError> for ToolFailure {
+    /// What a model refuses to hold is the same failure the client reports.
+    fn from(error: trail_client_models::TrailClientError) -> Self {
+        Self::Client(Refusal::into_client(error))
     }
 }
 

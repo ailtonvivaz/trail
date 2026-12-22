@@ -1,11 +1,25 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use super::deep_links_tool::has_scheme;
+use crate::arguments::decode;
 use crate::common;
+use crate::result::{self, ToolFailure};
 use crate::schema;
 use crate::support;
+use crate::support::absolute_path;
 use crate::tool::Tool;
+use crate::tool_context::{
+    Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, operation, refuse, structured,
+};
 use crate::values::*;
+use serde::Deserialize;
 use serde_json::json;
+use trail_client::ApplicationInstallLaunch;
+use trail_client_models::{
+    ApplicationBrief, ApplicationContextSnapshot, ApplicationContextSurface, ApplicationFrontBrief,
+    ApplicationIconSummary, ApplicationInfoBrief, ApplicationLaunchOptions, ApplicationListBrief,
+    ApplicationOperationReceipt,
+};
 
 pub(crate) fn list_apps() -> Tool {
     Tool {
@@ -140,4 +154,208 @@ pub(crate) fn export_app() -> Tool {
         output_schema: Some(schema::root_object(&[("applicationID", schema::string()),("files", schema::array(schema::string())),("metadata", common::response_metadata())], &["applicationID","files","metadata"])),
         meta: None,
     }
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.split("list_apps", ToolSplit::of(&["list"]), run);
+    handlers.split("get_app", ToolSplit::of(&["context", "icon", "info"]), run);
+    handlers.split("launch_app", ToolSplit::of(&["launch", "activate"]), run);
+    handlers.split("terminate_app", ToolSplit::of(&["terminate"]), run);
+    handlers.split("install_app", ToolSplit::of(&["install"]), run);
+    handlers.split("open_url", ToolSplit::of(&["open_url"]), run);
+    handlers.split("select_app", ToolSplit::of(&["select"]), run);
+    handlers.split("erase_app", ToolSplit::of(&["uninstall", "reset", "clear_data"]), run);
+    handlers.split("export_app", ToolSplit::of(&["export"]), run);
+}
+
+#[derive(Clone, Copy)]
+enum Operation {
+    List,
+    Context,
+    Select,
+    Install,
+    Uninstall,
+    Launch,
+    Activate,
+    Terminate,
+    Reset,
+    ClearData,
+    OpenUrl,
+    Icon,
+    Info,
+    Export,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_id: Option<String>,
+    application_id: Option<String>,
+    path: Option<String>,
+    relaunch: Option<bool>,
+    launch: Option<bool>,
+    arguments: Option<Vec<String>>,
+    url: Option<String>,
+    include_data_size: Option<bool>,
+    destination: Option<String>,
+}
+
+impl Arguments {
+    fn application(&self, operation: &str) -> Result<&str, ToolFailure> {
+        match &self.application_id {
+            Some(id) => Ok(id),
+            None => refuse(format!("Application {operation} requires applicationId.")),
+        }
+    }
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let (operation, keys) = operation(
+        &arguments,
+        &[
+            ("list", Operation::List, &["deviceId"]),
+            ("context", Operation::Context, &["deviceId"]),
+            ("select", Operation::Select, &["deviceId", "applicationId"]),
+            ("install", Operation::Install, &["deviceId", "path", "launch"]),
+            ("uninstall", Operation::Uninstall, &["deviceId", "applicationId"]),
+            ("launch", Operation::Launch, &["deviceId", "applicationId", "relaunch", "arguments"]),
+            ("activate", Operation::Activate, &["deviceId", "applicationId"]),
+            ("terminate", Operation::Terminate, &["deviceId", "applicationId"]),
+            ("reset", Operation::Reset, &["deviceId", "applicationId"]),
+            ("clear_data", Operation::ClearData, &["deviceId", "applicationId"]),
+            ("open_url", Operation::OpenUrl, &["deviceId", "url"]),
+            ("icon", Operation::Icon, &["deviceId", "applicationId"]),
+            ("info", Operation::Info, &["deviceId", "applicationId", "includeDataSize"]),
+            ("export", Operation::Export, &["deviceId", "applicationId", "destination"]),
+        ],
+        "Application operation must be one of: list, context, select, install, uninstall, launch, activate, terminate, reset, clear_data, open_url, icon, info, export.",
+    )?;
+    let arguments: Arguments = decode(arguments, &keys)?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    let named = arguments.application_id.as_deref();
+    let client = &context.client;
+    match operation {
+        Operation::List => {
+            let list = client.list_applications(&device).await?;
+            let selected =
+                list.selected_application_id.as_ref().map(|id| format!("; selected {id}")).unwrap_or_default();
+            let text = format!("Listed {} applications{selected}.", list.applications.len());
+            answer(&text, &ApplicationListBrief::from(&list))
+        }
+        Operation::Context => {
+            let front = client.application_context(&device).await?;
+            answer(&context_text(&front), &ApplicationFrontBrief::from(&front))
+        }
+        Operation::Select => told(&client.select_application(&device, arguments.application("select")?).await?),
+        Operation::Install => install(&context, &device, &arguments).await,
+        Operation::Uninstall => {
+            told_whole(&client.uninstall_application(&device, arguments.application("uninstall")?).await?)
+        }
+        Operation::Launch => {
+            let options = ApplicationLaunchOptions {
+                relaunch: arguments.relaunch.unwrap_or(false),
+                arguments: arguments.arguments.clone().unwrap_or_default(),
+            };
+            told(&client.launch_application(&device, named, &options).await?)
+        }
+        Operation::Activate => told(&client.activate_application(&device, named).await?),
+        Operation::Terminate => told(&client.terminate_application(&device, named).await?),
+        Operation::Reset => told_whole(&client.reset_application(&device, named).await?),
+        Operation::ClearData => told_whole(&client.clear_application_data(&device, named).await?),
+        Operation::OpenUrl => {
+            let Some(url) = &arguments.url else {
+                return refuse("Application open_url requires url.");
+            };
+            if !has_scheme(url) {
+                return refuse("Application open_url url must be absolute and include a scheme.");
+            }
+            told(&client.open_url(&device, url).await?)
+        }
+        Operation::Info => {
+            let with_size = arguments.include_data_size.unwrap_or(false);
+            let details = client.application_details(&device, named, with_size).await?;
+            let text = format!("Details of {}.", details.application.application_id);
+            answer(&text, &ApplicationInfoBrief::from(&details))
+        }
+        Operation::Export => {
+            let application = arguments.application("export")?;
+            let Some(destination) = arguments.destination.as_deref().and_then(absolute_path) else {
+                return refuse("Application export requires an absolute destination folder.");
+            };
+            let export = client.export_application(&device, Some(application), &destination).await?;
+            answer(&format!("Exported {application} to {}.", export.files.join(", ")), &export)
+        }
+        Operation::Icon => icon(&context, &device, arguments.application("icon")?).await,
+    }
+}
+
+async fn install(context: &ToolContext, device: &str, arguments: &Arguments) -> ToolAnswer {
+    let Some(path) = &arguments.path else {
+        return refuse("Application install requires path.");
+    };
+    let Some(bundle) = absolute_path(path) else {
+        return refuse("Application install path must be absolute.");
+    };
+    let client = &context.client;
+    if arguments.launch != Some(true) {
+        return told(&client.install_application(device, &bundle).await?);
+    }
+    let options = ApplicationLaunchOptions { relaunch: false, arguments: Vec::new() };
+    let result = ApplicationInstallLaunch::perform(client.install_application(device, &bundle), |application| {
+        let options = &options;
+        async move { client.launch_application(device, Some(&application), options).await }
+    })
+    .await?;
+    let text = format!("Application install and launch completed{}.", target(&result.launch));
+    answer(&text, &ApplicationBrief::from(&result.launch))
+}
+
+async fn icon(context: &ToolContext, device: &str, application: &str) -> ToolAnswer {
+    let icon = context.client.application_icon_image(device, application).await?;
+    let summary = ApplicationIconSummary::from(&icon.descriptor);
+    match (&icon.data, &summary.media_type) {
+        (Some(data), Some(media)) => {
+            result::image(&format!("Icon of {application}."), data, media, structured(&summary)?, Vec::new())
+        }
+        _ => {
+            let reason = summary.unavailable_reason.as_ref().map_or("unknown", |reason| reason.as_str());
+            answer(&format!("{application} has no icon: {reason}."), &summary)
+        }
+    }
+}
+
+fn told(receipt: &ApplicationOperationReceipt) -> ToolAnswer {
+    answer(&completed(receipt), &ApplicationBrief::from(receipt))
+}
+
+/// What erases something answers with the whole receipt.
+fn told_whole(receipt: &ApplicationOperationReceipt) -> ToolAnswer {
+    answer(&completed(receipt), receipt)
+}
+
+fn completed(receipt: &ApplicationOperationReceipt) -> String {
+    format!("Application {} completed{}.", receipt.operation.as_str(), target(receipt))
+}
+
+fn target(receipt: &ApplicationOperationReceipt) -> String {
+    receipt.application_id.as_ref().map(|id| format!(" for {id}")).unwrap_or_default()
+}
+
+fn context_text(context: &ApplicationContextSnapshot) -> String {
+    let mut parts = vec![match context.surface {
+        ApplicationContextSurface::Application => {
+            format!("Focused: {}", context.surface_application_id.as_deref().unwrap_or("unknown application"))
+        }
+        ApplicationContextSurface::Home => "Focused: Home Screen".to_owned(),
+        ApplicationContextSurface::SystemUi => "Focused: system UI".to_owned(),
+        ApplicationContextSurface::Unknown => "Focused: unknown".to_owned(),
+    }];
+    if let Some(visible) = context.visible_application_ids.as_ref().filter(|visible| !visible.is_empty()) {
+        parts.push(format!("on screen: {}", visible.join(", ")));
+    }
+    if let Some(selected) = &context.selected_application_id {
+        let presence = context.application_presence.as_ref().map_or("unknown", |presence| presence.presence.as_str());
+        parts.push(format!("selected: {selected} ({presence})"));
+    }
+    parts.join("; ") + "."
 }

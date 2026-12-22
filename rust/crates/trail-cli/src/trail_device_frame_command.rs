@@ -1,5 +1,10 @@
+use async_trait::async_trait;
 use trail_args::{Arg, arguments};
+use trail_client_models::{
+    DeviceShellFrameDiagnosis, DeviceShellFrameRepairReport, DeviceShellFrameState, DeviceShellFrameUnrepairableReason,
+};
 
+use crate::environment::CommandEnvironment;
 use crate::*;
 
 /// `trail devices frame`: why a device has, or lacks, its physical frame, and the repair.
@@ -45,5 +50,136 @@ impl DeviceFrameRepairCommand {
             .about("Show, or with --apply write, the lines that give the Emulator's window its frame.")
             .discussion("Without --apply nothing is written: the plan is printed. With --apply the AVD's config.ini is copied beside itself (config.ini.trail-backup-<time>) and its skin lines are written; the Emulator's own window shows the frame on its next boot.")
             .parses::<Self>()
+    }
+}
+
+/// One Doctor line per device whose configuration lacks its frame, under its platform's line.
+pub(crate) fn shell_frame_advisory_line(diagnosis: &DeviceShellFrameDiagnosis) -> String {
+    let state = shell_frame_state_text(diagnosis.state);
+    let device = &diagnosis.device_id;
+    if !diagnosis.trail_shows_frame() {
+        return format!("  {device}: no frame ({state}); {}", shell_frame_unrepairable_text(diagnosis));
+    }
+    let shows = if diagnosis.repair.as_ref().is_none_or(|plan| plan.art_source.is_none()) {
+        "Trail shows its frame"
+    } else {
+        "Trail shows its frame once Android Studio's art is downloaded"
+    };
+    format!(
+        "  {device}: {shows}; the Emulator's window has none ({state}); repair: trail devices frame repair --device {device} --apply"
+    )
+}
+
+pub(crate) fn shell_frame_diagnosis_lines(diagnosis: &DeviceShellFrameDiagnosis) -> Vec<String> {
+    let device = &diagnosis.device_id;
+    match diagnosis.state {
+        DeviceShellFrameState::Available => return vec![format!("{device}: frame available.")],
+        DeviceShellFrameState::FrameDisabled => {
+            return vec![format!(
+                "{device}: frame turned off in the AVD's settings (skin.path={}); Trail leaves it off.",
+                diagnosis.declared_skin_path.as_deref().unwrap_or("")
+            )];
+        }
+        _ => {}
+    }
+    let state = shell_frame_state_text(diagnosis.state);
+    let Some(plan) = &diagnosis.repair else {
+        return vec![
+            format!("{device}: no frame — {state}."),
+            format!("Not repairable here: {}.", shell_frame_unrepairable_text(diagnosis)),
+        ];
+    };
+    let repair = format!("`trail devices frame repair --device {device} --apply`");
+    let mut lines = match &plan.art_source {
+        None => vec![
+            format!(
+                "{device}: Trail shows the frame from {}; the Emulator's own window has none — {state}.",
+                plan.skin_path
+            ),
+            format!("To give the Emulator its frame too, {repair} writes to {}:", plan.config_path),
+        ],
+        Some(source) => vec![
+            format!(
+                "{device}: Trail shows the frame once Android Studio's art is downloaded (on demand, from {source}); the Emulator's own window has none — {state}."
+            ),
+            format!(
+                "To give the Emulator its frame too, {repair} copies that art to {} and writes to {}:",
+                plan.skin_path, plan.config_path
+            ),
+        ],
+    };
+    lines.extend(plan.lines.iter().map(|line| format!("  {line}")));
+    lines
+}
+
+pub(crate) fn shell_frame_repair_lines(report: &DeviceShellFrameRepairReport, apply_requested: bool) -> Vec<String> {
+    let diagnosis = &report.diagnosis;
+    if report.applied {
+        return vec![
+            format!("Repaired {}: the Emulator's window shows the frame on its next boot.", diagnosis.device_id),
+            format!("Backup of the previous config.ini: {}", report.backup_path.as_deref().unwrap_or("")),
+        ];
+    }
+    let mut lines = shell_frame_diagnosis_lines(diagnosis);
+    if !diagnosis.needs_attention() {
+        lines.push("Nothing written.".to_owned());
+    } else if diagnosis.repair.is_some() && !apply_requested {
+        lines.push("Nothing written. Run again with --apply to write it.".to_owned());
+    }
+    lines
+}
+
+fn shell_frame_state_text(state: DeviceShellFrameState) -> &'static str {
+    match state {
+        DeviceShellFrameState::Available => "frame available",
+        DeviceShellFrameState::FrameDisabled => "frame turned off in the AVD's settings",
+        DeviceShellFrameState::SkinNotDeclared => "config.ini declares no skin",
+        DeviceShellFrameState::SkinPathMissing => "the declared skin is not on this Mac",
+        DeviceShellFrameState::NoHardwareProfile => "config.ini has no hardware profile (hw.device.name)",
+        DeviceShellFrameState::ConfigUnreadable => "config.ini could not be read",
+    }
+}
+
+fn shell_frame_unrepairable_text(diagnosis: &DeviceShellFrameDiagnosis) -> String {
+    match diagnosis.unrepairable_reason {
+        Some(DeviceShellFrameUnrepairableReason::SkinNotOnThisMac) => format!(
+            "no skin artwork for {}, neither on this Mac nor in Android Studio's public art",
+            diagnosis.hardware_model.as_deref().unwrap_or("this device")
+        ),
+        Some(DeviceShellFrameUnrepairableReason::NoHardwareProfile) => {
+            "no hardware profile to pick a skin by".to_owned()
+        }
+        Some(DeviceShellFrameUnrepairableReason::ConfigUnreadable) => "config.ini could not be read".to_owned(),
+        None => "no repair".to_owned(),
+    }
+}
+
+#[async_trait]
+impl TrailRun for DeviceFrameDiagnoseCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let report = environment.diagnose_device_frame(&selected).await?;
+            let human = shell_frame_diagnosis_lines(&report.diagnosis).join("\n");
+            output.success("device.frame.diagnose", &report, self.json, &human)
+        }
+        .await;
+        output.finish("device.frame.diagnose", self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for DeviceFrameRepairCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let report = environment.repair_device_frame(&selected, self.apply).await?;
+            let human = shell_frame_repair_lines(&report, self.apply).join("\n");
+            output.success("device.frame.repair", &report, self.json, &human)
+        }
+        .await;
+        output.finish("device.frame.repair", self.json, outcome)
     }
 }

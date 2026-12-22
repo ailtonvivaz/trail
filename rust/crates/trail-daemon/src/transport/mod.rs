@@ -11,6 +11,7 @@ mod daemon_shutdown_response_barrier;
 mod daemon_web_socket;
 mod http_daemon_host_transport;
 mod log_follow_connection;
+mod network_event_connection;
 mod screen_stream_connection;
 mod session_hold_connection;
 

@@ -1,10 +1,17 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
+use crate::result::ToolFailure;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, operation, required};
+use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
+use time::OffsetDateTime;
+use trail_client::TrailRemoteAccessAction;
+use trail_client_models::TrailRemoteAccessStatus;
 
 pub(crate) fn get_remote_access() -> Tool {
     Tool {
@@ -94,4 +101,167 @@ fn recent_direct_pairings_schema() -> Value {
         ],
         &["requestId", "clientId", "untrustedDeviceName", "deviceModel", "pairedAt"],
     ))
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.split("get_remote_access", ToolSplit::of(&["status"]), run);
+    handlers.split("disable_remote_access", ToolSplit::of(&["disable"]), run);
+    handlers.split("remove_remote_client", ToolSplit::of(&["refuse", "revoke"]), run);
+}
+
+#[derive(Clone, Copy)]
+enum Operation {
+    Status,
+    Disable,
+    Refuse,
+    Revoke,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    request_id: Option<String>,
+    client_id: Option<String>,
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let (operation, keys) = operation(
+        &arguments,
+        &[
+            ("status", Operation::Status, &[]),
+            ("disable", Operation::Disable, &[]),
+            ("refuse", Operation::Refuse, &["requestId"]),
+            ("revoke", Operation::Revoke, &["clientId"]),
+        ],
+        "Remote access operation must be status, disable, refuse, or revoke.",
+    )?;
+    let arguments: Arguments = decode(arguments, &keys)?;
+    let action = match operation {
+        Operation::Status => TrailRemoteAccessAction::Status,
+        Operation::Disable => TrailRemoteAccessAction::Disable,
+        Operation::Refuse => TrailRemoteAccessAction::Refuse { request_id: named(arguments.request_id, "requestId")? },
+        Operation::Revoke => TrailRemoteAccessAction::Revoke { client_id: named(arguments.client_id, "clientId")? },
+    };
+    let status = context.client.perform_remote_access(action).await?;
+    answer(&summary(&status), &output(&status))
+}
+
+fn named(value: Option<String>, field: &str) -> Result<String, ToolFailure> {
+    required(value.filter(|value| !value.is_empty()), field)
+}
+
+/// What an agent may read of the remote access: never the pairing secret nor the code the person at
+/// the computer compares, and names a device chose for itself said to be untrusted.
+fn output(status: &TrailRemoteAccessStatus) -> Value {
+    let requests: Vec<Value> = status
+        .pending_requests
+        .iter()
+        .map(|request| {
+            present(json!({
+                "requestId": request.request_id,
+                "untrustedDeviceName": request.device_name,
+                "deviceModel": request.device_model,
+                "requestedAt": request.requested_at,
+                "kind": request.kind.as_str(),
+                "origin": request.origin,
+                "shown": request.shown,
+            }))
+        })
+        .collect();
+    let clients: Vec<Value> = status
+        .clients
+        .iter()
+        .map(|client| {
+            present(json!({
+                "clientId": client.client_id,
+                "untrustedDeviceName": client.device_name,
+                "deviceModel": client.device_model,
+                "pairedAt": client.paired_at,
+                "lastSeenAt": client.last_seen_at,
+                "certificateExpiresAt": client.certificate_expires_at,
+            }))
+        })
+        .collect();
+    let direct: Vec<Value> = status
+        .recent_direct_pairings
+        .iter()
+        .map(|pairing| {
+            present(json!({
+                "requestId": pairing.request_id,
+                "clientId": pairing.client_id,
+                "untrustedDeviceName": pairing.device_name,
+                "deviceModel": pairing.device_model,
+                "origin": pairing.origin,
+                "pairedAt": pairing.paired_at,
+            }))
+        })
+        .collect();
+    let window = status
+        .pairing_session
+        .as_ref()
+        .map(|session| json!({ "sessionId": session.session_id, "expiresAt": session.expires_at }));
+    let nearby = present(json!({
+        "accepting": status.nearby_pairing.accepting,
+        "approverPresent": status.nearby_pairing.approver_present,
+        "pausedUntil": status.nearby_pairing.paused_until,
+    }));
+    present(json!({
+        "enabled": status.enabled,
+        "listening": status.listening,
+        "localNetworkDenied": status.local_network_denied,
+        "port": status.port,
+        "addresses": status.addresses,
+        "daemonId": status.daemon_id,
+        "fingerprint": status.fingerprint,
+        "pairingSession": window,
+        "pendingRequests": requests,
+        "clients": clients,
+        "recentDirectPairings": direct,
+        "nearbyPairing": nearby,
+    }))
+}
+
+/// An object without the fields that have no value.
+fn present(mut object: Value) -> Value {
+    if let Some(fields) = object.as_object_mut() {
+        fields.retain(|_, value| !value.is_null());
+    }
+    object
+}
+
+fn summary(status: &TrailRemoteAccessStatus) -> String {
+    let paired = format!("{} paired device(s)", status.clients.len());
+    if !status.enabled {
+        return format!("Remote access is off; {paired}.");
+    }
+    let mut parts = vec![format!("Remote access is on, port {}", status.port)];
+    if !status.addresses.is_empty() {
+        parts.push(format!("addresses {}", status.addresses.join(", ")));
+    }
+    if status.local_network_denied {
+        parts.push(
+            "macOS denies Trail the Local Network, so Trail Remote cannot find this Mac; \
+             the person must allow Trail in System Settings › Privacy & Security › Local Network"
+                .to_owned(),
+        );
+    }
+    parts.push(paired);
+    if !status.pending_requests.is_empty() {
+        let waiting: Vec<String> = status
+            .pending_requests
+            .iter()
+            .map(|request| format!("{} ({})", request.request_id, request.kind.as_str()))
+            .collect();
+        parts.push(format!("{} device(s) waiting to pair: {}", waiting.len(), waiting.join(", ")));
+    }
+    if !status.recent_direct_pairings.is_empty() {
+        parts.push(format!("{} device(s) just paired by QR", status.recent_direct_pairings.len()));
+    }
+    if status.nearby_pairing.paused_until.is_some_and(|until| until.0 > OffsetDateTime::now_utc()) {
+        parts.push("nearby pairing is paused".to_owned());
+    }
+    if status.pairing_session.is_some() {
+        parts.push("a pairing window is open".to_owned());
+    }
+    parts.join("; ") + "."
 }

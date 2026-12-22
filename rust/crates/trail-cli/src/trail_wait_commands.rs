@@ -1,5 +1,12 @@
+use async_trait::async_trait;
 use trail_args::{Arg, arguments};
+use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult};
+use trail_client_models::{
+    ElementQuery, ElementWaitCondition, ElementWaitUntil, PerceptionFormat, SynchronizationBrief,
+    SynchronizationMode, SynchronizationTerminal, SynchronizationWaitResult,
+};
 
+use crate::environment::CommandEnvironment;
 use crate::*;
 
 pub struct WaitCommand;
@@ -75,5 +82,134 @@ impl WaitElementCommand {
             .about("Wait until an element appears, disappears, becomes actionable, or has a text.")
             .discussion("appears: one target on screen. disappears: none on screen. actionable: on screen, enabled, not moving, nothing on top. has-text: on screen with a value, label or title equal to --text. A timeout reports the last state seen (not found, offscreen, disabled, moving, covered, text mismatch); an ambiguous query fails at once, as a tap would.")
             .parses::<Self>()
+    }
+}
+
+/// The exit code of a wait whose result is already printed: 0 when the condition held, 2 when it
+/// did not (timed out or failed), so a script tells a wait that ran out from one that held without
+/// parsing the output. 1 stays for a command that failed.
+fn wait_exit(terminal: SynchronizationTerminal) -> Result<(), CommandFailure> {
+    match terminal {
+        SynchronizationTerminal::Changed | SynchronizationTerminal::Settled | SynchronizationTerminal::Satisfied => {
+            Ok(())
+        }
+        SynchronizationTerminal::TimedOut | SynchronizationTerminal::Failed => Err(CommandFailure::Exit(2)),
+    }
+}
+
+fn wait_result(
+    output: &TrailCommandOutput<'_>,
+    command: &str,
+    result: &SynchronizationWaitResult,
+    label: &str,
+    json: bool,
+) -> Operation<SynchronizationTerminal> {
+    let brief = SynchronizationBrief::of_wait(result, PerceptionFormat::Compact);
+    let human = synchronization_brief_description(&result.synchronization, label);
+    output.success(command, &brief, json, &human)?;
+    Ok(result.synchronization.terminal)
+}
+
+/// Prints the failure, or turns the printed result's terminal into the exit code.
+fn end_wait(
+    output: &TrailCommandOutput<'_>,
+    command: &str,
+    json: bool,
+    outcome: Operation<SynchronizationTerminal>,
+) -> Result<(), CommandFailure> {
+    match outcome {
+        Ok(terminal) => wait_exit(terminal),
+        Err(error) => output.finish(command, json, Err(error)),
+    }
+}
+
+async fn run_synchronization_wait(
+    command: &str,
+    mode: SynchronizationMode,
+    options: &WaitOptions,
+    environment: &dyn CommandEnvironment,
+) -> Result<(), CommandFailure> {
+    let output = TrailCommandOutput::new(environment);
+    let outcome: Operation<SynchronizationTerminal> = async {
+        let timing =
+            timing_values(options.timeout_ms, options.poll_ms, options.quiet_ms).ok_or_else(|| {
+                TrailClientError::new(
+                    TrailClientErrorCode::InvalidArgument,
+                    "Synchronization timing values must be zero or greater.",
+                )
+            })?;
+        let signal = synchronization_signal(&options.signal)?;
+        let policy = completion_policy(mode, signal, options.app.clone(), timing)?;
+        let selected = select_device(options.device.as_deref(), environment)?;
+        let result = with_progress(
+            environment,
+            options.json,
+            "Waiting for change…",
+            environment.wait_for_synchronization(&selected, options.app.as_deref(), policy, None),
+        )
+        .await?;
+        wait_result(&output, command, &result, "wait", options.json)
+    }
+    .await;
+    end_wait(&output, command, options.json, outcome)
+}
+
+#[async_trait]
+impl TrailRun for WaitScreenChangeCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_synchronization_wait("wait.screen-change", SynchronizationMode::Change, &self.options, environment).await
+    }
+}
+
+#[async_trait]
+impl TrailRun for WaitSettledCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_synchronization_wait("wait.settled", SynchronizationMode::Settled, &self.options, environment).await
+    }
+}
+
+/// `appears|disappears|actionable|has-text` and a query as `trail wait element` and
+/// `trail assert element` take them.
+pub(crate) fn element_condition(
+    until: &str,
+    query: ElementQuery,
+    text: Option<String>,
+) -> TrailClientResult<ElementWaitCondition> {
+    let normalized = if until == "has-text" { ElementWaitUntil::HasText.as_str() } else { until };
+    let Some(parsed) = ElementWaitUntil::from_raw(normalized) else {
+        return Err(invalid_field(
+            format!("Unknown wait condition '{until}'. Use appears, disappears, actionable, or has-text."),
+            "until",
+        ));
+    };
+    ElementWaitCondition::new(query, parsed, text)
+}
+
+#[async_trait]
+impl TrailRun for WaitElementCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation<SynchronizationTerminal> = async {
+            let query = self.selector.query(self.value.as_deref())?;
+            let condition = element_condition(&self.until, query, self.text.clone())?;
+            let (Ok(timeout), Ok(poll)) = (u64::try_from(self.timeout_ms), u64::try_from(self.poll_ms)) else {
+                return Err(TrailClientError::new(
+                    TrailClientErrorCode::InvalidArgument,
+                    "Wait timing values must be zero or greater.",
+                )
+                .into());
+            };
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let result = with_progress(
+                environment,
+                self.json,
+                "Waiting for the element…",
+                environment.wait_for_element(&selected, self.app.as_deref(), condition, timeout, poll),
+            )
+            .await?;
+            wait_result(&output, "wait.element", &result, "element wait", self.json)
+        }
+        .await;
+        end_wait(&output, "wait.element", self.json, outcome)
     }
 }

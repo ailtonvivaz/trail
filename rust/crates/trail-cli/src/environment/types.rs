@@ -67,53 +67,9 @@ pub enum MicrophoneDriverAction {
     Remove,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RemoteAccessAction {
-    Status,
-    Enable,
-    Disable,
-    /// Opens a pairing window for a link: the device that uses it still waits for the code and the
-    /// person's approval.
-    Pair,
-    /// Lifts the pause three refused or expired nearby requests started.
-    ResumeNearby,
-    Allow {
-        request_id: String,
-        code: Option<String>,
-    },
-    Refuse {
-        request_id: String,
-    },
-    Revoke {
-        client_id: String,
-    },
-}
+pub use trail_client::TrailRemoteAccessAction as RemoteAccessAction;
 
-/// The archive `diagnostics export` wrote.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DiagnosticsExport {
-    pub path: String,
-    pub size_bytes: i64,
-    pub sections: Vec<DiagnosticsSection>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DiagnosticsSection {
-    pub name: String,
-    pub status: DiagnosticsSectionStatus,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub detail: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum DiagnosticsSectionStatus {
-    Collected,
-    Skipped,
-    Failed,
-}
+pub use trail_support_export::{DiagnosticsExport, DiagnosticsSection, DiagnosticsSectionStatus};
 
 /// What the newest release of the update feed is against the installed version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

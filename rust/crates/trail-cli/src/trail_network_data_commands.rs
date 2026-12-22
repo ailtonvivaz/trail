@@ -1,5 +1,15 @@
+use async_trait::async_trait;
+use serde::Serialize;
+use serde_json::json;
 use trail_args::{Arg, arguments};
+use trail_client::{NetworkBodyDecoder, NetworkDecodedBody};
+use trail_client_models::{
+    NetworkBodyReadResult, NetworkBodyReference, NetworkCondition, NetworkConditionProfile, NetworkConditionState,
+    NetworkFlowQueryFilter, NetworkFlowQueryOperation, NetworkFlowQueryResult,
+};
 
+use crate::environment::{CommandEnvironment, NetworkBodyDirection};
+use crate::trail_command_output::encoded;
 use crate::*;
 
 arguments! {
@@ -127,5 +137,310 @@ arguments! {
 impl NetworkConditionCommandReconcile {
     pub fn command() -> Command {
         Command::new("reconcile").about("Reapply the traffic's recorded network condition.").parses::<Self>()
+    }
+}
+
+fn usage(message: &str) -> CommandFailure {
+    CommandFailure::Usage(message.to_owned())
+}
+
+/// Says which encodings were undone, or why the bytes are still encoded.
+fn network_body_encoding_note(decoded: &NetworkDecodedBody) -> String {
+    if let Some(undecoded) = &decoded.undecoded_encoding {
+        return format!(" (still {undecoded}-encoded: no decoder for it; pass --raw to silence this)");
+    }
+    if decoded.decoded_encodings.is_empty() {
+        return String::new();
+    }
+    let incomplete = if decoded.incomplete { ", incomplete" } else { "" };
+    format!(" (decoded {}{incomplete})", decoded.decoded_encodings.join(", "))
+}
+
+fn network_flows_text(result: &NetworkFlowQueryResult) -> String {
+    let lines: Vec<String> = match result.operation {
+        NetworkFlowQueryOperation::List => {
+            if result.flows.is_empty() {
+                return "No retained flows.".to_owned();
+            }
+            result
+                .flows
+                .iter()
+                .map(|flow| {
+                    let status = flow.status.map_or_else(|| "-".to_owned(), |status| status.to_string());
+                    format!(
+                        "{}\t{status}\t{}\t{}",
+                        flow.flow_id,
+                        flow.method.as_deref().unwrap_or("-"),
+                        flow.url.as_deref().unwrap_or("-")
+                    )
+                })
+                .collect()
+        }
+        NetworkFlowQueryOperation::Detail => result
+            .events
+            .iter()
+            .map(|event| {
+                let mut line = format!("{}\t{}", event.kind.as_str(), event.observed_at);
+                if let Some(method) = &event.method {
+                    line += &format!("\t{method}");
+                }
+                if let Some(url) = &event.url {
+                    line += &format!("\t{url}");
+                }
+                if let Some(status) = event.status {
+                    line += &format!("\t{status}");
+                }
+                if let Some(body) = &event.body {
+                    line += &format!("\tbody {} bytes", body.byte_count);
+                }
+                if let Some(error) = &event.error_message {
+                    line += &format!("\t{error}");
+                }
+                line
+            })
+            .collect(),
+        NetworkFlowQueryOperation::Schema => result
+            .schemas
+            .iter()
+            .map(|schema| {
+                let available = if schema.schema_available { "schema available" } else { schema.reason.as_str() };
+                format!("{}\t{}\t{available}", schema.direction.as_str(), schema.content_type.as_deref().unwrap_or("-"))
+            })
+            .collect(),
+    };
+    lines.join("\n")
+}
+
+#[async_trait]
+impl TrailRun for NetworkFlowsCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        const COMMAND: &str = "network.flows";
+        let operation = NetworkFlowQueryOperation::from_raw(&self.operation)
+            .ok_or_else(|| usage("The operation must be list, detail, or schema."))?;
+        let list = operation == NetworkFlowQueryOperation::List;
+        if list != self.flow.is_none() {
+            return Err(usage("--flow is required for detail and schema, and not accepted by list."));
+        }
+        let filter = NetworkFlowQueryFilter {
+            host: self.host.clone(),
+            method: self.method.clone(),
+            status: self.status.clone(),
+            route: self.route.clone(),
+        };
+        if !list && !filter.is_empty() {
+            return Err(usage("--host, --method, --status and --route only apply to list."));
+        }
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            // The traffic id identifies its device, so no selection is needed; an explicit
+            // --device still pins it (and the daemon rejects a mismatch).
+            let result = environment
+                .network()
+                .flows(
+                    self.device.as_deref(),
+                    &self.traffic,
+                    operation.into(),
+                    self.flow.as_deref(),
+                    self.limit,
+                    filter,
+                )
+                .await?;
+            output.success(COMMAND, &result, self.json, &network_flows_text(&result))
+        }
+        .await;
+        output.finish(COMMAND, self.json, outcome)
+    }
+}
+
+/// What `--output` prints: where the body went.
+#[derive(Serialize)]
+struct NetworkBodyFile<'a> {
+    #[serde(rename = "trafficId")]
+    traffic_id: &'a str,
+    #[serde(rename = "flowId")]
+    flow_id: &'a str,
+    direction: NetworkBodyDirection,
+    path: &'a str,
+    reference: &'a NetworkBodyReference,
+}
+
+/// The body as the command returns it: decoded unless `--raw`; `reference` always describes the
+/// captured (encoded) bytes.
+fn network_body_json(
+    result: &NetworkBodyReadResult,
+    bytes: &[u8],
+    decoded: Option<&NetworkDecodedBody>,
+) -> Operation<serde_json::Value> {
+    let mut value = encoded(&NetworkBodyReadResult {
+        traffic_id: result.traffic_id.clone(),
+        reference: result.reference.clone(),
+        data: bytes.to_vec(),
+        protocol_version: result.protocol_version.clone(),
+    })?;
+    value["decodedEncodings"] = json!(decoded.map(|body| body.decoded_encodings.as_slice()).unwrap_or_default());
+    if let Some(undecoded) = decoded.and_then(|body| body.undecoded_encoding.as_ref()) {
+        value["undecodedEncoding"] = json!(undecoded);
+    }
+    value["incomplete"] = json!(decoded.is_some_and(|body| body.incomplete));
+    Ok(value)
+}
+
+#[async_trait]
+impl TrailRun for NetworkBodyCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        const COMMAND: &str = "network.body";
+        let direction = match self.direction.as_str() {
+            "request" => NetworkBodyDirection::Request,
+            "response" => NetworkBodyDirection::Response,
+            _ => return Err(usage("--direction must be request or response.")),
+        };
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let result = environment.network().body(&self.traffic, &self.flow, direction).await?;
+            let reference = &result.reference;
+            let decoded =
+                (!self.raw).then(|| NetworkBodyDecoder::decode(&result.data, reference.content_encoding.as_deref()));
+            let bytes = decoded.as_ref().map_or(result.data.as_slice(), |body| body.data.as_slice());
+            let note = decoded.as_ref().map(network_body_encoding_note).unwrap_or_default();
+            let truncated = if reference.truncated {
+                format!(" (truncated: {} of {} bytes)", reference.captured_count, reference.byte_count)
+            } else {
+                String::new()
+            };
+            if let Some(destination) = &self.output {
+                let destination = standardized_path(destination, &environment.current_directory());
+                environment.write_file(bytes, &destination, self.force)?;
+                let path = destination.display().to_string();
+                let file = NetworkBodyFile {
+                    traffic_id: &self.traffic,
+                    flow_id: &self.flow,
+                    direction,
+                    path: &path,
+                    reference,
+                };
+                let human = format!("Wrote {} bytes to {path}{truncated}{note}.", bytes.len());
+                return output.success(COMMAND, &file, self.json, &human);
+            }
+            let human = match std::str::from_utf8(bytes) {
+                Ok(text) => format!("{text}{truncated}"),
+                Err(_) => {
+                    format!("Binary body of {} bytes{truncated}{note}; pass --output to save it.", bytes.len())
+                }
+            };
+            let payload = network_body_json(&result, bytes, decoded.as_ref())?;
+            output.success(COMMAND, &payload, self.json, &human)
+        }
+        .await;
+        output.finish(COMMAND, self.json, outcome)
+    }
+}
+
+#[derive(Serialize)]
+struct NetworkHARFile<'a> {
+    #[serde(rename = "trafficId")]
+    traffic_id: &'a str,
+    path: &'a str,
+    #[serde(rename = "byteCount")]
+    byte_count: usize,
+}
+
+#[async_trait]
+impl TrailRun for NetworkHARCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        const COMMAND: &str = "network.har";
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let result = environment.network().har(&self.traffic).await?;
+            let destination = standardized_path(&self.output, &environment.current_directory());
+            environment.write_file(&result.data, &destination, self.force)?;
+            let path = destination.display().to_string();
+            let count = result.data.len();
+            let file = NetworkHARFile { traffic_id: &self.traffic, path: &path, byte_count: count };
+            let human = format!("Wrote the HAR of {} ({count} bytes) to {path}.", self.traffic);
+            output.success(COMMAND, &file, self.json, &human)
+        }
+        .await;
+        output.finish(COMMAND, self.json, outcome)
+    }
+}
+
+pub(crate) fn network_condition_state_text(state: &NetworkConditionState) -> String {
+    let condition = &state.condition;
+    let shaping = match condition.profile {
+        NetworkConditionProfile::Unlimited => "unlimited".to_owned(),
+        NetworkConditionProfile::Offline => "offline".to_owned(),
+        profile => format!(
+            "{}: down {} kbps, up {} kbps, latency {} ms, loss {}",
+            profile.as_str(),
+            condition.down_kbps,
+            condition.up_kbps,
+            condition.latency_milliseconds,
+            swift_double(condition.loss)
+        ),
+    };
+    format!("Network condition of {}: {shaping}.", state.traffic_id)
+}
+
+#[async_trait]
+impl TrailRun for NetworkConditionCommandStatus {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        const COMMAND: &str = "network.condition.status";
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let state = environment.network().condition_state(&self.traffic).await?;
+            output.success(COMMAND, &state, self.json, &network_condition_state_text(&state))
+        }
+        .await;
+        output.finish(COMMAND, self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for NetworkConditionCommandClear {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        const COMMAND: &str = "network.condition.clear";
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let state = environment.network().clear_condition(&self.traffic).await?;
+            output.success(COMMAND, &state, self.json, &network_condition_state_text(&state))
+        }
+        .await;
+        output.finish(COMMAND, self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for NetworkConditionCommandReconcile {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        const COMMAND: &str = "network.condition.reconcile";
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let state = environment.network().reconcile_condition(&self.traffic).await?;
+            output.success(COMMAND, &state, self.json, &network_condition_state_text(&state))
+        }
+        .await;
+        output.finish(COMMAND, self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for NetworkConditionCommandApply {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        const COMMAND: &str = "network.condition.apply";
+        let profile = NetworkConditionProfile::from_raw(&self.profile)
+            .ok_or_else(|| usage("--profile must be unlimited, wifi, 4g, 3g, edge, offline, or custom."))?;
+        let condition = if profile == NetworkConditionProfile::Custom {
+            NetworkCondition::new(profile, self.down, self.up, self.latency, self.loss, false)
+        } else {
+            NetworkCondition::preset(profile)
+        }
+        .map_err(|error| refused_before_running(environment, &client_error(error)))?;
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let state = environment.network().apply_condition(&self.traffic, condition).await?;
+            output.success(COMMAND, &state, self.json, &network_condition_state_text(&state))
+        }
+        .await;
+        output.finish(COMMAND, self.json, outcome)
     }
 }

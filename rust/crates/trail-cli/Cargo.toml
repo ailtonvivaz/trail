@@ -22,9 +22,13 @@ trail-client-models.workspace = true
 trail-host.workspace = true
 trail-logging.workspace = true
 trail-mcp = { path = "../trail-mcp" }
+trail-support-export.workspace = true
 async-trait.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 futures-util.workspace = true
+rpassword = "7"
 serde.workspace = true
 serde_json.workspace = true
+time.workspace = true
 tokio.workspace = true
 uuid.workspace = true

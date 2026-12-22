@@ -1,12 +1,24 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::{self, decode};
 use crate::common;
+use crate::result::ToolFailure;
 use crate::schema;
 use crate::support;
+use crate::support::{QueryArguments, UntilArguments, text_queries};
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, refuse};
 use crate::values::*;
+use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use trail_client::{TrailActionBatchStep, TrailActionBatchVariables};
+use trail_client_models::{
+    ActionBatchBrief, ElementAssertionBrief, ElementWaitUntil, PerceptionFormat, TrailActionBatchResult,
+    TrailActionBatchStepVerdict,
+};
 
 pub(crate) fn run_batch() -> Tool {
     Tool {
@@ -70,4 +82,144 @@ fn screen_schema() -> Value {
 
 fn role_schema() -> Value {
     schema::enumeration(&values::<PerceptionRole>())
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    let last = LastBatch::default();
+    let running = last.clone();
+    handlers.tool("run_batch", move |context, arguments| run_steps(context, arguments, running.clone()));
+    handlers.tool("get_batch", move |context, arguments| read(context, arguments, last.clone()));
+    handlers.tool("assert_element", assert);
+}
+
+/// The batch this server ran last: what `get_batch` reads when the call names none.
+#[derive(Clone, Default)]
+struct LastBatch(Arc<Mutex<Option<String>>>);
+
+impl LastBatch {
+    fn id(&self) -> Option<String> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn set(&self, id: &str) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(id.to_owned());
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RunArguments {
+    device_id: Option<String>,
+    steps: Vec<Value>,
+    format: Option<PerceptionFormat>,
+}
+
+async fn run_steps(context: ToolContext, arguments: ToolArguments, last: LastBatch) -> ToolAnswer {
+    let arguments: RunArguments = decode(arguments, &["deviceId", "steps", "format"])?;
+    let steps = arguments.steps.into_iter().map(step).collect::<Result<Vec<_>, _>>()?;
+    let secrets = TrailActionBatchVariables::resolve(&steps, &BTreeMap::new(), &|name| std::env::var(name).ok())?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    let batch = uuid::Uuid::new_v4().to_string();
+    last.set(&batch);
+    let result = context.client.run_action_batch(&device, &steps, &secrets, &batch, true).await?;
+    if let Some(synchronization) = &result.synchronization {
+        context.observations.record_synchronization(synchronization, Some(&device));
+    }
+    let format = arguments.format.unwrap_or(PerceptionFormat::Compact);
+    answer(&summary(&result), &ActionBatchBrief::new(&result, format))
+}
+
+/// A step as the agent wrote it: its tool's name with that tool's arguments.
+fn step(value: Value) -> Result<TrailActionBatchStep, ToolFailure> {
+    match value {
+        Value::Object(step) => Ok(step.into_iter().collect()),
+        _ => refuse(r#"Each step is an object such as {"tap": {"query": "@e3"}}."#),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReadArguments {
+    batch_id: Option<String>,
+}
+
+async fn read(context: ToolContext, arguments: ToolArguments, last: LastBatch) -> ToolAnswer {
+    let arguments: ReadArguments = decode(arguments, &["batchId"])?;
+    let Some(batch) = arguments.batch_id.or_else(|| last.id()) else {
+        return refuse("No batch ran on this server yet; pass batchId.");
+    };
+    let detail = context.client.read_action_batch(&batch).await?;
+    answer(&summary(&detail.result), &detail)
+}
+
+fn summary(result: &TrailActionBatchResult) -> String {
+    let mut lines = vec![format!("Batch {} ({})", result.verdict.as_str(), result.batch_id)];
+    for step in &result.steps {
+        if matches!(step.verdict, TrailActionBatchStepVerdict::Skipped | TrailActionBatchStepVerdict::Pending) {
+            continue;
+        }
+        let title = step.title.as_ref().unwrap_or(&step.summary);
+        let mut line = format!("{}. [{}] {title}", step.index + 1, step.verdict.as_str());
+        if let Some(code) = &step.code {
+            line += &format!(" — {code}");
+        }
+        lines.push(line);
+    }
+    lines.join("\n")
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AssertArguments {
+    device_id: Option<String>,
+    application_id: Option<String>,
+    query: QueryArguments,
+    until: ElementWaitUntil,
+    text: Option<String>,
+    timeout_milliseconds: Option<u64>,
+    poll_interval_milliseconds: Option<u64>,
+    format: Option<PerceptionFormat>,
+}
+
+const DEFAULT_ASSERTION_TIMEOUT_MILLISECONDS: u64 = 5_000;
+
+async fn assert(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let arguments = text_queries(arguments);
+    if let Some(query @ Value::Object(_)) = arguments.get("query") {
+        arguments::object(Some(query), "query", super::synchronization_tool::QUERY_KEYS)?;
+    }
+    let arguments: AssertArguments = decode(
+        arguments,
+        &[
+            "deviceId",
+            "applicationId",
+            "query",
+            "until",
+            "text",
+            "timeoutMilliseconds",
+            "pollIntervalMilliseconds",
+            "format",
+        ],
+    )?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    let element = UntilArguments { query: arguments.query, until: Some(arguments.until), text: arguments.text };
+    let assertion = context
+        .client
+        .assert_element(
+            &device,
+            arguments.application_id.as_deref(),
+            &element.condition()?,
+            arguments.timeout_milliseconds.unwrap_or(DEFAULT_ASSERTION_TIMEOUT_MILLISECONDS),
+            arguments.poll_interval_milliseconds,
+            true,
+        )
+        .await?;
+    context.observations.record_synchronization(&assertion.synchronization, Some(&device));
+    let verdict = if assertion.passed { "passed" } else { "failed" };
+    let state = match &assertion.synchronization.element {
+        Some(element) => format!(", state {}", element.state.as_str()),
+        None => String::new(),
+    };
+    let format = arguments.format.unwrap_or(PerceptionFormat::Compact);
+    answer(&format!("Assertion {verdict}{state}."), &ElementAssertionBrief::new(&assertion, format))
 }

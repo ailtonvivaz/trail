@@ -108,6 +108,11 @@ impl Daemon {
         Self::with(None, None, vec![tools], Vec::new())
     }
 
+    /// A device whose Session takes no input.
+    pub fn without_input() -> Self {
+        Self::with(None, None, Vec::new(), Vec::new())
+    }
+
     pub fn with_fold(fold: Arc<FakeFoldFixture>) -> Self {
         Self::with(None, Some(fold), Vec::new(), Vec::new())
     }
@@ -157,6 +162,15 @@ impl Daemon {
     }
 
     pub async fn serve_bytes(&self, operation_id: &str, body: Vec<u8>) -> OperationResult {
+        self.serve_from(operation_id, body, false).await
+    }
+
+    /// As [`Daemon::serve`], asked by a paired device over remote access.
+    pub async fn serve_remote(&self, operation_id: &str, body: &Value) -> OperationResult {
+        self.serve_from(operation_id, body.to_string().into_bytes(), true).await
+    }
+
+    async fn serve_from(&self, operation_id: &str, body: Vec<u8>, through_remote: bool) -> OperationResult {
         let request = OperationRequest {
             path: HashMap::new(),
             query: HashMap::new(),
@@ -164,7 +178,7 @@ impl Daemon {
             correlation_id: CORRELATION.to_owned(),
             protocol_version: ProtocolVersion::CURRENT,
             client_name: Some("Ada".to_owned()),
-            through_remote: false,
+            through_remote,
         };
         self.table.serve(operation_id, request).expect("the daemon serves this operation").await
     }

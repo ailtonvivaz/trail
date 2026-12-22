@@ -1,12 +1,16 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::common;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, operation, required};
 use crate::values::*;
+use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
+use trail_client_models::NetworkTrafficLifecycle;
 
 pub(crate) fn get_network_traffic() -> Tool {
     Tool {
@@ -37,4 +41,56 @@ fn inspector_schema() -> Value {
         &[("endpoint", schema::string()), ("reactNativeVersion", schema::string()), ("targetId", schema::string())],
         &["endpoint", "targetId"],
     )
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.split("get_network_traffic", ToolSplit::of(&["state"]), run);
+    handlers.split("set_network_traffic", ToolSplit::of(&["start", "stop"]), run);
+}
+
+#[derive(Clone, Copy)]
+enum Operation {
+    Start,
+    State,
+    Stop,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_id: Option<String>,
+    application_id: Option<String>,
+    traffic_id: Option<String>,
+    relaunch: Option<bool>,
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let (operation, keys) = operation(
+        &arguments,
+        &[
+            ("start", Operation::Start, &["deviceId", "applicationId", "trafficId", "relaunch"]),
+            ("state", Operation::State, &["deviceId"]),
+            ("stop", Operation::Stop, &["deviceId"]),
+        ],
+        "Network traffic operation is invalid.",
+    )?;
+    let arguments: Arguments = decode(arguments, &keys)?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    let (state, text) = match operation {
+        Operation::Start => {
+            let application = required(arguments.application_id, "applicationId")?;
+            let traffic = arguments.traffic_id.as_deref();
+            let relaunch = arguments.relaunch.unwrap_or(false);
+            let state = context.client.start_network_traffic(&device, &application, traffic, relaunch).await?;
+            let text = if state.lifecycle == NetworkTrafficLifecycle::ReattachRequired {
+                "Network traffic started; relaunch the app (relaunch: true) for its traffic to appear."
+            } else {
+                "Network traffic started."
+            };
+            (state, text)
+        }
+        Operation::State => (context.client.network_traffic_state(&device).await?, "Network traffic state read."),
+        Operation::Stop => (context.client.stop_network_traffic(&device).await?, "Network traffic stopped."),
+    };
+    answer(text, &state)
 }

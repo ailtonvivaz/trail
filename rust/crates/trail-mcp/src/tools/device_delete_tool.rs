@@ -1,9 +1,12 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::common;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer};
+use serde::Deserialize;
 
 pub(crate) fn delete_device() -> Tool {
     Tool {
@@ -15,4 +18,20 @@ pub(crate) fn delete_device() -> Tool {
         output_schema: Some(schema::root_object(&[("deviceID", schema::string()),("metadata", common::response_metadata())], &["deviceID","metadata"])),
         meta: None,
     }
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.tool("delete_device", run);
+}
+
+#[derive(Deserialize)]
+struct Arguments {
+    #[serde(rename = "deviceId")]
+    device_id: String,
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let arguments: Arguments = decode(arguments, &["deviceId"])?;
+    let receipt = context.client.delete_device(&arguments.device_id).await?;
+    answer(&format!("Deleted {}.", receipt.device_id), &receipt)
 }

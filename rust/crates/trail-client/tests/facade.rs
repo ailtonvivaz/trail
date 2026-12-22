@@ -437,3 +437,69 @@ fn desktop_links_keep_an_id_whole_and_encode_the_separators() {
     assert_eq!(TrailDesktopLink::pairing("a b&c"), "trail://pairing?id=a%20b%26c");
     assert_eq!(TrailDesktopLink::update_install("t"), "trail://update?install=1&token=t");
 }
+
+/// The `field` of the invalid argument `result` must be.
+fn refused_field<T>(result: TrailClientResult<T>) -> String {
+    let Err(error) = result else { panic!("expected an invalid argument") };
+    assert_eq!(error.code, Code::InvalidArgument, "{}", error.message);
+    error.detail_value("field").unwrap_or_default().to_owned()
+}
+
+#[tokio::test]
+async fn icon_deep_link_and_trip_values_are_refused_before_the_daemon_is_started() {
+    let daemon = FakeDaemon::start(|_, _| (500, failure("internal"))).await;
+    let (client, lifecycle) = daemon.client();
+    let app = "com.example.app";
+
+    assert_eq!(refused_field(client.application_icon(DEVICE, "com.example. invalid", None).await), "applicationId");
+    for revision in ["A".repeat(64), "٠".repeat(32)] {
+        assert_eq!(refused_field(client.application_icon(DEVICE, app, Some(&revision)).await), "revisionHint");
+    }
+    assert_eq!(refused_field(client.saved_deep_links("com.example. invalid").await), "applicationId");
+    assert_eq!(refused_field(client.save_deep_link(app, "  Settings  ", "exampleapp://settings").await), "name");
+    assert_eq!(refused_field(client.save_deep_link(app, "Settings", "settings/profile").await), "url");
+    assert_eq!(refused_field(client.delete_saved_deep_link(app, "link/one").await), "linkId");
+    assert_eq!(refused_field(client.search_location_places("", None, None).await), "query");
+    assert_eq!(refused_field(client.search_location_places("park", None, Some(11)).await), "limit");
+    let pause = trail_api::LocationTripControlAction::Pause;
+    let walking = Some(trail_api::LocationTravelMode::Walk);
+    assert_eq!(refused_field(client.control_location_trip(DEVICE, pause, walking).await), "action");
+    assert_eq!(lifecycle.calls(), Vec::<&str>::new());
+}
+
+#[tokio::test]
+async fn a_device_log_backfill_takes_no_application() {
+    let daemon = FakeDaemon::start(|_, _| (500, failure("internal"))).await;
+    let (client, lifecycle) = daemon.client();
+    let scope = trail_api::LogBackfillScope::Device;
+    let error = client.read_log_backfill(DEVICE, scope, Some("com.example.app"), 200, 30, None).await.unwrap_err();
+    let details: Vec<(&str, &str)> =
+        error.details.iter().map(|detail| (detail.key.as_str(), detail.value.as_str())).collect();
+    assert_eq!(details, [("scope", "device"), ("field", "applicationId")]);
+    assert_eq!(lifecycle.calls(), Vec::<&str>::new());
+}
+
+#[tokio::test]
+async fn an_input_that_fails_is_not_sent_again() {
+    let daemon = FakeDaemon::start(|_, _| (504, failure("timeout"))).await;
+    let (client, _) = daemon.client();
+    let action = trail_client_models::InputAction::Physical(trail_client_models::PhysicalInputAction::Home);
+    let completion = trail_client_models::InputCompletionPolicy::dispatch();
+    client.perform_input(DEVICE, action, completion, false, None).await.unwrap_err();
+    assert_eq!(daemon.paths().len(), 1);
+}
+
+#[tokio::test]
+async fn a_camera_request_that_reaches_no_daemon_is_named_as_a_camera_failure() {
+    // A port nothing listens on: the listener is dropped before the client calls.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = listener.local_addr().unwrap().to_string();
+    drop(listener);
+    let daemon = FakeDaemon { host, received: Arc::default() };
+    let (client, _) = daemon.client();
+    let error = client.clear_camera(DEVICE).await.unwrap_err();
+    assert_eq!(error.message, "The Trail daemon could not be reached for the Camera operation.");
+    assert_eq!((error.code, error.retryable), (Code::DaemonUnavailable, true));
+    let error = client.read_clipboard(DEVICE).await.unwrap_err();
+    assert_eq!(error.message, "The Trail daemon could not be reached.");
+}

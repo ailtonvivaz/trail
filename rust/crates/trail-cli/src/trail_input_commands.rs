@@ -1,5 +1,18 @@
-use trail_args::{Arg, arguments};
+use std::collections::BTreeSet;
 
+use async_trait::async_trait;
+use trail_api as api;
+use trail_args::{Arg, arguments};
+use trail_base::TrailErrorDetail;
+use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult};
+use trail_client_models::{
+    ActionBrief, ActionReceipt, ApplicationTarget, CompletionOptions, ElementInputAction, ElementMultiTouch,
+    ElementQuery, ElementQuerySource, HardwareButton, InputAction, InputCompletionPolicy, InputDuration, InputKey,
+    InputKeyModifier, InputLimits, MultiTouchGesture, NormalizedPoint, PerceptionFormat, PerceptionRole,
+    PhysicalInputAction, ScreenReaderExpectation, SynchronizationMode, SynchronizationSignal,
+};
+
+use crate::environment::CommandEnvironment;
 use crate::*;
 
 arguments! {
@@ -259,5 +272,569 @@ impl InputButtonCommand {
         Command::new("press-button")
             .about("Press a hardware button on the device body (down, hold, up).")
             .parses::<Self>()
+    }
+}
+
+/// A refusal of one argument, naming it in the `field` detail.
+pub(crate) fn invalid_field(message: impl Into<String>, field: &str) -> TrailClientError {
+    let mut error = TrailClientError::new(TrailClientErrorCode::InvalidArgument, message);
+    error.details = vec![TrailErrorDetail::new("field", field)];
+    error
+}
+
+impl InputLeafOptions {
+    fn screen_reader_expectation(&self) -> TrailClientResult<Option<api::ScreenReaderExpectation>> {
+        screen_reader_expectation(self.expect_screen_reader.as_deref())
+    }
+
+    fn completion_policy(&self, action: &InputAction) -> TrailClientResult<InputCompletionPolicy> {
+        let Some(mode) = SynchronizationMode::from_raw(&self.completion) else {
+            return Err(invalid_field(format!("Unknown completion policy '{}'.", self.completion), "completion"));
+        };
+        if mode == SynchronizationMode::Dispatch {
+            if matches!(action, InputAction::Physical(_)) && self.app.is_some() {
+                return Err(invalid_field("--app with physical input requires --completion change or settled.", "app"));
+            }
+            return Ok(InputCompletionPolicy::dispatch());
+        }
+        let timing = timing_values(self.timeout_ms, self.poll_ms, self.quiet_ms)
+            .ok_or_else(|| invalid_field("Synchronization timing values must be zero or greater.", "timeoutMs"))?;
+        completion_policy(mode, synchronization_signal(&self.signal)?, self.app.clone(), timing)
+    }
+}
+
+pub(crate) fn screen_reader_expectation(raw: Option<&str>) -> TrailClientResult<Option<api::ScreenReaderExpectation>> {
+    match raw {
+        None => Ok(None),
+        Some("on") => Ok(Some(api::ScreenReaderExpectation::On)),
+        Some("off") => Ok(Some(api::ScreenReaderExpectation::Off)),
+        Some(other) => Err(invalid_field(
+            format!("Unknown screen reader expectation '{other}'. Use on or off."),
+            "expectScreenReader",
+        )),
+    }
+}
+
+/// Timeout, poll interval and quiet window, when none is negative.
+pub(crate) fn timing_values(timeout: i64, poll: i64, quiet: i64) -> Option<(u64, u64, u64)> {
+    Some((u64::try_from(timeout).ok()?, u64::try_from(poll).ok()?, u64::try_from(quiet).ok()?))
+}
+
+pub(crate) fn completion_policy(
+    mode: SynchronizationMode,
+    signal: SynchronizationSignal,
+    application_id: Option<String>,
+    (timeout, poll, quiet): (u64, u64, u64),
+) -> TrailClientResult<InputCompletionPolicy> {
+    let mut options = CompletionOptions::new(mode);
+    options.signal = signal;
+    options.application_id = application_id;
+    options.timeout_milliseconds = timeout;
+    options.poll_interval_milliseconds = poll;
+    options.quiet_window_milliseconds = quiet;
+    InputCompletionPolicy::new(options)
+}
+
+/// `--signal`, shared by input completion and the explicit waits.
+pub(crate) fn synchronization_signal(value: &str) -> TrailClientResult<SynchronizationSignal> {
+    SynchronizationSignal::from_raw(value).ok_or_else(|| {
+        invalid_field(format!("Unknown signal '{value}'. Use semantic, visual, or semanticAndVisual."), "signal")
+    })
+}
+
+impl ElementSelectorOptions {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.accessibility_identifier.is_none() && self.label.is_none() && self.role.is_none() && self.index.is_none()
+    }
+
+    pub(crate) fn query(&self, value: Option<&str>) -> TrailClientResult<ElementQuery> {
+        let role = match &self.role {
+            Some(role) => Some(
+                PerceptionRole::from_raw(role)
+                    .ok_or_else(|| invalid_field(format!("Unknown perception role '{role}'."), "role"))?,
+            ),
+            None => None,
+        };
+        // `@e23` is the reference the snapshot printed for an element (`e23 button "Pay"`): it
+        // names that element whatever its text or identifier. Plain `e23` stays text or an id.
+        let reference = value.filter(|value| {
+            value.strip_prefix("@e").is_some_and(|digits| !digits.is_empty() && digits.chars().all(char::is_numeric))
+        });
+        ElementQuery::new(ElementQuerySource {
+            value: if reference.is_some() { None } else { value.map(str::to_owned) },
+            label: self.label.clone(),
+            accessibility_identifier: self.accessibility_identifier.clone(),
+            role,
+            index: self.index,
+            element_id: reference.map(str::to_owned),
+        })
+    }
+}
+
+fn application_target(identifier: Option<&str>) -> TrailClientResult<ApplicationTarget> {
+    match identifier {
+        Some(identifier) => ApplicationTarget::identifier(identifier),
+        None => Ok(ApplicationTarget::Foreground),
+    }
+}
+
+fn parse_point(value: &str, field: &str) -> TrailClientResult<NormalizedPoint> {
+    let parts: Vec<&str> = value.split(',').collect();
+    let parsed = match parts.as_slice() {
+        [x, y] => x.parse::<f64>().ok().zip(y.parse::<f64>().ok()),
+        _ => None,
+    };
+    let Some((x, y)) = parsed else {
+        return Err(invalid_field("Expected a normalized point in X,Y form.", field));
+    };
+    NormalizedPoint::new(x, y).map_err(client_error)
+}
+
+fn parse_fingers(value: i64, minimum: i64) -> TrailClientResult<i64> {
+    let maximum = MultiTouchGesture::MAXIMUM_FINGERS;
+    if !(minimum..=maximum).contains(&value) {
+        return Err(invalid_field(format!("--fingers must be within {minimum}...{maximum}."), "fingers"));
+    }
+    Ok(value)
+}
+
+fn parse_duration(value: i64, field: &str) -> TrailClientResult<InputDuration> {
+    let milliseconds = u64::try_from(value).map_err(|_| invalid_field("Duration must be zero or greater.", field))?;
+    InputDuration::new(milliseconds)
+}
+
+/// Where a gesture is aimed: `--at`, or the element the value and selectors name.
+enum Aim {
+    Point(NormalizedPoint),
+    Element(ApplicationTarget, ElementQuery),
+}
+
+fn aim(
+    point: Option<&str>,
+    value: Option<&str>,
+    app: Option<&str>,
+    selector: &ElementSelectorOptions,
+) -> TrailClientResult<Aim> {
+    let application = application_target(app)?;
+    if let Some(point) = point {
+        if value.is_some() || !selector.is_empty() {
+            return Err(invalid_field("--at cannot be combined with element selectors.", "at"));
+        }
+        return Ok(Aim::Point(parse_point(point, "at")?));
+    }
+    if value.is_none() && selector.is_empty() {
+        return Err(invalid_field("The action requires --at or an element query.", "query"));
+    }
+    Ok(Aim::Element(application, selector.query(value)?))
+}
+
+fn multi_finger_target(
+    point: Option<&str>,
+    value: Option<&str>,
+    app: Option<&str>,
+    selector: &ElementSelectorOptions,
+    physical: impl FnOnce(NormalizedPoint) -> MultiTouchGesture,
+    element: ElementMultiTouch,
+) -> TrailClientResult<InputAction> {
+    Ok(match aim(point, value, app, selector)? {
+        Aim::Point(point) => InputAction::Physical(PhysicalInputAction::MultiTouch(physical(point))),
+        Aim::Element(application, query) => {
+            InputAction::Element(ElementInputAction::MultiTouch { application, query, gesture: element })
+        }
+    })
+}
+
+/// The text and the element of `type` and `fill`. With `--stdin` the text is never an argument, so
+/// a lone argument can only name the element; beside `--id` or `--label`, which already name it, the
+/// argument is a text given twice.
+fn input_text_and_element(
+    command: &str,
+    value: Option<&str>,
+    element: Option<&str>,
+    selector: &ElementSelectorOptions,
+    use_standard_input: bool,
+    environment: &dyn CommandEnvironment,
+) -> Operation<(String, Option<String>)> {
+    if !use_standard_input {
+        let Some(value) = value else {
+            return Err(invalid_field("Provide the text as an argument or with --stdin.", "text").into());
+        };
+        return Ok((value.to_owned(), element.map(str::to_owned)));
+    }
+    let named_by_option = selector.accessibility_identifier.is_some() || selector.label.is_some();
+    if element.is_some() || (value.is_some() && named_by_option) {
+        return Err(invalid_field(
+            format!(
+                "With --stdin the text comes from standard input, so pass only the element: trail {command} --stdin <element>."
+            ),
+            "text",
+        )
+        .into());
+    }
+    let data = environment.read_standard_input()?;
+    let text = String::from_utf8(data).ok().filter(|text| text.len() <= InputLimits::MAXIMUM_TEXT_BYTES);
+    let Some(text) = text else {
+        return Err(invalid_field("Standard input must be valid UTF-8 within 16384 bytes.", "stdin").into());
+    };
+    Ok((text, value.map(str::to_owned)))
+}
+
+/// An input receipt as its `ActionBrief`.
+fn input_result(output: &TrailCommandOutput<'_>, command: &str, receipt: &ActionReceipt, json: bool) -> Operation {
+    let brief = ActionBrief::new(receipt, PerceptionFormat::Compact);
+    output.success(command, &brief, json, &input_brief_description(receipt))
+}
+
+async fn perform_input(
+    command: &str,
+    leaf: &InputLeafOptions,
+    action: InputAction,
+    environment: &dyn CommandEnvironment,
+    output: &TrailCommandOutput<'_>,
+) -> Operation {
+    let policy = leaf.completion_policy(&action)?;
+    if leaf.scroll_into_view && !matches!(action, InputAction::Element(_)) {
+        return Err(invalid_field(
+            "--scroll-into-view only applies to an element action, not to a point or a key.",
+            "scrollIntoView",
+        )
+        .into());
+    }
+    let selected = select_device(leaf.device.as_deref(), environment)?;
+    let stage =
+        if leaf.scroll_into_view { "Scrolling to the element and performing input…" } else { "Performing input…" };
+    let receipt = with_progress(environment, leaf.json, stage, async {
+        let expectation = leaf.screen_reader_expectation()?;
+        environment.perform_input(&selected, action, policy, leaf.scroll_into_view, expectation).await
+    })
+    .await?;
+    input_result(output, command, &receipt, leaf.json)
+}
+
+async fn run_input_command(
+    command: &str,
+    leaf: &InputLeafOptions,
+    action: TrailClientResult<InputAction>,
+    environment: &dyn CommandEnvironment,
+) -> Result<(), CommandFailure> {
+    let output = TrailCommandOutput::new(environment);
+    let outcome: Operation = async { perform_input(command, leaf, action?, environment, &output).await }.await;
+    output.finish(command, leaf.json, outcome)
+}
+
+impl InputTapCommand {
+    fn action(&self) -> TrailClientResult<InputAction> {
+        let count = parse_fingers(self.fingers, 1)?;
+        let (point, value, app) = (self.at.as_deref(), self.value.as_deref(), self.leaf.app.as_deref());
+        if count < 2 {
+            return Ok(match aim(point, value, app, &self.selector)? {
+                Aim::Point(point) => InputAction::Physical(PhysicalInputAction::Tap { point }),
+                Aim::Element(application, query) => {
+                    InputAction::Element(ElementInputAction::Tap { application, query })
+                }
+            });
+        }
+        multi_finger_target(
+            point,
+            value,
+            app,
+            &self.selector,
+            |point| MultiTouchGesture::Tap { point, fingers: count },
+            ElementMultiTouch::Tap { fingers: count },
+        )
+    }
+}
+
+#[async_trait]
+impl TrailRun for InputTapCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_input_command("tap", &self.leaf, self.action(), environment).await
+    }
+}
+
+impl InputDoubleTapCommand {
+    fn action(&self) -> TrailClientResult<InputAction> {
+        let aim = aim(self.at.as_deref(), self.value.as_deref(), self.leaf.app.as_deref(), &self.selector)?;
+        Ok(match aim {
+            Aim::Point(point) => InputAction::Physical(PhysicalInputAction::DoubleTap { point }),
+            Aim::Element(application, query) => {
+                InputAction::Element(ElementInputAction::DoubleTap { application, query })
+            }
+        })
+    }
+}
+
+#[async_trait]
+impl TrailRun for InputDoubleTapCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_input_command("double-tap", &self.leaf, self.action(), environment).await
+    }
+}
+
+impl InputLongPressCommand {
+    fn action(&self) -> TrailClientResult<InputAction> {
+        let duration = parse_duration(self.duration_ms, "durationMs")?;
+        let aim = aim(self.at.as_deref(), self.value.as_deref(), self.leaf.app.as_deref(), &self.selector)?;
+        Ok(match aim {
+            Aim::Point(point) => InputAction::Physical(PhysicalInputAction::LongPress { point, duration }),
+            Aim::Element(application, query) => {
+                InputAction::Element(ElementInputAction::LongPress { application, query, duration })
+            }
+        })
+    }
+}
+
+#[async_trait]
+impl TrailRun for InputLongPressCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_input_command("long-press", &self.leaf, self.action(), environment).await
+    }
+}
+
+impl InputSwipeCommand {
+    fn action(&self) -> TrailClientResult<InputAction> {
+        let fingers = parse_fingers(self.fingers, 1)?;
+        let from = parse_point(&self.from, "from")?;
+        let to = parse_point(&self.to, "to")?;
+        let duration = parse_duration(self.duration_ms, "durationMs")?;
+        Ok(InputAction::Physical(if fingers < 2 {
+            PhysicalInputAction::Swipe { from, to, duration }
+        } else {
+            PhysicalInputAction::MultiTouch(MultiTouchGesture::Swipe { from, to, fingers, duration })
+        }))
+    }
+}
+
+#[async_trait]
+impl TrailRun for InputSwipeCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_input_command("swipe", &self.leaf, self.action(), environment).await
+    }
+}
+
+impl InputPinchCommand {
+    fn action(&self) -> TrailClientResult<InputAction> {
+        let fingers = parse_fingers(self.fingers, 2)?;
+        let duration = parse_duration(self.duration_ms, "durationMs")?;
+        let (scale, degrees) = (self.scale, self.degrees);
+        multi_finger_target(
+            self.at.as_deref(),
+            self.value.as_deref(),
+            self.leaf.app.as_deref(),
+            &self.selector,
+            |center| MultiTouchGesture::Pinch { center, scale, degrees, fingers, duration },
+            ElementMultiTouch::Pinch { scale, degrees, fingers, duration },
+        )
+    }
+}
+
+#[async_trait]
+impl TrailRun for InputPinchCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_input_command("pinch", &self.leaf, self.action(), environment).await
+    }
+}
+
+impl InputDragCommand {
+    fn action(&self) -> TrailClientResult<InputAction> {
+        Ok(InputAction::Physical(PhysicalInputAction::Drag {
+            from: parse_point(&self.from, "from")?,
+            to: parse_point(&self.to, "to")?,
+            hold_duration: parse_duration(self.hold_ms, "holdMs")?,
+            move_duration: parse_duration(self.duration_ms, "durationMs")?,
+        }))
+    }
+}
+
+#[async_trait]
+impl TrailRun for InputDragCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_input_command("drag", &self.leaf, self.action(), environment).await
+    }
+}
+
+#[async_trait]
+impl TrailRun for InputTypeCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let (text, target) = input_text_and_element(
+                "type",
+                self.value.as_deref(),
+                self.element.as_deref(),
+                &self.selector,
+                self.stdin,
+                environment,
+            )?;
+            let action = if self.focused {
+                if target.is_some() || !self.selector.is_empty() {
+                    return Err(invalid_field("--focused cannot be combined with element selectors.", "focused").into());
+                }
+                InputAction::Physical(PhysicalInputAction::TypeFocused { text })
+            } else {
+                if target.is_none() && self.selector.is_empty() {
+                    return Err(invalid_field(
+                        "type needs an element to type into, or --focused for the element that has focus.",
+                        "element",
+                    )
+                    .into());
+                }
+                InputAction::Element(ElementInputAction::Type {
+                    application: application_target(self.leaf.app.as_deref())?,
+                    query: self.selector.query(target.as_deref())?,
+                    text,
+                })
+            };
+            perform_input("type", &self.leaf, action, environment, &output).await
+        }
+        .await;
+        output.finish("type", self.leaf.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for InputFillCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let (text, target) = input_text_and_element(
+                "fill",
+                self.value.as_deref(),
+                self.element.as_deref(),
+                &self.selector,
+                self.stdin,
+                environment,
+            )?;
+            let action = InputAction::Element(ElementInputAction::Fill {
+                application: application_target(self.leaf.app.as_deref())?,
+                query: self.selector.query(target.as_deref())?,
+                text,
+            });
+            perform_input("fill", &self.leaf, action, environment, &output).await
+        }
+        .await;
+        output.finish("fill", self.leaf.json, outcome)
+    }
+}
+
+impl InputClearCommand {
+    fn action(&self) -> TrailClientResult<InputAction> {
+        Ok(InputAction::Element(ElementInputAction::Fill {
+            application: application_target(self.leaf.app.as_deref())?,
+            query: self.selector.query(self.element.as_deref())?,
+            text: String::new(),
+        }))
+    }
+}
+
+#[async_trait]
+impl TrailRun for InputClearCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_input_command("clear-text", &self.leaf, self.action(), environment).await
+    }
+}
+
+fn listed(names: impl Iterator<Item = &'static str>) -> String {
+    names.collect::<Vec<_>>().join(", ")
+}
+
+impl InputKeyCommand {
+    fn action(&self) -> TrailClientResult<InputAction> {
+        let Some(key) = InputKey::from_raw(&self.key) else {
+            let valid = listed(InputKey::ALL.iter().map(InputKey::as_str));
+            return Err(invalid_field(format!("Unknown input key '{}'. Valid keys: {valid}.", self.key), "key"));
+        };
+        let mut modifiers = BTreeSet::new();
+        for name in &self.modifier {
+            let Some(parsed) = InputKeyModifier::from_raw(name) else {
+                let valid = listed(InputKeyModifier::ALL.iter().map(InputKeyModifier::as_str));
+                return Err(invalid_field(
+                    format!("Unknown key modifier '{name}'. Valid modifiers: {valid}."),
+                    "modifier",
+                ));
+            };
+            modifiers.insert(parsed);
+        }
+        Ok(InputAction::Physical(PhysicalInputAction::PressKey { key, modifiers }))
+    }
+}
+
+#[async_trait]
+impl TrailRun for InputKeyCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_input_command("press-key", &self.leaf, self.action(), environment).await
+    }
+}
+
+#[async_trait]
+impl TrailRun for InputHomeCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let action = Ok(InputAction::Physical(PhysicalInputAction::Home));
+        run_input_command("home", &self.leaf, action, environment).await
+    }
+}
+
+#[async_trait]
+impl TrailRun for InputAppSwitcherCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let action = Ok(InputAction::Physical(PhysicalInputAction::AppSwitcher));
+        run_input_command("app-switcher", &self.leaf, action, environment).await
+    }
+}
+
+#[async_trait]
+impl TrailRun for InputShakeCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let action = Ok(InputAction::Physical(PhysicalInputAction::Shake));
+        run_input_command("shake", &self.leaf, action, environment).await
+    }
+}
+
+impl InputButtonCommand {
+    fn action(&self) -> TrailClientResult<InputAction> {
+        let Some(button) = HardwareButton::from_raw(&self.button) else {
+            let valid = listed(HardwareButton::ALL.iter().map(HardwareButton::as_str));
+            return Err(invalid_field(
+                format!("Unknown hardware button '{}'. Valid buttons: {valid}.", self.button),
+                "button",
+            ));
+        };
+        let hold = InputDuration::new(self.hold)?;
+        Ok(InputAction::Physical(PhysicalInputAction::PressButton { button, hold }))
+    }
+}
+
+#[async_trait]
+impl TrailRun for InputButtonCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        run_input_command("press-button", &self.leaf, self.action(), environment).await
+    }
+}
+
+#[async_trait]
+impl TrailRun for InputBackCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let leaf = &self.leaf;
+        let outcome: Operation = async {
+            let selected = select_device(leaf.device.as_deref(), environment)?;
+            let action = InputAction::Physical(PhysicalInputAction::Back { best_effort: self.best_effort });
+            let policy = if self.best_effort {
+                let timing = timing_values(leaf.timeout_ms, leaf.poll_ms, leaf.quiet_ms).ok_or_else(|| {
+                    invalid_field("Synchronization timing values must be zero or greater.", "timeoutMs")
+                })?;
+                completion_policy(SynchronizationMode::Change, SynchronizationSignal::Visual, None, timing)?
+            } else {
+                leaf.completion_policy(&action)?
+            };
+            let receipt = with_progress(environment, leaf.json, "Performing Back…", async {
+                let expectation = leaf.screen_reader_expectation()?;
+                environment.perform_input(&selected, action, policy, false, expectation).await
+            })
+            .await?;
+            input_result(&output, "back", &receipt, leaf.json)
+        }
+        .await;
+        output.finish("back", leaf.json, outcome)
     }
 }

@@ -1,12 +1,18 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::common;
+use crate::result::ToolFailure;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, operation, refuse};
 use crate::values::*;
+use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
+use trail_api as api;
+use trail_client_models::PermissionKind;
 
 pub(crate) fn list_permissions() -> Tool {
     Tool {
@@ -122,4 +128,70 @@ fn status_schema() -> Value {
 
 fn kind_schema() -> Value {
     schema::enumeration(&values::<PermissionKind>())
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.split("list_permissions", ToolSplit::of(&["list"]), run);
+    handlers.split("set_permission", ToolSplit::of(&["set"]), run);
+    handlers.split("reset_permissions", ToolSplit::of(&["reset"]), run);
+}
+
+#[derive(Clone, Copy)]
+enum Operation {
+    List,
+    Set,
+    Reset,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_id: Option<String>,
+    application_id: Option<String>,
+    /// The name `applicationId` had before.
+    bundle_id: Option<String>,
+    kind: Option<PermissionKind>,
+    status: Option<api::PermissionStatus>,
+}
+
+impl Arguments {
+    fn application(&self) -> Result<&str, ToolFailure> {
+        match (&self.application_id, &self.bundle_id) {
+            (Some(id), None) | (None, Some(id)) => Ok(id),
+            (Some(id), Some(other)) if id == other => Ok(id),
+            (None, None) => refuse("Missing required argument: applicationId."),
+            _ => refuse("Give applicationId or bundleId, not two different apps."),
+        }
+    }
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let (operation, keys) = operation(
+        &arguments,
+        &[
+            ("list", Operation::List, &["deviceId", "applicationId", "bundleId"]),
+            ("set", Operation::Set, &["deviceId", "applicationId", "bundleId", "kind", "status"]),
+            ("reset", Operation::Reset, &["deviceId", "applicationId", "bundleId"]),
+        ],
+        "Permission operation must be list, set, or reset.",
+    )?;
+    let arguments: Arguments = decode(arguments, &keys)?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    match operation {
+        Operation::List => {
+            let output = context.client.list_app_permissions(&device, arguments.application()?).await?;
+            answer(&format!("Listed permissions for {}.", output.bundle_id), &output)
+        }
+        Operation::Set => {
+            let (Some(kind), Some(status)) = (arguments.kind, arguments.status) else {
+                return refuse("Permission set requires kind and status.");
+            };
+            let output = context.client.set_app_permission(&device, arguments.application()?, kind, status).await?;
+            answer(&format!("Set {} permission for {}.", kind.as_str(), output.bundle_id), &output)
+        }
+        Operation::Reset => {
+            let output = context.client.reset_app_permissions(&device, arguments.application()?).await?;
+            answer(&format!("Reset permissions for {}.", output.bundle_id), &output)
+        }
+    }
 }

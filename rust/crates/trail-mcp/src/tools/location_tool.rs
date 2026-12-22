@@ -1,12 +1,24 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::decode;
 use crate::common;
+use crate::result::ToolFailure;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{
+    Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, operation, refuse, required,
+};
 use crate::values::*;
+use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
+use trail_api as api;
+use trail_client_models::{
+    LocationAppliedState, LocationCoordinates, LocationPlace, LocationPlacesSnapshot, LocationTripDestination,
+    LocationTripFailureReason, LocationTripPhase, LocationTripStatus,
+};
+use uuid::Uuid;
 
 pub(crate) fn get_location() -> Tool {
     Tool {
@@ -105,4 +117,232 @@ fn places_schema() -> Value {
         ],
         &["id", "name", "coordinates", "pinned", "lastUsedAt", "createdAt", "updatedAt"],
     ))
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    // A tool with one operation does not publish it, so naming it is an unknown argument.
+    let save = ToolSplit::of(&["save_place"]).without(&["operation"]);
+    let delete = ToolSplit::of(&["delete_place"]).without(&["operation"]);
+    let trip = ToolSplit::of(&["start", "pause", "resume", "stop", "configure"]);
+    handlers.split("get_location", ToolSplit::of(&["current", "places", "trip", "search"]), run);
+    handlers.split("set_location", ToolSplit::of(&["set", "clear"]), run);
+    handlers.split("save_location_place", save, run);
+    handlers.split("delete_location_place", delete, run);
+    handlers.split("control_location_trip", trip, run);
+}
+
+#[derive(Clone, Copy)]
+enum Operation {
+    Current,
+    Set,
+    Clear,
+    Places,
+    Search,
+    Trip,
+    SavePlace,
+    DeletePlace,
+    Start,
+    Control(api::LocationTripControlAction),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_id: Option<String>,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+    id: Option<String>,
+    name: Option<String>,
+    detail: Option<String>,
+    place_id: Option<String>,
+    pinned: Option<bool>,
+    query: Option<String>,
+    limit: Option<i64>,
+    mode: Option<api::LocationTravelMode>,
+}
+
+impl Arguments {
+    fn coordinates(&self) -> Result<LocationCoordinates, ToolFailure> {
+        let latitude = required(self.latitude, "latitude")?;
+        Ok(LocationCoordinates::new(latitude, required(self.longitude, "longitude")?)?)
+    }
+
+    fn identifier(&self) -> Result<Option<Uuid>, ToolFailure> {
+        match &self.id {
+            None => Ok(None),
+            Some(id) => match Uuid::try_parse(id) {
+                Ok(id) => Ok(Some(id)),
+                Err(_) => refuse(format!("{id} is not a place ID.")),
+            },
+        }
+    }
+
+    fn destination(&self) -> Result<LocationTripDestination, ToolFailure> {
+        let point = self.latitude.is_some() || self.longitude.is_some();
+        match (point, &self.place_id, &self.query) {
+            (true, None, None) => Ok(LocationTripDestination::Coordinates(self.coordinates()?)),
+            (false, Some(place), None) => Ok(LocationTripDestination::PlaceId(place.clone())),
+            (false, None, Some(query)) => Ok(LocationTripDestination::Query(query.clone())),
+            _ => refuse("Give exactly one destination: latitude and longitude, placeId, or query."),
+        }
+    }
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    use api::LocationTripControlAction as Control;
+    let (operation, keys) = operation(
+        &arguments,
+        &[
+            ("current", Operation::Current, &["deviceId"]),
+            ("set", Operation::Set, &["deviceId", "latitude", "longitude", "name", "detail", "placeId"]),
+            ("clear", Operation::Clear, &["deviceId"]),
+            ("places", Operation::Places, &[]),
+            ("search", Operation::Search, &["deviceId", "query", "limit"]),
+            ("trip", Operation::Trip, &["deviceId"]),
+            (
+                "save_place",
+                Operation::SavePlace,
+                &["id", "name", "detail", "latitude", "longitude", "placeId", "pinned"],
+            ),
+            ("delete_place", Operation::DeletePlace, &["id"]),
+            ("start", Operation::Start, &["deviceId", "latitude", "longitude", "placeId", "query", "mode"]),
+            ("pause", Operation::Control(Control::Pause), &["deviceId"]),
+            ("resume", Operation::Control(Control::Resume), &["deviceId"]),
+            ("stop", Operation::Control(Control::Stop), &["deviceId"]),
+            ("configure", Operation::Control(Control::Configure), &["deviceId", "mode"]),
+        ],
+        "Location operation must be one of: current, set, clear, places, search, trip, save_place, delete_place, start, pause, resume, stop, configure.",
+    )?;
+    let arguments: Arguments = decode(arguments, &keys)?;
+    let client = &context.client;
+    let device = || context.device(arguments.device_id.as_deref());
+    match operation {
+        Operation::Set => set(&context, &arguments).await,
+        Operation::Clear => answer("Location cleared.", &client.clear_location(&device()?).await?),
+        Operation::Current => {
+            let result = client.current_location(&device()?).await?;
+            let text = match &result.state {
+                LocationAppliedState::Set { coordinates, .. } => {
+                    let name = result.place.as_ref().map(|place| format!("{} ", place.name)).unwrap_or_default();
+                    format!("Location is {name}({:?},{:?}).", coordinates.latitude, coordinates.longitude)
+                }
+                LocationAppliedState::Cleared { .. } => "Location is not set.".to_owned(),
+            };
+            answer(&text, &result)
+        }
+        Operation::Search => {
+            let query = required(arguments.query.as_deref(), "query")?;
+            let device = if arguments.device_id.is_some() { Some(device()?) } else { None };
+            let result = client.search_location_places(query, device.as_deref(), arguments.limit).await?;
+            let names: Vec<&str> = result.places.iter().map(|place| place.name.as_str()).collect();
+            let text = if names.is_empty() {
+                format!("No places found for {query}.")
+            } else {
+                format!("Found {}: {}.", names.len(), names.join("; "))
+            };
+            answer(&text, &result)
+        }
+        Operation::Places => told_places("Read the recent places.", &client.location_places().await?),
+        Operation::SavePlace => save(&context, &arguments).await,
+        Operation::DeletePlace => {
+            let id = required(arguments.identifier()?, "id")?;
+            told_places("Place deleted.", &client.delete_location_place(id).await?)
+        }
+        Operation::Start => {
+            let device = device()?;
+            let destination = arguments.destination()?;
+            let mode = required(arguments.mode, "mode")?;
+            told_trip(&client.start_location_trip(&device, &destination, mode).await?)
+        }
+        Operation::Trip => told_trip(&client.location_trip(&device()?).await?),
+        Operation::Control(action) => {
+            let device = device()?;
+            let mode = match action {
+                Control::Configure => Some(required(arguments.mode, "mode")?),
+                _ => arguments.mode,
+            };
+            told_trip(&client.control_location_trip(&device, action, mode).await?)
+        }
+    }
+}
+
+async fn set(context: &ToolContext, arguments: &Arguments) -> ToolAnswer {
+    let latitude = required(arguments.latitude, "latitude")?;
+    let longitude = required(arguments.longitude, "longitude")?;
+    let place = match &arguments.name {
+        Some(name) => Some(LocationPlace {
+            name: name.clone(),
+            detail: arguments.detail.clone(),
+            coordinates: arguments.coordinates()?,
+            place_id: arguments.place_id.clone(),
+        }),
+        None if arguments.detail.is_some() || arguments.place_id.is_some() => {
+            return refuse("detail and placeId need a name.");
+        }
+        None => None,
+    };
+    let device = context.device(arguments.device_id.as_deref())?;
+    let result = context.client.set_location(&device, latitude, longitude, place.as_ref()).await?;
+    let text = match &place {
+        Some(place) => format!("Location set to {}.", place.name),
+        None => "Location set.".to_owned(),
+    };
+    answer(&text, &result)
+}
+
+async fn save(context: &ToolContext, arguments: &Arguments) -> ToolAnswer {
+    let id = arguments.identifier()?;
+    let only_pins = arguments.name.is_none()
+        && arguments.latitude.is_none()
+        && arguments.longitude.is_none()
+        && arguments.detail.is_none()
+        && arguments.place_id.is_none();
+    if let (Some(id), Some(pinned), true) = (id, arguments.pinned, only_pins) {
+        let snapshot = context.client.set_location_place_pinned(id, pinned).await?;
+        return told_places(if pinned { "Place pinned." } else { "Place unpinned." }, &snapshot);
+    }
+    let name = required(arguments.name.as_deref(), "name")?;
+    let snapshot = context
+        .client
+        .save_location_place(
+            id,
+            name,
+            arguments.detail.as_deref(),
+            arguments.coordinates()?,
+            arguments.place_id.as_deref(),
+            arguments.pinned,
+        )
+        .await?;
+    told_places("Place saved.", &snapshot)
+}
+
+fn told_places(text: &str, library: &LocationPlacesSnapshot) -> ToolAnswer {
+    answer(&format!("{text} {} places.", library.places.len()), library)
+}
+
+fn told_trip(status: &LocationTripStatus) -> ToolAnswer {
+    answer(&trip_text(status), status)
+}
+
+fn trip_text(status: &LocationTripStatus) -> String {
+    let target = status.destination.as_ref().map_or("the destination", |place| place.name.as_str());
+    match status.phase {
+        LocationTripPhase::Routing => format!("Planning the way to {target}."),
+        LocationTripPhase::Playing | LocationTripPhase::Paused => {
+            let kilometers = (status.remaining_meters / 100.0).round() / 10.0;
+            let mut text = format!("On the way to {target}: {kilometers:?} km");
+            if let Some(seconds) = status.remaining_seconds {
+                text += &format!(", ETA {:.0} min", (seconds / 60.0).ceil());
+            }
+            text + if status.phase == LocationTripPhase::Paused { " (paused)." } else { "." }
+        }
+        LocationTripPhase::Completed => format!("Arrived at {target}."),
+        LocationTripPhase::Failed => match status.failure_reason {
+            Some(LocationTripFailureReason::NoRoute) => "Couldn't find a way there.".to_owned(),
+            Some(LocationTripFailureReason::PlaceNotFound) => "Couldn't find that place.".to_owned(),
+            Some(LocationTripFailureReason::OriginUnknown) => "The device has no position to start from.".to_owned(),
+            _ => status.failure_description.clone().unwrap_or_else(|| "The trip failed.".to_owned()),
+        },
+        LocationTripPhase::Idle | LocationTripPhase::Stopped => format!("Trip is {}.", status.phase.as_str()),
+    }
 }
