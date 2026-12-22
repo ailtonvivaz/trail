@@ -35,6 +35,7 @@ extension ScreenReaderShortcut {
         case .space: String(localized: "screen_reader.key.space")
         default:
             switch self {
+            case .toggle: "F5"
             case .speakItem: "F3"
             case .captionPanel: "F10"
             default: String(keys.key.character).uppercased()
@@ -58,6 +59,15 @@ struct ScreenReaderMenu: View {
 
     var body: some View {
         Menu("inspector.screen_reader") {
+            Toggle(isOn: Binding(
+                get: { reader?.isEnabled == true },
+                set: { _ in run(.toggle) }
+            )) {
+                Text(workspace?.screenReaderName ?? "inspector.screen_reader")
+            }
+            .keyboardShortcut(ScreenReaderShortcut.toggle.keys)
+            .disabled(workspace?.isReady != true || reader?.availability != .ready || reader?.pendingEnabled != nil)
+            Divider()
             items(.next, .previous, .first, .last)
             Divider()
             items(.activate, .longPress, .magicTap, .escape, .speakItem)
@@ -148,18 +158,22 @@ struct ScreenReaderShortcutsSheet: View {
 
     /// TalkBack has no caption panel.
     private var shortcuts: [ScreenReaderShortcut] {
-        ScreenReaderShortcut.allCases.filter { $0 != .captionPanel || workspace.device.platform != .android }
+        ScreenReaderShortcut.allCases.filter {
+            $0 != .toggle && ($0 != .captionPanel || workspace.device.platform != .android)
+        }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
+                // Apart: it is the one that also works with the reader off.
+                Section("screen_reader.shortcuts") {
+                    row(workspace.screenReaderName, ScreenReaderShortcut.toggle.keysText)
+                }
                 Section {
                     ForEach(shortcuts, id: \.self) { shortcut in
                         row(shortcut.title, shortcut.keysText)
                     }
-                } header: {
-                    Text("screen_reader.shortcuts")
                 } footer: {
                     Text("screen_reader.shortcuts.footer \(Text(workspace.screenReaderName))")
                 }

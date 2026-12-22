@@ -269,21 +269,23 @@ final class ScreenReaderController {
     }
 
     func setEnabled(_ enabled: Bool) {
-        guard pendingEnabled == nil, state?.enabled != enabled else { return }
+        guard availability == .ready, pendingEnabled == nil, state?.enabled != enabled else { return }
         pendingEnabled = enabled
         lastError = nil
         let revision = lifecycleRevision
         Task {
-            defer { if revision == self.lifecycleRevision { self.pendingEnabled = nil } }
             do {
                 let reading = try await DeviceEffectConfirmation.run(confirmed: true) {
                     try await service.screenReaderState(deviceID: deviceID, enabled: enabled)
                 }
                 guard revision == lifecycleRevision else { return }
+                // Applied: following the cursor and the speech, which starts now, can take seconds more.
+                pendingEnabled = nil
                 await adopt(reading, revision: revision)
             } catch {
                 guard revision == lifecycleRevision else { return }
-                lastError = PresentationError.map(error)
+                pendingEnabled = nil
+                report(error)
             }
         }
     }

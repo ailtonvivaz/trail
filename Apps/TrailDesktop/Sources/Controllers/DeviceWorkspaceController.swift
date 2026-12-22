@@ -1311,7 +1311,12 @@ final class DeviceWorkspaceController {
             showsScreenReaderShortcuts = true
             return
         }
-        guard isReady, screenReader.isEnabled, !refusesKeyInput() else { return }
+        guard isReady else { return }
+        if shortcut == .toggle {
+            screenReader.setEnabled(!screenReader.isEnabled)
+            return
+        }
+        guard screenReader.isEnabled, !refusesKeyInput() else { return }
         if let command = shortcut.command {
             screenReader.perform(command)
             return

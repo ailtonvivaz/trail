@@ -3,6 +3,8 @@ import TrailClient
 
 /// What a screen reader shortcut runs.
 public enum ScreenReaderShortcut: Hashable, Sendable, CaseIterable {
+    /// Turns the reader on or off.
+    case toggle
     case next, previous, first, last
     case activate, longPress, magicTap, escape
     case rotorPrevious, rotorNext, rotorUp, rotorDown
@@ -25,7 +27,7 @@ public enum ScreenReaderShortcut: Hashable, Sendable, CaseIterable {
         case .rotorNext: .rotorNext
         case .rotorUp: .rotorUp
         case .rotorDown: .rotorDown
-        case .speakItem, .captionPanel, .increaseSpeechRate, .decreaseSpeechRate, .home, .shortcutList: nil
+        case .toggle, .speakItem, .captionPanel, .increaseSpeechRate, .decreaseSpeechRate, .home, .shortcutList: nil
         }
     }
 
@@ -34,6 +36,8 @@ public enum ScreenReaderShortcut: Hashable, Sendable, CaseIterable {
     public var keys: KeyboardShortcut {
         let vo: EventModifiers = [.control, .option]
         return switch self {
+        // Command-F5, the Mac's own, never reaches an app: the system turns the Mac's VoiceOver on.
+        case .toggle: KeyboardShortcut(Self.functionKey(5), modifiers: vo)
         case .next: KeyboardShortcut(.rightArrow, modifiers: vo)
         case .previous: KeyboardShortcut(.leftArrow, modifiers: vo)
         case .first: KeyboardShortcut(.home, modifiers: vo)
