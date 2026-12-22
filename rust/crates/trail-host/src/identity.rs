@@ -51,8 +51,31 @@ pub fn evidence(pid: u32, expected: &str) -> IdentityEvidence {
     }
 }
 
-/// The build identity of the executable at `path`.
+/// Where a shared `TrailKit` library sits relative to an executable, in the order the clients look.
+const LIBRARIES_BESIDE: [&str; 4] = [
+    "libTrailKit.dylib",
+    "../Frameworks/TrailKit.framework/Versions/A/TrailKit",
+    "../Frameworks/TrailKit.framework/TrailKit",
+    "../lib/libTrailKit.dylib",
+];
+
+/// The build identity of the executable at `path`: its own, joined as `<executable>|<library>` with
+/// that of the `TrailKit` library beside it. A client computes it from the files the same way and
+/// replaces a daemon that registered another one, so the library counts even for a daemon that does
+/// not load it.
 pub fn build_identity_of(path: &Path) -> Option<String> {
+    let resolved = std::fs::canonicalize(path).ok()?;
+    let executable = file_identity(&resolved)?;
+    let folder = resolved.parent()?;
+    let library = LIBRARIES_BESIDE.iter().map(|place| folder.join(place)).find(|place| place.exists());
+    Some(match library.and_then(|library| file_identity(&library)) {
+        Some(library) => format!("{executable}|{library}"),
+        None => executable,
+    })
+}
+
+/// The identity of one file: its Mach-O UUID, or its size and modification time.
+fn file_identity(path: &Path) -> Option<String> {
     let resolved = std::fs::canonicalize(path).ok()?;
     if let Some(uuid) = mach_o_uuid(&resolved) {
         return Some(format!("uuid:{uuid}"));
@@ -137,6 +160,22 @@ mod tests {
         let identity = current_process_start_identity().expect("identity");
         assert_eq!(evidence(std::process::id(), &identity), IdentityEvidence::Matching);
         assert_eq!(evidence(std::process::id(), "darwin:1:2:3"), IdentityEvidence::MismatchProven);
+    }
+
+    #[test]
+    fn the_library_beside_the_executable_is_part_of_the_build() {
+        let app = tempfile::tempdir().unwrap();
+        let (programs, library) = (app.path().join("MacOS"), app.path().join("Frameworks/TrailKit.framework"));
+        std::fs::create_dir_all(&programs).unwrap();
+        std::fs::create_dir_all(&library).unwrap();
+        let daemon = programs.join("traild");
+        std::fs::write(&daemon, "daemon").unwrap();
+        let alone = build_identity_of(&daemon).unwrap();
+
+        std::fs::write(library.join("TrailKit"), "library").unwrap();
+
+        let library = file_identity(&library.join("TrailKit")).unwrap();
+        assert_eq!(build_identity_of(&daemon).unwrap(), format!("{alone}|{library}"));
     }
 
     #[cfg(target_os = "macos")]
