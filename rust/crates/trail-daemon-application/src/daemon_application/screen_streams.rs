@@ -24,11 +24,35 @@ static LOG: Logger = Logger::new(Area::Daemon, "screen-stream");
 const USB_RECONFIGURATION_LIMIT: Duration = Duration::from_secs(8);
 const USB_RECONFIGURATION_RETRY: Duration = Duration::from_millis(250);
 
+/// Why the screen of a device could not be watched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WatchOpenError {
+    /// What the daemon that holds the device answered, or what Trail found out about it.
+    Trail(TrailError),
+    /// The daemon that holds the device could not be reached, or did not answer as one.
+    Unreachable,
+}
+
+impl From<TrailError> for WatchOpenError {
+    fn from(error: TrailError) -> Self {
+        Self::Trail(error)
+    }
+}
+
+impl WatchOpenError {
+    fn or(self, unreachable: impl FnOnce() -> TrailError) -> TrailError {
+        match self {
+            Self::Trail(error) => error,
+            Self::Unreachable => unreachable(),
+        }
+    }
+}
+
 /// Relays a watch-only stream from the other Trail on this computer that holds a device.
 #[async_trait]
 pub trait WatchStreamRelay: Send + Sync {
     /// `holder` published a data folder.
-    async fn open(&self, holder: &DeviceHolder, device_id: &DeviceId) -> TrailResult<ScreenStream>;
+    async fn open(&self, holder: &DeviceHolder, device_id: &DeviceId) -> Result<ScreenStream, WatchOpenError>;
 }
 
 /// For a daemon that reaches no other Trail.
@@ -36,8 +60,9 @@ pub struct UnavailableWatchStreamRelay;
 
 #[async_trait]
 impl WatchStreamRelay for UnavailableWatchStreamRelay {
-    async fn open(&self, _holder: &DeviceHolder, _device_id: &DeviceId) -> TrailResult<ScreenStream> {
-        Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "This Trail cannot relay another Trail's screen."))
+    async fn open(&self, _holder: &DeviceHolder, _device_id: &DeviceId) -> Result<ScreenStream, WatchOpenError> {
+        let message = "This Trail cannot relay another Trail's screen.";
+        Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, message).into())
     }
 }
 
@@ -103,10 +128,23 @@ impl DaemonApplication {
             runtime: self.runtime.clone(),
             relay: self.watch_stream_relay.clone(),
         };
-        let first = stretches.open().await?;
+        let first = stretches.open().await.map_err(|error| {
+            error.or(|| {
+                TrailError::new(TrailErrorCode::Internal, "The daemon could not open screen stream.")
+                    .cause(TrailErrorCode::Internal)
+            })
+        })?;
         let open_next = move || {
             let stretches = stretches.clone();
-            async move { stretches.open().await }.boxed()
+            async move {
+                stretches.open().await.map_err(|error| {
+                    error.or(|| {
+                        let message = "The next watched screen stream could not open.";
+                        TrailError::new(TrailErrorCode::HostTransportUnavailable, message).retryable(true)
+                    })
+                })
+            }
+            .boxed()
         };
         Ok(FollowingWatchStream::make(first, Arc::new(open_next)))
     }
@@ -184,7 +222,7 @@ impl WatchStretches {
     /// daemon's own Session. While it waits for a Session of its own, another Trail taking the
     /// device switches it to the relay. A holder that published no data folder cannot be relayed
     /// and fails at once.
-    async fn open(&self) -> TrailResult<ScreenStream> {
+    async fn open(&self) -> Result<ScreenStream, WatchOpenError> {
         loop {
             // Subscribed before the check, so a holder arriving in between is still seen.
             let holder_changes = self.runtime.holder_changes();
@@ -194,7 +232,8 @@ impl WatchStretches {
                         TrailErrorCode::DeviceInUse,
                         "Another Trail on this Mac holds the device and cannot be watched.",
                     )
-                    .detail("reason", "holder_not_watchable"));
+                    .detail("reason", "holder_not_watchable")
+                    .into());
                 }
                 return self.relay.open(&holder, &self.device_id).await;
             }

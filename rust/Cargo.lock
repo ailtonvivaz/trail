@@ -3718,6 +3718,7 @@ dependencies = [
  "tokio-tungstenite 0.29.0",
  "trail-android",
  "trail-android-emulator",
+ "trail-android-tools",
  "trail-api",
  "trail-base",
  "trail-daemon-application",

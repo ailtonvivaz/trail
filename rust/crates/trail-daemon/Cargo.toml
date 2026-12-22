@@ -19,6 +19,7 @@ path = "src/main.rs"
 [dependencies]
 trail-android.workspace = true
 trail-android-emulator.workspace = true
+trail-android-tools.workspace = true
 trail-api.workspace = true
 trail-base.workspace = true
 trail-daemon-application.workspace = true

@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use trail_android::adb_device_tracker::AndroidAdbDeviceTracker;
 use trail_android::command::bind_mdns_intent;
+use trail_android::tooling::{HostEnvironment, HostToolOverrides};
 use trail_android_emulator::{AndroidEmulatorAdapter, AndroidEmulatorAdapterHost, AndroidEmulatorConfiguration};
+use trail_android_tools::AndroidEmulatorPlatform;
 use trail_base::{OwnedTask, SharedClock, TrailResult};
 use trail_daemon_application::{DaemonApplication, DaemonApplicationConfiguration};
 use trail_daemon_operations::{OperationServices, OperationTable};
@@ -21,9 +23,11 @@ use trail_device::{FileDeviceRestoreLedger, LocalNetworkIntent, WirelessOnPlugPo
 use trail_host::paths::{TrailPaths, device_owners_directory, user_home};
 use trail_logging::{Area, LogValue, Logger};
 use trail_session::SessionAdapter;
+use trail_tools::ToolProvider;
 
 use super::{DaemonBootResources, TrailDaemonConfiguration};
 use crate::observations::{DaemonObservationChannelContext, ObservationHub, ObservationTopicRegistry};
+use crate::wire::ForeignWatchStreamRelay;
 
 static DEVICE_CATALOG_LOG: Logger = Logger::new(Area::Daemon, "device-catalog");
 
@@ -38,6 +42,7 @@ pub struct DaemonComposition {
 
 struct Platforms {
     adapters: Vec<Arc<dyn SessionAdapter>>,
+    tool_providers: Vec<Arc<dyn ToolProvider>>,
     /// The host's signals that a device appeared, left, or changed state.
     device_catalog_changes: DaemonDeviceCatalogChanges,
 }
@@ -71,6 +76,7 @@ impl DaemonComposition {
         let platforms = platforms(configuration, &clock);
         let mut runtime =
             DaemonRuntimeServiceConfiguration::new(resources.daemon_boot_id.clone(), platforms.adapters);
+        runtime.tool_providers = platforms.tool_providers;
         runtime.clock = clock.clone();
         runtime.lifecycle_sink = Arc::new(RuntimeLifecycleLogSink);
         runtime.ownership = ownership;
@@ -81,6 +87,9 @@ impl DaemonComposition {
         runtime.device_catalog_changes = platforms.device_catalog_changes;
         // The physical devices the user plugged in once stay listed while unplugged.
         runtime.known_devices = Arc::new(FileKnownDeviceStore::new(data_directory));
+        // Next to the location library: the last location applied to an iOS device, which cannot be
+        // read back.
+        runtime.persisted_location_file = Some(data_directory.join("location").join("applied-v1.json"));
         runtime.local_network = local_network;
         let runtime = DaemonRuntimeService::new(runtime)?;
 
@@ -92,6 +101,7 @@ impl DaemonComposition {
         );
         application.stream_clock = clock;
         application.physical_device_preferences = physical_device_preferences;
+        application.watch_stream_relay = Arc::new(ForeignWatchStreamRelay);
         Ok(Self::assemble(application, vec![usage_follow]).await)
     }
 
@@ -135,18 +145,25 @@ fn platforms(configuration: &TrailDaemonConfiguration, clock: &SharedClock) -> P
         Arc::new(|message| DEVICE_CATALOG_LOG.debug("adb device tracking", &[("message", LogValue::private(message))])),
     );
     let of_adapter = tracker.clone();
+    let emulator_configuration = AndroidEmulatorConfiguration::new(
+        &configuration.data_directory,
+        &configuration.runner_android_development_artifact_directory,
+        configuration.runner_android_source_directory.join("Artifacts"),
+    );
+    let emulator_tools = AndroidEmulatorPlatform::provider(
+        emulator_configuration.clone(),
+        &HostToolOverrides::default(),
+        &HostEnvironment::process(),
+    );
     let emulator = AndroidEmulatorAdapter::new(AndroidEmulatorAdapterHost {
-        configuration: AndroidEmulatorConfiguration::new(
-            &configuration.data_directory,
-            &configuration.runner_android_development_artifact_directory,
-            configuration.runner_android_source_directory.join("Artifacts"),
-        ),
+        configuration: emulator_configuration,
         device_changes: Some(Arc::new(move || of_adapter.changes())),
         clock: clock.clone(),
         ..AndroidEmulatorAdapterHost::default()
     });
     Platforms {
         adapters: vec![emulator],
+        tool_providers: vec![Arc::new(emulator_tools)],
         device_catalog_changes: DaemonDeviceCatalogChanges::new(move || tracker.changes()),
     }
 }

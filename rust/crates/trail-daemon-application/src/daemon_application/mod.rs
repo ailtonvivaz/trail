@@ -42,7 +42,7 @@ use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{ScreenReaderState, SessionSnapshot};
 use trail_wire::DaemonHealthSnapshot;
 
-pub use screen_streams::{UnavailableWatchStreamRelay, WatchStreamRelay};
+pub use screen_streams::{UnavailableWatchStreamRelay, WatchOpenError, WatchStreamRelay};
 pub use shutdown::DaemonShutdownResult;
 pub use signals::OBSERVER_CLIENT_INSTANCE_ID;
 
