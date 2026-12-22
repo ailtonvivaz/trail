@@ -142,6 +142,42 @@ struct MenuBarPresentationTests {
         ).offersContinueSetup)
     }
 
+    @Test("Menu bar images: template, as tall as the bar, with the drawing clear of the top and bottom edges")
+    func barImagesFit() throws {
+        let thickness: CGFloat = 22
+        for icon in [MenuBarPresentation.Icon.ready, .failed] {
+            let image = try #require(icon.barImage(thickness: thickness), "\(icon.symbolName)")
+            #expect(image.isTemplate)
+            #expect(image.size.height == thickness)
+
+            let scale = 2
+            let width = Int(image.size.width.rounded(.up)) * scale
+            let height = Int(thickness) * scale
+            let bitmap = try #require(NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0
+            ))
+            let context = try #require(NSGraphicsContext(bitmapImageRep: bitmap))
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            image.draw(in: NSRect(x: 0, y: 0, width: width, height: height))
+            NSGraphicsContext.restoreGraphicsState()
+
+            func inkRows() -> [Int] {
+                (0..<height).filter { row in
+                    (0..<width).contains { (bitmap.colorAt(x: $0, y: row)?.alphaComponent ?? 0) > 0.05 }
+                }
+            }
+            let rows = inkRows()
+            let first = try #require(rows.first, "\(icon.symbolName) draws nothing")
+            let last = try #require(rows.last)
+            #expect(first > 0 && last < height - 1, "\(icon.symbolName) touches the bar's edge")
+            // Centered in the bar, within a pixel.
+            #expect(abs(first - (height - 1 - last)) <= scale * 2, "\(icon.symbolName) is off center")
+        }
+    }
+
     private static func device(_ id: String, _ state: DesktopDeviceState) -> DesktopDevice {
         DesktopDevice(
             id: id,
