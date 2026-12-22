@@ -257,3 +257,10 @@ fn a_network_body_read_keeps_the_bytes_its_reference_names() {
 
     assert_eq!(result.data, data);
 }
+
+#[test]
+fn desktop_links_carry_the_attempt_id_and_encode_a_device_id_with_reserved_characters() {
+    use trail_client::TrailDesktopLink;
+    assert_eq!(TrailDesktopLink::pairing("01JABCDEF"), "trail://pairing?id=01JABCDEF");
+    assert_eq!(TrailDesktopLink::device("android-device:MOTO G54"), "trail://device?id=android-device:MOTO%20G54");
+}

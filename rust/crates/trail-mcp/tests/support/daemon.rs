@@ -694,13 +694,16 @@ impl Server {
         self.next_id += 1;
         let message = json!({ "jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params });
         self.write(message).await;
-        loop {
-            let line = self.output.next_line().await.unwrap().expect("the server is writing");
-            let reply: Value = serde_json::from_str(&line).unwrap();
-            if reply["id"] == self.next_id {
-                return reply;
+        let answered = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            loop {
+                let line = self.output.next_line().await.unwrap().expect("the server is writing");
+                let reply: Value = serde_json::from_str(&line).unwrap();
+                if reply["id"] == self.next_id {
+                    return reply;
+                }
             }
-        }
+        });
+        answered.await.unwrap_or_else(|_| panic!("no answer to {method}; a panic above says why"))
     }
 
     /// Calls a tool. A successful answer must match the tool's published output schema.

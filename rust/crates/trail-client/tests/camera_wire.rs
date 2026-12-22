@@ -78,7 +78,7 @@ fn mutation(device_id: &str, android: bool) -> Value {
         "sessionId": "session-camera",
         "generation": 7,
         "report": {
-            "operation": "setSource",
+            "operation": "set_source",
             "disposition": "committed",
             "previous": { "state": "off" },
             "current": current,

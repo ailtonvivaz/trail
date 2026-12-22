@@ -3922,6 +3922,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite 0.29.0",
+ "tokio-util",
  "trail-android",
  "trail-android-device",
  "trail-android-emulator",

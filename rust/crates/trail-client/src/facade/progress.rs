@@ -81,3 +81,39 @@ fn device_stage<'a>(device: &DeviceDescriptor, changing: &'a str) -> Option<&'a 
         DeviceObservedState::Stopped | DeviceObservedState::Unavailable | DeviceObservedState::Unknown => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_devices_observed_state_names_the_lifecycle_stage() {
+        let changing = "The device is booting";
+        let stage = |state, readiness| {
+            let device = DeviceDescriptor { observed_state: state, session_readiness: readiness, ..descriptor() };
+            device_stage(&device, changing)
+        };
+        use DeviceObservedState::{Started, Stopped, Transitioning};
+        assert_eq!(stage(Transitioning, SessionReadiness::NotProbed), Some(changing));
+        assert_eq!(stage(Started, SessionReadiness::Probing), Some("Connecting to the device"));
+        assert_eq!(stage(Started, SessionReadiness::Ready), Some("The device is ready"));
+        assert_eq!(stage(Started, SessionReadiness::NotProbed), Some("The device is running"));
+        assert_eq!(stage(Stopped, SessionReadiness::NotProbed), None);
+    }
+
+    fn descriptor() -> DeviceDescriptor {
+        let wire: trail_api::DeviceDescriptor = serde_json::from_value(serde_json::json!({
+            "deviceId": "device",
+            "reference": "ios-1",
+            "platform": "ios",
+            "environment": "simulator",
+            "name": "iPhone",
+            "runtime": "iOS",
+            "observedState": "started",
+            "sessionReadiness": "notProbed",
+            "observedMonotonicNanoseconds": 1,
+        }))
+        .unwrap();
+        DeviceDescriptor::try_from(wire).unwrap()
+    }
+}
