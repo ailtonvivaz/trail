@@ -142,9 +142,11 @@ internal class AndroidRunnerToolService(
           talkBack.index(root)
           val target = deepestFocusable(root, x, y, talkBack) ?: continue
           try {
-            // Android answers false for a node that already has the focus: the cursor is there.
-            if (target.isAccessibilityFocused) return true
-            return target.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+            // Android ignores a focus on the node that already has it. A finger on it makes TalkBack say it
+            // again, so the focus is let go first.
+            val wasFocused = target.isAccessibilityFocused
+            if (wasFocused) target.performAction(AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS)
+            return target.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS) || wasFocused
           } finally {
             if (target !== root) recycle(target)
           }
