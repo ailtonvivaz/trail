@@ -12,6 +12,7 @@ mod devices;
 mod location;
 mod microphone;
 mod network_events;
+mod network_sharing;
 mod network_traffic;
 mod pairing;
 mod platform_setup;
@@ -50,7 +51,10 @@ use trail_device::{
 };
 use trail_location::LocationGeoService;
 use trail_logging::{Area, LogValue, Logger};
-use trail_network::NetworkEventBroker;
+use trail_network::{
+    NetworkEventBroker, NetworkSharingListener, NetworkSharingListenerConfiguration, NetworkSharingService,
+    NetworkSharingServiceConfiguration,
+};
 use trail_runtime::{ScreenReaderState, SessionSnapshot};
 use trail_tools::{MicrophoneController, MicrophoneHooks, MicrophoneProvider, MicrophoneSelection};
 use trail_wire::DaemonHealthSnapshot;
@@ -260,6 +264,7 @@ pub struct DaemonApplication {
     location: Arc<Location>,
     network_events: Arc<NetworkEvents>,
     network_traffic: Arc<NetworkTraffic>,
+    network_sharing: Arc<NetworkSharingService>,
     captures: Arc<Captures>,
     camera: Arc<DaemonCameraController>,
     microphone: MicrophoneParts,
@@ -331,6 +336,11 @@ impl DaemonApplication {
         features.push(crashes.clone());
         let location = Arc::new(Location::new(runtime.clone(), location_geo, &product_data_directory));
         features.push(location.clone());
+        // Listening starts when the composition restores it, never here.
+        let network_sharing = NetworkSharingService::new(NetworkSharingServiceConfiguration::new(
+            product_data_directory.join("runtime").join("network-sharing"),
+            NetworkSharingListener::new(NetworkSharingListenerConfiguration::default()),
+        ));
         let traffic_configuration = NetworkTrafficConfiguration::new(
             runtime.clone(),
             network_event_broker.clone(),
@@ -383,6 +393,7 @@ impl DaemonApplication {
             location,
             network_events,
             network_traffic,
+            network_sharing,
             captures,
             camera,
             microphone,

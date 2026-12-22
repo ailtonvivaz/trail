@@ -15,10 +15,12 @@ mod input;
 mod location;
 mod microphone;
 mod network;
+mod network_sharing;
 mod pairing;
 mod perception;
 mod platform_setup;
 mod posture;
+mod remote_access;
 mod scenarios;
 mod sessions;
 mod settings;
@@ -75,12 +77,14 @@ impl OperationTable {
             devices::OPERATIONS,
             input::OPERATIONS,
             network::OPERATIONS,
+            network_sharing::OPERATIONS,
             pairing::OPERATIONS,
             perception::OPERATIONS,
             platform_setup::OPERATIONS,
             location::OPERATIONS,
             microphone::OPERATIONS,
             posture::OPERATIONS,
+            remote_access::OPERATIONS,
             scenarios::OPERATIONS,
             sessions::OPERATIONS,
             settings::OPERATIONS,

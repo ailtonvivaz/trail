@@ -1,10 +1,13 @@
 //! One operation being served: its request with the services it uses.
 
+use std::sync::Arc;
+
 use serde::de::DeserializeOwned;
 use trail_api as api;
 use trail_base::{DeviceId, TrailResult};
 use trail_daemon_application::DaemonApplication;
 use trail_device::DeviceSelectionScope;
+use trail_remote::RemoteAccessService;
 use trail_runtime::{SessionClientKind, SessionOwnerRequest};
 use trail_wire::AgentScreenReader;
 
@@ -22,6 +25,15 @@ impl Call {
 
     pub(crate) fn application(&self) -> &DaemonApplication {
         &self.services.application
+    }
+
+    pub(crate) fn remote_access(&self) -> Option<&Arc<RemoteAccessService>> {
+        self.services.remote_access.as_ref()
+    }
+
+    /// The body of an operation that may come without one.
+    pub(crate) fn optional_body<T: DeserializeOwned>(&self) -> Result<Option<T>, OperationFailure> {
+        if self.request.body.is_empty() { Ok(None) } else { self.body().map(Some) }
     }
 
     pub(crate) fn body<T: DeserializeOwned>(&self) -> Result<T, OperationFailure> {

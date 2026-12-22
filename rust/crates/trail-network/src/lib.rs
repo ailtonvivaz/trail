@@ -9,6 +9,7 @@
 
 pub mod application;
 pub mod network;
+pub mod sharing;
 mod support;
 pub mod tools;
 
@@ -59,6 +60,21 @@ pub use network::react_native::react_native_network_mapper::{
 pub use network::react_native::react_native_traffic_source::{
     ReactNativeStatusChange, ReactNativeTrafficConnect, ReactNativeTrafficRelocate, ReactNativeTrafficSource,
     ReactNativeTrafficSourceConfiguration, ReactNativeTrafficStatus,
+};
+pub use sharing::network_sharing_domains::NetworkSharingDomains;
+pub use sharing::network_sharing_listener::{
+    NetworkSharingListener, NetworkSharingListenerConfiguration, is_this_mac_only,
+};
+pub use sharing::network_sharing_page::{NetworkSharingPage, NetworkSharingSetup};
+pub use sharing::network_sharing_request::{NetworkSharingAnswer, NetworkSharingRequest, NetworkSharingTarget};
+pub use sharing::network_sharing_response::NetworkSharingResponse;
+pub use sharing::network_sharing_service::{
+    NETWORK_SHARING_PORT_IN_USE_REASON, NetworkSharingDeviceEntry, NetworkSharingInvitation, NetworkSharingIssue,
+    NetworkSharingListening, NetworkSharingNameResolver, NetworkSharingService, NetworkSharingServiceConfiguration,
+    NetworkSharingSnapshot,
+};
+pub use sharing::network_sharing_store::{
+    NetworkSharingDevice, NetworkSharingDeviceKind, NetworkSharingSettings, NetworkSharingStore,
 };
 pub use tools::network_condition_models::{NetworkCondition, NetworkConditionProfile, NetworkConditionState};
 pub use tools::network_event_models::{

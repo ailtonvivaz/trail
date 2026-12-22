@@ -29,13 +29,21 @@ impl Output {
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
     #[error("could not start {program}: {source}")]
-    Spawn { program: String, #[source] source: std::io::Error },
+    Spawn {
+        program: String,
+        #[source]
+        source: std::io::Error,
+    },
     #[error("{program} did not finish within {timeout:?}")]
     Timeout { program: String, timeout: Duration },
     #[error("{program} wrote more than {limit} bytes")]
     OutputTooLarge { program: String, limit: usize },
     #[error("reading {program} failed: {source}")]
-    Io { program: String, #[source] source: std::io::Error },
+    Io {
+        program: String,
+        #[source]
+        source: std::io::Error,
+    },
 }
 
 /// Runs `program` with `args` to completion, killing it at `timeout`, reading at most

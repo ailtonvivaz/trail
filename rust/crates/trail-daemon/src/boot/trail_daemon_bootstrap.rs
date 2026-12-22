@@ -14,6 +14,7 @@ use trail_daemon_application::DaemonApplication;
 use trail_host::paths::{TrailPaths, user_home};
 use trail_host::{DaemonInfrastructureError, DaemonProcessDetachment, TerminationSignals, current_process_id};
 use trail_logging::{Area, LogProcess, LogValue, Logger, add_log_file, install_platform_log};
+use trail_remote::RemoteListenerControlling as _;
 
 use super::{DaemonBootResources, DaemonComposition, TrailDaemonConfiguration};
 use crate::transport::{
@@ -146,6 +147,10 @@ impl TrailDaemonBootstrap {
 
         let listening = resources.clone();
         let stopping = resources.clone();
+        let restoring = composition.remote_access.clone();
+        let restoring_sharing = composition.application.network_sharing().clone();
+        let stopping_remote = composition.remote_access.clone();
+        let stopping_sharing = composition.application.network_sharing().clone();
         let transport = DaemonHostTransport::run(DaemonHostTransportOptions {
             application,
             operations: composition.operations.clone(),
@@ -165,11 +170,23 @@ impl TrailDaemonBootstrap {
                         "Daemon listening",
                         &[("port", LogValue::public(port)), ("boot", LogValue::id(&listening.daemon_boot_id))],
                     );
+                    // Remote access and network sharing left on come back once this daemon is ready.
+                    tokio::spawn(async move {
+                        if let Some(remote) = restoring {
+                            remote.service.restore().await;
+                        }
+                    });
+                    tokio::spawn(async move { restoring_sharing.restore().await });
                     Ok(())
                 })
             }),
             on_shutdown_requested: Box::new(move || {
                 Box::pin(async move {
+                    // The Runtime and the loopback listener are already down.
+                    if let Some(remote) = stopping_remote {
+                        remote.listener.stop().await;
+                    }
+                    stopping_sharing.stop_listening().await;
                     Self::report_cleanup(&stopping.cleanup());
                     LOG.notice("Daemon stopped", &[]);
                 })

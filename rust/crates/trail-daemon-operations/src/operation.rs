@@ -8,12 +8,15 @@ use serde_json::Value;
 use trail_api::ProtocolVersion;
 use trail_base::TrailError;
 use trail_daemon_application::DaemonApplication;
+use trail_remote::RemoteAccessService;
 use trail_wire::ResponseHeaders;
 
 /// What the operations work with.
 #[derive(Clone)]
 pub struct OperationServices {
     pub application: Arc<DaemonApplication>,
+    /// Trail Remote's access to this daemon; `None` when it has none.
+    pub remote_access: Option<Arc<RemoteAccessService>>,
 }
 
 /// One admitted request.

@@ -185,10 +185,7 @@ mod platform {
         if signal_probe(process_id) == Err(Errno::ESRCH) {
             return Ok(DaemonProcessIdentityLookup::NotRunning);
         }
-        Err(DaemonInfrastructureError::ProcessIdentityUnavailable {
-            process_id,
-            reason: "proc_pidinfo_failed".into(),
-        })
+        Err(DaemonInfrastructureError::ProcessIdentityUnavailable { process_id, reason: "proc_pidinfo_failed".into() })
     }
 
     pub(super) fn exists(process_id: i32) -> bool {

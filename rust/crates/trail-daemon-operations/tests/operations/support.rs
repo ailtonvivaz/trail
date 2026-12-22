@@ -173,7 +173,7 @@ impl Daemon {
         configuration.crash_evidence_providers = crash_evidence_providers;
         adjust(&mut configuration);
         let application = DaemonApplication::new(configuration);
-        let table = OperationTable::new(OperationServices { application: application.clone() });
+        let table = OperationTable::new(OperationServices { application: application.clone(), remote_access: None });
         Self { adapter, application, table, _directory: directory }
     }
 

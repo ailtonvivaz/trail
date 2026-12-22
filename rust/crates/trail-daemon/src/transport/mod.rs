@@ -1,4 +1,4 @@
-//! The daemon's loopback listener.
+//! The daemon's listeners: loopback, and Trail Remote's on the local network.
 
 mod contract_routes;
 mod daemon_call_confirmation_middleware;
@@ -13,6 +13,8 @@ mod foreign_device_channel;
 mod http_daemon_host_transport;
 mod log_follow_connection;
 mod network_event_connection;
+mod remote_connection_admission;
+mod remote_host_transport;
 mod screen_stream_connection;
 mod session_hold_connection;
 
@@ -27,3 +29,5 @@ pub use daemon_shutdown_response_barrier::*;
 pub use foreign_device_channel::ForeignChannels;
 pub use http_daemon_host_transport::DaemonWebSocketChannel;
 pub(crate) use http_daemon_host_transport::run_available_host_transport;
+pub use remote_connection_admission::*;
+pub use remote_host_transport::{RemoteHostTransport, RemoteHostTransportOptions};

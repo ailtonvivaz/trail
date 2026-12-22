@@ -1,4 +1,4 @@
-//! The daemon's HTTP/1.1 server on loopback: REST operations through the request guard, and
+//! The daemon's HTTP/1.1 server, on loopback and on Trail Remote's listener: REST operations through the request guard, and
 //! WebSocket upgrades for the channels. A request outside the contract answers `404` with an empty
 //! body; an operation the daemon does not serve answers `503 capability_unavailable` after the
 //! guard. Every routed response names the server `Trail`.
@@ -20,10 +20,10 @@ use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
-use hyper_util::rt::TokioIo;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use trail_api::ProtocolVersion;
 use trail_base::{DeviceId, OwnedTask, SharedClock, TrailError, TrailErrorCode, TrailResult, run_to_completion};
@@ -31,6 +31,12 @@ use trail_daemon_application::DaemonApplication;
 use trail_daemon_operations::{OperationBody, OperationFailure, OperationReply, OperationRequest};
 use trail_device::DeviceSelectionScope;
 use trail_logging::{Area, LogValue, Logger};
+use trail_remote::x509::read_certificate;
+use trail_remote::{
+    DaemonRemoteIdentity, DaemonRemoteRequest, DaemonRemoteRequestCaller, RemoteAccessService,
+    RemoteConnectionRegistration, RemoteConnectionRegistry,
+};
+use trail_runtime::SessionClientKind;
 use trail_stream::ScreenStreamLimits;
 use trail_wire::ResponseHeaders;
 
@@ -44,7 +50,8 @@ use super::{
     ContractOperation, ContractQueryItem, ContractRouter, DaemonCallConfirmationMiddleware,
     DaemonCallerCancellationMiddleware, DaemonHostTransportOptions, DaemonOperations,
     DaemonScreenStreamOutboundMailbox, DaemonScreenStreamOutboundSequencer, DaemonShutdownResponseBarrier,
-    DaemonShutdownResponseMiddleware, DaemonShutdownTask, DaemonTransportFailure, not_served_error,
+    DaemonShutdownResponseMiddleware, DaemonShutdownTask, DaemonTransportFailure, RemoteConnectionLimits,
+    RemoteConnectionPermit, not_served_error,
 };
 use crate::observations::DaemonObservationChannelContext;
 use crate::wire::{
@@ -170,19 +177,98 @@ fn web_socket_key(headers: &HeaderMap) -> Option<String> {
     }
 }
 
-struct ServerShared {
-    operations: Arc<dyn DaemonOperations>,
-    application: Arc<DaemonApplication>,
-    observation_channel: DaemonObservationChannelContext,
-    request_guard: DaemonRequestGuard,
-    barrier: Arc<DaemonShutdownResponseBarrier>,
-    router: ContractRouter,
-    maximum_web_socket_message_bytes: usize,
-    correlation_generator: UuidDaemonCorrelationIdGenerator,
-    clock: SharedClock,
-    stopping: watch::Receiver<bool>,
+/// What one listener serves and how it stops.
+#[derive(Clone)]
+pub(super) struct ServerShared {
+    pub(super) operations: Arc<dyn DaemonOperations>,
+    pub(super) application: Arc<DaemonApplication>,
+    pub(super) observation_channel: DaemonObservationChannelContext,
+    pub(super) request_guard: Arc<DaemonRequestGuard>,
+    pub(super) barrier: Arc<DaemonShutdownResponseBarrier>,
+    pub(super) router: Arc<ContractRouter>,
+    pub(super) maximum_web_socket_message_bytes: usize,
+    pub(super) correlation_generator: UuidDaemonCorrelationIdGenerator,
+    pub(super) clock: SharedClock,
+    /// The listener is stopping: nothing more is written on any connection.
+    pub(super) listener_stopping: watch::Receiver<bool>,
+    /// What serves with this is to end: the listener is stopping or, for the WebSocket of a paired
+    /// client, that client was revoked.
+    pub(super) stopping: watch::Receiver<bool>,
     /// Every live connection holds a clone; the listener has stopped once none is left.
-    connections: mpsc::Sender<()>,
+    pub(super) connections: mpsc::Sender<()>,
+    /// Set on Trail Remote's listener.
+    pub(super) remote: Option<Arc<RemoteServing>>,
+}
+
+/// What Trail Remote's listener asks about its clients.
+pub(super) struct RemoteServing {
+    pub(super) service: Arc<RemoteAccessService>,
+    /// The open WebSockets of each paired client.
+    pub(super) connections: Arc<RemoteConnectionRegistry>,
+    pub(super) limits: RemoteConnectionLimits,
+}
+
+/// A pairing submission is a CSR and a few short strings.
+const UNPAIRED_BODY_LIMIT: usize = 16 * 1024;
+/// Every operation a paired device may call takes a small JSON body.
+const PAIRED_BODY_LIMIT: usize = 256 * 1024;
+
+impl RemoteServing {
+    /// Who sends the requests of this connection, asked for each one: a client revoked meanwhile is
+    /// no longer paired.
+    fn caller(&self, peer: &RemotePeer) -> DaemonRemoteRequestCaller {
+        let source_address = Some(peer.permit.source().to_owned());
+        let unpaired = DaemonRemoteRequestCaller { client: None, source_address: source_address.clone() };
+        let Some(certificate) = &peer.certificate else { return unpaired };
+        let Some(certificate) = read_certificate(certificate) else {
+            LOG.debug("Remote client certificate could not be read", &[]);
+            return unpaired;
+        };
+        // TLS already checked the dates; this refuses a certificate valid for longer than the daemon
+        // issues (one from before certificates were short).
+        if !DaemonRemoteIdentity::accepts_client_validity(certificate.not_before, certificate.not_after) {
+            LOG.debug("Remote client certificate outlives the allowed validity; the device pairs again", &[]);
+            return unpaired;
+        }
+        let client = self.service.paired_client(&certificate.subject_public_key_info);
+        DaemonRemoteRequestCaller { client, source_address }
+    }
+}
+
+/// The other end of one connection to Trail Remote's listener.
+pub(super) struct RemotePeer {
+    /// The client certificate TLS verified, DER; a device that is pairing has none.
+    certificate: Option<Vec<u8>>,
+    /// The connection's place among the open ones, kept for as long as it is open.
+    permit: RemoteConnectionPermit,
+    first_request: Notify,
+}
+
+impl RemotePeer {
+    pub(super) fn new(certificate: Option<Vec<u8>>, permit: RemoteConnectionPermit) -> Self {
+        Self { certificate, permit, first_request: Notify::new() }
+    }
+
+    /// A request was decoded and its body read (or a WebSocket upgrade was): the connection is a
+    /// real client, not a stalled one.
+    fn request_received(&self) {
+        self.first_request.notify_one();
+    }
+
+    /// Resolves when no request arrives within `deadline`.
+    async fn stalled(&self, deadline: Duration, clock: &SharedClock) {
+        tokio::select! {
+            () = self.first_request.notified() => std::future::pending().await,
+            () = clock.sleep_for(deadline) => {}
+        }
+    }
+}
+
+/// A request's body: still arriving on loopback; already read, under a cap, on Trail Remote's
+/// listener.
+enum RequestBody {
+    Arriving(Incoming),
+    Read(Vec<u8>),
 }
 
 impl ServerShared {
@@ -207,7 +293,7 @@ pub(crate) async fn run_available_host_transport(options: DaemonHostTransportOpt
         on_listening,
         on_shutdown_requested,
     } = options;
-    let request_guard = DaemonRequestGuard::new(token, logger);
+    let request_guard = Arc::new(DaemonRequestGuard::new(token, logger));
     let (control, mut control_events) = mpsc::unbounded_channel::<ControlEvent>();
     let barrier_control = control.clone();
     let barrier = Arc::new(DaemonShutdownResponseBarrier::new(move |task| {
@@ -244,12 +330,14 @@ pub(crate) async fn run_available_host_transport(options: DaemonHostTransportOpt
             observation_channel,
             request_guard,
             barrier,
-            router: ContractRouter::standard(),
+            router: Arc::new(ContractRouter::standard()),
             maximum_web_socket_message_bytes: usize::try_from(maximum_web_socket_message_bytes).unwrap_or(usize::MAX),
             correlation_generator: UuidDaemonCorrelationIdGenerator,
             clock: clock.clone(),
+            listener_stopping: stopping.clone(),
             stopping,
             connections,
+            remote: None,
         });
         let listening_port = listener.local_addr().ok().map(|address| address.port());
         let (announced, accepting) = oneshot::channel();
@@ -412,7 +500,7 @@ async fn serve_connection(stream: TcpStream, shared: Arc<ServerShared>) {
     let service = service_fn(move |request: Request<Incoming>| {
         let shared = service_shared.clone();
         let first = first_request.swap(false, Ordering::Relaxed);
-        async move { Ok::<_, Infallible>(handle(shared, request, first).await) }
+        async move { Ok::<_, Infallible>(handle(shared, None, request, first).await) }
     });
     let connection =
         http1::Builder::new().title_case_headers(true).serve_connection(TokioIo::new(stream), service).with_upgrades();
@@ -428,14 +516,99 @@ async fn serve_connection(stream: TcpStream, shared: Arc<ServerShared>) {
     drop(open);
 }
 
-async fn handle(shared: Arc<ServerShared>, request: Request<Incoming>, first_request: bool) -> DaemonWireResponse {
+/// Serves the requests of one connection to Trail Remote's listener, whose TLS handshake is done.
+/// It closes when the first request takes too long or the connection stays idle.
+pub(super) async fn serve_remote_stream<S>(stream: S, shared: Arc<ServerShared>, peer: Arc<RemotePeer>)
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let open = shared.connection_guard();
+    let limits = shared.remote.as_ref().map_or_else(RemoteConnectionLimits::default, |remote| remote.limits.clone());
+    let mut stopping = shared.stopping.clone();
+    let service_shared = shared.clone();
+    let service_peer = peer.clone();
+    let first_request = AtomicBool::new(true);
+    let service = service_fn(move |request: Request<Incoming>| {
+        let shared = service_shared.clone();
+        let peer = service_peer.clone();
+        let first = first_request.swap(false, Ordering::Relaxed);
+        async move { Ok::<_, Infallible>(handle(shared, Some(peer), request, first).await) }
+    });
+    let connection = http1::Builder::new()
+        .title_case_headers(true)
+        .timer(TokioTimer::new())
+        .header_read_timeout(limits.idle_timeout)
+        .serve_connection(TokioIo::new(stream), service)
+        .with_upgrades();
+    tokio::select! {
+        served = connection => {
+            if let Err(error) = served {
+                LOG.debug("Remote connection ended with an error", &[("error", LogValue::error(&error))]);
+            }
+        }
+        () = peer.stalled(limits.first_request_deadline, &shared.clock) => {
+            LOG.debug("Remote connection closed: no request arrived in time", &[]);
+        }
+        () = until_stopping(&mut stopping) => {}
+    }
+    drop(shared);
+    drop(open);
+}
+
+/// The body of a request to Trail Remote's listener, read before anything looks at the request: the
+/// pairing operations answer devices nobody has paired yet, so it has a cap (`413`) and a deadline
+/// (`408`).
+async fn read_remote_body(
+    shared: &ServerShared,
+    limits: &RemoteConnectionLimits,
+    body: Incoming,
+    limit: usize,
+) -> Result<Vec<u8>, StatusCode> {
+    tokio::select! {
+        read = collect_body(body, limit) => read.map_err(|failure| match failure {
+            BodyFailure::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            BodyFailure::Transport => StatusCode::BAD_REQUEST,
+        }),
+        () = shared.clock.sleep_for(limits.body_read_deadline) => Err(StatusCode::REQUEST_TIMEOUT),
+    }
+}
+
+async fn handle(
+    shared: Arc<ServerShared>,
+    peer: Option<Arc<RemotePeer>>,
+    request: Request<Incoming>,
+    first_request: bool,
+) -> DaemonWireResponse {
+    let remote = shared.remote.clone().zip(peer);
+    let caller = remote.as_ref().map(|(remote, peer)| remote.caller(peer));
     if first_request && let Some(key) = web_socket_key(request.headers()) {
-        return upgrade(&shared, &key, request).await;
+        let peer = remote.map(|(_, peer)| peer);
+        // An upgrade request was decoded: no body to wait for.
+        if let Some(peer) = &peer {
+            peer.request_received();
+        }
+        let upgrading = upgrade(&shared, peer, caller.clone(), &key, request);
+        return DaemonRemoteRequest::with_caller(caller, upgrading).await;
     }
     if header_value(request.headers(), header::UPGRADE.as_str()).as_deref() == Some("websocket") {
         return redirect_upgrade(&request);
     }
-    let mut response = route(shared, request).await;
+    let (parts, body) = request.into_parts();
+    let body = match &remote {
+        None => RequestBody::Arriving(body),
+        Some((remote, peer)) => {
+            let paired = caller.as_ref().is_some_and(|caller| caller.client.is_some());
+            let limit = if paired { PAIRED_BODY_LIMIT } else { UNPAIRED_BODY_LIMIT };
+            match read_remote_body(&shared, &remote.limits, body, limit).await {
+                Ok(body) => {
+                    peer.request_received();
+                    RequestBody::Read(body)
+                }
+                Err(status) => return empty_response(status),
+            }
+        }
+    };
+    let mut response = route(shared, caller, Request::from_parts(parts, body)).await;
     response.headers_mut().insert(header::SERVER, HeaderValue::from_static("Trail"));
     response
 }
@@ -467,7 +640,11 @@ fn redirect_upgrade(request: &Request<Incoming>) -> DaemonWireResponse {
     response
 }
 
-async fn route(shared: Arc<ServerShared>, request: Request<Incoming>) -> DaemonWireResponse {
+async fn route(
+    shared: Arc<ServerShared>,
+    caller: Option<DaemonRemoteRequestCaller>,
+    request: Request<RequestBody>,
+) -> DaemonWireResponse {
     let method = request.method().as_str().to_owned();
     let path = request.uri().path().to_owned();
     let Some(route) = shared.router.route(&method, &path) else {
@@ -480,7 +657,9 @@ async fn route(shared: Arc<ServerShared>, request: Request<Incoming>) -> DaemonW
     let serving = shared.clone();
     let work = async move {
         let serving_operation = serve_operation(serving, operation, parameters, headers.clone(), request);
-        DaemonCallConfirmationMiddleware::scope(&headers, serving_operation).await
+        let confirming = DaemonCallConfirmationMiddleware::scope(&headers, serving_operation);
+        // Set inside the operation's own task: the caller does not cross into a spawned one.
+        DaemonRemoteRequest::with_caller(caller, confirming).await
     };
     let response = if DaemonCallerCancellationMiddleware::is_caller_scoped(&method, &path) {
         work.await
@@ -592,7 +771,7 @@ async fn serve_operation(
     operation: &'static ContractOperation,
     parameters: Vec<(&'static str, String)>,
     headers: HeaderMap,
-    request: Request<Incoming>,
+    request: Request<RequestBody>,
 ) -> DaemonWireResponse {
     let guard_headers = headers.clone();
     shared
@@ -619,7 +798,7 @@ async fn read_input(
     parameters: &[(&'static str, String)],
     query: Option<&str>,
     headers: &HeaderMap,
-    body: Incoming,
+    body: RequestBody,
 ) -> Result<OperationInput, DaemonHandlerFailure> {
     let path = parameters.iter().map(|(name, raw)| ((*name).to_owned(), unescape(raw))).collect();
     let query = read_query(operation.query, query)?;
@@ -640,7 +819,12 @@ async fn read_input(
             if !request_body.content_types.iter().any(|option| content_type_matches(received.as_ref(), option)) {
                 return Err(DaemonHandlerFailure::RequestMismatch);
             }
-            collect_body(body).await.map_err(|_| DaemonHandlerFailure::RequestMismatch)?
+            match body {
+                RequestBody::Read(body) => body,
+                RequestBody::Arriving(body) => {
+                    collect_body(body, usize::MAX).await.map_err(|_| DaemonHandlerFailure::RequestMismatch)?
+                }
+            }
         }
     };
     Ok(OperationInput { path, query, body })
@@ -740,11 +924,20 @@ fn content_type_matches(received: Option<&MediaType>, option: &str) -> bool {
     }
 }
 
-/// The whole body of a request.
-async fn collect_body(mut body: Incoming) -> Result<Vec<u8>, hyper::Error> {
+/// Why a request's body was not read whole.
+enum BodyFailure {
+    TooLarge,
+    Transport,
+}
+
+/// The whole body of a request, of at most `limit` bytes.
+async fn collect_body(mut body: Incoming, limit: usize) -> Result<Vec<u8>, BodyFailure> {
     let mut data = Vec::new();
     while let Some(frame) = std::future::poll_fn(|context| Pin::new(&mut body).poll_frame(context)).await {
-        if let Ok(chunk) = frame?.into_data() {
+        if let Ok(chunk) = frame.map_err(|_| BodyFailure::Transport)?.into_data() {
+            if chunk.len() > limit - data.len() {
+                return Err(BodyFailure::TooLarge);
+            }
             data.extend_from_slice(&chunk);
         }
     }
@@ -772,7 +965,7 @@ async fn answer(
         correlation_id: context.correlation_id.clone(),
         protocol_version: context.protocol_version,
         client_name: DaemonWireRequestContext::client_name(),
-        through_remote: false,
+        through_remote: DaemonRemoteRequest::caller().is_some(),
     };
     let Some(work) = shared.operations.serve(operation.operation_id, request) else {
         return Ok(error_output(shared, &not_served_error(operation.operation_id), Some(&context)));
@@ -923,10 +1116,17 @@ impl MediaType {
 
 /// Answers the WebSocket handshake of a connection's first request: `101` for a channel the guard
 /// lets through, `400` for any other target or a refusal.
-async fn upgrade(shared: &Arc<ServerShared>, key: &str, mut request: Request<Incoming>) -> DaemonWireResponse {
+async fn upgrade(
+    shared: &Arc<ServerShared>,
+    peer: Option<Arc<RemotePeer>>,
+    caller: Option<DaemonRemoteRequestCaller>,
+    key: &str,
+    mut request: Request<Incoming>,
+) -> DaemonWireResponse {
     let channel = DaemonWebSocketChannel::resolve(request.uri().path()).filter(|_| request.method() == Method::GET);
     let Some(channel) = channel else { return failed_upgrade() };
-    let selected = match shared.request_guard.authorize(request.headers()).and_then(|selected| {
+    let authorized = shared.request_guard.authorize_request(request.headers(), None, request.uri().path());
+    let selected = match authorized.and_then(|selected| {
         channel.validate(selected)?;
         Ok(selected)
     }) {
@@ -936,17 +1136,22 @@ async fn upgrade(shared: &Arc<ServerShared>, key: &str, mut request: Request<Inc
             return failed_upgrade();
         }
     };
-    let client_name =
-        DaemonWireHeaders::client_name(header_value(request.headers(), DaemonWireHeaders::CLIENT_NAME).as_deref());
+    let client_name = DaemonWireHeaders::client_name_of(request.headers());
+    let through_remote = caller.is_some();
     let upgrading = hyper::upgrade::on(&mut request);
-    let connection = shared.clone();
-    let open = shared.connection_guard();
+    let tracked =
+        RemoteConnectionRegistry::track(shared.remote.as_ref().map(|remote| &remote.connections), caller.as_ref());
+    let (connection, revocation) = ending_with(shared, tracked);
+    // The connection's place, its count and its client's revocation, until the channel ends.
+    let open = (shared.connection_guard(), peer, revocation);
     match channel {
         DaemonWebSocketChannel::Observations => {
             tokio::spawn(async move {
                 let _open = open;
                 match upgrading.await {
-                    Ok(upgraded) => run_observation_connection(connection, TokioIo::new(upgraded), selected).await,
+                    Ok(upgraded) => {
+                        run_observation_connection(connection, TokioIo::new(upgraded), selected, through_remote).await
+                    }
                     Err(error) => WEB_SOCKET_LOG.debug(
                         "Observation channel WebSocket transport failed",
                         &[("error.type", LogValue::error_type(&error))],
@@ -973,7 +1178,8 @@ async fn upgrade(shared: &Arc<ServerShared>, key: &str, mut request: Request<Inc
                 let _open = open;
                 match upgrading.await {
                     Ok(upgraded) => {
-                        run_screen_stream_connection(connection, TokioIo::new(upgraded), selected, client_name).await;
+                        let stream = TokioIo::new(upgraded);
+                        run_screen_stream_connection(connection, stream, selected, client_name, through_remote).await;
                     }
                     Err(error) => WEB_SOCKET_LOG.debug(
                         "Screen stream WebSocket transport ended with an error",
@@ -1023,6 +1229,27 @@ async fn upgrade(shared: &Arc<ServerShared>, key: &str, mut request: Request<Inc
     response
 }
 
+/// What serves a WebSocket: `shared`, also ending when the paired client it belongs to is revoked.
+/// The task that watches for that lives with the connection.
+fn ending_with(
+    shared: &Arc<ServerShared>,
+    tracked: Option<RemoteConnectionRegistration>,
+) -> (Arc<ServerShared>, Option<OwnedTask<()>>) {
+    let Some(mut tracked) = tracked else { return (shared.clone(), None) };
+    let (end, stopping) = watch::channel(false);
+    let mut listener_stopping = shared.listener_stopping.clone();
+    let watching = OwnedTask::spawn(async move {
+        tokio::select! {
+            () = until_stopping(&mut listener_stopping) => {}
+            () = tracked.ended() => {}
+        }
+        end.send_replace(true);
+        // The sender stays until the connection is done with it.
+        std::future::pending::<()>().await;
+    });
+    (Arc::new(ServerShared { stopping, ..ServerShared::clone(shared) }), Some(watching))
+}
+
 /// How an observation connection's handler ended.
 enum ObservationEnding {
     /// The client closed, or the connection ended between messages.
@@ -1036,15 +1263,19 @@ enum ObservationEnding {
 
 /// One `/v0/observations` connection: `observe.welcome` first, then the client's messages are read
 /// while the connection's single outbound queue is written.
-async fn run_observation_connection<S>(shared: Arc<ServerShared>, stream: S, selected: ProtocolVersion)
-where
+async fn run_observation_connection<S>(
+    shared: Arc<ServerShared>,
+    stream: S,
+    selected: ProtocolVersion,
+    through_remote: bool,
+) where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
     let connection_id = format!("observations-ws-{}", uuid::Uuid::new_v4());
     let limit = shared.maximum_web_socket_message_bytes;
     let mut socket = DaemonWebSocket::new(stream, limit);
     let resolver_application = shared.application.clone();
-    let options = DaemonObservationChannelWireSessionOptions::new(
+    let mut options = DaemonObservationChannelWireSessionOptions::new(
         shared.observation_channel.clone(),
         selected,
         limit,
@@ -1060,6 +1291,8 @@ where
         }),
         WEB_SOCKET_LOG,
     );
+    // Through Trail Remote's listener the daemon names the client itself.
+    options.forced_client_kind = through_remote.then(|| SessionClientKind::Remote.as_str().to_owned());
     let session = match DaemonObservationChannelWireSession::new(options) {
         Ok(session) => session,
         Err(_) => {
@@ -1142,7 +1375,7 @@ async fn run_session_hold_connection<S>(
     let limit = shared.maximum_web_socket_message_bytes;
     let socket = DaemonWebSocket::new(stream, limit);
     let channel = DaemonWebSocketChannel::SessionHolds;
-    let Some(mut socket) = own_channel(socket, channel, &shared, client_name.as_deref()).await else { return };
+    let Some(mut socket) = own_channel(socket, channel, &shared, client_name.as_deref(), false).await else { return };
     let wire = DaemonSessionHoldWireSession::new(DaemonSessionHoldWireSessionOptions {
         application: shared.application.clone(),
         connection_id: connection_id.clone(),
@@ -1179,7 +1412,7 @@ async fn run_log_follow_connection<S>(
     let limit = shared.maximum_web_socket_message_bytes;
     let socket = DaemonWebSocket::new(stream, limit);
     let channel = DaemonWebSocketChannel::LogFollows;
-    let Some(mut socket) = own_channel(socket, channel, &shared, client_name.as_deref()).await else { return };
+    let Some(mut socket) = own_channel(socket, channel, &shared, client_name.as_deref(), false).await else { return };
     let wire = DaemonLogFollowWireSession::new(DaemonLogFollowWireSessionOptions {
         application: shared.application.clone(),
         connection_id: connection_id.clone(),
@@ -1224,7 +1457,7 @@ async fn run_network_event_connection<S>(
     let limit = shared.maximum_web_socket_message_bytes;
     let socket = DaemonWebSocket::new(stream, limit);
     let channel = DaemonWebSocketChannel::NetworkEvents;
-    let Some(mut socket) = own_channel(socket, channel, &shared, client_name.as_deref()).await else { return };
+    let Some(mut socket) = own_channel(socket, channel, &shared, client_name.as_deref(), false).await else { return };
     let wire = DaemonNetworkEventWireSession::new(DaemonNetworkEventWireSessionOptions {
         application: shared.application.clone(),
         connection_id: connection_id.clone(),
@@ -1256,6 +1489,7 @@ async fn run_screen_stream_connection<S>(
     stream: S,
     selected: ProtocolVersion,
     client_name: Option<String>,
+    through_remote: bool,
 ) where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
@@ -1263,7 +1497,9 @@ async fn run_screen_stream_connection<S>(
     let limit = shared.maximum_web_socket_message_bytes;
     let socket = DaemonWebSocket::new(stream, limit);
     let channel = DaemonWebSocketChannel::ScreenStreams;
-    let Some(mut socket) = own_channel(socket, channel, &shared, client_name.as_deref()).await else { return };
+    let Some(mut socket) = own_channel(socket, channel, &shared, client_name.as_deref(), through_remote).await else {
+        return;
+    };
     let clock = shared.application.stream_clock().clone();
     let mailbox = Arc::new(DaemonScreenStreamOutboundMailbox::new(
         1,
@@ -1288,6 +1524,7 @@ async fn run_screen_stream_connection<S>(
     let mut options =
         DaemonScreenStreamWireSessionOptions::new(shared.application.clone(), connection_id.clone(), selected);
     options.client_name = client_name;
+    options.through_remote = through_remote;
     options.maximum_message_bytes = limit;
     options.logger = WEB_SOCKET_LOG;
     options.clock = clock;
@@ -1319,8 +1556,8 @@ async fn run_screen_stream_connection<S>(
             );
             close_web_socket(socket, &shared, failure.close_code(), !reader_stopped).await;
         }
-        // Once the listener stops, nothing more goes out.
-        ScreenStreamEnding::Stopped => {}
+        // Once the listener stops, nothing more goes out; a revoked client gets its close.
+        ScreenStreamEnding::Stopped => close_web_socket(socket, &shared, NORMAL_CLOSURE, false).await,
     }
 }
 
@@ -1331,14 +1568,23 @@ async fn own_channel<S>(
     channel: DaemonWebSocketChannel,
     shared: &ServerShared,
     client_name: Option<&str>,
+    through_remote: bool,
 ) -> Option<DaemonWebSocket<S>>
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
     let Some(channels) = shared.operations.foreign_channels() else { return Some(socket) };
     let mut stopping = shared.stopping.clone();
-    let owner =
-        serve_foreign_channel(&mut socket, channel, &*channels, client_name, &mut stopping, WEB_SOCKET_LOG).await;
+    let owner = serve_foreign_channel(
+        &mut socket,
+        channel,
+        &*channels,
+        client_name,
+        through_remote,
+        &mut stopping,
+        WEB_SOCKET_LOG,
+    )
+    .await;
     match owner {
         ChannelOwner::Own => Some(socket),
         ChannelOwner::Foreign(code) => {
@@ -1356,7 +1602,7 @@ async fn close_web_socket<S>(mut socket: DaemonWebSocket<S>, shared: &ServerShar
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
-    let mut stopping = shared.stopping.clone();
+    let mut stopping = shared.listener_stopping.clone();
     let closed = tokio::select! {
         biased;
         () = until_stopping(&mut stopping) => return,

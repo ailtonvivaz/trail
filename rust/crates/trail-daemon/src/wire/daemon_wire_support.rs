@@ -1,10 +1,14 @@
 //! The headers every request carries, the values a request handler reads about its request, and
 //! protocol negotiation.
 
+use hyper::header::HeaderMap;
 use percent_encoding::percent_decode_str;
 use trail_api::ProtocolVersion;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
+use trail_remote::DaemonRemoteRequest;
 use trail_runtime::SessionClientName;
+
+use super::header_value;
 
 /// The names of Trail's own headers.
 pub struct DaemonWireHeaders;
@@ -13,6 +17,20 @@ impl DaemonWireHeaders {
     pub const PROTOCOL_VERSION: &'static str = "X-Trail-Protocol-Version";
     pub const CLIENT_NAME: &'static str = "X-Trail-Client-Name";
     pub const CONFIRM: &'static str = "Trail-Confirm";
+
+    /// The name the daemon shows for the client of a request (or WebSocket upgrade). Through Trail
+    /// Remote's listener the daemon names the client itself, as it does its kind: the name the
+    /// device paired with, kept in its pairing record and shown on the Mac when it was approved
+    /// ("Ada's iPhone"), whatever the header says now. No usable name there: none (the UI says the
+    /// kind). Else the sanitized header, if any.
+    pub fn client_name_of(headers: &HeaderMap) -> Option<String> {
+        match DaemonRemoteRequest::caller() {
+            Some(caller) => {
+                SessionClientName::sanitized(caller.client.as_ref().map(|client| client.device_name.as_str()))
+            }
+            None => Self::client_name(header_value(headers, Self::CLIENT_NAME).as_deref()),
+        }
+    }
 
     /// The display name a client sent, percent-decoded and sanitized; `None` when it sent none.
     pub fn client_name(encoded: Option<&str>) -> Option<String> {

@@ -122,8 +122,7 @@ mod platform {
         let directory = destination.parent().unwrap_or_else(|| Path::new("/"));
         prepare_directory(directory)?;
         let name = destination.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        let temporary =
-            directory.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4().to_string().to_uppercase()));
+        let temporary = directory.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4().to_string().to_uppercase()));
         let file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -302,7 +301,6 @@ mod platform {
 pub fn effective_user_id() -> u32 {
     platform::effective_user_id()
 }
-
 
 #[cfg(all(test, unix))]
 mod tests {

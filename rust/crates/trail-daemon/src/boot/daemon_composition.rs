@@ -31,7 +31,9 @@ use trail_device::{DeviceState, FileDeviceRestoreLedger, HostDiskSpace, LocalNet
 use trail_host::paths::{TrailPaths, adb_server_record_file, current_executable, device_owners_directory, user_home};
 use trail_ios::{IosProvider, IosProviderConfiguration};
 use trail_logging::{Area, LogValue, Logger};
+use trail_remote::{RemoteAccessService, RemoteAccessServiceOptions, RemoteListenerControlling};
 use trail_session::SessionAdapter;
+use trail_stream::{SpawnLedger, SpawnLedgerReporter};
 use trail_tools::{MicrophoneProvider, MicrophoneProviders, ToolProvider};
 use trail_videotoolbox::VideoToolboxH264EncoderFactory;
 
@@ -39,7 +41,7 @@ use super::android_fold_model_source::AndroidFoldModelSource;
 use super::{DaemonBootResources, TrailDaemonConfiguration};
 use crate::ios::IosDevices;
 use crate::observations::{DaemonObservationChannelContext, ObservationHub, ObservationTopicRegistry};
-use crate::transport::DaemonOperations;
+use crate::transport::{DaemonOperations, RemoteHostTransport, RemoteHostTransportOptions};
 use crate::wire::ForeignWatchStreamRelay;
 
 static DEVICE_CATALOG_LOG: Logger = Logger::new(Area::Daemon, "device-catalog");
@@ -50,7 +52,28 @@ pub struct DaemonComposition {
     pub operations: Arc<dyn DaemonOperations>,
     /// What one `/v0/observations` connection serves: the daemon's hub and its topics.
     pub observation_channel: DaemonObservationChannelContext,
+    /// Trail Remote's access: off by default, a separate TLS listener with its own policy when the
+    /// user turns it on. `None` for a daemon assembled without it.
+    pub remote_access: Option<RemoteAccess>,
     _background: Vec<OwnedTask<()>>,
+}
+
+/// Trail Remote's listener and the service that turns it on.
+#[derive(Clone)]
+pub struct RemoteAccess {
+    pub service: Arc<RemoteAccessService>,
+    pub listener: Arc<RemoteHostTransport>,
+}
+
+impl RemoteAccess {
+    /// Keeps its settings, identity and paired clients in `<data>/runtime/remote-access`.
+    pub fn new(data_directory: &Path, options: RemoteHostTransportOptions) -> Self {
+        let listener = RemoteHostTransport::new(options);
+        let directory = TrailPaths::new(data_directory).runtime().join("remote-access");
+        let controlling: Arc<dyn RemoteListenerControlling> = listener.clone();
+        let service = Arc::new(RemoteAccessService::new(RemoteAccessServiceOptions::new(directory, Some(controlling))));
+        Self { service, listener }
+    }
 }
 
 struct Platforms {
@@ -145,13 +168,23 @@ impl DaemonComposition {
             system_free_disk_bytes(volume)
                 .map(|free_bytes| HostDiskSpace { free_bytes, volume: volume.display().to_string() })
         });
-        application.stream_clock = clock;
+        application.stream_clock = clock.clone();
         application.physical_device_preferences = physical_device_preferences;
         application.watch_stream_relay = Arc::new(ForeignWatchStreamRelay);
-        let mut composition = Self::assemble_with_ios(application, ios, vec![usage_follow]).await;
+        let remote_access = RemoteAccess::new(data_directory, RemoteHostTransportOptions::new(clock));
+        let mut composition =
+            Self::assemble_with_remote(application, ios, Some(remote_access), vec![usage_follow]).await;
         // Previews drawn by an older daemon are drawn again, in the background.
         let drawing = composition.application.clone();
         composition._background.push(OwnedTask::spawn(async move { drawing.refresh_stale_previews().await }));
+        // Off unless `TRAIL_SPAWN_LEDGER=1`: then one window of host spawns per minute goes to the
+        // data directory.
+        let spawn_ledger = SpawnLedgerReporter::new(
+            SpawnLedger::shared().clone(),
+            data_directory,
+            SpawnLedgerReporter::DEFAULT_WINDOW_SECONDS,
+        );
+        composition._background.push(OwnedTask::spawn(async move { spawn_ledger.run().await }));
         Ok(composition)
     }
 
@@ -164,8 +197,19 @@ impl DaemonComposition {
     /// hub, which stops with the daemon's connections. `ios` answers for the iOS devices, when there
     /// is a provider for them. `background` runs as long as the value lives.
     pub async fn assemble_with_ios(
+        configuration: DaemonApplicationConfiguration,
+        ios: Option<IosDevices>,
+        background: Vec<OwnedTask<()>>,
+    ) -> Self {
+        Self::assemble_with_remote(configuration, ios, None, background).await
+    }
+
+    /// [`Self::assemble_with_ios`] with Trail Remote's access, whose listener serves the same
+    /// operations and observations.
+    pub async fn assemble_with_remote(
         mut configuration: DaemonApplicationConfiguration,
         ios: Option<IosDevices>,
+        remote_access: Option<RemoteAccess>,
         background: Vec<OwnedTask<()>>,
     ) -> Self {
         let daemon_boot_id = configuration.runtime.daemon_boot_id().to_owned();
@@ -174,15 +218,20 @@ impl DaemonComposition {
         configuration.features.extend(ios.as_ref().map(IosDevices::feature));
         let application = DaemonApplication::new(configuration);
         application.start_device_follow().await;
-        let mut operations: Arc<dyn DaemonOperations> =
-            Arc::new(OperationTable::new(OperationServices { application: application.clone() }));
+        let mut operations: Arc<dyn DaemonOperations> = Arc::new(OperationTable::new(OperationServices {
+            application: application.clone(),
+            remote_access: remote_access.as_ref().map(|remote| remote.service.clone()),
+        }));
         let mut registry = ObservationTopicRegistry::standard(&application);
         if let Some(ios) = &ios {
             operations = ios.operations(operations, application.clone());
             registry = ios.topics(&registry);
         }
         let observation_channel = DaemonObservationChannelContext { hub, registry, daemon_boot_id };
-        Self { application, operations, observation_channel, _background: background }
+        if let Some(remote) = &remote_access {
+            remote.listener.attach(&application, &operations, &remote.service, observation_channel.clone());
+        }
+        Self { application, operations, observation_channel, remote_access, _background: background }
     }
 }
 

@@ -135,3 +135,25 @@ pub(super) fn deep_links(application: &Arc<DaemonApplication>) -> ObservationTop
         )
     })
 }
+
+/// `networkSharing` (global, state): network sharing's state (`NetworkSharingStatus` shape). Pushed
+/// by the service at each change; never read on a timer.
+pub(super) fn network_sharing(application: &Arc<DaemonApplication>) -> ObservationTopicDescriptor {
+    let application = application.clone();
+    global_state("networkSharing", move |_| {
+        let (signals, reads) = (application.clone(), application.clone());
+        signaled_feed(
+            "networkSharing",
+            None,
+            Duration::ZERO,
+            move || signals.network_sharing().changes(),
+            move || {
+                let application = reads.clone();
+                async move {
+                    let snapshot = application.network_sharing().snapshot()?;
+                    Ok(trail_wire::network_sharing_status_response(&snapshot, CORRELATION, VERSION))
+                }
+            },
+        )
+    })
+}

@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::watch;
 use tokio_tungstenite::tungstenite::Message;
+use trail_api::ClientKind;
 use trail_base::{TrailError, TrailResult};
 use trail_client::wire::DaemonSocket;
 use trail_logging::{LogValue, Logger};
@@ -53,9 +54,13 @@ impl Opening {
         Some(Self { message, device, request_id })
     }
 
-    /// The message with the device under the id the other process knows it by.
-    fn addressed_to(mut self, device: &str) -> String {
+    /// The message with the device under the id the other process knows it by. A client that came
+    /// through Trail Remote's listener is named here: the other process only sees loopback.
+    fn addressed_to(mut self, device: &str, through_remote: bool) -> String {
         self.message["deviceId"] = Value::from(device);
+        if through_remote && let Some(kind) = self.message.get_mut("clientKind") {
+            *kind = Value::from(ClientKind::Remote.as_str());
+        }
         self.message.to_string()
     }
 }
@@ -67,6 +72,7 @@ pub(super) async fn serve_foreign_channel<S>(
     channel: DaemonWebSocketChannel,
     channels: &dyn ForeignChannels,
     client_name: Option<&str>,
+    through_remote: bool,
     stopping: &mut watch::Receiver<bool>,
     logger: Logger,
 ) -> ChannelOwner
@@ -107,7 +113,7 @@ where
         }
     };
     let (mut outgoing, mut incoming) = foreign.split();
-    socket.reader.replace_peeked(WebSocketMessage::Text(opening.addressed_to(&device)));
+    socket.reader.replace_peeked(WebSocketMessage::Text(opening.addressed_to(&device, through_remote)));
     let code = tokio::select! {
         () = to_process(&mut socket.reader, &mut outgoing, logger) => NORMAL_CLOSURE,
         code = to_client(&mut incoming, &socket.writer, logger) => code,
@@ -254,7 +260,7 @@ mod tests {
             let (channel, mut stop) = (DaemonWebSocketChannel::ScreenStreams, stop);
             let (channels, logger) = (Channels { process }, Logger::new(Area::Daemon, "test"));
             let owner =
-                serve_foreign_channel(&mut socket, channel, &channels, Some("Example"), &mut stop, logger).await;
+                serve_foreign_channel(&mut socket, channel, &channels, Some("Example"), false, &mut stop, logger).await;
             (owner, socket)
         })
     }

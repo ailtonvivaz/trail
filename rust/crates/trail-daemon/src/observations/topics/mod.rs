@@ -72,6 +72,7 @@ pub(super) fn topics(application: &Arc<DaemonApplication>) -> Vec<ObservationTop
         settings::capture_settings(application),
         devices::host_readiness(application),
         settings::toolsets(application),
+        settings::network_sharing(application),
         applications::applications(application),
         tools::regional(application),
         posture::rotation_lock(application),

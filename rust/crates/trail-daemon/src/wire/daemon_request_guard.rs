@@ -2,19 +2,22 @@
 //! the protocol version, checked before any handler runs. It names the request with a correlation
 //! id and hands the handler its context.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Response, StatusCode};
 use trail_api::ProtocolVersion;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_logging::{LogValue, Logger};
+use trail_remote::DaemonRemoteRequest;
 
 use super::{
     DaemonCorrelationIdGenerating, DaemonWireBody, DaemonWireHeaders, DaemonWireProtocol, DaemonWireRequestContext,
     DaemonWireResponse, UuidDaemonCorrelationIdGenerator, wire_json,
 };
-use crate::infrastructure::{DaemonBearerToken, DaemonRequestRejection, DaemonRequestSecurityPolicy};
+use crate::infrastructure::{
+    DaemonBearerToken, DaemonRequestRejection, DaemonRequestSecurityPolicy, RemoteRequestSecurityPolicy,
+};
 
 /// The body sent when even the error envelope could not be written.
 const FALLBACK_ERROR_JSON: &str = r#"{"ok":false,"error":{"code":"internal","message":"The daemon could not encode its error response.","retryable":false,"correlationId":"wire-fallback","details":[],"causes":["internal"]}}"#;
@@ -41,8 +44,15 @@ struct GuardState {
     policy: Option<DaemonRequestSecurityPolicy>,
 }
 
+/// Which listener the guard stands in front of.
+enum GuardPolicy {
+    Loopback(Mutex<GuardState>),
+    /// Trail Remote's listener: the remote policy replaces the loopback host and token checks.
+    Remote(RemoteRequestSecurityPolicy),
+}
+
 pub struct DaemonRequestGuard {
-    state: Mutex<GuardState>,
+    policy: GuardPolicy,
     correlation_generator: Arc<dyn DaemonCorrelationIdGenerating>,
     logger: Logger,
 }
@@ -57,7 +67,8 @@ impl DaemonRequestGuard {
         logger: Logger,
         correlation_generator: Arc<dyn DaemonCorrelationIdGenerating>,
     ) -> Self {
-        Self { state: Mutex::new(GuardState { bearer_token, policy: None }), correlation_generator, logger }
+        let policy = GuardPolicy::Loopback(Mutex::new(GuardState { bearer_token, policy: None }));
+        Self { policy, correlation_generator, logger }
     }
 
     /// A guard already configured with `policy`.
@@ -66,10 +77,23 @@ impl DaemonRequestGuard {
         logger: Logger,
         correlation_generator: Arc<dyn DaemonCorrelationIdGenerating>,
     ) -> Self {
-        Self {
-            state: Mutex::new(GuardState { bearer_token: policy.bearer_token.clone(), policy: Some(policy) }),
-            correlation_generator,
-            logger,
+        let state = GuardState { bearer_token: policy.bearer_token.clone(), policy: Some(policy) };
+        Self { policy: GuardPolicy::Loopback(Mutex::new(state)), correlation_generator, logger }
+    }
+
+    /// The guard of Trail Remote's listener.
+    pub fn remote(policy: RemoteRequestSecurityPolicy, logger: Logger) -> Self {
+        let correlation_generator = Arc::new(UuidDaemonCorrelationIdGenerator);
+        Self { policy: GuardPolicy::Remote(policy), correlation_generator, logger }
+    }
+
+    /// The loopback listener's state; the remote listener has none to configure.
+    fn loopback(&self) -> TrailResult<MutexGuard<'_, GuardState>> {
+        match &self.policy {
+            GuardPolicy::Loopback(state) => Ok(state.lock().unwrap_or_else(PoisonError::into_inner)),
+            GuardPolicy::Remote(_) => {
+                Err(TrailError::new(TrailErrorCode::Internal, "The remote listener's guard has no loopback policy."))
+            }
         }
     }
 
@@ -83,7 +107,7 @@ impl DaemonRequestGuard {
             .retryable(true));
         }
         let expected_host = format!("127.0.0.1:{listening_port}");
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.loopback()?;
         if let Some(policy) = &state.policy {
             if policy.expected_host != expected_host {
                 return Err(TrailError::new(
@@ -100,7 +124,7 @@ impl DaemonRequestGuard {
     }
 
     fn validate(&self, host: Option<&str>, origin: Option<&str>, authorization: Option<&str>) -> TrailResult<()> {
-        let policy = self.state.lock().unwrap_or_else(PoisonError::into_inner).policy.clone();
+        let policy = self.loopback()?.policy.clone();
         let Some(policy) = policy else {
             return Err(TrailError::new(
                 TrailErrorCode::DaemonUnavailable,
@@ -129,6 +153,24 @@ impl DaemonRequestGuard {
         DaemonWireProtocol::negotiate(requested_protocol_version)
     }
 
+    /// [`Self::authorize`] for either listener. `operation_id` names a REST operation; `None` for a
+    /// WebSocket upgrade, which the remote policy decides by its path.
+    pub fn authorize_request(
+        &self,
+        headers: &HeaderMap,
+        operation_id: Option<&str>,
+        path: &str,
+    ) -> TrailResult<ProtocolVersion> {
+        let GuardPolicy::Remote(policy) = &self.policy else { return self.authorize(headers) };
+        policy.validate(
+            header_value(headers, header::ORIGIN.as_str()).as_deref(),
+            operation_id,
+            path,
+            DaemonRemoteRequest::caller().as_ref(),
+        )?;
+        DaemonWireProtocol::negotiate(header_value(headers, DaemonWireHeaders::PROTOCOL_VERSION).as_deref())
+    }
+
     /// Checks a request's host, origin, token and protocol version. The host is the first `Host`
     /// field, which names the request's authority; the other fields read all their values joined.
     pub fn authorize(&self, headers: &HeaderMap) -> TrailResult<ProtocolVersion> {
@@ -148,7 +190,7 @@ impl DaemonRequestGuard {
         F: Future<Output = Result<DaemonWireResponse, DaemonHandlerFailure>>,
     {
         let correlation_id = self.correlation_generator.make_correlation_id();
-        let selected = match self.authorize(headers) {
+        let selected = match self.authorize_request(headers, Some(operation_id), "") {
             Ok(selected) => selected,
             Err(error) => {
                 let normalized = normalize_server_error(DaemonHandlerFailure::Trail(error));
@@ -163,8 +205,7 @@ impl DaemonRequestGuard {
                 return self.encoded_error_response(&normalized, &correlation_id, ProtocolVersion::CURRENT);
             }
         };
-        let client_name =
-            DaemonWireHeaders::client_name(header_value(headers, DaemonWireHeaders::CLIENT_NAME).as_deref());
+        let client_name = DaemonWireHeaders::client_name_of(headers);
         let outcome = DaemonWireRequestContext::scope(correlation_id.clone(), client_name, selected, next).await;
         match outcome {
             Ok(response) => response,

@@ -27,9 +27,7 @@ mod platform {
         if getsid(None) == Ok(getpid()) {
             return Ok(());
         }
-        setsid()
-            .map(drop)
-            .map_err(|errno| DaemonInfrastructureError::io_failure("setsid", "traild", errno as i32))
+        setsid().map(drop).map_err(|errno| DaemonInfrastructureError::io_failure("setsid", "traild", errno as i32))
     }
 }
 
