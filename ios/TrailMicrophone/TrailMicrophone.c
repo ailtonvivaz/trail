@@ -7,8 +7,9 @@
 //
 // A third device, Trail No Sound, is an output that discards what it gets: a simulator routed to it
 // is silent on the Mac while the app keeps playing. It shares nothing with the other two, so playing
-// into it never makes Trail Microphone look in use. Core Audio loads the driver from
-// /Library/Audio/Plug-Ins/HAL.
+// into it never makes Trail Microphone look in use. It keeps no audio, only how loud each process
+// that plays into it is, so Trail can tell which silent simulator makes a sound. Core Audio loads the
+// driver from /Library/Audio/Plug-Ins/HAL.
 
 #include <CoreAudio/AudioServerPlugIn.h>
 #include <mach/mach_time.h>
@@ -22,6 +23,8 @@ typedef AudioObjectPropertyAddress Address;
 typedef AudioServerPlugInClientInfo Client;
 typedef AudioServerPlugInIOCycleInfo Cycle;
 enum { Plugin = kAudioObjectPlugInObject, Device, Input, Feed, Output, Silent, SilentOutput };
+// What `copyLevels` returns, on Trail No Sound.
+enum { LevelsProperty = 'tlvl' };
 enum { Rate = 48000, Delay = 2880, Capacity = 32768, Period = 512 };
 #define UID CFSTR("app.vivaz.trail.microphone")
 #define FEED_UID CFSTR("app.vivaz.trail.microphone.feed")
@@ -42,6 +45,82 @@ static Clock microphoneClock, silentClock;
 static Clock *clockOf(AudioObjectID device) { return device == Silent ? &silentClock : &microphoneClock; }
 static pthread_mutex_t lifecycle = PTHREAD_MUTEX_INITIALIZER;
 static double ticksPerFrame;
+
+// One entry per client of the silent output. Core Audio's IO thread writes the levels and any thread
+// reads them, without a lock: a window's number and its peak travel in one 64-bit value. Entries come
+// and go under `lifecycle`; a client past the last one plays the same and is not measured.
+enum { Meters = 256, WindowFrames = Rate / 10 };
+#define AUDIBLE 0.001f
+typedef struct {
+    _Atomic uint64_t client; // The client's ID plus one; 0 when free.
+    _Atomic int32_t pid;
+    _Atomic uint64_t current, previous, heard; // `heard`: host time of the last audible sample, or 0.
+} Meter;
+static Meter meters[Meters];
+static uint64_t windowAt(uint64_t host) { return (uint64_t)(host / (ticksPerFrame * WindowFrames)) & UINT32_MAX; }
+static uint64_t packed(uint64_t window, float peak) {
+    uint32_t bits;
+    memcpy(&bits, &peak, sizeof bits);
+    return window << 32 | bits;
+}
+static float peakIn(uint64_t value) {
+    uint32_t bits = (uint32_t)value;
+    float peak;
+    memcpy(&peak, &bits, sizeof peak);
+    return peak;
+}
+
+static Meter *meterOf(UInt32 client) {
+    for (size_t i = 0; i < Meters; ++i) if (meters[i].client == (uint64_t)client + 1) return &meters[i];
+    return NULL;
+}
+
+static void measure(UInt32 client, UInt32 frames, const float *samples) {
+    Meter *meter = meterOf(client);
+    if (!meter) return;
+    float peak = 0;
+    for (size_t i = 0; i < 2 * (size_t)frames; ++i) peak = fmaxf(peak, fabsf(samples[i]));
+    uint64_t now = mach_absolute_time(), window = windowAt(now), current = meter->current;
+    if (current >> 32 == window) {
+        if (peak > peakIn(current)) meter->current = packed(window, peak);
+    } else {
+        meter->previous = current;
+        meter->current = packed(window, peak);
+    }
+    if (peak >= AUDIBLE) meter->heard = now;
+}
+
+// [{pid, peak, heard}]: `peak` over the last 100 to 200 ms, `heard` in seconds since the last audible
+// sample, absent when there was none.
+static CFPropertyListRef copyLevels(void) {
+    CFMutableArrayRef levels = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+    pthread_mutex_lock(&lifecycle);
+    for (size_t i = 0; i < Meters; ++i) {
+        Meter *meter = &meters[i];
+        if (!meter->client) continue;
+        uint64_t now = mach_absolute_time(), window = windowAt(now), heard = meter->heard;
+        uint64_t values[] = { meter->current, meter->previous };
+        double peak = 0;
+        for (size_t v = 0; v < 2; ++v)
+            if (((window - (values[v] >> 32)) & UINT32_MAX) <= 1) peak = fmax(peak, peakIn(values[v]));
+        int32_t pid = meter->pid;
+        double ago = heard && now > heard ? (now - heard) / (ticksPerFrame * Rate) : 0;
+        CFMutableDictionaryRef level = CFDictionaryCreateMutable(
+            NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CFNumberRef numbers[] = {
+            CFNumberCreate(NULL, kCFNumberSInt32Type, &pid), CFNumberCreate(NULL, kCFNumberDoubleType, &peak),
+            CFNumberCreate(NULL, kCFNumberDoubleType, &ago),
+        };
+        CFDictionarySetValue(level, CFSTR("pid"), numbers[0]);
+        CFDictionarySetValue(level, CFSTR("peak"), numbers[1]);
+        if (heard) CFDictionarySetValue(level, CFSTR("heard"), numbers[2]);
+        for (size_t n = 0; n < 3; ++n) CFRelease(numbers[n]);
+        CFArrayAppendValue(levels, level);
+        CFRelease(level);
+    }
+    pthread_mutex_unlock(&lifecycle);
+    return levels;
+}
 
 static OSStatus initialize(Driver driver, AudioServerPlugInHostRef host) {
     mach_timebase_info_data_t info;
@@ -89,7 +168,9 @@ static OSStatus timestamp(Driver driver, AudioObjectID device, UInt32 client,
 
 static OSStatus supports(Driver driver, AudioObjectID device, UInt32 client,
                          UInt32 op, Boolean *yes, Boolean *inPlace) {
-    *yes = op == (device == Device ? kAudioServerPlugInIOOperationReadInput : kAudioServerPlugInIOOperationWriteMix);
+    *yes = op == (device == Device ? kAudioServerPlugInIOOperationReadInput : kAudioServerPlugInIOOperationWriteMix)
+        // Each client's own sound, before Core Audio mixes them.
+        || (device == Silent && op == kAudioServerPlugInIOOperationProcessOutput);
     *inPlace = true;
     return isDevice(device) ? noErr : kAudioHardwareBadDeviceError;
 }
@@ -102,8 +183,12 @@ static OSStatus boundary(Driver driver, AudioObjectID device, UInt32 client, UIn
 static OSStatus process(Driver driver, AudioObjectID device, AudioObjectID stream, UInt32 client,
                         UInt32 op, UInt32 frames, const Cycle *cycle, void *primary, void *secondary) {
     if (!isDevice(device) || !primary || !clockOf(device)->clients) return kAudioHardwareIllegalOperationError;
-    if (device == Silent)
-        return op == kAudioServerPlugInIOOperationWriteMix && stream == SilentOutput ? noErr : kAudioHardwareUnsupportedOperationError;
+    if (device == Silent) {
+        if (stream != SilentOutput) return kAudioHardwareUnsupportedOperationError;
+        if (op == kAudioServerPlugInIOOperationProcessOutput) measure(client, frames, primary);
+        else if (op != kAudioServerPlugInIOOperationWriteMix) return kAudioHardwareUnsupportedOperationError;
+        return noErr;
+    }
     bool write = device == Feed && op == kAudioServerPlugInIOOperationWriteMix && stream == Output;
     if (!write && (device != Device || op != kAudioServerPlugInIOOperationReadInput || stream != Input))
         return kAudioHardwareUnsupportedOperationError;
@@ -187,6 +272,19 @@ static OSStatus property(AudioObjectID id, const Address *a, UInt32 qsize, const
             case kAudioPlugInPropertyTranslateUIDToBox: NUMBER(kAudioObjectUnknown);
         }
     } else if (isDevice(id)) {
+        if (id == Silent) {
+            AudioServerPlugInCustomPropertyInfo custom = {
+                LevelsProperty, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone
+            };
+            if (a->mSelector == kAudioObjectPropertyCustomPropertyInfoList) GIVE(custom);
+            if (a->mSelector == LevelsProperty) {
+                *used = sizeof(CFPropertyListRef);
+                if (!out) return noErr;
+                if (capacity < sizeof(CFPropertyListRef)) return kAudioHardwareBadPropertySizeError;
+                *(CFPropertyListRef *)out = copyLevels();
+                return noErr;
+            }
+        }
         // The input device has only an input stream, and the other two only an output stream.
         AudioObjectPropertyScope own = id == Device ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput;
         switch (a->mSelector) {
@@ -264,8 +362,30 @@ static OSStatus create(Driver d, CFDictionaryRef props, const Client *info, Audi
     return kAudioHardwareUnsupportedOperationError;
 }
 static OSStatus destroy(Driver d, AudioObjectID id) { return kAudioHardwareUnsupportedOperationError; }
-static OSStatus client(Driver d, AudioObjectID id, const Client *info) {
-    return isDevice(id) ? noErr : kAudioHardwareBadDeviceError;
+static OSStatus addClient(Driver d, AudioObjectID id, const Client *info) {
+    if (!isDevice(id)) return kAudioHardwareBadDeviceError;
+    if (id != Silent) return noErr;
+    pthread_mutex_lock(&lifecycle);
+    for (size_t i = 0; i < Meters; ++i) {
+        Meter *meter = &meters[i];
+        if (meter->client) continue;
+        meter->pid = info->mProcessID;
+        meter->current = meter->previous = meter->heard = 0;
+        // Last: from here on the IO thread finds it.
+        meter->client = (uint64_t)info->mClientID + 1;
+        break;
+    }
+    pthread_mutex_unlock(&lifecycle);
+    return noErr;
+}
+static OSStatus removeClient(Driver d, AudioObjectID id, const Client *info) {
+    if (!isDevice(id)) return kAudioHardwareBadDeviceError;
+    if (id != Silent) return noErr;
+    pthread_mutex_lock(&lifecycle);
+    Meter *meter = meterOf(info->mClientID);
+    if (meter) meter->client = 0;
+    pthread_mutex_unlock(&lifecycle);
+    return noErr;
 }
 static OSStatus change(Driver d, AudioObjectID id, UInt64 action, void *info) {
     return kAudioHardwareUnsupportedOperationError;
@@ -289,7 +409,7 @@ static HRESULT query(void *d, REFIID iid, LPVOID *out) {
 static AudioServerPlugInDriverInterface table = {
     .QueryInterface = query, .AddRef = addRef, .Release = releaseRef,
     .Initialize = initialize, .CreateDevice = create, .DestroyDevice = destroy,
-    .AddDeviceClient = client, .RemoveDeviceClient = client,
+    .AddDeviceClient = addClient, .RemoveDeviceClient = removeClient,
     .PerformDeviceConfigurationChange = change, .AbortDeviceConfigurationChange = change,
     .HasProperty = has, .IsPropertySettable = settable, .GetPropertyDataSize = sizeOf,
     .GetPropertyData = get, .SetPropertyData = set, .StartIO = start, .StopIO = stop,

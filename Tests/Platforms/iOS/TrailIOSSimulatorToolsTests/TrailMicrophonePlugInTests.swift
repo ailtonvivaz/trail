@@ -5,7 +5,8 @@ import Testing
 @testable import TrailIOSSimulatorTools
 
 /// The driver's own code, compiled and called in this process as Core Audio calls it. Nothing is installed.
-@Suite("Trail Microphone plug-in")
+/// One at a time: every `PlugIn` is the same loaded driver, with its one set of clocks and levels.
+@Suite("Trail Microphone plug-in", .serialized)
 struct TrailMicrophonePlugInTests {
     @Test("It publishes the input, its hidden feed and a visible silent output")
     func devices() throws {
@@ -50,6 +51,33 @@ struct TrailMicrophonePlugInTests {
         #expect(try plugIn.read(from: devices[0], at: 48_000) == 0)
         try plugIn.write(0.25, to: devices[1], at: 48_000)
         #expect(try plugIn.read(from: devices[0], at: 48_000) == 0.25)
+    }
+
+    @Test("The silent output tells how loud each process is, apart from the others")
+    func silentOutputLevels() throws {
+        let plugIn = try PlugIn()
+        let silent = try plugIn.devices()[2]
+        try plugIn.start(silent)
+        defer { try? plugIn.stop(silent) }
+        let clients: [(id: UInt32, pid: pid_t)] = [(7, 701), (8, 802), (9, 903)]
+        for client in clients { try plugIn.addClient(client.id, pid: client.pid, to: silent) }
+        defer { for client in clients { try? plugIn.removeClient(client.id, from: silent) } }
+        #expect(try plugIn.levels(silent) == [.init(pid: 701, peak: 0, heard: false), .init(pid: 802, peak: 0, heard: false),
+                                              .init(pid: 903, peak: 0, heard: false)])
+
+        // Open and silent, as VoiceOver between two phrases.
+        try plugIn.play(0, as: 8, into: silent)
+        // A peak lasts 100 ms at least: play again when this process was held longer than that.
+        var levels: [PlugIn.Level] = []
+        for _ in 0..<50 where levels.first?.peak != 0.5 {
+            try plugIn.play(-0.5, as: 7, into: silent)
+            levels = try plugIn.levels(silent)
+        }
+        #expect(levels == [.init(pid: 701, peak: 0.5, heard: true), .init(pid: 802, peak: 0, heard: false),
+                                              .init(pid: 903, peak: 0, heard: false)])
+
+        try plugIn.removeClient(7, from: silent)
+        #expect(try plugIn.levels(silent).map(\.pid) == [802, 903])
     }
 }
 
@@ -129,6 +157,40 @@ private final class PlugIn {
         var value = UInt32(0)
         _ = try get(object, selector, scope, into: &value)
         return value
+    }
+
+    struct Level: Equatable {
+        var pid: Int
+        var peak: Double
+        var heard: Bool
+    }
+
+    /// The driver's own property, as `AudioObjectGetPropertyData` returns it.
+    func levels(_ device: AudioObjectID) throws -> [Level] {
+        var list: Unmanaged<CFPropertyList>?
+        _ = try get(device, 0x746C_766C /* 'tlvl' */, kAudioObjectPropertyScopeGlobal, into: &list)
+        let levels = try #require(list?.takeRetainedValue() as? [[String: Double]])
+        return try levels.map { .init(pid: Int(try #require($0["pid"])), peak: try #require($0["peak"]), heard: $0["heard"] != nil) }
+    }
+
+    func addClient(_ id: UInt32, pid: pid_t, to device: AudioObjectID) throws {
+        var info = AudioServerPlugInClientInfo(mClientID: id, mProcessID: pid, mIsNativeEndian: true, mBundleID: nil)
+        try check(table.AddDeviceClient(reference, device, &info))
+    }
+
+    func removeClient(_ id: UInt32, from device: AudioObjectID) throws {
+        var info = AudioServerPlugInClientInfo(mClientID: id, mProcessID: 0, mIsNativeEndian: true, mBundleID: nil)
+        try check(table.RemoveDeviceClient(reference, device, &info))
+    }
+
+    /// One client's own sound, before the mix.
+    func play(_ sample: Float, as client: UInt32, into device: AudioObjectID) throws {
+        var frame = SIMD2<Float>(sample, 0)
+        var cycle = AudioServerPlugInIOCycleInfo()
+        try check(table.DoIOOperation(
+            reference, device, try stream(device, kAudioObjectPropertyScopeOutput), client,
+            AudioServerPlugInIOOperation.processOutput.rawValue, 1, &cycle, &frame, nil
+        ))
     }
 
     func start(_ device: AudioObjectID) throws { try check(table.StartIO(reference, device, 0)) }
