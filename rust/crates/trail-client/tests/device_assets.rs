@@ -53,11 +53,12 @@ fn frame_descriptor() -> Value {
     })
 }
 
+/// What the daemon gets wrong in its answer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum AssetFailure {
-    WrongHeader,
-    WrongLength,
-    WrongDigest,
+    Header,
+    Length,
+    Digest,
 }
 
 async fn frame_daemon(failure: Option<AssetFailure>) -> FakeDaemon {
@@ -65,10 +66,10 @@ async fn frame_daemon(failure: Option<AssetFailure>) -> FakeDaemon {
         if !path.contains("asset") {
             return Some(Raw::json(200, &frame_descriptor()));
         }
-        let device = if failure == Some(AssetFailure::WrongHeader) { "ios-simulator:other" } else { DEVICE };
+        let device = if failure == Some(AssetFailure::Header) { "ios-simulator:other" } else { DEVICE };
         let body = match failure {
-            Some(AssetFailure::WrongLength) => vec![1, 2, 3, 4],
-            Some(AssetFailure::WrongDigest) => vec![3, 2, 1],
+            Some(AssetFailure::Length) => vec![1, 2, 3, 4],
+            Some(AssetFailure::Digest) => vec![3, 2, 1],
             _ => ASSET.to_vec(),
         };
         let headers = [
@@ -159,9 +160,9 @@ fn a_shell_without_a_session_names_neither_session_nor_generation_and_half_prove
 #[tokio::test]
 async fn mismatched_frame_asset_metadata_or_bytes_fail_closed() {
     let cases = [
-        (AssetFailure::WrongHeader, "asset.headers"),
-        (AssetFailure::WrongLength, "asset.headers"),
-        (AssetFailure::WrongDigest, "asset.integrity"),
+        (AssetFailure::Header, "asset.headers"),
+        (AssetFailure::Length, "asset.headers"),
+        (AssetFailure::Digest, "asset.integrity"),
     ];
     for (failure, field) in cases {
         let daemon = frame_daemon(Some(failure)).await;

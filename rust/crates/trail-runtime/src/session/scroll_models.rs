@@ -16,6 +16,7 @@ pub trait ScrollDirectionExt: Sized {
     /// The opposite way along the same axis. `auto` has none.
     fn reversed(self) -> Self;
     /// Whether this direction moves toward the end of the content (`ACTION_SCROLL_FORWARD`).
+    #[allow(clippy::wrong_self_convention)] // The direction is `Copy`.
     fn is_forward(self) -> bool;
 }
 

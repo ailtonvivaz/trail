@@ -1,5 +1,8 @@
 //! Still stretches, activity spans, sound metering and the clocks of an edit.
 
+// A list with one stretch is a list of ranges, not the numbers of the range.
+#![allow(clippy::single_range_in_vec_init)]
+
 use trail_runtime::*;
 
 const SECOND: u64 = 1_000_000_000;

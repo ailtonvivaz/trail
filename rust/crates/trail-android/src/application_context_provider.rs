@@ -715,11 +715,7 @@ impl AndroidActivityManagerLineParser {
     }
 
     pub fn launcher_application_id(output: &str) -> Option<String> {
-        let line = output
-            .split(['\n', '\r'])
-            .map(str::trim)
-            .filter(|line| line.find('/').is_some_and(|at| at > 0))
-            .next_back()?;
+        let line = output.split(['\n', '\r']).map(str::trim).rfind(|line| line.find('/').is_some_and(|at| at > 0))?;
         line.split_once('/').map(|(application_id, _)| application_id.to_owned())
     }
 }

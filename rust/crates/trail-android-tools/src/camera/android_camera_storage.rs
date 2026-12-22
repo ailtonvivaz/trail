@@ -181,7 +181,7 @@ impl AndroidCameraStorage {
                 removable.push(path);
             }
         }
-        videos.sort_by(|left, right| right.1.cmp(&left.1));
+        videos.sort_by_key(|video| std::cmp::Reverse(video.1));
         removable.extend(videos.into_iter().skip(recent_videos).map(|video| video.0));
         let mut first_error = None;
         for path in removable {

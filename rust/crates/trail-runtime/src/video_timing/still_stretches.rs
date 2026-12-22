@@ -65,8 +65,8 @@ impl StillStretches {
             .iter()
             .filter_map(|stretch| {
                 let length = stretch.end - stretch.start;
-                (length >= Self::MINIMUM_DURATION && length > 2 * Self::MARGIN)
-                    .then(|| stretch.start + Self::MARGIN..stretch.end - Self::MARGIN)
+                const { assert!(Self::MINIMUM_DURATION > 2 * Self::MARGIN) };
+                (length >= Self::MINIMUM_DURATION).then(|| stretch.start + Self::MARGIN..stretch.end - Self::MARGIN)
             })
             .collect()
     }

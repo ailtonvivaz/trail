@@ -276,8 +276,7 @@ async fn a_traffic_that_stops_closes_the_stream_with_its_reason() {
 
 #[tokio::test]
 async fn a_stream_that_falls_behind_reads_how_many_events_it_lost() {
-    let mut limits = NetworkEventBrokerLimits::default();
-    limits.maximum_events_per_subscriber = 1;
+    let limits = NetworkEventBrokerLimits { maximum_events_per_subscriber: 1, ..NetworkEventBrokerLimits::default() };
     let fixture = fixture_with("overflow", limits);
     fixture.activate("traffic-overflow");
     let wire = fixture.wire("network-overflow");
@@ -471,7 +470,7 @@ async fn an_answer_too_large_for_the_message_limit_fails_the_stream_and_releases
     let text = open_text(fixture.device_id().as_str(), "traffic-tiny", "request-tiny");
     let wire = fixture.wire_limited("network-tiny", text.len());
 
-    let failure = wire.receive_text(&text).await.err().expect("an answer fit the limit");
+    let failure = wire.receive_text(&text).await.expect_err("an answer fit the limit");
     assert_eq!(failure.code, TrailErrorCode::Internal);
     assert_eq!(failure.message, "Network event encoding exceeded its limit.");
     assert_eq!(fixture.only_session().refcount, 0);

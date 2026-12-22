@@ -87,7 +87,7 @@ impl TrailRemotePairingSAS {
     /// when it is not valid hex.
     pub fn bytes(hex: &str) -> Option<Vec<u8>> {
         let digits = hex.as_bytes();
-        if digits.len() % 2 != 0 {
+        if !digits.len().is_multiple_of(2) {
             return None;
         }
         digits.chunks(2).map(|pair| Some((nibble(pair[0])? << 4) | nibble(pair[1])?)).collect()

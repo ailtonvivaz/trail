@@ -66,7 +66,7 @@ fn step(kind: PlatformSetupStepKind, blocked_by: Option<PlatformSetupBlock>) -> 
 }
 
 fn entry(index: usize, reason: PlatformSetupReason, job: PlatformSetupJobState) -> PlatformSetupEntry {
-    let platform = if index % 2 == 0 { DevicePlatform::Ios } else { DevicePlatform::Android };
+    let platform = if index.is_multiple_of(2) { DevicePlatform::Ios } else { DevicePlatform::Android };
     let status = PlatformSetupStatus::ALL[index % PlatformSetupStatus::ALL.len()];
     let mut entry = PlatformSetupEntry::new(platform, status);
     entry.reason = Some(reason);
@@ -100,7 +100,8 @@ fn entry(index: usize, reason: PlatformSetupReason, job: PlatformSetupJobState) 
         in_use,
     ];
     entry.job = Some(job);
-    entry.licenses = vec![PlatformSetupLicense { id: "android-sdk-license".to_owned(), accepted: index % 2 == 0 }];
+    entry.licenses =
+        vec![PlatformSetupLicense { id: "android-sdk-license".to_owned(), accepted: index.is_multiple_of(2) }];
     entry.components = vec![
         PlatformComponentFact {
             id: "platform-tools".to_owned(),

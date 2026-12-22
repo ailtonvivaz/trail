@@ -98,7 +98,7 @@ fn pairing(state: &str) -> Value {
 
 #[test]
 fn pair_and_pairing_are_not_registered_while_the_feature_switch_is_off() {
-    assert!(!trail_mcp::toolsets::ANDROID_WIRELESS_PAIRING);
+    const { assert!(!trail_mcp::toolsets::ANDROID_WIRELESS_PAIRING) };
     for name in ["pair", "pairing"] {
         assert!(parsed(&["devices", name]).is_err(), "devices {name} must not be a command");
     }

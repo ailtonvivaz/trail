@@ -197,7 +197,7 @@ pub struct Handlers {
     /// Takes the device and the Scenario's source.
     pub start_scenario_run: Script<(String, String), TrailScenarioRunStart>,
     /// What each observation yields, by the label of the subscription.
-    pub observe: Option<Box<dyn Fn(&str) -> Observation + Send + Sync>>,
+    pub observe: Option<Observe>,
     /// A synchronization wait that never answers; it says when it started and when it was dropped.
     pub hanging_wait: Option<Arc<HangingCall>>,
 }
@@ -312,7 +312,7 @@ impl TrailMcpClient for FakeDaemon {
     }
 
     async fn start_device(&self, device_id: &str, cold_boot: bool) -> TrailClientResult<DeviceStartReceipt> {
-        self.record(Invocation::StartDevice { device_id: device_id.to_owned(), cold_boot: cold_boot });
+        self.record(Invocation::StartDevice { device_id: device_id.to_owned(), cold_boot });
         scripted(&self.handlers.start_device, device_id.to_owned())
     }
 
@@ -454,27 +454,27 @@ impl TrailMcpClient for FakeDaemon {
     }
 
     fn observe_devices(&self) -> Observations<api::DeviceListResponse> {
-        self.observed(format!("devices"), |value| model(value))
+        self.observed("devices".to_string(), model)
     }
 
     fn observe_sessions(&self) -> Observations<api::ObserveSessionsValue> {
-        self.observed(format!("sessions"), |value| model(value))
+        self.observed("sessions".to_string(), model)
     }
 
     fn observe_application_context(&self, device_id: &str) -> Observations<api::ApplicationContextResponse> {
-        self.observed(format!("applicationContext {device_id}"), |value| model(value))
+        self.observed(format!("applicationContext {device_id}"), model)
     }
 
     fn observe_location_trip(&self, device_id: &str) -> Observations<api::LocationTripStatusResponse> {
-        self.observed(format!("locationTrip {device_id}"), |value| model(value))
+        self.observed(format!("locationTrip {device_id}"), model)
     }
 
     fn observe_captures(&self) -> Observations<api::CaptureListResponse> {
-        self.observed(format!("captures"), |value| model(value))
+        self.observed("captures".to_string(), model)
     }
 
     fn observe_command_link(&self) -> Observations<api::ObserveCommandLinkValue> {
-        self.observed(format!("commandLink"), |value| model(value))
+        self.observed("commandLink".to_string(), model)
     }
 
     fn observe_camera(&self, device_id: &str) -> Observations<TrailObservedReading<api::CameraRuntimeHealthResponse>> {
@@ -953,6 +953,8 @@ pub enum Element {
     Current,
     Fail(TrailClientError),
 }
+
+type Observe = Box<dyn Fn(&str) -> Observation + Send + Sync>;
 
 /// What one subscription yields; `keep_open` stays connected after the last element.
 #[derive(Debug, Clone, Default)]

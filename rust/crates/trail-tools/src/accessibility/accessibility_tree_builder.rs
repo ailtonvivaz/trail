@@ -227,18 +227,14 @@ impl AccessibilityTreeBuilder {
         let candidates: Vec<KeyboardCandidate> = nodes
             .iter()
             .enumerate()
-            .map(|(position, node)| {
-                let mut candidate = KeyboardCandidate::default();
-                candidate.parent = node.parent_index.and_then(|parent| walk.position_by_index.get(&parent).copied());
-                candidate.is_keyboard = walk.roles[position] == AccessibilityElementRole::Keyboard;
-                candidate.is_key = walk.roles[position] == AccessibilityElementRole::Key;
-                candidate.is_window = walk.roles[position] == AccessibilityElementRole::Window;
-                candidate.is_known_control =
-                    AgentPerceptionProjector::is_known_keyboard_control(node.identifier.as_deref());
-                candidate.frame = node.frame_in_screen_points;
-                candidate.is_unnamed =
-                    [&node.label, &node.value, &node.identifier].iter().all(|text| is_blank(text.as_deref()));
-                candidate
+            .map(|(position, node)| KeyboardCandidate {
+                parent: node.parent_index.and_then(|parent| walk.position_by_index.get(&parent).copied()),
+                is_keyboard: walk.roles[position] == AccessibilityElementRole::Keyboard,
+                is_key: walk.roles[position] == AccessibilityElementRole::Key,
+                is_window: walk.roles[position] == AccessibilityElementRole::Window,
+                is_known_control: AgentPerceptionProjector::is_known_keyboard_control(node.identifier.as_deref()),
+                frame: node.frame_in_screen_points,
+                is_unnamed: [&node.label, &node.value, &node.identifier].iter().all(|text| is_blank(text.as_deref())),
             })
             .collect();
         let keyboard = CoverageRule::keyboard_members(&candidates, payload.keyboard_frame.as_ref());
@@ -404,15 +400,15 @@ impl AccessibilityTreeBuilder {
             offscreen_elements: positive(offscreen_count),
             keyboard_elements: positive(keyboard_count),
             system_elements: positive(system_count),
-            layers: (!options.layers.is_empty()).then(|| {
-                AccessibilityTreeLayer::ALL.into_iter().filter(|layer| options.layers.contains(layer)).collect()
-            }),
+            layers: (!options.layers.is_empty()).then_some(
+                AccessibilityTreeLayer::ALL.into_iter().filter(|layer| options.layers.contains(layer)).collect(),
+            ),
             filter: options.application_id.as_ref().map(|application_id| AccessibilityTreeFilterSummary {
                 application_id: application_id.clone(),
                 excluded_elements: walk.excluded,
             }),
             truncation: payload.truncation_reason.clone(),
-            geometry: include_all.then(|| payload.geometry.clone()),
+            geometry: include_all.then_some(payload.geometry),
             elements,
         }
     }

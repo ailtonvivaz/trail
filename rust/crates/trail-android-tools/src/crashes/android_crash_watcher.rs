@@ -67,7 +67,7 @@ struct Watcher {
 
 impl Watcher {
     async fn run(mut self, mut source: AndroidLogLineSource, stopped: CancellationToken) {
-        let parser = AndroidLogBackfillParser::default();
+        let parser = AndroidLogBackfillParser;
         let clock = self.clock.clone();
         let mut flush_at: Option<u64> = None;
         // One dropbox read at a time, beside the log: a slow read never holds the lines back.

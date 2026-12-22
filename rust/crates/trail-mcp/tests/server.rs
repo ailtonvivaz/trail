@@ -92,11 +92,10 @@ impl Connection {
     }
 }
 
-fn following(
-    selection: &[&str],
-    client: FakeClient,
-    script: Arc<Script>,
-) -> (Connection, Arc<Mutex<Vec<Map<String, Value>>>>) {
+/// The arguments each call arrived with.
+type Calls = Arc<Mutex<Vec<Map<String, Value>>>>;
+
+fn following(selection: &[&str], client: FakeClient, script: Arc<Script>) -> (Connection, Calls) {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let names: Vec<String> = selection.iter().map(|name| (*name).to_owned()).collect();
     let server = TrailMcpServer::following(
@@ -108,7 +107,7 @@ fn following(
     (Connection::open(server), calls)
 }
 
-fn all() -> (Connection, Arc<Mutex<Vec<Map<String, Value>>>>) {
+fn all() -> (Connection, Calls) {
     following(&["all"], FakeClient::default(), succeeding())
 }
 

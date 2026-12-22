@@ -149,8 +149,9 @@ impl InputCompletionPolicy {
         if timeout_milliseconds == 0 || timeout_milliseconds > SynchronizationLimits::MAXIMUM_TIMEOUT_MILLISECONDS {
             return Err(invalid("Synchronization timeout must be in 1...60000 milliseconds."));
         }
-        if poll_interval_milliseconds < SynchronizationLimits::MINIMUM_POLL_INTERVAL_MILLISECONDS
-            || poll_interval_milliseconds > SynchronizationLimits::MAXIMUM_POLL_INTERVAL_MILLISECONDS
+        if !(SynchronizationLimits::MINIMUM_POLL_INTERVAL_MILLISECONDS
+            ..=SynchronizationLimits::MAXIMUM_POLL_INTERVAL_MILLISECONDS)
+            .contains(&poll_interval_milliseconds)
             || poll_interval_milliseconds > timeout_milliseconds
         {
             return Err(invalid("Synchronization poll interval is outside its bounded timeout."));

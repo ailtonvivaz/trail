@@ -261,6 +261,8 @@ impl State {
     }
 
     /// Hands `event` to the parked consumer. `Err` returns it when nobody waits.
+    // The event goes back whole: boxing it would allocate on every frame that waits in the queue.
+    #[allow(clippy::result_large_err)]
     fn deliver(&mut self, event: ScreenStreamEvent) -> Result<(), ScreenStreamEvent> {
         if !self.has_waiter() {
             return Err(event);

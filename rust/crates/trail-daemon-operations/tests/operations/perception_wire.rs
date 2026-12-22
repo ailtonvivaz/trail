@@ -73,11 +73,11 @@ async fn snapshot(projection: Option<&str>, extra: bool) -> Value {
         DeviceDescriptorInit::new(device_id.clone(), "Wire iPhone", "iOS Test", DeviceObservedState::Started, 100);
     device.boot_identity = Some("wire-contract-boot".to_owned());
     let output = FakeOutputFixture::new(
-        geometry.clone(),
-        PlatformScreenshot::new(png_of(1_200, 2_400), geometry.clone(), "b".repeat(64)).unwrap(),
+        geometry,
+        PlatformScreenshot::new(png_of(1_200, 2_400), geometry, "b".repeat(64)).unwrap(),
         HashMap::from([(
             APPLICATION.to_owned(),
-            PlatformPerceptionObservation::new(APPLICATION, geometry.clone(), tree(geometry, extra)),
+            PlatformPerceptionObservation::new(APPLICATION, geometry, tree(geometry, extra)),
         )]),
     );
     let adapter = Arc::new(FakeSessionAdapter::with_fixtures(

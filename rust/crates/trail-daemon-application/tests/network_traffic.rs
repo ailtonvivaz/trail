@@ -523,7 +523,7 @@ fn connected_target() -> ReactNativeLocating {
                 target: Some(ReactNativeStatusTarget {
                     id: target.id.clone(),
                     device_name: target.device_name.clone(),
-                    capabilities: target.capabilities.clone(),
+                    capabilities: target.capabilities,
                     react_native_version: None,
                 }),
             };

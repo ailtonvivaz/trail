@@ -121,6 +121,8 @@ impl Drop for NetworkProxyEventPump {
     }
 }
 
+// One lives at a time, on its way out of the queue: boxing would allocate for every event.
+#[allow(clippy::large_enum_variant)]
 enum Delivery {
     Event(NetworkProxyObservation),
     Dropped(usize),

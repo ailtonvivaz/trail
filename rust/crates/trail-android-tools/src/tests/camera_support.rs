@@ -220,10 +220,12 @@ impl AndroidEmulatorControlling for CameraControl {
     }
 }
 
+type BlockedInvocation = Option<oneshot::Sender<BTreeMap<String, String>>>;
+
 /// A control whose `environment()` blocks until the test resumes that invocation.
 #[derive(Default)]
 pub(super) struct BarrierControl {
-    blocked: Mutex<Vec<Option<oneshot::Sender<BTreeMap<String, String>>>>>,
+    blocked: Mutex<Vec<BlockedInvocation>>,
     started: Notify,
 }
 

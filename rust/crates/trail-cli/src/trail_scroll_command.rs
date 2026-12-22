@@ -64,15 +64,15 @@ impl ScrollCommand {
                 )
             })?),
         };
-        let mut options = ScrollOptions::default();
-        options.application_id = self.app.clone();
-        options.until = until;
-        options.direction = direction;
-        options.within = within;
-        options.max_swipes = self.max_swipes;
-        options.timeout_milliseconds = timeout;
-        options.expect_screen_reader = expect_screen_reader;
-        Ok(ScrollRequest::new(options)?)
+        Ok(ScrollRequest::new(ScrollOptions {
+            application_id: self.app.clone(),
+            until,
+            direction,
+            within,
+            max_swipes: self.max_swipes,
+            timeout_milliseconds: timeout,
+            expect_screen_reader,
+        })?)
     }
 
     /// The target, or `None` for one page. `--until` and `--text` need a target to talk about.

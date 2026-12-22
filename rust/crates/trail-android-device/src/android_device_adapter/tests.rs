@@ -602,7 +602,7 @@ async fn an_unlocked_phone_gets_a_runner_on_its_route_and_the_generation_follows
 
     let connection = rig.open(&device, 1, "s1").await;
     assert_eq!(*lock(&rig.opener.serials), [SERIAL]);
-    assert_eq!(*lock(&rig.opener.devices), [device.device_id.clone()]);
+    assert_eq!(*lock(&rig.opener.devices), std::slice::from_ref(&device.device_id));
     assert_eq!(*lock(&rig.installer.installed), [SERIAL]);
     assert_eq!(lock_state(&connection).await, DeviceLockState::Unlocked);
     assert_eq!(rig.power().await, Some(DeviceObservedState::Started));

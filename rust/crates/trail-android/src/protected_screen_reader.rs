@@ -185,7 +185,7 @@ pub fn windows(text: &str) -> Vec<Window> {
 /// apps open through KeyguardManager. AOSP class names, stable on the Emulator's images.
 pub fn is_credential_confirmation(window_name: &str) -> bool {
     let Some((_, activity)) = window_name.split_once('/') else { return false };
-    let class_name = activity.split('.').filter(|part| !part.is_empty()).next_back().unwrap_or("");
+    let class_name = activity.split('.').rfind(|part| !part.is_empty()).unwrap_or("");
     class_name.starts_with("ConfirmLock") || class_name.starts_with("ConfirmDeviceCredential")
 }
 

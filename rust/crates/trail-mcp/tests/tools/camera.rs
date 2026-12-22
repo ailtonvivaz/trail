@@ -310,7 +310,8 @@ fn the_camera_tools_publish_closed_discriminated_schemas() {
 
 #[tokio::test]
 async fn png_jpeg_and_absent_previews_are_projected_without_duplicating_bytes() {
-    let cases: [(Option<(&str, &[u8])>, &str); 3] = [
+    type Preview = Option<(&'static str, &'static [u8])>;
+    let cases: [(Preview, &str); 3] = [
         (Some(("png", &[0x89, 0x50, 0x4E, 0x47])), "jpeg"),
         (Some(("jpeg", &[0xFF, 0xD8, 0xFF, 0xD9])), "png"),
         (None, "png"),

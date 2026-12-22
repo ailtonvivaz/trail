@@ -474,7 +474,7 @@ async fn silence_sets_the_runner_with_no_audio_and_does_not_observe() {
     let fixture = Fixture::new();
     fixture.apply(MicrophoneSelection::of("silence", Some(APP))).await.unwrap();
     let set = format!("set {APP} 0 once");
-    assert_eq!(fixture.channel.calls(), [set.clone()]);
+    assert_eq!(fixture.channel.calls(), std::slice::from_ref(&set));
     fixture.stop().await.unwrap();
     assert_eq!(fixture.channel.calls(), [set, "clear".to_owned()]);
 }

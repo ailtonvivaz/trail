@@ -301,10 +301,10 @@ async fn replace(data: &[u8], file: &Path) -> std::io::Result<()> {
         Ok(()) => tokio::fs::rename(&partial, file).await,
         Err(error) => Err(error),
     };
-    if renamed.is_err() {
-        if let Err(error) = tokio::fs::remove_file(&partial).await {
-            LOG.debug("A partial network export stayed behind.", &[("error", LogValue::private(&error))]);
-        }
+    if renamed.is_err()
+        && let Err(error) = tokio::fs::remove_file(&partial).await
+    {
+        LOG.debug("A partial network export stayed behind.", &[("error", LogValue::private(&error))]);
     }
     renamed
 }

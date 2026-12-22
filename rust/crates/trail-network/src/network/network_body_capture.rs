@@ -149,7 +149,7 @@ fn filename(content_disposition: Option<&str>) -> Option<String> {
 
 fn filename_of_url(url: Option<&str>) -> Option<String> {
     let components = UrlComponents::parse(url?)?;
-    let last = components.percent_encoded_path.split('/').filter(|segment| !segment.is_empty()).last()?;
+    let last = components.percent_encoded_path.split('/').rfind(|segment| !segment.is_empty())?;
     Some(removing_percent_encoding(last).unwrap_or_else(|| last.to_owned()))
 }
 

@@ -308,7 +308,7 @@ impl DaemonNetworkEventWireSession {
                         stream_id: &identity.stream_id,
                         device_id: identity.session.device_id.as_str(),
                         traffic_id: &identity.traffic_id,
-                        event: &*event,
+                        event: &event,
                     };
                     return self.encode(&event, false).map(Some);
                 }

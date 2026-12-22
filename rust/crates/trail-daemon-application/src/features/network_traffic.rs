@@ -704,7 +704,7 @@ impl DaemonNetworkTrafficController {
         enum Stop {
             Nothing,
             Await,
-            CleanUp(ActiveTraffic),
+            CleanUp(Box<ActiveTraffic>),
         }
         let stop = self.change(device_id, |state| match state.entries.get(device_id).cloned() {
             None => Stop::Nothing,
@@ -719,7 +719,7 @@ impl DaemonNetworkTrafficController {
                 let mut stopping = traffic.state.clone();
                 stopping.lifecycle = NetworkTrafficLifecycle::Stopping;
                 state.entries.insert(device_id.clone(), Entry::Transition(stopping));
-                Stop::CleanUp(traffic)
+                Stop::CleanUp(Box::new(traffic))
             }
         });
         match stop {
@@ -729,7 +729,7 @@ impl DaemonNetworkTrafficController {
                 off
             }
             Stop::CleanUp(traffic) => {
-                let reason = self.clean_up(traffic, NetworkEventStreamCloseReason::TrafficStopped).await;
+                let reason = self.clean_up(*traffic, NetworkEventStreamCloseReason::TrafficStopped).await;
                 self.remove(device_id);
                 NetworkTrafficState { reason, ..off }
             }

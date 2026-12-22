@@ -78,7 +78,7 @@ impl PlatformSetupJobStore {
                 LOG.warning(
                     "Platform setup jobs could not be read; starting without them",
                     &[
-                        ("path", LogValue::private(&self.file.display().to_string())),
+                        ("path", LogValue::private(self.file.display().to_string())),
                         ("reason", LogValue::private(&reason)),
                     ],
                 );

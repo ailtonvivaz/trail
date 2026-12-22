@@ -44,7 +44,7 @@ impl PerceptionSnapshotBuilder {
         }
         let reason = observation.truncation_reason.as_deref().and_then(non_blank).map(str::to_owned);
         if observation.truncated {
-            if !reason.as_ref().is_some_and(|r| r.len() <= perception_limits::MAXIMUM_TEXT_BYTES) {
+            if reason.as_ref().is_none_or(|r| r.len() > perception_limits::MAXIMUM_TEXT_BYTES) {
                 return Err(mismatch("Truncated perception must include a bounded reason."));
             }
         } else if reason.is_some() {
@@ -112,7 +112,7 @@ impl PerceptionSnapshotBuilder {
 
 fn validate(node: &PlatformPerceptionNode) -> TrailResult<()> {
     let mismatch = |message| Err(TrailError::new(TrailErrorCode::ProtocolMismatch, message));
-    if !non_blank(&node.platform_role).is_some_and(|r| r.len() <= perception_limits::MAXIMUM_PLATFORM_ROLE_BYTES) {
+    if non_blank(&node.platform_role).is_none_or(|r| r.len() > perception_limits::MAXIMUM_PLATFORM_ROLE_BYTES) {
         return mismatch("Perception platform roles must be bounded and non-empty.");
     }
     let texts = [&node.accessibility_identifier, &node.label, &node.title, &node.value, &node.placeholder];

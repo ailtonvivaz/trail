@@ -18,7 +18,8 @@ const APPLICATION: &str = "com.example.Sample";
 
 fn description(android: bool) -> Value {
     let all = json!(["image", "video", "webcam"]);
-    let description = if android {
+
+    if android {
         json!({
             "supportedSources": all,
             "requiresColdBoot": ["video", "webcam"],
@@ -56,8 +57,7 @@ fn description(android: bool) -> Value {
             "runtime": { "state": "off" },
             "warnings": [],
         })
-    };
-    description
+    }
 }
 
 fn mutation(device_id: &str, android: bool) -> Value {

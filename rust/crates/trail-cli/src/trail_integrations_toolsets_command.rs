@@ -82,10 +82,11 @@ enum ToolsetsChange {
 impl ToolsetsChange {
     fn new(enable: &[String], disable: &[String], only: &[String]) -> Result<Self, CommandFailure> {
         let refused = |message: &str| Err(CommandFailure::Usage(message.to_owned()));
-        if !only.is_empty() && !(enable.is_empty() && disable.is_empty()) {
+        let changes_some = !enable.is_empty() || !disable.is_empty();
+        if !only.is_empty() && changes_some {
             return refused("--only cannot be combined with --enable or --disable.");
         }
-        if only.is_empty() && enable.is_empty() && disable.is_empty() {
+        if only.is_empty() && !changes_some {
             return refused("Name what to change: --enable <id>, --disable <id> or --only <id>.");
         }
         if !only.is_empty() {

@@ -34,7 +34,7 @@ impl AndroidRunnerAccessibilityToolsConnection for AccessibilityRunner {
     ) -> TrailResult<AndroidRunnerAccessibilitySnapshot> {
         *self.tree_bounds.lock().unwrap() = Some((maximum_node_count, maximum_depth));
         Ok(AndroidRunnerAccessibilitySnapshot {
-            geometry: self.geometry.clone(),
+            geometry: self.geometry,
             nodes: self.nodes.clone(),
             application_id: None,
             truncation_reason: None,
@@ -49,7 +49,7 @@ impl AndroidRunnerAccessibilityToolsConnection for AccessibilityRunner {
     ) -> TrailResult<AndroidRunnerAccessibilityHitTest> {
         *self.hit_point.lock().unwrap() = Some(point);
         *self.tree_bounds.lock().unwrap() = Some((maximum_node_count, maximum_depth));
-        Ok(AndroidRunnerAccessibilityHitTest { geometry: self.geometry.clone(), node: self.nodes.last().cloned() })
+        Ok(AndroidRunnerAccessibilityHitTest { geometry: self.geometry, node: self.nodes.last().cloned() })
     }
 }
 

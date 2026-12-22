@@ -587,10 +587,10 @@ async fn echoing_input_daemon() -> (FakeDaemon, Arc<Mutex<Vec<Value>>>) {
         let Ok((mut stream, _)) = listener.accept().await else { return };
         let mut buffer = Vec::new();
         let body: Value = loop {
-            if let Some(end) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
-                if let Ok(body) = serde_json::from_slice(&buffer[end + 4..]) {
-                    break body;
-                }
+            if let Some(end) = buffer.windows(4).position(|window| window == b"\r\n\r\n")
+                && let Ok(body) = serde_json::from_slice(&buffer[end + 4..])
+            {
+                break body;
             }
             let mut chunk = [0; 4096];
             match stream.read(&mut chunk).await {

@@ -119,7 +119,7 @@ fn downloaded_skins(skin: &str, root: &Path) -> Vec<PathBuf> {
             (written.unwrap_or(SystemTime::UNIX_EPOCH), folder)
         })
         .collect();
-    dated.sort_by(|one, other| other.0.cmp(&one.0));
+    dated.sort_by_key(|one| std::cmp::Reverse(one.0));
     dated.into_iter().map(|(_, folder)| folder).collect()
 }
 

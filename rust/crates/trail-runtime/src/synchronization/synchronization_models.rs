@@ -104,8 +104,9 @@ impl InputCompletionPolicy {
             return Err(invalid("Synchronization timeout must be in 1...60000 milliseconds."));
         }
         let poll = policy.poll_interval_milliseconds;
-        if !(poll >= synchronization_limits::MINIMUM_POLL_INTERVAL_MILLISECONDS
-            && poll <= synchronization_limits::MAXIMUM_POLL_INTERVAL_MILLISECONDS
+        if !((synchronization_limits::MINIMUM_POLL_INTERVAL_MILLISECONDS
+            ..=synchronization_limits::MAXIMUM_POLL_INTERVAL_MILLISECONDS)
+            .contains(&poll)
             && poll <= timeout)
         {
             return Err(invalid("Synchronization poll interval is outside its bounded timeout."));

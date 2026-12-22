@@ -121,7 +121,7 @@ fn has_detail(error: &TrailError, key: &str) -> bool {
 #[test]
 fn grounding_says_whether_its_snapshot_shows_the_keyboard() {
     let field = n(TextField, (0.0, 100.0, 400.0, 40.0)).id("field");
-    let without = snapshot(&[field.clone()]);
+    let without = snapshot(std::slice::from_ref(&field));
     let with = snapshot(&[field, n(Key, (0.0, 600.0, 40.0, 40.0)).label("q")]);
     assert_eq!(ElementQueryResolver::keyboard_shown(&without), Some(false));
     assert_eq!(ElementQueryResolver::keyboard_shown(&with), Some(true));

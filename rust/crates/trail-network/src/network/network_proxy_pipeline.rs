@@ -377,7 +377,7 @@ async fn intercept(
         Ok(tls) => {
             LOG.debug(
                 "Network proxy installed TLS for a tunnel",
-                &[("flow", LogValue::id(&flow_id)), ("host", LogValue::private(&target.host))],
+                &[("flow", LogValue::id(flow_id)), ("host", LogValue::private(&target.host))],
             );
             Some(Box::new(tls))
         }

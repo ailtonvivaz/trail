@@ -481,8 +481,7 @@ impl CoverageRule {
             own_bar = structure.parent[current];
         }
         // Skip the element's own subtree: its content is the element.
-        for later in structure.subtree_end[index]..items.len() {
-            let candidate = &items[later];
+        for (later, candidate) in items.iter().enumerate().skip(structure.subtree_end[index]) {
             if (candidate.acts || candidate.bar) && holds(candidate) && !own_bar.is_some_and(|bar| is_drawn(bar, later))
             {
                 return Some(later);
