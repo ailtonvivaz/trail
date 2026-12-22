@@ -34,6 +34,11 @@ protocol DesktopScreenReaderServicing: Sendable {
         deviceID: String,
         command: ScreenReaderCommand
     ) async throws -> ScreenReaderCommandResult
+    /// Moves the reader's cursor to an element or a point.
+    func moveScreenReaderCursor(
+        deviceID: String,
+        to target: ScreenReaderCursorTarget
+    ) async throws -> ScreenReaderCommandResult
     func readScreenReader(
         deviceID: String,
         _ read: ScreenReaderReadKind,
@@ -74,6 +79,13 @@ extension DesktopScreenReaderServicing {
     func performScreenReaderCommand(
         deviceID: String,
         command: ScreenReaderCommand
+    ) async throws -> ScreenReaderCommandResult {
+        throw Self.screenReaderUnavailable
+    }
+
+    func moveScreenReaderCursor(
+        deviceID: String,
+        to target: ScreenReaderCursorTarget
     ) async throws -> ScreenReaderCommandResult {
         throw Self.screenReaderUnavailable
     }
@@ -147,6 +159,13 @@ extension TrailDesktopService: DesktopScreenReaderServicing {
         command: ScreenReaderCommand
     ) async throws -> ScreenReaderCommandResult {
         try await client.performScreenReaderCommand(deviceID: deviceID, command: command)
+    }
+
+    func moveScreenReaderCursor(
+        deviceID: String,
+        to target: ScreenReaderCursorTarget
+    ) async throws -> ScreenReaderCommandResult {
+        try await client.moveScreenReaderCursor(deviceID: deviceID, to: target)
     }
 
     func readScreenReader(

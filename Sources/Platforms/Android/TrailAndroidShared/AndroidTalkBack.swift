@@ -214,6 +214,11 @@ package struct AndroidTalkBackSettings: Codable, Sendable, Hashable {
         return copy
     }
 
+    /// Whether these settings leave a TalkBack running.
+    package var enablesTalkBack: Bool {
+        accessibilityEnabled == "1" && Self.services(enabledAccessibilityServices).contains(where: Self.isTalkBack)
+    }
+
     /// Any known TalkBack build's service: only one TalkBack runs at a time.
     static func isTalkBack(_ component: String) -> Bool {
         AndroidTalkBackVariant.owning(component: component) != nil
@@ -350,6 +355,8 @@ package enum AndroidTalkBackCursorMove: Sendable, Hashable {
 package protocol AndroidScreenReaderConnection: DeviceSessionConnection {
     /// A fresh read (the cache is dropped first).
     func talkBackObservationNow() async throws -> AndroidTalkBackObservation
+    /// On as read moments ago, so quick commands do not each wait for a read; off is always read again.
+    func talkBackObservationForCommand() async throws -> AndroidTalkBackObservation
     func talkBackSettings() async throws -> AndroidTalkBackSettings
     /// Grants `variant` its notification permission before it starts: granting it while TalkBack
     /// runs turns TalkBack off (measured on API 36).
@@ -369,4 +376,10 @@ package protocol AndroidScreenReaderConnection: DeviceSessionConnection {
     /// The system's Back key, for the reader's escape where its keymap has no chord for it (the
     /// Enhanced keymap); Back is the system's, TalkBack does not need to see it.
     func sendSystemBack() async throws
+}
+
+package extension AndroidScreenReaderConnection {
+    func talkBackObservationForCommand() async throws -> AndroidTalkBackObservation {
+        try await talkBackObservationNow()
+    }
 }

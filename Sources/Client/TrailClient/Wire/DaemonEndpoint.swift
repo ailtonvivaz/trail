@@ -22,7 +22,15 @@ struct DaemonEndpoint: Sendable, Hashable {
     var clientName: String? = nil
 
     /// The session REST calls and WebSockets go through.
-    var urlSession: URLSession { transport?.standard ?? .shared }
+    var urlSession: URLSession { transport?.standard ?? Self.loopbackSession }
+
+    /// A screen reader command keeps its connection until the phrase it caused is heard. With the
+    /// system's six per host, quick commands would hold back every other request to the daemon.
+    private static let loopbackSession: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.httpMaximumConnectionsPerHost = 32
+        return URLSession(configuration: configuration)
+    }()
 
     /// Adds the loopback bearer token, when there is one.
     func authorize(_ request: inout URLRequest) {

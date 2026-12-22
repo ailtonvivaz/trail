@@ -278,6 +278,11 @@ extension AndroidDeviceSessionConnection:
         return try await observeTalkBack()
     }
 
+    package func talkBackObservationForCommand() async throws -> AndroidTalkBackObservation {
+        let recent = try await observeTalkBack()
+        return recent.enabled ? recent : try await talkBackObservationNow()
+    }
+
     package func talkBackSettings() async throws -> AndroidTalkBackSettings {
         try AndroidTalkBackSettings(
             shellOutput: await runScreenReaderShell(AndroidTalkBackSettings.readScript, operation: "android-talkback-settings")

@@ -5,16 +5,16 @@ import TrailMedia
 import TrailGestureGeometry
 import TrailMirror
 
-// Multi-finger input on the mirror, as Xcode's Simulator does it:
+// Multi-finger input on the mirror:
 //  - ⌥ shows two finger markers mirrored through the screen's center (a small crosshair marks it); dragging with
 //    ⌥ held is a pinch / rotation, the cursor being finger 0;
-//  - ⌥⇧ freezes the pair's current offset and moves both fingers together; releasing ⇧ with ⌥ held makes the
-//    pair's midpoint the new center;
 //  - ⌥ + 2…5 (the key never reaches the device) is a row of that many fingers side by side, centered on the
 //    cursor (hidden): click = tap, drag = the fingers moving together;
 //  - trackpad `magnify` / `rotate` over the mirror is a two-finger pinch / rotation at the cursor, with the real
 //    positions of the two trackpad touches;
 //  - ⌥ + mouse wheel is a pinch zoom around the cursor (ends ~250 ms after the last tick).
+// ⌥ starts these alone: with any other modifier it is another shortcut (⌃⌥ is the screen reader's). A drag that
+// runs follows the key that started it: an extra one changes nothing, and releasing ⌥ lifts the fingers.
 // Fingers live in the device's upright normalized space (0...1), the space `ScreenPointerPump` takes; the surface's
 // geometry maps them to and from view points.
 
@@ -77,13 +77,8 @@ final class MirrorMultiTouchFingers {
             bump()
         }
     }
-    var shiftHeld = false { didSet { bump() } }
     /// The cursor over the device screen, device-normalized; nil off it.
     var hover: CGPoint? { didSet { bump() } }
-    /// The ⌥ mirror's center; the screen's center until ⌥⇧ is released with ⌥ held.
-    var center = CGPoint(x: 0.5, y: 0.5) { didSet { bump() } }
-    /// ⌥⇧: the second finger's offset from the first (normalized), frozen when ⇧ went down; nil is the mirror.
-    var frozenOffset: CGPoint? { didSet { bump() } }
     /// A ⌥ drag is running.
     var isDragging = false
     /// ⌥ + 2…5: that many fingers in a row side by side; nil, ⌥ alone, is the Xcode pair. Cleared when ⌥ is released.
@@ -98,6 +93,11 @@ final class MirrorMultiTouchFingers {
     static let rowSpreadDuration = 0.22
     /// The pinch's ring splitting into the fingers: slower than the ⌥ spread, the fingers are already moving.
     static let cursorSplitDuration = 0.35
+
+    /// Whether these keys ask for the ⌥ fingers: ⌥ alone to start, and ⌥ with whatever else while a drag runs.
+    nonisolated static func showsFingers(_ flags: NSEvent.ModifierFlags, isDragging: Bool) -> Bool {
+        isDragging ? flags.contains(.option) : flags.intersection([.command, .control, .option, .shift]) == .option
+    }
 
     /// The ⌥ markers are over the mirror (or a ⌥ drag runs).
     var claimsPointer: Bool { (optionHeld && hover != nil) || isDragging }
@@ -136,7 +136,7 @@ final class MirrorMultiTouchFingers {
     /// The fingers for the cursor at `point` (device-normalized). The pair: the cursor's own finger first. The row:
     /// centered on the cursor, which is hidden.
     func touchPoints(at point: CGPoint) -> [CGPoint] {
-        guard let count = rowCount else { return [point, partner(of: point)] }
+        guard let count = rowCount else { return [point, mirror(of: point)] }
         // As a hand puts them down, the same layout as the CLI/MCP `--fingers` (core), on the screen's own shape.
         let aspect = geometry.screenAspect().flatMap { $0 > 0 && $0.isFinite ? $0 : nil } ?? {
             let size = screenViewSize
@@ -147,15 +147,9 @@ final class MirrorMultiTouchFingers {
         }
     }
 
-    /// Where the second finger is for the first at `point`: reflected through the center (⌥), or at the frozen
-    /// offset (⌥⇧).
-    func partner(of point: CGPoint) -> CGPoint {
-        if let d = frozenOffset { return CGPoint(x: point.x + d.x, y: point.y + d.y) }
-        return mirror(of: point)
-    }
-
+    /// Where the pair's second finger is for the first at `point`: reflected through the screen's center.
     func mirror(of point: CGPoint) -> CGPoint {
-        CGPoint(x: 2 * center.x - point.x, y: 2 * center.y - point.y)
+        CGPoint(x: 1 - point.x, y: 1 - point.y)
     }
 
     private static func describe(_ points: [CGPoint]) -> String {
@@ -295,7 +289,7 @@ final class MirrorMultiTouchFingers {
         // The ⌥ markers and the center, only while no finger runs and the cursor is over the mirror.
         guard optionHeld, trails.isEmpty, let hover, let hoverView = geometry.viewPoint(hover) else { return }
         let spread = rowSpread(at: time)
-        if frozenOffset == nil, rowCount == nil, let centerView = geometry.viewPoint(center) {
+        if rowCount == nil, let centerView = geometry.viewPoint(CGPoint(x: 0.5, y: 0.5)) {
             cg.saveGState()
             cg.setAlpha(spread)
             Self.drawCrosshair(in: cg, at: centerView, unit: unit)
@@ -375,7 +369,7 @@ private struct MirrorMultiTouchOverlay: View {
 }
 
 /// An empty view that never takes a hit and listens (local monitor; events pass through, except ⌥ + 2…5) to
-/// ⌥/⇧, the mouse and the trackpad's pinch and rotation, for the fingers of its overlay.
+/// ⌥, the mouse and the trackpad's pinch and rotation, for the fingers of its overlay.
 private struct MirrorMultiTouchEventView: NSViewRepresentable {
     let fingers: MirrorMultiTouchFingers
     let geometry: MirrorMultiTouchGeometry
@@ -523,7 +517,7 @@ private struct MirrorMultiTouchEventView: NSViewRepresentable {
                 heldDigitKeyCode = nil
             }
             guard event.type == .keyDown, let view, event.window === view.window,
-                  event.modifierFlags.intersection([.command, .control, .option]) == .option,
+                  event.modifierFlags.intersection([.command, .control, .option, .shift]) == .option,
                   let key = event.charactersIgnoringModifiers, let count = Int(key), (2 ... 5).contains(count)
             else { return false }
             if fingers.isDragging || pinch != nil {
@@ -546,7 +540,6 @@ private struct MirrorMultiTouchEventView: NSViewRepresentable {
             DesktopLog.runtime.debug("Multi-touch row fingers=\(count, privacy: .public)")
             heldDigitKeyCode = event.keyCode
             fingers.rowCount = count
-            fingers.frozenOffset = nil
             syncCursor()
             return true
         }
@@ -573,8 +566,7 @@ private struct MirrorMultiTouchEventView: NSViewRepresentable {
             }
             let enabled = fingers.sink.canTouch()
             let flags = event.modifierFlags
-            fingers.optionHeld = flags.contains(.option) && enabled
-            fingers.shiftHeld = flags.contains(.shift)
+            fingers.optionHeld = enabled && MirrorMultiTouchFingers.showsFingers(flags, isDragging: fingers.isDragging)
 
             let point = cursor(in: view, of: window)
             let onScreen = view.bounds.contains(point) ? fingers.geometry.devicePoint(point) : nil
@@ -583,25 +575,7 @@ private struct MirrorMultiTouchEventView: NSViewRepresentable {
             // A drag that leaves the screen keeps its last point on it.
             let n = onScreen ?? (fingers.isDragging ? fingers.lastDevicePoint : nil)
 
-            if !fingers.optionHeld {
-                fingers.center = CGPoint(x: 0.5, y: 0.5)
-                fingers.frozenOffset = nil
-                if !fingers.isDragging { fingers.rowCount = nil }
-            } else if fingers.rowCount != nil {
-                // The row has no mirror: ⇧ changes nothing.
-            } else if let n {
-                if fingers.shiftHeld {
-                    // ⇧ down: keep the pair as it is now and move it as one.
-                    if fingers.frozenOffset == nil {
-                        let m = fingers.mirror(of: n)
-                        fingers.frozenOffset = CGPoint(x: m.x - n.x, y: m.y - n.y)
-                    }
-                } else if let d = fingers.frozenOffset {
-                    // ⇧ up with ⌥ held: the pair's midpoint is the new center.
-                    fingers.center = CGPoint(x: n.x + d.x / 2, y: n.y + d.y / 2)
-                    fingers.frozenOffset = nil
-                }
-            }
+            if !fingers.optionHeld, !fingers.isDragging { fingers.rowCount = nil }
 
             switch event.type {
             case .gesture:
