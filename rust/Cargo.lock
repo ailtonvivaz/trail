@@ -4380,8 +4380,10 @@ dependencies = [
  "trail-runtime",
  "trail-session",
  "trail-stream",
+ "trail-tool-calls",
  "trail-tools",
  "trail-workspace",
+ "uuid",
 ]
 
 [[package]]
