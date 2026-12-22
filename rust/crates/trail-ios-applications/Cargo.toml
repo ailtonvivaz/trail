@@ -1,0 +1,33 @@
+[package]
+name = "trail-ios-applications"
+description = "The applications of an iOS Simulator, and the host folders that say when apps or regional settings changed."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-application.workspace = true
+trail-base.workspace = true
+trail-device.workspace = true
+trail-host.workspace = true
+trail-ios-profile.workspace = true
+trail-ios-toolchain.workspace = true
+trail-logging.workspace = true
+percent-encoding.workspace = true
+plist = "1"
+regex.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSError", "NSPropertyList", "NSString"] }
+
+[dev-dependencies]
+async-trait.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

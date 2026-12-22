@@ -1,0 +1,31 @@
+[package]
+name = "trail-ios-input"
+description = "Input and accessibility perception of an iOS Simulator: the HID transports, the input plan, focus and directed typing."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-base.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+trail-ios-toolchain.workspace = true
+trail-ios-shared.workspace = true
+trail-ios-frame.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+unicode-normalization.workspace = true
+unicode-segmentation = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+libc = "0.2"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSObject", "NSString"] }
+
+[dev-dependencies]
+plist = { version = "1", default-features = false }
+
+[lints]
+workspace = true
