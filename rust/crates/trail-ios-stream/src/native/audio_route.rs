@@ -12,7 +12,9 @@ use objc2::sel;
 use objc2_foundation::{NSArray, NSError, NSSet, NSString, NSUUID};
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_ios_toolchain::IosSimulatorToolchainResolver;
-use trail_ios_toolchain::native::{IosSimulatorPrivateFrameworks, pooled, resolve_simulator_device};
+use trail_ios_toolchain::native::{
+    IntegerAndObjectBlock, IosSimulatorPrivateFrameworks, ObjectBlock, pooled, resolve_simulator_device,
+};
 
 use super::message;
 use crate::audio_route::{IosSimulatorAudioPort, IosSimulatorAudioState, RouteCompletion, SelectionChanged};
@@ -141,13 +143,16 @@ impl IosSimulatorAudioPort for CoreSimulatorAudioPort {
             let identifiers = [NSUUID::UUID(), NSUUID::UUID()];
             let selected: Arc<SelectionChanged> = Arc::new(on_change);
             let available = selected.clone();
-            let selection = RcBlock::new(move |scope: usize, uid: *mut NSString| {
-                if scope == INPUT_SCOPE {
-                    // SAFETY: the service lends the string, or nil, for the call.
-                    selected(unsafe { uid.as_ref() }.map(NSString::to_string));
-                }
-            });
-            let devices = RcBlock::new(move |_: *mut NSArray| available(None));
+            let selection = RcBlock::with_encoding::<_, _, _, IntegerAndObjectBlock<NSString>>(
+                move |scope: usize, uid: *mut NSString| {
+                    if scope == INPUT_SCOPE {
+                        // SAFETY: the service lends the string, or nil, for the call.
+                        selected(unsafe { uid.as_ref() }.map(NSString::to_string));
+                    }
+                },
+            );
+            let devices =
+                RcBlock::with_encoding::<_, _, _, ObjectBlock<NSArray>>(move |_: *mut NSArray| available(None));
             register(
                 &self.descriptor,
                 sel!(registerCallbackWithUUID:selectedDeviceUIDChangedCallback:),
@@ -178,7 +183,7 @@ impl IosSimulatorAudioPort for CoreSimulatorAudioPort {
     fn route_input(&self, uid: &str, queue: &DispatchQueue, completion: RouteCompletion) -> TrailResult<()> {
         pooled(|| {
             let completion = Mutex::new(Some(completion));
-            let handler = RcBlock::new(move |error: *mut NSError| {
+            let handler = RcBlock::with_encoding::<_, _, _, ObjectBlock<NSError>>(move |error: *mut NSError| {
                 let Some(completion) = completion.lock().unwrap_or_else(PoisonError::into_inner).take() else {
                     return;
                 };

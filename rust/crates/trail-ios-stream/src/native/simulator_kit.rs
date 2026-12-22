@@ -8,7 +8,9 @@ use objc2_core_foundation::{CFRetained, CFType};
 use objc2_foundation::{NSArray, NSSet, NSString, NSUUID};
 use objc2_io_surface::IOSurfaceRef;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
-use trail_ios_toolchain::native::{IosSimulatorPrivateFrameworks, platform_class, pooled};
+use trail_ios_toolchain::native::{
+    EmptyBlock, IosSimulatorPrivateFrameworks, ObjectBlock, TwoObjectsBlock, platform_class, pooled,
+};
 use trail_ios_toolchain::{IosSimulatorToolchainResolver, LOG};
 
 use super::message;
@@ -272,15 +274,19 @@ impl SimulatorKitFramebufferRuntime for LiveSimulatorKitRuntime {
             // SimDisplayRenderable's damage callback is the authoritative event for changed
             // pixels; unlike a one-shot current-frame read, it resumes after an arbitrarily long
             // idle period.
-            let frame_block: RcBlock<dyn Fn()> = RcBlock::new(|| {});
+            let frame_block: RcBlock<dyn Fn()> = RcBlock::with_encoding::<_, _, _, EmptyBlock>(|| {});
             let surfaces = topology_changed.clone();
             let surfaces_block: RcBlock<dyn Fn(*mut AnyObject, *mut AnyObject)> =
-                RcBlock::new(move |_: *mut AnyObject, _: *mut AnyObject| surfaces());
-            let properties_block: RcBlock<dyn Fn(*mut AnyObject)> = RcBlock::new(move |_: *mut AnyObject| {
-                LOG.debug("SimulatorKit screen properties changed", &[]);
-                topology_changed();
-            });
-            let damage_block: RcBlock<dyn Fn(*mut AnyObject)> = RcBlock::new(move |_: *mut AnyObject| frame_changed());
+                RcBlock::with_encoding::<_, _, _, TwoObjectsBlock<AnyObject, AnyObject>>(
+                    move |_: *mut AnyObject, _: *mut AnyObject| surfaces(),
+                );
+            let properties_block: RcBlock<dyn Fn(*mut AnyObject)> =
+                RcBlock::with_encoding::<_, _, _, ObjectBlock<AnyObject>>(move |_: *mut AnyObject| {
+                    LOG.debug("SimulatorKit screen properties changed", &[]);
+                    topology_changed();
+                });
+            let damage_block: RcBlock<dyn Fn(*mut AnyObject)> =
+                RcBlock::with_encoding::<_, _, _, ObjectBlock<AnyObject>>(move |_: *mut AnyObject| frame_changed());
             let queue: *const c_void = std::ptr::from_ref(&**callback_queue).cast();
 
             // SAFETY: the signature is that of the screen registration, checked above: a UUID, a

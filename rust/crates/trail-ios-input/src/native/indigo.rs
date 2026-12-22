@@ -14,7 +14,7 @@ use objc2::{msg_send, sel};
 use objc2_foundation::NSError;
 use tokio::sync::oneshot;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
-use trail_ios_toolchain::native::{DynamicLibrary, PlatformObject, platform_class, pooled};
+use trail_ios_toolchain::native::{DynamicLibrary, EmptyBlock, PlatformObject, platform_class, pooled};
 
 use crate::indigo_message::patch_indigo_message;
 use crate::input_plan::IosSimulatorInputPlan;
@@ -303,7 +303,7 @@ impl IndigoClient {
             // SAFETY: the implementation of this selector takes these arguments.
             let send: SendFn = unsafe { std::mem::transmute(method.implementation()) };
             let sender = Mutex::new(Some(sender));
-            let completion = RcBlock::new(move || {
+            let completion = RcBlock::with_encoding::<_, _, _, EmptyBlock>(move || {
                 if let Some(sender) = sender.lock().unwrap_or_else(PoisonError::into_inner).take() {
                     // The waiter may have gone away.
                     let _ = sender.send(());

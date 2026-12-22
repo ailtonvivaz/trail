@@ -12,7 +12,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{AllocAnyThread as _, DefinedClass as _, Message as _, define_class, msg_send, sel};
 use objc2_foundation::{NSNumber, NSObject, NSRect, NSString};
-use trail_ios_toolchain::native::{PlatformObject, platform_class};
+use trail_ios_toolchain::native::{ObjectBlock, ObjectToObjectBlock, PlatformObject, platform_class};
 use trail_logging::LogValue;
 
 use super::runtime::{class_implementation, implementation, keep};
@@ -146,15 +146,17 @@ impl TranslationDelegate {
         let registration = self.registrations().get(token).cloned();
         let statistics = self.ivars().statistics.clone();
         let block: RcBlock<dyn Fn(*mut AnyObject) -> *mut AnyObject> =
-            RcBlock::new(move |request: *mut AnyObject| -> *mut AnyObject {
-                // SAFETY: the translator passes a live request, or nil.
-                let request = unsafe { keep(request) };
-                let response = match (&registration, request) {
-                    (Some(registration), Some(request)) => send(registration, &request, &statistics),
-                    _ => None,
-                };
-                Retained::autorelease_return(response.unwrap_or_else(empty_response))
-            });
+            RcBlock::with_encoding::<_, _, _, ObjectToObjectBlock<AnyObject, AnyObject>>(
+                move |request: *mut AnyObject| -> *mut AnyObject {
+                    // SAFETY: the translator passes a live request, or nil.
+                    let request = unsafe { keep(request) };
+                    let response = match (&registration, request) {
+                        (Some(registration), Some(request)) => send(registration, &request, &statistics),
+                        _ => None,
+                    };
+                    Retained::autorelease_return(response.unwrap_or_else(empty_response))
+                },
+            );
         // SAFETY: a heap block is an Objective-C object, and `into_raw` hands over its one
         // reference.
         unsafe { Retained::from_raw(RcBlock::into_raw(block).cast::<AnyObject>()) }
@@ -171,13 +173,14 @@ fn send(
     let selector = sel!(sendAccessibilityRequestAsync:completionQueue:completionHandler:);
     let imp = implementation(device, selector)?;
     let (sender, receiver) = mpsc::sync_channel::<Option<Answer>>(1);
-    let completion: RcBlock<dyn Fn(*mut AnyObject)> = RcBlock::new(move |value: *mut AnyObject| {
-        // SAFETY: the completion receives a live response, or nil.
-        let answer = unsafe { Retained::retain(value) }.map(Answer);
-        // Nobody listens once the wait timed out, and a second completion finds the slot full:
-        // either way the answer is dropped.
-        let _ = sender.try_send(answer);
-    });
+    let completion: RcBlock<dyn Fn(*mut AnyObject)> =
+        RcBlock::with_encoding::<_, _, _, ObjectBlock<AnyObject>>(move |value: *mut AnyObject| {
+            // SAFETY: the completion receives a live response, or nil.
+            let answer = unsafe { Retained::retain(value) }.map(Answer);
+            // Nobody listens once the wait timed out, and a second completion finds the slot full:
+            // either way the answer is dropped.
+            let _ = sender.try_send(answer);
+        });
     if let Some(client_type) = registration.client_type {
         apply_client_type(client_type, request);
     }

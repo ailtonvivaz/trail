@@ -1,11 +1,13 @@
 //! The only code here that talks to Apple's frameworks and to the system, behind a safe interface.
 #![allow(unsafe_code)]
 
+mod block_signature;
 mod core_simulator;
 mod library;
 mod object;
 mod processes;
 
+pub use block_signature::*;
 pub use core_simulator::*;
 pub use library::*;
 pub use object::*;
