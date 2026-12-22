@@ -3553,6 +3553,7 @@ dependencies = [
  "trail-base",
  "trail-conformance",
  "trail-runtime",
+ "uuid",
 ]
 
 [[package]]
@@ -4052,11 +4053,17 @@ dependencies = [
  "futures-util",
  "serde",
  "serde_json",
+ "tokio",
+ "trail-application",
  "trail-base",
  "trail-device",
  "trail-diagnostics",
+ "trail-location",
  "trail-logging",
+ "trail-network",
+ "trail-react-native",
  "trail-runtime",
+ "trail-session",
 ]
 
 [[package]]

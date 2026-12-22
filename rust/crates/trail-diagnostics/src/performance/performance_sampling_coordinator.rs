@@ -46,7 +46,7 @@ impl PerformanceSamplingScope {
             device_id: context.device_id().clone(),
             session_id: context.session_id().to_owned(),
             generation: context.generation(),
-            boot_identity: context.boot_identity().to_owned(),
+            boot_identity: context.boot_identity(),
             target,
         }
     }

@@ -9,5 +9,5 @@ pub trait DiagnosticsContext: Send + Sync {
     fn session_id(&self) -> &str;
     fn generation(&self) -> u64;
     /// Changes when the device boots again, so state of a retired runtime is never shared.
-    fn boot_identity(&self) -> &str;
+    fn boot_identity(&self) -> String;
 }

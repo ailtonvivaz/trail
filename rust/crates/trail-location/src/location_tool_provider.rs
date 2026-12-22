@@ -19,7 +19,7 @@ pub trait LocationSessionAccess: Capabilities {
     fn session_id(&self) -> &str;
     fn generation(&self) -> u64;
     /// Changes when the device restarts or is erased.
-    fn boot_identity(&self) -> &str;
+    fn boot_identity(&self) -> String;
 
     /// Runs `mutation` in the Session's order, after what was asked before it. `changes_device`
     /// is false for work that only has to wait its turn.
@@ -121,7 +121,7 @@ impl LocationTools {
         }
         // Nothing known in memory (daemon restarted): adopt what was persisted for this device.
         let known = match applied {
-            TrackedState::Unknown => self.state_store.state_adopting_persisted(&key, access.boot_identity()),
+            TrackedState::Unknown => self.state_store.state_adopting_persisted(&key, &access.boot_identity()),
             applied => applied,
         };
         match known {
@@ -155,7 +155,7 @@ impl LocationTools {
                 true,
                 Box::pin(async move {
                     tool.set_location(coordinates, &session).await?;
-                    store.record_set(coordinates, place, provenance, &session_key(&session), session.boot_identity());
+                    store.record_set(coordinates, place, provenance, &session_key(&session), &session.boot_identity());
                     Ok(())
                 }),
             )
@@ -166,7 +166,7 @@ impl LocationTools {
     /// Writes the position Trail last applied in this Session to disk. A trip applies its steps
     /// in memory only; the controller calls this where the trip pauses or ends.
     pub fn persist_applied_location(&self, access: &Arc<dyn LocationSessionAccess>) {
-        self.state_store.persist_current(&session_key(access), access.boot_identity());
+        self.state_store.persist_current(&session_key(access), &access.boot_identity());
     }
 
     pub async fn clear_location(
