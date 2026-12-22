@@ -31,6 +31,15 @@ public enum ScreenReaderShortcut: Hashable, Sendable, CaseIterable {
         }
     }
 
+    /// The shortcut a pressed key stands for; `character` is the key's own, without its modifiers.
+    public init?(character: Character, modifiers: EventModifiers) {
+        let modifiers = modifiers.intersection([.command, .control, .option, .shift])
+        guard let match = Self.allCases.first(where: {
+            $0.keys.key.character == character && $0.keys.modifiers == modifiers
+        }) else { return nil }
+        self = match
+    }
+
     /// The keys of VoiceOver on an iPhone with a keyboard; those of VoiceOver on the Mac where the
     /// iPhone has none. VO is Control-Option.
     public var keys: KeyboardShortcut {

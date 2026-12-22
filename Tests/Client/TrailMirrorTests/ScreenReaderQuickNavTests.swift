@@ -64,3 +64,16 @@ struct ScreenReaderQuickNavTests {
         #expect(quickNav.released(.right, isOn: true) == .run(.next))
     }
 }
+
+@Suite("Screen reader shortcut keys")
+struct ScreenReaderShortcutKeysTests {
+    @Test("Every shortcut is found by its own keys", arguments: ScreenReaderShortcut.allCases)
+    func foundByKeys(shortcut: ScreenReaderShortcut) {
+        #expect(ScreenReaderShortcut(character: shortcut.keys.key.character, modifiers: shortcut.keys.modifiers) == shortcut)
+    }
+
+    @Test("A key with other modifiers is not a shortcut")
+    func otherModifiers() {
+        #expect(ScreenReaderShortcut(character: KeyEquivalent.rightArrow.character, modifiers: .option) == nil)
+    }
+}

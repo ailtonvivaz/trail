@@ -49,8 +49,8 @@ extension ScreenReaderShortcut {
     }
 }
 
-/// Device › Screen Reader: every command with its keys. A menu's keys are taken before the view in
-/// focus sees them, so they work wherever the focus is in the device's window.
+/// Device › Screen Reader: every command with its keys. The device's window takes the keys itself
+/// (`ScreenReaderWindowKeys`); the menu answers them for the windows without it.
 struct ScreenReaderMenu: View {
     let workspace: DeviceWorkspaceController?
 

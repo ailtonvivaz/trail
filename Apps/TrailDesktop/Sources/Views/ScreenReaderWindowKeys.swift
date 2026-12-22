@@ -2,12 +2,15 @@ import AppKit
 import SwiftUI
 import TrailMirror
 
-/// Quick Nav's arrows, taken from the whole window of the device, wherever its focus is: nothing has to be
-/// clicked first. A text field keeps its arrows, and a dialog over the window keeps the keyboard.
-struct ScreenReaderQuickNavKeys: NSViewRepresentable {
-    let reader: ScreenReaderController
+/// The screen reader's keys, taken from the whole window of the device, wherever its focus is: nothing has to
+/// be clicked first. A dialog over the window keeps the keyboard, and a text field its arrows.
+///
+/// The shortcuts are the Screen Reader menu's. They are taken here because a menu that was drawn with the
+/// reader off keeps its items disabled for as long as the keys keep coming after the reader is on.
+struct ScreenReaderWindowKeys: NSViewRepresentable {
+    let workspace: DeviceWorkspaceController
 
-    func makeCoordinator() -> Coordinator { Coordinator(reader: reader) }
+    func makeCoordinator() -> Coordinator { Coordinator(workspace: workspace) }
 
     func makeNSView(context: Context) -> NSView {
         let view = PassiveView()
@@ -15,7 +18,7 @@ struct ScreenReaderQuickNavKeys: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) { context.coordinator.follow(reader) }
+    func updateNSView(_ nsView: NSView, context: Context) { context.coordinator.follow(workspace) }
 
     static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) { coordinator.detach() }
 
@@ -25,17 +28,18 @@ struct ScreenReaderQuickNavKeys: NSViewRepresentable {
 
     @MainActor
     final class Coordinator {
-        private var reader: ScreenReaderController
+        private var workspace: DeviceWorkspaceController
+        private var reader: ScreenReaderController { workspace.screenReader }
         private var quickNav = ScreenReaderQuickNav()
         private weak var view: NSView?
         private var monitor: Any?
         private var resignObserver: (any NSObjectProtocol)?
 
-        init(reader: ScreenReaderController) { self.reader = reader }
+        init(workspace: DeviceWorkspaceController) { self.workspace = workspace }
 
-        func follow(_ reader: ScreenReaderController) {
-            guard reader !== self.reader else { return }
-            self.reader = reader
+        func follow(_ workspace: DeviceWorkspaceController) {
+            guard workspace !== self.workspace else { return }
+            self.workspace = workspace
             quickNav.reset()
         }
 
@@ -59,12 +63,17 @@ struct ScreenReaderQuickNavKeys: NSViewRepresentable {
             resignObserver = nil
         }
 
-        /// Whether Quick Nav took the key; the ones it leaves go where they would without it.
+        /// Whether the reader took the key; the ones it leaves go where they would without it.
         private func takes(_ event: NSEvent) -> Bool {
-            guard reader.isEnabled, let arrow = Self.arrow(event) else { return false }
             guard let window = view?.window, event.window == nil || event.window === window,
-                  window.attachedSheet == nil, !(window.firstResponder is NSText)
+                  window.attachedSheet == nil
             else {
+                quickNav.reset()
+                return false
+            }
+            if takesShortcut(event) { return true }
+            guard reader.isEnabled, let arrow = Self.arrow(event) else { return false }
+            guard !(window.firstResponder is NSText) else {
                 quickNav.reset()
                 return false
             }
@@ -77,6 +86,17 @@ struct ScreenReaderQuickNavKeys: NSViewRepresentable {
             case .toggle: reader.setQuickNav(!reader.isQuickNavOn)
             case let .run(command): reader.perform(command)
             }
+            return true
+        }
+
+        private func takesShortcut(_ event: NSEvent) -> Bool {
+            guard event.type == .keyDown, workspace.isReady,
+                  let character = event.charactersIgnoringModifiers?.lowercased().first,
+                  let shortcut = ScreenReaderShortcut(character: character, modifiers: Self.modifiers(event)),
+                  shortcut == .toggle || reader.isEnabled || reader.pendingEnabled == true
+            else { return false }
+            // Keys held down repeat; one press is one command.
+            if !event.isARepeat { workspace.run(shortcut) }
             return true
         }
 
