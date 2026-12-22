@@ -191,7 +191,12 @@ pub(crate) fn read_sound(file: &Path, mut each: impl FnMut(SoundChunk) -> TrailR
     let reader = pooled(|| {
         let asset = open_asset(file);
         // SAFETY: a constant string the framework exports.
-        let Some(track) = first_track(&asset, unsafe { AVMediaTypeAudio }) else { return Ok(None) };
+        let Some(track) = first_track(&asset, unsafe { AVMediaTypeAudio }) else {
+            // SAFETY: the asset is live. A file that cannot be opened has no tracks either.
+            #[allow(deprecated)]
+            let readable = unsafe { asset.isReadable() };
+            return if readable { Ok(None) } else { Err(internal("A video's sound cannot be read.")) };
+        };
         // SAFETY: constant strings the framework exports.
         let keys = unsafe {
             (

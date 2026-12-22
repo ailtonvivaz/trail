@@ -13,7 +13,7 @@ mod shared_files;
 mod stable_executable;
 mod version;
 
-pub use build_identity::{build_identity_of, library_beside, resources_directory};
+pub use build_identity::{build_identity_of, resources_directory};
 pub use channel::TrailInstallationChannel;
 pub use coexistence::{DaemonCoexistence, ExecutableOnDisk, Notice, Replacement, Side, Verdict};
 pub use command_link::{TrailCommandLink, TrailCommandLinkError, TrailCommandLinkState};

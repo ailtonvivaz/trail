@@ -5,35 +5,11 @@
 
 use std::path::{Path, PathBuf};
 
-use trail_host::identity;
+/// The identity of the build whose executable is at a path; `None` when it cannot be read. The daemon
+/// registers itself with the same function: another answer here would replace it at every command.
+pub use trail_host::identity::build_identity_of;
 
 use super::channel::resolve_links;
-
-/// Candidate paths of the library an executable loads, in the order of its rpaths: beside it, the app
-/// bundle's `Contents/Frameworks`, then the CLI-only layout's `lib`. Missing one the loader finds makes
-/// the client expect another identity than the daemon registers, and replace it in a loop.
-pub fn library_beside(executable: &Path) -> Option<PathBuf> {
-    let resolved = resolve_links(executable);
-    let directory = resolved.parent()?;
-    let parent = directory.parent().unwrap_or(directory);
-    [
-        directory.join("libTrailKit.dylib"),
-        parent.join("Frameworks/TrailKit.framework/Versions/A/TrailKit"),
-        parent.join("Frameworks/TrailKit.framework/TrailKit"),
-        parent.join("lib/libTrailKit.dylib"),
-    ]
-    .into_iter()
-    .find(|candidate| candidate.exists())
-}
-
-/// The identity of the build whose executable is at `executable`; `None` when it cannot be read.
-pub fn build_identity_of(executable: &Path) -> Option<String> {
-    let own = identity::build_identity_of(executable)?;
-    match library_beside(executable).and_then(|library| identity::build_identity_of(&library)) {
-        Some(library) => Some(format!("{own}|{library}")),
-        None => Some(own),
-    }
-}
 
 /// Where a Trail executable finds its resource bundles: `Contents/Resources` inside an app bundle,
 /// the executable's own folder anywhere else.

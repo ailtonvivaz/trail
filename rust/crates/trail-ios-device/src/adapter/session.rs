@@ -313,7 +313,9 @@ impl IosDeviceAdapter {
                         ],
                     );
                 }
-                Err(IosDeviceMediaFailure::Unavailable("The device's USB screen capture mode is initializing.".into()))
+                Err(IosDeviceMediaFailure::UsbReconfiguration(
+                    "The device's USB screen capture mode is initializing.".into(),
+                ))
             }
             .boxed()
         })

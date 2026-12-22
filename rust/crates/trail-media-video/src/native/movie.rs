@@ -49,7 +49,12 @@ pub(crate) fn make(video: &CaptureVideoSource) -> Result<Movie, String> {
     for (index, segment) in segments.iter().enumerate() {
         let source_asset = asset::open(&video.folder.join(&segment.file));
         let view: &AVAsset = &source_asset;
-        let Some(source) = asset::tracks(view, media_type).into_iter().next() else { continue };
+        let Some(source) = asset::tracks(view, media_type).into_iter().next() else {
+            if asset::is_readable(view) {
+                continue;
+            }
+            return Err("A video segment cannot be read.".to_owned());
+        };
         let source_end = time_end(&source);
         // A segment's file runs on the video's clock and opens on a black picture before its
         // first real one, which lands just after its start (the writer rounds times to 1/600 s):

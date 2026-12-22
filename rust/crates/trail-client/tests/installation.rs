@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use trail_client::installation::{
     DaemonCoexistence, ExecutableOnDisk, Notice, Replacement, Side, TrailInstallationChannel, TrailProductVersion,
-    Verdict, adb_server_record_file, build_identity_of, device_owners_directory, library_beside,
-    resolve_daemon_executable, resources_directory, shared_ios_device_list_file,
+    Verdict, adb_server_record_file, build_identity_of, device_owners_directory, resolve_daemon_executable,
+    resources_directory, shared_ios_device_list_file,
 };
 use trail_host::paths::{TrailPaths, development_key, resolve_data_home};
 
@@ -162,6 +162,12 @@ fn installation(layout: &Layout) -> (tempfile::TempDir, PathBuf, PathBuf) {
     (folder, executable, library)
 }
 
+/// The executable's identity and the library's, once each: what the daemon registers.
+fn joined(executable: &Path, library: &Path) -> String {
+    let own = |path| build_identity_of(path).unwrap().split('|').next().unwrap().to_owned();
+    format!("{}|{}", own(executable), own(library))
+}
+
 #[test]
 fn the_identity_covers_the_library() {
     let (_folder, executable, library) = installation(&Layout::Bin);
@@ -186,7 +192,7 @@ fn an_executable_with_no_library_is_known_by_its_own_identity() {
 #[test]
 fn the_app_layout_finds_the_framework_and_its_resources_in_contents() {
     let (_folder, executable, library) = installation(&Layout::App);
-    assert_eq!(library_beside(&executable), Some(library));
+    assert_eq!(build_identity_of(&executable), Some(joined(&executable, &library)));
     let resources = resources_directory(&executable).unwrap();
     assert!(resources.ends_with("Contents/Resources"));
 }
@@ -194,15 +200,14 @@ fn the_app_layout_finds_the_framework_and_its_resources_in_contents() {
 #[test]
 fn the_cli_only_layout_keeps_resources_in_bin_and_the_library_in_lib() {
     let (_folder, executable, library) = installation(&Layout::Bin);
-    assert_eq!(library_beside(&executable), Some(library));
+    assert_eq!(build_identity_of(&executable), Some(joined(&executable, &library)));
     assert_eq!(resources_directory(&executable).as_deref(), executable.parent());
 }
 
 #[test]
 fn the_build_folder_layout_finds_the_library_beside_the_executable() {
     let (_folder, executable, library) = installation(&Layout::Build);
-    assert_eq!(library_beside(&executable), Some(library));
-    assert!(build_identity_of(&executable).unwrap().contains('|'));
+    assert_eq!(build_identity_of(&executable), Some(joined(&executable, &library)));
 }
 
 #[test]

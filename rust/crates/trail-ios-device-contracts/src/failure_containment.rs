@@ -14,7 +14,7 @@ use trail_runtime::SessionComponentFailure;
 
 use crate::{
     IosDeviceFailureContext, IosDeviceFailureMapper, IosDeviceInputFailure, IosDeviceMediaFailure,
-    IosDeviceServiceFailure, IosDeviceSlowLinkTracker, PhysicalDeviceMirroring,
+    IosDeviceMirrorError, IosDeviceServiceFailure, IosDeviceSlowLinkTracker, PhysicalDeviceMirroring,
 };
 
 /// What a device call does to the device, which decides what a timeout means.
@@ -247,6 +247,9 @@ impl IosDeviceFailureContainment {
         }
         let major = PhysicalDeviceMirroring::LAST_CORE_MEDIA_IO_MAJOR_VERSION;
         let (reason, message) = match (call, failure) {
+            (_, IosDeviceMediaFailure::UsbReconfiguration(message)) => {
+                return IosDeviceMirrorError::not_ready(device_id, message, "cmio_usb_reconfiguration");
+            }
             (_, IosDeviceMediaFailure::CameraPermissionRequired(_)) => {
                 return camera(
                     device_id,

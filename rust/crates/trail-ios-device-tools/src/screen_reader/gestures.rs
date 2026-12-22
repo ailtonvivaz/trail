@@ -52,13 +52,15 @@ impl IosDeviceVoiceOverGestures {
     ) -> Result<(), IosDeviceScreenReaderError> {
         let mut contacts = ActiveContacts { sender, active: Vec::new() };
         for frame in frames {
+            // Down before the send: dropped during it, the frame may still reach the device.
+            contacts.touch(&frame.contacts);
             if let Err(error) = contacts.sender.send_touch_contacts(&frame.contacts).await {
                 if let Some((sender, release)) = contacts.take_release() {
                     send_release(sender, release).await;
                 }
                 return Err(error);
             }
-            contacts.track(&frame.contacts);
+            contacts.lift(&frame.contacts);
             if !frame.hold.is_zero() {
                 pause(frame.hold).await;
             }
@@ -75,18 +77,17 @@ struct ActiveContacts {
 }
 
 impl ActiveContacts {
-    fn track(&mut self, contacts: &[IosDeviceTouchContact]) {
-        for contact in contacts {
-            let index = self.active.iter().position(|active| active.id == contact.id);
-            match (contact.touching, index) {
-                (true, Some(index)) => self.active[index] = *contact,
-                (true, None) => self.active.push(*contact),
-                (false, Some(index)) => {
-                    self.active.remove(index);
-                }
-                (false, None) => {}
+    fn touch(&mut self, contacts: &[IosDeviceTouchContact]) {
+        for contact in contacts.iter().filter(|contact| contact.touching) {
+            match self.active.iter_mut().find(|active| active.id == contact.id) {
+                Some(active) => *active = *contact,
+                None => self.active.push(*contact),
             }
         }
+    }
+
+    fn lift(&mut self, contacts: &[IosDeviceTouchContact]) {
+        self.active.retain(|active| !contacts.iter().any(|contact| !contact.touching && contact.id == active.id));
     }
 
     fn take_release(&mut self) -> Option<(Arc<dyn IosDeviceMultiTouchSending>, Vec<IosDeviceTouchContact>)> {

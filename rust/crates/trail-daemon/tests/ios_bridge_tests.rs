@@ -239,13 +239,13 @@ impl Daemon {
             };
             let _ = ended.send(ending);
         });
-        Observed { values, end, _task: task }
+        Observed { values, _end: end, _task: task }
     }
 }
 
 struct Observed {
     values: mpsc::UnboundedReceiver<Value>,
-    end: oneshot::Receiver<Result<(), ObservationFailure>>,
+    _end: oneshot::Receiver<Result<(), ObservationFailure>>,
     _task: OwnedTask<()>,
 }
 

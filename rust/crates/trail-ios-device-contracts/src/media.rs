@@ -49,6 +49,8 @@ pub enum IosDeviceMediaFailure {
     CameraPermissionRequired(String),
     /// macOS Camera permission was denied or restricted for this app bundle.
     CameraPermissionDenied(String),
+    /// The cable's configuration is still changing for CoreMediaIO capture: retry in a moment.
+    UsbReconfiguration(String),
     Timeout(String),
     Other(String),
 }
@@ -62,6 +64,7 @@ impl IosDeviceMediaFailure {
             | Self::Kept(message)
             | Self::CameraPermissionRequired(message)
             | Self::CameraPermissionDenied(message)
+            | Self::UsbReconfiguration(message)
             | Self::Timeout(message)
             | Self::Other(message) => message,
         }

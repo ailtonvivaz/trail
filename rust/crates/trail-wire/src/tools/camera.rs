@@ -5,7 +5,7 @@ use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult};
 use trail_tools::{
     CameraActivationConfirmationResult, CameraCapabilityDescription, CameraCodesResult, CameraDescriptionResult,
     CameraMutationResult, CameraPreviewResult, CameraRuntimeHealthResult, CameraRuntimeSnapshot, CameraSource,
-    CameraTransactionReport, HostCameraCatalog,
+    CameraTransactionReport, HostCameraAuthorizationState, HostCameraCatalog, HostCameraKind,
 };
 
 use crate::core::{ResponseHeaders, diagnostic, exact_int, header_text, metadata};
@@ -253,6 +253,27 @@ fn transaction_report(source: &CameraTransactionReport) -> TrailResult<api::Came
     })
 }
 
+fn host_camera_authorization(source: HostCameraAuthorizationState) -> api::HostCameraAuthorizationState {
+    match source {
+        HostCameraAuthorizationState::Authorized => api::HostCameraAuthorizationState::Authorized,
+        HostCameraAuthorizationState::Denied => api::HostCameraAuthorizationState::Denied,
+        HostCameraAuthorizationState::Restricted => api::HostCameraAuthorizationState::Restricted,
+        HostCameraAuthorizationState::NotDetermined => api::HostCameraAuthorizationState::NotDetermined,
+        HostCameraAuthorizationState::NotApplicable => api::HostCameraAuthorizationState::NotApplicable,
+    }
+}
+
+fn host_camera_kind(source: HostCameraKind) -> api::HostCameraKind {
+    match source {
+        HostCameraKind::BuiltIn => api::HostCameraKind::BuiltIn,
+        HostCameraKind::External => api::HostCameraKind::External,
+        HostCameraKind::Continuity => api::HostCameraKind::Continuity,
+        HostCameraKind::DeskView => api::HostCameraKind::DeskView,
+        HostCameraKind::Virtual => api::HostCameraKind::Virtual,
+        HostCameraKind::Unknown => api::HostCameraKind::Unknown,
+    }
+}
+
 pub fn host_camera_catalog(
     device_id: &DeviceId,
     session_id: &str,
@@ -266,7 +287,7 @@ pub fn host_camera_catalog(
         session_id: session_id.to_owned(),
         generation: exact_int(session_generation, "generation")?,
         catalog: api::HostCameraCatalog {
-            authorization: by_text(catalog.authorization.as_str())?,
+            authorization: host_camera_authorization(catalog.authorization),
             devices: catalog
                 .devices
                 .iter()
@@ -274,7 +295,7 @@ pub fn host_camera_catalog(
                     TrailResult::Ok(api::HostCameraDevice {
                         id: device.id.clone(),
                         name: device.name.clone(),
-                        kind: by_text(device.kind.as_str())?,
+                        kind: host_camera_kind(device.kind),
                         supported: device.supported,
                         selected: device.selected,
                         is_default: device.is_default,

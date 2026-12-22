@@ -71,6 +71,7 @@ impl DtuhidSession {
             self.active_pointer = Some(active);
             return Err(stale_phase());
         }
+        let before = active.tracker.clone();
         let played = self.play(&mut active, event).await;
         match played {
             Ok(()) => {
@@ -80,7 +81,8 @@ impl DtuhidSession {
             }
             Err(error) => {
                 // A failed final frame still ends the gesture: keeping it would refuse every next
-                // touch.
+                // touch. A failed frame in between leaves the fingers as they were before it.
+                active.tracker = before;
                 self.active_pointer = (!event.is_final()).then_some(active);
                 Err(IosSimulatorInputPlan::unknown_outcome(error))
             }
