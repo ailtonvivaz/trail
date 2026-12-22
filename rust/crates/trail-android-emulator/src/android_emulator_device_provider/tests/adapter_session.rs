@@ -24,7 +24,7 @@ use trail_base::{
 };
 use trail_device::{
     DeviceDescriptor, DeviceDescriptorInit, DeviceLockConnection, DeviceLockState, DeviceObservedState,
-    DiagnosticField, SafeDiagnostic,
+    DeviceRestartInSessionConnection, DiagnosticField, SafeDiagnostic,
 };
 use trail_runtime::{
     CleanupFailure, DevicePhysicalOrientation, DeviceSessionConnection, GenerationToken, InputConnection,
@@ -419,6 +419,31 @@ async fn runner_failure_after_unlock_fails_ping() {
     let report = connection.shutdown().await;
     assert!(report.resource_absence_proven);
     assert!(fixture.process_executor.termination_counts().iter().all(|count| *count == 1));
+}
+
+/// A restart inside the Session whose `adb reboot` cannot run fails in the Session's own terms,
+/// and the Session still proves the Runner gone at shutdown.
+#[tokio::test]
+async fn restart_whose_reboot_cannot_run_fails_in_session_terms() {
+    let fixture = AdapterFixture::new(FixtureOptions::default());
+    let connection = fixture.create_session().await.unwrap();
+    let restart = capability_of::<dyn DeviceRestartInSessionConnection, _>(&connection).unwrap();
+
+    let error = restart.restart_in_session().await.expect_err("the fake adb cannot run `reboot`");
+
+    assert_eq!(error.code, TrailErrorCode::HostTransportUnavailable);
+    assert_eq!(error.message, "The Android Emulator restart failed.");
+    assert!(error.retryable);
+    assert!(error.details.is_empty());
+    assert!(
+        fixture
+            .command_executor
+            .commands()
+            .iter()
+            .any(|command| command.arguments.last().is_some_and(|argument| argument == "reboot"))
+    );
+    let report = connection.shutdown().await;
+    assert!(report.resource_absence_proven);
 }
 
 /// A device that returned from outside forgets its Runner install record once on the next Session.

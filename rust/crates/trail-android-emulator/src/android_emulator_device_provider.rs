@@ -9,7 +9,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures_util::future::join_all;
 use trail_android::command::{
-    AndroidCommand, CommandRunner, CommandTermination, SharedCommandRunner, SubprocessRunner,
+    AndroidCommand, CommandError, CommandRunner, CommandTermination, SharedCommandRunner, SubprocessRunner,
 };
 use trail_android::emulator::discovery::EmulatorDiscovery;
 use trail_android::emulator::resolver::EmulatorInstanceResolver;
@@ -229,6 +229,19 @@ impl From<std::io::Error> for RestoreFailure {
 }
 
 impl From<TrailError> for RestoreFailure {
+    fn from(error: TrailError) -> Self {
+        Self::Trail(error)
+    }
+}
+
+/// Why a reboot failed: a Trail error, or an `adb reboot` that could not run at all, which the
+/// restart and the restart inside a Session each name in their own terms.
+enum RebootFailure {
+    Trail(TrailError),
+    Command(CommandError),
+}
+
+impl From<TrailError> for RebootFailure {
     fn from(error: TrailError) -> Self {
         Self::Trail(error)
     }
@@ -800,15 +813,18 @@ impl AndroidEmulatorAdapter {
             .retryable(true)
             .detail("deviceId", device_id.as_str()));
         }
-        self.reboot_and_await_new_boot(device_id).await
+        self.reboot_and_await_new_boot(device_id).await.map_err(|failure| match failure {
+            RebootFailure::Trail(error) => error,
+            RebootFailure::Command(error) => command_failure(&error, "android-emulator-reboot"),
+        })
     }
 
     /// `adb reboot` and the wait for a different, completed boot: the restart's own work, shared
     /// by the cold restart and the one inside a Session (the Emulator process, its gRPC endpoint
     /// and the mirror stay up).
-    async fn reboot_and_await_new_boot(&self, device_id: &DeviceId) -> TrailResult<DeviceRestartResult> {
+    async fn reboot_and_await_new_boot(&self, device_id: &DeviceId) -> Result<DeviceRestartResult, RebootFailure> {
         let (Some(tools), Some(instance_resolver)) = (&self.tools, &self.instance_resolver) else {
-            return Err(self.unavailable_host_tools());
+            return Err(self.unavailable_host_tools().into());
         };
 
         // The running instance proves the boot being replaced; without it a poll cannot tell the
@@ -822,7 +838,7 @@ impl AndroidEmulatorAdapter {
                 Duration::from_nanos(self.configuration.stop_timeout_nanoseconds),
             )
             .await
-            .map_err(|error| command_failure(&error, "android-emulator-reboot"))?;
+            .map_err(RebootFailure::Command)?;
         if !command.termination.succeeded() {
             return Err(TrailError::new(
                 TrailErrorCode::HostTransportUnavailable,
@@ -830,7 +846,8 @@ impl AndroidEmulatorAdapter {
             )
             .retryable(true)
             .detail("deviceId", device_id.as_str())
-            .detail("serial", &instance.serial));
+            .detail("serial", &instance.serial)
+            .into());
         }
 
         let deadline = self.clock.now().saturating_add(self.configuration.boot_timeout_nanoseconds);
@@ -862,7 +879,8 @@ impl AndroidEmulatorAdapter {
         )
         .retryable(true)
         .detail("deviceId", device_id.as_str())
-        .detail("serial", instance.serial))
+        .detail("serial", instance.serial)
+        .into())
     }
 
     /// Waits before the next read of the device list during a start or restart.
@@ -1154,7 +1172,17 @@ impl AndroidEmulatorAdapter {
                 let (this, device_id) = (this.clone(), device.device_id.clone());
                 Arc::new(move || {
                     let (this, device_id) = (this.clone(), device_id.clone());
-                    Box::pin(async move { this.reboot_and_await_new_boot(&device_id).await })
+                    Box::pin(async move {
+                        this.reboot_and_await_new_boot(&device_id).await.map_err(|failure| match failure {
+                            RebootFailure::Trail(error) => error,
+                            // The Session names a reboot that could not even be asked for.
+                            RebootFailure::Command(_) => TrailError::new(
+                                TrailErrorCode::HostTransportUnavailable,
+                                "The Android Emulator restart failed.",
+                            )
+                            .retryable(true),
+                        })
+                    })
                 })
             },
             resume_runner: {
