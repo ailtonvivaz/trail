@@ -19,6 +19,11 @@ extension AndroidEmulatorSessionConnection: ScreenReaderStateConnection, Android
         return try await observeTalkBack()
     }
 
+    package func talkBackObservationForCommand() async throws -> AndroidTalkBackObservation {
+        let recent = try await observeTalkBack()
+        return recent.enabled ? recent : try await talkBackObservationNow()
+    }
+
     package func talkBackSettings() async throws -> AndroidTalkBackSettings {
         try AndroidTalkBackSettings(
             shellOutput: await shell(
@@ -42,8 +47,9 @@ extension AndroidEmulatorSessionConnection: ScreenReaderStateConnection, Android
             talkBackVersions.removeAll()
         }
         _ = try await shell(settings.writeScript, operation: "android-talkback-apply")
-        // The next shortcut plugs it again.
         await talkBackKeyboard.unplug()
+        // Ready for the first shortcut, which would otherwise wait for it.
+        if settings.enablesTalkBack { await talkBackKeyboard.prepare() }
     }
 
     package func talkBackVersionName(_ variant: AndroidTalkBackVariant) async throws -> String? {

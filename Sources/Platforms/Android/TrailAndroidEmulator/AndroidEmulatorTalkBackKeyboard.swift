@@ -9,7 +9,7 @@ actor AndroidEmulatorTalkBackKeyboard {
     static let name = "Trail keyboard"
     /// Time for `InputReader` to use a keyboard it already lists.
     static let settle: Duration = .milliseconds(350)
-    private static let reportGapMilliseconds = 30
+    private static let reportGapMilliseconds = 10
     private static let plugTimeout: Duration = .seconds(5)
 
     private let open: @Sendable () -> any AndroidCommandPipe
@@ -36,6 +36,19 @@ actor AndroidEmulatorTalkBackKeyboard {
         try await sleep(.milliseconds(Self.reportGapMilliseconds * reports.count))
         // Never sent again: part of the chord may have arrived.
         if let ending = keyboard.ending { throw Self.failure(ending) }
+    }
+
+    /// Starts plugging the keyboard, without waiting for it.
+    func prepare() {
+        guard plugged == nil, plugging == nil else { return }
+        Task {
+            do {
+                _ = try await plug()
+            } catch {
+                // The first shortcut plugs it again and reports what fails.
+                AndroidLog.device.debug("TalkBack keyboard not ready ahead of time", ["error": .error(error)])
+            }
+        }
     }
 
     func unplug() async {
