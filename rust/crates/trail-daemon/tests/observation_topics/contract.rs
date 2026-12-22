@@ -1,0 +1,44 @@
+//! The registry against the contract's list of topics.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use trail_daemon::observations::ObservationTopicRegistry;
+use yaml_rust2::{Yaml, YamlLoader};
+
+use crate::support::Daemon;
+
+fn contract_topics() -> BTreeMap<String, (String, String)> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../Contracts/websocket.yaml");
+    let documents = YamlLoader::load_from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let topics = documents[0]["x-trail-topics"].as_vec().expect("the contract lists the topics");
+    let text = |topic: &Yaml, field: &str| topic[field].as_str().unwrap().to_owned();
+    let listed: BTreeMap<_, _> =
+        topics.iter().map(|topic| (text(topic, "name"), (text(topic, "class"), text(topic, "scope")))).collect();
+    assert_eq!(listed.len(), topics.len(), "the contract lists a topic twice");
+    listed
+}
+
+fn registered_topics(registry: &ObservationTopicRegistry) -> BTreeMap<String, (String, String)> {
+    let topics = registry.all();
+    let registered: BTreeMap<_, _> = topics
+        .iter()
+        .map(|topic| (topic.name.clone(), (topic.topic_class.as_str().to_owned(), topic.scope.as_str().to_owned())))
+        .collect();
+    assert_eq!(registered.len(), topics.len(), "the registry has a topic twice");
+    registered
+}
+
+#[tokio::test]
+async fn every_registered_topic_is_the_contracts_with_its_class_and_scope() {
+    let contract = contract_topics();
+    for (name, registered) in registered_topics(&Daemon::new().registry) {
+        assert_eq!(Some(&registered), contract.get(&name), "{name}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "the topics whose sources are not ported yet are missing"]
+async fn the_registry_and_the_contract_are_one_set_of_topics() {
+    assert_eq!(registered_topics(&Daemon::new().registry), contract_topics());
+}

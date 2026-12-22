@@ -102,8 +102,10 @@ mod tests {
 
     #[test]
     fn every_exception_reports_its_interval_in_milliseconds() {
-        let reports: Vec<(String, i64)> =
-            ObservationPollExceptions::ALL.iter().map(|entry| (entry.report().code, entry.report().interval_milliseconds)).collect();
+        let reports: Vec<(String, i64)> = ObservationPollExceptions::ALL
+            .iter()
+            .map(|entry| (entry.report().code, entry.report().interval_milliseconds))
+            .collect();
         assert_eq!(
             reports,
             vec![

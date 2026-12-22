@@ -1,0 +1,132 @@
+//! A daemon with one fake device, subscribed to one topic at a time.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::Value;
+use trail_base::{Buffering, DeviceId, DeviceNamespace, EventStream, OwnedTask, TrailErrorCode, event_stream};
+use trail_daemon::observations::{
+    ObservationClientIdentity, ObservationEmitter, ObservationKey, ObservationTopicRegistry,
+};
+use trail_daemon::wire::ObservationFailure;
+use trail_daemon_application::{DaemonApplication, DaemonApplicationConfiguration};
+use trail_daemon_runtime::{DaemonRuntimeService, DaemonRuntimeServiceConfiguration};
+use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState};
+use trail_runtime::{SessionClientKind, SessionOwnerRequest};
+use trail_session::testing::{FakeFoldFixture, FakeIdGenerator, FakeOutputFixture, FakeSessionAdapter};
+
+pub struct Daemon {
+    pub device_id: DeviceId,
+    pub application: Arc<DaemonApplication>,
+    pub registry: ObservationTopicRegistry,
+    _directory: tempfile::TempDir,
+}
+
+impl Daemon {
+    pub fn new() -> Self {
+        Self::with(None, None)
+    }
+
+    /// A device whose Session can read its screen, turn it and fold it.
+    pub fn with(output: Option<FakeOutputFixture>, fold: Option<Arc<FakeFoldFixture>>) -> Self {
+        let device_id = DeviceId::new(DeviceNamespace::IosSimulator, "topic-device").unwrap();
+        let mut device =
+            DeviceDescriptorInit::new(device_id.clone(), "Topic iPhone", "iOS Test", DeviceObservedState::Started, 1);
+        device.boot_identity = Some("topic-boot".to_owned());
+        let adapter = Arc::new(FakeSessionAdapter::with_fixtures(
+            "fake-ios-simulator",
+            DeviceNamespace::IosSimulator,
+            vec![DeviceDescriptor::new(device).unwrap()],
+            output,
+            None,
+            fold,
+        ));
+        let mut configuration = DaemonRuntimeServiceConfiguration::new("daemon-topic-boot", vec![adapter]);
+        configuration.id_generator = Arc::new(FakeIdGenerator::new());
+        let directory = tempfile::tempdir().unwrap();
+        let application = DaemonApplication::new(DaemonApplicationConfiguration::new(
+            DaemonRuntimeService::new(configuration).unwrap(),
+            directory.path().join("data"),
+            directory.path().join("cache"),
+        ));
+        let registry = ObservationTopicRegistry::standard(&application);
+        Self { device_id, application, registry, _directory: directory }
+    }
+
+    pub fn global(&self, topic: &str) -> ObservationKey {
+        ObservationKey::topic(topic)
+    }
+
+    pub fn of_device(&self, topic: &str) -> ObservationKey {
+        self.of_device_with(topic, &[])
+    }
+
+    pub fn of_device_with(&self, topic: &str, parameters: &[(&str, &str)]) -> ObservationKey {
+        let parameters: BTreeMap<_, _> =
+            parameters.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
+        ObservationKey::new(topic, Some(self.device_id.clone()), parameters)
+    }
+
+    pub async fn subscribe(&self, key: ObservationKey) -> Result<Subscription, ObservationFailure> {
+        let descriptor = self.registry.descriptor(&key.topic).expect("the topic is registered");
+        let client = ObservationClientIdentity { kind: "test".to_owned(), instance_id: "topics".to_owned() };
+        let feed = (descriptor.make_feed)(key, client).await?;
+        let (sender, bodies) = event_stream(Buffering::Unbounded);
+        let running = OwnedTask::spawn(async move {
+            let emitter = ObservationEmitter::new(move |body| {
+                sender.send(body);
+                Box::pin(async {})
+            });
+            feed.run(emitter).await.unwrap_or_else(|error| panic!("the feed ended: {error:?}"));
+        });
+        Ok(Subscription { bodies, _running: running })
+    }
+
+    pub async fn refusal(&self, key: ObservationKey) -> (TrailErrorCode, String, Option<String>) {
+        match self.subscribe(key).await {
+            Err(ObservationFailure::Trail(error)) => {
+                let field =
+                    error.details.iter().find(|detail| detail.key == "field").map(|detail| detail.value.clone());
+                (error.code, error.message, field)
+            }
+            Err(other) => panic!("another failure: {other:?}"),
+            Ok(_) => panic!("the topic opened"),
+        }
+    }
+}
+
+pub struct Subscription {
+    bodies: EventStream<Vec<u8>>,
+    _running: OwnedTask<()>,
+}
+
+impl Subscription {
+    pub async fn next(&mut self) -> Value {
+        let body = tokio::time::timeout(Duration::from_secs(60), self.bodies.next())
+            .await
+            .expect("a value arrives")
+            .expect("the feed is alive");
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    /// The first value that satisfies `wanted`: a change can pass through others.
+    pub async fn next_where(&mut self, wanted: impl Fn(&Value) -> bool) -> Value {
+        loop {
+            let value = self.next().await;
+            if wanted(&value) {
+                return value;
+            }
+        }
+    }
+
+    pub async fn assert_quiet(&mut self, during: Duration) {
+        if let Ok(value) = tokio::time::timeout(during, self.bodies.next()).await {
+            panic!("a value nobody expected: {value:?}");
+        }
+    }
+}
+
+pub fn owner() -> SessionOwnerRequest {
+    SessionOwnerRequest::new(SessionClientKind::Cli, "topic-client", "session.hold", "topic-correlation", None).unwrap()
+}

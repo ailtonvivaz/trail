@@ -52,8 +52,9 @@ pub struct StateObservationFeed<Value> {
 
 impl<Value: Serialize + Send + 'static> StateObservationFeed<Value> {
     pub fn new(
-        values: impl Fn() -> Pin<Box<dyn Future<Output = Result<ThrowingEventStream<Value, ObservationFailure>, ObservationFailure>> + Send>>
-        + Send
+        values: impl Fn() -> Pin<
+            Box<dyn Future<Output = Result<ThrowingEventStream<Value, ObservationFailure>, ObservationFailure>> + Send>,
+        > + Send
         + Sync
         + 'static,
     ) -> Self {
@@ -76,8 +77,9 @@ pub struct FlowObservationFeed<Event> {
 
 impl<Event: Serialize + Send + 'static> FlowObservationFeed<Event> {
     pub fn new(
-        events: impl Fn() -> Pin<Box<dyn Future<Output = Result<ThrowingEventStream<Event, ObservationFailure>, ObservationFailure>> + Send>>
-        + Send
+        events: impl Fn() -> Pin<
+            Box<dyn Future<Output = Result<ThrowingEventStream<Event, ObservationFailure>, ObservationFailure>> + Send>,
+        > + Send
         + Sync
         + 'static,
     ) -> Self {

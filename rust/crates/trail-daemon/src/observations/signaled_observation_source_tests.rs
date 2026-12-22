@@ -220,8 +220,8 @@ async fn the_safety_interval_reads_again_without_any_signal() {
 #[tokio::test]
 async fn while_the_signal_source_is_gone_the_safety_interval_still_reads() {
     let never_again = SignaledObservationRetry { initial: NEVER, maximum: NEVER };
-    let sources: [fn() -> Result<EventStream<()>, ObservationFailure>; 2] =
-        [|| Ok(ended()), || Err(unavailable("No signal here."))];
+    type Source = fn() -> Result<EventStream<()>, ObservationFailure>;
+    let sources: [Source; 2] = [|| Ok(ended()), || Err(unavailable("No signal here."))];
     for open in sources {
         let (clock, device) = (Arc::new(FakeRuntimeClock::new(0)), Device::new(0));
         let mut observed = source(&clock, Opens::new().scripted(move |_| open()), &device);

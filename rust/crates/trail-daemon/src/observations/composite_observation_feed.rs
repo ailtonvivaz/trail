@@ -8,14 +8,17 @@ use async_trait::async_trait;
 use trail_base::{TrailError, TrailErrorCode};
 use trail_stream::ObservationTopicClass;
 
-use crate::locking::locked;
 use super::{
     ObservationEmitter, ObservationFeed, ObservationTopicDescriptor, ObservationTopicRegistry, ObservationTopicScope,
 };
+use crate::locking::locked;
 use crate::wire::ObservationFailure;
 
 impl ObservationTopicRegistry {
-    pub fn composite_device_topic(name: &str, parts: Vec<(String, ObservationTopicDescriptor)>) -> ObservationTopicDescriptor {
+    pub fn composite_device_topic(
+        name: &str,
+        parts: Vec<(String, ObservationTopicDescriptor)>,
+    ) -> ObservationTopicDescriptor {
         let topic = name.to_owned();
         let parts = Arc::new(parts);
         ObservationTopicDescriptor {
@@ -28,8 +31,11 @@ impl ObservationTopicRegistry {
                 Box::pin(async move {
                     if key.device_id.is_none() {
                         return Err(ObservationFailure::Trail(
-                            TrailError::new(TrailErrorCode::InvalidArgument, format!("The {topic} topic needs a device."))
-                                .detail("field", "deviceId"),
+                            TrailError::new(
+                                TrailErrorCode::InvalidArgument,
+                                format!("The {topic} topic needs a device."),
+                            )
+                            .detail("field", "deviceId"),
                         ));
                     }
                     let mut feeds: Vec<(String, Arc<dyn ObservationFeed>)> = Vec::new();
@@ -51,7 +57,8 @@ pub struct CompositeStateObservationFeed {
 #[async_trait]
 impl ObservationFeed for CompositeStateObservationFeed {
     async fn run(&self, emit: ObservationEmitter) -> Result<(), ObservationFailure> {
-        let latest = Arc::new(CompositeObservationParts::new(self.parts.iter().map(|(name, _)| name.clone()).collect()));
+        let latest =
+            Arc::new(CompositeObservationParts::new(self.parts.iter().map(|(name, _)| name.clone()).collect()));
         let mut running = Vec::new();
         for (name, feed) in &self.parts {
             let latest = latest.clone();
@@ -124,6 +131,9 @@ mod tests {
         let second = parts.record(br#"{"a":2}"#.to_vec(), "biometricPrompt").unwrap();
         let object: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&second).unwrap();
         assert_eq!(object["biometricPrompt"]["a"], 2);
-        assert_eq!(object.keys().cloned().collect::<Vec<_>>(), vec!["biometricPrompt".to_owned(), "protectedScreen".to_owned()]);
+        assert_eq!(
+            object.keys().cloned().collect::<Vec<_>>(),
+            vec!["biometricPrompt".to_owned(), "protectedScreen".to_owned()]
+        );
     }
 }

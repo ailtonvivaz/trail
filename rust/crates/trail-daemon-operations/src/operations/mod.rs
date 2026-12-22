@@ -37,6 +37,8 @@ macro_rules! operations {
 }
 use operations;
 
+pub use accessibility::screen_reader_read_response;
+
 /// Finds the function that serves an operation of the contract.
 pub struct OperationTable {
     services: OperationServices,

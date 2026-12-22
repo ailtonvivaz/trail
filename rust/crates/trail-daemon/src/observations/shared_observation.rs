@@ -112,8 +112,11 @@ impl SharedObservationState {
         match shared.topic_class {
             ObservationTopicClass::State => {
                 let Some(body) = &self.body else {
-                    return Err(TrailError::new(TrailErrorCode::Internal, "The observation has no value to open with.")
-                        .detail("topic", &shared.key.topic));
+                    return Err(TrailError::new(
+                        TrailErrorCode::Internal,
+                        "The observation has no value to open with.",
+                    )
+                    .detail("topic", &shared.key.topic));
                 };
                 if let Some(resume) = resume
                     && resume.epoch == epoch
@@ -125,13 +128,22 @@ impl SharedObservationState {
             }
             ObservationTopicClass::Flow => {
                 let Some(resume) = resume else {
-                    return Ok(ObservationOpening::Position { epoch, offset: self.tip, replay: Vec::new(), resync: false });
+                    return Ok(ObservationOpening::Position {
+                        epoch,
+                        offset: self.tip,
+                        replay: Vec::new(),
+                        resync: false,
+                    });
                 };
                 let oldest = self.ring.front().map_or(self.tip + 1, |event| event.offset);
-                let covered =
-                    resume.epoch == epoch && resume.position <= self.tip && resume.position + 1 >= oldest;
+                let covered = resume.epoch == epoch && resume.position <= self.tip && resume.position + 1 >= oldest;
                 if !covered {
-                    return Ok(ObservationOpening::Position { epoch, offset: self.tip, replay: Vec::new(), resync: true });
+                    return Ok(ObservationOpening::Position {
+                        epoch,
+                        offset: self.tip,
+                        replay: Vec::new(),
+                        resync: true,
+                    });
                 }
                 Ok(ObservationOpening::Position {
                     epoch,

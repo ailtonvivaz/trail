@@ -90,13 +90,19 @@ impl DaemonApplication {
         self.with_system_settings_signal(streams, device_id)
     }
 
+    /// A change of the screen reader made through this daemon: its switch, a command or a cursor
+    /// move, whichever client asked.
+    pub fn screen_reader_changes(&self, device_id: &DeviceId) -> EventStream<()> {
+        self.signals.screen_reader.changes(Some(device_id.clone()))
+    }
+
     /// The `screenReader` topic's signal: this daemon's own changes (on/off, a command, a cursor
     /// move, whichever client asked) plus the platform's (iOS Simulator: the accessibility
     /// preference files, where VoiceOver's switch lives; Android Emulator: the Runner's settings
     /// push, where TalkBack's `enabled_accessibility_services` lives). A device without one is
     /// covered by the topic's safety read.
     pub async fn observe_screen_reader_state_changes(&self, device_id: &DeviceId) -> EventStream<()> {
-        let mut streams = vec![self.signals.screen_reader.changes(Some(device_id.clone()))];
+        let mut streams = vec![self.screen_reader_changes(device_id)];
         streams.extend(Self::platform_signal(
             device_id,
             self.runtime.accessibility_settings_changes(device_id).await,
@@ -264,6 +270,17 @@ impl DaemonApplication {
         });
         sender.on_termination(move |_| drop(relay));
         Ok(merged)
+    }
+
+    /// The device's application inventory change signal (an install, an update, a removal); the
+    /// lease ends with the stream.
+    pub async fn observe_application_inventory_changes(
+        &self,
+        device_id: &DeviceId,
+        owner: &SessionOwnerRequest,
+    ) -> TrailResult<EventStream<()>> {
+        self.require_admission()?;
+        self.runtime.observe_application_inventory_changes(device_id, owner).await
     }
 
     /// The device's rotation lock change signal; the lease ends with the stream.

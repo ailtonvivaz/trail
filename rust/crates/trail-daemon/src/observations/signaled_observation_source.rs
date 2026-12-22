@@ -41,6 +41,14 @@ pub enum ObservationReading<Value> {
     Unavailable { error: api::TrailError },
 }
 
+impl<Value> ObservationReading<Value> {
+    /// Why there is no reading, as the topic's subscribers are told.
+    pub(super) fn unavailable(failure: ObservationFailure) -> Self {
+        let error = observation_public_error(failure);
+        Self::Unavailable { error: trail_wire::error_model(&error, ObservationTopicRegistry::PAYLOAD_CORRELATION_ID) }
+    }
+}
+
 /// How a signal source that ended, or could not open, is opened again: after `initial`, doubling up
 /// to `maximum` while it keeps failing, back to `initial` once a signal arrives. A device that
 /// restarts, or a Session that retires, ends the signal; the topic must not fall back to the safety
@@ -483,6 +491,15 @@ impl<Value: ObservedValue> SignaledDeviceTopic<Value> {
         }
     }
 
+    /// The feed of one key; a key without a device is refused.
+    pub fn feed(self, key: &ObservationKey) -> Result<Arc<dyn ObservationFeed>, ObservationFailure> {
+        let (device_id, key) = (device_of(self.name, key)?, key.clone());
+        Ok(Arc::new(StateObservationFeed::new(move || {
+            let source = self.source(&device_id, &key);
+            Box::pin(async move { Ok(source.values()) })
+        })))
+    }
+
     pub fn descriptor(self) -> ObservationTopicDescriptor {
         let name = self.name;
         ObservationTopicDescriptor {
@@ -490,14 +507,8 @@ impl<Value: ObservedValue> SignaledDeviceTopic<Value> {
             topic_class: ObservationTopicClass::State,
             scope: ObservationTopicScope::Device,
             make_feed: Arc::new(move |key, _| {
-                let topic = self.clone();
-                Box::pin(async move {
-                    let device_id = device_of(name, &key)?;
-                    Ok(Arc::new(StateObservationFeed::new(move || {
-                        let source = topic.source(&device_id, &key);
-                        Box::pin(async move { Ok(source.values()) })
-                    })) as Arc<dyn ObservationFeed>)
-                })
+                let feed = self.clone().feed(&key);
+                Box::pin(async move { feed })
             }),
         }
     }
@@ -532,12 +543,7 @@ impl<Value: ObservedValue> SignaledDeviceTopic<Value> {
                         match read_past_mutations(20, Duration::from_millis(100), read).await {
                             Ok(data) => Ok(ObservationReading::Available { data }),
                             Err(ObservationFailure::Cancelled) => Err(ObservationFailure::Cancelled),
-                            Err(error) => Ok(ObservationReading::Unavailable {
-                                error: trail_wire::error_model(
-                                    &observation_public_error(error),
-                                    ObservationTopicRegistry::PAYLOAD_CORRELATION_ID,
-                                ),
-                            }),
+                            Err(error) => Ok(ObservationReading::unavailable(error)),
                         }
                     })
                 }),

@@ -1,7 +1,7 @@
 //! What assistive technology sees, the device's accessibility settings and its screen reader.
 
 use trail_api as api;
-use trail_base::{TrailError, TrailErrorCode};
+use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_daemon_runtime::{ScreenReaderReadResult, ScreenReaderStateChange};
 use trail_runtime::NormalizedPoint;
 use trail_tools::{ScreenReaderOperation, ScreenReaderSpeechMark};
@@ -161,17 +161,25 @@ async fn screen_reader_read(call: Call) -> OperationResult {
         .await?;
     let since = request.since.map(|mark| ScreenReaderSpeechMark::new(mark.max(0).unsigned_abs()));
     let read = request.read.as_str();
-    let (correlation_id, version) = (call.correlation_id(), call.version());
-    let response = match call.application().screen_reader_read(&device_id, read, since.as_ref(), &owner).await? {
+    let result = call.application().screen_reader_read(&device_id, read, since.as_ref(), &owner).await?;
+    OperationReply::json(&screen_reader_read_response(&result, call.correlation_id(), call.version())?)
+}
+
+/// What a read of the screen reader answers on the wire.
+pub fn screen_reader_read_response(
+    result: &ScreenReaderReadResult,
+    correlation_id: &str,
+    version: api::ProtocolVersion,
+) -> TrailResult<api::ScreenReaderReadResponse> {
+    match result {
         ScreenReaderReadResult::Cursor(cursor) => {
-            trail_wire::screen_reader_cursor_read(&cursor, correlation_id, version)?
+            trail_wire::screen_reader_cursor_read(cursor, correlation_id, version)
         }
         ScreenReaderReadResult::Speech(speech) => {
-            trail_wire::screen_reader_speech_read(&speech, correlation_id, version)?
+            trail_wire::screen_reader_speech_read(speech, correlation_id, version)
         }
         ScreenReaderReadResult::Announcements(announcements) => {
-            trail_wire::screen_reader_announcements_read(&announcements, correlation_id, version)?
+            trail_wire::screen_reader_announcements_read(announcements, correlation_id, version)
         }
-    };
-    OperationReply::json(&response)
+    }
 }

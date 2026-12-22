@@ -1,10 +1,15 @@
 //! The topics of `/v0/observations`, each over the source its REST twin reads. A topic is here only
 //! when this daemon has its real source.
 
+mod applications;
+mod device_topic;
 mod devices;
 mod drivers;
 mod pairings;
+mod posture;
+mod screen_reader;
 mod settings;
+mod tools;
 
 use std::future::Future;
 use std::sync::Arc;
@@ -26,16 +31,33 @@ const VERSION: ProtocolVersion = ProtocolVersion::CURRENT;
 
 /// Every topic of `application`, in the order `observe.welcome` announces them.
 pub(super) fn topics(application: &Arc<DaemonApplication>) -> Vec<ObservationTopicDescriptor> {
+    let speech = screen_reader::speech_follower(application);
     vec![
         devices::devices(application),
         devices::sessions(application),
+        posture::fold(application),
+        tools::performance(application),
+        tools::accessibility_settings(application),
+        tools::react_native(application),
+        tools::biometric_enrollment(application),
+        tools::permissions(application),
+        screen_reader::screen_reader(application),
+        screen_reader::screen_reader_cursor(application, &speech),
+        screen_reader::screen_reader_speech(&speech),
         settings::deep_links(application),
+        applications::app_data_sources(application),
+        applications::app_data_content(application),
+        applications::app_data_table(application),
+        posture::screen_geometry(application),
         drivers::device_drivers(application),
         devices::device_art(application),
         settings::quit_settings(application),
         settings::capture_settings(application),
         devices::host_readiness(application),
         settings::toolsets(application),
+        applications::applications(application),
+        tools::regional(application),
+        posture::rotation_lock(application),
         pairings::device_pairings(application),
         settings::physical_device_preferences(application),
         pairings::adb_local_network_blocked(application),

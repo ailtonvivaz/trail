@@ -73,7 +73,7 @@ pub struct ObservationTopicRegistry {
 
 impl ObservationTopicRegistry {
     /// The client instance a feed names when it acts on its own.
-    pub const OBSERVER_CLIENT_INSTANCE_ID: &'static str = "traild-observations";
+    pub const OBSERVER_CLIENT_INSTANCE_ID: &'static str = trail_daemon_application::OBSERVER_CLIENT_INSTANCE_ID;
     /// The correlation id of payloads a feed builds.
     pub const PAYLOAD_CORRELATION_ID: &'static str = "observation";
 
@@ -105,7 +105,10 @@ impl ObservationTopicRegistry {
 
     /// A stream fed by `produce`: it ends when `produce` returns or is cancelled, and fails with
     /// its error otherwise. Dropping the stream cancels `produce`.
-    pub fn relay<Value, Produce, Fut>(buffering_newest: bool, produce: Produce) -> ThrowingEventStream<Value, ObservationFailure>
+    pub fn relay<Value, Produce, Fut>(
+        buffering_newest: bool,
+        produce: Produce,
+    ) -> ThrowingEventStream<Value, ObservationFailure>
     where
         Value: Send + 'static,
         Produce: FnOnce(ThrowingEventSender<Value, ObservationFailure>) -> Fut,
@@ -142,6 +145,10 @@ pub struct DaemonObservationChannelContext {
 
 impl DaemonObservationChannelContext {
     pub fn restricted(&self, names: &HashSet<String>) -> Self {
-        Self { hub: self.hub.clone(), registry: self.registry.restricted(names), daemon_boot_id: self.daemon_boot_id.clone() }
+        Self {
+            hub: self.hub.clone(),
+            registry: self.registry.restricted(names),
+            daemon_boot_id: self.daemon_boot_id.clone(),
+        }
     }
 }

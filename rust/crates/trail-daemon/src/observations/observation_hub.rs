@@ -14,19 +14,20 @@ use trail_daemon_application::DaemonFeature;
 use trail_logging::{Area, LogValue, Logger};
 use trail_stream::ObservationTopicClass;
 
-use crate::locking::locked;
 use super::{
     ObservationEmitter, ObservationEndReason, ObservationFeed, ObservationInventoryEntry, ObservationKey,
     ObservationMailbox, ObservationMailboxPolicy, ObservationMessage, ObservationMessages, ObservationResume,
     ObservationSubscription, SharedObservation,
 };
+use crate::locking::locked;
 use crate::wire::ObservationFailure;
 
 static LOG: Logger = Logger::new(Area::Daemon, "observations");
 
 /// Makes the feed of a new shared observation.
-pub type ObservationFeedMaker =
-    Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = Result<Arc<dyn ObservationFeed>, ObservationFailure>> + Send>> + Send>;
+pub type ObservationFeedMaker = Box<
+    dyn FnOnce() -> Pin<Box<dyn Future<Output = Result<Arc<dyn ObservationFeed>, ObservationFailure>> + Send>> + Send,
+>;
 
 struct HubState {
     observations: HashMap<ObservationKey, Arc<SharedObservation>>,
@@ -442,7 +443,8 @@ impl HubInner {
             // This task is the linger task: it ends here, so it is only forgotten, not aborted.
             drop(shared_state.linger_task.take());
             shared_state.linger_token = None;
-            shared_state.terminal = Some(ObservationMessage::Ended { reason: ObservationEndReason::SourceEnded, error: None });
+            shared_state.terminal =
+                Some(ObservationMessage::Ended { reason: ObservationEndReason::SourceEnded, error: None });
             LOG.debug(
                 "Observation source stopped: nobody observed it through its linger",
                 &[("topic", LogValue::private(&key.topic)), ("epoch", LogValue::private(&shared.epoch))],
@@ -517,7 +519,8 @@ impl HubInner {
         for (_, mailbox) in shared_state.mailboxes.drain() {
             mailbox.end(terminal.clone());
         }
-        let waiters: Vec<(u64, oneshot::Sender<Result<(), TrailError>>)> = shared_state.first_value_waiters.drain().collect();
+        let waiters: Vec<(u64, oneshot::Sender<Result<(), TrailError>>)> =
+            shared_state.first_value_waiters.drain().collect();
         for (subscriber_id, waiter) in waiters {
             shared_state.attaching.remove(&subscriber_id);
             // A waiter that gave up no longer listens.
@@ -532,7 +535,9 @@ impl HubInner {
 
 /// Wall-clock microseconds: revisions keep rising across daemon restarts.
 fn revision_seed() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX))
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX))
 }
 
 fn ending(failure: Option<ObservationFailure>, key: &ObservationKey) -> (ObservationEndReason, Option<TrailError>) {
@@ -548,7 +553,9 @@ fn ending(failure: Option<ObservationFailure>, key: &ObservationKey) -> (Observa
         }
         Some(ObservationFailure::Other(_)) => (
             ObservationEndReason::Error,
-            Some(TrailError::new(TrailErrorCode::Internal, "The observation source failed.").detail("topic", &key.topic)),
+            Some(
+                TrailError::new(TrailErrorCode::Internal, "The observation source failed.").detail("topic", &key.topic),
+            ),
         ),
     }
 }

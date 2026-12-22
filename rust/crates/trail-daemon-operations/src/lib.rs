@@ -11,4 +11,4 @@ mod operation;
 mod operations;
 
 pub use operation::*;
-pub use operations::OperationTable;
+pub use operations::{OperationTable, screen_reader_read_response};
