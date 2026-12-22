@@ -110,6 +110,7 @@ actor AndroidEmulatorSessionConnection:
     var talkBackObservation: (observation: AndroidTalkBackObservation, readAt: UInt64)?
     /// TalkBack `versionName` per package, read once per Session (it picks the keymap).
     var talkBackVersions: [String: String] = [:]
+    let talkBackKeyboard: AndroidEmulatorTalkBackKeyboard
     private static let screenReaderStateLifetimeNanoseconds: UInt64 = 1_000_000_000
 
     // Actor reentrancy lets an operation suspend while `adb exec-out` is alive. This admission
@@ -139,6 +140,7 @@ actor AndroidEmulatorSessionConnection:
         applicationProvider: AndroidApplicationProvider? = nil,
         applicationContextProvider: AndroidApplicationContextProvider? = nil,
         commandExecutor: any AndroidCommandExecuting = AndroidSubprocessCommandExecutor(),
+        pipeOpener: any AndroidCommandPipeOpening = AndroidSubprocessPipeOpener(),
         fold: AndroidHostFoldController? = nil,
         emulatorInput: (@Sendable () throws -> any AndroidEmulatorInputting)? = nil,
         emulatorControl: (@Sendable () throws -> any AndroidEmulatorControlling)? = nil,
@@ -160,6 +162,24 @@ actor AndroidEmulatorSessionConnection:
         self.streamHub = streamHub
         self.synchronizationGate = synchronizationGate
         self.commandExecutor = commandExecutor
+        talkBackKeyboard = AndroidEmulatorTalkBackKeyboard(
+            open: {
+                pipeOpener.open(AndroidCommand(executable: adbPath, arguments: ["-s", serial, "shell", "hid - 2>&1"]))
+            },
+            isListed: {
+                try await commandExecutor.run(
+                    AndroidCommand(
+                        executable: adbPath,
+                        arguments: [
+                            "-s", serial, "shell",
+                            "dumpsys input | grep -m1 -F '\(AndroidEmulatorTalkBackKeyboard.name)'; true",
+                        ],
+                        outputLimitBytes: 8 * 1_024
+                    ),
+                    timeoutNanoseconds: 3_000_000_000
+                ).standardOutput.contains(AndroidEmulatorTalkBackKeyboard.name)
+            }
+        )
         self.applicationProvider = applicationProvider
             ?? AndroidApplicationProvider(
                 adbPath: adbPath,
@@ -1256,6 +1276,7 @@ actor AndroidEmulatorSessionConnection:
             await applicationContextProvider.stop()
             await waitForOperationsToDrain()
             await liftPointerGesture()
+            await talkBackKeyboard.unplug()
             await fold?.close()
             // The Metro `adb reverse` rules Trail made for this Session go with it.
             await applicationProvider.releaseDevServerReverses()
