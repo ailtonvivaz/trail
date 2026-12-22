@@ -38,6 +38,12 @@ impl From<CdpError> for ReactNativeInspectorError {
     }
 }
 
+impl From<TrailError> for ReactNativeInspectorError {
+    fn from(error: TrailError) -> Self {
+        Self::Trail(error)
+    }
+}
+
 fn locked<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
     // Every change is complete under one lock, so a panic cannot leave it half changed.
     state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)

@@ -5,13 +5,14 @@ use std::future::Future;
 use std::sync::Arc;
 use trail_base::{EventStream, TrailResult};
 
-type CloseOperation = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
+/// Ends a subscription's producer.
+pub type CloseSubscription = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
 
 /// `events` ends when the producer does; an `Err` is its failure. Closing is idempotent at the
 /// provider boundary.
 pub struct Subscription<T> {
     pub events: EventStream<TrailResult<T>>,
-    close: CloseOperation,
+    close: CloseSubscription,
 }
 
 impl<T> Subscription<T> {
@@ -26,7 +27,8 @@ impl<T> Subscription<T> {
         (self.close)().await;
     }
 
-    pub(crate) fn into_parts(self) -> (EventStream<TrailResult<T>>, CloseOperation) {
+    /// The events for the one who reads them, and the close for the one who ends them.
+    pub fn into_parts(self) -> (EventStream<TrailResult<T>>, CloseSubscription) {
         (self.events, self.close)
     }
 }

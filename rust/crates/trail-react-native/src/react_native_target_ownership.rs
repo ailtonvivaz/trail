@@ -24,7 +24,7 @@ impl ReactNativeOwnershipMarker {
         let mut bytes = [0_u8; 8];
         if let Err(error) = getrandom::fill(&mut bytes) {
             // Without randomness a marker is still Trail's own, only less unique.
-            LOG.debug("No randomness for an ownership marker", &[("cause", LogValue::private(&error))]);
+            LOG.debug("No randomness for an ownership marker", &[("cause", LogValue::private(error))]);
         }
         bytes.iter().fold(Self::PREFIX.to_owned(), |marker, byte| format!("{marker}{byte:02x}"))
     }

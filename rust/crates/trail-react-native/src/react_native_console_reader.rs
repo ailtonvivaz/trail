@@ -60,7 +60,7 @@ impl ReactNativeConsoleReader {
         connection.start().await;
         let mut events = connection.subscribe(CDP_EVENT_BUFFER).await;
         let replayed = match connection.call_marking_events("Runtime.enable", json!({})).await {
-            Ok((_, replayed)) if include_replay => replayed.min(0),
+            Ok(_) if include_replay => 0,
             Ok((_, replayed)) => replayed,
             Err(error) => {
                 connection.close().await;

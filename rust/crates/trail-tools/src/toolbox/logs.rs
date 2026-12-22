@@ -1,5 +1,4 @@
 use super::{ToolProvider, ToolSessionContext, TrailToolbox};
-use std::sync::Arc;
 use trail_base::{Buffering, OwnedTask, TrailError, TrailErrorCode, TrailResult, event_stream};
 use trail_diagnostics::{
     LogArchiveExportRequest, LogArchiveExportResult, LogArchiveExportToolProvider, LogBackfillLimits,
@@ -50,9 +49,8 @@ impl TrailToolbox {
         request: &LogFollowRequest,
         access: &DeviceSessionAccess,
     ) -> TrailResult<LogFollowProviderSubscription> {
-        let mut subscription = self.follow_logs_including_ownership_markers(request, access).await?;
+        let (mut source, close) = self.follow_logs_including_ownership_markers(request, access).await?.into_parts();
         let (sender, events) = event_stream(Buffering::Unbounded);
-        let mut source = std::mem::replace(&mut subscription.events, event_stream(Buffering::Unbounded).1);
         let output = sender.clone();
         let pump = OwnedTask::spawn(async move {
             while let Some(event) = source.next().await {
@@ -70,11 +68,7 @@ impl TrailToolbox {
             output.finish();
         });
         sender.on_termination(move |_| pump.cancel());
-        let subscription = Arc::new(subscription);
-        Ok(Subscription::new(events, move || {
-            let subscription = subscription.clone();
-            async move { subscription.close().await }
-        }))
+        Ok(Subscription::new(events, move || close()))
     }
 
     /// The device's log as the provider gives it, markers included: what an ownership proof reads.

@@ -1,16 +1,24 @@
 //! The bridge from the daemon to the one Runtime.
 
+mod accessibility;
 mod applications;
+mod camera;
 mod devices;
+mod logs;
+mod observe;
 mod pairing;
 mod screen;
 mod sessions;
 mod signals;
+mod tools;
 
+pub use accessibility::{ScreenReaderReadResult, ScreenReaderStateChange};
 pub use applications::DaemonApplicationOperation;
+pub use camera::DaemonHostCameraCatalogResult;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use futures_util::FutureExt;
@@ -25,14 +33,17 @@ use trail_device::{
     InMemoryDeviceRestoreLedger, InMemoryKnownDeviceStore, KnownDeviceStore, LocalNetworkIntent,
     PhysicalDeviceDeferredPresenceReporting, PhysicalDeviceDisconnectionExplaining, UnsharedDeviceOwnershipRegistry,
 };
+use trail_location::{LocationAppliedStateStore, LocationPersistedStateStore, LocationStateTrackingLifecycleSink};
 use trail_runtime::RuntimeShutdownReport;
 use trail_session::{RuntimeCoordinator, RuntimeCoordinatorConfiguration, RuntimePolicy, SessionAdapter};
 use trail_stream::{NoopRuntimeLifecycleEventSink, RuntimeLifecycleEventSink};
+use trail_tools::{ToolProvider, TrailToolbox};
 use trail_wire::{DaemonAdapterDescriptor, DaemonAdapterStatus};
 
 use crate::{
-    DaemonDeviceCatalogChanges, DaemonDeviceObservationSource, DaemonLeaseChangeFeed,
-    DaemonSessionObservationSignalSink, DaemonSessionObservationSource, DaemonSessionSignalRelays, StoppingDevices,
+    DaemonDeviceCatalogChanges, DaemonDeviceObservationSource, DaemonJavaScriptLogs, DaemonLeaseChangeFeed,
+    DaemonReactNativeInspector, DaemonSessionObservationSignalSink, DaemonSessionObservationSource,
+    DaemonSessionSignalRelays, StoppingDevices,
 };
 
 /// What a [`DaemonRuntimeService`] is made of. `new` fills in the defaults: every adapter ready, the
@@ -41,6 +52,8 @@ use crate::{
 pub struct DaemonRuntimeServiceConfiguration {
     pub daemon_boot_id: String,
     pub adapters: Vec<Arc<dyn SessionAdapter>>,
+    /// The tools of each platform, one provider per device namespace.
+    pub tool_providers: Vec<Arc<dyn ToolProvider>>,
     pub adapter_descriptors: Option<Vec<DaemonAdapterDescriptor>>,
     pub policy: RuntimePolicy,
     pub clock: SharedClock,
@@ -50,6 +63,9 @@ pub struct DaemonRuntimeServiceConfiguration {
     pub restore_ledger: Arc<dyn DeviceRestoreLedger>,
     pub device_catalog_changes: DaemonDeviceCatalogChanges,
     pub known_devices: Arc<dyn KnownDeviceStore>,
+    /// The last location applied to an iOS device, which cannot be read back; `None` forgets it with
+    /// the daemon.
+    pub persisted_location_file: Option<PathBuf>,
     /// Granted by the user's Wi-Fi gestures (use over Wi-Fi, pair, connect): the Bonjour browse and
     /// the adb server's mDNS wait for it.
     pub local_network: Arc<LocalNetworkIntent>,
@@ -60,6 +76,7 @@ impl DaemonRuntimeServiceConfiguration {
         Self {
             daemon_boot_id: daemon_boot_id.into(),
             adapters,
+            tool_providers: Vec::new(),
             adapter_descriptors: None,
             policy: RuntimePolicy::DEFAULT,
             clock: ContinuousRuntimeClock::shared(),
@@ -69,6 +86,7 @@ impl DaemonRuntimeServiceConfiguration {
             restore_ledger: Arc::new(InMemoryDeviceRestoreLedger::new()),
             device_catalog_changes: DaemonDeviceCatalogChanges::no_host_signals(),
             known_devices: Arc::new(InMemoryKnownDeviceStore::default()),
+            persisted_location_file: None,
             local_network: Arc::new(LocalNetworkIntent::default()),
         }
     }
@@ -95,6 +113,9 @@ pub struct DaemonRuntimeService {
     known_device_changes: ChangeSignal<()>,
     stopping_devices: StoppingDevices,
     local_network: Arc<LocalNetworkIntent>,
+    toolbox: TrailToolbox,
+    react_native: DaemonReactNativeInspector,
+    javascript_logs: DaemonJavaScriptLogs,
     /// Live as long as the service: the host signal relay and the reconnection nudge.
     _relays: [OwnedTask<()>; 2],
 }
@@ -110,6 +131,7 @@ impl DaemonRuntimeService {
         let DaemonRuntimeServiceConfiguration {
             daemon_boot_id,
             adapters,
+            tool_providers,
             adapter_descriptors,
             policy,
             clock,
@@ -119,6 +141,7 @@ impl DaemonRuntimeService {
             restore_ledger,
             device_catalog_changes,
             known_devices,
+            persisted_location_file,
             local_network,
         } = configuration;
         if daemon_boot_id.is_empty() {
@@ -143,7 +166,11 @@ impl DaemonRuntimeService {
             (a.namespace.as_str(), a.adapter_id.as_str()).cmp(&(b.namespace.as_str(), b.adapter_id.as_str()))
         });
 
-        let observation_sink = Arc::new(DaemonSessionObservationSignalSink::new(lifecycle_sink));
+        let persistence = persisted_location_file.map(|file| Arc::new(LocationPersistedStateStore::new(file)));
+        let location_state_store = Arc::new(LocationAppliedStateStore::new(persistence));
+        let observation_sink = Arc::new(DaemonSessionObservationSignalSink::new(Arc::new(
+            LocationStateTrackingLifecycleSink::new(location_state_store.clone(), lifecycle_sink),
+        )));
         let lease_changes = Arc::new(DaemonLeaseChangeFeed::new());
         let runtime = RuntimeCoordinator::new(RuntimeCoordinatorConfiguration {
             policy,
@@ -220,6 +247,8 @@ impl DaemonRuntimeService {
             ]),
             observation_sink,
         );
+        let toolbox = TrailToolbox::new(tool_providers, location_state_store)?;
+        let react_native = DaemonReactNativeInspector::new(toolbox.clone(), device_catalog.clone());
         Ok(Arc::new(Self {
             daemon_boot_id,
             adapter_descriptors: descriptors,
@@ -236,6 +265,9 @@ impl DaemonRuntimeService {
             known_device_changes,
             stopping_devices: StoppingDevices::new(),
             local_network,
+            toolbox,
+            javascript_logs: DaemonJavaScriptLogs::new(react_native.connecting()),
+            react_native,
             _relays: [host_relay, availability_relay],
         }))
     }

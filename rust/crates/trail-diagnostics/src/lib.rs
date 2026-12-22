@@ -21,4 +21,4 @@ pub use file_tree_watcher::*;
 pub use logs::*;
 pub use performance::*;
 pub use process_exit_watcher::*;
-pub use subscription::Subscription;
+pub use subscription::{CloseSubscription, Subscription};
