@@ -3760,6 +3760,7 @@ dependencies = [
  "trail-stream",
  "trail-tools",
  "trail-wire",
+ "uuid",
 ]
 
 [[package]]

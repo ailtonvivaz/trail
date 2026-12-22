@@ -10,6 +10,7 @@ mod daemon_feature;
 mod device_driver_directory;
 mod device_driver_presence;
 mod device_occupants;
+mod features;
 mod platform_signals;
 
 pub use daemon_application::*;

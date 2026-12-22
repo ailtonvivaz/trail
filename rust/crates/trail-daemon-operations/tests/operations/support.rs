@@ -12,6 +12,7 @@ use trail_daemon_operations::{
     OperationTable,
 };
 use trail_daemon_runtime::{DaemonRuntimeService, DaemonRuntimeServiceConfiguration};
+use trail_daemon_services::DaemonCrashEvidenceProvider;
 use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState};
 use trail_runtime::{
     DevicePhysicalOrientation, InputResolution, InputResolutionMethod, NormalizedPoint, PerceptionRole,
@@ -99,22 +100,28 @@ impl Daemon {
     }
 
     pub fn with_input(input: FakeInputFixture) -> Self {
-        Self::with(Some(input), None, Vec::new())
+        Self::with(Some(input), None, Vec::new(), Vec::new())
     }
 
     /// A device whose Session answers through `tools`.
     pub fn with_tools(tools: Arc<dyn ToolProvider>) -> Self {
-        Self::with(None, None, vec![tools])
+        Self::with(None, None, vec![tools], Vec::new())
     }
 
     pub fn with_fold(fold: Arc<FakeFoldFixture>) -> Self {
-        Self::with(None, Some(fold), Vec::new())
+        Self::with(None, Some(fold), Vec::new(), Vec::new())
+    }
+
+    /// A daemon that collects crashes from `providers`.
+    pub fn with_crash_providers(providers: Vec<DaemonCrashEvidenceProvider>) -> Self {
+        Self::with(Some(FakeInputFixture::with_result(tapped())), None, Vec::new(), providers)
     }
 
     fn with(
         input: Option<FakeInputFixture>,
         fold: Option<Arc<FakeFoldFixture>>,
         tools: Vec<Arc<dyn ToolProvider>>,
+        crash_evidence_providers: Vec<DaemonCrashEvidenceProvider>,
     ) -> Self {
         let device_id = DeviceId::parse(DEVICE).unwrap();
         let mut device = DeviceDescriptorInit::new(device_id, "iPhone", "iOS Test", DeviceObservedState::Started, 100);
@@ -137,11 +144,10 @@ impl Daemon {
         configuration.tool_providers = tools;
         let runtime = DaemonRuntimeService::new(configuration).unwrap();
         let directory = tempfile::tempdir().unwrap();
-        let application = DaemonApplication::new(DaemonApplicationConfiguration::new(
-            runtime,
-            directory.path().join("data"),
-            directory.path().join("cache"),
-        ));
+        let mut configuration =
+            DaemonApplicationConfiguration::new(runtime, directory.path().join("data"), directory.path().join("cache"));
+        configuration.crash_evidence_providers = crash_evidence_providers;
+        let application = DaemonApplication::new(configuration);
         let table = OperationTable::new(OperationServices { application: application.clone() });
         Self { adapter, application, table, _directory: directory }
     }

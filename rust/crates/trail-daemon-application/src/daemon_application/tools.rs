@@ -88,7 +88,8 @@ impl DaemonApplication {
         owner: &SessionOwnerRequest,
     ) -> TrailResult<PermissionMutationResult> {
         self.require_admission()?;
-        self.runtime.set_app_permission(device_id, bundle_id, kind, status, owner).await
+        let perform = self.runtime.set_app_permission(device_id, bundle_id, kind, status, owner);
+        self.crashes.expecting_exit(device_id, Some(bundle_id), perform).await
     }
 
     pub async fn reset_app_permissions(
@@ -98,7 +99,8 @@ impl DaemonApplication {
         owner: &SessionOwnerRequest,
     ) -> TrailResult<PermissionMutationResult> {
         self.require_admission()?;
-        self.runtime.reset_app_permissions(device_id, bundle_id, owner).await
+        let perform = self.runtime.reset_app_permissions(device_id, bundle_id, owner);
+        self.crashes.expecting_exit(device_id, Some(bundle_id), perform).await
     }
 
     pub async fn read_clipboard(

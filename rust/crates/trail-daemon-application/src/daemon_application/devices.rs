@@ -112,8 +112,9 @@ impl DaemonApplication {
         // stop`, which ends the screen streams, holds and observers first. A stopped device only
         // answers `already_stopped`.
         self.stop_device(device_id).await?;
+        let crashes = self.crashes.clone();
         self.transition_device(device_id, "delete", false, |runtime, device_id| async move {
-            runtime.delete_device(&device_id).await
+            crashes.expecting_device_exit(&device_id, runtime.delete_device(&device_id)).await
         })
         .await
     }
@@ -125,8 +126,9 @@ impl DaemonApplication {
 
     pub async fn stop_device(&self, device_id: &DeviceId) -> TrailResult<DaemonDeviceStopResult> {
         self.require_admission()?;
+        let crashes = self.crashes.clone();
         self.transition_device(device_id, "stop", false, |runtime, device_id| async move {
-            runtime.stop_device(&device_id).await
+            crashes.expecting_device_exit(&device_id, runtime.stop_device(&device_id)).await
         })
         .await
     }
@@ -138,8 +140,9 @@ impl DaemonApplication {
     pub async fn restart_device(&self, device_id: &DeviceId) -> TrailResult<DaemonDeviceRestartResult> {
         self.require_admission()?;
         let keeps_session = self.runtime.restart_keeps_session(device_id);
+        let crashes = self.crashes.clone();
         self.transition_device(device_id, "restart", keeps_session, |runtime, device_id| async move {
-            runtime.restart_device(&device_id).await
+            crashes.expecting_device_exit(&device_id, runtime.restart_device(&device_id)).await
         })
         .await
     }

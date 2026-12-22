@@ -1,4 +1,4 @@
-//! The answer of an action batch: the plan's result and each step's own answer, mapped by the same
+//! Action batches and assertions: the plan's result and each step's own answer, mapped by the same
 //! functions as the single calls.
 
 use std::time::SystemTime;
@@ -6,7 +6,7 @@ use std::time::SystemTime;
 use time::OffsetDateTime;
 use trail_api as api;
 use trail_base::{DeviceId, TrailResult};
-use trail_runtime::SynchronizationResult;
+use trail_runtime::{SynchronizationResult, SynchronizationWaitRequest};
 use trail_session::{
     ActionPlanResult, ActionPlanResultVerdict, ActionPlanStepDetail, ActionPlanStepResult, ActionPlanStepResultVerdict,
 };
@@ -14,11 +14,44 @@ use trail_session::{
 use crate::core::applications::application_operation_kind;
 use crate::core::input::input_action_response;
 use crate::core::mapping::{clamped, same_variants, wire_date};
-use crate::core::waits::{scroll_response, synchronization_wait_response};
+use crate::core::waits::{scroll_response, synchronization_wait_request, synchronization_wait_response};
 
 pub const ACTION_BATCH_MAXIMUM_STEPS: usize = 20;
 pub const ACTION_BATCH_MAXIMUM_STEP_BYTES: usize = 16 * 1024;
 pub const ACTION_BATCH_MAXIMUM_SECRETS: usize = 32;
+
+/// How long an element assertion that names no timeout waits, how often it reads, and how long the
+/// screen must hold still: the batch and the assertion route share them.
+const ASSERTION_POLL_INTERVAL_MILLISECONDS: i64 = 100;
+const ASSERTION_QUIET_WINDOW_MILLISECONDS: i64 = 300;
+
+/// An element wait whose unmet condition is a failed assertion.
+pub fn element_assertion_wait_request(
+    source: &api::ElementAssertionRequest,
+) -> TrailResult<SynchronizationWaitRequest> {
+    let timeout = source.timeout_milliseconds;
+    synchronization_wait_request(&api::SynchronizationWaitRequest {
+        device_id: source.device_id.clone(),
+        client_kind: source.client_kind,
+        client_instance_id: source.client_instance_id.clone(),
+        application_id: source.application_id.clone(),
+        policy: api::InputCompletionPolicy {
+            mode: api::SynchronizationMode::Element,
+            signal: None,
+            application_id: source.application_id.clone(),
+            timeout_milliseconds: timeout,
+            poll_interval_milliseconds: source
+                .poll_interval_milliseconds
+                .unwrap_or_else(|| ASSERTION_POLL_INTERVAL_MILLISECONDS.min(timeout)),
+            quiet_window_milliseconds: ASSERTION_QUIET_WINDOW_MILLISECONDS.min(timeout),
+            visual_difference_threshold_permille: None,
+        },
+        baseline: None,
+        visual_baseline: None,
+        perception_projection: None,
+        element: Some(source.element.clone()),
+    })
+}
 
 pub fn action_batch_result(
     source: &ActionPlanResult,

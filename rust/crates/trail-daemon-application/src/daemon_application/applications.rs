@@ -83,6 +83,24 @@ impl DaemonApplication {
         owner: &SessionOwnerRequest,
     ) -> TrailResult<ApplicationOperationReceipt> {
         self.require_admission()?;
-        self.runtime.perform_application_operation(device_id, operation, owner).await
+        let perform = self.runtime.perform_application_operation(device_id, operation, owner);
+        use DaemonApplicationOperation as Operation;
+        match operation {
+            Operation::Terminate(application) | Operation::Reset(application) | Operation::ClearData(application) => {
+                self.crashes.expecting_exit(device_id, application.as_deref(), perform).await
+            }
+            Operation::Uninstall(application) => {
+                self.crashes.expecting_exit(device_id, Some(application), perform).await
+            }
+            Operation::Launch(application, options) if options.relaunch => {
+                self.crashes.expecting_exit(device_id, application.as_deref(), perform).await
+            }
+            Operation::Install(_) => self.crashes.expecting_exit(device_id, None, perform).await,
+            Operation::Activate(application) => {
+                let scope = || self.runtime.application_scope(application.clone(), device_id, owner);
+                self.crashes.guard(device_id, scope, true, perform).await
+            }
+            Operation::Select(_) | Operation::Launch(..) | Operation::OpenUrl(_) => perform.await,
+        }
     }
 }

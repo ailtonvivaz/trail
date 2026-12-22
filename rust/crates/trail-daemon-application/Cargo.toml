@@ -24,6 +24,7 @@ trail-wire.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 tokio.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 trail-base = { workspace = true, features = ["testing"] }

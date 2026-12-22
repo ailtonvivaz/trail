@@ -7,7 +7,7 @@ use trail_base::{ContinuousRuntimeClock, DeviceId, TrailError, TrailErrorCode, T
 use trail_daemon_services::DaemonActionBatchController;
 use trail_runtime::{
     ActionReceipt, InputActionRequest, InputCompletionPolicy, InputCompletionPolicyFields, ScrollRequest, ScrollResult,
-    SynchronizationMode, SynchronizationResult, SynchronizationWaitRequest,
+    SessionCallConfirmation, SynchronizationMode, SynchronizationResult, SynchronizationWaitRequest,
 };
 use trail_session::{
     ActionPlan, ActionPlanApplicationOperation, ActionPlanResultVerdict, ActionPlanStep, ActionPlanStepCall,
@@ -108,4 +108,53 @@ async fn an_id_that_never_ran_is_not_found_and_a_finished_batch_cancels_to_its_r
 
     assert_eq!(result.verdict, ActionPlanResultVerdict::Passed);
     assert_eq!(entry.result.verdict, ActionPlanResultVerdict::Passed);
+}
+
+/// Records whether the person's confirmation reached the step.
+#[derive(Default)]
+struct Confirmation(std::sync::Mutex<Vec<bool>>);
+
+#[async_trait]
+impl ActionStepPerformer for Confirmation {
+    async fn perform_input(&self, _: InputActionRequest) -> TrailResult<ActionReceipt> {
+        Err(refused())
+    }
+
+    async fn wait_for_synchronization(&self, _: &SynchronizationWaitRequest) -> TrailResult<SynchronizationResult> {
+        Err(refused())
+    }
+
+    async fn scroll(&self, _: ScrollRequest) -> TrailResult<ScrollResult> {
+        Err(refused())
+    }
+
+    async fn perform_application_operation(
+        &self,
+        _: &ActionPlanApplicationOperation,
+    ) -> TrailResult<ApplicationOperationReceipt> {
+        self.0.lock().unwrap().push(SessionCallConfirmation::is_confirmed());
+        Err(refused())
+    }
+}
+
+#[tokio::test]
+async fn the_confirmation_of_the_call_reaches_its_steps() {
+    let device = DeviceId::parse("ios-simulator:daemon-batch-device").unwrap();
+    let controller = DaemonActionBatchController::new(ContinuousRuntimeClock::shared());
+    let performer = Arc::new(Confirmation::default());
+    for (batch, confirmed) in [("confirmed", true), ("unconfirmed", false)] {
+        let step = ActionPlanStep::new(
+            0,
+            "activate_app",
+            "activate_app",
+            ActionPlanStepCall::Application(ActionPlanApplicationOperation::Activate(None)),
+        );
+        SessionCallConfirmation::scope(
+            confirmed,
+            controller.run(batch, &device, ActionPlan::new(vec![step]), SecretMask::default(), performer.clone()),
+        )
+        .await
+        .unwrap();
+    }
+    assert_eq!(*performer.0.lock().unwrap(), [true, false]);
 }

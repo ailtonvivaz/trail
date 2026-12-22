@@ -1,9 +1,11 @@
 //! Transport-neutral daemon admission and life cycle authority.
 
 mod accessibility;
+mod action_batches;
 mod applications;
 mod camera;
 mod connections;
+mod crashes;
 mod deep_links;
 mod devices;
 mod pairing;
@@ -15,7 +17,7 @@ mod shutdown;
 mod signals;
 mod tools;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
@@ -30,9 +32,10 @@ use trail_daemon_runtime::{
     DaemonDeviceObservationSubscription, DaemonRuntimeService, DaemonSessionObservationSubscription,
 };
 use trail_daemon_services::{
-    DaemonApplicationIconStore, DaemonCaptureSettingsStore, DaemonDeepLinkStore, DaemonDeviceFrameStore,
-    DaemonDeviceModelSource, DaemonDeviceModelStore, DaemonQuitSettingsStore, DaemonToolsetsStore,
-    FilePhysicalDevicePreferencesStore, PhysicalDevicePreferencesController, UnavailableDeviceModelSource,
+    DaemonApplicationIconStore, DaemonCaptureSettingsStore, DaemonCrashEvidenceProvider, DaemonDeepLinkStore,
+    DaemonDeviceFrameStore, DaemonDeviceModelSource, DaemonDeviceModelStore, DaemonQuitSettingsStore,
+    DaemonToolsetsStore, FilePhysicalDevicePreferencesStore, PhysicalDevicePreferencesController,
+    UnavailableDeviceModelSource,
 };
 use trail_device::{
     DeviceDiscoverySnapshot, HostReadinessReport, ObservationPollException, SystemAudioPermission,
@@ -46,6 +49,8 @@ pub use screen_streams::{UnavailableWatchStreamRelay, WatchOpenError, WatchStrea
 pub use shutdown::DaemonShutdownResult;
 pub use signals::OBSERVER_CLIENT_INSTANCE_ID;
 
+use crate::features::action_batches::ActionBatches;
+use crate::features::crashes::Crashes;
 use crate::{DaemonFeature, DeviceDriverDirectory, DeviceOccupants};
 use camera::HostCameraGrants;
 use react_native::MetroProcessExits;
@@ -88,6 +93,8 @@ pub struct DaemonApplicationConfiguration {
     pub physical_device_preferences: Arc<PhysicalDevicePreferencesController>,
     /// Whether the user asked for the device's sound, and what the system answered.
     pub system_audio: Arc<SystemAudioRecordingIntent>,
+    /// What tells the daemon about crashes on each platform; with none, nothing is collected.
+    pub crash_evidence_providers: Vec<DaemonCrashEvidenceProvider>,
     /// The parts of the daemon that keep devices busy.
     pub features: Vec<Arc<dyn DaemonFeature>>,
     /// Signals beyond the device catalog after which the host readiness may read differently.
@@ -113,6 +120,7 @@ impl DaemonApplicationConfiguration {
             device_frame_cache_directory: cache_directory,
             device_model_source: Arc::new(UnavailableDeviceModelSource),
             watch_stream_relay: Arc::new(UnavailableWatchStreamRelay),
+            crash_evidence_providers: Vec::new(),
             features: Vec::new(),
             readiness_changes: Vec::new(),
             poll_exceptions: Vec::new(),
@@ -134,6 +142,8 @@ pub struct DaemonApplication {
     readiness_changes: Vec<ChangeSignal<()>>,
     poll_exceptions: Vec<ObservationPollException>,
     occupants: DeviceOccupants,
+    action_batches: Arc<ActionBatches>,
+    crashes: Arc<Crashes>,
     /// Who uses each device (`deviceDrivers` topic and its REST twin).
     device_drivers: Arc<DeviceDriverDirectory>,
     device_frames: DaemonDeviceFrameStore,
@@ -178,11 +188,16 @@ impl DaemonApplication {
             watch_stream_relay,
             physical_device_preferences,
             system_audio,
-            features,
+            crash_evidence_providers,
+            mut features,
             readiness_changes,
             poll_exceptions,
             shutdown_stage_timeout,
         } = configuration;
+        let action_batches = Arc::new(ActionBatches::new(stream_clock.clone()));
+        features.push(action_batches.clone());
+        let crashes = Arc::new(Crashes::new(crash_evidence_providers, &product_data_directory, &runtime));
+        features.push(crashes.clone());
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             device_drivers: DeviceDriverDirectory::new(stream_clock.clone(), runtime.clone()),
@@ -195,6 +210,8 @@ impl DaemonApplication {
             readiness_changes,
             poll_exceptions,
             occupants: DeviceOccupants::new(),
+            action_batches,
+            crashes,
             device_frames: DaemonDeviceFrameStore::new(device_frame_cache_directory),
             device_models: DaemonDeviceModelStore::new(device_model_source),
             application_icons: DaemonApplicationIconStore::new(),
@@ -333,8 +350,10 @@ impl DaemonApplication {
         let mut latest = observation.initial.clone();
         let follow = OwnedTask::spawn(async move {
             let Some(application) = me.upgrade() else { return };
+            application.crashes.start_expiry();
             application.tell_features(&latest).await;
             drop(application);
+            let mut owned_now = BTreeSet::new();
             loop {
                 // Also on an ownership change: a device taken while stopped (an open that failed)
                 // yields no new snapshot, and would otherwise stay owned.
@@ -344,7 +363,7 @@ impl DaemonApplication {
                         None => return,
                     },
                     devices = owned.next() => match devices {
-                        Some(_) => false,
+                        Some(devices) => { owned_now = devices; false }
                         None => return,
                     },
                 };
@@ -353,6 +372,7 @@ impl DaemonApplication {
                     application.tell_features(&latest).await;
                 }
                 application.runtime.release_ownership_of_stopped_devices(&latest).await;
+                application.crashes.watch_owned(&owned_now);
             }
         });
         let mut current = self.device_follow();

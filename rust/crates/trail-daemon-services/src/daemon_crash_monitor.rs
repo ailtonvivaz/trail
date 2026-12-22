@@ -14,6 +14,7 @@ use futures_util::future::BoxFuture;
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
+use trail_application::ApplicationOperationReceipt;
 use trail_application::InstalledApplication;
 use trail_base::{
     Buffering, ContinuousRuntimeClock, DeviceId, DeviceNamespace, EventSender, EventStream, OnDrop, SharedClock,
@@ -26,7 +27,7 @@ use trail_diagnostics::{
     JavaScriptStackFrame,
 };
 use trail_logging::{Area, LogValue, Logger};
-use trail_runtime::{ActionReceipt, SynchronizationResult, SynchronizationTerminal};
+use trail_runtime::{ActionReceipt, ScrollResult, SynchronizationResult, SynchronizationTerminal};
 use trail_session::{PassiveSessionAccess, SessionGenerationEvent};
 
 use crate::daemon_crash_store::{DaemonCrashExport, DaemonCrashFilter, DaemonCrashStore};
@@ -45,6 +46,8 @@ pub trait DaemonCrashGuardedOutcome {
 }
 
 impl DaemonCrashGuardedOutcome for () {}
+impl DaemonCrashGuardedOutcome for ScrollResult {}
+impl DaemonCrashGuardedOutcome for ApplicationOperationReceipt {}
 
 impl DaemonCrashGuardedOutcome for SynchronizationResult {
     fn lost_sight_of_application(&self) -> bool {

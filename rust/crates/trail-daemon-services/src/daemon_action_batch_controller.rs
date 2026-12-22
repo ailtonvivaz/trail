@@ -11,6 +11,7 @@ use futures_util::future::{BoxFuture, Shared};
 use tokio_util::sync::CancellationToken;
 use trail_base::{DeviceId, OnDrop, SharedClock, TrailError, TrailErrorCode, TrailResult};
 use trail_logging::{Area, LogValue, Logger};
+use trail_runtime::SessionCallConfirmation;
 use trail_session::{
     ActionPlan, ActionPlanExecutor, ActionPlanResult, ActionPlanResultVerdict, ActionPlanStepResultCode,
     ActionPlanStepResultVerdict, ActionStepPerformer, SecretMask,
@@ -115,12 +116,12 @@ impl DaemonActionBatchController {
                     ("steps", LogValue::public(plan.steps.len())),
                 ],
             );
-            let task = tokio::spawn(inner.clone().execute(
-                executor,
-                plan,
-                batch_id.to_owned(),
-                device_id.clone(),
-                cancelled.clone(),
+            // The person's confirmation of this call covers every step, and the steps run on a task
+            // of their own.
+            let confirmed = SessionCallConfirmation::is_confirmed();
+            let task = tokio::spawn(SessionCallConfirmation::scope(
+                confirmed,
+                inner.clone().execute(executor, plan, batch_id.to_owned(), device_id.clone(), cancelled.clone()),
             ));
             // The task fails only when the runtime is shutting down, and then nobody reads this.
             let running: Running = task.map(|joined| joined.unwrap_or_else(|_| cancelled_result())).boxed().shared();

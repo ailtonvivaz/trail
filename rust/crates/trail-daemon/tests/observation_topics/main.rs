@@ -2,6 +2,7 @@
 //! it sends again, what it refuses, and the contract's list of them.
 
 mod contract;
+mod crashes;
 mod daemon;
 mod device;
 mod support;

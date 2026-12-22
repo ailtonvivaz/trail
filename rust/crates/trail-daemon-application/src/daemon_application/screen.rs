@@ -6,8 +6,9 @@ use trail_base::{DeviceId, EventStream, OnDrop, TrailResult};
 use trail_daemon_services::{DaemonDeviceFrameAsset, DaemonDeviceFrameResolution, DaemonDeviceModelChunk};
 use trail_device::{DeviceShellFrameDiagnosis, DeviceShellFrameRepairResult};
 use trail_runtime::{
-    ActionReceipt, InputActionRequest, PerceptionRequest, PerceptionSnapshot, ScreenCapture, ScreenInfo, ScrollRequest,
-    ScrollResult, SessionOwnerRequest, SynchronizationResult, SynchronizationWaitRequest,
+    ActionReceipt, ApplicationTarget, InputAction, InputActionRequest, PerceptionRequest, PerceptionSnapshot,
+    ScreenCapture, ScreenInfo, ScrollRequest, ScrollResult, SessionOwnerRequest, SynchronizationResult,
+    SynchronizationWaitRequest,
 };
 
 use super::DaemonApplication;
@@ -122,7 +123,9 @@ impl DaemonApplication {
         request: ScrollRequest,
     ) -> TrailResult<ScrollResult> {
         self.require_admission()?;
-        self.runtime.scroll(device_id, owner, request).await
+        let application = request.application_id.clone();
+        let scope = || self.runtime.application_scope(application, device_id, owner);
+        self.crashes.guard(device_id, scope, false, self.runtime.scroll(device_id, owner, request)).await
     }
 
     pub async fn perform_input(
@@ -132,7 +135,9 @@ impl DaemonApplication {
         request: InputActionRequest,
     ) -> TrailResult<ActionReceipt> {
         self.require_admission()?;
-        self.runtime.perform_input(device_id, owner, request).await
+        let application = target_application(&request);
+        let scope = || self.runtime.application_scope(application, device_id, owner);
+        self.crashes.guard(device_id, scope, false, self.runtime.perform_input(device_id, owner, request)).await
     }
 
     pub async fn wait_for_synchronization(
@@ -142,6 +147,19 @@ impl DaemonApplication {
         request: SynchronizationWaitRequest,
     ) -> TrailResult<SynchronizationResult> {
         self.require_admission()?;
-        self.runtime.wait_for_synchronization(device_id, owner, request).await
+        let application = request.application_id.clone();
+        let scope = || self.runtime.application_scope(application, device_id, owner);
+        let wait = self.runtime.wait_for_synchronization(device_id, owner, request);
+        self.crashes.guard(device_id, scope, false, wait).await
     }
+}
+
+/// The application an input names, else the one its completion waits on.
+fn target_application(request: &InputActionRequest) -> Option<String> {
+    if let InputAction::Element(action) = &request.action
+        && let ApplicationTarget::Identifier(application) = action.application()
+    {
+        return Some(application.clone());
+    }
+    request.completion.application_id.clone()
 }

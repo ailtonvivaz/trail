@@ -1,9 +1,11 @@
 //! The operations, by area of the contract.
 
 mod accessibility;
+mod action_batch;
 mod app_data;
 mod applications;
 mod camera;
+mod crashes;
 mod deep_links;
 mod device_control;
 mod device_frames;
@@ -55,9 +57,11 @@ impl OperationTable {
     pub fn new(services: OperationServices) -> Self {
         let handlers = [
             accessibility::OPERATIONS,
+            action_batch::OPERATIONS,
             app_data::OPERATIONS,
             applications::OPERATIONS,
             camera::OPERATIONS,
+            crashes::OPERATIONS,
             deep_links::OPERATIONS,
             device_control::OPERATIONS,
             device_frames::OPERATIONS,

@@ -2,6 +2,7 @@
 //! when this daemon has its real source.
 
 mod applications;
+mod crashes;
 mod device_topic;
 mod devices;
 mod drivers;
@@ -36,6 +37,7 @@ pub(super) fn topics(application: &Arc<DaemonApplication>) -> Vec<ObservationTop
     vec![
         devices::devices(application),
         devices::sessions(application),
+        crashes::crashes(application),
         screen::perception(application),
         screen::accessibility_tree(application),
         screen::screen_gate(application),
