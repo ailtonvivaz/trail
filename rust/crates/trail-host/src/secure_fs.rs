@@ -13,6 +13,9 @@
 use crate::{HostError, Result};
 use std::io::{Read, Write};
 use std::path::Path;
+use trail_logging::{Area, LogValue, Logger};
+
+static LOG: Logger = Logger::new(Area::Daemon, "secure-file");
 
 /// The largest protected state file a reader accepts.
 pub const MAXIMUM_STATE_FILE_BYTES: u64 = 64 * 1024;
@@ -38,7 +41,7 @@ pub fn validate_private_directory(path: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        if metadata.uid() != effective_user() || metadata.mode() & 0o077 != 0 {
+        if metadata.uid() != crate::effective_user_id() || metadata.mode() & 0o077 != 0 {
             return Err(HostError::Unsafe(format!("{} has unsafe ownership or permissions", path.display())));
         }
     }
@@ -69,9 +72,26 @@ pub fn write_private_file(path: &Path, contents: &[u8]) -> Result<()> {
         && let Err(error) = std::fs::remove_file(&temporary)
         && error.kind() != std::io::ErrorKind::NotFound
     {
-        tracing::debug!(path = %temporary.display(), %error, "temporary state file was not removed after a failed write");
+        LOG.debug(
+            "Temporary state file was not removed after a failed write",
+            &[("path", LogValue::private(temporary.display())), ("error", LogValue::error(&error))],
+        );
     }
-    result
+    result?;
+    sync_directory(directory)
+}
+
+/// Flushes `directory` itself, so a rename or removal inside it survives a crash.
+fn sync_directory(directory: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        let folder = std::fs::File::open(directory).map_err(|e| HostError::io("open state directory", directory, e))?;
+        nix::unistd::fsync(&folder)
+            .map_err(|errno| HostError::io("sync state directory", directory, std::io::Error::from(errno)))?;
+    }
+    #[cfg(not(unix))]
+    let _ = directory;
+    Ok(())
 }
 
 /// Reads a protected state file, refusing links, foreign owners, loose permissions and files
@@ -92,7 +112,7 @@ pub fn read_private_file(path: &Path) -> Result<Vec<u8>> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        if metadata.uid() != effective_user() || metadata.mode() & 0o077 != 0 {
+        if metadata.uid() != crate::effective_user_id() || metadata.mode() & 0o077 != 0 {
             return Err(HostError::Unsafe(format!("{} has unsafe ownership or permissions", path.display())));
         }
     }
@@ -113,13 +133,6 @@ pub fn remove_if_present(path: &Path) -> Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(HostError::io("remove state file", path, error)),
     }
-}
-
-#[cfg(unix)]
-#[allow(unsafe_code)]
-fn effective_user() -> u32 {
-    // SAFETY: geteuid has no preconditions and cannot fail.
-    unsafe { libc::geteuid() }
 }
 
 #[cfg(test)]

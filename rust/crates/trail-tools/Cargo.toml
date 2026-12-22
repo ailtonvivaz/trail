@@ -1,0 +1,25 @@
+[package]
+name = "trail-tools"
+description = "Tools over a session: accessibility, screen reader, permissions, camera, microphone and settings."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-base.workspace = true
+trail-device.workspace = true
+trail-diagnostics.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+trail-base = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

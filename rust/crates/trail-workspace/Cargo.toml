@@ -1,0 +1,12 @@
+[package]
+name = "trail-workspace"
+description = "Scenarios: their file format and their runs."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

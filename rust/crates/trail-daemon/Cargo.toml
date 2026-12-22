@@ -9,29 +9,37 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[[bin]]
-name = "traild"
-path = "src/main.rs"
+[lib]
+path = "src/lib.rs"
 
 [dependencies]
 trail-api.workspace = true
+trail-base.workspace = true
+trail-device.workspace = true
 trail-host.workspace = true
+trail-logging.workspace = true
 trail-runtime.workspace = true
-trail-android.workspace = true
-axum = { version = "0.8", features = ["ws", "http1", "tokio", "json"], default-features = false }
-tokio.workspace = true
+trail-stream.workspace = true
+async-trait.workspace = true
+axum = { version = "0.8", default-features = false, features = ["ws", "tokio"] }
+futures-util.workspace = true
+getrandom.workspace = true
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
+percent-encoding.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tracing.workspace = true
-tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
-thiserror.workspace = true
-uuid = { version = "1", features = ["v4"] }
-time = { version = "0.3", features = ["formatting", "macros"] }
-futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
-percent-encoding = "2"
-async-trait = "0.1"
+time.workspace = true
+tokio.workspace = true
+tower = { version = "0.5", default-features = false, features = ["util"] }
+uuid.workspace = true
+
+[build-dependencies]
+yaml-rust2 = { version = "0.10", default-features = false }
 
 [dev-dependencies]
-tempfile = "3"
-tower = { version = "0.5", features = ["util"] }
-http-body-util = "0.1"
+trail-base = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tokio-tungstenite = "0.29"
+yaml-rust2 = { version = "0.10", default-features = false }

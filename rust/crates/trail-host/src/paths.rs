@@ -5,9 +5,16 @@
 //! from different worktrees run side by side. `TRAIL_HOME` always wins. These rules and the key
 //! derivation are the same as the Swift implementation, so both find the same folder.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+
+use trail_logging::{Area, LogValue, Logger};
+
+static LOG: Logger = Logger::new(Area::Install, "data-home");
 
 pub const HOME_ENVIRONMENT_KEY: &str = "TRAIL_HOME";
+/// Where every Trail of this user records which device it holds, instead of the default beside the
+/// release folder.
+pub const DEVICE_OWNERS_ENVIRONMENT_KEY: &str = "TRAIL_DEVICE_OWNERS_DIR";
 const DATA_FOLDER_NAME: &str = "Trail";
 const XDG_FOLDER_NAME: &str = "trail";
 
@@ -26,6 +33,7 @@ impl TrailPaths {
     pub fn runtime(&self) -> PathBuf { self.data_home.join("runtime") }
     pub fn captures(&self) -> PathBuf { self.data_home.join("captures") }
     pub fn network_traffic(&self) -> PathBuf { self.data_home.join("network-traffic") }
+    pub fn certificate_authority(&self) -> PathBuf { self.data_home.join("ca") }
     pub fn sessions(&self) -> PathBuf { self.data_home.join("sessions") }
     pub fn diagnostics(&self) -> PathBuf { self.data_home.join("diagnostics") }
     pub fn credentials(&self) -> PathBuf { self.runtime().join("credentials") }
@@ -42,7 +50,12 @@ pub fn resolve_data_home(
     development: bool,
 ) -> PathBuf {
     if let Some(value) = environment(HOME_ENVIRONMENT_KEY).filter(|v| !v.is_empty()) {
-        return PathBuf::from(value);
+        let home = standardized(Path::new(&value));
+        LOG.debug(
+            "Data folder resolved",
+            &[("source", LogValue::public(HOME_ENVIRONMENT_KEY)), ("home", LogValue::private(home.display()))],
+        );
+        return home;
     }
     let base = release_home(environment, home_directory);
     match (development, daemon_executable) {
@@ -51,10 +64,57 @@ pub fn resolve_data_home(
                 "{}-dev",
                 base.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
             );
-            base.with_file_name(name).join(development_key(executable))
+            let home = standardized(&base.with_file_name(name).join(development_key(executable)));
+            LOG.debug(
+                "Data folder resolved",
+                &[
+                    ("source", LogValue::public("development")),
+                    ("home", LogValue::private(home.display())),
+                    ("traild", LogValue::private(executable.display())),
+                ],
+            );
+            home
         }
-        _ => base,
+        _ => {
+            LOG.debug(
+                "Data folder resolved",
+                &[("source", LogValue::public("release")), ("home", LogValue::private(base.display()))],
+            );
+            base
+        }
     }
+}
+
+/// The folder every Trail of this user shares to record which device each one holds: one per
+/// user, whatever data folder each Trail uses. `TRAIL_DEVICE_OWNERS_DIR` replaces it (tests).
+pub fn device_owners_directory(environment: &dyn Fn(&str) -> Option<String>, home_directory: &Path) -> PathBuf {
+    if let Some(value) = environment(DEVICE_OWNERS_ENVIRONMENT_KEY).filter(|v| !v.is_empty()) {
+        return standardized(Path::new(&value));
+    }
+    let release = release_home(environment, home_directory);
+    let name = format!("{}-devices", release.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    standardized(&release.with_file_name(name))
+}
+
+/// `path` made absolute against the current folder, with `.` and `..` resolved by name (links are
+/// not followed).
+pub fn standardized(path: &Path) -> PathBuf {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir().map(|current| current.join(path)).unwrap_or_else(|_| path.to_path_buf())
+    };
+    let mut result = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                result.pop();
+            }
+            other => result.push(other.as_os_str()),
+        }
+    }
+    result
 }
 
 /// The shared release folder for this host.
@@ -97,6 +157,17 @@ pub fn user_home() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_owners_folder_sits_beside_the_release_folder_unless_overridden() {
+        let env = |_: &str| None;
+        let owners = device_owners_directory(&env, Path::new("/Users/dev"));
+        if cfg!(target_os = "macos") {
+            assert_eq!(owners, PathBuf::from("/Users/dev/Library/Application Support/Trail-devices"));
+        }
+        let env = |k: &str| (k == DEVICE_OWNERS_ENVIRONMENT_KEY).then(|| "/tmp/owners/../shared".to_string());
+        assert_eq!(device_owners_directory(&env, Path::new("/Users/dev")), PathBuf::from("/tmp/shared"));
+    }
 
     #[test]
     fn trail_home_wins() {

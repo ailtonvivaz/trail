@@ -1,0 +1,25 @@
+//! Tools over a session: accessibility, screen reader, permissions, camera, microphone and
+//! settings.
+
+#![forbid(unsafe_code)]
+
+mod accessibility;
+mod biometrics;
+mod camera;
+mod clipboard;
+mod dates;
+mod permissions;
+mod regional;
+mod screen_reader;
+mod text;
+mod tool_capability_models;
+mod wire;
+
+pub use accessibility::*;
+pub use biometrics::*;
+pub use camera::*;
+pub use clipboard::*;
+pub use permissions::*;
+pub use regional::*;
+pub use screen_reader::*;
+pub use tool_capability_models::*;

@@ -1,0 +1,12 @@
+[package]
+name = "trail-daemon-runtime"
+description = "What the daemon does with devices: selectors, life cycle, sessions and every operation on one."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

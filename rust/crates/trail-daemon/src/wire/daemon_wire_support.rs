@@ -1,0 +1,170 @@
+//! The headers every request carries, the values a request handler reads about its request, and
+//! protocol negotiation.
+
+use percent_encoding::percent_decode_str;
+use trail_api::ProtocolVersion;
+use trail_base::{TrailError, TrailErrorCode, TrailResult};
+use trail_runtime::SessionClientName;
+
+/// The names of Trail's own headers.
+pub struct DaemonWireHeaders;
+
+impl DaemonWireHeaders {
+    pub const PROTOCOL_VERSION: &'static str = "X-Trail-Protocol-Version";
+    pub const CLIENT_NAME: &'static str = "X-Trail-Client-Name";
+    pub const CONFIRM: &'static str = "Trail-Confirm";
+
+    /// The display name a client sent, percent-decoded and sanitized; `None` when it sent none.
+    pub fn client_name(encoded: Option<&str>) -> Option<String> {
+        let encoded = encoded?;
+        // A `%` that does not start two hex digits makes the whole value unreadable.
+        let bytes = encoded.as_bytes();
+        let well_formed = bytes.iter().enumerate().all(|(index, byte)| {
+            *byte != b'%'
+                || (bytes.get(index + 1).is_some_and(u8::is_ascii_hexdigit)
+                    && bytes.get(index + 2).is_some_and(u8::is_ascii_hexdigit))
+        });
+        let decoded = if well_formed { percent_decode_str(encoded).decode_utf8().ok() } else { None };
+        SessionClientName::sanitized(decoded.as_deref())
+    }
+}
+
+tokio::task_local! {
+    static CORRELATION_ID: String;
+    static SELECTED_PROTOCOL_VERSION: ProtocolVersion;
+    static CLIENT_NAME: Option<String>;
+}
+
+/// What a request handler knows about the request it serves. Set by the request guard around the
+/// handler, inside the handler's own task; it does not cross a spawned task.
+pub struct DaemonWireRequestContext;
+
+impl DaemonWireRequestContext {
+    pub fn correlation_id() -> Option<String> {
+        CORRELATION_ID.try_with(Clone::clone).ok()
+    }
+
+    pub fn selected_protocol_version() -> Option<ProtocolVersion> {
+        SELECTED_PROTOCOL_VERSION.try_with(|version| *version).ok()
+    }
+
+    pub fn client_name() -> Option<String> {
+        CLIENT_NAME.try_with(Clone::clone).ok().flatten()
+    }
+
+    /// Runs `work` with the three values set.
+    pub async fn scope<F: Future>(
+        correlation_id: String,
+        client_name: Option<String>,
+        selected_protocol_version: ProtocolVersion,
+        work: F,
+    ) -> F::Output {
+        CORRELATION_ID
+            .scope(
+                correlation_id,
+                CLIENT_NAME.scope(client_name, SELECTED_PROTOCOL_VERSION.scope(selected_protocol_version, work)),
+            )
+            .await
+    }
+}
+
+/// Makes the correlation id of a request.
+pub trait DaemonCorrelationIdGenerating: Send + Sync {
+    fn make_correlation_id(&self) -> String;
+}
+
+/// `corr-<lowercase UUID>`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct UuidDaemonCorrelationIdGenerator;
+
+impl DaemonCorrelationIdGenerating for UuidDaemonCorrelationIdGenerator {
+    fn make_correlation_id(&self) -> String {
+        format!("corr-{}", uuid::Uuid::new_v4())
+    }
+}
+
+/// The one protocol version this daemon speaks, and the check of the version a request asks for.
+pub struct DaemonWireProtocol;
+
+impl DaemonWireProtocol {
+    pub const CURRENT: ProtocolVersion = ProtocolVersion::CURRENT;
+
+    pub fn current_text() -> String {
+        Self::text(Self::CURRENT)
+    }
+
+    /// The version `requested_text` names when it is this daemon's; `invalid_argument` when the
+    /// header is missing or malformed, `protocol_mismatch` for another version.
+    pub fn negotiate(requested_text: Option<&str>) -> TrailResult<ProtocolVersion> {
+        let field = || ("field", DaemonWireHeaders::PROTOCOL_VERSION);
+        let Some(requested_text) = requested_text else {
+            let (key, value) = field();
+            return Err(
+                TrailError::new(TrailErrorCode::InvalidArgument, "The protocol version header is required.")
+                    .detail(key, value),
+            );
+        };
+        let requested: ProtocolVersion = requested_text.parse().map_err(|_| {
+            let (key, value) = field();
+            TrailError::new(TrailErrorCode::InvalidArgument, "The protocol version header is invalid.").detail(key, value)
+        })?;
+        if requested != Self::CURRENT {
+            return Err(TrailError::new(
+                TrailErrorCode::ProtocolMismatch,
+                "The requested protocol version is not supported.",
+            )
+            .detail("requested", requested_text)
+            .detail("supported", Self::current_text()));
+        }
+        Ok(Self::CURRENT)
+    }
+
+    pub fn text(version: ProtocolVersion) -> String {
+        format!("{}.{}", version.major, version.minor)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_current_version_is_accepted() {
+        assert_eq!(DaemonWireProtocol::negotiate(Some("0.5")).unwrap(), ProtocolVersion::CURRENT);
+        assert_eq!(DaemonWireProtocol::negotiate(Some("00.05")).unwrap(), ProtocolVersion::CURRENT);
+        let missing = DaemonWireProtocol::negotiate(None).unwrap_err();
+        assert_eq!(missing.code, TrailErrorCode::InvalidArgument);
+        assert_eq!(missing.message, "The protocol version header is required.");
+        assert_eq!(missing.detail_value("field"), Some("X-Trail-Protocol-Version"));
+        for invalid in ["", "0", "0.5.1", "a.b", "+0.5", "0.-5", "65536.0", "0.", ".5", "٠.٥"] {
+            let error = DaemonWireProtocol::negotiate(Some(invalid)).unwrap_err();
+            assert_eq!(error.message, "The protocol version header is invalid.", "{invalid}");
+        }
+        let mismatch = DaemonWireProtocol::negotiate(Some("1.0")).unwrap_err();
+        assert_eq!(mismatch.code, TrailErrorCode::ProtocolMismatch);
+        assert_eq!(mismatch.detail_value("requested"), Some("1.0"));
+        assert_eq!(mismatch.detail_value("supported"), Some("0.5"));
+    }
+
+    #[test]
+    fn the_client_name_is_decoded_and_sanitized() {
+        assert_eq!(DaemonWireHeaders::client_name(Some("Claude%20Code")), Some("Claude Code".into()));
+        assert_eq!(DaemonWireHeaders::client_name(Some("  ")), None);
+        assert_eq!(DaemonWireHeaders::client_name(None), None);
+        assert_eq!(DaemonWireHeaders::client_name(Some("Ada%zz")), None);
+    }
+
+    #[tokio::test]
+    async fn the_context_reaches_the_work_and_nothing_outside_it() {
+        assert_eq!(DaemonWireRequestContext::correlation_id(), None);
+        let seen = DaemonWireRequestContext::scope("corr-1".into(), Some("Ada".into()), ProtocolVersion::CURRENT, async {
+            (
+                DaemonWireRequestContext::correlation_id(),
+                DaemonWireRequestContext::client_name(),
+                DaemonWireRequestContext::selected_protocol_version(),
+            )
+        })
+        .await;
+        assert_eq!(seen, (Some("corr-1".into()), Some("Ada".into()), Some(ProtocolVersion::CURRENT)));
+    }
+}

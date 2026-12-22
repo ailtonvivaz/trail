@@ -1,7 +1,7 @@
 //! Child processes: tool invocations (adb, emulator) with bounded output and deadlines, and
 //! long-lived children that must not die with the daemon's terminal.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
@@ -39,18 +39,41 @@ pub enum RunError {
 }
 
 /// Runs `program` with `args` to completion, killing it at `timeout`, reading at most
-/// `output_limit` bytes from each stream.
+/// `output_limit` bytes from each stream. The child inherits this process's environment.
 pub async fn run<I, S>(program: &OsStr, args: I, timeout: Duration, output_limit: usize) -> Result<Output, RunError>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    run_with_environment(program, args, &[], timeout, output_limit).await
+}
+
+/// [`run`] with `environment` set on top of the inherited environment.
+pub async fn run_with_environment<I, S>(
+    program: &OsStr,
+    args: I,
+    environment: &[(OsString, OsString)],
+    timeout: Duration,
+    output_limit: usize,
+) -> Result<Output, RunError>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
     let name = program.to_string_lossy().into_owned();
     let mut command = tokio::process::Command::new(program);
-    command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    command
+        .args(args)
+        .envs(environment.iter().map(|(key, value)| (key, value)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
     let mut child = command.spawn().map_err(|source| RunError::Spawn { program: name.clone(), source })?;
-    let mut stdout = child.stdout.take().expect("piped stdout");
-    let mut stderr = child.stderr.take().expect("piped stderr");
+    // Both streams were set to `piped` above, so the child always has them.
+    let (Some(mut stdout), Some(mut stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        return Err(RunError::Io { program: name, source: std::io::Error::other("the child has no output pipes") });
+    };
     let work = async {
         let mut out = Vec::new();
         let mut err = Vec::new();
@@ -71,8 +94,9 @@ where
     }
 }
 
-/// Builds a command for a long-lived child that keeps running when the daemon's controlling
-/// terminal goes away: its own session on Unix, its own process group on Windows.
+/// Builds a command for a long-lived child in a process group of its own (on Windows, a new
+/// process group), so a signal sent to the daemon's group, such as the terminal's Ctrl-C, does not
+/// reach it. It stays in the daemon's session.
 pub fn detached_command(program: &OsStr) -> std::process::Command {
     #[allow(unused_mut)]
     let mut command = std::process::Command::new(program);
@@ -107,18 +131,19 @@ mod tests {
         let slow = run(OsStr::new("/bin/sleep"), ["5"], Duration::from_millis(100), 1024).await;
         assert!(matches!(slow, Err(RunError::Timeout { .. })));
     }
-}
 
-/// Makes this process the leader of a new session, so it outlives the terminal or client that
-/// started it. A process that already leads a session keeps it (the call then fails harmlessly).
-/// Windows has no sessions in this sense; a child started with its own process group is enough.
-#[allow(unsafe_code)]
-pub fn become_session_leader() {
-    #[cfg(unix)]
-    {
-        // SAFETY: setsid has no memory-safety preconditions.
-        if unsafe { libc::setsid() } == -1 {
-            tracing::debug!(error = %std::io::Error::last_os_error(), "setsid refused; already a session leader");
-        }
+    #[tokio::test]
+    async fn the_environment_reaches_the_child() {
+        let environment = [(OsString::from("TRAIL_EXAMPLE"), OsString::from("Ada"))];
+        let out = run_with_environment(
+            OsStr::new("/usr/bin/printenv"),
+            ["TRAIL_EXAMPLE"],
+            &environment,
+            Duration::from_secs(5),
+            1024,
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.stdout_text(), "Ada\n");
     }
 }

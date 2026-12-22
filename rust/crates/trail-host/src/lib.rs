@@ -2,10 +2,19 @@
 //!
 //! Every behavior that depends on the operating system lives here, behind one API: where data
 //! goes, how protected state files are written and read, how a process proves who it is, the
-//! interprocess lock, shutdown signals and child processes. The rest of the workspace never uses
-//! `cfg(unix)`/`cfg(windows)` for these concerns, so porting to a new host means porting this
-//! crate.
+//! interprocess locks, folder events, termination signals and child processes. The rest of the
+//! workspace never uses `cfg(unix)`/`cfg(windows)` for these concerns, so porting to a new host
+//! means porting this crate.
 
+#![forbid(unsafe_code)]
+
+mod daemon_infrastructure_error;
+mod daemon_interprocess_lock;
+mod daemon_process_detachment;
+mod daemon_process_identity;
+mod daemon_secure_file;
+pub mod directory_watch;
+mod file_identity;
 pub mod identity;
 pub mod lock;
 pub mod paths;
@@ -13,6 +22,16 @@ pub mod process;
 pub mod secure_fs;
 pub mod shutdown;
 pub mod token;
+pub mod user_files;
+
+pub use daemon_infrastructure_error::*;
+pub use daemon_interprocess_lock::*;
+pub use daemon_process_detachment::*;
+pub use daemon_process_identity::*;
+pub use daemon_secure_file::*;
+pub use directory_watch::{DirectoryWatch, DirectoryWatchEvent};
+pub use file_identity::{FileIdentity, file_identity};
+pub use shutdown::{TerminationSignal, TerminationSignals};
 
 /// Error of a host operation, with the operation and path it concerned.
 #[derive(Debug, thiserror::Error)]

@@ -6,6 +6,9 @@
 use crate::{HostError, Result};
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
+use trail_logging::{Area, LogValue, Logger};
+
+static LOG: Logger = Logger::new(Area::Daemon, "interprocess-lock");
 
 /// A held exclusive lock; dropping it releases the lock.
 #[derive(Debug)]
@@ -23,7 +26,10 @@ impl HeldLock {
 impl Drop for HeldLock {
     fn drop(&mut self) {
         if let Err(error) = self.file.unlock() {
-            tracing::debug!(path = %self.path.display(), %error, "lock release failed; the OS releases it when the file closes");
+            LOG.debug(
+                "Lock release failed; the system releases it when the file closes",
+                &[("path", LogValue::private(self.path.display())), ("error", LogValue::error(&error))],
+            );
         }
     }
 }

@@ -1,0 +1,12 @@
+[package]
+name = "trail-videotoolbox"
+description = "Hardware H.264 encoding on a Mac."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
