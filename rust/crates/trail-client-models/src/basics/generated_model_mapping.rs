@@ -34,9 +34,9 @@ impl TryFrom<trail_api::DeviceShellFrameDiagnosis> for DeviceShellFrameDiagnosis
         });
         let consistent = match state {
             DeviceShellFrameState::Available | DeviceShellFrameState::FrameDisabled => {
-                repair.is_none() != reason.is_none()
+                repair.is_none() && reason.is_none()
             }
-            _ => repair.is_none() && reason.is_none(),
+            _ => repair.is_none() != reason.is_none(),
         };
         if !consistent {
             return Err(invalid_output("deviceShellFrame.repair"));

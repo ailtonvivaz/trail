@@ -26,13 +26,15 @@ impl IntegrationsCommand {
     }
 }
 
-#[derive(Debug)]
-pub struct IntegrationsStatusCommand;
+arguments! {
+    pub struct IntegrationsStatusCommand {}
+}
 
 impl IntegrationsStatusCommand {
     pub fn command() -> Command {
         Command::new("status")
             .about("Show whether each agent is detected and whether the Trail skills and MCP server are in it.")
+            .parses::<Self>()
     }
 }
 
