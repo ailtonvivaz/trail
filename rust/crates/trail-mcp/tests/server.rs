@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
-use support::FakeClient;
+use support::{FakeClient, devices};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, ReadHalf, WriteHalf};
 use trail_client::{TrailClientError, TrailClientErrorCode};
 use trail_mcp::result::{self, CallToolResult, ToolFailure};
@@ -243,9 +243,15 @@ async fn asks_the_person_through_the_client_and_says_what_they_decided() {
 
 #[tokio::test]
 async fn asks_which_device_when_the_daemon_finds_several() {
-    let device = |id: &str, name: &str| json!({ "deviceId": id, "name": name, "platform": "ios", "environment": "simulator", "reference": "ab12", "observedState": "started" });
+    let device = |id: &str, name: &str| {
+        json!({
+            "deviceId": id, "name": name, "platform": "ios", "environment": "simulator", "reference": "ab12",
+            "runtime": "iOS 27.3", "observedState": "started", "sessionReadiness": "notProbed",
+            "observedMonotonicNanoseconds": 0, "known": true,
+        })
+    };
     let client = FakeClient {
-        devices: json!({ "devices": [device("ios-simulator:a", "Ada"), device("ios-simulator:b", "Grace")] }),
+        devices: devices(json!([device("ios-simulator:a", "Ada"), device("ios-simulator:b", "Grace")])),
         ..FakeClient::default()
     };
     let script: Arc<Script> = Arc::new(|_, arguments| {

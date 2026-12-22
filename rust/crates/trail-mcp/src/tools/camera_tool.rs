@@ -1,12 +1,22 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::{self, decode};
 use crate::common;
+use crate::result::{ToolFailure, image};
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{
+    Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, operation, refuse, required, structured,
+};
 use crate::values::*;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::json;
+use trail_client_models::{
+    CameraFrameRect, CameraPreviewFormat, CameraPreviewOrigin, CameraPreviewResult, CameraSource, CameraSourceFit,
+    CameraSourceKind, CameraSourceSelection, ResponseMetadata,
+};
 
 pub(crate) fn get_camera() -> Tool {
     Tool {
@@ -123,5 +133,199 @@ fn report_schema() -> Value {
             ("rollbackFailure", common::safe_diagnostic()),
         ],
         &["operation", "disposition", "previous", "current"],
+    )
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.split(
+        "get_camera",
+        ToolSplit::of(&["describe", "runtime_health", "preview", "codes", "host_cameras"]),
+        run,
+    );
+    handlers.split("set_camera_source", ToolSplit::of(&["set_source", "clear"]), run);
+    handlers.split("reset_camera_runtime", ToolSplit::of(&["restart_runtime", "release_runtime"]), run);
+    handlers.split("confirm_camera_active", ToolSplit::of(&["confirm_active"]), run);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Operation {
+    Describe,
+    SetSource,
+    Clear,
+    RuntimeHealth,
+    RestartRuntime,
+    ReleaseRuntime,
+    ConfirmActive,
+    Preview,
+    Codes,
+    HostCameras,
+}
+
+const OPERATIONS: &[(&str, Operation, &[&str])] = &[
+    ("describe", Operation::Describe, &["deviceId"]),
+    ("set_source", Operation::SetSource, &["deviceId", "selection"]),
+    ("clear", Operation::Clear, &["deviceId"]),
+    ("runtime_health", Operation::RuntimeHealth, &["deviceId"]),
+    ("restart_runtime", Operation::RestartRuntime, &["deviceId"]),
+    ("release_runtime", Operation::ReleaseRuntime, &["deviceId"]),
+    ("confirm_active", Operation::ConfirmActive, &["deviceId"]),
+    ("preview", Operation::Preview, &["deviceId", "maxWidth", "format"]),
+    ("codes", Operation::Codes, &["deviceId"]),
+    ("host_cameras", Operation::HostCameras, &["deviceId"]),
+];
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_id: Option<String>,
+    selection: Option<SelectionArguments>,
+    max_width: Option<i64>,
+    format: Option<CameraPreviewFormat>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SelectionArguments {
+    source: SourceArguments,
+    application_id: String,
+}
+
+/// Read apart from the source itself, whose limits have messages of their own.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SourceArguments {
+    kind: CameraSourceKind,
+    path: Option<String>,
+    webcam_id: Option<String>,
+    fit: Option<CameraSourceFit>,
+    mirror: Option<bool>,
+}
+
+impl SelectionArguments {
+    fn selection(self) -> Result<CameraSourceSelection, ToolFailure> {
+        let SourceArguments { kind, path, webcam_id, fit, mirror } = self.source;
+        let source = CameraSource::new(kind, path, webcam_id, fit.unwrap_or(CameraSourceFit::Contain), mirror)?;
+        Ok(CameraSourceSelection::new(source, self.application_id)?)
+    }
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let (operation, keys) = operation(&arguments, OPERATIONS, "Camera operation is invalid.")?;
+    if operation == Operation::SetSource {
+        check_selection(&arguments)?;
+    }
+    let arguments: Arguments = decode(arguments, &keys)?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    let client = &context.client;
+    match operation {
+        Operation::Describe => {
+            let result = client.describe_camera(&device).await?;
+            answer(&format!("Described camera support for {}.", result.device_id), &result)
+        }
+        Operation::SetSource => {
+            let selection = required(arguments.selection, "selection")?.selection()?;
+            let result = client.set_camera_source(&device, &selection).await?;
+            answer(&format!("Set the camera source for {}.", result.device_id), &result)
+        }
+        Operation::Clear => {
+            let result = client.clear_camera(&device).await?;
+            answer(&format!("Cleared the camera source for {}.", result.device_id), &result)
+        }
+        Operation::RuntimeHealth => {
+            let result = client.camera_runtime_health(&device).await?;
+            answer(&format!("Read camera runtime health for {}.", result.device_id), &result)
+        }
+        Operation::RestartRuntime => {
+            let result = client.restart_camera_runtime(&device).await?;
+            answer(&format!("Restarted the camera runtime for {}.", result.device_id), &result)
+        }
+        Operation::ReleaseRuntime => {
+            let result = client.release_camera_runtime(&device).await?;
+            answer(&format!("Released the camera runtime for {}.", result.device_id), &result)
+        }
+        Operation::ConfirmActive => {
+            let result = client.confirm_camera_active(&device).await?;
+            answer(&format!("Confirmed camera activation for {}.", result.device_id), &result)
+        }
+        Operation::Preview => {
+            let format = arguments.format.unwrap_or(CameraPreviewFormat::Png);
+            preview_answer(&client.capture_camera_preview(&device, arguments.max_width, format).await?)
+        }
+        Operation::Codes => {
+            let result = client.read_camera_codes(&device).await?;
+            answer(&format!("Read camera codes for {}.", result.device_id), &result)
+        }
+        Operation::HostCameras => {
+            let result = client.host_cameras(&device).await?;
+            let count = result.catalog.devices.len();
+            answer(&format!("Found {count} Mac cameras for {}.", result.device_id), &result)
+        }
+    }
+}
+
+fn check_selection(arguments: &ToolArguments) -> Result<(), ToolFailure> {
+    let selection = arguments::object(arguments.get("selection"), "selection", &["source", "applicationId"])?;
+    let source = selection.get("source");
+    let kind =
+        source.and_then(|source| source.get("kind")).and_then(Value::as_str).and_then(CameraSourceKind::from_raw);
+    let keys: &[&str] = match kind {
+        Some(CameraSourceKind::Image | CameraSourceKind::Video) => &["kind", "fit", "mirror", "path"],
+        Some(CameraSourceKind::Webcam) => &["kind", "fit", "mirror", "webcamId"],
+        None => return refuse("Camera source requires a valid kind discriminator."),
+    };
+    arguments::object(source, "selection.source", keys)?;
+    Ok(())
+}
+
+/// What the structure says of a preview: everything but its bytes, which are the image content.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviewOutput<'a> {
+    device_id: &'a str,
+    session_id: &'a str,
+    generation: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frame: Option<PreviewFrameOutput<'a>>,
+    metadata: &'a ResponseMetadata,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviewFrameOutput<'a> {
+    format: CameraPreviewFormat,
+    width: i64,
+    height: i64,
+    origin: &'a CameraPreviewOrigin,
+    safe_area: &'a CameraFrameRect,
+}
+
+fn preview_answer(result: &CameraPreviewResult) -> ToolAnswer {
+    let device = &result.device_id;
+    let output = PreviewOutput {
+        device_id: device,
+        session_id: &result.session_id,
+        generation: result.generation,
+        frame: result.frame.as_ref().map(|frame| PreviewFrameOutput {
+            format: frame.format,
+            width: frame.width,
+            height: frame.height,
+            origin: &frame.origin,
+            safe_area: &frame.safe_area,
+        }),
+        metadata: &result.metadata,
+    };
+    let Some(frame) = &result.frame else {
+        return answer(&format!("No camera preview frame is available for {device}."), &output);
+    };
+    let mime_type = match frame.format {
+        CameraPreviewFormat::Png => "image/png",
+        CameraPreviewFormat::Jpeg => "image/jpeg",
+    };
+    image(
+        &format!("Captured a camera preview from {device}."),
+        &frame.data,
+        mime_type,
+        structured(&output)?,
+        Vec::new(),
     )
 }

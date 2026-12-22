@@ -4,7 +4,10 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use trail_client_models::{ElementQuery, ElementQuerySource, ElementWaitCondition, ElementWaitUntil, PerceptionRole};
+use trail_client_models::{
+    CompletionOptions, ElementQuery, ElementQuerySource, ElementWaitCondition, ElementWaitUntil, InputCompletionPolicy,
+    PerceptionRole, SynchronizationMode, SynchronizationSignal,
+};
 
 use crate::arguments::{self, TrailMcpArgumentError};
 use crate::result::ToolFailure;

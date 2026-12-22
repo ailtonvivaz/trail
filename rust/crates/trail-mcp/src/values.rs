@@ -47,13 +47,14 @@ pub fn values<T: Closed>() -> Vec<&'static str> {
     T::words()
 }
 
-impl Closed for trail_base::DevicePlatform {
+/// The client's models are closed sets too.
+impl<T: trail_client_models::WireEnum> Closed for T {
     fn words() -> Vec<&'static str> {
-        trail_base::DevicePlatform::ALL.iter().map(|value| value.as_str()).collect()
+        T::words()
     }
 
     fn read(raw: &str) -> Option<Self> {
-        trail_base::DevicePlatform::ALL.iter().copied().find(|value| value.as_str() == raw)
+        T::from_word(raw)
     }
 }
 

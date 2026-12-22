@@ -6,6 +6,23 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+/// What every set [`wire_enum!`] declares has, for code that works with any of them.
+pub trait WireEnum: Copy + 'static {
+    /// The words, in declaration order.
+    fn words() -> Vec<&'static str>;
+    fn from_word(word: &str) -> Option<Self>;
+}
+
+impl WireEnum for trail_base::DevicePlatform {
+    fn words() -> Vec<&'static str> {
+        Self::ALL.iter().map(|value| value.as_str()).collect()
+    }
+
+    fn from_word(word: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|value| value.as_str() == word)
+    }
+}
+
 /// A closed set of wire values: `ALL`, `as_str`, `from_raw`, `Display` and serde by the value.
 #[macro_export]
 macro_rules! wire_enum {
@@ -33,6 +50,16 @@ macro_rules! wire_enum {
                     $($raw => ::std::option::Option::Some(Self::$variant),)+
                     _ => ::std::option::Option::None,
                 }
+            }
+        }
+
+        impl $crate::WireEnum for $name {
+            fn words() -> ::std::vec::Vec<&'static str> {
+                Self::ALL.iter().map(|value| value.as_str()).collect()
+            }
+
+            fn from_word(word: &str) -> ::std::option::Option<Self> {
+                Self::from_raw(word)
             }
         }
 

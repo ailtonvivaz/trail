@@ -1,12 +1,24 @@
-//! Definitions of the tools in this group: names, text, schemas and hints.
+//! The tools of this group: names, text, schemas and hints, and what each one does.
 
+use crate::arguments::{self, decode};
 use crate::common;
+use crate::result::{MAXIMUM_STRUCTURED_CONTENT_BYTES, ToolFailure, success};
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
+use crate::tool_context::{
+    Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, operation, refuse, required, structured,
+};
 use crate::values::*;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::json;
+use std::path::{Path, PathBuf};
+use trail_client::{TrailClientError, TrailClientErrorCode};
+use trail_client_models::{
+    AccessibilitySettingKey, AccessibilitySettingState, AccessibilitySettingsReadMode, AccessibilityTreeDetail,
+    AccessibilityTreeLayer, AccessibilityTreeResult, NormalizedPoint, ResponseMetadata,
+};
 
 pub(crate) fn get_accessibility_tree() -> Tool {
     Tool {
@@ -97,4 +109,202 @@ fn settings_schema_2() -> Value {
         ],
         &["key", "supported"],
     )
+}
+
+pub(super) fn bind(handlers: &mut Handlers) {
+    handlers.split("get_accessibility_tree", ToolSplit::of(&["tree", "hit_test"]), run);
+    handlers.split("get_accessibility_settings", ToolSplit::of(&["settings"]), run);
+    handlers.split("set_accessibility_settings", ToolSplit::of(&["apply_setting", "restore_settings"]), run);
+    handlers.split("restart_accessibility_service", ToolSplit::of(&["restart_service"]), run);
+}
+
+#[derive(Clone, Copy)]
+enum Operation {
+    Tree,
+    HitTest,
+    Settings,
+    ApplySetting,
+    RestoreSettings,
+    RestartService,
+}
+
+const OPERATIONS: &[(&str, Operation, &[&str])] = &[
+    ("tree", Operation::Tree, &["deviceId", "detail", "applicationId", "include"]),
+    ("hit_test", Operation::HitTest, &["deviceId", "point"]),
+    ("settings", Operation::Settings, &["deviceId", "mode"]),
+    ("apply_setting", Operation::ApplySetting, &["deviceId", "key", "value"]),
+    ("restore_settings", Operation::RestoreSettings, &["deviceId", "settings"]),
+    ("restart_service", Operation::RestartService, &["deviceId"]),
+];
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Arguments {
+    device_id: Option<String>,
+    point: Option<PointArguments>,
+    mode: Option<AccessibilitySettingsReadMode>,
+    key: Option<AccessibilitySettingKey>,
+    value: Option<String>,
+    settings: Option<Vec<AccessibilitySettingState>>,
+    detail: Option<AccessibilityTreeDetail>,
+    application_id: Option<String>,
+    include: Option<Vec<AccessibilityTreeLayer>>,
+}
+
+/// Read apart from the point itself, whose limits have a message of their own.
+#[derive(Deserialize)]
+struct PointArguments {
+    x: f64,
+    y: f64,
+}
+
+async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
+    let (operation, keys) = operation(&arguments, OPERATIONS, "Accessibility operation is invalid.")?;
+    arguments::reject_unknown_keys(&arguments, &keys, None)?;
+    match operation {
+        Operation::HitTest => {
+            arguments::object(arguments.get("point"), "point", &["x", "y"])?;
+        }
+        Operation::RestoreSettings => check_settings(arguments.get("settings"))?,
+        _ => {}
+    }
+    let arguments: Arguments = decode(arguments, &keys)?;
+    let device = context.device(arguments.device_id.as_deref())?;
+    let client = &context.client;
+    match operation {
+        Operation::Tree => {
+            let include =
+                AccessibilityTreeLayer::wire_include(&arguments.include.unwrap_or_default()).unwrap_or_default();
+            let detail = arguments.detail.unwrap_or(AccessibilityTreeDetail::Standard);
+            let result = client
+                .capture_accessibility_tree(&device, detail.into(), arguments.application_id.as_deref(), &include)
+                .await?;
+            tree_answer(&result)
+        }
+        Operation::HitTest => {
+            let PointArguments { x, y } = required(arguments.point, "point")?;
+            let result = client.accessibility_hit_test(&device, NormalizedPoint::new(x, y)?).await?;
+            answer("Accessibility hit test completed.", &result)
+        }
+        Operation::Settings => {
+            let mode = arguments.mode.unwrap_or(AccessibilitySettingsReadMode::Full);
+            answer("Accessibility settings read.", &client.accessibility_settings(&device, mode.into()).await?)
+        }
+        Operation::ApplySetting => {
+            let key = required(arguments.key, "key")?;
+            let value = required(arguments.value, "value")?;
+            let result = client.apply_accessibility_setting(&device, key.into(), &value).await?;
+            answer("Accessibility setting applied.", &result)
+        }
+        Operation::RestoreSettings => {
+            let settings = required(arguments.settings, "settings")?;
+            let result = client.restore_accessibility_settings(&device, &settings).await?;
+            answer("Accessibility settings restored.", &result)
+        }
+        Operation::RestartService => {
+            let result = client.restart_accessibility_service(&device).await?;
+            let text = if result.recovered {
+                "Accessibility service restarted and answering again."
+            } else {
+                "Accessibility service restarted but did not answer again within the wait."
+            };
+            answer(text, &result)
+        }
+    }
+}
+
+fn check_settings(value: Option<&Value>) -> Result<(), ToolFailure> {
+    let settings = match required(value, "settings")? {
+        Value::Array(settings) => settings,
+        _ => return refuse("Argument settings must be an array."),
+    };
+    for (index, setting) in settings.iter().enumerate() {
+        arguments::object(Some(setting), &format!("settings[{index}]"), &["key", "value", "supported", "reason"])?;
+    }
+    Ok(())
+}
+
+/// The tree, or the file it was written to when it is larger than an answer can be.
+fn tree_answer(result: &AccessibilityTreeResult) -> ToolAnswer {
+    let output = structured(result)?;
+    let data = output.to_string().into_bytes();
+    let count = result.element_count;
+    if data.len() <= MAXIMUM_STRUCTURED_CONTENT_BYTES {
+        let subject = result.application_id.as_deref().unwrap_or(&result.platform);
+        return success(&format!("{count} accessibility elements on {subject}."), output, Vec::new());
+    }
+    let path = tree_file(result)?;
+    write_whole(&path, &data).map_err(|_| {
+        TrailClientError::new(TrailClientErrorCode::Internal, "Trail could not write the accessibility tree file.")
+            .detail("path", path.display().to_string())
+    })?;
+    let written = path.display().to_string();
+    answer(
+        &format!("Wrote {count} accessibility elements ({} bytes) to {written}.", data.len()),
+        &TreeFileOutput {
+            device_id: &result.device_id,
+            session_id: &result.session_id,
+            generation: result.generation,
+            schema_version: result.schema_version,
+            platform: &result.platform,
+            application_id: result.application_id.as_deref(),
+            detail: result.detail,
+            element_count: count,
+            truncation: result.truncation.as_deref(),
+            path: &written,
+            byte_count: data.len(),
+            reason: "too_large",
+            metadata: &result.metadata,
+        },
+    )
+}
+
+/// One file per device, session generation and detail, in a folder only this user reads.
+fn tree_file(result: &AccessibilityTreeResult) -> Result<PathBuf, ToolFailure> {
+    let folder = std::env::temp_dir().join("trail-accessibility-trees");
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&folder).map_err(|_| {
+        TrailClientError::new(
+            TrailClientErrorCode::Internal,
+            "Trail could not create the folder for the accessibility tree file.",
+        )
+        .detail("path", folder.display().to_string())
+    })?;
+    let device: String =
+        result.device_id.chars().map(|character| if character.is_alphanumeric() { character } else { '-' }).collect();
+    Ok(folder.join(format!("{device}-g{}-{}.json", result.generation, result.detail.as_str())))
+}
+
+/// Writes beside `path` and renames, so a reader never finds half a file.
+fn write_whole(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let partial = path.with_extension(format!("{}.partial", uuid::Uuid::new_v4()));
+    let written = std::fs::write(&partial, data).and_then(|()| std::fs::rename(&partial, path));
+    if written.is_err() {
+        // The write already failed and is what the caller reports; the leftover may not exist.
+        let _ = std::fs::remove_file(&partial);
+    }
+    written
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TreeFileOutput<'a> {
+    device_id: &'a str,
+    session_id: &'a str,
+    generation: u64,
+    schema_version: i64,
+    platform: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    application_id: Option<&'a str>,
+    detail: AccessibilityTreeDetail,
+    element_count: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    truncation: Option<&'a str>,
+    path: &'a str,
+    byte_count: usize,
+    reason: &'static str,
+    metadata: &'a ResponseMetadata,
 }

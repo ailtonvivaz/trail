@@ -69,7 +69,7 @@ pub use screen_output_models::*;
 pub use screen_reader_models::*;
 pub use screenshot_wire_mapping::*;
 pub use scroll_models::*;
-pub use support::{Numbers, Timestamp, is_blank_scalar, is_control_scalar, numbers, trimmed};
+pub use support::{Numbers, Timestamp, WireEnum, is_blank_scalar, is_control_scalar, numbers, trimmed};
 pub use synchronization_models::*;
 pub use tool_capability_models::*;
 pub use trail_action_batch_models::*;

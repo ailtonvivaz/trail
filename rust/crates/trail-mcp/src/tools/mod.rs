@@ -56,6 +56,7 @@ pub(crate) mod toolsets_tool;
 pub(crate) mod wait_for_change_tool;
 
 use crate::tool::Tool;
+use crate::tool_context::{Handlers, ToolContext};
 
 /// Every tool, in the order `tools/list` publishes them.
 pub(crate) fn definitions() -> Vec<Tool> {
@@ -204,4 +205,69 @@ pub(crate) fn definitions() -> Vec<Tool> {
         microphone_tool::delete_microphone_preset(),
         wait_for_change_tool::wait_for_state_change(),
     ]
+}
+
+/// The body of every tool, by name.
+pub(crate) fn handlers(context: ToolContext) -> Handlers {
+    let mut handlers = Handlers::new(context);
+    let bodies: [fn(&mut Handlers); 54] = [
+        accessibility_tool::bind,
+        adb_server_restart_tool::bind,
+        app_data_tool::bind,
+        app_tool::bind,
+        batch_tool::bind,
+        biometrics_tool::bind,
+        camera_tool::bind,
+        capture_settings_tool::bind,
+        capture_tool::bind,
+        clipboard_tool::bind,
+        command_link_tool::bind,
+        crashes_tool::bind,
+        daemon_tool::bind,
+        deep_links_tool::bind,
+        device_control_tool::bind,
+        device_delete_tool::bind,
+        device_forget_tool::bind,
+        device_frame_tool::bind,
+        device_pairing_tool::bind,
+        device_preferences_tool::bind,
+        device_presentation_tool::bind,
+        device_session_tools::bind,
+        device_use_tool::bind,
+        diagnostics_tool::bind,
+        doctor_tool::bind,
+        fold_tool::bind,
+        input_tool::bind,
+        location_tool::bind,
+        logs_tool::bind,
+        microphone_tool::bind,
+        network_data_tools::bind,
+        network_flows_tool::bind,
+        network_proxy_tool::bind,
+        network_sharing_tool::bind,
+        network_traffic_tool::bind,
+        output_perception_tools::bind,
+        performance_tool::bind,
+        permissions_tool::bind,
+        quit_settings_tool::bind,
+        react_native_tool::bind,
+        regional_tool::bind,
+        remote_access_tool::bind,
+        rotate_tool::bind,
+        rotation_lock_tool::bind,
+        scenario_tool::bind,
+        screen_reader_tool::bind,
+        scroll_tool::bind,
+        setup_tool::bind,
+        simulator_services_tool::bind,
+        stream_tool::bind,
+        synchronization_tool::bind,
+        tool_capabilities_tool::bind,
+        toolsets_tool::bind,
+        wait_for_change_tool::bind,
+    ];
+    for bind in bodies {
+        bind(&mut handlers);
+    }
+    handlers
 }
