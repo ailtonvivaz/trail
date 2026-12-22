@@ -18,7 +18,7 @@ use trail_base::{
     monotonic_deadline,
 };
 use trail_logging::{Area, LogValue, Logger};
-use trail_runtime::{
+use trail_runtime::{MicrophoneEvent, 
     ScreenAudioTrack, ScreenVideo, ScreenVideoContinuation, ScreenVideoEvent, ScreenVideoEventKind, ScreenVideoRequest,
     ScreenVideoSegment, ScreenVideoSound, ScreenVideoTermination, ScreenVideoTimeline, SessionOwnerRequest,
 };
@@ -196,6 +196,17 @@ impl DaemonVideoCaptureController {
         let recorder = DaemonVideoSpeechRecorder::new(zero, read, Arc::new(move |event| timeline.append(&event)));
         recorder.start(batches);
         state.speech = Some(recorder);
+    }
+
+    /// Puts a microphone event on the timeline, at the video's clock now.
+    pub fn append_microphone(&self, event: &MicrophoneEvent) {
+        let timeline = self.timeline();
+        let mut entry = ScreenVideoEvent::new(
+            timeline.offset(ContinuousRuntimeClock.now()),
+            ScreenVideoEventKind::Microphone,
+        );
+        entry.microphone = Some(event.clone());
+        timeline.append(&entry);
     }
 
     /// Puts a client's 3D views on the timeline, each at its time on the video's clock (now less

@@ -2,16 +2,18 @@
 
 mod accessibility;
 mod action_batches;
-mod captures;
 mod applications;
 mod camera;
+mod captures;
 mod connections;
 mod crashes;
-mod location;
 mod deep_links;
-mod network_events;
 mod devices;
+mod location;
+mod microphone;
+mod network_events;
 mod pairing;
+mod platform_setup;
 mod posture;
 mod react_native;
 mod scenario_runs;
@@ -25,7 +27,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use futures_util::future::join_all;
 use trail_base::{
@@ -36,19 +38,20 @@ use trail_daemon_runtime::{
     DaemonDeviceObservationSubscription, DaemonRuntimeService, DaemonSessionObservationSubscription,
 };
 use trail_daemon_services::{
-    CaptureMediaCodec, DaemonApplicationIconStore, DaemonCaptureSettingsStore, DaemonCrashEvidenceProvider, DaemonDeepLinkStore,
-    DaemonDeviceFrameStore, DaemonDeviceModelSource, DaemonDeviceModelStore, DaemonQuitSettingsStore,
-    DaemonToolsetsStore, FilePhysicalDevicePreferencesStore, PhysicalDevicePreferencesController,
-    UnavailableDeviceModelSource,
+    CaptureMediaCodec, DaemonApplicationIconStore, DaemonCaptureSettingsStore, DaemonCrashEvidenceProvider,
+    DaemonDeepLinkStore, DaemonDeviceFrameStore, DaemonDeviceModelSource, DaemonDeviceModelStore,
+    DaemonQuitSettingsStore, DaemonToolsetsStore, FilePhysicalDevicePreferencesStore,
+    PhysicalDevicePreferencesController, UnavailableDeviceModelSource,
 };
 use trail_device::{
-    DeviceDiscoverySnapshot, HostReadinessReport, ObservationPollException, SystemAudioPermission,
-    SystemAudioRecordingIntent, WirelessOnPlugPolicy,
+    DeviceDiscoverySnapshot, HostReadinessReport, ObservationPollException, PlatformSetupProvider,
+    SystemAudioPermission, SystemAudioRecordingIntent, WirelessOnPlugPolicy,
 };
 use trail_location::LocationGeoService;
 use trail_logging::{Area, LogValue, Logger};
 use trail_network::NetworkEventBroker;
 use trail_runtime::{ScreenReaderState, SessionSnapshot};
+use trail_tools::{MicrophoneController, MicrophoneHooks, MicrophoneProvider, MicrophoneSelection};
 use trail_wire::DaemonHealthSnapshot;
 
 pub use screen_streams::{UnavailableWatchStreamRelay, WatchOpenError, WatchStreamRelay};
@@ -60,9 +63,16 @@ use crate::features::camera::{Camera, RuntimeCameraBackend};
 use crate::features::captures::Captures;
 use crate::features::crashes::Crashes;
 use crate::features::location::{Location, UnavailableLocationGeoService};
+use crate::features::microphone::{DaemonMicrophoneSessions, Microphone};
+use crate::features::microphone_presets::DaemonMicrophonePresetStore;
 use crate::features::network_events::NetworkEvents;
+use crate::features::platform_setup::PlatformSetup;
 use crate::features::scenario_runs::ScenarioRuns;
-use crate::{DaemonCameraController, DaemonFeature, DeviceDriverDirectory, DeviceOccupants};
+use crate::{
+    DaemonCameraController, DaemonFeature, DaemonMicrophoneDriverControlling, DeviceDriverDirectory, DeviceOccupants,
+    PlatformSetupDiskSpace, PlatformSetupNetworkMonitoring, PlatformSetupService, PlatformSetupServiceConfiguration,
+};
+pub use camera::HostCameraDeviceChanges;
 use camera::HostCameraGrants;
 use react_native::MetroProcessExits;
 use shutdown::Shutdown;
@@ -89,6 +99,69 @@ impl DaemonLifecyclePhase {
         }
     }
 }
+
+/// What the daemon holds for microphones.
+struct MicrophoneParts {
+    controller: MicrophoneController,
+    sessions: Arc<DaemonMicrophoneSessions>,
+    provider: Option<Arc<dyn MicrophoneProvider>>,
+    driver: Option<Arc<dyn DaemonMicrophoneDriverControlling>>,
+    presets: Arc<DaemonMicrophonePresetStore>,
+    grant_signal: ChangeSignal<()>,
+    /// Trail Microphone was installed or removed, or open simulators were restarted after it.
+    driver_signal: ChangeSignal<()>,
+}
+
+impl MicrophoneParts {
+    fn new(
+        runtime: Arc<DaemonRuntimeService>,
+        captures: Arc<Captures>,
+        clock: SharedClock,
+        product_data_directory: &std::path::Path,
+        provider: Option<Arc<dyn MicrophoneProvider>>,
+        driver: Option<Arc<dyn DaemonMicrophoneDriverControlling>>,
+    ) -> Self {
+        let presets = Arc::new(DaemonMicrophonePresetStore::new(product_data_directory));
+        let recent = presets.clone();
+        let hooks = MicrophoneHooks {
+            on_event: Box::new(move |device_id, event| captures.append_microphone(device_id, event)),
+            on_heard: Box::new(move |selection| record_heard(&recent, selection.clone())),
+        };
+        let controller = MicrophoneController::new(provider.clone(), clock, Arc::new(unix_seconds), hooks);
+        Self {
+            sessions: DaemonMicrophoneSessions::new(runtime, controller.clone()),
+            controller,
+            provider,
+            driver,
+            presets,
+            grant_signal: ChangeSignal::new(),
+            driver_signal: ChangeSignal::new(),
+        }
+    }
+}
+
+fn unix_seconds() -> f64 {
+    // A clock before 1970 reads as the epoch.
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |elapsed| elapsed.as_secs_f64())
+}
+
+/// What the app heard joins its recent sources, away from the event's delivery.
+fn record_heard(presets: &Arc<DaemonMicrophonePresetStore>, selection: MicrophoneSelection) {
+    let (presets, time) = (presets.clone(), unix_seconds());
+    let record = move || {
+        if let Err(error) = presets.record_use(&selection, time) {
+            MICROPHONE_PRESETS_LOG
+                .debug("Could not record a recent microphone source", &[("error", LogValue::error(&error))]);
+        }
+    };
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) => drop(handle.spawn_blocking(record)),
+        // No runtime to hand it to (a callback of the host's audio thread): written here.
+        Err(_) => record(),
+    }
+}
+
+static MICROPHONE_PRESETS_LOG: Logger = Logger::new(Area::Daemon, "microphone-presets");
 
 /// What a [`DaemonApplication`] is made of.
 pub struct DaemonApplicationConfiguration {
@@ -118,6 +191,18 @@ pub struct DaemonApplicationConfiguration {
     pub readiness_changes: Vec<ChangeSignal<()>>,
     /// The observations that still read on a timer, for the readiness report.
     pub poll_exceptions: Vec<ObservationPollException>,
+    /// Tells when a camera of the host is plugged in or out; `None` where nothing tells.
+    pub host_camera_devices: Option<Arc<dyn HostCameraDeviceChanges>>,
+    /// Chooses what a device's microphone hears; with none, no device offers a source.
+    pub microphone_provider: Option<Arc<dyn MicrophoneProvider>>,
+    /// The host's Trail Microphone driver; `None` on a host without it.
+    pub microphone_driver: Option<Arc<dyn DaemonMicrophoneDriverControlling>>,
+    /// One per platform that can be set up from the daemon (`/v0/platform-setup`).
+    pub platform_setup_providers: Vec<Arc<dyn PlatformSetupProvider>>,
+    /// Whether the host is online; `None` where nothing tells.
+    pub platform_setup_network: Option<Arc<dyn PlatformSetupNetworkMonitoring>>,
+    /// Free space on the system volume; by default a host that reports none.
+    pub platform_setup_disk_space: PlatformSetupDiskSpace,
     pub shutdown_stage_timeout: Duration,
 }
 
@@ -144,6 +229,12 @@ impl DaemonApplicationConfiguration {
             features: Vec::new(),
             readiness_changes: Vec::new(),
             poll_exceptions: Vec::new(),
+            host_camera_devices: None,
+            microphone_provider: None,
+            microphone_driver: None,
+            platform_setup_providers: Vec::new(),
+            platform_setup_network: None,
+            platform_setup_disk_space: Arc::new(|| None),
             shutdown_stage_timeout: SHUTDOWN_STAGE_TIMEOUT,
         }
     }
@@ -168,7 +259,9 @@ pub struct DaemonApplication {
     network_events: Arc<NetworkEvents>,
     captures: Arc<Captures>,
     camera: Arc<DaemonCameraController>,
+    microphone: MicrophoneParts,
     scenario_runs: Arc<ScenarioRuns>,
+    platform_setup: PlatformSetupService,
     /// Who uses each device (`deviceDrivers` topic and its REST twin).
     device_drivers: Arc<DeviceDriverDirectory>,
     device_frames: DaemonDeviceFrameStore,
@@ -181,6 +274,7 @@ pub struct DaemonApplication {
     signals: DeviceSignals,
     metro_exits: MetroProcessExits,
     host_camera_grants: HostCameraGrants,
+    host_camera_devices: Option<Arc<dyn HostCameraDeviceChanges>>,
     /// Saved Deep Links changed through the daemon, per application id, for the `deepLinks` topic.
     deep_links_signal: ChangeSignal<String>,
     /// A device frame repair finished (a frame advisory of the host readiness may be gone), for the
@@ -218,8 +312,14 @@ impl DaemonApplication {
             network_event_broker,
             capture_media_codec,
             mut features,
-            readiness_changes,
+            mut readiness_changes,
             poll_exceptions,
+            host_camera_devices,
+            microphone_provider,
+            microphone_driver,
+            platform_setup_providers,
+            platform_setup_network,
+            platform_setup_disk_space,
             shutdown_stage_timeout,
         } = configuration;
         let action_batches = Arc::new(ActionBatches::new(stream_clock.clone()));
@@ -234,9 +334,24 @@ impl DaemonApplication {
         features.push(captures.clone());
         let camera = DaemonCameraController::new(runtime.clone(), Arc::new(RuntimeCameraBackend(runtime.clone())));
         features.push(Arc::new(Camera(camera.clone())));
-        let scenario_runs =
-            Arc::new(ScenarioRuns::new(runtime.clone(), stream_clock.clone(), &product_data_directory));
+        let microphone = MicrophoneParts::new(
+            runtime.clone(),
+            captures.clone(),
+            stream_clock.clone(),
+            &product_data_directory,
+            microphone_provider,
+            microphone_driver,
+        );
+        features.push(Arc::new(Microphone(microphone.sessions.clone())));
+        let scenario_runs = Arc::new(ScenarioRuns::new(runtime.clone(), stream_clock.clone(), &product_data_directory));
         features.push(scenario_runs.clone());
+        let mut setup = PlatformSetupServiceConfiguration::new(&product_data_directory);
+        setup.providers = platform_setup_providers;
+        setup.network = platform_setup_network;
+        setup.disk_space = platform_setup_disk_space;
+        let platform_setup = PlatformSetupService::new(setup);
+        features.push(Arc::new(PlatformSetup(platform_setup.clone())));
+        readiness_changes.push(platform_setup.structural_signal());
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             device_drivers: DeviceDriverDirectory::new(stream_clock.clone(), runtime.clone()),
@@ -255,7 +370,9 @@ impl DaemonApplication {
             network_events,
             captures,
             camera,
+            microphone,
             scenario_runs,
+            platform_setup,
             device_frames: DaemonDeviceFrameStore::new(device_frame_cache_directory),
             device_models: DaemonDeviceModelStore::new(device_model_source),
             application_icons: DaemonApplicationIconStore::new(),
@@ -266,6 +383,7 @@ impl DaemonApplication {
             product_data_directory,
             signals: DeviceSignals::default(),
             host_camera_grants: HostCameraGrants::default(),
+            host_camera_devices,
             deep_links_signal: ChangeSignal::new(),
             frame_repair_signal: ChangeSignal::new(),
             frame_repairs: Mutex::default(),
@@ -396,6 +514,8 @@ impl DaemonApplication {
         if self.lifecycle_phase() != DaemonLifecyclePhase::Accepting || self.device_follow().is_some() {
             return;
         }
+        // What a platform lacks can change outside Trail (a simulator created elsewhere).
+        self.platform_setup.start_observing_providers();
         let observation = self.runtime.open_device_observation().await;
         let mut owned = self.runtime.owned_devices();
         let me = self.me.clone();

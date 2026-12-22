@@ -55,13 +55,13 @@ mod trail_screen_reader_command;
 mod trail_scroll_command;
 mod trail_setup_command;
 mod trail_setup_formatting;
-mod trail_text_file;
 mod trail_simulator_command;
 mod trail_stream_command;
 mod trail_tools_command;
 mod trail_update_command;
 mod trail_wait_commands;
 
+pub(crate) use command_support::*;
 pub use invocation::*;
 pub use mcp_command::*;
 pub use trail_accessibility_commands::*;

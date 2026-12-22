@@ -9,8 +9,8 @@ use trail_tools::{
     CameraActivationConfirmationPayload, CameraCapabilityDescription, CameraCodesPayload, CameraMutationOperation,
     CameraMutationPayload, CameraPreviewPayload, CameraPreviewRequest, CameraRuntimeHealthPayload,
     CameraRuntimeSnapshot, CameraRuntimeState, CameraSource, CameraSourceFit, CameraSourceKind, CameraSourceSelection,
-    CameraToolProvider, CameraTransactionDisposition, CameraTransactionReport, Capabilities, CapabilityRequest,
-    ToolCapabilityAvailability, ToolProvider, ToolSessionContext,
+    CameraToolProvider, CameraTransactionDisposition, CameraTransactionReport, ToolCapabilityAvailability,
+    ToolProvider, ToolSessionContext,
 };
 
 use crate::support::{Daemon, owner};

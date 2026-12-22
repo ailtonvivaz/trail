@@ -30,6 +30,7 @@ quick-xml = "0.38"
 # SQLite itself is compiled in (public domain), so no host needs one.
 rusqlite = { version = "0.37", features = ["bundled", "hooks", "limits"] }
 tokio.workspace = true
+tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

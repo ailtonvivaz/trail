@@ -52,7 +52,7 @@ impl DiagnosticsDaemon for Diagnosed {
     }
 
     async fn health(&self) -> Result<Option<DaemonHealth>, trail_client_models::TrailClientError> {
-        self.0.daemon_health().await.and_then(super::mapped).map_err(modeled_error)
+        self.0.daemon_health().await.and_then(|health| health.map(super::mapped).transpose()).map_err(modeled_error)
     }
 
     async fn host_readiness(&self) -> Result<Option<HostReadinessReport>, trail_client_models::TrailClientError> {

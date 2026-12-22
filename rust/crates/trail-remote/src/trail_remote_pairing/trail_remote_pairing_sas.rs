@@ -20,9 +20,9 @@ use trail_base::TrailResult;
 
 use crate::random::random_bytes;
 
-/// The pairing code's computations; a namespace, never built.
+/// The pairing code's computations.
 #[derive(Debug, Clone, Copy)]
-pub enum TrailRemotePairingSAS {}
+pub struct TrailRemotePairingSAS;
 
 /// A field that does not have its fixed length.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

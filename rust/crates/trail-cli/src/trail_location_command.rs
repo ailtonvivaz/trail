@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use trail_api as api;
 use trail_args::{Arg, Parsing, arguments};
+use trail_client::Refusal;
 use trail_client::TrailCallConfirmation;
 use trail_client_models::{
     LocationAppliedProvenance, LocationAppliedState, LocationCoordinates, LocationPlace, LocationPlacesSnapshot,
@@ -486,7 +487,7 @@ impl TrailRun for LocationCommandPlaceSave {
     async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
         const COMMAND: &str = "location place save";
         let coordinates = LocationCoordinates::new(self.latitude, self.longitude)
-            .map_err(|error| refused_before_running(environment, &client_error(error)))?;
+            .map_err(|error| refused_before_running(environment, &Refusal::into_client(error)))?;
         let id = self.id.as_deref().map(place_identifier).transpose()?;
         let output = TrailCommandOutput::new(environment);
         let outcome: Operation = async {

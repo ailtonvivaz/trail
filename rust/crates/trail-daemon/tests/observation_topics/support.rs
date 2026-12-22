@@ -12,7 +12,7 @@ use trail_daemon::observations::{
 use trail_daemon::wire::ObservationFailure;
 use trail_daemon_application::{DaemonApplication, DaemonApplicationConfiguration};
 use trail_daemon_runtime::{DaemonRuntimeService, DaemonRuntimeServiceConfiguration};
-use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState};
+use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState, PlatformSetupProvider};
 use trail_runtime::{SessionClientKind, SessionOwnerRequest};
 use trail_session::testing::{FakeFoldFixture, FakeIdGenerator, FakeOutputFixture, FakeSessionAdapter};
 use trail_tools::ToolProvider;
@@ -40,10 +40,26 @@ impl Daemon {
         Self::build(None, None, vec![tools])
     }
 
+    /// A daemon that sets platforms up through `provider`.
+    pub fn with_platform_setup(provider: Arc<dyn PlatformSetupProvider>) -> Self {
+        Self::build_adjusted(None, None, Vec::new(), |configuration| {
+            configuration.platform_setup_providers = vec![provider];
+        })
+    }
+
     fn build(
         output: Option<FakeOutputFixture>,
         fold: Option<Arc<FakeFoldFixture>>,
         tools: Vec<Arc<dyn ToolProvider>>,
+    ) -> Self {
+        Self::build_adjusted(output, fold, tools, |_| {})
+    }
+
+    fn build_adjusted(
+        output: Option<FakeOutputFixture>,
+        fold: Option<Arc<FakeFoldFixture>>,
+        tools: Vec<Arc<dyn ToolProvider>>,
+        adjust: impl FnOnce(&mut DaemonApplicationConfiguration),
     ) -> Self {
         let device_id = DeviceId::new(DeviceNamespace::IosSimulator, "topic-device").unwrap();
         let mut device =
@@ -61,17 +77,25 @@ impl Daemon {
         configuration.id_generator = Arc::new(FakeIdGenerator::new());
         configuration.tool_providers = tools;
         let directory = tempfile::tempdir().unwrap();
-        let application = DaemonApplication::new(DaemonApplicationConfiguration::new(
+        let mut configuration = DaemonApplicationConfiguration::new(
             DaemonRuntimeService::new(configuration).unwrap(),
             directory.path().join("data"),
             directory.path().join("cache"),
-        ));
+        );
+        adjust(&mut configuration);
+        let application = DaemonApplication::new(configuration);
         let registry = ObservationTopicRegistry::standard(&application);
         Self { device_id, adapter, application, registry, _directory: directory }
     }
 
     pub fn global(&self, topic: &str) -> ObservationKey {
         ObservationKey::topic(topic)
+    }
+
+    pub fn global_with(&self, topic: &str, parameters: &[(&str, &str)]) -> ObservationKey {
+        let parameters: BTreeMap<_, _> =
+            parameters.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
+        ObservationKey::new(topic, None, parameters)
     }
 
     pub fn of_device(&self, topic: &str) -> ObservationKey {

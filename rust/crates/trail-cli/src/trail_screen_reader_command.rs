@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 use trail_api as api;
 use trail_args::{Arg, arg_enum, arguments};
-use trail_base::TrailErrorDetail;
+use trail_client::Refusal;
 use trail_client::{TrailCallConfirmation, TrailClientError, TrailClientErrorCode, TrailClientResult};
 use trail_client_models::{
     NormalizedPoint, ScreenReaderCommand, ScreenReaderCommandResult, ScreenReaderCursor, ScreenReaderCursorTarget,
@@ -159,12 +159,6 @@ impl ScreenReaderCommandGroupRead {
     pub fn command() -> Command {
         Command::new("read").about("Read the reader's cursor, its speech, or the app's announcements.").parses::<Self>()
     }
-}
-
-fn field_error(code: TrailClientErrorCode, message: impl Into<String>, key: &str, value: &str) -> TrailClientError {
-    let mut error = TrailClientError::new(code, message);
-    error.details = vec![TrailErrorDetail::new(key, value)];
-    error
 }
 
 /// "VoiceOver speech rate 50% (0-100%, default 50%)".
@@ -431,7 +425,7 @@ impl TrailRun for ScreenReaderCommandGroupMove {
         let target = match (&self.element, self.x, self.y) {
             (Some(id), None, None) => Ok(ScreenReaderCursorTarget::Element { id: id.clone() }),
             (None, Some(x), Some(y)) => {
-                NormalizedPoint::new(x, y).map(ScreenReaderCursorTarget::Point).map_err(client_error)
+                NormalizedPoint::new(x, y).map(ScreenReaderCursorTarget::Point).map_err(Refusal::into_client)
             }
             _ => Err(field_error(
                 TrailClientErrorCode::InvalidArgument,

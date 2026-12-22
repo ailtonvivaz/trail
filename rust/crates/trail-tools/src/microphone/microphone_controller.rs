@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use trail_base::{
-    Buffering, DeviceId, DeviceNamespace, EventSender, EventStream, OwnedTask, SharedClock, TrailError,
-    TrailErrorCode, TrailResult, event_stream,
+    Buffering, DeviceId, DeviceNamespace, EventSender, EventStream, OwnedTask, SharedClock, TrailError, TrailErrorCode,
+    TrailResult, event_stream,
 };
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::MicrophoneEvent;
@@ -21,9 +21,12 @@ static LOG: Logger = Logger::new(Area::Tools, "microphone");
 /// Seconds since the Unix epoch.
 pub type MicrophoneTimestamp = Arc<dyn Fn() -> f64 + Send + Sync>;
 
+/// Told of each entry added to a device's history.
+pub type MicrophoneEventListener = Box<dyn Fn(&DeviceId, &MicrophoneEvent) + Send + Sync>;
+
 /// What is told of each entry of a device's history, and of what an app heard.
 pub struct MicrophoneHooks {
-    pub on_event: Box<dyn Fn(&DeviceId, &MicrophoneEvent) + Send + Sync>,
+    pub on_event: MicrophoneEventListener,
     /// A recording started to hear this file or speech.
     pub on_heard: Box<dyn Fn(&MicrophoneSelection) + Send + Sync>,
 }
@@ -307,8 +310,11 @@ impl Inner {
                 return Err(cancelled_error());
             }
             if state.stopping.contains_key(&device_id) {
-                return Err(TrailError::new(TrailErrorCode::ClaimConflict, "The microphone source is changing. Try again.")
-                    .retryable(true));
+                return Err(TrailError::new(
+                    TrailErrorCode::ClaimConflict,
+                    "The microphone source is changing. Try again.",
+                )
+                .retryable(true));
             }
             // The newest choice wins: one still preparing is cancelled, and this one starts after
             // it ends.
@@ -413,14 +419,13 @@ impl Inner {
 
     /// Whether the preparation that just ended may become the device's source.
     async fn commit(
-        &self,
+        self: &Arc<Self>,
         device_id: &DeviceId,
         preparation: &Preparation,
         selection: &MicrophoneSelection,
         prepared: TrailResult<()>,
     ) -> TrailResult<()> {
-        let newest =
-            self.lock().preparing.get(device_id).is_some_and(|current| current.id == preparation.id);
+        let newest = self.lock().preparing.get(device_id).is_some_and(|current| current.id == preparation.id);
         if let Err(error) = prepared {
             if !newest && error.code == TrailErrorCode::Cancelled {
                 return Err(replaced_error());
@@ -571,7 +576,7 @@ impl Inner {
         (self.hooks.on_event)(device_id, &event);
     }
 
-    async fn stop_quietly(self: &Inner, device_id: &DeviceId, ending_session: bool) {
+    async fn stop_quietly(self: &Arc<Self>, device_id: &DeviceId, ending_session: bool) {
         if let Err(error) = self.stop_shared(device_id, false).await {
             LOG.debug("Could not release microphone simulation", &[("error", LogValue::error(&error))]);
             if ending_session {
@@ -585,12 +590,12 @@ impl Inner {
         }
     }
 
-    async fn stop(&self, device_id: &DeviceId, explicit: bool) -> TrailResult<()> {
+    async fn stop(self: &Arc<Self>, device_id: &DeviceId, explicit: bool) -> TrailResult<()> {
         self.stop_shared(device_id, explicit).await
     }
 
     /// Releases the device's source once, however many ask at the same time.
-    async fn stop_shared(&self, device_id: &DeviceId, explicit: bool) -> TrailResult<()> {
+    async fn stop_shared(self: &Arc<Self>, device_id: &DeviceId, explicit: bool) -> TrailResult<()> {
         let (running, work) = {
             let mut state = self.lock();
             if let Some(running) = state.stopping.get(device_id) {
@@ -621,28 +626,9 @@ impl Inner {
             }
         };
         if let Some((preparation, sender)) = work {
-            if let Some(mut preparation) = preparation {
-                while preparation.done.changed().await.is_ok() {}
-            }
-            let released = match &self.provider {
-                Some(provider) => provider.stop(device_id).await,
-                None => Ok(()),
-            };
-            let mut state = self.lock();
-            let off = MicrophoneSelection::of("off", None);
-            match &released {
-                Ok(()) => {
-                    state.inputs.remove(device_id);
-                    if explicit {
-                        self.record(&mut state, "selected", &off, device_id, None);
-                    }
-                }
-                Err(_) => self.record(&mut state, "failed", &off, device_id, None),
-            }
-            state.stopping.remove(device_id);
-            self.publish(&mut state, device_id);
-            sender.send_replace(Some(released.clone()));
-            return released;
+            // On a task of its own: a caller that gives up never leaves the release unfinished.
+            let (inner, device_id) = (self.clone(), device_id.clone());
+            tokio::spawn(async move { inner.release(device_id, preparation, explicit, sender).await });
         }
         let mut running = running;
         let outcome = running.wait_for(Option::is_some).await;
@@ -650,6 +636,36 @@ impl Inner {
             Ok(outcome) => outcome.clone().unwrap_or(Ok(())),
             Err(_) => Err(cancelled_error()),
         }
+    }
+
+    async fn release(
+        self: Arc<Self>,
+        device_id: DeviceId,
+        preparation: Option<Preparation>,
+        explicit: bool,
+        done: watch::Sender<Option<TrailResult<()>>>,
+    ) {
+        if let Some(mut preparation) = preparation {
+            while preparation.done.changed().await.is_ok() {}
+        }
+        let released = match &self.provider {
+            Some(provider) => provider.stop(&device_id).await,
+            None => Ok(()),
+        };
+        let mut state = self.lock();
+        let off = MicrophoneSelection::of("off", None);
+        match &released {
+            Ok(()) => {
+                state.inputs.remove(&device_id);
+                if explicit {
+                    self.record(&mut state, "selected", &off, &device_id, None);
+                }
+            }
+            Err(_) => self.record(&mut state, "failed", &off, &device_id, None),
+        }
+        state.stopping.remove(&device_id);
+        self.publish(&mut state, &device_id);
+        done.send_replace(Some(released));
     }
 }
 

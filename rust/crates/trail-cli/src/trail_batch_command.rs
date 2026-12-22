@@ -14,7 +14,6 @@ use trail_client_models::{
 };
 
 use crate::environment::CommandEnvironment;
-use crate::trail_text_file::read_text_file;
 use crate::*;
 
 pub struct BatchCommand;
@@ -254,5 +253,21 @@ impl TrailRun for AssertElementCommand {
         .await;
         output.finish("assert.element", self.json, outcome)?;
         if passed { Ok(()) } else { Err(CommandFailure::Exit(NOT_PASSED_EXIT_CODE)) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_that_are_not_a_list_of_objects_are_refused_before_any_call() {
+        let error = batch_steps(br#"[{"go_home": {}}, "tap"]"#).unwrap_err();
+        let mut expected = TrailClientError::new(
+            TrailClientErrorCode::InvalidArgument,
+            r#"Step 2 is not an object such as {"tap": {"query": "Save"}}."#,
+        );
+        expected.details = vec![TrailErrorDetail::new("step", "2")];
+        assert_eq!(error, expected);
     }
 }

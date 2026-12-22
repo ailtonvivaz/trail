@@ -183,3 +183,63 @@ impl TrailRun for DeviceFrameRepairCommand {
         output.finish("device.frame.repair", self.json, outcome)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use trail_client_models::{DeviceShellFrameRepairPlan, ResponseMetadata, TrailProtocolVersion};
+
+    use super::*;
+
+    fn diagnosis(
+        repair: Option<DeviceShellFrameRepairPlan>,
+        unrepairable_reason: Option<DeviceShellFrameUnrepairableReason>,
+    ) -> DeviceShellFrameDiagnosis {
+        DeviceShellFrameDiagnosis {
+            device_id: "android-emulator:Trail".to_owned(),
+            state: DeviceShellFrameState::SkinNotDeclared,
+            hardware_model: Some("pixel_8".to_owned()),
+            declared_skin_path: None,
+            repair,
+            unrepairable_reason,
+        }
+    }
+
+    #[test]
+    fn an_unapplied_plan_prints_the_lines_and_says_nothing_was_written() {
+        let plan = DeviceShellFrameRepairPlan {
+            config_path: "/avd/Trail.avd/config.ini".to_owned(),
+            lines: vec![
+                "skin.dynamic=yes".to_owned(),
+                "skin.name=pixel_8".to_owned(),
+                "skin.path=/sdk/skins/pixel_8".to_owned(),
+            ],
+            skin_path: "/sdk/skins/pixel_8".to_owned(),
+            art_source: None,
+        };
+        let diagnosis = diagnosis(Some(plan), None);
+        let report = DeviceShellFrameRepairReport {
+            diagnosis: diagnosis.clone(),
+            applied: false,
+            backup_path: None,
+            metadata: ResponseMetadata {
+                protocol_version: TrailProtocolVersion::CURRENT,
+                correlation_id: "c".to_owned(),
+            },
+        };
+        let lines = shell_frame_repair_lines(&report, false);
+        assert!(lines.contains(&"  skin.path=/sdk/skins/pixel_8".to_owned()), "{lines:?}");
+        assert_eq!(lines.last().map(String::as_str), Some("Nothing written. Run again with --apply to write it."));
+        assert!(
+            shell_frame_advisory_line(&diagnosis)
+                .ends_with("repair: trail devices frame repair --device android-emulator:Trail --apply")
+        );
+    }
+
+    #[test]
+    fn art_missing_from_this_computer_is_explained_never_offered_as_a_repair() {
+        let diagnosis = diagnosis(None, Some(DeviceShellFrameUnrepairableReason::SkinNotOnThisMac));
+        let lines = shell_frame_diagnosis_lines(&diagnosis);
+        assert!(lines.last().is_some_and(|line| line.contains("no skin artwork for pixel_8")), "{lines:?}");
+        assert!(!shell_frame_advisory_line(&diagnosis).contains("--apply"));
+    }
+}

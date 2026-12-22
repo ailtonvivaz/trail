@@ -10,15 +10,13 @@ use trail_client_models::{
     TrailPlatformSetupUnavailable,
 };
 use trail_logging::{Area, LogValue, Logger};
+use trail_mcp::human_input::ADB_SERVER_RESTART_WARNING;
 
 use crate::environment::CommandEnvironment;
 use crate::trail_setup_formatting as setup_text;
 use crate::*;
 
 static LOG: Logger = Logger::new(Area::Cli, "doctor");
-
-const ADB_SERVER_RESTART_WARNING: &str =
-    "Restarting the adb server disconnects other programs that use adb for about a second; they reconnect by themselves.";
 
 arg_enum! {
     pub enum DoctorFix {
@@ -143,10 +141,7 @@ pub(crate) fn poll_exception_lines(exceptions: &[ObservationPollException]) -> V
 
 /// The warning for a data folder that is the old Trail's `~/.trail` (a leftover `TRAIL_HOME`).
 /// Only the resolved path is compared, never the folder's content.
-pub(crate) fn legacy_data_home_lines(
-    variables: &dyn Fn(&str) -> Option<String>,
-    home_directory: &Path,
-) -> Vec<String> {
+pub(crate) fn legacy_data_home_lines(variables: &dyn Fn(&str) -> Option<String>, home_directory: &Path) -> Vec<String> {
     let daemon = resolve_daemon_executable(None, current_executable().as_deref());
     let data_home =
         trail_host::paths::resolve_data_home(variables, home_directory, daemon.as_deref(), cfg!(debug_assertions));
@@ -183,8 +178,7 @@ impl TrailRun for DoctorCommand {
                     (None, Some(TrailPlatformSetupUnavailable::from(&error)))
                 }
             };
-            let payload =
-                DoctorPayload { report: &report, setup: setup.as_ref(), setup_unavailable: failure.as_ref() };
+            let payload = DoctorPayload { report: &report, setup: setup.as_ref(), setup_unavailable: failure.as_ref() };
             let mut lines = doctor_lines(&report);
             lines.extend(doctor_setup_lines(setup.as_ref(), failure.as_ref()));
             let home = trail_host::paths::user_home().unwrap_or_default();

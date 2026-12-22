@@ -4,15 +4,14 @@ use async_trait::async_trait;
 use futures_util::StreamExt;
 use serde::Serialize;
 use trail_args::{Arg, arg_enum, arguments};
-use trail_base::TrailErrorDetail;
 use trail_client::{
     DaemonStatus, RunningDaemon, TrailCallConfirmation, TrailClientError, TrailClientErrorCode, TrailClientResult,
+    device_use_failure,
 };
 use trail_client_models::{
-    DaemonShutdownResult, DeviceEnvironment, DeviceListBrief, DeviceLockState, DevicePlatform, DeviceUsageState,
-    DeviceUseReceipt, HostPlatformSetup, HostPlatformSetupReason, HostReadinessProbe, HostReadinessReport,
-    HostReadinessStatus, HostToolchainEvidence, PhysicalDevicePreferences, ReadinessCheck, ReadinessCheckStatus,
-    SessionHoldEvent,
+    DaemonShutdownResult, DeviceEnvironment, DeviceListBrief, DeviceLockState, DevicePlatform, HostPlatformSetup,
+    HostPlatformSetupReason, HostReadinessProbe, HostReadinessReport, HostReadinessStatus, HostToolchainEvidence,
+    PhysicalDevicePreferences, ReadinessCheck, ReadinessCheckStatus, SessionHoldEvent,
 };
 
 use crate::environment::{CommandEnvironment, CommandSessionHold};
@@ -571,8 +570,7 @@ impl TrailRun for DevicesListCommand {
             if self.follow {
                 return follow_devices(self.json, environment).await;
             }
-            let result =
-                with_progress(environment, self.json, "Discovering devices…", environment.devices()).await?;
+            let result = with_progress(environment, self.json, "Discovering devices…", environment.devices()).await?;
             let mut diagnostics = result.diagnostics.clone();
             diagnostics.extend(result.devices.iter().filter_map(|device| device.diagnostic.clone()));
             output.diagnostics(&diagnostics);
@@ -706,10 +704,7 @@ impl TrailRun for DeviceTakeOverCommand {
                     } else {
                         ""
                     };
-                    format!(
-                        "{} is yours now{opening}; the Trail at {} let it go.",
-                        receipt.device_id, holder.data_home
-                    )
+                    format!("{} is yours now{opening}; the Trail at {} let it go.", receipt.device_id, holder.data_home)
                 }
                 None => format!("{} was free; nothing to take over.", receipt.device_id),
             };
@@ -736,9 +731,8 @@ impl TrailRun for DeviceForgetCommand {
                 .into());
             }
             let receipt = environment.forget_device(device).await?;
-            let human = format!(
-                "Forgot {device}. If Trail was using it, `trail devices release {device}` stops that first."
-            );
+            let human =
+                format!("Forgot {device}. If Trail was using it, `trail devices release {device}` stops that first.");
             output.success("devices.forget", &receipt, self.json, &human)
         }
         .await;
@@ -768,32 +762,6 @@ impl TrailRun for DeviceDeleteCommand {
     }
 }
 
-/// The error a caller reports when the use settled as `failed`: the daemon's code and reason, not
-/// retryable by repeating the call. `None` for any other state.
-fn device_use_failure(receipt: &DeviceUseReceipt) -> Option<TrailClientError> {
-    if receipt.usage.state != DeviceUsageState::Failed {
-        return None;
-    }
-    let code = receipt
-        .usage
-        .failure_code
-        .as_deref()
-        .and_then(TrailClientErrorCode::from_raw)
-        .unwrap_or(TrailClientErrorCode::DeviceNotReady);
-    let mut error =
-        TrailClientError::new(code, "Trail could not open the device; it keeps the request until it is released.");
-    error.retryable = false;
-    error.correlation_id = receipt.metadata.correlation_id.clone();
-    error.details = vec![
-        TrailErrorDetail::new("deviceId", receipt.device_id.clone()),
-        TrailErrorDetail::new("reason", "use_failed"),
-    ];
-    if let Some(reason) = &receipt.usage.failure_reason {
-        error.details.push(TrailErrorDetail::new("failureReason", reason.clone()));
-    }
-    Some(error)
-}
-
 #[async_trait]
 impl TrailRun for DeviceUseCommand {
     async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
@@ -818,9 +786,10 @@ impl TrailRun for DeviceUseCommand {
 /// shared.
 async fn interrupts_other_clients(argument: &str, environment: &dyn CommandEnvironment) -> TrailClientResult<bool> {
     let list = environment.devices().await?;
-    let found = list.devices.iter().find(|device| {
-        device.device_id == argument || device.reference == argument || device.name == argument
-    });
+    let found = list
+        .devices
+        .iter()
+        .find(|device| device.device_id == argument || device.reference == argument || device.name == argument);
     Ok(found.is_none_or(|device| device.usage.as_ref().is_some_and(|usage| usage.has_agent_or_cli_client())))
 }
 
@@ -1019,7 +988,9 @@ pub(crate) fn host_platform_lines(report: &HostReadinessReport) -> Vec<String> {
         let name = host_platform_name(probe.platform, Some(probe.environment));
         let code = || probe.diagnostic.as_ref().map_or("unknown", |found| found.code.as_str());
         lines.push(match probe.status {
-            HostReadinessStatus::Ready => format!("{name}: ready (available devices: {})", probe.available_device_count),
+            HostReadinessStatus::Ready => {
+                format!("{name}: ready (available devices: {})", probe.available_device_count)
+            }
             HostReadinessStatus::Blocked if probe.environment == DeviceEnvironment::Physical => {
                 let message = probe.diagnostic.as_ref().map_or("no usable devices", |found| found.message.as_str());
                 format!("{name}: {message} [{}]", code())
@@ -1104,13 +1075,9 @@ impl TrailRun for SessionHoldCommand {
         let output = TrailCommandOutput::new(environment);
         let outcome: Operation = async {
             let selected = select_device(self.device.as_deref(), environment)?;
-            let mut hold = with_progress(
-                environment,
-                self.json,
-                "Opening Session…",
-                environment.open_session_hold(&selected),
-            )
-            .await?;
+            let mut hold =
+                with_progress(environment, self.json, "Opening Session…", environment.open_session_hold(&selected))
+                    .await?;
             match consume_hold(&mut hold, self.json, environment, &output).await {
                 Ok(true) => Ok(()),
                 Ok(false) => Ok(hold.releaser.close().await?),

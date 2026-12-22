@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use trail_api as api;
 use trail_args::{Arg, arguments};
 use trail_base::TrailErrorDetail;
+use trail_client::Refusal;
 use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult};
 use trail_client_models::{
     ActionBrief, ActionReceipt, ApplicationTarget, CompletionOptions, ElementInputAction, ElementMultiTouch,
@@ -387,7 +388,7 @@ fn parse_point(value: &str, field: &str) -> TrailClientResult<NormalizedPoint> {
     let Some((x, y)) = parsed else {
         return Err(invalid_field("Expected a normalized point in X,Y form.", field));
     };
-    NormalizedPoint::new(x, y).map_err(client_error)
+    NormalizedPoint::new(x, y).map_err(Refusal::into_client)
 }
 
 fn parse_fingers(value: i64, minimum: i64) -> TrailClientResult<i64> {

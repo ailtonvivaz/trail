@@ -9,7 +9,9 @@ mod device_topic;
 mod devices;
 mod drivers;
 mod location;
+mod microphone;
 mod pairings;
+mod platform_setup;
 mod posture;
 mod scenarios;
 mod screen;
@@ -83,6 +85,11 @@ pub(super) fn topics(application: &Arc<DaemonApplication>) -> Vec<ObservationTop
         scenarios::scenario_run(application),
         camera::camera(application),
         camera::host_cameras(application),
+        microphone::microphone(application),
+        microphone::microphone_presets(application),
+        microphone::microphone_input_level(application),
+        microphone::microphone_driver(application),
+        platform_setup::platform_setup(application),
     ]
 }
 

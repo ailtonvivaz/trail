@@ -1,5 +1,17 @@
+use async_trait::async_trait;
+use futures_util::StreamExt;
+use serde::Serialize;
+use trail_api as api;
 use trail_args::{Arg, arg_enum, arguments};
+use trail_client::Refusal;
+use trail_client::{TrailClientError, TrailClientErrorCode, TrailObserved, TrailProgress};
+use trail_client_models::{
+    DevicePlatform, TrailPlatformSetupCatalog, TrailPlatformSetupFailureClass, TrailPlatformSetupJob,
+    TrailPlatformSetupOutcome, TrailPlatformSetupSnapshot, TrailPlatformSetupStatus,
+};
 
+use crate::environment::{CommandEnvironment, Events};
+use crate::trail_observe_command::{platform_setup_message, run_observe};
 use crate::*;
 
 arg_enum! {
@@ -139,5 +151,316 @@ impl SetupStartCommand {
             .about("Run the platform's setup plan (iOS: download the Simulator runtime, create a simulator).")
             .discussion("Needs --confirm: the plan downloads gigabytes. Without it the command prints the steps, the download size and the disk space it needs, and exits non-zero. Without --detach it follows the job until it ends and exits 0 only when it succeeded; Ctrl-C detaches, the job keeps running in the daemon (`trail setup cancel ios` stops it). --model picks the simulator's device type (a CoreSimulator device type ID); the default is the newest iPhone Pro the runtime supports. --build picks another runtime build. --model, --build or --api (the system, see `trail setup catalog`) and --name add one more device of that combination, even when the platform is ready; the system downloads first when it is not installed.")
             .parses::<Self>()
+    }
+}
+
+impl SetupPlatformArgument {
+    fn platform(self) -> DevicePlatform {
+        match self {
+            Self::Ios => DevicePlatform::Ios,
+            Self::Android => DevicePlatform::Android,
+        }
+    }
+
+    fn wire(self) -> api::DevicePlatform {
+        match self {
+            Self::Ios => api::DevicePlatform::Ios,
+            Self::Android => api::DevicePlatform::Android,
+        }
+    }
+}
+
+async fn report_snapshot(
+    command: &str,
+    detect: bool,
+    json: bool,
+    environment: &dyn CommandEnvironment,
+) -> Result<(), CommandFailure> {
+    let output = TrailCommandOutput::new(environment);
+    let outcome: Operation = async {
+        let snapshot =
+            if detect { environment.detect_platform_setup().await? } else { environment.platform_setup().await? };
+        output.success(command, &snapshot, json, &trail_setup_formatting::lines(&snapshot).join("\n"))
+    }
+    .await;
+    output.finish(command, json, outcome)
+}
+
+#[async_trait]
+impl TrailRun for SetupStatusCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        report_snapshot("setup.status", false, self.json, environment).await
+    }
+}
+
+#[async_trait]
+impl TrailRun for SetupDetectCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        report_snapshot("setup.detect", true, self.json, environment).await
+    }
+}
+
+#[derive(Serialize)]
+struct SetupCancelResult<'a> {
+    platform: DevicePlatform,
+    /// The job after the cancel was asked; absent when none ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    job: Option<&'a TrailPlatformSetupJob>,
+}
+
+#[async_trait]
+impl TrailRun for SetupCancelCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        const COMMAND: &str = "setup.cancel";
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let platform = self.platform.platform();
+            let job = environment.cancel_platform_setup(self.platform.wire()).await?;
+            let name = trail_setup_formatting::platform_name(platform);
+            let human = if job.is_none() {
+                format!("No {name} setup was running.")
+            } else {
+                format!("Cancelling the {name} setup.")
+            };
+            output.success(COMMAND, &SetupCancelResult { platform, job: job.as_ref() }, self.json, &human)
+        }
+        .await;
+        output.finish(COMMAND, self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for SetupLicenseCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        const COMMAND: &str = "setup.license";
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let license = environment.platform_setup_license(self.platform.wire(), &self.id).await?;
+            output.success(COMMAND, &license, self.json, &license.text)
+        }
+        .await;
+        output.finish(COMMAND, self.json, outcome)
+    }
+}
+
+#[derive(Serialize)]
+struct SetupCatalogResult<'a> {
+    platform: DevicePlatform,
+    /// Absent while the platform's toolchain is missing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    catalog: Option<&'a TrailPlatformSetupCatalog>,
+}
+
+#[async_trait]
+impl TrailRun for SetupCatalogCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        const COMMAND: &str = "setup.catalog";
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let platform = self.platform.platform();
+            let snapshot = environment.platform_setup().await?;
+            let Some(entry) = snapshot.platforms.iter().find(|entry| entry.platform == platform) else {
+                let name = trail_setup_formatting::platform_name(platform);
+                return Err(TrailClientError::new(
+                    TrailClientErrorCode::CapabilityUnavailable,
+                    format!("{name} setup is not available on this Mac."),
+                )
+                .into());
+            };
+            let payload = SetupCatalogResult { platform, catalog: entry.catalog.as_ref() };
+            let human = trail_setup_formatting::catalog_lines(entry).join("\n");
+            output.success(COMMAND, &payload, self.json, &human)
+        }
+        .await;
+        output.finish(COMMAND, self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for SetupWatchCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        const COMMAND: &str = "setup.watch";
+        let output = TrailCommandOutput::new(environment);
+        let stream = environment.observe().platform_setup();
+        let outcome = run_observe(stream, self.once, self.json, environment, platform_setup_message).await;
+        output.finish(COMMAND, self.json, outcome)
+    }
+}
+
+#[derive(Serialize)]
+struct SetupStartResult<'a> {
+    platform: DevicePlatform,
+    /// False when the platform was already ready and nothing ran.
+    started: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    job: Option<&'a TrailPlatformSetupJob>,
+}
+
+/// The error a finished, unsuccessful job exits with: the failure phrase, retryable when trying
+/// again can help.
+fn setup_failure(job: &TrailPlatformSetupJob, platform: DevicePlatform) -> TrailClientError {
+    let message = trail_setup_formatting::finished(job, platform);
+    match job.outcome {
+        Some(TrailPlatformSetupOutcome::Cancelled {}) => {
+            TrailClientError::new(TrailClientErrorCode::Cancelled, message)
+        }
+        Some(TrailPlatformSetupOutcome::Failed { class }) => {
+            let code = if class == TrailPlatformSetupFailureClass::Timeout {
+                TrailClientErrorCode::Timeout
+            } else {
+                TrailClientErrorCode::Internal
+            };
+            TrailClientError::new(code, message).retryable(true)
+        }
+        _ => TrailClientError::new(TrailClientErrorCode::Internal, message).retryable(true),
+    }
+}
+
+enum SetupFollowResult {
+    Finished(Box<TrailPlatformSetupJob>),
+    /// The person interrupted; the job goes on.
+    Detached,
+    /// The daemon cleared the finished job once detection read the platform ready: success.
+    ClearedReady,
+    /// The snapshot no longer carries the job and the platform is not ready.
+    Lost,
+}
+
+/// Reads the `platformSetup` observation until the job `job_id` ends, reporting each state as the
+/// text the progress line shows. The first snapshot arrives on subscribe, so a job that ended
+/// before the subscription still resolves.
+async fn follow_setup_job(
+    job_id: &str,
+    platform: DevicePlatform,
+    mut stream: Events<TrailObserved<api::PlatformSetupResponse>>,
+) -> Operation<SetupFollowResult> {
+    while let Some(observed) = stream.next().await {
+        match observed? {
+            TrailObserved::Value { value, .. } | TrailObserved::Event { value, .. } => {
+                let snapshot = TrailPlatformSetupSnapshot::try_from(value).map_err(Refusal::into_client)?;
+                let Some(entry) = snapshot.platforms.iter().find(|entry| entry.platform == platform) else {
+                    return Ok(SetupFollowResult::Lost);
+                };
+                let Some(job) = entry.job.as_ref().filter(|job| job.id == job_id) else {
+                    // The daemon clears a finished job once detection reads the platform ready.
+                    let ready = entry.job.is_none() && entry.status == TrailPlatformSetupStatus::Ready;
+                    return Ok(if ready { SetupFollowResult::ClearedReady } else { SetupFollowResult::Lost });
+                };
+                if job.outcome.is_some() {
+                    return Ok(SetupFollowResult::Finished(Box::new(job.clone())));
+                }
+                TrailProgress::note(&trail_setup_formatting::progress(job, Some(entry))).await;
+            }
+            TrailObserved::Stale(_) => TrailProgress::note("Reconnecting\u{2026}").await,
+            TrailObserved::Current | TrailObserved::Dropped { .. } | TrailObserved::Resynchronized => {}
+        }
+    }
+    Ok(SetupFollowResult::Lost)
+}
+
+/// Shows the job's progress by the `platformSetup` topic (no polling) until it ends. Ctrl-C
+/// detaches: the job belongs to the daemon and goes on.
+async fn follow_started_setup(
+    job: &TrailPlatformSetupJob,
+    platform: DevicePlatform,
+    json: bool,
+    output: &TrailCommandOutput<'_>,
+    environment: &dyn CommandEnvironment,
+) -> Operation {
+    const COMMAND: &str = "setup.start";
+    let name = trail_setup_formatting::platform_name(platform);
+    if !json {
+        environment.write_standard_error(&format!("Setting up {name} (job {}). Ctrl-C leaves it running.\n", job.id));
+    }
+    let stream = environment.observe().platform_setup();
+    let follow = async {
+        tokio::select! {
+            biased;
+            followed = follow_setup_job(&job.id, platform, stream) => followed,
+            () = environment.wait_for_interrupt() => Ok(SetupFollowResult::Detached),
+        }
+    };
+    let stage = trail_setup_formatting::progress(job, None);
+    let result = with_stage_progress(environment, json, &stage, follow).await?;
+    let (shown, human) = match &result {
+        SetupFollowResult::Finished(finished) => {
+            if !matches!(finished.outcome, Some(TrailPlatformSetupOutcome::Succeeded {})) {
+                return Err(setup_failure(finished, platform).into());
+            }
+            (finished.as_ref(), trail_setup_formatting::finished(finished, platform))
+        }
+        SetupFollowResult::Detached => (
+            job,
+            format!(
+                "Stopped watching. The {name} setup keeps running in the daemon; follow it with `trail setup watch`, stop it with `trail setup cancel {}`.",
+                platform.as_str()
+            ),
+        ),
+        SetupFollowResult::ClearedReady => (job, format!("{name} is ready.")),
+        SetupFollowResult::Lost => {
+            return Err(TrailClientError::new(
+                TrailClientErrorCode::Internal,
+                format!("The {name} setup job is no longer reported. Run `trail setup` to see where it stands."),
+            )
+            .into());
+        }
+    };
+    let payload = SetupStartResult { platform, started: true, job: Some(shown) };
+    output.success(COMMAND, &payload, json, &human)
+}
+
+#[async_trait]
+impl TrailRun for SetupStartCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        const COMMAND: &str = "setup.start";
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let platform = self.platform.platform();
+            let name = trail_setup_formatting::platform_name(platform);
+            // The daemon decides (ready, blocked, licenses, confirmation): one rule for the CLI,
+            // the MCP and the Desktop. The CLI only adds how to answer a license refusal.
+            let started = environment
+                .start_platform_setup(
+                    self.platform.wire(),
+                    self.confirmation.confirm,
+                    self.build.as_deref(),
+                    self.model.as_deref(),
+                    &self.accept_license,
+                    self.system_version.as_deref(),
+                    self.name.as_deref(),
+                    &self.component,
+                )
+                .await;
+            let job = match started {
+                Ok(job) => job,
+                Err(error) if error.code == TrailClientErrorCode::LicenseRequired => {
+                    let ids = error
+                        .details
+                        .iter()
+                        .find(|detail| detail.key == "licenses")
+                        .map_or("", |detail| detail.value.as_str());
+                    let message = format!(
+                        "{name} setup needs these licenses accepted: {ids}. Read each with `trail setup license {} <id>`, then pass `--accept-license <id>`.",
+                        platform.as_str()
+                    );
+                    let mut refusal = TrailClientError::new(TrailClientErrorCode::LicenseRequired, message);
+                    refusal.details = error.details;
+                    return Err(refusal.into());
+                }
+                Err(error) => return Err(error.into()),
+            };
+            if self.detach {
+                let human = format!(
+                    "Started the {name} setup (job {}). It keeps running in the daemon; follow it with `trail setup watch`, stop it with `trail setup cancel {}`.",
+                    job.id,
+                    platform.as_str()
+                );
+                let payload = SetupStartResult { platform, started: true, job: Some(&job) };
+                return output.success(COMMAND, &payload, self.json, &human);
+            }
+            follow_started_setup(&job, platform, self.json, &output, environment).await
+        }
+        .await;
+        output.finish(COMMAND, self.json, outcome)
     }
 }

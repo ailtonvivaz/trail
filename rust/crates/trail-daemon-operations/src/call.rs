@@ -33,6 +33,14 @@ impl Call {
         serde_json::from_slice(body).map_err(|_| OperationFailure::RequestMismatch)
     }
 
+    pub(crate) fn path_parameter(&self, name: &str) -> Option<&str> {
+        self.request.path.get(name).map(String::as_str)
+    }
+
+    pub(crate) fn query_item(&self, name: &str) -> Option<&str> {
+        self.request.query.get(name).map(String::as_str)
+    }
+
     pub(crate) fn correlation_id(&self) -> &str {
         &self.request.correlation_id
     }

@@ -73,10 +73,10 @@ use crate::android_emulator_session_emulator_connection::{
     AndroidEmulatorConnectionAttaching, AndroidEmulatorSessionConnections, AndroidEmulatorSessionEmulatorConnection,
     emulator_control_endpoint,
 };
-use crate::command_failure::{command_failure, display_read_error};
 use crate::device_art::{AndroidDeviceArtManifest, AndroidDeviceArtStore, GitilesDeviceArtFetcher};
 use crate::fold::{AndroidADBFoldGuestReader, AndroidFoldLayoutProbe, AndroidHostFoldController};
 use crate::text::{lines, trim_horizontal};
+use trail_android::{command_failure, display_read_error};
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     // Every critical section here leaves the state whole, so a panic elsewhere cannot corrupt it.

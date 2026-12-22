@@ -26,6 +26,7 @@ use trail_daemon_services::{
     DaemonVideoCaptureController, OpenedSession, ReadScreenReaderSpeech, VideoCaptureSession, VideoCaptureSessions,
 };
 use trail_logging::{Area, LogValue, Logger};
+use trail_runtime::MicrophoneEvent;
 use trail_runtime::{
     ScreenGeometry, ScreenVideo, ScreenVideoRequest, ScreenVideoStretch, SessionClientKind, SessionOwnerRequest,
     StillStretchHandling,
@@ -446,6 +447,15 @@ impl Captures {
         };
         self.changes.notify_all();
         stopped
+    }
+
+    /// Puts a microphone event on the timeline of a video recording the device. Synchronous, so
+    /// a stop arriving right after a source change cannot close the video before the event.
+    pub(crate) fn append_microphone(&self, device_id: &DeviceId, event: &MicrophoneEvent) {
+        let controller = self.videos().recording.get(device_id).cloned();
+        if let Some(controller) = controller {
+            controller.append_microphone(event);
+        }
     }
 
     /// Keeps a client's last 3D view of the device for its next image, and puts the views on the

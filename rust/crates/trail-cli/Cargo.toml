@@ -32,3 +32,7 @@ serde_json.workspace = true
 time.workspace = true
 tokio.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+tokio = { workspace = true, features = ["test-util"] }

@@ -8,9 +8,7 @@ use tokio_util::sync::CancellationToken;
 use trail_base::{DeviceId, DeviceNamespace, EventStream, TrailError, TrailErrorCode, TrailResult};
 use trail_session::DeviceSessionAccess;
 
-use super::{
-    HostMicrophoneRecording, MicrophoneEventSink, MicrophoneInput, MicrophoneProvider, MicrophoneSelection,
-};
+use super::{HostMicrophoneRecording, MicrophoneEventSink, MicrophoneInput, MicrophoneProvider, MicrophoneSelection};
 
 /// A namespace without a provider supports no source.
 pub struct MicrophoneProviders {

@@ -18,9 +18,15 @@ struct Parsed {
 pub struct Matches<'a> {
     args: &'a [Arg],
     parsed: HashMap<&'static str, Parsed>,
+    /// What the command above this one received.
+    parent: Option<Box<Matches<'a>>>,
 }
 
 impl Matches<'_> {
+    pub(crate) fn parent(&self) -> Option<&Self> {
+        self.parent.as_deref()
+    }
+
     pub(crate) fn last(&self, key: &str) -> Option<&str> {
         match self.parsed.get(key).and_then(|p| p.values.last()) {
             Some(value) => Some(value),
@@ -91,7 +97,7 @@ impl Matches<'_> {
 fn lenient<'a>(args: &'a [Arg], split: &Split) -> Result<(Matches<'a>, Vec<Index>, Split), ParseError> {
     let find = |name: &Name| args.iter().find(|a| a.names.contains(name));
     let mut input = split.clone();
-    let mut matches = Matches { args, parsed: HashMap::new() };
+    let mut matches = Matches { args, parsed: HashMap::new(), parent: None };
     let mut used: Vec<Index> = Vec::new();
 
     while let Some((origin, element)) = input.pop_front() {
@@ -261,9 +267,11 @@ fn built_ins<'a, T>(stack: &[&'a Command<T>], split: &Split, requires_solo: bool
 }
 
 fn descend<'a, T>(stack: &mut Vec<&'a Command<T>>, split: &mut Split) -> Result<Option<T>, Stop<'a, T>> {
+    let mut parent = None;
     loop {
         let node: &'a Command<T> = stack[stack.len() - 1];
-        let (matches, used, captured) = lenient(&node.args, split)?;
+        let (mut matches, used, captured) = lenient(&node.args, split)?;
+        matches.parent = parent.take();
         if !captured.elements.is_empty() {
             built_ins(stack, &captured, false)?;
         }
@@ -289,11 +297,13 @@ fn descend<'a, T>(stack: &mut Vec<&'a Command<T>>, split: &mut Split) -> Result<
             let at = split.elements[0].0;
             split.remove(at);
             stack.push(next);
+            parent = Some(Box::new(matches));
             continue;
         }
         built_ins(stack, split, true)?;
         if let Some(default) = node.default_subcommand {
             stack.push(node.child(default).ok_or(ParseError::InvalidState)?);
+            parent = Some(Box::new(matches));
             continue;
         }
         return Ok(built);

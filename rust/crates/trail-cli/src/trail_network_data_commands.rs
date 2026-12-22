@@ -2,6 +2,7 @@ use async_trait::async_trait;
 use serde::Serialize;
 use serde_json::json;
 use trail_args::{Arg, arguments};
+use trail_client::Refusal;
 use trail_client::{NetworkBodyDecoder, NetworkDecodedBody};
 use trail_client_models::{
     NetworkBodyReadResult, NetworkBodyReference, NetworkCondition, NetworkConditionProfile, NetworkConditionState,
@@ -434,7 +435,7 @@ impl TrailRun for NetworkConditionCommandApply {
         } else {
             NetworkCondition::preset(profile)
         }
-        .map_err(|error| refused_before_running(environment, &client_error(error)))?;
+        .map_err(|error| refused_before_running(environment, &Refusal::into_client(error)))?;
         let output = TrailCommandOutput::new(environment);
         let outcome: Operation = async {
             let state = environment.network().apply_condition(&self.traffic, condition).await?;

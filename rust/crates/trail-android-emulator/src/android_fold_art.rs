@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use sha2::{Digest, Sha256};
 use trail_logging::{Area, LogValue, Logger};
 
-use crate::AndroidDeviceFrameResolver;
+use crate::AndroidAVDDeviceFrameResolver;
 use crate::files::{is_readable_file, standardized, write_atomically};
 
 static LOG: Logger = Logger::new(Area::Daemon, "device-model");
@@ -50,7 +50,7 @@ impl AndroidFoldArtSources {
             skin_override: std::env::var_os("TRAIL_ANDROID_FOLD_SKIN")
                 .filter(|path| !path.is_empty())
                 .map(PathBuf::from),
-            sdk_roots: AndroidDeviceFrameResolver::default_sdk_roots(),
+            sdk_roots: AndroidAVDDeviceFrameResolver::default_sdk_roots(),
             downloaded: Some(data_directory.join("device-art")),
         }
     }

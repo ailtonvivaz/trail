@@ -65,8 +65,8 @@ use crate::android_emulator_input_driver::{
     AndroidEmulatorInputDriver, AndroidEmulatorInputFactory, AndroidEmulatorInputLayout,
     AndroidEmulatorInputLayoutReader,
 };
-use crate::command_failure::{command_failure, display_read_error};
 use crate::fold::AndroidHostFoldController;
+use trail_android::{command_failure, display_read_error};
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     // Every critical section here leaves the state whole, so a panic elsewhere cannot corrupt it.

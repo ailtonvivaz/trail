@@ -2,6 +2,7 @@ use std::fmt::Debug;
 
 use async_trait::async_trait;
 use trail_args::Arguments;
+use trail_client::Refusal;
 use trail_client::installation::TrailProductVersion;
 use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult};
 use trail_client_models::TrailProtocolVersion;
@@ -49,23 +50,9 @@ impl From<TrailClientError> for CommandError {
     }
 }
 
-/// A failure of the client models, raised as the client's own.
-pub(crate) fn client_error(source: trail_client_models::TrailClientError) -> TrailClientError {
-    let code = |code: trail_client_models::TrailClientErrorCode| {
-        TrailClientErrorCode::from_raw(code.as_str()).unwrap_or(TrailClientErrorCode::Internal)
-    };
-    let mut error = TrailClientError::new(code(source.code), source.message);
-    error.retryable = source.retryable;
-    error.correlation_id = source.correlation_id;
-    error.details =
-        source.details.into_iter().map(|detail| trail_base::TrailErrorDetail::new(detail.key, detail.value)).collect();
-    error.causes = source.causes.into_iter().map(code).collect();
-    error
-}
-
 impl From<trail_client_models::TrailClientError> for CommandError {
     fn from(error: trail_client_models::TrailClientError) -> Self {
-        Self::Client(client_error(error))
+        Self::Client(Refusal::into_client(error))
     }
 }
 

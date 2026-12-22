@@ -21,6 +21,31 @@ pub fn operating_system_version_string() -> Option<String> {
     Some(format!("Linux {}", release.trim()))
 }
 
+/// The name the person gave this computer, such as `Ada's MacBook Pro`: what the host shows other
+/// devices on the network. `None` when the host does not say.
+pub fn computer_name() -> Option<String> {
+    let name = host_computer_name()?;
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+#[cfg(target_os = "macos")]
+fn host_computer_name() -> Option<String> {
+    let preferences = plist::Value::from_file("/Library/Preferences/SystemConfiguration/preferences.plist").ok()?;
+    let system = preferences.as_dictionary()?.get("System")?.as_dictionary()?.get("System")?.as_dictionary()?;
+    system.get("ComputerName")?.as_string().map(str::to_owned)
+}
+
+#[cfg(windows)]
+fn host_computer_name() -> Option<String> {
+    std::env::var("COMPUTERNAME").ok()
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn host_computer_name() -> Option<String> {
+    std::fs::read_to_string("/proc/sys/kernel/hostname").ok()
+}
+
 /// The text of `<key>key</key><string>…</string>` in an XML property list.
 fn plist_string(text: &str, key: &str) -> Option<String> {
     let marker = format!("<key>{key}</key>");

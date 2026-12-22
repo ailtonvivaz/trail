@@ -39,7 +39,8 @@ fn read(file: &Path, label: &str) -> Result<String, String> {
     if !metadata.is_file() {
         return Err(format!("{label} is not a regular file."));
     }
-    let too_large = |size: u64| format!("{label} is {size} bytes; the limit is {TrailTextFile::MAXIMUM_BYTES} bytes.");
+    let limit = TrailTextFile::MAXIMUM_BYTES;
+    let too_large = |size: u64| format!("{label} is {size} bytes; the limit is {limit} bytes.");
     if metadata.len() > TrailTextFile::MAXIMUM_BYTES {
         return Err(too_large(metadata.len()));
     }

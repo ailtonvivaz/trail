@@ -18,9 +18,10 @@ use crate::observations::{
 static LOG: Logger = Logger::new(Area::Daemon, "observations");
 
 /// `hostCameras` (device, state): the Mac cameras the device's Camera can use as a webcam source,
-/// as `POST /v0/camera-host-catalogs` answers it. Trail's camera grant has no notification: a
-/// catalog read that finds it different signals this topic, and a change nobody asked about shows
-/// on the safety read, the `mac_camera_grant` poll exception.
+/// as `POST /v0/camera-host-catalogs` answers it. Read again when the host tells a camera was
+/// plugged in or out; a host that cannot tell leaves that to the safety read. Trail's camera grant
+/// has no notification: a catalog read that finds it different signals this topic, and a change
+/// nobody asked about shows on the safety read, the `mac_camera_grant` poll exception.
 pub(super) fn host_cameras(application: &Arc<DaemonApplication>) -> ObservationTopicDescriptor {
     let application = application.clone();
     keyed_topic("hostCameras", move |key| {
@@ -37,7 +38,7 @@ async fn grant_changes(
     _device_id: DeviceId,
     _key: ObservationKey,
 ) -> TrailResult<EventStream<()>> {
-    Ok(application.host_camera_grant_changes())
+    Ok(application.host_camera_changes())
 }
 
 async fn host_catalog(

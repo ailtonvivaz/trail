@@ -13,7 +13,7 @@ use trail_daemon_operations::{
 };
 use trail_daemon_runtime::{DaemonRuntimeService, DaemonRuntimeServiceConfiguration};
 use trail_daemon_services::DaemonCrashEvidenceProvider;
-use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState};
+use trail_device::{DeviceDescriptor, DeviceDescriptorInit, DeviceObservedState, HostDiskSpace, PlatformSetupProvider};
 use trail_runtime::{
     DevicePhysicalOrientation, InputResolution, InputResolutionMethod, NormalizedPoint, PerceptionRole,
     PlatformActionResult, PlatformPerceptionNode, PlatformPerceptionObservation, PlatformScreenshot, ScreenGeometry,
@@ -122,11 +122,30 @@ impl Daemon {
         Self::with(Some(FakeInputFixture::with_result(tapped())), None, Vec::new(), providers)
     }
 
+    /// A daemon that sets platforms up through `provider`, on a disk with 100 GB free.
+    pub fn with_platform_setup(provider: Arc<dyn PlatformSetupProvider>) -> Self {
+        Self::build(None, None, Vec::new(), Vec::new(), |configuration| {
+            configuration.platform_setup_providers = vec![provider];
+            configuration.platform_setup_disk_space =
+                Arc::new(|| Some(HostDiskSpace { free_bytes: 100_000_000_000, volume: "/".to_owned() }));
+        })
+    }
+
     fn with(
         input: Option<FakeInputFixture>,
         fold: Option<Arc<FakeFoldFixture>>,
         tools: Vec<Arc<dyn ToolProvider>>,
         crash_evidence_providers: Vec<DaemonCrashEvidenceProvider>,
+    ) -> Self {
+        Self::build(input, fold, tools, crash_evidence_providers, |_| {})
+    }
+
+    fn build(
+        input: Option<FakeInputFixture>,
+        fold: Option<Arc<FakeFoldFixture>>,
+        tools: Vec<Arc<dyn ToolProvider>>,
+        crash_evidence_providers: Vec<DaemonCrashEvidenceProvider>,
+        adjust: impl FnOnce(&mut DaemonApplicationConfiguration),
     ) -> Self {
         let device_id = DeviceId::parse(DEVICE).unwrap();
         let mut device = DeviceDescriptorInit::new(device_id, "iPhone", "iOS Test", DeviceObservedState::Started, 100);
@@ -152,6 +171,7 @@ impl Daemon {
         let mut configuration =
             DaemonApplicationConfiguration::new(runtime, directory.path().join("data"), directory.path().join("cache"));
         configuration.crash_evidence_providers = crash_evidence_providers;
+        adjust(&mut configuration);
         let application = DaemonApplication::new(configuration);
         let table = OperationTable::new(OperationServices { application: application.clone() });
         Self { adapter, application, table, _directory: directory }
@@ -171,9 +191,33 @@ impl Daemon {
     }
 
     async fn serve_from(&self, operation_id: &str, body: Vec<u8>, through_remote: bool) -> OperationResult {
+        self.serve_request(operation_id, HashMap::new(), HashMap::new(), body, through_remote).await
+    }
+
+    /// A request that names things in its path and query and has no body.
+    pub async fn addressed(
+        &self,
+        operation_id: &str,
+        path: &[(&str, &str)],
+        query: &[(&str, &str)],
+    ) -> OperationResult {
+        let items = |pairs: &[(&str, &str)]| {
+            pairs.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect()
+        };
+        self.serve_request(operation_id, items(path), items(query), Vec::new(), false).await
+    }
+
+    async fn serve_request(
+        &self,
+        operation_id: &str,
+        path: HashMap<String, String>,
+        query: HashMap<String, String>,
+        body: Vec<u8>,
+        through_remote: bool,
+    ) -> OperationResult {
         let request = OperationRequest {
-            path: HashMap::new(),
-            query: HashMap::new(),
+            path,
+            query,
             body,
             correlation_id: CORRELATION.to_owned(),
             protocol_version: ProtocolVersion::CURRENT,

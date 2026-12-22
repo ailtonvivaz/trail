@@ -17,7 +17,7 @@ pub use command::{Build, Command};
 pub use error::{Failure, ValidationError};
 pub use parse::Matches;
 pub use spec::{Arg, ArgKind, Name, Parsing};
-pub use typed::{ArgValue, Arguments, Field};
+pub use typed::{ArgValue, Arguments, Field, Parent};
 
 use error::ParseError;
 

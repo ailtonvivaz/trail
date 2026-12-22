@@ -131,3 +131,19 @@ impl TrailRun for RotationLockCommand {
         change_rotation_lock(false, self.device.as_deref(), self.json, environment).await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lock_the_device_already_had_is_not_blamed_on_trail() {
+        let state =
+            |automatic, locked_turns| DeviceRotationLockState { automatic, changed_by_trail: false, locked_turns };
+        assert_eq!(
+            rotation_lock_text(&state(false, Some(2))),
+            "Auto-rotate: off, held at 2 quarter turns; locked on the device (not by Trail)"
+        );
+        assert_eq!(rotation_lock_text(&state(true, None)), "Auto-rotate: on (the sensor decides)");
+    }
+}

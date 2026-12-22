@@ -1,6 +1,6 @@
 //! What a caller observes: the parsed values, or the text and exit code of a refusal.
 
-use trail_args::{Arg, Command, Context, Exit, Parsing, ValidationError, arguments, parse};
+use trail_args::{Arg, Command, Context, Exit, Parent, Parsing, ValidationError, arguments, parse};
 
 arguments! {
     pub struct Tap {
@@ -70,4 +70,51 @@ fn refusals_say_what_was_wrong() {
     assert!(refusal("tap --at").starts_with("Error: Missing value for '--at <at>'\n"));
     assert!(refusal("tap -c 0").starts_with("Error: count must be positive\n"));
     assert!(refusal("tap -c 0").ends_with("  See 'tool tap --help' for more information.\n"));
+}
+
+arguments! {
+    pub struct Logs {
+        device: Option<String> = Arg::option(),
+        json: bool = Arg::flag(),
+    }
+}
+
+arguments! {
+    pub struct Export {
+        logs: Parent<Logs>,
+        archive: String = Arg::option(),
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Parsed {
+    Logs(Logs),
+    Export(Export),
+}
+
+fn logs() -> Command<Parsed> {
+    let export = Command::new("export").runs(<Export as trail_args::Arguments>::declarations(), |matches| {
+        <Export as trail_args::Arguments>::from_matches(matches).map(Parsed::Export)
+    });
+    let logs =
+        Command::new("logs").subcommand(export).runs(<Logs as trail_args::Arguments>::declarations(), |matches| {
+            <Logs as trail_args::Arguments>::from_matches(matches).map(Parsed::Logs)
+        });
+    Command::new("tool").subcommand(logs)
+}
+
+#[test]
+fn a_subcommand_reads_what_the_command_above_received_on_either_side_of_its_name() {
+    let expected = Parsed::Export(Export {
+        logs: Parent(Logs { device: Some("TESTSERIAL01".to_owned()), json: true }),
+        archive: "out".to_owned(),
+    });
+    for line in [
+        "logs --device TESTSERIAL01 --json export --archive out",
+        "logs export --device TESTSERIAL01 --archive out --json",
+    ] {
+        let arguments: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+        let parsed = parse(&logs(), &arguments, &Context { columns: 80, shell: None }).expect(line);
+        assert_eq!(parsed, expected, "{line:?}");
+    }
 }

@@ -13,6 +13,16 @@ mod device_occupants;
 mod features;
 pub use features::camera::{CameraBackend, CameraLeaseOwnership, DaemonCameraController, DaemonCameraState};
 pub use features::captures::ScreenReaderSpeechBatches;
+pub use features::microphone_driver::{
+    DaemonMicrophoneDriverAction, DaemonMicrophoneDriverControlling, DaemonMicrophoneDriverReport,
+    DaemonMicrophoneDriverSimulator, DaemonMicrophoneDriverStatus,
+};
+pub use features::microphone_presets::{DaemonMicrophonePreset, DaemonMicrophonePresetLibrary};
+pub use features::platform_setup::{
+    PlatformSetupClock, PlatformSetupDiskSpace, PlatformSetupJobStore, PlatformSetupNetworkMonitoring,
+    PlatformSetupService, PlatformSetupServiceConfiguration, PlatformSetupStart, PlatformSetupTimings,
+    SystemPlatformSetupClock,
+};
 pub use features::scenario_runs::{ScenarioRunSelector, ScenarioRunStart};
 mod platform_signals;
 

@@ -24,7 +24,7 @@ use super::android_fold_displays::{
     AndroidCommittedDeviceState, AndroidDisplaySnapshot, AndroidEmulatorOrientation, AndroidFoldHingeRanges,
     AndroidFoldPanel, AndroidFoldPanelLayout,
 };
-use crate::command_failure::command_failure;
+use trail_android::command_failure;
 
 /// One read of the guest's fold-relevant state: the panels and the lit one (`dumpsys display`) and
 /// the committed device state (`cmd device_state state`).

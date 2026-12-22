@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use futures_util::StreamExt;
 use serde_json::json;
 use trail_api as api;
-use trail_args::{Arg, arg_enum, arguments};
+use trail_args::{Arg, Parent, arg_enum, arguments};
 use trail_base::TrailErrorDetail;
 use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult};
 use trail_client_models::{LogArchiveExport, LogBackfillContract, LogBackfillResult, LogEntry, LogFollowEvent};
@@ -44,6 +44,8 @@ arguments! {
     /// `trail logs export`: the device's own log archive (physical iPhone only), the explicit and slow companion of
     /// `trail logs`, which only reports what Trail has already seen of a physical iPhone's log.
     pub struct LogsExportCommand {
+        // `--device` and `--json` belong to `trail logs`, which takes them wherever they appear.
+        logs: Parent<LogsCommand>,
         archive: String = Arg::option().help("Folder to write the .logarchive into; created when it does not exist."),
         lookback: Option<i64> = Arg::option().help("Reach back this many seconds; default: everything the device keeps."),
     }
@@ -276,14 +278,11 @@ impl TrailRun for LogsCommand {
     }
 }
 
-impl LogsExportCommand {
-    /// `--device` and `--json` belong to `trail logs`, which declares them.
-    async fn export(
-        &self,
-        device: Option<&str>,
-        json: bool,
-        environment: &dyn CommandEnvironment,
-    ) -> Result<(), CommandFailure> {
+#[async_trait]
+impl TrailRun for LogsExportCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let Parent(logs) = &self.logs;
+        let (device, json) = (logs.device.as_deref(), logs.json);
         let output = TrailCommandOutput::new(environment);
         let outcome: Operation = async {
             if self.archive.is_empty() {

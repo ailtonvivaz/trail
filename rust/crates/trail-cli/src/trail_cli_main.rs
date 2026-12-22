@@ -113,3 +113,39 @@ pub(crate) fn help_topic_arguments(arguments: Vec<String>) -> Vec<String> {
         _ => arguments,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(arguments: &[&str]) -> Vec<String> {
+        arguments.iter().map(|argument| (*argument).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_timing_flag_is_taken_off_the_line_wherever_it_sits() {
+        assert_eq!(
+            timing_arguments(line(&["tap", "--timing", "--at", "0.5,0.5"])),
+            (Some(TimingFormat::Table), line(&["tap", "--at", "0.5,0.5"]))
+        );
+        assert_eq!(
+            timing_arguments(line(&["--timing=json", "sessions"])),
+            (Some(TimingFormat::Json), line(&["sessions"]))
+        );
+        assert_eq!(timing_arguments(line(&["devices", "--json"])), (None, line(&["devices", "--json"])));
+        assert_eq!(timing_arguments(line(&["--timing=xml", "devices"])), (None, line(&["--timing=xml", "devices"])));
+        assert_eq!(timing_arguments(line(&["type", "--", "--timing"])), (None, line(&["type", "--", "--timing"])));
+    }
+
+    #[test]
+    fn help_with_a_skill_topic_reads_the_guide_and_other_help_stays_the_command_help() {
+        for (typed, read) in [
+            (vec!["help", "recovery"], vec!["guide", "recovery"]),
+            (vec!["help", "devices"], vec!["help", "devices"]),
+            (vec!["help", "tap"], vec!["help", "tap"]),
+            (vec!["devices"], vec!["devices"]),
+        ] {
+            assert_eq!(help_topic_arguments(line(&typed)), line(&read), "{typed:?}");
+        }
+    }
+}

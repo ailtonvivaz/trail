@@ -15,6 +15,7 @@ mod application_context_provider;
 mod application_provider;
 mod binary_manifest;
 pub mod command;
+mod command_failure;
 pub mod dev_server_reverse;
 mod device_change_waiter;
 pub mod device_restore;
@@ -44,6 +45,7 @@ pub use apk_package_identifier::{AndroidAPKPackageIdentifier, AndroidAPKReadErro
 pub use application_context_provider::*;
 pub use application_provider::*;
 pub use binary_manifest::{AndroidBinaryManifest, AndroidBinaryManifestFacts};
+pub use command_failure::{EXECUTOR_CODE, command_failure, display_read_error, is_command_failure};
 pub use dev_server_reverse::{AndroidDevServerReverseLedger, ApplicationDevServer, ApplicationDevServerSetting};
 pub use device_change_waiter::{AndroidDeviceChangeWaiter, AndroidDeviceListChanges};
 pub use device_restore::{AndroidAccessibilityRestore, AndroidClipboardRestore, AndroidSettingRestoreOperation};

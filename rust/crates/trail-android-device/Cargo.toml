@@ -16,11 +16,16 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 trail-android.workspace = true
+trail-android-runner.workspace = true
+trail-android-stream.workspace = true
+trail-application.workspace = true
 trail-base.workspace = true
 trail-device.workspace = true
 trail-host.workspace = true
 trail-logging.workspace = true
 trail-runtime.workspace = true
+trail-session.workspace = true
+trail-stream.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

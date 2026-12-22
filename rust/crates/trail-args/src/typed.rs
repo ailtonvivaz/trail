@@ -170,6 +170,23 @@ impl Field for Option<bool> {
     }
 }
 
+/// The values of the command above, for a subcommand that reads them. A name both levels declare
+/// is consumed by the one above wherever it appears on the line, so the subcommand declares only
+/// its own arguments and lists this field for the rest.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Parent<T>(pub T);
+
+impl<T: Arguments> Field for Parent<T> {
+    fn declare(_arg: Arg, _field: &'static str) -> Vec<Arg> {
+        Vec::new()
+    }
+
+    fn read(matches: &Matches<'_>, field: &'static str) -> Result<Self, Failure> {
+        let above = matches.parent().ok_or_else(|| matches.missing(field))?;
+        T::from_matches(above).map(Parent)
+    }
+}
+
 /// An enum whose cases are the accepted values of an argument.
 #[macro_export]
 macro_rules! arg_enum {

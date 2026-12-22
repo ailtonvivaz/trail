@@ -12,7 +12,6 @@ mod android_emulator_launcher;
 mod android_emulator_session_connection;
 mod android_emulator_session_emulator_connection;
 mod android_fold_art;
-mod command_failure;
 mod device_art;
 mod files;
 mod fold;

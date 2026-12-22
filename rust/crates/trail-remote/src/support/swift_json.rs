@@ -4,6 +4,7 @@
 
 use serde::Serialize;
 use serde_json::Value;
+use trail_base::shortest_decimal;
 
 /// `value` as compact JSON with sorted keys.
 pub(crate) fn to_vec<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, serde_json::Error> {
@@ -24,7 +25,7 @@ fn write_value(output: &mut Vec<u8>, value: &Value) {
             } else if let Some(signed) = number.as_i64() {
                 output.extend_from_slice(signed.to_string().as_bytes());
             } else if let Some(float) = number.as_f64() {
-                output.extend_from_slice(format_double(float).as_bytes());
+                output.extend_from_slice(shortest_decimal(float).as_bytes());
             }
         }
         Value::String(text) => write_string(output, text),
@@ -77,18 +78,6 @@ fn write_string(output: &mut Vec<u8>, text: &str) {
         }
     }
     output.push(b'"');
-}
-
-/// The shortest text that reads back as `value`; a whole number has no fraction. The files
-/// keep dates and ports, never a value small or large enough to need an exponent.
-fn format_double(value: f64) -> String {
-    if !value.is_finite() {
-        return "0".to_owned();
-    }
-    if value == value.trunc() && value.abs() < 1e16 {
-        return format!("{}", value as i64);
-    }
-    format!("{value}")
 }
 
 #[cfg(test)]

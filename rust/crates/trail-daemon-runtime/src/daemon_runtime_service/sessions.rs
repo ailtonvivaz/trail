@@ -45,6 +45,20 @@ impl DaemonRuntimeService {
         self.runtime.with_session(device_id, owner, SessionOperationKind::Read, operation).await
     }
 
+    /// One finite microphone operation, on the device's Session.
+    pub async fn with_microphone_session<T, F, Fut>(
+        &self,
+        device_id: &DeviceId,
+        owner: &SessionOwnerRequest,
+        operation: F,
+    ) -> TrailResult<T>
+    where
+        F: Fn(DeviceSessionAccess) -> Fut,
+        Fut: Future<Output = TrailResult<T>>,
+    {
+        self.change(device_id, owner, operation).await
+    }
+
     pub fn open_session_observation(&self) -> DaemonSessionObservationSubscription {
         self.session_observation_source.open()
     }

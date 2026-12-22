@@ -337,3 +337,44 @@ impl TrailRun for ScreenImageCommand {
         output.finish("screen.image", self.json, outcome)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_human_line_says_when_nothing_is_protected_and_names_the_app_otherwise() {
+        let screen = |kind, credential, package: Option<&str>| ProtectedScreen {
+            kind,
+            credential,
+            package_name: package.map(str::to_owned),
+            keyboard_shown: false,
+        };
+        assert!(protected_screen_description(None, false).starts_with("Not protected"));
+        let application = screen(ProtectedScreenKind::Application, None, Some("com.example.app"));
+        assert!(protected_screen_description(Some(&application), false).contains("Secure screen of com.example.app"));
+        let prompt = screen(ProtectedScreenKind::BiometricPrompt, None, Some("com.example.app"));
+        assert!(protected_screen_description(Some(&prompt), false).contains("Fingerprint prompt for com.example.app"));
+        let lock = screen(ProtectedScreenKind::LockScreen, Some(ProtectedScreenCredential::Pin), None);
+        let shown = protected_screen_description(Some(&lock), true);
+        assert!(shown.contains("Lock screen PIN entry"), "{shown}");
+        assert!(shown.contains("show it anyway"), "{shown}");
+        assert!(!shown.contains("black"), "{shown}");
+    }
+
+    #[test]
+    fn vision_and_level_parse_into_one_simulation_and_a_lone_level_is_refused() {
+        assert!(matches!(vision_simulation(None, None), Ok(None)));
+        let blurred = VisualAccessibilitySimulation::with_level(
+            VisualAccessibilityMode::Blurred,
+            VisualAccessibilityLevel::new(2),
+        );
+        assert!(matches!(
+            vision_simulation(Some("blurred"), Some(2)),
+            Ok(Some((VisualAccessibilityMode::Blurred, simulation))) if simulation == blurred
+        ));
+        assert!(vision_simulation(None, Some(3)).is_err());
+        assert!(vision_simulation(Some("sepia"), None).is_err());
+        assert!(vision_simulation(Some("protan"), Some(11)).is_err());
+    }
+}

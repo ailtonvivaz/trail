@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
-use trail_base::{ChangeSignal, DeviceId, EventStream, TrailResult};
+use trail_base::{ChangeSignal, DeviceId, EventStream, TrailResult, merged_signals};
 use trail_daemon_runtime::{DaemonDeviceStateBoard, DaemonHostCameraCatalogResult};
 use trail_logging::LogValue;
 use trail_runtime::SessionOwnerRequest;
@@ -16,6 +16,13 @@ use trail_tools::{
 use super::DaemonApplication;
 use crate::DaemonCameraState;
 use crate::platform_signals::LOG;
+
+/// The host's cameras being plugged in or out. A host that cannot tell gives none, and the
+/// periodic read of the `hostCameras` topic covers the change.
+pub trait HostCameraDeviceChanges: Send + Sync {
+    /// A signal per camera plugged in or out.
+    fn changes(&self) -> EventStream<()>;
+}
 
 /// The Mac's camera grant, as the last catalog read of each device told it. The grant changes in
 /// System Settings, which tells nobody: a read that finds another answer signals the observers.
@@ -63,9 +70,12 @@ impl DaemonApplication {
         Ok(result)
     }
 
-    /// Signals when a catalog read found the Mac's camera grant changed.
-    pub fn host_camera_grant_changes(&self) -> EventStream<()> {
-        self.host_camera_grants.changed.changes(None)
+    /// Signals each camera plugged in or out, where the host tells, and each catalog read that
+    /// found the camera grant changed.
+    pub fn host_camera_changes(&self) -> EventStream<()> {
+        let mut signals = vec![self.host_camera_grants.changed.changes(None)];
+        signals.extend(self.host_camera_devices.as_ref().map(|devices| devices.changes()));
+        merged_signals(signals)
     }
 
     pub async fn capture_camera_preview(

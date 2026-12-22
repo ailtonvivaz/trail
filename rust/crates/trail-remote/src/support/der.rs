@@ -98,10 +98,6 @@ impl<'a> Reader<'a> {
         Self { data }
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.data.is_empty()
-    }
-
     /// The next element, or `None` at the end.
     pub(crate) fn next_element(&mut self) -> DerResult<Option<Element<'a>>> {
         if self.data.is_empty() {
@@ -135,18 +131,6 @@ impl<'a> Reader<'a> {
             return Err(DerError);
         }
         Ok(element)
-    }
-
-    /// The next element when it carries `identifier`; nothing is read otherwise.
-    pub(crate) fn optional(&mut self, identifier: Identifier) -> DerResult<Option<Element<'a>>> {
-        let mut peek = self.clone();
-        match peek.next_element()? {
-            Some(element) if element.identifier == identifier => {
-                *self = peek;
-                Ok(Some(element))
-            }
-            _ => Ok(None),
-        }
     }
 
     /// Fails unless every element was read.

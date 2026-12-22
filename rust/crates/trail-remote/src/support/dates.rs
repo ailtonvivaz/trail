@@ -44,18 +44,6 @@ pub(crate) fn from_unix_seconds(seconds: f64) -> SystemTime {
     adding(UNIX_EPOCH, seconds)
 }
 
-/// Seconds from 1970 to 2001-01-01, the reference date a date is kept relative to when it is
-/// written as a plain number.
-const REFERENCE_DATE_UNIX_SECONDS: f64 = 978_307_200.0;
-
-pub(crate) fn reference_seconds(date: SystemTime) -> f64 {
-    unix_seconds(date) - REFERENCE_DATE_UNIX_SECONDS
-}
-
-pub(crate) fn from_reference_seconds(seconds: f64) -> SystemTime {
-    from_unix_seconds(seconds + REFERENCE_DATE_UNIX_SECONDS)
-}
-
 /// The whole second a date names on a certificate: the nearest one, halves away from zero.
 pub(crate) fn certificate_seconds(date: SystemTime) -> i64 {
     unix_seconds(date).round() as i64
@@ -169,37 +157,6 @@ pub(crate) mod optional_iso8601_date {
                 .ok_or_else(|| serde::de::Error::custom("expected an ISO 8601 date")),
             None => Ok(None),
         }
-    }
-}
-
-/// Serde for a date written as a number: seconds since 2001-01-01.
-pub(crate) mod reference_date {
-    use serde::{Deserialize, Deserializer, Serializer};
-    use std::time::SystemTime;
-
-    pub(crate) fn serialize<S: Serializer>(date: &SystemTime, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_f64(super::reference_seconds(*date))
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<SystemTime, D::Error> {
-        Ok(super::from_reference_seconds(f64::deserialize(deserializer)?))
-    }
-}
-
-/// [`reference_date`] for an optional date.
-pub(crate) mod optional_reference_date {
-    use serde::{Deserialize, Deserializer, Serializer};
-    use std::time::SystemTime;
-
-    pub(crate) fn serialize<S: Serializer>(date: &Option<SystemTime>, serializer: S) -> Result<S::Ok, S::Error> {
-        match date {
-            Some(date) => serializer.serialize_f64(super::reference_seconds(*date)),
-            None => serializer.serialize_none(),
-        }
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<SystemTime>, D::Error> {
-        Ok(Option::<f64>::deserialize(deserializer)?.map(super::from_reference_seconds))
     }
 }
 

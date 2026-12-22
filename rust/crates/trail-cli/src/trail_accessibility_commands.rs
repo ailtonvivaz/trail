@@ -169,12 +169,8 @@ fn tree_file_description(result: &AccessibilityTreeResult, path: &str) -> String
     format!("{line} to {path}.")
 }
 
-fn quoted(value: &str) -> String {
-    format!("\"{}\"", terminal_safe_log_text(value, false))
-}
-
 fn labeled(name: &str, value: Option<&str>) -> String {
-    value.map(|value| format!(" {name}={}", quoted(value))).unwrap_or_default()
+    value.map(|value| format!(" {name}={}", quoted_text(value))).unwrap_or_default()
 }
 
 /// `[e12 #3] switch label="Wi-Fi" value="1" [checkable checked]`: `#n` is the reading order.

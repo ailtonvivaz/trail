@@ -115,7 +115,7 @@ pub(crate) fn observe_prefix(topic: &str, mark: ObserveMark) -> String {
 }
 
 /// One message of a topic, as the `value` of its NDJSON object and as its text line.
-type Rendered = Operation<(Value, String)>;
+pub(crate) type Rendered = Operation<(Value, String)>;
 
 fn invalid(field: &str, message: impl Into<String>) -> TrailClientError {
     field_error(TrailClientErrorCode::InvalidArgument, message, "field", field)
@@ -229,7 +229,7 @@ fn observed_text_line<W>(
 
 /// Prints what the stream yields until it ends or the command is interrupted; with `once`, until
 /// the first value.
-async fn run_observe<W: Send + 'static>(
+pub(crate) async fn run_observe<W: Send + 'static>(
     mut stream: Events<TrailObserved<W>>,
     once: bool,
     json: bool,
@@ -798,7 +798,7 @@ fn input_level_message(wire: api::MicrophoneInputLevel, mark: ObserveMark) -> Re
     Ok((encoded(&value)?, text))
 }
 
-fn platform_setup_message(wire: api::PlatformSetupResponse, mark: ObserveMark) -> Rendered {
+pub(crate) fn platform_setup_message(wire: api::PlatformSetupResponse, mark: ObserveMark) -> Rendered {
     let snapshot = models::TrailPlatformSetupSnapshot::try_from(wire)?;
     let text = crate::trail_setup_formatting::observe_line(&snapshot, &observe_prefix("platformSetup", mark));
     Ok((encoded(&snapshot)?, text))

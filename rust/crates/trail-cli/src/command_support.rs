@@ -182,6 +182,18 @@ pub(crate) fn semantic_flags_description(
     if tags.is_empty() { String::new() } else { format!(" [{}]", tags.join(" ")) }
 }
 
+/// A client error that names the one value it is about.
+pub(crate) fn field_error(
+    code: trail_client::TrailClientErrorCode,
+    message: impl Into<String>,
+    key: &str,
+    value: &str,
+) -> trail_client::TrailClientError {
+    let mut error = trail_client::TrailClientError::new(code, message);
+    error.details = vec![TrailErrorDetail::new(key, value)];
+    error
+}
+
 /// `2026-01-02T03:04:05Z`.
 pub(crate) fn internet_date_time_text(at: Timestamp) -> String {
     chrono::DateTime::from_timestamp(at.0.unix_timestamp(), 0)
@@ -239,6 +251,12 @@ pub(crate) fn terminal_safe_log_text(value: &str, literal: bool) -> String {
     escaped
 }
 
+/// A value as a quoted literal: quotes, backslashes and control characters escaped.
+pub(crate) fn quoted_text(value: &str) -> String {
+    let parts: Vec<String> = value.split('\0').map(|part| terminal_safe_log_text(part, false)).collect();
+    format!("\"{}\"", parts.join("\\0"))
+}
+
 /// `"Claude Code" (cli)`, or `cli-… (cli, idle)` for a client without a name.
 pub(crate) fn device_driver_label(driver: &api::DeviceDriver) -> String {
     let client = &driver.client;
@@ -259,4 +277,46 @@ pub(crate) fn device_drivers_text(drivers: &[api::DeviceDriver]) -> String {
     }
     let entries: Vec<String> = drivers.iter().map(device_driver_label).collect();
     format!("in use by {}", entries.join(", "))
+}
+
+/// Reads the text file at `path`, as typed, relative to the current directory.
+pub(crate) fn read_text_file(
+    path: &str,
+    environment: &dyn crate::environment::CommandEnvironment,
+) -> trail_client::TrailClientResult<String> {
+    let resolved = standardized_path(path, &environment.current_directory());
+    trail_client::TrailTextFile::read(&resolved, path).map_err(|message| {
+        field_error(
+            trail_client::TrailClientErrorCode::InvalidArgument,
+            message,
+            "path",
+            &resolved.display().to_string(),
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_positive_observations_are_printed_and_the_check_state_is_named() {
+        for (heading, checkable, checked, expected) in [
+            (None, None, None, ""),
+            (Some(false), Some(false), None, ""),
+            (Some(true), Some(false), None, " [heading]"),
+            (Some(false), Some(true), Some(true), " [checked]"),
+            (None, Some(true), Some(false), " [unchecked]"),
+            (None, Some(true), None, " [checkable]"),
+            (Some(true), Some(true), Some(true), " [heading checked]"),
+        ] {
+            assert_eq!(semantic_flags_description(heading, checkable, checked), expected);
+        }
+    }
+
+    #[test]
+    fn relative_output_paths_become_normalized_absolute_paths() {
+        let path = absolute_output_path("captures/../screen.png", Path::new("/tmp/trail-cli-working"));
+        assert_eq!(path.ok(), Some(PathBuf::from("/tmp/trail-cli-working/screen.png")));
+    }
 }

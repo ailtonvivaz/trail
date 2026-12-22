@@ -33,6 +33,33 @@ pub async fn with_progress<T>(
     stage: &str,
     operation: impl Future<Output = T>,
 ) -> T {
+    show_progress(
+        environment,
+        json,
+        stage,
+        |next| if next.ends_with('…') { next } else { format!("{next}…") },
+        operation,
+    )
+    .await
+}
+
+/// `with_progress` for a command that words its stages itself: each is shown as it is reported.
+pub async fn with_stage_progress<T>(
+    environment: &dyn CommandEnvironment,
+    json: bool,
+    stage: &str,
+    operation: impl Future<Output = T>,
+) -> T {
+    show_progress(environment, json, stage, |next| next, operation).await
+}
+
+async fn show_progress<T>(
+    environment: &dyn CommandEnvironment,
+    json: bool,
+    stage: &str,
+    labelled: fn(String) -> String,
+    operation: impl Future<Output = T>,
+) -> T {
     if !is_enabled(environment, json) {
         return operation.await;
     }
@@ -52,7 +79,7 @@ pub async fn with_progress<T>(
         tokio::select! {
             value = &mut operation => break value,
             Some(next) = stages.recv() => {
-                label = if next.ends_with('…') { next } else { format!("{next}…") };
+                label = labelled(next);
             }
             _ = ticks.tick() => {
                 let cursor = if visible { "" } else { HIDE_CURSOR };

@@ -255,60 +255,9 @@ fn ecdsa_signature(bytes: &[u8]) -> DerResult<(Vec<u8>, Vec<u8>)> {
 }
 
 #[cfg(test)]
-pub(crate) mod test_support {
-    use super::*;
-    use ring::rand::SystemRandom;
-    use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
-
-    /// A P-256 key for tests, as a device would hold it.
-    pub(crate) struct TestKey {
-        pub(crate) pair: EcdsaKeyPair,
-        pub(crate) pkcs8: Vec<u8>,
-    }
-
-    impl TestKey {
-        pub(crate) fn generate() -> Self {
-            let random = SystemRandom::new();
-            let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &random).expect("key generation");
-            let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &random)
-                .expect("generated key reads back");
-            Self { pair, pkcs8: pkcs8.as_ref().to_vec() }
-        }
-
-        pub(crate) fn point(&self) -> [u8; 65] {
-            self.pair.public_key().as_ref().try_into().expect("P-256 points are 65 bytes")
-        }
-
-        pub(crate) fn subject_public_key_info(&self) -> Vec<u8> {
-            p256_subject_public_key_info(&self.point())
-        }
-
-        /// A signing request for this key with the subject `CN=<common_name>`.
-        pub(crate) fn signing_request(&self, common_name: &str) -> Vec<u8> {
-            let subject = der::sequence(&[&der::set(&[&der::sequence(&[
-                &der::object_identifier_encoding(oid::COMMON_NAME),
-                &der::encode(der::UTF8_STRING, common_name.as_bytes()),
-            ])])]);
-            let info = der::sequence(&[
-                &der::small_integer_encoding(0),
-                &subject,
-                &self.subject_public_key_info(),
-                &der::encode(der::CONTEXT_SPECIFIC | der::CONSTRUCTED, &[]),
-            ]);
-            let signature = self.pair.sign(&SystemRandom::new(), &info).expect("signing");
-            der::sequence(&[
-                &info,
-                &der::sequence(&[&der::object_identifier_encoding(oid::ECDSA_WITH_SHA256)]),
-                &der::bit_string_encoding(0, signature.as_ref()),
-            ])
-        }
-    }
-}
-
-#[cfg(test)]
 mod tests {
-    use super::test_support::TestKey;
     use super::*;
+    use crate::testing::TestDeviceKey as TestKey;
 
     #[test]
     fn a_request_signed_by_its_own_key_is_valid_and_keeps_its_point() {

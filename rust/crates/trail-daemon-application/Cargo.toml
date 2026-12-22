@@ -27,6 +27,9 @@ trail-workspace.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 plist = "1"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 time.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -35,7 +38,6 @@ uuid.workspace = true
 [dev-dependencies]
 trail-base = { workspace = true, features = ["testing"] }
 trail-session = { workspace = true, features = ["testing"] }
-serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 

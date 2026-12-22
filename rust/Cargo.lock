@@ -1579,6 +1579,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
+name = "memoffset"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
+dependencies = [
+ "autocfg",
+]
+
+[[package]]
 name = "miette"
 version = "7.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1731,6 +1740,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]
@@ -3733,6 +3743,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-util",
  "trail-android",
  "trail-android-control",
  "trail-android-emulator",
@@ -3819,6 +3830,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "futures-util",
+ "image",
  "rpassword",
  "serde",
  "serde_json",
@@ -3949,7 +3961,9 @@ dependencies = [
  "async-trait",
  "futures-util",
  "plist",
+ "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "time",
  "tokio",
@@ -4109,6 +4123,7 @@ dependencies = [
  "libc",
  "libproc",
  "nix 0.32.0",
+ "plist",
  "serde",
  "serde_json",
  "tempfile",
@@ -4254,6 +4269,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
+ "futures-util",
  "getrandom 0.3.4",
  "http",
  "http-body",
@@ -4271,12 +4287,14 @@ dependencies = [
  "sha2",
  "socket2",
  "tempfile",
+ "thiserror 2.0.21",
  "time",
  "tokio",
  "tokio-rustls",
  "trail-base",
  "trail-host",
  "trail-logging",
+ "unicode-segmentation",
  "uuid",
  "x509-parser",
  "zeroize",

@@ -12,10 +12,12 @@ mod device_control;
 mod device_frames;
 mod devices;
 mod input;
+mod location;
+mod microphone;
 mod network;
 mod pairing;
 mod perception;
-mod location;
+mod platform_setup;
 mod posture;
 mod scenarios;
 mod sessions;
@@ -43,6 +45,7 @@ macro_rules! operations {
 use operations;
 
 pub use accessibility::screen_reader_read_response;
+pub use microphone::{microphone_driver_report, microphone_preset_collection};
 
 /// Finds the function that serves an operation of the contract.
 pub struct OperationTable {
@@ -74,7 +77,9 @@ impl OperationTable {
             network::OPERATIONS,
             pairing::OPERATIONS,
             perception::OPERATIONS,
+            platform_setup::OPERATIONS,
             location::OPERATIONS,
+            microphone::OPERATIONS,
             posture::OPERATIONS,
             scenarios::OPERATIONS,
             sessions::OPERATIONS,
