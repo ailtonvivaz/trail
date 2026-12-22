@@ -1,0 +1,112 @@
+//! The topics of `/v0/observations`, each over the source its REST twin reads. A topic is here only
+//! when this daemon has its real source.
+
+mod devices;
+mod drivers;
+mod pairings;
+mod settings;
+
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use trail_api::ProtocolVersion;
+use trail_base::{EventStream, TrailError, TrailErrorCode};
+use trail_daemon_application::DaemonApplication;
+use trail_stream::ObservationTopicClass;
+
+use super::{
+    ObservationFeed, ObservationKey, ObservationTopicDescriptor, ObservationTopicRegistry, ObservationTopicScope,
+    ObservedValue, SignaledObservationSource, StateObservationFeed,
+};
+use crate::wire::ObservationFailure;
+
+const CORRELATION: &str = ObservationTopicRegistry::PAYLOAD_CORRELATION_ID;
+const VERSION: ProtocolVersion = ProtocolVersion::CURRENT;
+
+/// Every topic of `application`, in the order `observe.welcome` announces them.
+pub(super) fn topics(application: &Arc<DaemonApplication>) -> Vec<ObservationTopicDescriptor> {
+    vec![
+        devices::devices(application),
+        devices::sessions(application),
+        settings::deep_links(application),
+        drivers::device_drivers(application),
+        devices::device_art(application),
+        settings::quit_settings(application),
+        settings::capture_settings(application),
+        devices::host_readiness(application),
+        settings::toolsets(application),
+        pairings::device_pairings(application),
+        settings::physical_device_preferences(application),
+        pairings::adb_local_network_blocked(application),
+        pairings::adb_server_restart_offered(application),
+    ]
+}
+
+type FeedResult = Result<Arc<dyn ObservationFeed>, ObservationFailure>;
+
+/// A topic with one value for the whole daemon, whose feed `make` builds for each key.
+fn global_state(
+    name: &str,
+    make: impl Fn(&ObservationKey) -> FeedResult + Send + Sync + 'static,
+) -> ObservationTopicDescriptor {
+    state_topic(name, ObservationTopicScope::Global, make)
+}
+
+fn state_topic(
+    name: &str,
+    scope: ObservationTopicScope,
+    make: impl Fn(&ObservationKey) -> FeedResult + Send + Sync + 'static,
+) -> ObservationTopicDescriptor {
+    ObservationTopicDescriptor {
+        name: name.to_owned(),
+        topic_class: ObservationTopicClass::State,
+        scope,
+        make_feed: Arc::new(move |key, _| {
+            let feed = make(&key);
+            Box::pin(async move { feed })
+        }),
+    }
+}
+
+/// A feed that reads its value again after each signal, and at least every `safety_interval` when
+/// there is one. An unchanged reading is not sent.
+fn signaled_feed<Value: ObservedValue, Reading>(
+    name: &'static str,
+    safety_interval: Option<Duration>,
+    debounce: Duration,
+    signals: impl Fn() -> EventStream<()> + Send + Sync + 'static,
+    read: impl Fn() -> Reading + Send + Sync + 'static,
+) -> FeedResult
+where
+    Reading: Future<Output = Result<Value, TrailError>> + Send + 'static,
+{
+    let signals = Arc::new(signals);
+    let read = Arc::new(read);
+    let source = SignaledObservationSource {
+        safety_interval,
+        ..SignaledObservationSource::new(
+            name,
+            debounce,
+            Arc::new(move || {
+                let signals = signals.clone();
+                Box::pin(async move { Ok(signals()) })
+            }),
+            Arc::new(move || {
+                let reading = read();
+                Box::pin(async move { reading.await.map_err(ObservationFailure::from) })
+            }),
+        )
+    };
+    Ok(Arc::new(StateObservationFeed::new(move || {
+        let source = source.clone();
+        Box::pin(async move { Ok(source.values()) })
+    })))
+}
+
+/// Refuses a key with parameters for a topic that takes none.
+fn refuse_parameters(key: &ObservationKey) -> Result<(), TrailError> {
+    let Some(unknown) = key.parameters.keys().next() else { return Ok(()) };
+    Err(TrailError::new(TrailErrorCode::InvalidArgument, format!("The {} topic does not take parameters.", key.topic))
+        .detail("field", format!("params.{unknown}")))
+}

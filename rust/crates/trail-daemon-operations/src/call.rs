@@ -25,7 +25,12 @@ impl Call {
     }
 
     pub(crate) fn body<T: DeserializeOwned>(&self) -> Result<T, OperationFailure> {
-        serde_json::from_slice(&self.request.body).map_err(|_| OperationFailure::RequestMismatch)
+        let body = &self.request.body;
+        // Every body of the contract is an object; serde would also read one from an array.
+        if body.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
+            return Err(OperationFailure::RequestMismatch);
+        }
+        serde_json::from_slice(body).map_err(|_| OperationFailure::RequestMismatch)
     }
 
     pub(crate) fn correlation_id(&self) -> &str {

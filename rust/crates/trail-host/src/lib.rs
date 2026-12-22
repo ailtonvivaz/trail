@@ -15,6 +15,7 @@ mod daemon_process_identity;
 mod daemon_secure_file;
 pub mod directory_watch;
 mod file_identity;
+mod host_facts;
 pub mod identity;
 pub mod lock;
 pub mod paths;
@@ -31,6 +32,7 @@ pub use daemon_process_identity::*;
 pub use daemon_secure_file::*;
 pub use directory_watch::{DirectoryWatch, DirectoryWatchEvent};
 pub use file_identity::{FileIdentity, file_identity};
+pub use host_facts::{daemon_transport_available, operating_system_version_string};
 pub use shutdown::{TerminationSignal, TerminationSignals};
 
 /// Error of a host operation, with the operation and path it concerned.

@@ -128,3 +128,11 @@ fn error_body(request_id: &str, code: &str, message: &str, retryable: Option<boo
         },
     )
 }
+
+#[test]
+fn a_number_the_runner_wrote_keeps_its_last_digit() {
+    for text in ["30.476190476190474", "186.66666666666666", "98.66666666666667"] {
+        let read: f64 = serde_json::from_str(text).unwrap();
+        assert_eq!(serde_json::to_string(&read).unwrap(), text);
+    }
+}

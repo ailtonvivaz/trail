@@ -3372,6 +3372,7 @@ dependencies = [
  "futures-util",
  "regex",
  "reqwest",
+ "serde_json",
  "sha2",
  "tempfile",
  "time",
@@ -3651,14 +3652,21 @@ dependencies = [
  "time",
  "tokio",
  "tokio-tungstenite 0.29.0",
+ "trail-android",
+ "trail-android-emulator",
  "trail-api",
  "trail-base",
+ "trail-daemon-application",
+ "trail-daemon-operations",
+ "trail-daemon-runtime",
  "trail-daemon-services",
  "trail-device",
  "trail-host",
  "trail-logging",
  "trail-runtime",
+ "trail-session",
  "trail-stream",
+ "trail-wire",
  "uuid",
  "yaml-rust2",
 ]
@@ -3988,6 +3996,7 @@ dependencies = [
  "trail-session",
  "trail-stream",
  "unicode-normalization",
+ "uuid",
 ]
 
 [[package]]

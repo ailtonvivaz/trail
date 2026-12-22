@@ -407,6 +407,8 @@ async fn the_daemons_own_settings_change_one_field_at_a_time_and_say_what_is_kep
     assert_eq!(daemon.json("getQuitSettings", &json!({})).await["devicesOnQuit"], "keepRunning");
     let refused = daemon.refusal("changeQuitSettings", &json!({})).await;
     assert_eq!(refused.message, "A quit settings change needs keepInMenuBar or devicesOnQuit.");
+    // An array is not a body with every field left out.
+    assert_eq!(daemon.serve_bytes("changeQuitSettings", b"[]".to_vec()).await, Err(OperationFailure::RequestMismatch));
 
     let capture = daemon.json("changeCaptureSettings", &json!({ "soundReminderSuppressed": true })).await;
     assert_eq!((&capture["recordsDeviceSound"], &capture["soundReminderSuppressed"]), (&json!(false), &json!(true)));

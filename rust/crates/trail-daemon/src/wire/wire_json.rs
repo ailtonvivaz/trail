@@ -23,6 +23,7 @@ pub(crate) fn wire_json_pretty<T: Serialize + ?Sized>(value: &T) -> serde_json::
 }
 
 /// A JSON string literal for `text`, written as [`wire_json`] writes strings.
+#[cfg(test)]
 pub(crate) fn json_string(text: &str) -> String {
     let mut out = String::new();
     write_string(&mut out, text);

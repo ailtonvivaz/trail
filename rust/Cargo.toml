@@ -61,7 +61,8 @@ hmac = "0.12"
 percent-encoding = "2"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# `float_roundtrip`: a frame the Runner wrote reaches the client with the same last digit.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 tempfile = "3"
 thiserror = "2"

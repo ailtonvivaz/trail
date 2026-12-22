@@ -12,26 +12,37 @@ workspace = true
 [lib]
 path = "src/lib.rs"
 
+[[bin]]
+name = "traild"
+path = "src/main.rs"
+
 [dependencies]
+trail-android.workspace = true
+trail-android-emulator.workspace = true
 trail-api.workspace = true
 trail-base.workspace = true
+trail-daemon-application.workspace = true
+trail-daemon-operations.workspace = true
+trail-daemon-runtime.workspace = true
+trail-daemon-services.workspace = true
 trail-device.workspace = true
 trail-host.workspace = true
 trail-logging.workspace = true
 trail-runtime.workspace = true
+trail-session.workspace = true
 trail-stream.workspace = true
+trail-wire.workspace = true
 async-trait.workspace = true
-axum = { version = "0.8", default-features = false, features = ["ws", "tokio"] }
 futures-util.workspace = true
 getrandom.workspace = true
 hyper = { version = "1", features = ["http1", "server"] }
-hyper-util = { version = "0.1", features = ["tokio", "service"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 percent-encoding.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 time.workspace = true
 tokio.workspace = true
-tower = { version = "0.5", default-features = false, features = ["util"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 uuid.workspace = true
 
 [build-dependencies]
@@ -39,7 +50,10 @@ yaml-rust2 = { version = "0.10", default-features = false }
 
 [dev-dependencies]
 trail-base = { workspace = true, features = ["testing"] }
+trail-daemon-application.workspace = true
+trail-daemon-runtime.workspace = true
+trail-session = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
-tokio-tungstenite = "0.29"
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake", "connect"] }
 yaml-rust2 = { version = "0.10", default-features = false }

@@ -35,6 +35,17 @@ pub enum ObservationFailure {
     Other(String),
 }
 
+impl ObservationFailure {
+    /// What kind of error it is, as a log names it.
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Self::Trail(_) => "TrailError",
+            Self::Cancelled => "CancellationError",
+            Self::Other(_) => "Error",
+        }
+    }
+}
+
 impl From<TrailError> for ObservationFailure {
     fn from(error: TrailError) -> Self {
         Self::Trail(error)

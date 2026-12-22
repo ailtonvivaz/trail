@@ -3,5 +3,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod boot;
 pub mod infrastructure;
+mod locking;
+pub mod observations;
+pub mod transport;
 pub mod wire;

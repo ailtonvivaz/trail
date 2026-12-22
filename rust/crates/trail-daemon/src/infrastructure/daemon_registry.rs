@@ -1,7 +1,7 @@
 //! The registry a daemon publishes once it listens: where it is, which process it is and where its
 //! token is, so a client finds it, proves it is still the same process and authenticates.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use time::OffsetDateTime;
@@ -127,7 +127,8 @@ pub struct DaemonRegistry {
 impl DaemonRegistry {
     pub const CURRENT_SCHEMA_VERSION: u16 = 1;
 
-    /// A registry of the current schema with no build, version or executable recorded.
+    /// A registry of the current schema naming this executable's build, with no version or
+    /// executable recorded.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         protocol_version: RegistryProtocolVersion,
@@ -151,7 +152,7 @@ impl DaemonRegistry {
             token_relative_path: token_relative_path.into(),
             created_at,
             ready_at,
-            build_identity: None,
+            build_identity: trail_host::identity::current_build_identity(),
             product_version: None,
             executable: None,
         }
@@ -309,7 +310,3 @@ fn exact_loopback_port(base_url: &str) -> Option<u16> {
     (port >= 1).then_some(port)
 }
 
-/// The registry file of a data folder, for the tests and tools that look at it.
-pub fn registry_file(root_directory: &Path) -> PathBuf {
-    DaemonStatePaths::new(root_directory).registry_path()
-}

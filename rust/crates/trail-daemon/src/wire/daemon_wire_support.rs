@@ -129,6 +129,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_current_protocol_is_zero_dot_five() {
+        assert_eq!(DaemonWireProtocol::CURRENT, ProtocolVersion { major: 0, minor: 5 });
+        assert_eq!(DaemonWireProtocol::current_text(), "0.5");
+    }
+
+    #[test]
+    fn a_peer_on_any_other_version_is_refused_with_protocol_mismatch() {
+        for requested in ["1.105", "0.1", "0.2", "0.4", "0.0", "2.0"] {
+            let error = DaemonWireProtocol::negotiate(Some(requested)).unwrap_err();
+            assert_eq!(error.code, TrailErrorCode::ProtocolMismatch, "{requested}");
+            assert!(error.details.iter().any(|detail| detail.key == "supported" && detail.value == "0.5"));
+        }
+        assert!(DaemonWireProtocol::negotiate(Some("1.105")).is_err());
+        assert_eq!(DaemonWireProtocol::negotiate(Some("0.5")).unwrap(), DaemonWireProtocol::CURRENT);
+    }
+
+    #[test]
+    fn a_missing_or_malformed_header_is_an_invalid_argument() {
+        for requested in [None, Some(""), Some("1"), Some("a.b"), Some("1.2.3")] {
+            assert_eq!(DaemonWireProtocol::negotiate(requested).unwrap_err().code, TrailErrorCode::InvalidArgument);
+        }
+    }
+
+    #[test]
     fn only_the_current_version_is_accepted() {
         assert_eq!(DaemonWireProtocol::negotiate(Some("0.5")).unwrap(), ProtocolVersion::CURRENT);
         assert_eq!(DaemonWireProtocol::negotiate(Some("00.05")).unwrap(), ProtocolVersion::CURRENT);

@@ -135,7 +135,7 @@ pub fn release_home(environment: &dyn Fn(&str) -> Option<String>, home_directory
 /// FNV-1a 64 of the executable's directory, zero padded to 16 hex digits. Stable across runs and
 /// hosts, unlike the standard hasher.
 pub fn development_key(executable: &Path) -> String {
-    let resolved = std::fs::canonicalize(executable).unwrap_or_else(|_| executable.to_path_buf());
+    let resolved = resolving_symlinks(executable);
     let directory = resolved.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut hash: u64 = 0xCBF2_9CE4_8422_2325;
     for byte in directory.to_string_lossy().as_bytes() {
@@ -143,6 +143,45 @@ pub fn development_key(executable: &Path) -> String {
         hash = hash.wrapping_mul(0x0000_0100_0000_01B3);
     }
     format!("{hash:016x}")
+}
+
+/// `path` with its links resolved and made absolute. On macOS a resolved path under `/private`
+/// drops that prefix when the shorter path names the same existing file (`/tmp`, `/var`).
+pub fn resolving_symlinks(path: &Path) -> PathBuf {
+    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| standardized(path));
+    if cfg!(target_os = "macos")
+        && let Ok(rest) = resolved.strip_prefix("/private")
+    {
+        let shorter = Path::new("/").join(rest);
+        if shorter.exists() {
+            return shorter;
+        }
+    }
+    resolved
+}
+
+/// The executable this process runs, with its links resolved.
+pub fn current_executable() -> Option<PathBuf> {
+    std::env::current_exe().ok().map(|executable| resolving_symlinks(&executable))
+}
+
+/// Where an installed Trail keeps its resources: `Contents/Resources` of the app bundle whose
+/// `Contents/MacOS` holds `executable`, otherwise the executable's own folder.
+pub fn resources_directory(executable: Option<&Path>) -> Option<PathBuf> {
+    let executable = executable?;
+    let directory = resolving_symlinks(executable).parent().map(Path::to_path_buf).unwrap_or_default();
+    let contents = directory.parent().map(Path::to_path_buf).unwrap_or_default();
+    let bundle_extension = contents
+        .parent()
+        .and_then(Path::extension)
+        .map(|extension| extension.to_string_lossy().to_lowercase());
+    let in_bundle = directory.file_name().is_some_and(|name| name == "MacOS")
+        && contents.file_name().is_some_and(|name| name == "Contents")
+        && bundle_extension.as_deref() == Some("app");
+    if !in_bundle {
+        return Some(directory);
+    }
+    Some(contents.join("Resources"))
 }
 
 /// The current user's home directory.
