@@ -3,13 +3,17 @@
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+use trail_api as api;
+use trail_client::stream::{EncodedScreenChunk, ScreenStreamEvent, ScreenStreamGeometry};
 use trail_client::installation::Notice;
 use trail_client::{Surface, TrailClientError, TrailClientErrorCode, TrailErrorReport};
-use trail_client_models::SafeDiagnostic;
+use trail_client_models::{SafeDiagnostic, SessionHoldEvent};
 
 use crate::environment::CommandEnvironment;
 use crate::invocation::{CommandError, CommandFailure, Operation};
+use crate::trail_brief_descriptions::raw;
 use crate::trail_command_error_details as details;
+use crate::trail_stream_command::{StreamCadenceSnapshot, StreamTermination};
 
 pub struct TrailCommandOutput<'a> {
     environment: &'a dyn CommandEnvironment,
@@ -36,18 +40,6 @@ impl<'a> TrailCommandOutput<'a> {
             self.environment.write_standard_output(&terminated(human));
         }
         Ok(())
-    }
-
-    /// A result whose text form this build cannot write yet: the envelope works, the text says so.
-    pub fn success_without_text<T: Serialize + ?Sized>(&self, command: &str, payload: &T, json: bool) -> Operation {
-        if json {
-            return self.success(command, payload, json, "");
-        }
-        Err(TrailClientError::new(
-            TrailClientErrorCode::CapabilityUnavailable,
-            "The text output of this command is not available in this build. Run it with --json.",
-        )
-        .into())
     }
 
     pub fn diagnostics(&self, diagnostics: &[SafeDiagnostic]) {
@@ -129,12 +121,342 @@ impl<'a> TrailCommandOutput<'a> {
         ));
     }
 
+    pub fn hold_event(&self, event: &SessionHoldEvent, json: bool) -> Operation {
+        // The first event of the process carries the coexistence notice, like a one-shot result.
+        let notice = self.take_notice();
+        if json {
+            let (kind, sequence, correlation_id, data) = match event {
+                SessionHoldEvent::Acquired { sequence, correlation_id, session } => {
+                    ("session.acquired", sequence, correlation_id, json!({"session": encoded(session)?}))
+                }
+                SessionHoldEvent::Released { sequence, correlation_id, device_id, session_id, reason } => (
+                    "session.released",
+                    sequence,
+                    correlation_id,
+                    json!({"deviceId": device_id, "sessionId": session_id, "reason": encoded(reason)?}),
+                ),
+            };
+            let mut envelope = json!({
+                "schemaVersion": 1,
+                "command": "session.hold",
+                "type": kind,
+                "sequence": sequence,
+                "correlationId": correlation_id,
+                "data": data,
+            });
+            add_notice(&mut envelope, notice);
+            self.environment.write_standard_output(&line(&envelope));
+        } else {
+            let text = match event {
+                SessionHoldEvent::Acquired { session, .. } => format!(
+                    "Session acquired for {} ({}). Press Ctrl-C to release.\n",
+                    session.device_id, session.session_id
+                ),
+                SessionHoldEvent::Released { device_id, session_id, reason, .. } => {
+                    format!("Session released for {device_id} ({session_id}): {}.\n", raw(reason))
+                }
+            };
+            self.environment.write_standard_output(&text);
+        }
+        Ok(())
+    }
+
+    pub fn stream_event(
+        &self,
+        event: &ScreenStreamEvent,
+        cadence: Option<StreamCadenceSnapshot>,
+        json: bool,
+    ) -> Operation {
+        // The first event of the process carries the coexistence notice, like a one-shot result.
+        let notice = self.take_notice();
+        if json {
+            let (kind, data) = stream_event_data(event, cadence)?;
+            let mut envelope = json!({"schemaVersion": 1, "command": "stream", "type": kind, "data": data});
+            add_notice(&mut envelope, notice);
+            self.environment.write_stream_output(&line(&envelope))?;
+        } else {
+            self.environment.write_stream_output(&stream_event_text(event, cadence))?;
+        }
+        Ok(())
+    }
+
+    pub fn stream_stopped(&self, termination: StreamTermination, json: bool) -> Operation {
+        if termination == StreamTermination::RemoteClosed {
+            return Ok(());
+        }
+        let text = if json {
+            line(&json!({
+                "schemaVersion": 1,
+                "command": "stream",
+                "type": "stream.stopped",
+                "data": {"reason": termination.as_str()},
+            }))
+        } else if termination == StreamTermination::Interrupted {
+            "Stream stopped after interrupt.\n".to_owned()
+        } else {
+            "Stream stopped after its duration elapsed.\n".to_owned()
+        };
+        self.environment.write_stream_output(&text)?;
+        Ok(())
+    }
+
     /// Takes the client's coexistence notice (once per process) and warns about it on standard
     /// error. The caller puts the returned value in its `--json` envelope.
     pub fn take_notice(&self) -> Option<Notice> {
         let notice = self.environment.take_daemon_notice()?;
         self.environment.write_standard_error(&format!("warning [{}]: {}\n", notice.as_str(), notice.message()));
         Some(notice)
+    }
+}
+
+fn geometry_data(geometry: ScreenStreamGeometry) -> Value {
+    let mut data = json!({"width": geometry.width, "height": geometry.height});
+    // Absent when the daemon declares no turn of the interface on the panel.
+    insert(&mut data, "contentRotation", geometry.content_rotation.map(Value::from));
+    data
+}
+
+fn insert(object: &mut Value, key: &str, value: Option<Value>) {
+    if let (Some(value), Value::Object(members)) = (value, object) {
+        members.insert(key.to_owned(), value);
+    }
+}
+
+fn cadence_data(cadence: StreamCadenceSnapshot) -> Value {
+    json!({
+        "source": "captured_frame_timestamps",
+        "observedFrameCount": cadence.observed_frame_count,
+        "elapsedNanoseconds": cadence.elapsed_nanoseconds,
+        "averageIntervalNanoseconds": cadence.average_interval_nanoseconds,
+        "averageFramesPerSecond": cadence.average_frames_per_second,
+    })
+}
+
+fn chunk_data(chunk: &EncodedScreenChunk, cadence: Option<StreamCadenceSnapshot>) -> Result<Value, TrailClientError> {
+    let mut data = json!({
+        "kind": encoded(&chunk.kind)?,
+        "codec": encoded(&chunk.codec)?,
+        "format": encoded(&chunk.format)?,
+        "epoch": chunk.epoch.raw_value,
+        "sequence": chunk.sequence,
+        "capturedAtMonotonicNanoseconds": chunk.captured_at_monotonic_nanoseconds,
+        "geometry": geometry_data(chunk.geometry),
+        "byteCount": chunk.payload.len(),
+    });
+    insert(&mut data, "cadence", cadence.map(cadence_data));
+    Ok(data)
+}
+
+fn stream_event_data(
+    event: &ScreenStreamEvent,
+    cadence: Option<StreamCadenceSnapshot>,
+) -> Result<(&'static str, Value), TrailClientError> {
+    Ok(match event {
+        ScreenStreamEvent::Opened(opened) => (
+            "stream.opened",
+            json!({
+                "streamId": opened.stream_id,
+                "deviceId": opened.device_id,
+                "sessionId": opened.session_id,
+                "generation": opened.generation,
+                "reconnected": opened.reconnected,
+            }),
+        ),
+        ScreenStreamEvent::Ready(ready) => (
+            "stream.ready",
+            json!({
+                "epoch": ready.epoch.raw_value,
+                "sequence": ready.sequence,
+                "geometry": geometry_data(ready.geometry),
+            }),
+        ),
+        ScreenStreamEvent::Chunk(chunk) => ("stream.chunk", chunk_data(chunk, cadence)?),
+        ScreenStreamEvent::Companion(chunk) => ("stream.companion", chunk_data(chunk, None)?),
+        ScreenStreamEvent::Statistics(statistics) => {
+            let mut data = json!({
+                "sampledAtMonotonicNanoseconds": statistics.sampled_at_monotonic_nanoseconds,
+                "epoch": statistics.epoch.raw_value,
+                "producer": encoded(&statistics.producer)?,
+                "subscriber": encoded(&statistics.subscriber)?,
+                "transport": encoded(&statistics.transport)?,
+            });
+            insert(&mut data, "cadence", cadence.map(cadence_data));
+            ("stream.statistics", data)
+        }
+        ScreenStreamEvent::Touch(touch) => {
+            let points: Vec<Value> = touch
+                .points
+                .iter()
+                .map(|point| json!({"x": number_value(point.x), "y": number_value(point.y), "milliseconds": point.ms}))
+                .collect();
+            let mut data = json!({
+                "touchID": touch.touch_id,
+                "kind": encoded(&touch.kind)?,
+                "driver": encoded(&touch.driver)?,
+                "points": points,
+            });
+            insert(&mut data, "durationMilliseconds", touch.duration_milliseconds.map(Value::from));
+            // A pointer frame's fingers; a gesture has none.
+            if touch.kind == api::ScreenStreamTouchKind::Pointer {
+                let mut contacts = Vec::new();
+                for contact in &touch.contacts {
+                    contacts.push(json!({
+                        "id": contact.id,
+                        "phase": encoded(&contact.phase)?,
+                        "x": number_value(contact.point.x),
+                        "y": number_value(contact.point.y),
+                    }));
+                }
+                insert(&mut data, "contacts", Some(Value::Array(contacts)));
+            }
+            if let Some(author) = &touch.author {
+                insert(&mut data, "author", Some(encoded(author)?));
+            }
+            ("stream.touch", data)
+        }
+        ScreenStreamEvent::Reconnecting(reconnect) => (
+            "stream.reconnecting",
+            json!({
+                "attempt": reconnect.attempt,
+                "delayMilliseconds": reconnect.delay_milliseconds,
+                "cause": reconnect.cause.as_str(),
+            }),
+        ),
+        ScreenStreamEvent::Closed(closed) => (
+            "stream.closed",
+            json!({
+                "streamId": closed.stream_id,
+                "deviceId": closed.device_id,
+                "sessionId": closed.session_id,
+                "reason": encoded(&closed.reason)?,
+            }),
+        ),
+    })
+}
+
+/// A whole number is written without a fraction.
+pub(crate) fn number_value(value: f64) -> Value {
+    if value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 {
+        Value::from(value as i64)
+    } else {
+        Value::from(value)
+    }
+}
+
+fn cadence_description(cadence: StreamCadenceSnapshot) -> String {
+    format!(
+        "cadence={:.2}fps averageInterval={}ns observedFrames={}",
+        cadence.average_frames_per_second, cadence.average_interval_nanoseconds, cadence.observed_frame_count
+    )
+}
+
+fn stream_event_text(event: &ScreenStreamEvent, cadence: Option<StreamCadenceSnapshot>) -> String {
+    match event {
+        ScreenStreamEvent::Opened(opened) => {
+            let reconnect = if opened.reconnected { " (reconnected)" } else { "" };
+            format!(
+                "Stream opened for {} (stream {}, session {}, generation {}){reconnect}.\n",
+                opened.device_id, opened.stream_id, opened.session_id, opened.generation
+            )
+        }
+        ScreenStreamEvent::Ready(ready) => format!(
+            "Stream ready after first frame: epoch={} sequence={} dimensions={}x{}.\n",
+            ready.epoch.raw_value, ready.sequence, ready.geometry.width, ready.geometry.height
+        ),
+        ScreenStreamEvent::Chunk(chunk) => {
+            let cadence = cadence.map(|found| format!(" {}", cadence_description(found))).unwrap_or_default();
+            format!(
+                "{}: codec={} format={} epoch={} sequence={} timestamp={}ns dimensions={}x{} bytes={}{cadence}.\n",
+                raw(&chunk.kind),
+                raw(&chunk.codec),
+                raw(&chunk.format),
+                chunk.epoch.raw_value,
+                chunk.sequence,
+                chunk.captured_at_monotonic_nanoseconds,
+                chunk.geometry.width,
+                chunk.geometry.height,
+                chunk.payload.len()
+            )
+        }
+        ScreenStreamEvent::Companion(chunk) => format!(
+            "companion {}: epoch={} sequence={} dimensions={}x{} bytes={}.\n",
+            raw(&chunk.kind),
+            chunk.epoch.raw_value,
+            chunk.sequence,
+            chunk.geometry.width,
+            chunk.geometry.height,
+            chunk.payload.len()
+        ),
+        ScreenStreamEvent::Statistics(statistics) => {
+            let cadence = cadence.map_or_else(|| "cadence=unavailable".to_owned(), cadence_description);
+            format!(
+                "Stream statistics: epoch={} sampledAt={}ns captured={} encoded={} coalesced={} dropped={} keyframes={} bytes={} {cadence}.\n",
+                statistics.epoch.raw_value,
+                statistics.sampled_at_monotonic_nanoseconds,
+                statistics.producer.captured_frame_count,
+                statistics.producer.encoded_frame_count,
+                statistics.producer.coalesced_frame_count,
+                statistics.subscriber.dropped_frame_count,
+                statistics.producer.keyframe_count,
+                statistics.producer.encoded_byte_count
+            )
+        }
+        ScreenStreamEvent::Touch(touch) => {
+            // A pointer frame lists each finger with its phase; a gesture lists its path.
+            let points: Vec<String> = if touch.kind == api::ScreenStreamTouchKind::Pointer {
+                touch
+                    .contacts
+                    .iter()
+                    .map(|contact| {
+                        format!(
+                            "#{}:{}({:.3},{:.3})",
+                            contact.id,
+                            raw(&contact.phase),
+                            contact.point.x,
+                            contact.point.y
+                        )
+                    })
+                    .collect()
+            } else {
+                touch.points.iter().map(|point| format!("({:.3},{:.3})@{}ms", point.x, point.y, point.ms)).collect()
+            };
+            let duration =
+                touch.duration_milliseconds.map(|found| format!(" duration={found}ms")).unwrap_or_default();
+            let author = touch
+                .author
+                .as_ref()
+                .map(|found| format!(" author={}", stream_touch_author(found)))
+                .unwrap_or_default();
+            format!(
+                "Touch {} by {}: id={}{duration}{author} points={}.\n",
+                raw(&touch.kind),
+                raw(&touch.driver),
+                touch.touch_id,
+                points.join(" ")
+            )
+        }
+        ScreenStreamEvent::Reconnecting(reconnect) => format!(
+            "Stream reconnecting: attempt={} delay={}ms cause={}.\n",
+            reconnect.attempt,
+            reconnect.delay_milliseconds,
+            reconnect.cause.as_str()
+        ),
+        ScreenStreamEvent::Closed(closed) => format!(
+            "Stream closed for {} (stream {}, session {}): {}.\n",
+            closed.device_id,
+            closed.stream_id,
+            closed.session_id,
+            raw(&closed.reason)
+        ),
+    }
+}
+
+/// `"Claude Code" (cli cli-claude-…)`, or `cli cli-…` for a client without a name.
+pub(crate) fn stream_touch_author(author: &api::ClientAuthor) -> String {
+    let id = format!("{} {}", raw(&author.kind), raw(&author.instance_id));
+    match &author.name {
+        Some(name) => format!("\"{}\" ({id})", raw(name)),
+        None => id,
     }
 }
 

@@ -1,5 +1,12 @@
+use async_trait::async_trait;
+use trail_api as api;
 use trail_args::{Arg, Parsing, arguments};
+use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult};
+use trail_client_models::{
+    PerceptionCompactRenderer, ProtectedScreen, ProtectedScreenCredential, ProtectedScreenKind, ScreenInfoBrief,
+};
 
+use crate::environment::CommandEnvironment;
 use crate::*;
 
 pub struct ScreenCommand;
@@ -79,5 +86,144 @@ impl SnapshotCommand {
         Command::new("snapshot")
             .about("Read the screen of an app: one line per element; --json gives the full canonical snapshot.")
             .parses::<Self>()
+    }
+}
+
+/// One terse line for people. `capture_shows`: this device's capture shows protected screens
+/// anyway (Android Emulator), so the screen is still reported but the image is not black.
+pub(crate) fn protected_screen_description(screen: Option<&ProtectedScreen>, capture_shows: bool) -> String {
+    let Some(screen) = screen else {
+        return "Not protected: screenshots and the stream show the screen.".to_owned();
+    };
+    if screen.is_swipe_lock() {
+        return "Keyguard up, device NOT locked: swipe up to continue (no credential asked). Not protected: screenshots and the stream show it. Trail never unlocks the device by itself.".to_owned();
+    }
+    let package = screen.package_name.as_deref();
+    let what = match screen.kind {
+        ProtectedScreenKind::LockScreen => match screen.credential {
+            Some(ProtectedScreenCredential::Pin) => "Lock screen PIN entry".to_owned(),
+            Some(ProtectedScreenCredential::Password) => "Lock screen password entry".to_owned(),
+            Some(ProtectedScreenCredential::Pattern) => "Lock screen pattern entry".to_owned(),
+            Some(ProtectedScreenCredential::Swipe) | None => "Lock screen credential entry".to_owned(),
+        },
+        ProtectedScreenKind::CredentialConfirmation => match screen.credential {
+            Some(ProtectedScreenCredential::Pin) => "Android asking for the device PIN".to_owned(),
+            Some(ProtectedScreenCredential::Password) => "Android asking for the device password".to_owned(),
+            Some(ProtectedScreenCredential::Pattern) => "Android asking for the device pattern".to_owned(),
+            Some(ProtectedScreenCredential::Swipe) | None => "Android asking for the device credential".to_owned(),
+        },
+        ProtectedScreenKind::BiometricPrompt => package
+            .map_or_else(|| "Fingerprint prompt".to_owned(), |name| format!("Fingerprint prompt for {name}")),
+        ProtectedScreenKind::Application => {
+            package.map_or_else(|| "Secure app screen".to_owned(), |name| format!("Secure screen of {name}"))
+        }
+    };
+    if capture_shows {
+        return format!("Protected: {what}. This device's screenshots and stream show it anyway; input reaches it.");
+    }
+    let keyboard = if screen.keyboard_shown {
+        " The on-screen keyboard is up (hidden too): the first Back only closes it."
+    } else {
+        ""
+    };
+    format!("Protected: {what}. Screenshots and the stream show it black; input still reaches it.{keyboard}")
+}
+
+/// The geometry an agent needs to read points, without pixels, display, radii and the Session.
+pub(crate) fn screen_brief_description(brief: &ScreenInfoBrief) -> String {
+    let side = |index: usize| brief.viewport.get(index).copied().map(plain_number).unwrap_or_default();
+    format!(
+        "Viewport: {} × {} pt\nScale: {}×\nOrientation: {}",
+        side(0),
+        side(1),
+        plain_number(brief.scale),
+        raw(&brief.orientation)
+    )
+}
+
+/// `--include keyboard,offscreen` or `--include keyboard offscreen`.
+pub(crate) fn perception_layers(values: &[String]) -> TrailClientResult<Vec<api::PerceptionLayer>> {
+    let mut layers = Vec::new();
+    for name in values.iter().flat_map(|value| value.split(',')).map(str::trim).filter(|name| !name.is_empty()) {
+        let layer = match name {
+            "keyboard" => api::PerceptionLayer::Keyboard,
+            "offscreen" => api::PerceptionLayer::Offscreen,
+            _ => {
+                return Err(TrailClientError::new(
+                    TrailClientErrorCode::InvalidArgument,
+                    format!("Unknown layer \"{name}\": use keyboard or offscreen."),
+                ));
+            }
+        };
+        if !layers.contains(&layer) {
+            layers.push(layer);
+        }
+    }
+    Ok(layers)
+}
+
+#[async_trait]
+impl TrailRun for ScreenInfoCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let result =
+                with_progress(environment, self.json, "Reading screen…", environment.screen_info(&selected)).await?;
+            let brief = ScreenInfoBrief::from(&result);
+            output.success("screen", &brief, self.json, &screen_brief_description(&brief))
+        }
+        .await;
+        output.finish("screen", self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for ScreenProtectedCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let result =
+                with_progress(environment, self.json, "Reading screen…", environment.protected_screen(&selected))
+                    .await?;
+            let human = protected_screen_description(
+                result.protected_screen.as_ref(),
+                result.capture_shows_protected_screens,
+            );
+            output.success("screen.protected", &result, self.json, &human)
+        }
+        .await;
+        output.finish("screen.protected", self.json, outcome)
+    }
+}
+
+#[async_trait]
+impl TrailRun for SnapshotCommand {
+    async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
+        let output = TrailCommandOutput::new(environment);
+        let outcome: Operation = async {
+            // --json is the canonical tree, every element: layers shape the agent view only.
+            if self.json && !self.include.is_empty() {
+                return Err(TrailClientError::new(
+                    TrailClientErrorCode::InvalidArgument,
+                    "--include shapes the agent view; --json already has every element.",
+                )
+                .into());
+            }
+            let layers = perception_layers(&self.include)?;
+            let selected = select_device(self.device.as_deref(), environment)?;
+            let result = with_progress(environment, self.json, "Reading interface…", async {
+                if self.json {
+                    environment.capture_perception_snapshot(&selected, self.app.as_deref()).await
+                } else {
+                    environment.capture_agent_perception_snapshot(&selected, self.app.as_deref(), &layers).await
+                }
+            })
+            .await?;
+            output.success("snapshot", &result, self.json, &PerceptionCompactRenderer::text(&result))
+        }
+        .await;
+        output.finish("snapshot", self.json, outcome)
     }
 }

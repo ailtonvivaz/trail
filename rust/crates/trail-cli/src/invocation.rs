@@ -3,10 +3,13 @@ use std::fmt::Debug;
 use async_trait::async_trait;
 use trail_args::Arguments;
 use trail_client::installation::TrailProductVersion;
-use trail_client::{TrailClientError, TrailClientResult};
+use trail_client::{TrailClientError, TrailClientErrorCode, TrailClientResult};
+use trail_logging::{Area, LogValue, Logger};
 use trail_client_models::TrailProtocolVersion;
 
 use crate::environment::CommandEnvironment;
+
+static LOG: Logger = Logger::new(Area::Cli, "command");
 
 /// A parsed command, ready to run.
 #[async_trait]
@@ -43,6 +46,16 @@ pub enum CommandError {
 impl From<TrailClientError> for CommandError {
     fn from(error: TrailClientError) -> Self {
         Self::Client(error)
+    }
+}
+
+impl From<std::io::Error> for CommandError {
+    fn from(error: std::io::Error) -> Self {
+        LOG.debug("The command's input or output failed.", &[("error", LogValue::private(error))]);
+        let mut failure = TrailClientError::new(TrailClientErrorCode::Internal, "The CLI operation failed.");
+        failure.correlation_id = "cli".to_owned();
+        failure.causes = vec![TrailClientErrorCode::Internal];
+        Self::Client(failure)
     }
 }
 
