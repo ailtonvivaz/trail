@@ -120,8 +120,7 @@ impl TrailMcpClient for Client {
     }
 
     fn observe_microphone_presets(&self, application_id: &str) -> Observations<api::MicrophonePresetCollection> {
-        let value: api::MicrophonePresetCollection =
-            model(json!({ "applicationId": application_id, "presets": [] }));
+        let value: api::MicrophonePresetCollection = model(json!({ "applicationId": application_id, "presets": [] }));
         stream::iter([Ok(TrailObserved::Value { value, revision: 2 })]).boxed()
     }
 }
@@ -141,8 +140,7 @@ async fn get_and_set_select_the_device_and_share_one_result_schema() {
     let client = Arc::new(Client::default());
     let mut session = Session::start(client.clone(), Some("ios:default")).await;
 
-    let arguments =
-        json!({ "deviceId": "ios:one", "source": "speech", "applicationId": APPLICATION, "text": "hello" });
+    let arguments = json!({ "deviceId": "ios:one", "source": "speech", "applicationId": APPLICATION, "text": "hello" });
     let change = session.call("set_microphone", arguments).await;
     let read = session.call("get_microphone", json!({})).await;
 

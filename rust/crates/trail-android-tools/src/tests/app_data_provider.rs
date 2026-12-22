@@ -4,38 +4,66 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use trail_android::command::{AndroidCommand, CommandError, CommandResult, CommandRunner, CommandTermination};
+use trail_android::tooling::HostToolResolution;
 use trail_base::TrailErrorCode;
-use trail_diagnostics::{AppDataContent, AppDataListSourcesRequest, AppDataReadContentRequest, AppDataToolProvider};
+use trail_diagnostics::{
+    AppDataContent, AppDataListSourcesRequest, AppDataReadContentRequest, AppDataReadTableRequest, AppDataToolProvider,
+};
 use trail_tools::{ToolCapabilityId, ToolCapabilityStatus};
 
-use super::support::{BOOT, FakeAdb, FakeLocator, OTHER_BOOT, Session, configuration, host_tools, provider};
+use super::support::{BOOT, FakeAdb, FakeLocator, OTHER_BOOT, Session, configuration, host_tools, on_device, provider};
 use crate::{AndroidEmulatorPlatform, AndroidEmulatorToolsProvider};
 
 const APPLICATION_ID: &str = "com.example.app";
 
-/// The fake adb, with an app whose container holds one preferences file.
-struct DiscoveringAdb(Arc<FakeAdb>);
+const PREFERENCES_ONLY: &str = "prefs.xml\n===TRAIL===\n===TRAIL===\n";
+
+/// The fake adb, with an app whose container holds what `listing` says, and no database sidecar.
+struct DiscoveringAdb {
+    adb: Arc<FakeAdb>,
+    listing: &'static str,
+}
 
 impl CommandRunner for DiscoveringAdb {
     async fn run(&self, command: AndroidCommand, timeout: Duration) -> Result<CommandResult, CommandError> {
-        if command.arguments.last().is_some_and(|script| script.contains("trail_list shared_prefs")) {
-            return Ok(CommandResult {
+        let script = command.arguments.last().map_or("", String::as_str);
+        let answer = if script.contains("trail_list shared_prefs") {
+            Some(self.listing)
+        } else if script.contains("trail-app-data-exists") {
+            Some("missing\n")
+        } else {
+            None
+        };
+        match answer {
+            Some(text) => Ok(CommandResult {
                 termination: CommandTermination::Exited(0),
-                standard_output: "prefs.xml\n===TRAIL===\n===TRAIL===\n".to_owned(),
+                standard_output: text.to_owned(),
                 standard_error: String::new(),
-            });
+            }),
+            None => self.adb.run(command, timeout).await,
         }
-        self.0.run(command, timeout).await
     }
 }
 
-fn discovering(adb: Arc<FakeAdb>) -> AndroidEmulatorToolsProvider {
+fn discovering_with(
+    adb: Arc<FakeAdb>,
+    listing: &'static str,
+    tools: HostToolResolution,
+) -> AndroidEmulatorToolsProvider {
     AndroidEmulatorPlatform::with_resolution(
         configuration(),
-        Ok(host_tools()),
-        Arc::new(DiscoveringAdb(adb)),
+        Ok(tools),
+        Arc::new(DiscoveringAdb { adb, listing }),
         Arc::new(FakeLocator(None)),
     )
+}
+
+fn discovering(adb: Arc<FakeAdb>) -> AndroidEmulatorToolsProvider {
+    discovering_with(adb, PREFERENCES_ONLY, host_tools())
+}
+
+fn boot_reads(adb: &FakeAdb) -> usize {
+    adb.count(&on_device(&["shell", "cat", "/proc/sys/kernel/random/boot_id"]))
 }
 
 #[tokio::test]
@@ -73,11 +101,67 @@ async fn a_source_list_crossing_a_reboot_is_not_published() {
     let session = Session::open().await;
     let request = AppDataListSourcesRequest::new(APPLICATION_ID).unwrap();
 
-    let error = discovering(adb).list_app_data_sources(&request, &session.context()).await.unwrap_err();
+    let error = discovering(adb.clone()).list_app_data_sources(&request, &session.context()).await.unwrap_err();
 
     assert_eq!(error.code, TrailErrorCode::DeviceChanged);
     assert!(error.retryable);
     assert_eq!(error.detail_value("actualBootIdentity"), Some(OTHER_BOOT));
+    // The instance the list was read from, then the fence after it.
+    assert_eq!(boot_reads(&adb), 2);
+}
+
+#[tokio::test]
+async fn content_read_across_a_reboot_is_not_returned() {
+    let adb = FakeAdb::new();
+    let session = Session::open().await;
+    let provider = discovering(adb.clone());
+    let context = session.context();
+    let list = AppDataListSourcesRequest::new(APPLICATION_ID).unwrap();
+    let source_id = provider.list_app_data_sources(&list, &context).await.unwrap().sources.remove(0).source_id;
+    adb.boot_identities(&[BOOT, OTHER_BOOT]);
+
+    let read = AppDataReadContentRequest::new(APPLICATION_ID, source_id).unwrap();
+    let error = provider.read_app_data_content(&read, &context).await.unwrap_err();
+
+    assert_eq!(error.code, TrailErrorCode::DeviceChanged);
+    assert!(error.retryable);
+    assert_eq!(error.detail_value("actualBootIdentity"), Some(OTHER_BOOT));
+}
+
+/// The database is copied by a real process, so the adb of this test is a script that prints it.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_table_read_across_a_reboot_is_not_returned() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = tempfile::tempdir().unwrap();
+    let database = fixture.path().join("app.db");
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch("CREATE TABLE items(id INTEGER); INSERT INTO items VALUES(1);")
+        .unwrap();
+    let script = fixture.path().join("adb");
+    std::fs::write(&script, format!("#!/bin/sh\nexec cat '{}'\n", database.display())).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut tools = host_tools();
+    tools.adb.executable_path = script;
+    let adb = FakeAdb::new();
+    let session = Session::open().await;
+    let provider = discovering_with(adb.clone(), "===TRAIL===\napp.db\n===TRAIL===\n", tools);
+    let context = session.context();
+    let list = AppDataListSourcesRequest::new(APPLICATION_ID).unwrap();
+    let source_id = provider.list_app_data_sources(&list, &context).await.unwrap().sources.remove(0).source_id;
+    // The instance, the two fences of a stable snapshot, then the fence after the read.
+    adb.boot_identities(&[BOOT, BOOT, BOOT, OTHER_BOOT]);
+    let before = boot_reads(&adb);
+
+    let read = AppDataReadTableRequest::new(APPLICATION_ID, source_id, "items", 0, 100, false).unwrap();
+    let error = provider.read_app_data_table(&read, &context).await.unwrap_err();
+
+    assert_eq!(error.code, TrailErrorCode::DeviceChanged);
+    assert!(error.retryable);
+    assert_eq!(error.detail_value("actualBootIdentity"), Some(OTHER_BOOT));
+    assert_eq!(boot_reads(&adb) - before, 4);
 }
 
 #[test]

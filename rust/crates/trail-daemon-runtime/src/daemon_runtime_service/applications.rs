@@ -3,9 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use trail_application::{
-    ApplicationDetails, ApplicationExport, ApplicationLaunchOptions, ApplicationList, ApplicationOperationReceipt,
+    ApplicationContextSnapshot, ApplicationDetails, ApplicationExport, ApplicationLaunchOptions, ApplicationList,
+    ApplicationOperationReceipt,
 };
-use trail_base::{DeviceId, TrailResult};
+use trail_base::{DeviceId, EventStream, TrailResult};
 use trail_daemon_services::DaemonApplicationIconResult;
 use trail_runtime::SessionOwnerRequest;
 use trail_wire::DaemonApplicationContextResult;
@@ -23,6 +24,13 @@ pub enum DaemonApplicationOperation {
     Reset(Option<String>),
     ClearData(Option<String>),
     OpenUrl(String),
+}
+
+/// The application context of a Session held open while it is observed.
+pub struct DaemonApplicationContextObservation {
+    pub initial: DaemonApplicationContextResult,
+    /// The context after each change. The Session is released when this is dropped or ends.
+    pub updates: EventStream<ApplicationContextSnapshot>,
 }
 
 impl DaemonRuntimeService {
@@ -59,6 +67,24 @@ impl DaemonRuntimeService {
             })
         })
         .await
+    }
+
+    pub async fn observe_application_context(
+        &self,
+        device_id: &DeviceId,
+        owner: &SessionOwnerRequest,
+    ) -> TrailResult<DaemonApplicationContextObservation> {
+        let handle = self.runtime.open_session(device_id, owner).await?;
+        let access = handle.access().clone();
+        let changes = access.observe_application_context()?;
+        let initial = DaemonApplicationContextResult {
+            device_id: access.device_id().clone(),
+            session_id: access.session_id().to_owned(),
+            session_generation: access.generation(),
+            snapshot: access.application_context_snapshot()?,
+        };
+        let updates = self.session_signals.relay(device_id, handle, changes);
+        Ok(DaemonApplicationContextObservation { initial, updates })
     }
 
     pub async fn application_icon(

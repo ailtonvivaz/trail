@@ -670,3 +670,13 @@ fn a_detail_of_a_flow_that_is_not_retained_is_not_found() {
 
     assert_eq!(error.code, TrailErrorCode::TargetNotFound);
 }
+
+#[test]
+fn every_performance_note_has_a_wire_code_with_the_same_raw_value_and_an_english_text() {
+    for note in PerformanceNote::ALL {
+        let code: api::PerformanceNoteCode =
+            serde_json::from_value(serde_json::json!(note.as_str())).expect("a wire code");
+        assert_eq!(serde_json::to_value(code).unwrap(), serde_json::json!(note.as_str()));
+        assert!(!note.text().is_empty());
+    }
+}

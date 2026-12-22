@@ -14,7 +14,7 @@ mod signals;
 mod tools;
 
 pub use accessibility::{ScreenReaderReadResult, ScreenReaderStateChange};
-pub use applications::DaemonApplicationOperation;
+pub use applications::{DaemonApplicationContextObservation, DaemonApplicationOperation};
 pub use camera::DaemonHostCameraCatalogResult;
 
 use std::collections::{HashMap, HashSet};

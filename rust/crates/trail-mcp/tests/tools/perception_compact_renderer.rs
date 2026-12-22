@@ -56,7 +56,11 @@ fn ok_button() -> Value {
 fn one_line_per_element_with_handle_role_text_identifier_value_and_flags() {
     let value = snapshot(
         vec![
-            element(1, "button", json!({ "label": "Fazer log-in", "accessibilityIdentifier": "login", "enabled": false })),
+            element(
+                1,
+                "button",
+                json!({ "label": "Fazer log-in", "accessibilityIdentifier": "login", "enabled": false }),
+            ),
             element(2, "textField", json!({ "label": "CPF", "value": "123", "focused": true })),
             element(3, "textField", json!({ "placeholder": "E-mail" })),
             element(4, "switch", json!({ "label": "Avisos", "checkable": true, "checked": true })),

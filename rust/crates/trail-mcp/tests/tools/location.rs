@@ -268,14 +268,10 @@ fn advertises_closed_variants_and_the_exact_public_output() {
         .collect();
     assert_eq!(
         words,
-        set([
-            "current", "search", "set", "clear", "places", "start", "trip", "pause", "resume", "stop",
-            "configure",
-        ])
+        set(["current", "search", "set", "clear", "places", "start", "trip", "pause", "resume", "stop", "configure",])
     );
-    let branch = |word: &str| {
-        inputs.iter().find(|input| input["properties"]["operation"]["const"] == word).unwrap().clone()
-    };
+    let branch =
+        |word: &str| inputs.iter().find(|input| input["properties"]["operation"]["const"] == word).unwrap().clone();
     let setting = branch("set");
     assert_eq!(
         property_names(&setting),
@@ -340,11 +336,7 @@ async fn rejects_invalid_discriminants_and_branch_shapes_without_calling_the_cli
         assert!(result.is_error(), "{arguments}");
     }
     // The place tools publish no operation and reject a missing or malformed id.
-    for arguments in [
-        json!({}),
-        json!({ "id": "not-a-uuid" }),
-        json!({ "operation": "delete_place", "id": PLACE }),
-    ] {
+    for arguments in [json!({}), json!({ "id": "not-a-uuid" }), json!({ "operation": "delete_place", "id": PLACE })] {
         let result = session.call("delete_location_place", arguments.clone()).await;
         assert!(result.is_error(), "{arguments}");
     }

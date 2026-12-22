@@ -122,10 +122,9 @@ async fn application_id_names_the_app_and_bundle_id_still_works() {
         assert_eq!(client.log.entries(), [Invocation::List("@started".into(), APPLICATION.into())]);
     }
     let mut session = Session::start(Arc::new(Client::default()), None).await;
-    for arguments in [
-        json!({ "operation": "list" }),
-        json!({ "operation": "list", "applicationId": "com.a", "bundleId": "com.b" }),
-    ] {
+    for arguments in
+        [json!({ "operation": "list" }), json!({ "operation": "list", "applicationId": "com.a", "bundleId": "com.b" })]
+    {
         assert!(session.routed(&TOOLS, arguments).await.is_error());
     }
 }
@@ -200,10 +199,7 @@ fn advertises_exact_enums_closed_variants_output_and_conservative_annotations() 
         assert_eq!(output["additionalProperties"], false);
         let mut names = property_names(output);
         names.remove("userDecision");
-        assert_eq!(
-            names,
-            set(["deviceID", "sessionID", "generation", "bundleID", "permissions", "note", "metadata"])
-        );
+        assert_eq!(names, set(["deviceID", "sessionID", "generation", "bundleID", "permissions", "note", "metadata"]));
         let permission = &output["properties"]["permissions"]["items"];
         assert_eq!(permission["additionalProperties"], false);
         assert_eq!(
@@ -213,9 +209,6 @@ fn advertises_exact_enums_closed_variants_output_and_conservative_annotations() 
         let impact = &permission["properties"]["impacts"]["items"];
         assert_eq!(impact["additionalProperties"], false);
         assert_eq!(property_names(impact), set(["status", "impact"]));
-        assert_eq!(
-            enum_words(&impact["properties"]["impact"]),
-            set(["none", "app-restart", "springboard-restart"])
-        );
+        assert_eq!(enum_words(&impact["properties"]["impact"]), set(["none", "app-restart", "springboard-restart"]));
     }
 }

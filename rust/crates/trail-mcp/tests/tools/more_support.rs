@@ -52,7 +52,8 @@ impl Session {
         let context = ToolContext::new(client.clone(), None);
         let names = tool_names.iter().map(|name| (*name).to_owned()).collect();
         let selection = TrailMcpToolSelection::new(None, false, names);
-        let server = TrailMcpServer::following(catalog::definitions(context), selection, client, ServerOptions::default());
+        let server =
+            TrailMcpServer::following(catalog::definitions(context), selection, client, ServerOptions::default());
         Self::serving(server).await
     }
 

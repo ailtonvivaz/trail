@@ -1,8 +1,8 @@
 //! The crash watch of a platform whose evidence lives behind a Session generation: it follows the
 //! generations and never opens a Session.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
 use async_trait::async_trait;
@@ -58,10 +58,7 @@ impl CrashEvidenceProvider<PassiveSessionAccess> for SessionBoundProvider {
         Ok(self.applications.clone())
     }
 
-    async fn watch(
-        &self,
-        target: &CrashWatchTarget<PassiveSessionAccess>,
-    ) -> TrailResult<CrashEvidenceSubscription> {
+    async fn watch(&self, target: &CrashWatchTarget<PassiveSessionAccess>) -> TrailResult<CrashEvidenceSubscription> {
         let _ = self.moments.send(Moment::Watched(session_of(target)));
         let (source, events) = event_stream::<TrailResult<CrashEvidence>>(Buffering::Unbounded);
         let moments = self.moments.clone();
@@ -71,10 +68,7 @@ impl CrashEvidenceProvider<PassiveSessionAccess> for SessionBoundProvider {
         }))
     }
 
-    async fn history(
-        &self,
-        target: &CrashWatchTarget<PassiveSessionAccess>,
-    ) -> TrailResult<Vec<CrashSystemReport>> {
+    async fn history(&self, target: &CrashWatchTarget<PassiveSessionAccess>) -> TrailResult<Vec<CrashSystemReport>> {
         let _ = self.moments.send(Moment::History(session_of(target)));
         Ok(Vec::new())
     }

@@ -76,11 +76,7 @@ async fn status_and_set_dispatch_once_and_share_one_output_shape_that_conforms_t
     assert!(!lock.is_error());
     assert_eq!(
         client.log.entries(),
-        [
-            Invocation::Read(DEVICE.into()),
-            Invocation::Set(DEVICE.into(), true),
-            Invocation::Set(DEVICE.into(), false),
-        ]
+        [Invocation::Read(DEVICE.into()), Invocation::Set(DEVICE.into(), true), Invocation::Set(DEVICE.into(), false),]
     );
 }
 

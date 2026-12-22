@@ -177,9 +177,7 @@ fn advertises_exact_enums_closed_variants_outputs_and_conservative_annotations()
         })
         .collect();
     let shared = ["deviceID", "sessionID", "generation", "metadata"];
-    let with = |own: &[&str]| -> BTreeSet<String> {
-        shared.iter().chain(own).map(|name| (*name).to_owned()).collect()
-    };
+    let with = |own: &[&str]| -> BTreeSet<String> { shared.iter().chain(own).map(|name| (*name).to_owned()).collect() };
     assert_eq!(
         property_sets,
         BTreeSet::from([

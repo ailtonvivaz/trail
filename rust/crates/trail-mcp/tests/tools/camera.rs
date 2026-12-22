@@ -186,14 +186,9 @@ async fn session(client: &Arc<Client>) -> Session {
 #[tokio::test]
 async fn each_camera_operation_dispatches_once_and_matches_the_output_schema() {
     let device = || DEVICE.to_owned();
-    let image = CameraSource::new(
-        CameraSourceKind::Image,
-        Some(SOURCE_PATH.into()),
-        None,
-        CameraSourceFit::Cover,
-        None,
-    )
-    .unwrap();
+    let image =
+        CameraSource::new(CameraSourceKind::Image, Some(SOURCE_PATH.into()), None, CameraSourceFit::Cover, None)
+            .unwrap();
     let selection = CameraSourceSelection::new(image, APPLICATION).unwrap();
     let cases = [
         (json!({ "operation": "describe" }), Invocation::Describe(device())),
@@ -229,9 +224,7 @@ async fn each_camera_operation_dispatches_once_and_matches_the_output_schema() {
 
 #[tokio::test]
 async fn branch_leaks_and_nested_unknown_fields_are_rejected_before_dispatch() {
-    let setting = |source: Value| {
-        json!({ "operation": "set_source", "selection": { "source": source, "applicationId": APPLICATION } })
-    };
+    let setting = |source: Value| json!({ "operation": "set_source", "selection": { "source": source, "applicationId": APPLICATION } });
     let mut unknown_in_selection = setting(json!({ "kind": "webcam" }));
     unknown_in_selection["selection"]["token"] = "secret".into();
     let cases = [

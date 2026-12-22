@@ -145,9 +145,8 @@ async fn a_vision_screenshot_returns_the_filtered_image_and_names_the_vision() {
     let mut session = session(&original).await;
 
     let plain = session.call("take_screenshot", json!({ "resolution": "native" })).await;
-    let filtered = session
-        .call("take_screenshot", json!({ "vision": "protan", "level": 10, "resolution": "native" }))
-        .await;
+    let filtered =
+        session.call("take_screenshot", json!({ "vision": "protan", "level": 10, "resolution": "native" })).await;
 
     assert_eq!(image(&plain).0, original);
     assert_ne!(image(&filtered).0, original);

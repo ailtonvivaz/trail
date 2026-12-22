@@ -4,7 +4,7 @@ use std::path::Path;
 
 use trail_application::{ApplicationDetails, ApplicationExport, ApplicationList, ApplicationOperationReceipt};
 use trail_base::{DeviceId, TrailResult};
-use trail_daemon_runtime::DaemonApplicationOperation;
+use trail_daemon_runtime::{DaemonApplicationContextObservation, DaemonApplicationOperation};
 use trail_daemon_services::{DaemonApplicationIconAsset, DaemonApplicationIconDescriptorResult};
 use trail_runtime::SessionOwnerRequest;
 use trail_wire::DaemonApplicationContextResult;
@@ -28,6 +28,16 @@ impl DaemonApplication {
     ) -> TrailResult<DaemonApplicationContextResult> {
         self.require_admission()?;
         self.runtime.application_context(device_id, owner).await
+    }
+
+    /// The context now and after each change; the lease ends with the observation.
+    pub async fn observe_application_context(
+        &self,
+        device_id: &DeviceId,
+        owner: &SessionOwnerRequest,
+    ) -> TrailResult<DaemonApplicationContextObservation> {
+        self.require_admission()?;
+        self.runtime.observe_application_context(device_id, owner).await
     }
 
     pub async fn application_icon(

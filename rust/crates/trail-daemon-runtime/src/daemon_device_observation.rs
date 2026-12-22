@@ -320,8 +320,7 @@ mod tests {
         };
         let phone = DeviceDescriptor::new(init).unwrap();
 
-        let connected =
-            KnownDeviceMerge::merge(KnownDeviceMergeInput::new(present(vec![phone]), Vec::new(), 10));
+        let connected = KnownDeviceMerge::merge(KnownDeviceMergeInput::new(present(vec![phone]), Vec::new(), 10));
         let mut input = KnownDeviceMergeInput::new(present(Vec::new()), connected.known.clone(), 20);
         input.previously_present = std::iter::once(phone_id).collect();
         let gone = KnownDeviceMerge::merge(input);

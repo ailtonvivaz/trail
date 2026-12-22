@@ -86,3 +86,21 @@ impl WirelessOnPlugPolicy {
         stream
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn subscribers_hear_the_setting_only_when_its_value_changes() {
+        let policy = WirelessOnPlugPolicy::new(false);
+        let mut changes = policy.changes();
+
+        policy.set(false);
+        policy.set(true);
+
+        assert_eq!(changes.next().await, Some(true));
+        assert_eq!(changes.try_next(), None);
+        assert!(policy.is_enabled());
+    }
+}

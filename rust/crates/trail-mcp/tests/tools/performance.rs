@@ -107,9 +107,7 @@ fn the_schema_matches_the_performance_sample() {
     assert!(metrics.get("required").is_none());
     assert_eq!(
         property_names(metrics),
-        set([
-            "cpuPercent", "diskIo", "frames", "hang", "memory", "network", "process", "residentMemoryBytes",
-        ])
+        set(["cpuPercent", "diskIo", "frames", "hang", "memory", "network", "process", "residentMemoryBytes",])
     );
 }
 

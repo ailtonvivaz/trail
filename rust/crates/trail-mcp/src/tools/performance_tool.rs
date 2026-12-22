@@ -5,7 +5,7 @@ use crate::common;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
-use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer};
+use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, answer, reference_seconds, structured};
 use serde::Deserialize;
 
 pub(crate) fn sample_performance() -> Tool {
@@ -159,5 +159,7 @@ async fn run(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
     let device = context.device(arguments.device_id.as_deref())?;
     let sample =
         context.client.sample_performance(&device, arguments.application_id.as_deref(), arguments.process_id).await?;
-    answer("Captured one Trail performance sample.", &sample)
+    let mut output = structured(&sample)?;
+    output["capturedAt"] = reference_seconds(sample.captured_at);
+    answer("Captured one Trail performance sample.", &output)
 }

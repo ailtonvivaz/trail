@@ -3,6 +3,8 @@
 
 #![allow(dead_code)]
 
+pub mod input;
+
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -18,12 +20,35 @@ use trail_client::{
 
 /// What the daemon answers to one request: the status and the JSON body.
 pub type Answer = (u16, Value);
-type Route = Box<dyn Fn(&str, &Value) -> Answer + Send + Sync>;
+type Route = Box<dyn Fn(&str, &Value) -> Option<Raw> + Send + Sync>;
+
+pub struct Raw {
+    pub status: u16,
+    /// Besides the length. Every answer carries the protocol version, unless one of these names it.
+    pub headers: Vec<(&'static str, String)>,
+    pub body: Vec<u8>,
+}
+
+impl Raw {
+    pub fn json(status: u16, value: &Value) -> Self {
+        Self { status, headers: Vec::new(), body: value.to_string().into_bytes() }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Received {
     pub path: String,
+    pub head: String,
     pub body: Value,
+}
+
+impl Received {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.head.lines().skip(1).find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            key.eq_ignore_ascii_case(name).then(|| value.trim())
+        })
+    }
 }
 
 pub struct FakeDaemon {
@@ -33,6 +58,15 @@ pub struct FakeDaemon {
 
 impl FakeDaemon {
     pub async fn start(route: impl Fn(&str, &Value) -> Answer + Send + Sync + 'static) -> Self {
+        Self::start_raw(move |path, body| {
+            let (status, answer) = route(path, body);
+            Some(Raw::json(status, &answer))
+        })
+        .await
+    }
+
+    /// Answers with any headers and bytes; `None` never answers.
+    pub async fn start_raw(route: impl Fn(&str, &Value) -> Option<Raw> + Send + Sync + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let host = listener.local_addr().unwrap().to_string();
         let received: Arc<Mutex<Vec<Received>>> = Arc::default();
@@ -44,6 +78,18 @@ impl FakeDaemon {
             }
         });
         Self { host, received }
+    }
+
+    pub fn endpoint(&self) -> DaemonEndpoint {
+        DaemonEndpoint {
+            base_url: format!("http://{}", self.host),
+            canonical_host: self.host.clone(),
+            bearer_token: "secret".to_owned(),
+            daemon_boot_id: "boot".to_owned(),
+            process_id: 1,
+            protocol_version: ProtocolVersion::CURRENT,
+            client_name: None,
+        }
     }
 
     pub fn paths(&self) -> Vec<String> {
@@ -95,15 +141,20 @@ async fn serve(mut stream: TcpStream, route: Arc<Route>, log: Arc<Mutex<Vec<Rece
             }
         };
         let path = head.split_whitespace().nth(1).unwrap_or_default().to_owned();
-        let (status, answer) = route(&path, &body);
-        log.lock().unwrap().push(Received { path, body });
-        let answer = answer.to_string();
-        let response = format!(
-            "HTTP/1.1 {status} Status\r\nContent-Length: {}\r\nX-Trail-Protocol-Version: {}\r\n\r\n{answer}",
-            answer.len(),
-            ProtocolVersion::CURRENT
-        );
-        if stream.write_all(response.as_bytes()).await.is_err() {
+        let answer = route(&path, &body);
+        log.lock().unwrap().push(Received { path, head, body });
+        let Some(answer) = answer else { continue };
+        let mut response = format!("HTTP/1.1 {} Status\r\nContent-Length: {}\r\n", answer.status, answer.body.len());
+        if !answer.headers.iter().any(|(name, _)| *name == "X-Trail-Protocol-Version") {
+            response.push_str(&format!("X-Trail-Protocol-Version: {}\r\n", ProtocolVersion::CURRENT));
+        }
+        for (name, value) in &answer.headers {
+            response.push_str(&format!("{name}: {value}\r\n"));
+        }
+        response.push_str("\r\n");
+        let mut response = response.into_bytes();
+        response.extend_from_slice(&answer.body);
+        if stream.write_all(&response).await.is_err() {
             return;
         }
     }

@@ -106,12 +106,7 @@ async fn each_network_proxy_operation_dispatches_once_and_matches_the_output_sch
             json!("127.0.0.1:19421"),
             Invocation::Configure(DEVICE.into(), configuration("10.0.2.2")),
         ),
-        (
-            json!({ "operation": "clear", "deviceId": DEVICE }),
-            "cleared",
-            json!(true),
-            Invocation::Clear(DEVICE.into()),
-        ),
+        (json!({ "operation": "clear", "deviceId": DEVICE }), "cleared", json!(true), Invocation::Clear(DEVICE.into())),
         (
             json!({ "operation": "probe", "deviceId": DEVICE, "trafficId": TRAFFIC, "applicationId": APPLICATION }),
             "verified",
@@ -134,10 +129,7 @@ async fn configure_defaults_the_host_and_preserves_the_domain_certificate_path()
     let mut session = Session::start(client.clone(), Some(ENVIRONMENT_DEVICE)).await;
     let arguments = json!({ "operation": "configure", "configuration": configuration_arguments() });
     session.routed(&TOOLS, arguments).await.output();
-    assert_eq!(
-        client.log.entries(),
-        [Invocation::Configure(ENVIRONMENT_DEVICE.into(), configuration("127.0.0.1"))]
-    );
+    assert_eq!(client.log.entries(), [Invocation::Configure(ENVIRONMENT_DEVICE.into(), configuration("127.0.0.1"))]);
 }
 
 #[tokio::test]

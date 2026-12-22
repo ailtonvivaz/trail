@@ -36,9 +36,25 @@ fn text_becomes_the_query_object_at_query_within_and_until_query_and_an_object_s
 #[test]
 fn every_tool_that_takes_a_query_publishes_text_or_the_query_object() {
     let names = [
-        "tap", "double_tap", "long_press", "swipe", "drag", "pinch", "type_text", "fill", "clear_text",
-        "press_key", "press_button", "go_home", "go_back", "open_app_switcher", "shake",
-        "wait_for_screen_change", "wait_for_settled", "wait_for_element", "scroll",
+        "tap",
+        "double_tap",
+        "long_press",
+        "swipe",
+        "drag",
+        "pinch",
+        "type_text",
+        "fill",
+        "clear_text",
+        "press_key",
+        "press_button",
+        "go_home",
+        "go_back",
+        "open_app_switcher",
+        "shake",
+        "wait_for_screen_change",
+        "wait_for_settled",
+        "wait_for_element",
+        "scroll",
     ];
     let mut checked = Vec::new();
     for name in names {

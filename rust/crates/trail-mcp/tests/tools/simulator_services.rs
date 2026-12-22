@@ -201,11 +201,8 @@ async fn slimming_now_and_putting_everything_back_are_separate_explicit_operatio
 
 #[tokio::test]
 async fn clearing_apples_widgets_is_asked_for_and_only_ever_by_the_person() {
-    let (changes, texts) = changes(&[
-        json!({ "operation": "clear_apple_widgets" }),
-        json!({ "operation": "restore_home_layout" }),
-    ])
-    .await;
+    let (changes, texts) =
+        changes(&[json!({ "operation": "clear_apple_widgets" }), json!({ "operation": "restore_home_layout" })]).await;
     assert!(texts[0].contains("next boot"));
     assert_eq!(
         changes,

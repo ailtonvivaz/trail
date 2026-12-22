@@ -137,4 +137,16 @@ mod tests {
         assert!(codes.contains(&"ios_device_settings"));
         assert!(!codes.contains(&"ios_device_process_discovery"));
     }
+
+    #[test]
+    fn the_doctor_names_the_metro_and_locked_runner_polls_with_their_topics_and_platforms() {
+        let metro = ObservationPollExceptions::ALL[0].report();
+        assert_eq!(metro.code, "metro_start");
+        assert_eq!(metro.topics, ["reactNative"]);
+        assert_eq!(metro.platforms, [DevicePlatform::Ios, DevicePlatform::Android]);
+        assert_eq!(metro.interval_milliseconds, 5_000);
+        let locked = ObservationPollExceptions::ANDROID_LOCKED_RUNNER.report();
+        assert_eq!(locked.interval_milliseconds, 1_000);
+        assert_eq!(locked.platforms, [DevicePlatform::Android]);
+    }
 }

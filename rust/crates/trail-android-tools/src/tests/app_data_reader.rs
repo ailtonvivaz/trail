@@ -21,7 +21,6 @@ use super::{AndroidAppDataCommandClient, AndroidAppDataReader};
 
 const APPLICATION_ID: &str = "com.example.app";
 const BOOT_IDENTITY: &str = "11111111-2222-3333-4444-555555555555";
-const OTHER_BOOT_IDENTITY: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 const SERIAL: &str = "emulator-5554";
 const BOOT_PATH: &str = "/proc/sys/kernel/random/boot_id";
 const PREFERENCES_LIST: &str = "trail-app-data-list' 'shared_prefs'";
@@ -198,7 +197,8 @@ async fn discovery_takes_one_run_as_round_trip_and_classifies_the_known_sources(
     );
     let commands = text.commands();
     assert_eq!(commands.iter().filter(|command| last(command).contains("===TRAIL===")).count(), 1);
-    assert_eq!(commands.len(), 2);
+    // The boot fence after the read is the provider's.
+    assert_eq!(commands.len(), 1);
 }
 
 #[tokio::test]
@@ -355,7 +355,7 @@ async fn a_stable_database_and_wal_snapshot_is_read_and_every_local_copy_removed
     let read: Vec<String> = binary.arguments().into_iter().filter_map(|mut arguments| arguments.pop()).collect();
     assert!(read.iter().any(|command| command.ends_with(" 'databases/items with space.db-wal'")));
     assert!(!read.iter().any(|command| command.ends_with(" 'databases/items with space.db-shm'")));
-    assert_eq!(text.commands().iter().filter(|command| last(command) == BOOT_PATH).count(), 3);
+    assert_eq!(text.commands().iter().filter(|command| last(command) == BOOT_PATH).count(), 2);
 }
 
 #[tokio::test]
@@ -427,19 +427,4 @@ async fn cancelling_a_read_interrupts_sqlite_and_removes_the_local_snapshot() {
     })
     .await
     .unwrap();
-}
-
-#[tokio::test]
-async fn a_reboot_during_a_read_invalidates_the_captured_app_data() {
-    let text = TextAdb::new(|command| {
-        if last(command) == BOOT_PATH {
-            return success(OTHER_BOOT_IDENTITY);
-        }
-        assert!(last(command).contains(PREFERENCES_LIST), "unexpected command: {:?}", command.arguments);
-        success("")
-    });
-
-    let error = reader(text, Arc::new(BinaryAdb::default())).read_content("shared_prefs").await.unwrap_err();
-
-    assert_eq!(error.code, TrailErrorCode::DeviceChanged);
 }

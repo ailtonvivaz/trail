@@ -64,13 +64,8 @@ fn a_client_cannot_claim_the_daemon_kind() {
 
 #[test]
 fn owners_keep_the_sanitized_name() {
-    let owner = SessionOwnerRequest::new(
-        SessionClientKind::Cli,
-        "cli-1",
-        "input.tap",
-        "corr",
-        Some(" Claude\u{7} Code "),
-    )
-    .unwrap();
+    let owner =
+        SessionOwnerRequest::new(SessionClientKind::Cli, "cli-1", "input.tap", "corr", Some(" Claude\u{7} Code "))
+            .unwrap();
     assert_eq!(owner.client_name.as_deref(), Some("Claude Code"));
 }

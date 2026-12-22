@@ -44,11 +44,7 @@ fn connected(device_id: &str, application_id: &str) -> ReactNativeStatus {
 
 #[async_trait]
 impl TrailMcpClient for Client {
-    async fn react_native_status(
-        &self,
-        device_id: &str,
-        application_id: &str,
-    ) -> TrailClientResult<ReactNativeStatus> {
+    async fn react_native_status(&self, device_id: &str, application_id: &str) -> TrailClientResult<ReactNativeStatus> {
         self.log.push(Invocation::Status(device_id.into(), application_id.into()));
         Ok(connected(device_id, application_id))
     }

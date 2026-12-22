@@ -86,3 +86,28 @@ impl LocalNetworkIntent {
         stream
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn subscribers_hear_only_the_first_grant_and_a_waiter_wakes_on_the_gesture() {
+        let intent = Arc::new(LocalNetworkIntent::new(false));
+        let mut changes = intent.changes();
+        let waiting = intent.clone();
+        let waiter = tokio::spawn(async move { waiting.wait_until_granted().await });
+
+        intent.restore(false);
+        assert!(!intent.is_granted());
+        intent.grant();
+        intent.grant();
+
+        assert_eq!(changes.next().await, Some(true));
+        assert_eq!(changes.try_next(), None);
+        waiter.await.unwrap();
+        // Granted: returns at once.
+        LocalNetworkIntent::new(true).wait_until_granted().await;
+    }
+}

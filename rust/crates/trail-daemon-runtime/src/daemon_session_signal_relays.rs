@@ -37,7 +37,12 @@ impl DaemonSessionSignalRelays {
 
     /// `changes`, holding `handle`'s lease while the returned stream lives: the lease ends when the
     /// source ends, when the consumer drops the stream or when the device's relays are closed.
-    pub fn relay(&self, device_id: &DeviceId, handle: SessionHandle, mut changes: EventStream<()>) -> EventStream<()> {
+    pub fn relay<Change: Send + 'static>(
+        &self,
+        device_id: &DeviceId,
+        handle: SessionHandle,
+        mut changes: EventStream<Change>,
+    ) -> EventStream<Change> {
         let (sender, signals) = event_stream(Buffering::Newest(1));
         let (held, ended) = watch::channel(());
         let mut state = self.state();
@@ -51,8 +56,8 @@ impl DaemonSessionSignalRelays {
                 handle.close();
                 drop(held);
             });
-            while changes.next().await.is_some() {
-                relayed.send(());
+            while let Some(change) = changes.next().await {
+                relayed.send(change);
             }
             drop(changes);
             relayed.finish();

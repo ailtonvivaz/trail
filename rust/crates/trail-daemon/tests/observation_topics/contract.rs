@@ -37,10 +37,12 @@ async fn every_registered_topic_is_the_contracts_with_its_class_and_scope() {
     }
 }
 
+/// `simulatorServices` exists for an iOS device alone, so the iOS provider serves it.
 #[tokio::test]
-#[ignore = "the topics whose sources are not ported yet are missing"]
 async fn the_registry_and_the_contract_are_one_set_of_topics() {
-    assert_eq!(registered_topics(&Daemon::new().registry), contract_topics());
+    let mut contract = contract_topics();
+    assert!(contract.remove("simulatorServices").is_some());
+    assert_eq!(registered_topics(&Daemon::new().registry), contract);
 }
 
 #[tokio::test]

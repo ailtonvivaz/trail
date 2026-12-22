@@ -5,7 +5,9 @@ use crate::result::ToolFailure;
 use crate::schema;
 use crate::support;
 use crate::tool::Tool;
-use crate::tool_context::{Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, operation, required};
+use crate::tool_context::{
+    Handlers, ToolAnswer, ToolArguments, ToolContext, ToolSplit, answer, operation, reference_seconds, required,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
@@ -161,7 +163,7 @@ fn output(status: &TrailRemoteAccessStatus) -> Value {
                 "requestId": request.request_id,
                 "untrustedDeviceName": request.device_name,
                 "deviceModel": request.device_model,
-                "requestedAt": request.requested_at,
+                "requestedAt": reference_seconds(request.requested_at),
                 "kind": request.kind.as_str(),
                 "origin": request.origin,
                 "shown": request.shown,
@@ -176,9 +178,9 @@ fn output(status: &TrailRemoteAccessStatus) -> Value {
                 "clientId": client.client_id,
                 "untrustedDeviceName": client.device_name,
                 "deviceModel": client.device_model,
-                "pairedAt": client.paired_at,
-                "lastSeenAt": client.last_seen_at,
-                "certificateExpiresAt": client.certificate_expires_at,
+                "pairedAt": reference_seconds(client.paired_at),
+                "lastSeenAt": client.last_seen_at.map(reference_seconds),
+                "certificateExpiresAt": client.certificate_expires_at.map(reference_seconds),
             }))
         })
         .collect();
@@ -192,18 +194,18 @@ fn output(status: &TrailRemoteAccessStatus) -> Value {
                 "untrustedDeviceName": pairing.device_name,
                 "deviceModel": pairing.device_model,
                 "origin": pairing.origin,
-                "pairedAt": pairing.paired_at,
+                "pairedAt": reference_seconds(pairing.paired_at),
             }))
         })
         .collect();
     let window = status
         .pairing_session
         .as_ref()
-        .map(|session| json!({ "sessionId": session.session_id, "expiresAt": session.expires_at }));
+        .map(|session| json!({ "sessionId": session.session_id, "expiresAt": reference_seconds(session.expires_at) }));
     let nearby = present(json!({
         "accepting": status.nearby_pairing.accepting,
         "approverPresent": status.nearby_pairing.approver_present,
-        "pausedUntil": status.nearby_pairing.paused_until,
+        "pausedUntil": status.nearby_pairing.paused_until.map(reference_seconds),
     }));
     present(json!({
         "enabled": status.enabled,

@@ -13,8 +13,41 @@ use trail_runtime::SessionOwnerRequest;
 use super::device_topic::{
     SAFETY_INTERVAL, device_topic, keyed_topic, observer_for, required_parameter, unknown_parameter,
 };
-use super::{CORRELATION, VERSION};
-use crate::observations::{ObservationKey, ObservationTopicDescriptor, ObservedValue, SignaledDeviceTopic, device_of};
+use super::{CORRELATION, VERSION, state_topic};
+use crate::observations::{
+    ObservationKey, ObservationTopicDescriptor, ObservationTopicRegistry, ObservationTopicScope, ObservedValue,
+    SignaledDeviceTopic, StateObservationFeed, device_of,
+};
+
+/// `applicationContext` (device, state): what is in front on the device, as the Session reduces it.
+/// One Session per shared observation, owned by the daemon's observer and released when the feed
+/// stops, when the device stops or when nobody subscribes.
+pub(super) fn application_context(application: &Arc<DaemonApplication>) -> ObservationTopicDescriptor {
+    let application = application.clone();
+    state_topic("applicationContext", ObservationTopicScope::Device, move |key| {
+        let device_id = device_of("applicationContext", key)?;
+        let owner = observer_for(Daemon, "application.context.observe", "observation-application-context")?;
+        let application = application.clone();
+        Ok(Arc::new(StateObservationFeed::new(move || {
+            let (application, device_id, owner) = (application.clone(), device_id.clone(), owner.clone());
+            Box::pin(async move {
+                Ok(ObservationTopicRegistry::relay(true, move |values| async move {
+                    let observation = application.observe_application_context(&device_id, &owner).await?;
+                    let (mut current, mut updates) = (observation.initial, observation.updates);
+                    values.send(trail_wire::application_context(&current, CORRELATION, VERSION)?);
+                    while let Some(snapshot) = updates.next().await {
+                        if snapshot == current.snapshot {
+                            continue;
+                        }
+                        current.snapshot = snapshot;
+                        values.send(trail_wire::application_context(&current, CORRELATION, VERSION)?);
+                    }
+                    Ok(())
+                }))
+            })
+        })))
+    })
+}
 
 /// `applications` (device, state): the installed applications. Read when an application is
 /// installed, updated or removed, by Trail or anything else, with a 30 s safety read.

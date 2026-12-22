@@ -139,7 +139,6 @@ fn full_video() -> Capture {
 
 #[derive(Default)]
 struct Client {
-
     reads: Log<CaptureReference>,
     imports: Log<String>,
     exports: Log<(CaptureReference, CaptureExportOptions)>,

@@ -842,3 +842,33 @@ fn geo_failure(error: &LocationGeoError) -> (LocationTripFailureReason, TrailErr
         ),
     }
 }
+
+#[cfg(test)]
+mod failed_start_read_tests {
+    use super::*;
+    use trail_base::DeviceNamespace;
+    use trail_daemon_runtime::DaemonRuntimeServiceConfiguration;
+    use trail_session::testing::FakeSessionAdapter;
+
+    #[tokio::test]
+    async fn a_start_that_failed_leaves_no_controller_yet_the_read_reports_the_failed_status() {
+        let device_id = DeviceId::new(DeviceNamespace::IosSimulator, "trip-read").unwrap();
+        let runtime = DaemonRuntimeService::new(DaemonRuntimeServiceConfiguration::new(
+            "daemon-trip-read",
+            vec![Arc::new(FakeSessionAdapter::new(Vec::new()))],
+        ))
+        .unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let location = Location::new(runtime, Arc::new(UnavailableLocationGeoService), directory.path());
+
+        assert_eq!(location.trip_status(&device_id).await.phase, LocationTripPhase::Idle);
+
+        let mut failed = status(LocationTripPhase::Failed);
+        failed.failure_description = Some("start failed".to_owned());
+        location.trip_states.publish(failed.clone(), &device_id);
+
+        let read = location.trip_status(&device_id).await;
+        assert_eq!(read, failed);
+        assert_eq!(location.trip_states.latest(&device_id), Some(read));
+    }
+}

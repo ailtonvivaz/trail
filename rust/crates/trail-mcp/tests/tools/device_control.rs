@@ -37,10 +37,7 @@ impl TrailMcpClient for Client {
         })))
     }
 
-    async fn release_device_control(
-        &self,
-        device_id: &str,
-    ) -> TrailClientResult<api::DeviceControlReleaseResponse> {
+    async fn release_device_control(&self, device_id: &str) -> TrailClientResult<api::DeviceControlReleaseResponse> {
         self.released.push(device_id.into());
         Ok(model(json!({
             "deviceId": device_id,

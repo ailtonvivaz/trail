@@ -202,3 +202,45 @@ async fn the_forget_route_forgets_a_disconnected_device_and_answers_its_id() {
         other => panic!("expected device_not_found, got {other:?}"),
     }
 }
+
+#[tokio::test]
+async fn physical_device_preferences_are_read_and_changed() {
+    let daemon = Daemon::new();
+
+    let initial = daemon.json("getPhysicalDevicePreferences", &json!({})).await;
+    assert_eq!(initial["turnOnWirelessWhenPlugged"], false);
+
+    let changed = daemon.json("setPhysicalDevicePreferences", &json!({ "turnOnWirelessWhenPlugged": true })).await;
+    assert_eq!(changed["turnOnWirelessWhenPlugged"], true);
+    daemon.assert_idle();
+}
+
+#[tokio::test]
+async fn restarting_the_adb_server_needs_an_adapter_that_owns_one() {
+    let daemon = Daemon::new();
+
+    let refused =
+        trail_runtime::SessionCallConfirmation::scope(true, daemon.refusal("restartADBServer", &json!({}))).await;
+
+    assert_eq!(refused.code, TrailErrorCode::CapabilityUnavailable);
+}
+
+#[tokio::test]
+async fn without_the_persons_confirmation_the_adb_restart_is_refused_and_names_the_effect() {
+    let daemon = Daemon::new();
+
+    let refused = daemon.refusal("restartADBServer", &json!({})).await;
+
+    assert_eq!(refused.code, TrailErrorCode::ConfirmationRequired);
+    assert_eq!(refused.detail_value("effect"), Some("adb.server.restart"));
+}
+
+#[tokio::test]
+async fn a_device_whose_provider_has_no_accessibility_service_to_restart_answers_capability_unavailable() {
+    let daemon = Daemon::new();
+
+    let refused = daemon.refusal("restartAccessibilityService", &client(json!({}))).await;
+
+    assert_eq!(refused.code, TrailErrorCode::CapabilityUnavailable);
+    daemon.application.begin_shutdown().await;
+}

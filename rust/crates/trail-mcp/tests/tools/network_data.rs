@@ -120,10 +120,7 @@ async fn condition_operations_dispatch_once_and_presets_reject_custom_values() {
         client.log.entries(),
         [
             Invocation::State("traffic-one".into()),
-            Invocation::Apply(
-                "traffic-one".into(),
-                NetworkCondition::preset(NetworkConditionProfile::ThreeG).unwrap(),
-            ),
+            Invocation::Apply("traffic-one".into(), NetworkCondition::preset(NetworkConditionProfile::ThreeG).unwrap(),),
             Invocation::Apply("traffic-one".into(), custom),
             Invocation::Clear("traffic-one".into()),
             Invocation::Reconcile("traffic-one".into()),

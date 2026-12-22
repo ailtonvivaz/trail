@@ -622,3 +622,252 @@ fn a_rotation_lock_carries_its_turns_only_while_locked() {
     let locked = reading(false, true, Some(2));
     assert_eq!(locked["state"], json!({ "automatic": false, "changedByTrail": true, "lockedTurns": 2 }));
 }
+
+#[test]
+fn a_device_with_no_use_projection_lists_as_free() {
+    let simulator = device(DeviceNamespace::IosSimulator, "use-sim");
+    let snapshot = DeviceDiscoverySnapshot::new(vec![simulator], Vec::new());
+    let list =
+        to_json(&device_list(&snapshot, &DeviceListContext::default(), "c", ProtocolVersion::CURRENT).expect("a list"));
+    let usage = &list["devices"][0]["usage"];
+    assert_eq!(usage["state"], "free");
+    assert_eq!(usage["requested"], false);
+    assert_eq!(usage["clients"], json!([]));
+}
+
+#[test]
+fn a_disconnected_physical_device_last_on_wifi_being_reconnected_is_reconnecting() {
+    let mut init = DeviceDescriptorInit::new(
+        id(DeviceNamespace::IosDevice, "00008150-001A2B3C4D5E6F70"),
+        "Unplugged iPhone",
+        "iOS 27.1",
+        DeviceObservedState::Unavailable,
+        1,
+    );
+    init.diagnostic = Some(trail_device::PhysicalDeviceDiagnostic::DeviceDisconnected.diagnostic());
+    init.presence = Some(trail_device::DevicePresence::Disconnected);
+    init.is_known = true;
+    init.last_seen_milliseconds = Some(1_795_400_000_000);
+    init.last_transport = Some(trail_device::DeviceTransport::Network);
+    let phone = DeviceDescriptor::new(init).expect("a valid descriptor");
+    let usage = HashMap::from([(
+        phone.device_id.clone(),
+        DeviceUsageProjection {
+            usage: trail_runtime::DeviceUsage::new(trail_runtime::DeviceUsageState::Reconnecting, true),
+            clients: Vec::new(),
+        },
+    )]);
+    let context = DeviceListContext { usage: Some(&usage), ..DeviceListContext::default() };
+    let snapshot = DeviceDiscoverySnapshot::new(vec![phone], Vec::new());
+    let list = to_json(&device_list(&snapshot, &context, "c", ProtocolVersion::CURRENT).expect("a list"));
+    assert_eq!(list["devices"][0]["displayState"], "reconnecting");
+}
+
+#[test]
+fn the_use_and_release_responses_carry_the_device_usage_and_released_flag() {
+    let phone = id(DeviceNamespace::IosDevice, "00008150-001A2B3C4D5E6F70");
+    let projection = DeviceUsageProjection {
+        usage: trail_runtime::DeviceUsage::new(trail_runtime::DeviceUsageState::InUse, true),
+        clients: Vec::new(),
+    };
+
+    let used = to_json(&device_use(&phone, &projection, "c", ProtocolVersion::CURRENT));
+    assert_eq!(used["deviceId"], phone.as_str());
+    assert_eq!(used["usage"]["state"], "inUse");
+    assert_eq!(used["usage"]["requested"], true);
+
+    let released = to_json(&device_use_release(&phone, false, "c", ProtocolVersion::CURRENT));
+    assert_eq!(released["deviceId"], phone.as_str());
+    assert_eq!(released["released"], false);
+}
+
+#[test]
+fn a_visual_only_wait_maps_its_policy_baseline_and_result_without_semantic_evidence() {
+    use trail_runtime::{
+        PlatformVisualSample, ScreenPixelSize, ScreenStreamEpoch, SynchronizationMode, SynchronizationResult,
+        SynchronizationSignal, SynchronizationTerminal, SynchronizationTiming, VisualObservation,
+        visual_observation_limits,
+    };
+    let device_id = id(DeviceNamespace::IosSimulator, "daemon-visual-device");
+    let fingerprint = "b".repeat(64);
+    let wire = from_json(json!({
+        "deviceId": device_id.as_str(),
+        "clientKind": "test",
+        "clientInstanceId": "daemon-visual-tests",
+        "policy": {
+            "mode": "settled",
+            "signal": "visual",
+            "timeoutMilliseconds": 500,
+            "pollIntervalMilliseconds": 10,
+            "quietWindowMilliseconds": 20,
+            "visualDifferenceThresholdPermille": 37
+        },
+        "visualBaseline": {
+            "deviceId": device_id.as_str(),
+            "sessionId": "session-r5",
+            "generation": 3,
+            "mutationSequence": 8,
+            "epoch": 2,
+            "sequence": 4,
+            "fingerprint": fingerprint
+        }
+    }));
+
+    let request = synchronization_wait_request(&wire).expect("a wait");
+    assert_eq!(request.application_id, None);
+    assert_eq!(request.policy.signal, SynchronizationSignal::Visual);
+    assert_eq!(request.policy.visual_difference_threshold_permille, 37);
+    assert!(request.baseline.is_none());
+    assert_eq!(request.visual_baseline.as_ref().map(|baseline| baseline.sequence), Some(4));
+
+    let geometry = ScreenGeometry::new(
+        ScreenRect::new(0.0, 0.0, 320.0, 640.0).unwrap(),
+        Some(ScreenPixelSize::new(320, 640).unwrap()),
+        1.0,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let sample = PlatformVisualSample::new(
+        ScreenStreamEpoch::new(2).unwrap(),
+        5,
+        100,
+        geometry,
+        vec![0xCC; visual_observation_limits::SAMPLE_BYTE_COUNT],
+    )
+    .unwrap();
+    let mut result = SynchronizationResult::new(
+        SynchronizationMode::Settled,
+        SynchronizationTerminal::Settled,
+        SynchronizationTiming {
+            first_change_nanoseconds: Some(100),
+            settle_nanoseconds: Some(300),
+            total_nanoseconds: 300,
+        },
+    );
+    result.signal = SynchronizationSignal::Visual;
+    result.changed = true;
+    result.observation_count = 3;
+    result.visual_baseline = request.visual_baseline.clone();
+    result.terminal_visual_observation = Some(VisualObservation::new(sample, device_id, "session-r5", 3, 9));
+
+    let response = to_json(
+        &synchronization_wait_response(
+            &result,
+            "corr-visual",
+            ProtocolVersion::CURRENT,
+            trail_api::PerceptionProjection::Canonical,
+        )
+        .expect("a response"),
+    );
+    assert_eq!(response["result"]["signal"], "visual");
+    assert!(response["result"].get("baseline").is_none());
+    assert!(response["result"].get("terminalSnapshot").is_none());
+    assert_eq!(response["result"]["visualBaseline"]["fingerprint"], fingerprint);
+    assert_eq!(response["result"]["terminalVisualObservation"]["sequence"], 5);
+}
+
+#[test]
+fn an_interrupted_settle_maps_without_evidence_and_a_settled_one_still_needs_it() {
+    use trail_runtime::{SynchronizationMode, SynchronizationResult, SynchronizationTerminal, SynchronizationTiming};
+    let timing =
+        SynchronizationTiming { first_change_nanoseconds: None, settle_nanoseconds: None, total_nanoseconds: 10 };
+    let respond = |result: &SynchronizationResult| {
+        synchronization_wait_response(
+            result,
+            "corr-interrupted",
+            ProtocolVersion::CURRENT,
+            trail_api::PerceptionProjection::Canonical,
+        )
+    };
+
+    // The action happened and nothing was observed: the generation retired after dispatch.
+    let mut interrupted =
+        SynchronizationResult::new(SynchronizationMode::Settled, SynchronizationTerminal::Failed, timing);
+    interrupted.failure_code = Some(TrailErrorCode::SessionStale);
+    let response = to_json(&respond(&interrupted).expect("a response"));
+    assert_eq!(response["result"]["terminal"], "failed");
+    assert!(response["result"].get("baseline").is_none());
+    assert!(response["result"].get("terminalSnapshot").is_none());
+
+    // The guarantee for a result that claims to have settled stays.
+    let mut unproven =
+        SynchronizationResult::new(SynchronizationMode::Settled, SynchronizationTerminal::Settled, timing);
+    unproven.changed = true;
+    unproven.observation_count = 2;
+    assert!(respond(&unproven).is_err());
+}
+
+#[test]
+fn whether_a_touch_reaches_the_reader_crosses_the_wire_and_stays_absent_when_unknown() {
+    let mut state = trail_runtime::ScreenReaderState::new(true, trail_runtime::ScreenReaderKind::VoiceOver);
+    let plain = to_json(&screen_reader_state(&state));
+    assert!(plain.get("touchReachesReader").is_none());
+
+    state.touch_reaches_reader = Some(false);
+    let bypassed = to_json(&screen_reader_state(&state));
+    assert_eq!(bypassed["touchReachesReader"], false);
+    assert_eq!(bypassed["enabled"], true);
+}
+
+#[test]
+fn a_pose_can_be_held_another_way_and_without_it_keeps_its_own() {
+    use trail_runtime::DevicePhysicalOrientation;
+    let held = device_fold_change_request(&fold_request(json!({"pose": "book", "orientation": "landscapeLeft"})))
+        .expect("a held pose");
+    assert_eq!(held.orientation, Some(DevicePhysicalOrientation::LandscapeLeft));
+    let own = device_fold_change_request(&fold_request(json!({"pose": "book"}))).expect("a pose");
+    assert_eq!(own.orientation, DevicePose::Book.preset().orientation);
+}
+
+#[test]
+fn screen_info_carries_the_display_and_a_fold_receipt_carries_both_states() {
+    use trail_device::{DeviceFoldReceipt, DeviceFoldState};
+    use trail_runtime::{DevicePhysicalOrientation, DevicePosture, ScreenDisplay, ScreenInfo, ScreenPixelSize};
+    let device_id = id(DeviceNamespace::IosSimulator, "duo");
+    let display =
+        ScreenDisplay::new(3, 2, Some(DevicePosture::Unfolded), ScreenPixelSize::new(2006, 2852).unwrap(), 1).unwrap();
+    let geometry = ScreenGeometry::new(
+        ScreenRect::new(0.0, 0.0, 2852.0 / 3.0, 2006.0 / 3.0).unwrap(),
+        Some(ScreenPixelSize::new(2852, 2006).unwrap()),
+        3.0,
+        None,
+        Some(display),
+        None,
+    )
+    .unwrap();
+    let info = ScreenInfo::new(device_id.clone(), geometry, "session-1", 1, 1).unwrap();
+    let wire = to_json(&screen_info(&info, "corr-1", ProtocolVersion::CURRENT).expect("screen info"));
+    let display = &wire["geometry"]["display"];
+    assert_eq!(display["identifier"], 3);
+    assert_eq!(display["posture"], "unfolded");
+    assert_eq!(display["contentRotation"], 1);
+    assert_eq!(display["nativePixelSize"]["width"], 2006);
+
+    let poses = [DevicePose::Closed, DevicePose::Laptop, DevicePose::Book, DevicePose::Open];
+    let receipt = DeviceFoldReceipt {
+        device_id: device_id.clone(),
+        session_id: "session-1".to_owned(),
+        generation: 1,
+        sequence: 1,
+        before: DeviceFoldState::new(DevicePosture::Folded, None, 1, 2, None, &poses).unwrap(),
+        after: DeviceFoldState::new(
+            DevicePosture::Unfolded,
+            Some(110.0),
+            3,
+            2,
+            Some(DevicePhysicalOrientation::LandscapeLeft),
+            &poses,
+        )
+        .unwrap(),
+        duration_nanoseconds: 2_000_000,
+    };
+    let wire = to_json(&device_fold_change(&receipt, "corr-1", ProtocolVersion::CURRENT).expect("a receipt"));
+    assert_eq!(wire["before"]["posture"], "folded");
+    assert!(wire["before"].get("hingeAngleDegrees").is_none());
+    assert_eq!(wire["after"]["posture"], "unfolded");
+    assert_eq!(wire["after"]["hingeAngleDegrees"].as_f64(), Some(110.0));
+    assert_eq!(wire["after"]["orientation"], "landscapeLeft");
+    assert_eq!(wire["durationMilliseconds"], 2);
+}

@@ -214,3 +214,17 @@ fn is_whitespace(character: char) -> bool {
 fn is_whitespace_or_newline(character: char) -> bool {
     is_whitespace(character) || matches!(u32::from(character), 0xA..=0xD | 0x85 | 0x2028 | 0x2029)
 }
+
+#[cfg(test)]
+mod reverse_target_tests {
+    use super::*;
+
+    #[test]
+    fn reverse_names_for_ipv4_and_ipv6() {
+        let name = |address: &str| LocalNetworkDeviceName::reverse_target(address).map(|(name, _)| name);
+        assert_eq!(name("192.0.2.104").as_deref(), Some("104.2.0.192.in-addr.arpa."));
+        assert_eq!(name("::ffff:10.0.0.2").as_deref(), Some("2.0.0.10.in-addr.arpa."));
+        assert_eq!(name("127.0.0.1"), None);
+        assert!(name("fe80::1%en0").is_some_and(|name| name.ends_with(".ip6.arpa.")));
+    }
+}

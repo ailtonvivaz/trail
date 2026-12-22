@@ -517,11 +517,9 @@ async fn reading_the_simulator_microphone_driver_does_not_wait_for_android_disco
         None,
     ));
     let ios = Arc::new(FakeSessionAdapter::new(Vec::new()));
-    let runtime = DaemonRuntimeService::new(DaemonRuntimeServiceConfiguration::new(
-        "boot",
-        vec![android.clone(), ios.clone()],
-    ))
-    .unwrap();
+    let runtime =
+        DaemonRuntimeService::new(DaemonRuntimeServiceConfiguration::new("boot", vec![android.clone(), ios.clone()]))
+            .unwrap();
     let directory = tempfile::tempdir().unwrap();
     let mut configuration =
         DaemonApplicationConfiguration::new(runtime, directory.path().join("data"), directory.path().join("cache"));

@@ -8,7 +8,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use time::OffsetDateTime;
 use trail_client::session_device_selector;
+use trail_client_models::Timestamp;
 
 use crate::arguments::{TrailMcpArgumentError, decode};
 use crate::client::TrailMcpClient;
@@ -211,6 +213,13 @@ impl ToolHandler for SplitHandler {
 /// `output` as structured content. The client's models write their dates as ISO 8601 themselves.
 pub fn structured<T: Serialize>(output: &T) -> Result<Value, ToolFailure> {
     serde_json::to_value(output).map_err(|_| ToolFailure::Unexpected("EncodingError"))
+}
+
+/// A date of an output schema that declares it as a number: seconds since 2001-01-01 in UTC.
+pub fn reference_seconds(at: Timestamp) -> Value {
+    const REFERENCE_UNIX_SECONDS: i64 = 978_307_200;
+    let seconds = (at.0 - OffsetDateTime::UNIX_EPOCH).as_seconds_f64() - REFERENCE_UNIX_SECONDS as f64;
+    if seconds.fract() == 0.0 { Value::from(seconds as i64) } else { Value::from(seconds) }
 }
 
 /// A successful answer: the structure the agent reads, and one line about it.

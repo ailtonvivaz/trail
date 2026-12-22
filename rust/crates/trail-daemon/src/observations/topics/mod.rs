@@ -4,6 +4,7 @@
 mod applications;
 mod camera;
 mod captures;
+mod command_link;
 mod crashes;
 mod device_topic;
 mod devices;
@@ -25,6 +26,7 @@ use std::time::Duration;
 
 use trail_api::ProtocolVersion;
 use trail_base::{EventStream, TrailError, TrailErrorCode};
+use trail_client::installation::TrailCommandLink;
 use trail_daemon_application::DaemonApplication;
 use trail_stream::ObservationTopicClass;
 
@@ -46,6 +48,7 @@ pub(super) fn topics(application: &Arc<DaemonApplication>) -> Vec<ObservationTop
     vec![
         devices::devices(application),
         devices::sessions(application),
+        applications::application_context(application),
         crashes::crashes(application),
         screen::perception(application),
         screen::accessibility_tree(application),
@@ -73,6 +76,7 @@ pub(super) fn topics(application: &Arc<DaemonApplication>) -> Vec<ObservationTop
         devices::host_readiness(application),
         settings::toolsets(application),
         settings::network_sharing(application),
+        command_link::command_link(TrailCommandLink::current()),
         applications::applications(application),
         tools::regional(application),
         posture::rotation_lock(application),

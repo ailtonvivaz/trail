@@ -334,13 +334,8 @@ async fn a_device_changed_once_while_the_directory_is_busy_still_reaches_its_fee
         let (a, b, busy, last) = (named("DIR-A"), named("DIR-B"), named("DIR-BUSY"), named("DIR-LAST"));
         let devices = [&a, &b, &busy, &last]
             .map(|id| {
-                let mut init = DeviceDescriptorInit::new(
-                    id.clone(),
-                    id.as_str(),
-                    "iOS Test",
-                    DeviceObservedState::Started,
-                    1,
-                );
+                let mut init =
+                    DeviceDescriptorInit::new(id.clone(), id.as_str(), "iOS Test", DeviceObservedState::Started, 1);
                 init.boot_identity = Some(format!("boot-{id}"));
                 DeviceDescriptor::new(init).unwrap()
             })
