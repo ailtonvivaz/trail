@@ -565,9 +565,11 @@ package actor AndroidScreenReaderRestoreStore {
     }
 
     func preserveIfAbsent(_ settings: AndroidTalkBackSettings, for deviceID: DeviceID) async throws {
-        if originals[deviceID] == nil, let persisted = try await persistence?.load(deviceID) {
+        if originals[deviceID] == nil, var persisted = try await persistence?.load(deviceID) {
             // A record an earlier daemon left (its restore failed): still the state before Trail,
-            // now this daemon's to put back.
+            // now this daemon's to put back. One saved without a volume takes the one read now,
+            // which that daemon never changed.
+            if persisted.speechVolume == nil { persisted.speechVolume = settings.speechVolume }
             originals[deviceID] = persisted
             try await persistence?.save(persisted, for: deviceID)
         }
