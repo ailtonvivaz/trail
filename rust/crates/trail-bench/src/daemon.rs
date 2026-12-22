@@ -82,6 +82,32 @@ pub async fn rest(home: &Path, samples: usize, path: &str) -> Result<(), String>
     Ok(())
 }
 
+/// One operation with a JSON body. Each `{uuid}` of the body is a new one in every request, for the
+/// operations that take the id of the call.
+pub async fn post(home: &Path, samples: usize, path: &str, body: &str) -> Result<(), String> {
+    let endpoint = Endpoint::in_home(home)?;
+    let mut connection = Connection::open(&endpoint).await?;
+    let mut measured = Samples::default();
+    let mut bytes = 0;
+    for index in 0..samples + 3 {
+        let body = body.replace("{uuid}", &uuid::Uuid::new_v4().to_string());
+        let request = Request::authorized("POST", path, &endpoint).json(body.as_bytes());
+        let began = Instant::now();
+        let response = connection.send(&request).await?;
+        let elapsed = began.elapsed();
+        if response.status != 200 {
+            let answer = String::from_utf8_lossy(&response.body);
+            return Err(format!("{path} answered {}: {answer}", response.status));
+        }
+        bytes = response.body.len();
+        if index >= 3 {
+            measured.push(elapsed);
+        }
+    }
+    measured.report(&format!("POST {path}"), 0, &format!("{bytes} bytes"));
+    Ok(())
+}
+
 pub async fn ping(home: &Path, samples: usize) -> Result<(), String> {
     let endpoint = Endpoint::in_home(home)?;
     let mut request =

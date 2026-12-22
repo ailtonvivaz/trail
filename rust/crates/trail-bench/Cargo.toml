@@ -15,6 +15,7 @@ trail-android-runner.workspace = true
 trail-base.workspace = true
 trail-conformance = { path = "../trail-conformance" }
 trail-runtime.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true
