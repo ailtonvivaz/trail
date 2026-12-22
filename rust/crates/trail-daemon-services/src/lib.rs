@@ -46,6 +46,7 @@ mod screen_stream_controller;
 mod screen_stream_interactive_command;
 mod screen_stream_pointer_controller;
 mod session_hold_controller;
+mod shared_ios_device_list;
 mod state_errors;
 mod text;
 
@@ -65,7 +66,7 @@ pub use daemon_capture_manifest::*;
 pub use daemon_capture_media::{
     CaptureFoldPanel, CaptureFoldPose, CaptureImageScene, CaptureMediaCodec, CaptureMediaError, CaptureShell,
     CaptureShellLayer, CaptureShellRole, CaptureStillnessSegment, CaptureStyle, CaptureVideoAudio, CaptureVideoSegment,
-    CaptureVideoSource, DaemonCaptureMedia,
+    CaptureVideoSource, DaemonCaptureMedia, PlainVideoExport,
 };
 pub use daemon_capture_settings_store::{CaptureSettings, CaptureSettingsState, DaemonCaptureSettingsStore};
 pub use daemon_capture_store::DaemonCaptureStore;
@@ -116,3 +117,4 @@ pub use physical_device_preferences_controller::{
 pub use screen_stream_controller::{ScreenStreamController, ScreenStreamIdentity};
 pub use screen_stream_interactive_command::ScreenStreamInteractiveCommand;
 pub use session_hold_controller::SessionHoldController;
+pub use shared_ios_device_list::{SharedIosDevice, SharedIosDeviceList, SharedListRecordingKnownDeviceStore};

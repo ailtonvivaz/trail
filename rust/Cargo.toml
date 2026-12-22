@@ -54,6 +54,7 @@ trail-ios-toolchain = { path = "crates/trail-ios-toolchain" }
 trail-daemon-application = { path = "crates/trail-daemon-application" }
 trail-daemon-operations = { path = "crates/trail-daemon-operations" }
 trail-daemon-runtime = { path = "crates/trail-daemon-runtime" }
+trail-fold-drawing = { path = "crates/trail-fold-drawing" }
 trail-ios-accessibility = { path = "crates/trail-ios-accessibility" }
 trail-ios-applications = { path = "crates/trail-ios-applications" }
 trail-ios-core-device = { path = "crates/trail-ios-core-device" }
@@ -69,6 +70,10 @@ trail-ios-shared = { path = "crates/trail-ios-shared" }
 trail-ios-simulator = { path = "crates/trail-ios-simulator" }
 trail-ios-simulator-tools = { path = "crates/trail-ios-simulator-tools" }
 trail-ios-stream = { path = "crates/trail-ios-stream" }
+trail-location-maps = { path = "crates/trail-location-maps" }
+trail-media-drawing = { path = "crates/trail-media-drawing" }
+trail-media-sound = { path = "crates/trail-media-sound" }
+trail-media-video = { path = "crates/trail-media-video" }
 trail-network-path = { path = "crates/trail-network-path" }
 trail-videotoolbox = { path = "crates/trail-videotoolbox" }
 trail-screen-recording = { path = "crates/trail-screen-recording" }

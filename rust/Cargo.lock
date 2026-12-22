@@ -1935,6 +1935,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-core-location"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca347214e24bc973fc025fd0d36ebb179ff30536ed1f80252706db19ee452009"
+dependencies = [
+ "block2",
+ "objc2",
+ "objc2-foundation",
+]
+
+[[package]]
 name = "objc2-core-media"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2022,6 +2033,19 @@ dependencies = [
  "bitflags 2.13.2",
  "objc2",
  "objc2-core-foundation",
+]
+
+[[package]]
+name = "objc2-map-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "579edede1c244621cd8229b70ea6e20e6ec3bab5a74afdfd494b446b681e1e64"
+dependencies = [
+ "bitflags 2.13.2",
+ "block2",
+ "objc2",
+ "objc2-core-location",
+ "objc2-foundation",
 ]
 
 [[package]]
@@ -4215,6 +4239,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-fold-drawing"
+version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "image",
+ "libc",
+ "serde",
+ "serde_json",
+ "tokio",
+ "trail-base",
+ "trail-daemon-services",
+ "trail-logging",
+ "trail-media-video",
+]
+
+[[package]]
 name = "trail-host"
 version = "0.4.0"
 dependencies = [
@@ -4681,6 +4721,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-location-maps"
+version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "block2",
+ "dispatch2",
+ "objc2",
+ "objc2-core-location",
+ "objc2-foundation",
+ "objc2-map-kit",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "trail-ios-toolchain",
+ "trail-location",
+ "trail-logging",
+]
+
+[[package]]
 name = "trail-logging"
 version = "0.4.0"
 dependencies = [
@@ -4717,6 +4778,84 @@ dependencies = [
  "trail-support-export",
  "unicode-segmentation",
  "uuid",
+]
+
+[[package]]
+name = "trail-media-drawing"
+version = "0.4.0"
+dependencies = [
+ "image",
+ "objc2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-image",
+ "objc2-core-video",
+ "objc2-foundation",
+ "objc2-image-io",
+ "serde",
+ "serde_json",
+ "trail-daemon-services",
+ "trail-ios-toolchain",
+ "trail-logging",
+ "trail-runtime",
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "trail-media-sound"
+version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "block2",
+ "bytes",
+ "libc",
+ "objc2",
+ "objc2-av-foundation",
+ "objc2-avf-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation",
+ "tempfile",
+ "tokio",
+ "trail-android-stream",
+ "trail-base",
+ "trail-daemon-services",
+ "trail-ios-toolchain",
+ "trail-logging",
+ "trail-runtime",
+ "trail-screen-recording",
+]
+
+[[package]]
+name = "trail-media-video"
+version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "block2",
+ "image",
+ "objc2",
+ "objc2-av-foundation",
+ "objc2-avf-audio",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation",
+ "objc2-video-toolbox",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "trail-android-tools",
+ "trail-base",
+ "trail-daemon-services",
+ "trail-ios-toolchain",
+ "trail-logging",
+ "trail-media-drawing",
+ "trail-media-sound",
+ "trail-runtime",
+ "trail-tools",
 ]
 
 [[package]]

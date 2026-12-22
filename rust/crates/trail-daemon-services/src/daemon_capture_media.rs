@@ -17,7 +17,8 @@ use trail_runtime::{
 use crate::daemon_capture_format::DaemonCaptureFormat;
 use crate::daemon_capture_manifest::{
     DaemonCaptureAspect, DaemonCaptureColor, DaemonCaptureExport, DaemonCaptureExportOptions, DaemonCaptureFrameArt,
-    DaemonCaptureKind, DaemonCaptureManifest, DaemonCapturePreview, DaemonCaptureView, DaemonVideoCodec,
+    DaemonCaptureKind, DaemonCaptureManifest, DaemonCapturePreview, DaemonCaptureVideo, DaemonCaptureView,
+    DaemonVideoCodec,
 };
 use crate::daemon_capture_store::DaemonCaptureStore;
 
@@ -181,6 +182,20 @@ pub struct CaptureVideoSource {
     pub time_map: Option<VideoTimeMap>,
 }
 
+/// A single-display video to export without frame.
+pub struct PlainVideoExport {
+    pub capture_id: String,
+    pub video: DaemonCaptureVideo,
+    pub directory: PathBuf,
+    pub codec: DaemonVideoCodec,
+    /// A physical iPhone records its native portrait panel.
+    pub rotate_by_held_orientation: bool,
+    pub captions: Vec<ScreenVideoCaption>,
+    pub time_map: Option<VideoTimeMap>,
+    pub file: PathBuf,
+    pub progress: Arc<dyn Fn(f64) + Send + Sync>,
+}
+
 /// One segment file read for its still stretches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CaptureStillnessSegment {
@@ -242,6 +257,9 @@ pub trait CaptureMediaCodec: Send + Sync {
         file: &Path,
         progress: Arc<dyn Fn(f64) + Send + Sync>,
     ) -> Result<(), CaptureMediaError>;
+
+    /// Writes the video without frame: the screen upright, as the interface draws it.
+    async fn export_plain_video(&self, export: PlainVideoExport) -> TrailResult<DaemonCaptureExport>;
 
     /// The size of a written video; `(0, 0)` when unreadable.
     async fn video_size(&self, file: &Path) -> (i64, i64);
