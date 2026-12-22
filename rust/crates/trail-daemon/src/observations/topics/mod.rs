@@ -79,6 +79,7 @@ pub(super) fn topics(application: &Arc<DaemonApplication>) -> Vec<ObservationTop
         command_link::command_link(TrailCommandLink::current()),
         applications::applications(application),
         tools::regional(application),
+        tools::simulator_services(application),
         posture::rotation_lock(application),
         pairings::device_pairings(application),
         settings::physical_device_preferences(application),

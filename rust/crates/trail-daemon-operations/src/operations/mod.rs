@@ -25,6 +25,7 @@ mod scenarios;
 mod sessions;
 mod settings;
 mod simulation;
+mod simulator_profile;
 mod tools;
 
 use std::collections::HashMap;
@@ -89,6 +90,7 @@ impl OperationTable {
             sessions::OPERATIONS,
             settings::OPERATIONS,
             simulation::OPERATIONS,
+            simulator_profile::OPERATIONS,
             tools::OPERATIONS,
         ]
         .into_iter()

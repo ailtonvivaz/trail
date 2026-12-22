@@ -12,3 +12,5 @@ pub(crate) mod network_events;
 pub(crate) mod network_traffic;
 pub(crate) mod platform_setup;
 pub(crate) mod scenario_runs;
+pub(crate) mod session_companions;
+pub(crate) mod simulator_profile;

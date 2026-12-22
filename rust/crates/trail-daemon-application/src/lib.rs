@@ -28,6 +28,7 @@ pub use features::platform_setup::{
     SystemPlatformSetupClock,
 };
 pub use features::scenario_runs::{ScenarioRunSelector, ScenarioRunStart};
+pub use features::simulator_profile::DaemonSimulatorProfileController;
 mod platform_signals;
 
 pub use daemon_application::*;

@@ -57,6 +57,16 @@ done
 
 if [[ -n "$RUST_TRAILD" ]]; then
   install -m 755 "$RUST_TRAILD" "$DESTINATION_DIR/traild"
+  # The library that draws foldables in 3D (scripts/build-fold-drawing.sh puts it beside the daemon).
+  # Without it the daemon answers that the 3D model cannot be drawn.
+  FOLD_DRAWING="$(dirname "$RUST_TRAILD")/libTrailFoldDrawing.dylib"
+  if [[ -f "$FOLD_DRAWING" ]]; then
+    FRAMEWORKS_DIR="$TARGET_BUILD_DIR/${FRAMEWORKS_FOLDER_PATH:?FRAMEWORKS_FOLDER_PATH is required}"
+    mkdir -p "$FRAMEWORKS_DIR"
+    install -m 755 "$FOLD_DRAWING" "$FRAMEWORKS_DIR/"
+  else
+    echo "warning: no libTrailFoldDrawing.dylib beside $RUST_TRAILD; foldables are not drawn in 3D" >&2
+  fi
   HELPERS+=(rust:traild)
 fi
 

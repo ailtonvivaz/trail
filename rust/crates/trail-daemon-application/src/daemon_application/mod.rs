@@ -47,7 +47,8 @@ use trail_daemon_services::{
 };
 use trail_device::{
     DeviceDiscoverySnapshot, HostReadinessReport, ObservationPollException, PlatformSetupProvider,
-    SystemAudioPermission, SystemAudioRecordingIntent, WirelessOnPlugPolicy,
+    SimulatorProfileConfiguring, SimulatorProfileOperating, StaticSimulatorProfileConfiguration, SystemAudioPermission,
+    SystemAudioRecordingIntent, WirelessOnPlugPolicy,
 };
 use trail_location::LocationGeoService;
 use trail_logging::{Area, LogValue, Logger};
@@ -56,7 +57,9 @@ use trail_network::{
     NetworkSharingServiceConfiguration,
 };
 use trail_runtime::{ScreenReaderState, SessionSnapshot};
-use trail_tools::{MicrophoneController, MicrophoneHooks, MicrophoneProvider, MicrophoneSelection};
+use trail_tools::{
+    MicrophoneController, MicrophoneHooks, MicrophoneProvider, MicrophoneSelection, SessionGenerationCompanion,
+};
 use trail_wire::DaemonHealthSnapshot;
 
 pub use screen_streams::{UnavailableWatchStreamRelay, WatchOpenError, WatchStreamRelay};
@@ -74,6 +77,8 @@ use crate::features::network_events::NetworkEvents;
 use crate::features::network_traffic::{DaemonNetworkTrafficController, NetworkTraffic, NetworkTrafficConfiguration};
 use crate::features::platform_setup::PlatformSetup;
 use crate::features::scenario_runs::ScenarioRuns;
+use crate::features::session_companions::SessionCompanions;
+use crate::features::simulator_profile::DaemonSimulatorProfileController;
 use crate::{
     DaemonCameraController, DaemonFeature, DaemonMicrophoneDriverControlling, DeviceDriverDirectory, DeviceOccupants,
     PlatformSetupDiskSpace, PlatformSetupNetworkMonitoring, PlatformSetupService, PlatformSetupServiceConfiguration,
@@ -193,6 +198,8 @@ pub struct DaemonApplicationConfiguration {
     pub network_event_broker: Arc<NetworkEventBroker>,
     /// The parts of the daemon that keep devices busy.
     pub features: Vec<Arc<dyn DaemonFeature>>,
+    /// Passive work bound to the Session generations of a device namespace.
+    pub session_generation_companions: Vec<Arc<dyn SessionGenerationCompanion>>,
     /// Signals beyond the device catalog after which the host readiness may read differently.
     pub readiness_changes: Vec<ChangeSignal<()>>,
     /// The observations that still read on a timer, for the readiness report.
@@ -203,6 +210,10 @@ pub struct DaemonApplicationConfiguration {
     pub microphone_provider: Option<Arc<dyn MicrophoneProvider>>,
     /// The host's Trail Microphone driver; `None` on a host without it.
     pub microphone_driver: Option<Arc<dyn DaemonMicrophoneDriverControlling>>,
+    /// How Trail runs iOS Simulators; by default a host with no profile store.
+    pub simulator_profile_store: Arc<dyn SimulatorProfileConfiguring>,
+    /// The platform that applies a profile; `None` on a host without iOS Simulators.
+    pub simulator_profile_operations: Option<Arc<dyn SimulatorProfileOperating>>,
     /// One per platform that can be set up from the daemon (`/v0/platform-setup`).
     pub platform_setup_providers: Vec<Arc<dyn PlatformSetupProvider>>,
     /// Whether the host is online; `None` where nothing tells.
@@ -233,11 +244,14 @@ impl DaemonApplicationConfiguration {
             location_geo: Arc::new(UnavailableLocationGeoService),
             network_event_broker: Arc::new(NetworkEventBroker::new()),
             features: Vec::new(),
+            session_generation_companions: Vec::new(),
             readiness_changes: Vec::new(),
             poll_exceptions: Vec::new(),
             host_camera_devices: None,
             microphone_provider: None,
             microphone_driver: None,
+            simulator_profile_store: Arc::new(StaticSimulatorProfileConfiguration::default()),
+            simulator_profile_operations: None,
             platform_setup_providers: Vec::new(),
             platform_setup_network: None,
             platform_setup_disk_space: Arc::new(|| None),
@@ -269,6 +283,7 @@ pub struct DaemonApplication {
     camera: Arc<DaemonCameraController>,
     microphone: MicrophoneParts,
     scenario_runs: Arc<ScenarioRuns>,
+    simulator_profile: DaemonSimulatorProfileController,
     platform_setup: PlatformSetupService,
     /// Who uses each device (`deviceDrivers` topic and its REST twin).
     device_drivers: Arc<DeviceDriverDirectory>,
@@ -320,11 +335,14 @@ impl DaemonApplication {
             network_event_broker,
             capture_media_codec,
             mut features,
+            session_generation_companions,
             mut readiness_changes,
             poll_exceptions,
             host_camera_devices,
             microphone_provider,
             microphone_driver,
+            simulator_profile_store,
+            simulator_profile_operations,
             platform_setup_providers,
             platform_setup_network,
             platform_setup_disk_space,
@@ -332,6 +350,7 @@ impl DaemonApplication {
         } = configuration;
         let action_batches = Arc::new(ActionBatches::new(stream_clock.clone()));
         features.push(action_batches.clone());
+        features.push(Arc::new(SessionCompanions::new(runtime.clone(), session_generation_companions)));
         let crashes = Arc::new(Crashes::new(crash_evidence_providers, &product_data_directory, &runtime));
         features.push(crashes.clone());
         let location = Arc::new(Location::new(runtime.clone(), location_geo, &product_data_directory));
@@ -369,6 +388,11 @@ impl DaemonApplication {
         features.push(Arc::new(Microphone(microphone.sessions.clone())));
         let scenario_runs = Arc::new(ScenarioRuns::new(runtime.clone(), stream_clock.clone(), &product_data_directory));
         features.push(scenario_runs.clone());
+        let simulator_profile = DaemonSimulatorProfileController::new(
+            simulator_profile_store,
+            simulator_profile_operations,
+            stream_clock.clone(),
+        );
         let mut setup = PlatformSetupServiceConfiguration::new(&product_data_directory);
         setup.providers = platform_setup_providers;
         setup.network = platform_setup_network;
@@ -398,6 +422,7 @@ impl DaemonApplication {
             camera,
             microphone,
             scenario_runs,
+            simulator_profile,
             platform_setup,
             device_frames: DaemonDeviceFrameStore::new(device_frame_cache_directory),
             device_models: DaemonDeviceModelStore::new(device_model_source),
@@ -461,6 +486,11 @@ impl DaemonApplication {
     /// What the person chose for Captures (`capture-settings.json`).
     pub fn capture_settings(&self) -> &DaemonCaptureSettingsStore {
         &self.capture_settings
+    }
+
+    /// How Trail runs iOS Simulators.
+    pub fn simulator_profile(&self) -> &DaemonSimulatorProfileController {
+        &self.simulator_profile
     }
 
     /// Which toolsets are enabled (`toolsets.json`), identically from every surface.

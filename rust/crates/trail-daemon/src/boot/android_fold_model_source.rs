@@ -15,7 +15,6 @@ static LOG: Logger = Logger::new(Area::Daemon, "device-model");
 
 /// An Android Emulator fold's model is built by the client from its AVD skin art: the daemon packs
 /// that art into `cache_directory` and serves the package, so every client draws it the same way.
-/// The foldable iPhone's model is the iOS provider's to serve.
 pub struct AndroidFoldModelSource {
     pub sources: AndroidFoldArtSources,
     pub cache_directory: PathBuf,

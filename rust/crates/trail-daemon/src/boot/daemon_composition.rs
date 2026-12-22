@@ -16,31 +16,46 @@ use trail_android_emulator::{
     AndroidEmulatorAdapter, AndroidEmulatorAdapterHost, AndroidEmulatorConfiguration, AndroidFoldArtSources,
 };
 use trail_android_setup::{AndroidPlatformSetupProvider, system_free_disk_bytes};
-use trail_android_tools::{AndroidDevicePlatform, AndroidEmulatorMicrophoneProvider, AndroidEmulatorPlatform};
-use trail_base::{DeviceNamespace, OwnedTask, SharedClock, TrailResult};
-use trail_daemon_application::{DaemonApplication, DaemonApplicationConfiguration};
+use trail_android_tools::{
+    AndroidDevicePlatform, AndroidEmulatorMicrophoneProvider, AndroidEmulatorPlatform, MicrophoneRenderer,
+};
+use trail_base::{Buffering, DeviceNamespace, EventStream, OwnedTask, SharedClock, TrailResult, event_stream};
+use trail_daemon_application::{DaemonApplication, DaemonApplicationConfiguration, PlatformSetupNetworkMonitoring};
 use trail_daemon_operations::{OperationServices, OperationTable};
 use trail_daemon_runtime::{
     DaemonDeviceCatalogChanges, DaemonRuntimeService, DaemonRuntimeServiceConfiguration, RuntimeLifecycleLogSink,
 };
 use trail_daemon_services::{
     DaemonCrashEvidenceProvider, FileDeviceOwnershipRegistry, FileDeviceOwnershipRegistryConfiguration,
-    FileKnownDeviceStore, FilePhysicalDevicePreferencesStore, PhysicalDevicePreferencesController,
+    FileKnownDeviceStore, FilePhysicalDevicePreferencesStore, PhysicalDevicePreferencesController, SharedIosDeviceList,
+    SharedListRecordingKnownDeviceStore,
 };
 use trail_device::{
     DeviceDiscoveryProvider, DeviceObservedState, FileDeviceRestoreLedger, HostDiskSpace, LocalNetworkIntent,
     WirelessOnPlugPolicy,
 };
-use trail_host::paths::{TrailPaths, adb_server_record_file, current_executable, device_owners_directory, user_home};
+use trail_host::paths::{
+    TrailPaths, adb_server_record_file, current_executable, device_owners_directory, shared_ios_device_list_file,
+    user_home,
+};
 use trail_ios::{IosProvider, IosProviderConfiguration};
 use trail_logging::{Area, LogValue, Logger};
 use trail_remote::{RemoteAccessService, RemoteAccessServiceOptions, RemoteListenerControlling};
+use trail_screen_recording::ScreenVideoSoundFiles;
 use trail_session::SessionAdapter;
 use trail_stream::{SpawnLedger, SpawnLedgerReporter};
+#[cfg(not(target_os = "macos"))]
+use trail_tools::HostMicrophone;
 use trail_tools::{MicrophoneProvider, MicrophoneProviders, ToolProvider};
 use trail_videotoolbox::VideoToolboxH264EncoderFactory;
 
 use super::android_fold_model_source::AndroidFoldModelSource;
+#[cfg(target_os = "macos")]
+use super::ios_device_platform::{IosDevicePlatform, IosDevicePlatformParts};
+#[cfg(target_os = "macos")]
+use super::ios_platform::{self, IosPlatform, MacMicrophoneRenderer};
+#[cfg(target_os = "macos")]
+use super::xcode_model_source::{HostDeviceModelSource, XcodeDeviceModelSource};
 use super::{DaemonBootResources, TrailDaemonConfiguration};
 use crate::ios::IosDevices;
 use crate::observations::{DaemonObservationChannelContext, ObservationHub, ObservationTopicRegistry};
@@ -78,6 +93,14 @@ impl RemoteAccess {
         Self { service, listener }
     }
 }
+
+/// A host with no microphone of its own to lend, and no simulators.
+#[cfg(not(target_os = "macos"))]
+type NoHostMicrophone = (
+    Option<Arc<dyn MicrophoneRenderer>>,
+    Option<Arc<dyn HostMicrophone>>,
+    Option<(DeviceNamespace, Arc<dyn MicrophoneProvider>)>,
+);
 
 struct Platforms {
     adapters: Vec<Arc<dyn SessionAdapter>>,
@@ -120,13 +143,62 @@ impl DaemonComposition {
                 .another_trail_holds_device(&[DeviceNamespace::AndroidDevice, DeviceNamespace::AndroidEmulator]);
             Box::pin(std::future::ready(holds))
         });
-        let platforms = platforms(
+        let environment = |key: &str| std::env::var(key).ok();
+        // A provider process named in the environment answers for the iOS devices instead of this
+        // process; without one, this process drives them.
+        let provider = IosProviderConfiguration::resolve(data_directory, &environment, current_executable().as_deref())
+            .map(|provider| IosDevices::new(IosProvider::new(provider)));
+        #[cfg(target_os = "macos")]
+        let ios = provider.is_none().then(|| IosPlatform::new(configuration));
+        #[cfg(target_os = "macos")]
+        if let Some(ios) = &ios {
+            ios.recover_pending_work().await;
+        }
+        let shared_ios_devices = Arc::new(SharedIosDeviceList::new(shared_ios_device_list_file(
+            &environment,
+            &user_home().unwrap_or_default(),
+        )));
+        #[cfg(target_os = "macos")]
+        let ios_device = ios.is_some().then(|| {
+            IosDevicePlatform::new(IosDevicePlatformParts {
+                data_directory,
+                clock: clock.clone(),
+                wireless_on_plug: wireless_on_plug.clone(),
+                local_network: local_network.clone(),
+                ownership: ownership.clone(),
+                shared_devices: shared_ios_devices.clone(),
+            })
+        });
+        let mut platforms = platforms(
             configuration,
             &clock,
             wireless_on_plug.clone(),
             local_network.clone(),
             adb_in_use_by_another_trail,
-        );
+        )?;
+        #[cfg(target_os = "macos")]
+        if let Some(ios) = &ios {
+            platforms.adapters.insert(0, ios.adapter.clone());
+            platforms.tool_providers.insert(0, ios.tools.clone());
+            platforms.crash_evidence_providers.insert(0, Arc::new(ios.tools.diagnostics.clone()));
+            // CoreSimulator's device set files: no `simctl list` poll.
+            platforms.device_catalog_changes = DaemonDeviceCatalogChanges::merging(vec![
+                DaemonDeviceCatalogChanges::new(trail_ios_toolchain::ios_simulator_device_set_changes),
+                platforms.device_catalog_changes,
+            ]);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(device) = &ios_device {
+            platforms.adapters.push(device.adapter.clone());
+            // Right after the simulators' tools.
+            platforms.tool_providers.insert(1, device.tools.clone());
+            platforms.crash_evidence_providers.insert(1, Arc::new(device.tools.diagnostics.clone()));
+            let adapter = device.adapter.clone();
+            platforms.device_catalog_changes = DaemonDeviceCatalogChanges::merging(vec![
+                platforms.device_catalog_changes,
+                DaemonDeviceCatalogChanges::new(move || adapter.catalog_changes()),
+            ]);
+        }
         let mut runtime = DaemonRuntimeServiceConfiguration::new(resources.daemon_boot_id.clone(), platforms.adapters);
         runtime.tool_providers = platforms.tool_providers;
         runtime.clock = clock.clone();
@@ -138,15 +210,16 @@ impl DaemonComposition {
             Arc::new(FileDeviceRestoreLedger::new(TrailPaths::new(data_directory).runtime().join("device-restore")));
         runtime.device_catalog_changes = platforms.device_catalog_changes;
         // The physical devices the user plugged in once stay listed while unplugged.
-        runtime.known_devices = Arc::new(FileKnownDeviceStore::new(data_directory));
+        // The iPhones among them also go to the list every Trail of this user shares.
+        runtime.known_devices = Arc::new(SharedListRecordingKnownDeviceStore::new(
+            Arc::new(FileKnownDeviceStore::new(data_directory)),
+            shared_ios_devices.clone(),
+        ));
         // Next to the location library: the last location applied to an iOS device, which cannot be
         // read back.
         runtime.persisted_location_file = Some(data_directory.join("location").join("applied-v1.json"));
         runtime.local_network = local_network;
-        let environment = |key: &str| std::env::var(key).ok();
-        let ios = IosProviderConfiguration::resolve(data_directory, &environment, current_executable().as_deref())
-            .map(|provider| IosDevices::new(IosProvider::new(provider)));
-        runtime.foreign_devices = ios.as_ref().map(IosDevices::selectable);
+        runtime.foreign_devices = provider.as_ref().map(IosDevices::selectable);
         let runtime = DaemonRuntimeService::new(runtime)?;
 
         let usage_follow = follow_usage(runtime.clone(), wireless_on_plug);
@@ -155,17 +228,61 @@ impl DaemonComposition {
             data_directory.clone(),
             TrailPaths::new(data_directory).cache().join("device-frames"),
         );
-        application.device_model_source = Arc::new(AndroidFoldModelSource {
+        let android_models = AndroidFoldModelSource {
             sources: AndroidFoldArtSources::process(data_directory),
             cache_directory: TrailPaths::new(data_directory).cache().join("device-models"),
-        });
+        };
+        #[cfg(target_os = "macos")]
+        {
+            application.device_model_source =
+                Arc::new(HostDeviceModelSource(vec![Box::new(XcodeDeviceModelSource), Box::new(android_models)]));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            application.device_model_source = Arc::new(android_models);
+        }
         application.crash_evidence_providers = platforms.crash_evidence_providers;
-        let microphone = AndroidEmulatorMicrophoneProvider::new(None, None, clock.clone());
-        application.microphone_provider = Some(Arc::new(MicrophoneProviders::new(
-            [(DeviceNamespace::AndroidEmulator, Arc::new(microphone) as Arc<dyn MicrophoneProvider>)],
-            None,
-        )));
         application.platform_setup_providers = vec![android_platform_setup(data_directory, platforms.emulator)];
+        #[cfg(target_os = "macos")]
+        {
+            application.system_audio = ios_platform::system_audio();
+            application.capture_media_codec = Some(ios_platform::capture_media_codec(data_directory));
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(ios) = &ios {
+            ios.configure(&mut application);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(device) = &ios_device {
+            application.session_generation_companions.push(Arc::new(device.tools.diagnostics.clone()));
+        }
+        #[cfg(target_os = "macos")]
+        let (renderer, host_microphone, simulators): (Option<Arc<dyn MicrophoneRenderer>>, _, _) = match &ios {
+            Some(ios) => {
+                (Some(Arc::new(MacMicrophoneRenderer)), Some(ios.host_microphone.clone()), Some(ios.microphone()))
+            }
+            None => (None, None, None),
+        };
+        #[cfg(not(target_os = "macos"))]
+        let (renderer, host_microphone, simulators): NoHostMicrophone = (None, None, None);
+        let host = simulators.as_ref().map(|(_, provider)| provider.clone());
+        let emulator_microphone: Arc<dyn MicrophoneProvider> =
+            Arc::new(AndroidEmulatorMicrophoneProvider::new(renderer, host_microphone, clock.clone()));
+        let providers = simulators.into_iter().chain([(DeviceNamespace::AndroidEmulator, emulator_microphone)]);
+        application.microphone_provider = Some(Arc::new(MicrophoneProviders::new(providers, host)));
+        #[cfg(target_os = "macos")]
+        {
+            application.location_geo = Arc::new(trail_location_maps::MapKitLocationGeoService::new());
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            // Without a client the daemon keeps saying that places are unavailable.
+            let agent = concat!("Trail/", env!("CARGO_PKG_VERSION"));
+            if let Ok(maps) = trail_location_maps::OpenStreetMapLocationGeoService::live(agent) {
+                application.location_geo = Arc::new(maps);
+            }
+        }
+        application.platform_setup_network = Some(Arc::new(SystemNetworkMonitor));
         application.platform_setup_disk_space = Arc::new(|| {
             let volume = Path::new("/");
             system_free_disk_bytes(volume)
@@ -176,7 +293,7 @@ impl DaemonComposition {
         application.watch_stream_relay = Arc::new(ForeignWatchStreamRelay);
         let remote_access = RemoteAccess::new(data_directory, RemoteHostTransportOptions::new(clock));
         let mut composition =
-            Self::assemble_with_remote(application, ios, Some(remote_access), vec![usage_follow]).await;
+            Self::assemble_with_remote(application, provider, Some(remote_access), vec![usage_follow]).await;
         // Previews drawn by an older daemon are drawn again, in the background.
         let drawing = composition.application.clone();
         composition._background.push(OwnedTask::spawn(async move { drawing.refresh_stale_previews().await }));
@@ -314,7 +431,7 @@ fn platforms(
     wireless_on_plug: Arc<WirelessOnPlugPolicy>,
     local_network: Arc<LocalNetworkIntent>,
     adb_in_use_by_another_trail: AnotherTrailUsesAdb,
-) -> Platforms {
+) -> TrailResult<Platforms> {
     // adb's own device tracking (`host:track-devices-l`): no `adb devices` poll. The same signal
     // feeds the device catalog and the waits of a start or a restart.
     let tracker = AndroidAdbDeviceTracker::new(
@@ -327,11 +444,14 @@ fn platforms(
         &configuration.runner_android_development_artifact_directory,
         configuration.runner_android_source_directory.join("Artifacts"),
     );
-    let emulator_tools = Arc::new(AndroidEmulatorPlatform::provider(
+    let emulator_tools = AndroidEmulatorPlatform::provider(
         emulator_configuration.clone(),
         &HostToolOverrides::default(),
         &HostEnvironment::process(),
-    ));
+    );
+    #[cfg(target_os = "macos")]
+    let emulator_tools = ios_platform::with_mac_cameras(emulator_tools)?;
+    let emulator_tools = Arc::new(emulator_tools);
     // Physical Android devices: presence pushed by the adb server, never polled; Sessions install
     // the emulator's Runner APK with the same adb.
     let mut parts =
@@ -341,6 +461,7 @@ fn platforms(
     parts.wireless_on_plug = wireless_on_plug;
     parts.local_network = local_network;
     parts.adb_in_use_by_another_trail = adb_in_use_by_another_trail;
+    parts.sounds = recording_sounds();
     let device = AndroidDeviceAdapter::new(parts);
     let of_device_tools = tracker.clone();
     let device_tools = Arc::new(AndroidDevicePlatform::provider(
@@ -354,9 +475,10 @@ fn platforms(
         device_changes: Some(Arc::new(move || of_adapter.changes())),
         clock: clock.clone(),
         encoder_factory: Arc::new(VideoToolboxH264EncoderFactory),
+        sounds: recording_sounds(),
         ..AndroidEmulatorAdapterHost::default()
     });
-    Platforms {
+    Ok(Platforms {
         adapters: vec![emulator.clone(), device.clone()],
         // Every provider that can watch its platform for crashes does.
         crash_evidence_providers: vec![emulator_tools.clone(), device_tools.clone()],
@@ -366,5 +488,22 @@ fn platforms(
             DaemonDeviceCatalogChanges::new(move || tracker.changes()),
             DaemonDeviceCatalogChanges::new(move || device.catalog_changes()),
         ]),
+    })
+}
+
+/// Whether the computer is online; where the system does not tell, a stream that ends without an answer.
+struct SystemNetworkMonitor;
+
+impl PlatformSetupNetworkMonitoring for SystemNetworkMonitor {
+    fn reachability(&self) -> EventStream<bool> {
+        trail_network_path::reachability().unwrap_or_else(|| event_stream(Buffering::Newest(1)).1)
     }
+}
+
+/// Writes the sound of recordings, with the encoder the system has.
+pub(super) fn recording_sounds() -> Arc<dyn ScreenVideoSoundFiles> {
+    #[cfg(target_os = "macos")]
+    return Arc::new(trail_media_sound::ScreenAudioWriters);
+    #[cfg(not(target_os = "macos"))]
+    return Arc::new(trail_screen_recording::UnavailableScreenVideoSoundFiles);
 }

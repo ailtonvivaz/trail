@@ -3,8 +3,16 @@
 mod android_fold_model_source;
 mod daemon_boot_resources;
 mod daemon_composition;
+#[cfg(target_os = "macos")]
+mod devicectl;
+#[cfg(target_os = "macos")]
+mod ios_device_platform;
+#[cfg(target_os = "macos")]
+mod ios_platform;
 mod trail_daemon_bootstrap;
 mod trail_daemon_configuration;
+#[cfg(target_os = "macos")]
+mod xcode_model_source;
 
 pub use daemon_boot_resources::*;
 pub use daemon_composition::*;

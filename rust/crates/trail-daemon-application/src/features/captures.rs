@@ -23,7 +23,8 @@ use trail_daemon_services::{
     DaemonCaptureFrameArtLayer, DaemonCaptureImage, DaemonCaptureKind, DaemonCaptureManifest, DaemonCaptureMedia,
     DaemonCapturePhase, DaemonCaptureReference, DaemonCaptureStatus, DaemonCaptureStore, DaemonCaptureView,
     DaemonCaptureWriter, DaemonDeviceFrameStore, DaemonStillStretches, DaemonTimedCaptureView,
-    DaemonVideoCaptureController, OpenedSession, ReadScreenReaderSpeech, VideoCaptureSession, VideoCaptureSessions,
+    DaemonVideoCaptureController, OpenedSession, PlainVideoExport, ReadScreenReaderSpeech, VideoCaptureSession,
+    VideoCaptureSessions,
 };
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::MicrophoneEvent;
@@ -666,16 +667,33 @@ impl Captures {
         let extension = if manifest.kind == DaemonCaptureKind::Image { "png" } else { "mp4" };
         let file = job.folder.join(format!("{}.{extension}", manifest.display_name()));
         if manifest.kind == DaemonCaptureKind::Video && !options.framed {
-            if manifest.video.is_none() {
+            let Some(video) = &manifest.video else {
                 return Err(TrailError::new(
                     TrailErrorCode::InvalidArgument,
                     "The video has no recorded frames to export.",
                 ));
-            }
-            return Err(TrailError::new(
-                TrailErrorCode::CapabilityUnavailable,
-                "Exporting a video needs AVFoundation, available on macOS only.",
-            ));
+            };
+            let Some(codec) = &self.codec else {
+                return Err(TrailError::new(
+                    TrailErrorCode::CapabilityUnavailable,
+                    "Exporting a video needs AVFoundation, available on macOS only.",
+                ));
+            };
+            let reported = job.clone();
+            return codec
+                .export_plain_video(PlainVideoExport {
+                    capture_id: manifest.id.clone(),
+                    video: video.clone(),
+                    directory: status.directory.clone(),
+                    codec: options.codec,
+                    rotate_by_held_orientation: manifest.device.platform == "ios" && manifest.device.kind == "physical",
+                    // Drawn, and carried as a subtitle track, when the export asks for it.
+                    captions: if options.captions { video.captions.clone().unwrap_or_default() } else { Vec::new() },
+                    time_map,
+                    file,
+                    progress: Arc::new(move |fraction| reported.report(fraction)),
+                })
+                .await;
         }
         let Some(codec) = &self.codec else {
             return Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "Framed exports need macOS."));

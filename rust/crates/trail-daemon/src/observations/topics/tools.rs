@@ -52,6 +52,26 @@ fn performance_request(key: &ObservationKey) -> TrailResult<PerformanceSampleReq
     PerformanceSampleRequest::new(key.parameters.get("applicationId").cloned(), process_id)
 }
 
+/// `simulatorServices`: the device's Simulator profile, as its read answers it. Every change goes
+/// through the daemon's profile controller, which signals it, and a guest job the profile keeps off
+/// that exits by itself is an exit of its host process. The device booting or shutting down shows on
+/// the safety interval. Parameters: `bundleId` (also what that installed app declares), optional.
+pub(super) fn simulator_services(application: &Arc<DaemonApplication>) -> ObservationTopicDescriptor {
+    device_topic(
+        application,
+        "simulatorServices",
+        SAFETY_INTERVAL,
+        |application, device_id, _| async move { Ok(application.simulator_profile().changes(&device_id)) },
+        |application, device_id, key| async move {
+            let bundle_id = key.parameters.get("bundleId").map(String::as_str);
+            let profile = application.simulator_profile();
+            let report = profile.report_with_application(Some(&device_id), bundle_id).await?;
+            Ok(trail_wire::simulator_profile(&report, CORRELATION, VERSION))
+        },
+    )
+    .descriptor()
+}
+
 /// `accessibilitySettings`: the device's accessibility settings. Read again when the daemon changes
 /// one and when the platform says one changed outside Trail. A physical iPhone has no reliable push
 /// for them: there the `ios_device_settings` poll exception is the timer. Parameters: `mode` (`fast`
