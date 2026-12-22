@@ -1,9 +1,6 @@
-//! JSON as the documents on disk spell it: keys sorted without regard to case (numbers by value),
-//! integral numbers without a fraction, `"key" : value` when indented and `\/` unless a document
+//! JSON as the documents on disk spell it: keys in plain byte order, integral numbers without a fraction, `"key" : value` when indented and `\/` unless a document
 //! says otherwise. Both implementations of a document read either spelling; keeping one makes
 //! digests taken over these bytes agree.
-
-use std::cmp::Ordering;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -48,7 +45,7 @@ fn write_value(
         }
         Value::Object(object) => {
             let mut entries: Vec<(&String, &Value)> = object.iter().collect();
-            entries.sort_by(|a, b| compare_keys(a.0, b.0));
+            entries.sort_by(|a, b| a.0.cmp(b.0));
             write_container(text, ('{', '}'), entries.len(), layout, depth, |text, index| {
                 let (key, value) = entries[index];
                 write_string(text, key, slashes)?;
@@ -122,50 +119,19 @@ fn write_string(text: &mut String, string: &str, slashes: Slashes) -> Result<(),
     Ok(())
 }
 
-/// Case is ignored first and a run of digits compares by value, with the plain order as the tie.
-fn compare_keys(left: &str, right: &str) -> Ordering {
-    let (mut a, mut b) = (left.chars().peekable(), right.chars().peekable());
-    loop {
-        match (a.peek().copied(), b.peek().copied()) {
-            (None, None) => return left.cmp(right),
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
-                let take = |iterator: &mut std::iter::Peekable<std::str::Chars>| {
-                    let mut digits = String::new();
-                    while let Some(digit) = iterator.next_if(char::is_ascii_digit) {
-                        digits.push(digit);
-                    }
-                    let significant = digits.trim_start_matches('0').to_owned();
-                    (significant.len(), significant)
-                };
-                match take(&mut a).cmp(&take(&mut b)) {
-                    Ordering::Equal => {}
-                    other => return other,
-                }
-            }
-            (Some(x), Some(y)) => {
-                match x.to_lowercase().cmp(y.to_lowercase()) {
-                    Ordering::Equal => {}
-                    other => return other,
-                }
-                a.next();
-                b.next();
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn an_indented_document_sorts_keys_and_spells_empty_containers_and_slashes() {
-        let value = serde_json::json!({"b10": 1.0, "b9": [], "A": "x/y", "a2": {}});
+        let value = serde_json::json!({"b10": 1.0, "b9": [], "A": "x/y", "a2": {}, "B": 2});
         let text = String::from_utf8(encode(&value, Layout::Pretty, Slashes::Escaped).unwrap()).unwrap();
-        assert_eq!(text, "{\n  \"A\" : \"x\\/y\",\n  \"a2\" : {\n\n  },\n  \"b9\" : [\n\n  ],\n  \"b10\" : 1\n}");
+        assert_eq!(
+            text,
+            "{\n  \"A\" : \"x\\/y\",\n  \"B\" : 2,\n  \"a2\" : {\n\n  },\n  \"b10\" : 1,\n  \"b9\" : [\n\n  ]\n}"
+        );
         let compact = encode(&value, Layout::Compact, Slashes::Plain).unwrap();
-        assert_eq!(compact, br#"{"A":"x/y","a2":{},"b9":[],"b10":1}"#);
+        assert_eq!(compact, br#"{"A":"x/y","B":2,"a2":{},"b10":1,"b9":[]}"#);
     }
 }

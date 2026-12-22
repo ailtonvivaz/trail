@@ -51,10 +51,8 @@ impl DeviceCatalog {
     pub async fn snapshot(&self, force_refresh: bool) -> DeviceDiscoverySnapshot {
         let refresh = {
             let mut state = lock(&self.state);
-            if !force_refresh {
-                if let Some(entry) = &state.entry {
-                    return entry.clone();
-                }
+            if !force_refresh && let Some(entry) = &state.entry {
+                return entry.clone();
             }
             match &state.refresh {
                 Some((generation, refresh)) if *generation == state.generation => refresh.clone(),

@@ -1,0 +1,282 @@
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use async_trait::async_trait;
+use tempfile::TempDir;
+use trail_base::testing::FakeRuntimeClock;
+use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult};
+use trail_daemon_services::{
+    DaemonCaptureDevice, DaemonCaptureFormat, DaemonCaptureInterruption, DaemonCaptureKind, DaemonCaptureManifest,
+    DaemonCapturePhase, DaemonCaptureStore, DaemonCaptureWriter, DaemonVideoCaptureController, VideoCaptureSession,
+    VideoCaptureSessions,
+};
+use trail_runtime::{
+    PlatformScreenVideoRecording, ScreenVideo, ScreenVideoEnding, ScreenVideoRequest, ScreenVideoStop,
+    ScreenVideoTermination, SessionClientKind, SessionOwnerRequest,
+};
+use trail_session::testing::{FakeScreenVideoDevice, FakeScreenVideoRecording};
+
+const PART: u64 = FakeScreenVideoDevice::PART_NANOSECONDS;
+const GAP: u64 = FakeScreenVideoDevice::GAP_NANOSECONDS;
+
+fn device() -> DeviceId {
+    DeviceId::parse("ios-simulator:video").unwrap()
+}
+
+/// Sessions on a fake screen: a recording whose stream fails ends its video as a retired Session
+/// would, handing over what the next one needs.
+struct Screen(Arc<FakeScreenVideoDevice>);
+
+#[async_trait]
+impl VideoCaptureSessions for Screen {
+    async fn open_session(&self, _: &DeviceId, _: &SessionOwnerRequest) -> TrailResult<Arc<dyn VideoCaptureSession>> {
+        Ok(Arc::new(Screen(self.0.clone())))
+    }
+}
+
+#[async_trait]
+impl VideoCaptureSession for Screen {
+    async fn start_screen_video(&self, request: ScreenVideoRequest) -> TrailResult<ScreenVideo> {
+        let recording: Arc<FakeScreenVideoRecording> = self.0.start(&request)?;
+        let ending = Arc::new(ScreenVideoEnding::new());
+        let watched = recording.clone();
+        let ends = ending.clone();
+        let failure = recording.unexpected_termination().unwrap();
+        tokio::spawn(async move {
+            if let Some(error) = failure.await {
+                let continuation = watched.suspend().await.unwrap();
+                ends.resolve(Some(ScreenVideoTermination { error, continuation }));
+            }
+        });
+        let stopped = recording.clone();
+        let ends = ending.clone();
+        let stop: ScreenVideoStop = Arc::new(move || {
+            let (recording, ending) = (stopped.clone(), ends.clone());
+            Box::pin(async move {
+                ending.resolve(None);
+                recording.stop().await
+            })
+        });
+        Ok(ScreenVideo {
+            clip_id: "clip".to_owned(),
+            device_id: device(),
+            session_id: "session".to_owned(),
+            generation: 1,
+            timeline: recording.timeline(),
+            start_nanoseconds: recording.start_nanoseconds(),
+            ending,
+            stop_operation: stop,
+        })
+    }
+
+    async fn close(&self) {}
+}
+
+struct Fixture {
+    screen: Arc<FakeScreenVideoDevice>,
+    clock: Arc<FakeRuntimeClock>,
+    store: DaemonCaptureStore,
+    _folder: TempDir,
+}
+
+impl Fixture {
+    fn new(continuable: bool) -> Self {
+        let folder = TempDir::new().unwrap();
+        let store = DaemonCaptureStore::new(folder.path().join("captures"), folder.path().join("exports"));
+        Self {
+            screen: Arc::new(FakeScreenVideoDevice::new(continuable)),
+            clock: Arc::new(FakeRuntimeClock::new(0)),
+            store,
+            _folder: folder,
+        }
+    }
+
+    async fn record(&self) -> (DaemonVideoCaptureController, String) {
+        let created_at = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let (id, _) = self.store.make_package(created_at).unwrap();
+        let manifest = DaemonCaptureManifest {
+            format_version: DaemonCaptureFormat::CURRENT,
+            writer: DaemonCaptureWriter { name: "Trail".to_owned(), version: "0.1.0".to_owned(), build: None },
+            id: id.clone(),
+            kind: DaemonCaptureKind::Video,
+            title: None,
+            created_at,
+            device: DaemonCaptureDevice {
+                id: Some(device().to_string()),
+                platform: "ios".to_owned(),
+                kind: "simulator".to_owned(),
+                name: None,
+                os: None,
+                foldable: false,
+                hardware_model: None,
+            },
+            app: None,
+            screen: None,
+            image: None,
+            video: None,
+            fold: None,
+            view: None,
+            frame: None,
+            preview: None,
+        };
+        let owner = SessionOwnerRequest::new(SessionClientKind::Test, "record", "video.test", "record", None).unwrap();
+        let controller = DaemonVideoCaptureController::open(
+            Arc::new(Screen(self.screen.clone())),
+            self.store.clone(),
+            owner,
+            device(),
+            manifest,
+            false,
+            self.clock.clone(),
+        )
+        .await
+        .unwrap();
+        (controller, id)
+    }
+
+    /// The Runner goes away under the recording.
+    async fn lose_runner(&self, controller: &DaemonVideoCaptureController) -> ScreenVideoTermination {
+        let recording = self.screen.recordings().pop().unwrap();
+        recording.fail(TrailError::new(TrailErrorCode::RunnerUnavailable, "The Runner is gone."));
+        controller.termination().await.unwrap()
+    }
+
+    fn stays_away(&self) {
+        let away = TrailError::new(TrailErrorCode::DeviceNotReady, "Away.");
+        self.screen.refuse(vec![away; 10]);
+    }
+}
+
+fn resume(
+    controller: &DaemonVideoCaptureController,
+    termination: ScreenVideoTermination,
+) -> tokio::task::JoinHandle<bool> {
+    let controller = controller.clone();
+    tokio::spawn(async move { controller.resume(termination).await })
+}
+
+fn lost(duration: Option<u64>) -> DaemonCaptureInterruption {
+    DaemonCaptureInterruption {
+        start_nanoseconds: PART,
+        duration_nanoseconds: duration,
+        code: "runner_unavailable".to_owned(),
+    }
+}
+
+#[tokio::test]
+async fn a_video_goes_on_in_the_next_session_in_the_same_package_and_stops_whole() {
+    let fixture = Fixture::new(true);
+    let (controller, id) = fixture.record().await;
+
+    let termination = fixture.lose_runner(&controller).await;
+    assert!(controller.resume(termination).await);
+    assert_eq!(controller.status().phase, DaemonCapturePhase::Recording);
+    // Already on disk: a daemon that dies now does not hide the stretch.
+    let written = fixture.store.manifest(&id).unwrap().unwrap().video.unwrap();
+    assert_eq!(written.interruptions.map(|list| list.len()), Some(1));
+
+    let status = controller.stop(false).await;
+
+    assert_eq!(status.phase, DaemonCapturePhase::Ready);
+    let video = status.manifest.video.unwrap();
+    let files: Vec<_> = video.segments.iter().map(|segment| segment.file.as_str()).collect();
+    assert_eq!(files, ["video/panel-0/1.mp4", "video/panel-0/2.mp4"]);
+    assert_eq!(video.duration_nanoseconds, Some(2 * PART + GAP));
+    assert_eq!(video.interruptions, Some(vec![lost(Some(GAP))]));
+    assert_eq!(fixture.store.manifest(&id).unwrap().unwrap().video.unwrap().segments, video.segments);
+}
+
+#[tokio::test]
+async fn it_tries_again_while_the_device_is_not_back_yet() {
+    let fixture = Fixture::new(true);
+    let (controller, _) = fixture.record().await;
+    fixture.screen.refuse([TrailError::new(TrailErrorCode::RunnerUnavailable, "Not yet.")]);
+
+    let termination = fixture.lose_runner(&controller).await;
+    let resuming = resume(&controller, termination);
+    fixture.clock.wait_for_pending_sleeps(1).await;
+    fixture.clock.advance_by(1_000_000_000);
+
+    assert!(resuming.await.unwrap());
+    assert_eq!(controller.stop(false).await.manifest.video.unwrap().segments.len(), 2);
+}
+
+#[tokio::test]
+async fn a_device_that_does_not_come_back_in_time_interrupts_the_video_which_keeps_what_it_has() {
+    let fixture = Fixture::new(true);
+    let (controller, _) = fixture.record().await;
+    fixture.stays_away();
+
+    let termination = fixture.lose_runner(&controller).await;
+    let resuming = resume(&controller, termination);
+    fixture.clock.wait_for_pending_sleeps(1).await;
+    fixture.clock.advance_by(29_500_000_000);
+
+    assert!(!resuming.await.unwrap());
+    let status = controller.stop(true).await;
+    assert_eq!(status.phase, DaemonCapturePhase::Interrupted);
+    let video = status.manifest.video.unwrap();
+    assert_eq!(video.segments.len(), 1);
+    assert_eq!(video.duration_nanoseconds, Some(PART));
+    assert_eq!(video.interruptions, Some(vec![lost(None)]));
+}
+
+#[tokio::test]
+async fn stopping_a_video_while_its_device_is_away_closes_it_as_interrupted_at_once() {
+    let fixture = Fixture::new(true);
+    let (controller, _) = fixture.record().await;
+    fixture.stays_away();
+
+    let termination = fixture.lose_runner(&controller).await;
+    let resuming = resume(&controller, termination);
+    fixture.clock.wait_for_pending_sleeps(1).await;
+
+    let status = controller.stop(false).await;
+
+    assert!(!resuming.await.unwrap());
+    assert_eq!(status.phase, DaemonCapturePhase::Interrupted);
+    assert_eq!(status.manifest.video.unwrap().segments.len(), 1);
+    assert!(controller.termination().await.is_none());
+}
+
+#[tokio::test]
+async fn two_stops_at_once_close_the_video_once() {
+    let fixture = Fixture::new(true);
+    let (controller, _) = fixture.record().await;
+    fixture.stays_away();
+
+    let termination = fixture.lose_runner(&controller).await;
+    let resuming = resume(&controller, termination);
+    fixture.clock.wait_for_pending_sleeps(1).await;
+
+    let (first, second) = tokio::join!(controller.stop(false), controller.stop(true));
+
+    assert!(!resuming.await.unwrap());
+    assert_eq!(first.manifest, second.manifest);
+    assert_eq!(first.manifest.video.unwrap().interruptions.map(|list| list.len()), Some(1));
+}
+
+#[tokio::test]
+async fn a_provider_that_cannot_continue_a_video_leaves_it_interrupted_never_ready() {
+    let fixture = Fixture::new(false);
+    let (controller, _) = fixture.record().await;
+
+    let termination = fixture.lose_runner(&controller).await;
+    assert_eq!(termination.error.code, TrailErrorCode::RunnerUnavailable);
+    assert!(!controller.resume(termination).await);
+    let status = controller.stop(true).await;
+
+    assert_eq!(status.phase, DaemonCapturePhase::Interrupted);
+    assert_eq!(status.manifest.video.unwrap().interruptions, Some(vec![lost(None)]));
+}
+
+#[tokio::test]
+async fn a_stop_right_after_a_loss_that_cannot_continue_is_interrupted_too() {
+    let fixture = Fixture::new(false);
+    let (controller, _) = fixture.record().await;
+
+    let termination = fixture.lose_runner(&controller).await;
+    assert!(!controller.resume(termination).await);
+
+    assert_eq!(controller.stop(false).await.phase, DaemonCapturePhase::Interrupted);
+}

@@ -5,21 +5,30 @@
 #![forbid(unsafe_code)]
 
 mod atomic_file;
+mod daemon_action_batch_controller;
 mod daemon_application_icon_store;
 mod daemon_application_models;
 mod daemon_capture_exports;
 mod daemon_capture_format;
 mod daemon_capture_manifest;
+mod daemon_capture_media;
 mod daemon_capture_settings_store;
 mod daemon_capture_store;
+mod daemon_crash_monitor;
 mod daemon_crash_store;
 mod daemon_deep_link_store;
 mod daemon_device_frame_store;
 mod daemon_device_model_store;
+mod daemon_location_trip_controller;
+mod daemon_location_trip_path_state;
 mod daemon_quit_settings_store;
 mod daemon_shutdown_stage;
 mod daemon_simulator_profile_store;
+mod daemon_still_stretches;
 mod daemon_toolsets_store;
+mod daemon_video_captions;
+mod daemon_video_capture_controller;
+mod daemon_video_speech_recorder;
 mod dates;
 mod device_catalog;
 mod file_device_ownership_registry;
@@ -38,6 +47,7 @@ mod session_hold_controller;
 mod state_errors;
 mod text;
 
+pub use daemon_action_batch_controller::{DaemonActionBatchController, DaemonActionBatchEntry};
 pub use daemon_application_icon_store::{
     DaemonApplicationIconAsset, DaemonApplicationIconDescriptorResult, DaemonApplicationIconResult,
     DaemonApplicationIconStore,
@@ -50,8 +60,17 @@ pub use daemon_capture_exports::{
 };
 pub use daemon_capture_format::{DaemonCaptureFormat, DaemonCaptureId};
 pub use daemon_capture_manifest::*;
+pub use daemon_capture_media::{
+    CaptureFoldPanel, CaptureFoldPose, CaptureImageScene, CaptureMediaCodec, CaptureMediaError, CaptureShell,
+    CaptureShellLayer, CaptureShellRole, CaptureStillnessSegment, CaptureStyle, CaptureVideoAudio, CaptureVideoSegment,
+    CaptureVideoSource, DaemonCaptureMedia,
+};
 pub use daemon_capture_settings_store::{CaptureSettings, CaptureSettingsState, DaemonCaptureSettingsStore};
 pub use daemon_capture_store::DaemonCaptureStore;
+pub use daemon_crash_monitor::{
+    CrashApplicationsLookup, CrashGenerationsSource, DaemonCrashEvidenceProvider, DaemonCrashGuardedOutcome,
+    DaemonCrashMonitor,
+};
 pub use daemon_crash_store::{DaemonCrashExport, DaemonCrashFilter, DaemonCrashStore};
 pub use daemon_deep_link_store::{
     DaemonDeepLinkStore, DaemonDeepLinkStoreError, DaemonDeepLinkStoreLimits, MakeUuid, Now,
@@ -65,10 +84,18 @@ pub use daemon_device_model_store::{
     DaemonDeviceModelResolution, DaemonDeviceModelSource, DaemonDeviceModelStore, DeviceModelSession, FileIdentity,
     UnavailableDeviceModelSource,
 };
+pub use daemon_location_trip_controller::{
+    DaemonLocationTripControl, DaemonLocationTripController, LocationTripRuntime, PublishLocationTrip,
+};
+pub use daemon_location_trip_path_state::DaemonLocationTripPathState;
 pub use daemon_quit_settings_store::{DaemonQuitSettingsStore, QuitDevicesPolicy, QuitSettings};
 pub use daemon_shutdown_stage::DaemonShutdownStage;
 pub use daemon_simulator_profile_store::DaemonSimulatorProfileStore;
+pub use daemon_still_stretches::DaemonStillStretches;
 pub use daemon_toolsets_store::{DaemonToolset, DaemonToolsetsStore, ToolsetSettings};
+pub use daemon_video_captions::DaemonVideoCaptions;
+pub use daemon_video_capture_controller::{DaemonVideoCaptureController, VideoCaptureSession, VideoCaptureSessions};
+pub use daemon_video_speech_recorder::{DaemonVideoSpeechRecorder, ReadScreenReaderSpeech, WriteScreenVideoEvent};
 pub use device_catalog::DeviceCatalog;
 pub use file_device_ownership_registry::{
     FileDeviceOwnershipRegistry, FileDeviceOwnershipRegistryConfiguration, HeartbeatReleaseHandler,

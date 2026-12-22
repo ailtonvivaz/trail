@@ -17,6 +17,7 @@ trail-runtime.workspace = true
 trail-device.workspace = true
 trail-application.workspace = true
 trail-diagnostics.workspace = true
+trail-location.workspace = true
 trail-session.workspace = true
 trail-stream.workspace = true
 trail-tools.workspace = true
@@ -25,13 +26,16 @@ base64.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
 file-id = "0.2"
+image = { version = "0.25", default-features = false, features = ["png"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 time.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
 trail-base = { workspace = true, features = ["testing"] }
+trail-session = { workspace = true, features = ["testing"] }
