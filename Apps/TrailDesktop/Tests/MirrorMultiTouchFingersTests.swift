@@ -51,12 +51,14 @@ struct MirrorMultiTouchFingersTests {
         #expect(abs(size.height - Self.height * 2) < 1e-6)
     }
 
-    @Test("⌃⌥ is the screen reader's: no fingers, unless a ⌥ drag already runs")
-    func controlOptionShowsNoFingers() {
+    @Test("Only ⌥ alone starts the fingers; a drag that runs ignores the other keys")
+    func onlyOptionAloneShowsFingers() {
         #expect(MirrorMultiTouchFingers.showsFingers(.option, isDragging: false))
-        #expect(MirrorMultiTouchFingers.showsFingers([.option, .shift], isDragging: false))
-        #expect(!MirrorMultiTouchFingers.showsFingers([.control, .option], isDragging: false))
-        #expect(MirrorMultiTouchFingers.showsFingers([.control, .option], isDragging: true))
-        #expect(!MirrorMultiTouchFingers.showsFingers(.control, isDragging: true))
+        #expect(MirrorMultiTouchFingers.showsFingers([.option, .capsLock], isDragging: false))
+        for extra: NSEvent.ModifierFlags in [.control, .shift, .command] {
+            #expect(!MirrorMultiTouchFingers.showsFingers([.option, extra], isDragging: false))
+            #expect(MirrorMultiTouchFingers.showsFingers([.option, extra], isDragging: true))
+            #expect(!MirrorMultiTouchFingers.showsFingers(extra, isDragging: true))
+        }
     }
 }
