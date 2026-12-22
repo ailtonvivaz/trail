@@ -4,7 +4,6 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
-use trail_android::AndroidRunningInstance;
 use trail_android::command::*;
 use trail_android::emulator::avd::*;
 use trail_android::emulator::discovery::*;

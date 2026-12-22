@@ -10,6 +10,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
+use crate::command::mdns_overrides;
 use crate::log::{SCREENSHOT as LOG, error_field};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -137,6 +138,7 @@ async fn execute(
     use AndroidScreenshotCommandExecutionError::SubprocessFailed;
     let mut child = tokio::process::Command::new(&command.executable)
         .args(&command.arguments)
+        .envs(mdns_overrides())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

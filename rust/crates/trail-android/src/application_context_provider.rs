@@ -19,7 +19,9 @@ use trail_base::{
 };
 use trail_runtime::{ApplicationContextFields, ApplicationContextObservation, ApplicationRunState, ApplicationSurface};
 
-use crate::command::{AndroidCommand, CommandResult, CommandRunner, CommandTermination, SharedCommandRunner};
+use crate::command::{
+    AndroidCommand, CommandResult, CommandRunner, CommandTermination, SharedCommandRunner, mdns_overrides,
+};
 use crate::device_user::AndroidDeviceUserResolver;
 use crate::log::{APPLICATIONS as LOG, error_field, private};
 use crate::shell_command::{AndroidShellCommand, AndroidShellWord};
@@ -120,6 +122,7 @@ impl AndroidSubprocessApplicationContextEventStreamOpener {
         };
         let mut child = tokio::process::Command::new(&command.executable)
             .args(&command.arguments)
+            .envs(mdns_overrides())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

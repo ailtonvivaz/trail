@@ -12,7 +12,7 @@ use trail_base::{
     throwing_event_stream,
 };
 
-use crate::command::AndroidCommand;
+use crate::command::{AndroidCommand, mdns_overrides};
 use crate::log::{LOGS as LOG, error_field, private};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,6 +134,7 @@ async fn follow(
     };
     let spawned = tokio::process::Command::new(&command.executable)
         .args(&command.arguments)
+        .envs(mdns_overrides())
         .envs(&command.environment)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
