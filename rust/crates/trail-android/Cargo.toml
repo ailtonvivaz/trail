@@ -1,0 +1,19 @@
+[package]
+name = "trail-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+trail-api.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+trail-runtime.workspace = true
+trail-host.workspace = true

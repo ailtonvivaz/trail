@@ -1,0 +1,3 @@
+[build]
+# Other work shares this Mac: never more than six compile jobs from this workspace.
+jobs = 6

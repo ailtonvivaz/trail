@@ -1,0 +1,167 @@
+//! Protected state files: the daemon registry and its credential.
+//!
+//! Only the user who runs the daemon may read them. On Unix that is a directory with mode 0700
+//! and files with mode 0600 owned by the effective user, read without following links. A client
+//! refuses a state file with looser permissions, so a token another user could read is never
+//! used. Writes go to a temporary file in the same directory and are renamed into place, so a
+//! reader sees either the old or the new content, never a partial one.
+//!
+//! On Windows the user's profile ACL protects `%LOCALAPPDATA%`; this module creates the files
+//! there with default (owner-inherited) ACLs. Tightening the ACL explicitly is not done yet and
+//! is recorded as a gap of the Windows host.
+
+use crate::{HostError, Result};
+use std::io::{Read, Write};
+use std::path::Path;
+
+/// The largest protected state file a reader accepts.
+pub const MAXIMUM_STATE_FILE_BYTES: u64 = 64 * 1024;
+
+/// Creates `path` and its parents, and makes `path` itself private to the user.
+pub fn create_private_directory(path: &Path) -> Result<()> {
+    std::fs::create_dir_all(path).map_err(|e| HostError::io("create directory", path, e))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| HostError::io("restrict directory", path, e))?;
+    }
+    Ok(())
+}
+
+/// Checks that `path` is a directory owned by this user that nobody else can enter.
+pub fn validate_private_directory(path: &Path) -> Result<()> {
+    let metadata = std::fs::symlink_metadata(path).map_err(|e| HostError::io("inspect directory", path, e))?;
+    if !metadata.is_dir() {
+        return Err(HostError::Unsafe(format!("{} is not a directory", path.display())));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if metadata.uid() != effective_user() || metadata.mode() & 0o077 != 0 {
+            return Err(HostError::Unsafe(format!("{} has unsafe ownership or permissions", path.display())));
+        }
+    }
+    Ok(())
+}
+
+/// Writes `contents` to `path` atomically, readable only by this user.
+pub fn write_private_file(path: &Path, contents: &[u8]) -> Result<()> {
+    let directory = path.parent().ok_or_else(|| HostError::Unsafe(format!("{} has no parent", path.display())))?;
+    let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut suffix = [0u8; 8];
+    getrandom::fill(&mut suffix).map_err(|e| HostError::Unsafe(format!("random suffix: {e}")))?;
+    let temporary = directory.join(format!(".{file_name}.{}.tmp", crate::token::hex(&suffix)));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+    }
+    let result = (|| {
+        let mut file = options.open(&temporary).map_err(|e| HostError::io("create state file", &temporary, e))?;
+        file.write_all(contents).map_err(|e| HostError::io("write state file", &temporary, e))?;
+        file.sync_all().map_err(|e| HostError::io("sync state file", &temporary, e))?;
+        std::fs::rename(&temporary, path).map_err(|e| HostError::io("publish state file", path, e))
+    })();
+    if result.is_err()
+        && let Err(error) = std::fs::remove_file(&temporary)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::debug!(path = %temporary.display(), %error, "temporary state file was not removed after a failed write");
+    }
+    result
+}
+
+/// Reads a protected state file, refusing links, foreign owners, loose permissions and files
+/// larger than [`MAXIMUM_STATE_FILE_BYTES`].
+pub fn read_private_file(path: &Path) -> Result<Vec<u8>> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+    }
+    let file = options.open(path).map_err(|e| HostError::io("open state file", path, e))?;
+    let metadata = file.metadata().map_err(|e| HostError::io("inspect state file", path, e))?;
+    if !metadata.is_file() || metadata.len() > MAXIMUM_STATE_FILE_BYTES {
+        return Err(HostError::Unsafe(format!("{} is not a small regular file", path.display())));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if metadata.uid() != effective_user() || metadata.mode() & 0o077 != 0 {
+            return Err(HostError::Unsafe(format!("{} has unsafe ownership or permissions", path.display())));
+        }
+    }
+    let mut contents = Vec::with_capacity(metadata.len() as usize);
+    file.take(MAXIMUM_STATE_FILE_BYTES + 1)
+        .read_to_end(&mut contents)
+        .map_err(|e| HostError::io("read state file", path, e))?;
+    if contents.len() as u64 > MAXIMUM_STATE_FILE_BYTES {
+        return Err(HostError::Unsafe(format!("{} grew past the size limit", path.display())));
+    }
+    Ok(contents)
+}
+
+/// Removes `path`; a file that is already gone is not an error.
+pub fn remove_if_present(path: &Path) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(HostError::io("remove state file", path, error)),
+    }
+}
+
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn effective_user() -> u32 {
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    unsafe { libc::geteuid() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip_is_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = dir.path().join("runtime");
+        create_private_directory(&runtime).unwrap();
+        validate_private_directory(&runtime).unwrap();
+        let file = runtime.join("registry-v1.json");
+        write_private_file(&file, b"{}").unwrap();
+        assert_eq!(read_private_file(&file).unwrap(), b"{}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(std::fs::metadata(&runtime).unwrap().permissions().mode() & 0o777, 0o700);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn loose_permissions_are_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("token");
+        std::fs::write(&file, b"x").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(read_private_file(&file).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        write_private_file(&target, b"x").unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(read_private_file(&link).is_err());
+    }
+}

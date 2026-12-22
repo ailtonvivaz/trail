@@ -1,0 +1,124 @@
+//! Child processes: tool invocations (adb, emulator) with bounded output and deadlines, and
+//! long-lived children that must not die with the daemon's terminal.
+
+use std::ffi::OsStr;
+use std::process::Stdio;
+use std::time::Duration;
+use tokio::io::AsyncReadExt;
+
+/// Output of a finished tool invocation.
+#[derive(Debug, Clone)]
+pub struct Output {
+    pub status: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+impl Output {
+    pub fn success(&self) -> bool {
+        self.status == Some(0)
+    }
+    pub fn stdout_text(&self) -> String {
+        String::from_utf8_lossy(&self.stdout).into_owned()
+    }
+    pub fn stderr_text(&self) -> String {
+        String::from_utf8_lossy(&self.stderr).into_owned()
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RunError {
+    #[error("could not start {program}: {source}")]
+    Spawn { program: String, #[source] source: std::io::Error },
+    #[error("{program} did not finish within {timeout:?}")]
+    Timeout { program: String, timeout: Duration },
+    #[error("{program} wrote more than {limit} bytes")]
+    OutputTooLarge { program: String, limit: usize },
+    #[error("reading {program} failed: {source}")]
+    Io { program: String, #[source] source: std::io::Error },
+}
+
+/// Runs `program` with `args` to completion, killing it at `timeout`, reading at most
+/// `output_limit` bytes from each stream.
+pub async fn run<I, S>(program: &OsStr, args: I, timeout: Duration, output_limit: usize) -> Result<Output, RunError>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let name = program.to_string_lossy().into_owned();
+    let mut command = tokio::process::Command::new(program);
+    command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    let mut child = command.spawn().map_err(|source| RunError::Spawn { program: name.clone(), source })?;
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    let mut stderr = child.stderr.take().expect("piped stderr");
+    let work = async {
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let limit = output_limit as u64 + 1;
+        let mut out_reader = (&mut stdout).take(limit);
+        let mut err_reader = (&mut stderr).take(limit);
+        let (r1, r2) = tokio::join!(out_reader.read_to_end(&mut out), err_reader.read_to_end(&mut err));
+        r1.and(r2).map_err(|source| RunError::Io { program: name.clone(), source })?;
+        if out.len() > output_limit || err.len() > output_limit {
+            return Err(RunError::OutputTooLarge { program: name.clone(), limit: output_limit });
+        }
+        let status = child.wait().await.map_err(|source| RunError::Io { program: name.clone(), source })?;
+        Ok(Output { status: status.code(), stdout: out, stderr: err })
+    };
+    match tokio::time::timeout(timeout, work).await {
+        Ok(result) => result,
+        Err(_) => Err(RunError::Timeout { program: name, timeout }),
+    }
+}
+
+/// Builds a command for a long-lived child that keeps running when the daemon's controlling
+/// terminal goes away: its own session on Unix, its own process group on Windows.
+pub fn detached_command(program: &OsStr) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut command = std::process::Command::new(program);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP);
+    }
+    command
+}
+
+/// The executable file name for `base` on this host (`adb` → `adb.exe` on Windows).
+pub fn executable_name(base: &str) -> String {
+    if cfg!(windows) { format!("{base}.exe") } else { base.to_string() }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn runs_and_times_out() {
+        let out = run(OsStr::new("/bin/echo"), ["hi"], Duration::from_secs(5), 1024).await.unwrap();
+        assert!(out.success());
+        assert_eq!(out.stdout_text(), "hi\n");
+        let slow = run(OsStr::new("/bin/sleep"), ["5"], Duration::from_millis(100), 1024).await;
+        assert!(matches!(slow, Err(RunError::Timeout { .. })));
+    }
+}
+
+/// Makes this process the leader of a new session, so it outlives the terminal or client that
+/// started it. A process that already leads a session keeps it (the call then fails harmlessly).
+/// Windows has no sessions in this sense; a child started with its own process group is enough.
+#[allow(unsafe_code)]
+pub fn become_session_leader() {
+    #[cfg(unix)]
+    {
+        // SAFETY: setsid has no memory-safety preconditions.
+        if unsafe { libc::setsid() } == -1 {
+            tracing::debug!(error = %std::io::Error::last_os_error(), "setsid refused; already a session leader");
+        }
+    }
+}
