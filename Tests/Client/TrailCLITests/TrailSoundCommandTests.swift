@@ -1,0 +1,49 @@
+import Testing
+import TrailClient
+@testable import TrailCommandLine
+
+@Suite("trail sound")
+struct TrailSoundCommandTests {
+    struct Example: Sendable, CustomTestStringConvertible {
+        let testDescription: String
+        let state: SoundOutputState
+        let text: String
+    }
+
+    @Test("Status says what is heard, where, and what is missing", arguments: [
+        Example(
+            testDescription: "an agent",
+            state: .init(
+                deviceID: "ios:one", silence: "agent", agentUsing: true,
+                outputs: [.init(id: "a", name: "Speakers"), .init(id: "b", name: "USB")], defaultOutput: "a"
+            ),
+            text: "Sound: silent while an agent uses the device\nOutput: automatic\n  a  Speakers (current)\n  b  USB"
+        ),
+        Example(
+            testDescription: "a chosen output",
+            state: .init(deviceID: "ios:one", output: "b", outputs: [.init(id: "b", name: "USB")]),
+            text: "Sound: on\nOutput: USB\n  b  USB"
+        ),
+        Example(
+            testDescription: "no driver",
+            state: .init(deviceID: "ios:one", needsDriver: true, output: "system"),
+            text: "Sound: on\nOutput: the Mac's current output\nTrail's audio driver is missing or out of date, so this device cannot be silenced: trail microphone driver install"
+        ),
+        Example(
+            testDescription: "an emulator of another tool",
+            state: .init(deviceID: "android:one", unsupportedReason: "startedOutsideTrail"),
+            text: "Another tool started this emulator: it plays its own sound. Restart it with Trail to change that."
+        ),
+    ])
+    func status(_ example: Example) {
+        #expect(soundOutputText(example.state) == example.text)
+    }
+
+    @Test("The commands parse", arguments: [
+        ["sound"], ["sound", "status", "--json"], ["sound", "mute"], ["sound", "unmute", "--device", "ios:one"],
+        ["sound", "output", "automatic"],
+    ])
+    func parses(arguments: [String]) throws {
+        _ = try TrailCommand.parseAsRoot(arguments)
+    }
+}

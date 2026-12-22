@@ -6,13 +6,13 @@ import Testing
 struct DaemonProtocolNegotiationTests {
     @Test("The current protocol is 0.5")
     func currentProtocolIsZeroDotThree() {
-        #expect(DaemonWireProtocol.current == ProtocolVersion(major: 0, minor: 5))
-        #expect(DaemonWireProtocol.currentText == "0.5")
+        #expect(DaemonWireProtocol.current == ProtocolVersion(major: 0, minor: 6))
+        #expect(DaemonWireProtocol.currentText == "0.6")
     }
 
     @Test("A peer on the current version is accepted")
     func currentPeerIsAccepted() throws {
-        #expect(try DaemonWireProtocol.negotiate("0.5") == DaemonWireProtocol.current)
+        #expect(try DaemonWireProtocol.negotiate("0.6") == DaemonWireProtocol.current)
     }
 
     @Test(
@@ -24,13 +24,13 @@ struct DaemonProtocolNegotiationTests {
             try DaemonWireProtocol.negotiate(requested)
         }
         #expect(error?.code == .protocolMismatch)
-        #expect(error?.details.contains { $0.key == "supported" && $0.value == "0.5" } == true)
+        #expect(error?.details.contains { $0.key == "supported" && $0.value == "0.6" } == true)
     }
 
     @Test("A refused peer does not stop the next valid negotiation")
     func refusalLeavesNegotiationUsable() throws {
         _ = try? DaemonWireProtocol.negotiate("1.105")
-        #expect(try DaemonWireProtocol.negotiate("0.5") == DaemonWireProtocol.current)
+        #expect(try DaemonWireProtocol.negotiate("0.6") == DaemonWireProtocol.current)
     }
 
     @Test("A missing or malformed header is an invalid argument")

@@ -11,7 +11,7 @@ public struct TrailProtocolVersion: Codable, Hashable, Sendable, CustomStringCon
         self.minor = minor
     }
 
-    public static let current = TrailProtocolVersion(major: 0, minor: 5)
+    public static let current = TrailProtocolVersion(major: 0, minor: 6)
 
     public var description: String { "\(major).\(minor)" }
 }

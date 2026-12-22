@@ -345,6 +345,9 @@ struct TrailCommandObservationEnvironment: Sendable {
         -> AsyncThrowingStream<TrailObserved<MicrophoneInputLevel>, any Error> = { _ in
             unavailableStream()
         }
+    var soundOutput: @Sendable (String) -> AsyncThrowingStream<TrailObserved<SoundOutputState>, any Error> = { _ in
+        AsyncThrowingStream { $0.finish() }
+    }
     /// Trail Microphone and the open simulators without sound.
     var microphoneDriver: @Sendable () -> AsyncThrowingStream<TrailObserved<MicrophoneDriverState>, any Error> = {
         unavailableStream()
@@ -543,6 +546,7 @@ struct TrailCommandObservationEnvironment: Sendable {
             microphoneInputLevel: {
                 client.observe(TrailObservationTopic<MicrophoneInputLevel>.microphoneInputLevel(input: $0))
             },
+            soundOutput: { client.observe(TrailObservationTopic<SoundOutputState>.soundOutput(deviceID: $0)) },
             microphoneDriver: { client.observe(TrailObservationTopic<MicrophoneDriverState>.microphoneDriver) },
             deepLinks: { client.observe(TrailObservationTopic<SavedDeepLinkCollection>.deepLinks(applicationID: $0)) },
             appDataSources: { deviceID, applicationID in
@@ -872,6 +876,8 @@ struct TrailCommandEnvironment: Sendable {
     let stopNetworkTraffic: @Sendable (String) async throws -> NetworkTrafficState
     let microphone: @Sendable (String) async throws -> MicrophoneState
     let setMicrophone: @Sendable (String, MicrophoneSelection) async throws -> MicrophoneState
+    let soundOutput: @Sendable (String) async throws -> SoundOutputState
+    let changeSoundOutput: @Sendable (String, SoundOutputChange) async throws -> SoundOutputState
     let microphoneDriver: @Sendable () async throws -> MicrophoneDriverState
     let changeMicrophoneDriver: @Sendable (MicrophoneDriverAction, Bool) async throws -> MicrophoneDriverState
     let describeCamera: @Sendable (String) async throws -> CameraDescriptionResult
@@ -1457,6 +1463,12 @@ struct TrailCommandEnvironment: Sendable {
         setMicrophone: @escaping @Sendable (String, MicrophoneSelection) async throws -> MicrophoneState = { _, _ in
             throw TrailClientError(code: .internal, message: "No microphone change operation was configured.")
         },
+        soundOutput: @escaping @Sendable (String) async throws -> SoundOutputState = { _ in
+            throw TrailClientError(code: .internal, message: "No sound output read operation was configured.")
+        },
+        changeSoundOutput: @escaping @Sendable (String, SoundOutputChange) async throws -> SoundOutputState = { _, _ in
+            throw TrailClientError(code: .internal, message: "No sound output change operation was configured.")
+        },
         microphoneDriver: @escaping @Sendable () async throws -> MicrophoneDriverState = {
             throw TrailClientError(code: .internal, message: "No microphone driver read operation was configured.")
         },
@@ -1714,6 +1726,8 @@ struct TrailCommandEnvironment: Sendable {
         self.stopNetworkTraffic = stopNetworkTraffic
         self.microphone = microphone
         self.setMicrophone = setMicrophone
+        self.soundOutput = soundOutput
+        self.changeSoundOutput = changeSoundOutput
         self.microphoneDriver = microphoneDriver
         self.changeMicrophoneDriver = changeMicrophoneDriver
         self.describeCamera = describeCamera
@@ -2016,6 +2030,8 @@ struct TrailCommandEnvironment: Sendable {
             stopNetworkTraffic: { try await client.stopNetworkTraffic(deviceID: $0) },
             microphone: { try await client.microphone(deviceID: $0) },
             setMicrophone: { try await client.setMicrophone($1, deviceID: $0) },
+            soundOutput: { try await client.soundOutput(deviceID: $0) },
+            changeSoundOutput: { try await client.changeSoundOutput($1, deviceID: $0) },
             microphoneDriver: { try await client.microphoneDriver() },
             changeMicrophoneDriver: { try await client.changeMicrophoneDriver($0, restartSimulators: $1) },
             describeCamera: { try await client.describeCamera(deviceID: $0) },

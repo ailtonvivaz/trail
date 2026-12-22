@@ -601,6 +601,14 @@ private actor BenchmarkTrailMCPClient: TrailMCPClient {
         throw TrailMCPBenchmarkError.unimplemented
     }
 
+    func soundOutput(deviceID _: String) async throws -> SoundOutputState {
+        throw TrailMCPBenchmarkError.unimplemented
+    }
+
+    func changeSoundOutput(_: SoundOutputChange, deviceID _: String) async throws -> SoundOutputState {
+        throw TrailMCPBenchmarkError.unimplemented
+    }
+
     func microphone(deviceID: String) async throws -> MicrophoneState {
         throw TrailMCPBenchmarkError.unimplemented
     }
