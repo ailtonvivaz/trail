@@ -918,6 +918,7 @@ struct DeviceActionsMenu: View {
             Button("input.shake", systemImage: "iphone.radiowaves.left.and.right", action: workspace.shake)
                 .disabled(!workspace.acceptsInput || workspace.presence.isLocked)
             DeviceButtonsMenu(workspace: workspace)
+            SoundMuteMenuItem(sound: workspace.soundOutput)
             Divider()
             Button("workspace.show_device", systemImage: "arrow.up.forward.app",
                    action: workspace.showDevice)

@@ -114,6 +114,10 @@ final class DeviceWorkspaceController {
     let protectedScreen: ProtectedScreenController
     /// "Girar automaticamente" of a physical device; followed only there.
     let rotationLock: RotationLockController
+    /// Every device's sound on the Mac; this one's is `soundOutput`.
+    var soundOutputs: SoundOutputDirectory?
+    /// Info's input row follows on its own, so leaving Info never stops the Microphone tab.
+    let soundInput: MicrophoneController
 
     private let service: any DesktopServicing
     private let requiresVisibleMirror: Bool
@@ -326,6 +330,7 @@ final class DeviceWorkspaceController {
         self.camera = CameraController(deviceID: device.id, service: service)
         self.hostCamera = HostCameraController(deviceID: device.id, service: service)
         self.microphone = MicrophoneController(deviceID: device.id, service: service)
+        self.soundInput = MicrophoneController(deviceID: device.id, service: service)
         self.protectedScreen = ProtectedScreenController(deviceID: device.id, service: service)
         self.rotationLock = RotationLockController(deviceID: device.id, service: service)
         self.protectedScreen.onProtectedScreenLeft = { [stream] in
@@ -2109,6 +2114,7 @@ final class DeviceWorkspaceController {
         await camera.stop()
         await hostCamera.tearDown()
         await microphone.stop()
+        await soundInput.stop()
         await deviceFrame.stop()
         await applications.stop()
         rotationLock.stop()

@@ -23,6 +23,13 @@ extension AppObservation {
         }
     }
 
+    /// The `soundOutput` topic: where the device plays on the Mac.
+    public static func soundOutput(
+        _ client: TrailClient, deviceID: String
+    ) -> AsyncThrowingStream<AppObserved<SoundOutputState>, any Error> {
+        stream(client.observe(TrailObservationTopic<SoundOutputState>.soundOutput(deviceID: deviceID)), topic: "soundOutput") { $0 }
+    }
+
     /// The `deviceArt` topic: the shell art the daemon downloaded.
     public static func deviceArt(_ client: TrailClient) -> AsyncThrowingStream<AppObserved<DeviceArtState>, any Error> {
         stream(client.observe(.deviceArt), topic: "deviceArt") { $0 }

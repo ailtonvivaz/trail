@@ -88,7 +88,25 @@ final class MicrophoneDriverController {
         pendingChange = offeredChange
     }
 
-    func perform(_ change: MicrophoneDriverChange, restartSimulators: Bool) {
+    /// The change that installs the driver, with the simulators open now; nil when there is nothing to install.
+    func prepareInstall() -> MicrophoneDriverChange? {
+        guard let state, state.status == .missing || state.status == .outdated else { return nil }
+        presentedError = nil
+        confirmationSimulators = state.openSimulators
+        return .installing(over: state.status)
+    }
+
+    /// The same, reading the driver first: nothing follows it while Settings is closed.
+    func readInstall() async throws -> MicrophoneDriverChange? {
+        guard let service else { return nil }
+        state = try await service.microphoneDriver()
+        return prepareInstall()
+    }
+
+    func perform(
+        _ change: MicrophoneDriverChange, restartSimulators: Bool,
+        onFailure: (@MainActor (PresentationError) -> Void)? = nil
+    ) {
         guard let service, work == nil else { return }
         presentedError = nil
         let confirmedIDs = confirmationSimulators.map(\.deviceID)
@@ -113,6 +131,7 @@ final class MicrophoneDriverController {
                         "Microphone driver change failed change=\(change.logName, privacy: .public) code=\(error: error)"
                     )
                     self?.presentedError = presented
+                    onFailure?(presented)
                 }
             }
             self?.work = nil

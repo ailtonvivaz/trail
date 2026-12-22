@@ -14,6 +14,11 @@ struct InfoInspectorView: View {
     let toolAvailability: ToolAvailabilityController
     /// "Girar automaticamente" of a physical device; shown once read.
     let rotationLock: RotationLockController
+    /// The device's sound on this Mac; nil on a physical device and while it is off.
+    let sound: SoundOutputController?
+    let soundInput: MicrophoneController
+    let installSoundDriver: () -> Void
+    let openMicrophone: () -> Void
     let pairing: DevicePairingController
     /// The region, rotation and system services sections need the device's Session: they show
     /// (and follow the daemon) only with a ready workspace. The device section is always there.
@@ -106,6 +111,13 @@ struct InfoInspectorView: View {
                 if let version = device.runtimeVersion {
                     LabeledContent("info.system", value: "\(device.platform == .iOS ? "iOS" : "Android") \(version)")
                 }
+            }
+
+            if showsVolatile, let sound {
+                SoundSection(
+                    sound: sound, microphone: soundInput, applicationID: selectedApplicationID,
+                    needsDriver: installSoundDriver, openMicrophone: openMicrophone
+                )
             }
 
             if showsVolatile, let automatic = rotationLock.automatic {

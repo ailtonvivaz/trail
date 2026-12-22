@@ -26,6 +26,8 @@ public struct DeviceControlsFit: Equatable, Sendable {
         public let foldSlots: Int
         public let buttonSide: CGFloat
         public let buttonSpacing: CGFloat
+        /// The sound pill's width, 0 while it does not show.
+        public let soundWidth: CGFloat
 
         public init(
             agentWidths: (full: CGFloat, compact: CGFloat, icon: CGFloat)?,
@@ -37,7 +39,8 @@ public struct DeviceControlsFit: Equatable, Sendable {
             foldable: Bool,
             foldSlots: Int,
             buttonSide: CGFloat = 30,
-            buttonSpacing: CGFloat = 4
+            buttonSpacing: CGFloat = 4,
+            soundWidth: CGFloat = 0
         ) {
             self.agentWidths = agentWidths
             self.allowsCapture = allowsCapture
@@ -49,6 +52,7 @@ public struct DeviceControlsFit: Equatable, Sendable {
             self.foldSlots = foldSlots
             self.buttonSide = buttonSide
             self.buttonSpacing = buttonSpacing
+            self.soundWidth = soundWidth
         }
     }
 
@@ -76,7 +80,10 @@ public struct DeviceControlsFit: Equatable, Sendable {
         CGFloat(slots) * buttonSide + CGFloat(max(0, slots - 1)) * buttonSpacing + 8
     }
 
-    public nonisolated static func resolve(inputs: Inputs, availableWidth: CGFloat) -> DeviceControlsFit {
+    public nonisolated static func resolve(inputs: Inputs, availableWidth fullWidth: CGFloat) -> DeviceControlsFit {
+        // The sound pill never folds: the others share what it leaves.
+        let availableWidth = inputs.soundWidth > 0 && fullWidth > 0
+            ? max(1, fullWidth - inputs.soundWidth - 8) : fullWidth
         let captureWidth: CGFloat = if inputs.allowsCapture || inputs.recording {
             inputs.recording
                 ? max(116, iconPillWidth(slots: 2, buttonSide: inputs.buttonSide, buttonSpacing: inputs.buttonSpacing) + 44)
@@ -230,6 +237,7 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
                 density: density
             )
         }
+        let sound = watchedTrail == nil ? model.soundOutput.flatMap { $0.showsControl ? $0 : nil } : nil
         let inputs = DeviceControlsFit.Inputs(
             agentWidths: agentWidths,
             // Captures belong to the Trail that holds the device: none while watching it.
@@ -241,7 +249,10 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
             foldable: showsPoses && !shown.isEmpty,
             foldSlots: shown.count,
             buttonSide: density.buttonSide,
-            buttonSpacing: density.buttonSpacing
+            buttonSpacing: density.buttonSpacing,
+            soundWidth: sound == nil ? 0 : SoundControlPill.width(
+                buttonSide: density.buttonSide, buttonSpacing: density.buttonSpacing
+            )
         )
 
         // Zero-min-width backing bar reads the true proposed width and quantizes it to
@@ -270,6 +281,7 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
                                 )
                                 // A bar's text stops growing where the system's bars do.
                                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                                soundPill(sound, agent: controllingAgent?.name)
                                 if fit.showsNormalCapture {
                                     trailing(glass)
                                 }
@@ -287,6 +299,7 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
                                         model.presence.takeOver()
                                     }
                                 }
+                                soundPill(sound, agent: controllingAgent?.name)
                                 if fit.agent.showsCapture {
                                     trailing(glass)
                                 }
@@ -301,6 +314,7 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
                                     bodyPill(controls, poses: shown, fit: fit.fold)
                                         .disabled(!controls.acceptsInput)
                                 }
+                                soundPill(sound, agent: controllingAgent?.name)
                                 if fit.showsNormalCapture {
                                     trailing(glass)
                                 }
@@ -311,6 +325,9 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
                 .environment(\.controlPillMaterializes, hidden)
             }
             .animation(.smooth(duration: 0.25), value: fit)
+            .animation(.smooth(duration: 0.25), value: sound == nil)
+            .animation(.smooth(duration: 0.25), value: sound?.isSilent)
+            .animation(.smooth(duration: 0.25), value: sound?.level == nil)
             .animation(.smooth, value: controls.foldability)
             .animation(.smooth, value: controls.canRotate)
             .animation(.smooth, value: controllingAgent)
@@ -339,6 +356,11 @@ public struct DeviceControls<Model: DeviceCanvasModel, Trailing: View>: View {
                 withAnimation(.snappy) { poseIconAngle += delta }
             }
             .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private func soundPill(_ sound: SoundOutputController?, agent: String?) -> some View {
+        if let sound { SoundControlPill(sound: sound, glass: ("sound", glass), agentName: agent) }
     }
 
     // MARK: - System

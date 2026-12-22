@@ -34,6 +34,10 @@ final class DesktopAppState {
     let platformSetup: PlatformSetupController
     /// Settings › Platforms › Trail Microphone (`microphoneDriver` topic).
     let microphoneDriver: MicrophoneDriverController
+    /// Where each simulator and emulator that is on plays on this Mac (`soundOutput` topic).
+    let soundOutputs: SoundOutputDirectory
+    /// Silencing a simulator needs the audio driver: the main window asks to install it.
+    var soundDriverChange: MicrophoneDriverChange?
     /// The sidebar's search and platform filter; next/previous device walks what it shows.
     let sidebarFilter = DeviceSidebarFilter()
     var selectedDeviceID: String?
@@ -56,6 +60,7 @@ final class DesktopAppState {
     }
     private static let capturesInspectorShownKey = "mainWindowCapturesInspectorShown"
     var presentedError: PresentationError?
+    @ObservationIgnored private var readsSoundDriver = false
     /// A Forget waiting for the person's confirmation; the surface that asked presents the dialog.
     private(set) var forgetRequest: DeviceForgetRequest?
     /// A Delete Device waiting for the person's confirmation (the sidebar's menu).
@@ -163,10 +168,13 @@ final class DesktopAppState {
             service: service,
             restartSimulator: { _ = try await service.restartDevice(deviceID: $0) }
         )
+        soundOutputs = SoundOutputDirectory(service: service)
         operability = DesktopRuntimeOperabilityController(service: service)
         operability.onDaemonConnectionLost = { [weak self] in
             self?.reconnectDaemon()
         }
+        soundOutputs.onNeedsDriver = { [weak self] in self?.offerSoundDriver() }
+        soundOutputs.onFailure = { [weak self] error in self?.presentedError = PresentationError.map(error) }
         captures.currentView = { [weak self] deviceID in
             self?.liveWorkspace(for: deviceID)?.foldMirror.drawnPose
         }
@@ -894,6 +902,7 @@ final class DesktopAppState {
             return
         }
         devices = catalog.devices
+        soundOutputs.update(devices)
         catalogDiagnostics = catalog.diagnostics
         operability.updateDeviceCatalog(catalog)
         catalogState = .loaded
@@ -1087,6 +1096,23 @@ final class DesktopAppState {
         isInspectorShown = true
     }
 
+    /// Asks to install the audio driver, naming the simulators that lose their sound with it.
+    func offerSoundDriver() {
+        guard !readsSoundDriver, !microphoneDriver.isWorking else { return }
+        readsSoundDriver = true
+        Task { [weak self] in
+            defer { self?.readsSoundDriver = false }
+            do {
+                self?.soundDriverChange = try await self?.microphoneDriver.readInstall()
+            } catch is CancellationError {
+                DesktopLog.application.debug("Audio driver read cancelled")
+            } catch {
+                DesktopLog.application.error("Audio driver read failed code=\(error: error)")
+                self?.presentedError = PresentationError.map(error)
+            }
+        }
+    }
+
     /// A device's workspace. `revision` ties its callbacks to the selection that made it; nil is a
     /// detached device's own, which follows the device whatever is selected.
     private func makeWorkspace(for device: DesktopDevice, revision: UInt64?) -> DeviceWorkspaceController {
@@ -1110,6 +1136,7 @@ final class DesktopAppState {
                 )
             }
         )
+        next.soundOutputs = soundOutputs
         next.onRequestStopUsing = { [weak self] deviceID in
             self?.requestStopUsing(deviceID, from: .canvas)
         }
@@ -1203,6 +1230,7 @@ final class DesktopAppState {
     ) {
         if let revision, revision != workspaceRevision { return }
         devices = catalog.devices
+        soundOutputs.update(devices)
         catalogDiagnostics = catalog.diagnostics
         catalogState = .loaded
         operability.updateDeviceCatalog(catalog)
