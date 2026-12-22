@@ -48,6 +48,8 @@ trail-daemon-services = { path = "crates/trail-daemon-services" }
 trail-android-stream = { path = "crates/trail-android-stream" }
 trail-wire = { path = "crates/trail-wire" }
 trail-ios = { path = "crates/trail-ios" }
+trail-daemon-application = { path = "crates/trail-daemon-application" }
+trail-daemon-operations = { path = "crates/trail-daemon-operations" }
 trail-daemon-runtime = { path = "crates/trail-daemon-runtime" }
 trail-videotoolbox = { path = "crates/trail-videotoolbox" }
 async-trait = "0.1"

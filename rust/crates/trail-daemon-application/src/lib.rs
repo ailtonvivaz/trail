@@ -1,0 +1,18 @@
+//! The daemon's admission and life cycle: who uses each device, transitions and an orderly stop.
+//!
+//! Transport-neutral: HTTP and WebSocket handlers call [`DaemonApplication`] and map what it
+//! answers at the outer boundary.
+
+#![forbid(unsafe_code)]
+
+mod daemon_application;
+mod daemon_feature;
+mod device_driver_directory;
+mod device_driver_presence;
+mod device_occupants;
+
+pub use daemon_application::*;
+pub use daemon_feature::*;
+pub use device_driver_directory::*;
+pub use device_driver_presence::*;
+pub use device_occupants::*;

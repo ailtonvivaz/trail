@@ -1,0 +1,28 @@
+[package]
+name = "trail-daemon-application"
+description = "The daemon's admission and life cycle: who uses each device, transitions and an orderly stop."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+trail-application.workspace = true
+trail-base.workspace = true
+trail-daemon-runtime.workspace = true
+trail-daemon-services.workspace = true
+trail-device.workspace = true
+trail-logging.workspace = true
+trail-runtime.workspace = true
+trail-session.workspace = true
+trail-wire.workspace = true
+async-trait.workspace = true
+futures-util.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+trail-base = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

@@ -140,14 +140,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "31b698c5f9a010f6573133b09e0de5408834d0c82f8d7475a89fc1867a71cd90"
 dependencies = [
  "axum-core",
- "base64 0.22.1",
  "bytes",
  "futures-util",
  "http",
  "http-body",
  "http-body-util",
- "hyper",
- "hyper-util",
  "itoa",
  "matchit",
  "memchr",
@@ -155,10 +152,7 @@ dependencies = [
  "percent-encoding",
  "pin-project-lite",
  "serde_core",
- "sha1",
  "sync_wrapper",
- "tokio",
- "tokio-tungstenite 0.29.0",
  "tower",
  "tower-layer",
  "tower-service",
@@ -3375,6 +3369,7 @@ version = "0.4.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "futures-util",
  "regex",
  "reqwest",
  "sha2",
@@ -3384,11 +3379,14 @@ dependencies = [
  "trail-android",
  "trail-android-control",
  "trail-android-runner",
+ "trail-android-stream",
+ "trail-application",
  "trail-base",
  "trail-device",
  "trail-host",
  "trail-logging",
  "trail-runtime",
+ "trail-session",
  "trail-stream",
  "uuid",
 ]
@@ -3642,7 +3640,6 @@ name = "trail-daemon"
 version = "0.4.0"
 dependencies = [
  "async-trait",
- "axum",
  "futures-util",
  "getrandom 0.3.4",
  "hyper",
@@ -3654,9 +3651,9 @@ dependencies = [
  "time",
  "tokio",
  "tokio-tungstenite 0.29.0",
- "tower",
  "trail-api",
  "trail-base",
+ "trail-daemon-services",
  "trail-device",
  "trail-host",
  "trail-logging",
@@ -3667,8 +3664,59 @@ dependencies = [
 ]
 
 [[package]]
+name = "trail-daemon-application"
+version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "tokio",
+ "trail-application",
+ "trail-base",
+ "trail-daemon-runtime",
+ "trail-daemon-services",
+ "trail-device",
+ "trail-logging",
+ "trail-runtime",
+ "trail-session",
+ "trail-wire",
+]
+
+[[package]]
+name = "trail-daemon-operations"
+version = "0.4.0"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+ "trail-api",
+ "trail-application",
+ "trail-base",
+ "trail-daemon-application",
+ "trail-daemon-runtime",
+ "trail-daemon-services",
+ "trail-device",
+ "trail-logging",
+ "trail-runtime",
+ "trail-wire",
+]
+
+[[package]]
 name = "trail-daemon-runtime"
 version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "tokio",
+ "trail-application",
+ "trail-base",
+ "trail-daemon-services",
+ "trail-device",
+ "trail-logging",
+ "trail-runtime",
+ "trail-session",
+ "trail-stream",
+ "trail-wire",
+]
 
 [[package]]
 name = "trail-daemon-services"
@@ -3935,6 +3983,7 @@ dependencies = [
  "trail-runtime",
  "trail-session",
  "trail-stream",
+ "unicode-normalization",
 ]
 
 [[package]]

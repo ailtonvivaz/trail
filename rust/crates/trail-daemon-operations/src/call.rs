@@ -1,0 +1,95 @@
+//! One operation being served: its request with the services it uses.
+
+use serde::de::DeserializeOwned;
+use trail_api as api;
+use trail_base::{DeviceId, TrailResult};
+use trail_daemon_application::DaemonApplication;
+use trail_device::DeviceSelectionScope;
+use trail_runtime::{SessionClientKind, SessionOwnerRequest};
+use trail_wire::AgentScreenReader;
+
+use crate::{OperationFailure, OperationRequest, OperationServices};
+
+pub(crate) struct Call {
+    services: OperationServices,
+    request: OperationRequest,
+}
+
+impl Call {
+    pub(crate) fn new(services: OperationServices, request: OperationRequest) -> Self {
+        Self { services, request }
+    }
+
+    pub(crate) fn application(&self) -> &DaemonApplication {
+        &self.services.application
+    }
+
+    pub(crate) fn body<T: DeserializeOwned>(&self) -> Result<T, OperationFailure> {
+        serde_json::from_slice(&self.request.body).map_err(|_| OperationFailure::RequestMismatch)
+    }
+
+    pub(crate) fn correlation_id(&self) -> &str {
+        &self.request.correlation_id
+    }
+
+    pub(crate) fn version(&self) -> api::ProtocolVersion {
+        self.request.protocol_version
+    }
+
+    /// The device a Session operation names: it must be started.
+    pub(crate) async fn device(&self, selector: &str) -> TrailResult<DeviceId> {
+        self.application().resolve_device_selector(selector, DeviceSelectionScope::Started).await
+    }
+
+    /// The device a life cycle operation names, in any state.
+    pub(crate) async fn device_in_any_state(&self, selector: &str) -> TrailResult<DeviceId> {
+        self.application().resolve_device_selector(selector, DeviceSelectionScope::Discovered).await
+    }
+
+    pub(crate) fn client_kind(&self, kind: api::ClientKind) -> TrailResult<SessionClientKind> {
+        trail_wire::session_client_kind(kind, self.request.through_remote)
+    }
+
+    pub(crate) fn owner(
+        &self,
+        kind: api::ClientKind,
+        instance_id: &str,
+        operation: impl Into<String>,
+    ) -> TrailResult<SessionOwnerRequest> {
+        SessionOwnerRequest::new(
+            self.client_kind(kind)?,
+            instance_id,
+            operation,
+            self.correlation_id(),
+            self.request.client_name.as_deref(),
+        )
+    }
+
+    /// Who reads the screen, so the `@eN` it names later mean what it was shown.
+    pub(crate) fn reader(
+        &self,
+        device_id: &DeviceId,
+        kind: api::ClientKind,
+        instance_id: &str,
+    ) -> TrailResult<AgentScreenReader> {
+        Ok(AgentScreenReader {
+            device_id: device_id.clone(),
+            kind: self.client_kind(kind)?,
+            instance_id: instance_id.to_owned(),
+        })
+    }
+
+    pub(crate) fn reader_owner(
+        &self,
+        reader: &AgentScreenReader,
+        operation: impl Into<String>,
+    ) -> TrailResult<SessionOwnerRequest> {
+        SessionOwnerRequest::new(
+            reader.kind,
+            reader.instance_id.as_str(),
+            operation,
+            self.correlation_id(),
+            self.request.client_name.as_deref(),
+        )
+    }
+}
