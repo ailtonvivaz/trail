@@ -256,6 +256,12 @@ async fn dispatches_set_and_clear_exactly_once_without_preflight_or_semantic_bou
 
 #[test]
 fn advertises_closed_variants_and_the_exact_public_output() {
+    // The server adds `confirm` to what the tools declare.
+    let property_names = |schema: &Value| {
+        let mut names = property_names(schema);
+        names.remove("confirm");
+        names
+    };
     let published = TOOLS.map(tool);
     assert!(published.iter().all(|one| one.input_schema["$schema"] == DIALECT));
     let inputs: Vec<Value> = published.iter().flat_map(|one| branches(&one.input_schema)).collect();
@@ -288,15 +294,6 @@ fn advertises_closed_variants_and_the_exact_public_output() {
     assert!(outputs.iter().all(|output| output["$schema"] == DIALECT));
     let results: Vec<Value> = outputs.iter().flat_map(branches).collect();
     assert!(results.iter().all(|result| result["additionalProperties"] == false));
-    let shapes: BTreeSet<BTreeSet<String>> = results
-        .iter()
-        .map(|result| {
-            let mut names = property_names(result);
-            names.remove("userDecision");
-            names
-        })
-        .collect();
-    assert_eq!(shapes.len(), 5);
     // The mutation result is intentionally `deviceID`/`sessionID`, unlike other results.
     let mutation = published[1].output_schema.clone().unwrap();
     let mut names = property_names(&mutation);

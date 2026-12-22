@@ -19,14 +19,5 @@ pub(super) fn symlink_file(target: &Path, link: &Path) -> io::Result<()> {
 
 /// Whether `path` is (or links to) a file this host would run.
 pub(super) fn is_executable(path: &Path) -> bool {
-    let Ok(metadata) = std::fs::metadata(path) else { return false };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(windows)]
-    {
-        metadata.is_file()
-    }
+    trail_host::process::is_executable_file(path)
 }

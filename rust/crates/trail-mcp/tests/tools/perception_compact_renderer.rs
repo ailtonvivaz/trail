@@ -193,8 +193,10 @@ fn the_brief_screen_has_the_app_the_lines_and_only_the_state_that_departs_from_t
 
 #[test]
 fn the_brief_screen_carries_lines_on_compact_and_the_elements_on_full() {
-    let synchronization: SynchronizationWaitResult =
-        model(fixtures::full_synchronization_wire("device-b", "com.example.app"));
+    let synchronization: SynchronizationWaitResult = model(json!({
+        "synchronization": fixtures::full_synchronization_wire("device-b", "com.example.app"),
+        "metadata": metadata(),
+    }));
     let terminal = synchronization.synchronization.terminal_snapshot.expect("a terminal snapshot");
     let compact = serde_json::to_value(ScreenBrief::new(&terminal, PerceptionFormat::Compact)).unwrap();
     assert_eq!(compact["lines"].as_array().unwrap().len(), PerceptionCompactRenderer::lines(&terminal).len());

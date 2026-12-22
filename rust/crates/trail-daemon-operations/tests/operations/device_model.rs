@@ -87,7 +87,7 @@ async fn the_descriptor_and_a_chunk_carry_the_range_headers() {
     let header = |name: &str| {
         chunk.headers.iter().find(|(header, _)| header.eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str())
     };
-    assert_eq!(header("Content-Range"), Some("bytes 1000-2999/3000"));
+    assert_eq!(header("Content-Range"), Some("bytes%201000-2999%2F3000"));
     assert_eq!(header("Content-Length"), Some("2000"));
     assert_eq!(header("X-Trail-Asset-SHA256"), Some(sha256.as_str()));
     assert_eq!(header("X-Trail-Device-ID"), Some("ios-simulator%3Amodel-fixture"));

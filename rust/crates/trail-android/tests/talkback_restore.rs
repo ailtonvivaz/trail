@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use trail_android::{
     AndroidScreenReaderConnection, AndroidSpeechRateSetting, AndroidTalkBackCursorMove, AndroidTalkBackObservation,
     AndroidTalkBackRestoreFiles, AndroidTalkBackRestoreMoment, AndroidTalkBackRestoreRecord, AndroidTalkBackSettings,
-    AndroidTalkBackShortcut, AndroidTalkBackVariant, process_owner, restore_talkback,
+    AndroidTalkBackShortcut, AndroidTalkBackSpeechVolume, AndroidTalkBackVariant, process_owner, restore_talkback,
 };
 use trail_base::{Capabilities, DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailResult};
 use trail_runtime::{DeviceSessionConnection, NormalizedPoint, SessionTeardownReport};
@@ -152,7 +152,10 @@ async fn no_record_restores_nothing() {
 #[test]
 fn a_record_round_trips_with_its_owner_and_absent_settings() {
     let (_directory, files) = files();
-    let settings = AndroidTalkBackSettings::new(None, Some("0".to_owned()), None);
+    let settings = AndroidTalkBackSettings {
+        speech_volume: Some(AndroidTalkBackSpeechVolume::original(None)),
+        ..AndroidTalkBackSettings::new(None, Some("0".to_owned()), None)
+    };
     files.save(&AndroidTalkBackRestoreRecord::new(settings.clone()), &device_id()).unwrap();
 
     let record = files.load(&device_id()).unwrap().unwrap();

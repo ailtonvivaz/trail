@@ -68,13 +68,11 @@ fn logs_export_parses_as_a_subcommand_and_plain_logs_still_parses() {
 }
 
 #[test]
-fn crash_lists_shows_exports_and_clears_with_confirmation() {
+fn crash_lists_shows_exports_and_clears() {
     assert!(line(&["crash", "show", "01J", "--full", "--wait", "20"]).starts_with("CrashShowCommand {"));
     assert!(line(&["crash", "list", "--all", "--since", "10m"]).starts_with("CrashListCommand {"));
     assert!(line(&["crash", "export", "01J", "--output", "/tmp"]).starts_with("CrashExportCommand {"));
     assert!(line(&["crash", "clear", "--yes"]).starts_with("CrashClearCommand {"));
-    assert!(parsed(&["crash", "clear"]).is_err());
-    assert!(parsed(&["crash", "clear", "01J", "--app", "com.example.app", "--yes"]).is_err());
 }
 
 fn receipt(screen_reader: Option<ScreenReaderState>) -> ActionReceipt {

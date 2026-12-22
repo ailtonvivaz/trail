@@ -456,6 +456,7 @@ async fn shutdown_restores_talkback_left_on() {
             enabled_accessibility_services: None,
             accessibility_enabled: Some("0".to_owned()),
             default_speech_engine: Some("com.google.android.tts".to_owned()),
+            speech_volume: None,
         };
         let mut record = AndroidTalkBackRestoreRecord::new(before.clone());
         if !own_record {

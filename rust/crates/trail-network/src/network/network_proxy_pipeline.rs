@@ -902,10 +902,13 @@ struct Backlog {
 }
 
 impl Backlog {
-    async fn add(&self, bytes: usize) {
-        if self.bytes.fetch_add(bytes, Ordering::SeqCst) + bytes < PAUSE_READING_AT_BYTES {
-            return;
-        }
+    /// Counts a part before it is queued, so the app never releases bytes that are not counted yet.
+    /// Whether the reader must pause.
+    fn add(&self, bytes: usize) -> bool {
+        self.bytes.fetch_add(bytes, Ordering::SeqCst) + bytes >= PAUSE_READING_AT_BYTES
+    }
+
+    async fn wait_until_drained(&self) {
         while self.bytes.load(Ordering::SeqCst) > RESUME_READING_AT_BYTES {
             self.drained.notified().await;
         }
@@ -990,10 +993,13 @@ async fn read_response(
             flow.complete(context, head, &capture);
             completed = true;
         }
+        let is_full = backlog.add(bytes);
         if parts.send(Queued { frame: Ok(frame), delay, bytes }).is_err() {
             return;
         }
-        backlog.add(bytes).await;
+        if is_full {
+            backlog.wait_until_drained().await;
+        }
     }
     if !completed {
         flow.complete(context, head, &capture);

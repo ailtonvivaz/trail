@@ -16,7 +16,7 @@ use trail_runtime::{
 };
 use trail_session::testing::{FakeIdGenerator, FakeOutputFixture, FakeRuntimeClock, FakeSessionAdapter};
 
-use crate::support::png;
+use crate::support::png_of;
 
 const APPLICATION: &str = "com.example.app";
 
@@ -74,7 +74,7 @@ async fn snapshot(projection: Option<&str>, extra: bool) -> Value {
     device.boot_identity = Some("wire-contract-boot".to_owned());
     let output = FakeOutputFixture::new(
         geometry.clone(),
-        PlatformScreenshot::new(png(), geometry.clone(), "b".repeat(64)).unwrap(),
+        PlatformScreenshot::new(png_of(1_200, 2_400), geometry.clone(), "b".repeat(64)).unwrap(),
         HashMap::from([(
             APPLICATION.to_owned(),
             PlatformPerceptionObservation::new(APPLICATION, geometry.clone(), tree(geometry, extra)),

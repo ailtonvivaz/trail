@@ -29,7 +29,7 @@ fn sample() -> PerformanceSample {
         "capturedAt": "2001-01-01T00:02:03Z",
         "applicationId": "com.example.app",
         "selectedProcessId": 4242,
-        "targetSource": "explicitProcess",
+        "targetSource": "explicit_process",
         "metrics": {
             "cpuPercent": 12.5,
             "residentMemoryBytes": 1_048_576,

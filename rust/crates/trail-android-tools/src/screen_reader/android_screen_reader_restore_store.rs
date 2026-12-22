@@ -71,12 +71,19 @@ impl AndroidScreenReaderRestoreStore {
             return Ok(());
         }
         // A record an earlier daemon left (its restore failed) is still the state before Trail, now
-        // this daemon's to put back.
+        // this daemon's to put back. One saved without a volume takes the one read now, which that
+        // daemon never changed.
         let persisted = match &self.persistence {
             Some(persistence) => persistence.load(device_id)?,
             None => None,
         };
-        let original = persisted.unwrap_or_else(|| settings.clone());
+        let original = match persisted {
+            Some(mut persisted) => {
+                persisted.speech_volume = persisted.speech_volume.or_else(|| settings.speech_volume.clone());
+                persisted
+            }
+            None => settings.clone(),
+        };
         originals.insert(device_id.clone(), original.clone());
         match &self.persistence {
             Some(persistence) => persistence.save(&original, device_id),
@@ -93,5 +100,41 @@ impl AndroidScreenReaderRestoreStore {
             persistence.remove(device_id)?;
         }
         Ok(original)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use trail_android::AndroidTalkBackSpeechVolume;
+    use trail_base::DeviceNamespace;
+
+    use super::*;
+
+    #[test]
+    fn a_record_left_without_a_volume_gets_the_one_read_before_trail_raises_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let files = AndroidTalkBackRestoreFiles::new(directory.path());
+        let device_id = DeviceId::new(DeviceNamespace::AndroidEmulator, "Restore_AVD").unwrap();
+        let text = |value: &str| Some(value.to_owned());
+        let mut original =
+            AndroidTalkBackSettings::new(text("com.example/.Service"), text("1"), text("com.google.android.tts"));
+        files
+            .save(
+                &AndroidTalkBackRestoreRecord { settings: original.clone(), owner: "dead-daemon".to_owned() },
+                &device_id,
+            )
+            .unwrap();
+        let store = AndroidScreenReaderRestoreStore::in_data_directory(directory.path());
+        let volume = Some(AndroidTalkBackSpeechVolume::original(text("7")));
+
+        let now = AndroidTalkBackSettings {
+            speech_volume: volume.clone(),
+            ..AndroidTalkBackSettings::new(None, text("0"), None)
+        };
+        store.preserve_if_absent(&now, &device_id).unwrap();
+
+        original.speech_volume = volume;
+        assert_eq!(files.load(&device_id).unwrap().unwrap().settings, original);
+        assert_eq!(store.take(&device_id).unwrap(), Some(original));
     }
 }

@@ -48,6 +48,7 @@ fn state() -> MicrophoneState {
         "pending": false,
         "permission": "managedBySimulator",
         "history": [{ "source": "speech", "kind": "started", "timestamp": 42 }],
+        "inputs": [],
     }))
 }
 
@@ -147,7 +148,7 @@ async fn get_and_set_select_the_device_and_share_one_result_schema() {
     // The session holds each answer to its tool's output schema.
     assert_eq!(read.output(), change.output());
     assert_eq!(tool("get_microphone").output_schema, tool("set_microphone").output_schema);
-    assert_eq!(change.output()["supportedSources"], json!(["speech"]));
+    assert_eq!(change.output()["supportedSources"], json!(["speech"]), "the Mac microphone is never offered");
     assert_eq!(
         client.log.entries(),
         [
@@ -209,7 +210,7 @@ async fn deleting_a_preset_requires_confirmation_and_targets_the_named_app() {
 async fn preset_changes_are_scoped_to_the_app_and_need_no_device() {
     let mut session = Session::start(Arc::new(Client::default()), None).await;
     let arguments = json!({ "topic": "microphonePresets", "applicationId": APPLICATION });
-    let response = session.call("wait_for_change", arguments).await;
+    let response = session.call("wait_for_state_change", arguments).await;
     assert_eq!(response.output()["revision"], 2);
     assert_eq!(response.output()["value"]["applicationId"], APPLICATION);
 }
@@ -227,7 +228,7 @@ async fn a_read_cannot_select_host_and_a_write_needs_an_explicit_source() {
 async fn waiting_for_a_microphone_change_returns_the_selected_devices_next_revision() {
     let client = Arc::new(Client::default());
     let mut session = Session::start(client.clone(), Some("ios:one")).await;
-    let response = session.call("wait_for_change", json!({ "topic": "microphone", "sinceRevision": 3 })).await;
+    let response = session.call("wait_for_state_change", json!({ "topic": "microphone", "sinceRevision": 3 })).await;
     let output = response.output();
     assert_eq!(output["revision"], 4);
     assert_eq!(output["changed"], true);

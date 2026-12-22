@@ -9,7 +9,7 @@ const HANDLED_ELSEWHERE: [&str; 1] = ["remediation"];
 
 /// One `  key: value` line per printable detail, in the order the producer gave them.
 pub fn lines(details: &[TrailErrorDetail]) -> Vec<String> {
-    TrailErrorReport::printable_details(details, &HANDLED_ELSEWHERE, Some(TrailErrorReport::MAXIMUM_DETAILS))
+    TrailErrorReport::printable_details(details, &HANDLED_ELSEWHERE, Some(TrailErrorReport::MAXIMUM_VALUE_LENGTH))
         .into_iter()
         .map(|line| format!("  {}: {}", line.key, line.value))
         .collect()

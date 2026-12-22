@@ -2,7 +2,7 @@
 
 use trail_android::{
     AndroidSpeechRateSetting, AndroidTalkBackKeymap, AndroidTalkBackObservation, AndroidTalkBackSettings,
-    AndroidTalkBackShortcut, AndroidTalkBackVariant,
+    AndroidTalkBackShortcut, AndroidTalkBackSpeechVolume, AndroidTalkBackVariant,
 };
 use trail_runtime::{ScreenReaderKind, ScreenReaderState, ScreenReaderVariant};
 
@@ -170,4 +170,57 @@ fn a_speech_rate_write_stays_inside_androids_slider() {
     assert_eq!(AndroidSpeechRateSetting::write_script(150), "settings put secure tts_default_rate 150");
     assert_eq!(AndroidSpeechRateSetting::write_script(1), "settings put secure tts_default_rate 10");
     assert_eq!(AndroidSpeechRateSetting::write_script(9_000), "settings put secure tts_default_rate 600");
+}
+
+fn with_volume(stored: &str) -> AndroidTalkBackSettings {
+    AndroidTalkBackSettings::from_shell_output_with_speech_volume(&format!(
+        "null\n0\ncom.google.android.tts\n{stored}\n"
+    ))
+}
+
+#[test]
+fn turning_talkback_on_writes_the_full_volume_before_the_service_that_reads_it() {
+    let script = with_volume("null").enabling_talkback(AndroidTalkBackVariant::GOOGLE).write_script();
+    assert!(
+        script.starts_with(
+            "settings put system volume_a11y_speaker 15; settings put secure enabled_accessibility_services "
+        ),
+        "{script}"
+    );
+}
+
+#[test]
+fn putting_settings_back_restores_the_volume_last_and_only_over_the_one_trail_wrote() {
+    for (stored, write) in [
+        ("null", "settings delete system volume_a11y_speaker >/dev/null".to_owned()),
+        ("7", format!("settings put system volume_a11y_speaker {}", trail_android::AndroidShell::quote("7"))),
+    ] {
+        let script = with_volume(stored).write_script();
+        let expected = format!("; if [ \"$(settings get system volume_a11y_speaker)\" = 15 ]; then {write}; fi");
+        assert!(script.ends_with(&expected), "{script}");
+    }
+}
+
+#[test]
+fn a_volume_trail_does_not_manage_is_never_written() {
+    let phone = AndroidTalkBackSettings::from_shell_output("null\n0\ncom.google.android.tts\n");
+    assert!(!phone.write_script().contains("volume"));
+    assert!(!phone.enabling_talkback(AndroidTalkBackVariant::GOOGLE).write_script().contains("volume"));
+    // TalkBack the person turned on: the volume is theirs on an Emulator too.
+    assert!(!with_volume("7").disabling_talkback().write_script().contains("volume"));
+}
+
+/// The record on disk is shared with the other Trail builds of this computer.
+#[test]
+fn a_restore_record_keeps_the_volume_in_the_shared_form_and_loads_without_one() {
+    let saved = r#"{"accessibilityEnabled":"0","defaultSpeechEngine":"com.google.android.tts"}"#;
+    assert_eq!(serde_json::from_str::<AndroidTalkBackSettings>(saved).unwrap().speech_volume, None);
+    for (volume, form) in [
+        (AndroidTalkBackSpeechVolume::Full {}, r#"{"full":{}}"#),
+        (AndroidTalkBackSpeechVolume::original(None), r#"{"original":{}}"#),
+        (AndroidTalkBackSpeechVolume::original(Some("7".to_owned())), r#"{"original":{"_0":"7"}}"#),
+    ] {
+        assert_eq!(serde_json::to_string(&volume).unwrap(), form);
+        assert_eq!(serde_json::from_str::<AndroidTalkBackSpeechVolume>(form).unwrap(), volume);
+    }
 }

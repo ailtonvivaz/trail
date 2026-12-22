@@ -282,7 +282,7 @@ impl ObservationEnvironment for ObserveBackend {
                         "sessionId": "s1",
                         "generation": 1,
                         "active": false,
-                        "modality": "face",
+                        "modality": "none",
                         "metadata": metadata(),
                     }))
                     .unwrap(),
@@ -472,8 +472,10 @@ fn trip() -> Value {
     })
 }
 
+const EXPORT: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+
 fn captures(export_phase: &str, progress: u32) -> Value {
-    json!({
+    let mut list = json!({
         "captures": [{
             "captureId": "clip",
             "kind": "video",
@@ -484,14 +486,21 @@ fn captures(export_phase: &str, progress: u32) -> Value {
             "path": "/tmp/clip.trailcapture",
             "foldable": false,
             "exports": [{
-                "exportId": "export-1",
+                "exportId": EXPORT,
                 "phase": export_phase,
                 "startedAt": "1970-01-01T00:01:40Z",
                 "progress": progress,
             }],
         }],
         "metadata": metadata(),
-    })
+    });
+    if export_phase == "completed" {
+        list["captures"][0]["exports"][0]["result"] = json!({
+            "exportId": EXPORT, "captureId": "clip", "kind": "video", "path": "/tmp/clip.mp4",
+            "width": 400, "height": 800, "byteCount": 5, "codec": "h264", "durationMilliseconds": 1_000, "frames": 30,
+        });
+    }
+    list
 }
 
 fn lines(output: &str) -> Vec<&str> {
@@ -870,8 +879,8 @@ async fn observing_captures_follows_progress_and_completion_of_the_same_export()
     assert_eq!(
         lines(&text),
         [
-            "captures rev=1 count=1 newest=clip video ready latestExport=export-1 rendering 55%",
-            "captures rev=2 count=1 newest=clip video ready latestExport=export-1 completed",
+            format!("captures rev=1 count=1 newest=clip video ready latestExport={EXPORT} rendering 55%"),
+            format!("captures rev=2 count=1 newest=clip video ready latestExport={EXPORT} completed"),
         ]
     );
 }

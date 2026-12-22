@@ -422,9 +422,8 @@ async fn a_session_is_held_through_this_daemon_whoever_drives_the_device() {
         [("Pixel", EMULATOR, "own-boot", 1), ("iPhone", SIMULATOR, "provider-boot", 1)]
     {
         let mut socket = connect_socket(&endpoint, "/v0/session-holds", 1 << 20).await.unwrap();
-        let version = json!({ "major": 0, "minor": 5 });
         let acquire = json!({
-            "version": version, "type": "session.acquire", "requestId": "r1",
+            "type": "session.acquire", "requestId": "r1",
             "deviceId": selector, "clientKind": "test", "clientInstanceId": "client-1",
         });
         socket.send(Message::text(acquire.to_string())).await.unwrap();
@@ -434,8 +433,7 @@ async fn a_session_is_held_through_this_daemon_whoever_drives_the_device() {
         assert_eq!(answer["session"]["deviceId"], device_id);
         assert_eq!(answer["session"]["daemonBootId"], boot_id);
         let release = json!({
-            "version": version, "type": "session.release", "requestId": "r2",
-            "sessionId": answer["session"]["sessionId"],
+            "type": "session.release", "requestId": "r2",
         });
         socket.send(Message::text(release.to_string())).await.unwrap();
         let answer = socket.next().await.unwrap().unwrap().into_text().unwrap();

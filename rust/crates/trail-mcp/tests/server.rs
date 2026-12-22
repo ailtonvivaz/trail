@@ -182,6 +182,15 @@ async fn reads_a_skill_and_rejects_what_is_not_there() {
 }
 
 #[tokio::test]
+async fn a_handler_that_panics_still_gets_an_answer_and_the_server_goes_on() {
+    let (mut connection, _) = following(&["all"], FakeClient::default(), Arc::new(|_, _| panic!("a broken handler")));
+    connection.initialize(json!({})).await;
+    let broken = connection.call(2, "tools/call", json!({ "name": "list_devices" })).await;
+    assert_eq!((&broken["id"], &broken["error"]["code"]), (&json!(2), &json!(-32603)));
+    assert_eq!(connection.call(3, "ping", json!({})).await["result"], json!({}));
+}
+
+#[tokio::test]
 async fn names_the_toolset_of_a_tool_that_is_off() {
     let (mut connection, _) = following(&[], FakeClient::default(), succeeding());
     connection.initialize(json!({})).await;

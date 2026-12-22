@@ -81,9 +81,9 @@ impl AndroidScreenReaderConnection for AndroidEmulatorSessionConnection {
     }
 
     async fn talkback_settings(&self) -> TrailResult<AndroidTalkBackSettings> {
-        Ok(AndroidTalkBackSettings::from_shell_output(
-            &self.shell(AndroidTalkBackSettings::READ_SCRIPT, "android-talkback-settings").await?,
-        ))
+        let output =
+            self.shell(AndroidTalkBackSettings::READ_SCRIPT_WITH_SPEECH_VOLUME, "android-talkback-settings").await?;
+        Ok(AndroidTalkBackSettings::from_shell_output_with_speech_volume(&output))
     }
 
     async fn prepare_talkback(&self, variant: AndroidTalkBackVariant) -> TrailResult<()> {

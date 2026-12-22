@@ -21,7 +21,7 @@ use trail_tools::{
     CameraCodesPayload, CameraMutationPayload, CameraPreviewPayload, CameraPreviewRequest, CameraRuntimeHealthPayload,
     CameraRuntimeSnapshot, CameraRuntimeState, CameraSourceSelection, CameraToolProvider, NetworkToolProvider,
     PermissionKind, PermissionStatus, PermissionsToolProvider, ToolCapabilityAvailability, ToolCapabilityId,
-    ToolCapabilityStatus, ToolProvider, ToolSessionContext,
+    ToolCapabilityStatus, ToolOperationAvailability, ToolProvider, ToolSessionContext,
 };
 
 use crate::support::client;
@@ -52,7 +52,10 @@ impl ToolProvider for CountingTools {
 
     async fn capabilities(&self, _context: &ToolSessionContext) -> TrailResult<Vec<ToolCapabilityAvailability>> {
         Ok([ToolCapabilityId::Network, ToolCapabilityId::Logs]
-            .map(|id| ToolCapabilityAvailability::new(id, ToolCapabilityStatus::Ready, Vec::new(), None))
+            .map(|id| {
+                let operation = ToolOperationAvailability::new("read", ToolCapabilityStatus::Ready, None);
+                ToolCapabilityAvailability::new(id, ToolCapabilityStatus::Ready, vec![operation], None)
+            })
             .to_vec())
     }
 }
@@ -267,7 +270,8 @@ async fn capability_discovery_and_finite_network_operations_share_one_session_an
     let report = ask("listToolCapabilities", json!({})).await;
     assert_eq!(report["providerId"], "counting-tools");
     assert_eq!(report["deviceId"], device_id.to_string());
-    let ids: Vec<_> = report["capabilities"].as_array().unwrap().iter().map(|entry| entry["id"].clone()).collect();
+    let ids: Vec<_> =
+        report["capabilities"].as_array().unwrap().iter().map(|entry| entry["capabilityId"].clone()).collect();
     assert_eq!(ids, [json!("logs"), json!("network")]);
 
     let proxy =

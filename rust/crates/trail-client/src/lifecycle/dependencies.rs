@@ -157,7 +157,7 @@ impl DaemonProcessLaunching for SystemDaemonProcessLauncher {
         };
         let executable: PathBuf = resolve_daemon_executable(configured_executable, current_executable().as_deref())
             .ok_or_else(|| unavailable("The traild executable location could not be resolved."))?;
-        if !executable.is_file() {
+        if !trail_host::process::is_executable_file(&executable) {
             return Err(not_executable());
         }
         if !managed_by_client {

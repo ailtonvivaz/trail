@@ -5,12 +5,13 @@
 //! which a `notifications/cancelled` drops without a response.
 
 use std::collections::HashMap;
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use futures_util::StreamExt;
+use futures_util::{FutureExt, StreamExt};
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
@@ -331,7 +332,7 @@ impl Shared {
                     // Held while spawning, so the task cannot finish before it is listed.
                     let mut running = lock(&self.running);
                     let handle = tasks.spawn(async move {
-                        let outcome = shared.clone().perform(&method, params).await;
+                        let outcome = shared.clone().perform_guarded(&method, params).await;
                         lock(&shared.running).remove(&id);
                         shared.reply(&id, outcome);
                     });
@@ -372,6 +373,15 @@ impl Shared {
         }
     }
 
+    /// `perform`, answering with an internal error when a handler panics: the client waits for a
+    /// reply to every request.
+    async fn perform_guarded(self: Arc<Self>, method: &str, params: Map<String, Value>) -> Result<Value, RpcError> {
+        AssertUnwindSafe(self.perform(method, params)).catch_unwind().await.unwrap_or_else(|_| {
+            LOG.error("Trail MCP request handler panicked", &[("method", LogValue::private(method))]);
+            Err(RpcError::internal("The request could not be completed."))
+        })
+    }
+
     /// A batch: its requests are answered in order, in one array.
     fn receive_batch(self: &Arc<Self>, items: Vec<Value>, initialized: &mut bool, tasks: &mut JoinSet<()>) {
         if items.is_empty() {
@@ -404,7 +414,7 @@ impl Shared {
         let shared = self.clone();
         tasks.spawn(async move {
             for (id, method, params) in slow {
-                let outcome = shared.clone().perform(&method, params).await;
+                let outcome = shared.clone().perform_guarded(&method, params).await;
                 replies.push(protocol::response(&id, outcome));
             }
             if !replies.is_empty() {

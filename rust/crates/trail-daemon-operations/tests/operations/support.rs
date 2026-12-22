@@ -49,10 +49,15 @@ pub fn screen() -> ScreenGeometry {
 }
 
 pub fn png() -> Vec<u8> {
+    png_of(200, 400)
+}
+
+/// The start of a PNG that declares this size.
+pub fn png_of(width: u32, height: u32) -> Vec<u8> {
     let mut png = vec![137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13];
     png.extend(b"IHDR");
-    png.extend(200_u32.to_be_bytes());
-    png.extend(400_u32.to_be_bytes());
+    png.extend(width.to_be_bytes());
+    png.extend(height.to_be_bytes());
     png
 }
 

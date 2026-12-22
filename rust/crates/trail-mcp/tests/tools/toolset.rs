@@ -19,7 +19,7 @@ use trail_mcp::{
     catalog,
 };
 
-use crate::daemon::{Server, model};
+use crate::daemon::{Server, metadata, model};
 
 /// A daemon that only knows the toolsets.
 #[derive(Default)]
@@ -48,8 +48,8 @@ impl TrailMcpClient for Toolsets {
         let changes = self.changes.lock().unwrap().take();
         let Some(changes) = changes else { return futures_util::stream::pending().boxed() };
         futures_util::stream::unfold((changes, 0), |(mut changes, revision)| async move {
-            let enabled = changes.recv().await?;
-            let value = model(json!({ "enabled": enabled }));
+            let Some(enabled) = changes.recv().await else { return None };
+            let value = model(json!({ "enabled": enabled, "metadata": metadata() }));
             Some((Ok(TrailObserved::Value { value, revision: revision + 1 }), (changes, revision + 1)))
         })
         .boxed()

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use serde_json::{Value, json};
+use serde_json::json;
 use trail_api as api;
 use trail_client::TrailClientResult;
 use trail_client_models::PhysicalDeviceConnectionResult;
@@ -135,7 +135,8 @@ fn every_tool_states_honest_hints() {
     // Only disconnecting drops a route other clients use.
     assert!(!connect.annotations.destructive_hint);
     assert!(disconnect.annotations.destructive_hint);
-    assert!(!connect.annotations.idempotent_hint);
+    // Without Wi-Fi pairing, connecting to the same address again changes nothing.
+    assert!(connect.annotations.idempotent_hint);
     assert!(connect.output_schema.is_some());
     assert!(disconnect.output_schema.is_some());
 }

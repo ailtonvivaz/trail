@@ -233,7 +233,7 @@ fn traffic_state(lifecycle: &str, device_id: &str) -> Value {
 async fn traffic_start_state_and_stop_keep_the_operation_identity_and_the_current_protocol() {
     let daemon = FakeDaemon::start(|path, _| {
         let mut state = traffic_state("off", TRAFFIC_DEVICE);
-        if path.contains("start") {
+        if path.ends_with("/network-traffic") {
             state["lifecycle"] = json!("reattach-required");
             state["trafficId"] = json!(TRAFFIC);
             state["applicationId"] = json!(APPLICATION);

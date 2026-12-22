@@ -68,8 +68,13 @@ impl TrailRun for DeviceModelCommand {
             }
             let written_to = destination.as_ref().map(|path| path.display().to_string());
             let mut result = encoded(&model)?;
-            if let (Some(path), Value::Object(members)) = (&written_to, &mut result) {
-                members.insert("outputPath".to_owned(), Value::from(path.as_str()));
+            if let Value::Object(members) = &mut result {
+                // The envelope names the device as the contract does.
+                members.remove("deviceID");
+                members.insert("deviceId".to_owned(), Value::from(model.device_id.as_str()));
+                if let Some(path) = &written_to {
+                    members.insert("outputPath".to_owned(), Value::from(path.as_str()));
+                }
             }
             let mut lines = vec![
                 format!("{} {} model for {}", raw(&model.kind), raw(&model.format), model.device_id),

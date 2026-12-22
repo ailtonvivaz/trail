@@ -769,11 +769,11 @@ impl SessionAdapter for FakeSessionAdapter {
             (state.output_fixture.clone(), state.input_fixture.clone(), state.restarts_in_session)
         };
         let kind = match (&output_fixture, &input_fixture) {
+            _ if restarts_in_session => FakeConnectionKind::Restarting,
             (Some(_), Some(_)) => FakeConnectionKind::OutputInput,
             _ if self.fold_fixture.is_some() => FakeConnectionKind::Fold,
             (Some(_), None) => FakeConnectionKind::Output,
             (None, Some(_)) => FakeConnectionKind::Input,
-            (None, None) if restarts_in_session => FakeConnectionKind::Restarting,
             (None, None) => FakeConnectionKind::Plain,
         };
         Ok(Arc::new(FakeConnection {

@@ -6,7 +6,8 @@
 //!
 //! Timestamps: `AudioPacket.timestamp` is microseconds on the Emulator's clock. The first packet is
 //! anchored to the host clock once and later packets are placed by the stamp's distance from the
-//! first (`ScreenAudioDeviceClockAnchor`, the scheme the scrcpy source uses).
+//! first (`ScreenAudioDeviceClockAnchor`, the scheme the scrcpy source uses), after
+//! `AndroidEmulatorAudioStamps` takes their jitter out.
 //!
 //! Lifecycle: `begin` opens the stream at once so it overlaps the video's wait for its first
 //! keyframe; packets that arrive before `attach` are dropped. The Emulator can stay quiet until the
@@ -105,6 +106,7 @@ impl Inner {
             Err(error) => return self.fail(Some(&error)),
         };
         let mut anchor = ScreenAudioDeviceClockAnchor::default();
+        let mut stamps = AndroidEmulatorAudioStamps::default();
         loop {
             let packet = match packets.next().await {
                 Ok(Some(packet)) => packet,
@@ -116,8 +118,10 @@ impl Inner {
             if usable == 0 {
                 continue;
             }
-            let block_nanoseconds = (usable / BYTES_PER_FRAME) as u64 * 1_000_000_000 / u64::from(SAMPLE_RATE);
-            let host = anchor.host_nanoseconds(packet.timestamp_microseconds, arrived, block_nanoseconds);
+            let frames = (usable / BYTES_PER_FRAME) as u64;
+            let block_nanoseconds = frames * 1_000_000_000 / u64::from(SAMPLE_RATE);
+            let stamp = stamps.steady(packet.timestamp_microseconds, frames);
+            let host = anchor.host_nanoseconds(stamp, arrived, block_nanoseconds);
             let sink = {
                 let state = self.lock();
                 if state.failed || state.stopped { None } else { state.sink.clone() }
@@ -160,5 +164,47 @@ impl Inner {
         if let Some(sink) = sink {
             sink.mark_interrupted();
         }
+    }
+}
+
+/// The Emulator stamps a packet when it hands it over, so stamps of continuous sound swing by about
+/// 12 ms either way (measured over 14 recordings). Taken as they come, each late one opens a few
+/// milliseconds of silence in the middle of a word. A packet that is late by no more than the
+/// tolerance continues the sound before it; a later one follows a real pause and keeps its own stamp.
+#[derive(Default)]
+struct AndroidEmulatorAudioStamps {
+    /// The stamp the current stretch of continuous sound starts at, and its frames so far.
+    stretch: Option<(u64, u64)>,
+}
+
+impl AndroidEmulatorAudioStamps {
+    const TOLERANCE_MICROSECONDS: u64 = 30_000;
+
+    fn steady(&mut self, stamp: u64, frames: u64) -> u64 {
+        if let Some((start, so_far)) = self.stretch {
+            let expected = start + so_far * 1_000_000 / u64::from(SAMPLE_RATE);
+            if stamp <= expected + Self::TOLERANCE_MICROSECONDS {
+                self.stretch = Some((start, so_far + frames));
+                return expected;
+            }
+        }
+        self.stretch = Some((stamp, frames));
+        stamp
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packets_that_swing_around_their_time_continue_the_sound_and_only_a_real_pause_moves_it() {
+        let mut stamps = AndroidEmulatorAudioStamps::default();
+        // 10 ms packets handed over up to 12 ms late or early, then 100 ms of nothing.
+        let handed_over = [1_000_000, 1_022_000, 1_013_000, 1_042_000, 1_028_000, 1_150_000, 1_172_000];
+        assert_eq!(
+            handed_over.map(|stamp| stamps.steady(stamp, 480)),
+            [1_000_000, 1_010_000, 1_020_000, 1_030_000, 1_040_000, 1_150_000, 1_160_000]
+        );
     }
 }

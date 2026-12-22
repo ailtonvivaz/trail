@@ -212,7 +212,7 @@ async fn physical_device_preferences_are_read_and_changed() {
 
     let changed = daemon.json("setPhysicalDevicePreferences", &json!({ "turnOnWirelessWhenPlugged": true })).await;
     assert_eq!(changed["turnOnWirelessWhenPlugged"], true);
-    daemon.assert_idle();
+    assert!(daemon.application.session_snapshots().unwrap().is_empty());
 }
 
 #[tokio::test]

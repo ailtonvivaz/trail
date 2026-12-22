@@ -84,7 +84,9 @@ impl TrailAgent {
             home.join(".local").join("bin"),
         ]);
         let binary = trail_host::process::executable_name(self.binary_name());
-        let found = folders.iter().any(|folder| !folder.as_os_str().is_empty() && folder.join(&binary).is_file());
+        let found = folders.iter().any(|folder| {
+            !folder.as_os_str().is_empty() && trail_host::process::is_executable_file(&folder.join(&binary))
+        });
         DETECTION_LOG.debug(
             "Agent detection by its command",
             &[("agent", LogValue::public(self.as_str())), ("found", LogValue::public(found))],

@@ -162,6 +162,48 @@ impl AndroidSpeechRateSetting {
     }
 }
 
+/// The volume TalkBack speaks at on the device's speaker: `Settings.System.volume_a11y_speaker`, an
+/// index from 0 to 15. With nothing stored, Android copies the media volume when TalkBack turns on; a
+/// new Emulator has that at 5 of 15, about 31 dB below the voice, and its recorded sound comes after
+/// the volume (measured on API 36 and 37). Android reads the setting when TalkBack turns on, so it is
+/// written before.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AndroidTalkBackSpeechVolume {
+    /// What Trail writes to turn TalkBack on: the voice as loud as its engine makes it.
+    Full {},
+    /// What the device had before Trail; `None` = nothing stored.
+    Original {
+        /// The restore record is shared with other Trail builds, which name this field `_0`.
+        #[serde(rename = "_0", default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+    },
+}
+
+impl AndroidTalkBackSpeechVolume {
+    pub const SETTING_NAME: &'static str = "volume_a11y_speaker";
+    const FULL_INDEX: &'static str = "15";
+
+    pub fn original(value: Option<String>) -> Self {
+        Self::Original { value }
+    }
+
+    /// Putting the original back leaves alone a volume the person chose while TalkBack was on.
+    fn write_script(&self) -> String {
+        let (name, full) = (Self::SETTING_NAME, Self::FULL_INDEX);
+        match self {
+            Self::Full {} => format!("settings put system {name} {full}"),
+            Self::Original { value } => {
+                let write = match value {
+                    Some(value) => format!("settings put system {name} {}", AndroidShell::quote(value)),
+                    None => format!("settings delete system {name} >/dev/null"),
+                };
+                format!("if [ \"$(settings get system {name})\" = {full} ]; then {write}; fi")
+            }
+        }
+    }
+}
+
 /// The guest settings Trail changes to turn TalkBack on, captured before the change so they can be
 /// restored exactly. `None` = the setting did not exist (`null`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -173,12 +215,20 @@ pub struct AndroidTalkBackSettings {
     pub accessibility_enabled: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_speech_engine: Option<String>,
+    /// `None` = Trail leaves this device's volume alone (a phone, whose volume is its person's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speech_volume: Option<AndroidTalkBackSpeechVolume>,
 }
 
 impl AndroidTalkBackSettings {
     pub const READ_SCRIPT: &'static str = "settings get secure enabled_accessibility_services; \
          settings get secure accessibility_enabled; \
          settings get secure tts_default_synth";
+    /// `READ_SCRIPT`, then the speech volume, for a device whose volume Trail manages (an Emulator).
+    pub const READ_SCRIPT_WITH_SPEECH_VOLUME: &'static str = "settings get secure enabled_accessibility_services; \
+         settings get secure accessibility_enabled; \
+         settings get secure tts_default_synth; \
+         settings get system volume_a11y_speaker";
 
     pub const TRAIL_SPEECH_ENGINE: &'static str = "app.vivaz.trail.runner";
 
@@ -187,15 +237,24 @@ impl AndroidTalkBackSettings {
         accessibility_enabled: Option<String>,
         default_speech_engine: Option<String>,
     ) -> Self {
-        Self { enabled_accessibility_services, accessibility_enabled, default_speech_engine }
+        Self { enabled_accessibility_services, accessibility_enabled, default_speech_engine, speech_volume: None }
     }
 
+    /// The output of `READ_SCRIPT`.
     pub fn from_shell_output(output: &str) -> Self {
+        Self { speech_volume: None, ..Self::from_shell_output_with_speech_volume(output) }
+    }
+
+    /// The output of `READ_SCRIPT_WITH_SPEECH_VOLUME`.
+    pub fn from_shell_output_with_speech_volume(output: &str) -> Self {
         let lines = answer_lines(output);
         let value = |index: usize| {
             lines.get(index).filter(|line| !line.is_empty() && **line != "null").map(|line| (*line).to_owned())
         };
-        Self::new(value(0), value(1), value(2))
+        Self {
+            speech_volume: Some(AndroidTalkBackSpeechVolume::original(value(3))),
+            ..Self::new(value(0), value(1), value(2))
+        }
     }
 
     pub fn services(raw: Option<&str>) -> Vec<String> {
@@ -242,6 +301,7 @@ impl AndroidTalkBackSettings {
             // TalkBack hands Trail's engine every phrase whole; the Runner forwards it to the
             // device's own voice so it is still heard.
             default_speech_engine: Some(Self::TRAIL_SPEECH_ENGINE.to_owned()),
+            speech_volume: self.speech_volume.as_ref().map(|_| AndroidTalkBackSpeechVolume::Full {}),
         }
     }
 
@@ -255,10 +315,13 @@ impl AndroidTalkBackSettings {
         } else {
             copy.enabled_accessibility_services = Some(services.join(":"));
         }
+        copy.speech_volume = None;
         copy
     }
 
-    /// One shell script that writes every setting (`delete` for a `None` one).
+    /// One shell script that writes every setting (`delete` for a `None` one). The full volume goes
+    /// before TalkBack turns on, which is when Android reads it; the original goes back after TalkBack
+    /// is off.
     pub fn write_script(&self) -> String {
         fn write(key: &str, value: Option<&str>) -> String {
             match value {
@@ -266,12 +329,17 @@ impl AndroidTalkBackSettings {
                 None => format!("settings delete secure {key} >/dev/null"),
             }
         }
-        [
+        let mut scripts = vec![
             write("enabled_accessibility_services", self.enabled_accessibility_services.as_deref()),
             write("accessibility_enabled", self.accessibility_enabled.as_deref()),
             write("tts_default_synth", self.default_speech_engine.as_deref()),
-        ]
-        .join("; ")
+        ];
+        match &self.speech_volume {
+            Some(volume @ AndroidTalkBackSpeechVolume::Full {}) => scripts.insert(0, volume.write_script()),
+            Some(volume @ AndroidTalkBackSpeechVolume::Original { .. }) => scripts.push(volume.write_script()),
+            None => {}
+        }
+        scripts.join("; ")
     }
 }
 

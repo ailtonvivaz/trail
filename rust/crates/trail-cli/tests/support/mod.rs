@@ -44,7 +44,7 @@ impl Harness {
     pub fn new() -> Self {
         Self {
             current_directory: PathBuf::from("/Users/dev/work"),
-            client_instance_id: Mutex::new(Some("cli-test".to_owned())),
+            client_instance_id: Mutex::new(None),
             ..Self::default()
         }
     }

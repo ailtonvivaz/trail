@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::json;
 use trail_api as api;
-use trail_client::{TrailClientError, TrailClientErrorCode};
+use trail_client::{TrailCallConfirmation, TrailClientError, TrailClientErrorCode};
 use trail_client_models::{
     DevicePlatform, TrailPlatformSetupDisk, TrailPlatformSetupEntry, TrailPlatformSetupJob,
     TrailPlatformSetupLicenseText, TrailPlatformSetupSnapshot, TrailPlatformSetupStart, TrailPlatformSetupStatus,
@@ -371,7 +371,8 @@ async fn start(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
         || arguments.system_version.is_some()
         || arguments.name.is_some()
         || arguments.components.as_ref().is_some_and(|components| !components.is_empty());
-    let confirmed = arguments.confirm == Some(true);
+    // The server takes `confirm` out of the arguments of every call and keeps it as the call's own.
+    let confirmed = arguments.confirm == Some(true) || TrailCallConfirmation::is_confirmed();
     let request = TrailPlatformSetupStart {
         platform,
         confirm: confirmed,

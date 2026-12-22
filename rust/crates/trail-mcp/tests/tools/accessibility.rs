@@ -301,6 +301,12 @@ fn required(schema: &Value) -> BTreeSet<String> {
 
 #[test]
 fn the_tools_advertise_closed_discriminated_inputs_and_exact_result_alternatives() {
+    // The server adds `userDecision` to what the tools declare.
+    let property_names = |schema: &Value| {
+        let mut names = property_names(schema);
+        names.remove("userDecision");
+        names
+    };
     let published = TOOLS.map(tool);
     assert!(published.iter().all(|one| one.input_schema["$schema"] == DIALECT));
     let inputs: Vec<Value> = published.iter().flat_map(|one| branches(&one.input_schema)).collect();
