@@ -58,6 +58,8 @@ final class DeviceWorkspaceController {
     /// The Desktop asks before restarting: open apps close and a locked Android asks for its PIN.
     /// The CLI and MCP restart directly.
     private(set) var restartDeviceConfirmationRequested = false
+    /// Counts the times the mirror was asked to take the keyboard without a click (`giveMirrorKeyboard`).
+    private(set) var mirrorKeyboardRequests = 0
     /// The person turned the reader on away from its tool: by its shortcut or the Device menu.
     @ObservationIgnored var onScreenReaderShortcutTurnsOn: () -> Void = {}
     /// The sheet that lists the screen reader's keyboard shortcuts.
@@ -1315,6 +1317,10 @@ final class DeviceWorkspaceController {
     }
 
     /// The Screen Reader menu and its keys.
+    /// Who drives the device's reader from the keyboard also types on the device: what is typed next goes
+    /// there, as after a click on the mirror.
+    func giveMirrorKeyboard() { mirrorKeyboardRequests &+= 1 }
+
     func run(_ shortcut: ScreenReaderShortcut) {
         if shortcut == .shortcutList {
             showsScreenReaderShortcuts = true
