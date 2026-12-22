@@ -75,11 +75,14 @@ impl NetworkProxyEventPump {
             Ok(Err(error)) => LogValue::error_type(&error),
             Err(interrupted) => LogValue::error_type(&interrupted),
         };
-        LOG.debug("Network traffic artifact persistence failed", &[
-            ("traffic", LogValue::id(&artifact_store.traffic_id)),
-            ("flow", LogValue::id(&fallback.flow_id)),
-            ("error.type", error_type),
-        ]);
+        LOG.debug(
+            "Network traffic artifact persistence failed",
+            &[
+                ("traffic", LogValue::id(&artifact_store.traffic_id)),
+                ("flow", LogValue::id(&fallback.flow_id)),
+                ("error.type", error_type),
+            ],
+        );
         dropped_sink(1).await;
         fallback
     }
@@ -161,7 +164,10 @@ impl NetworkProxyEventQueue {
                 event_byte_count.saturating_add(observation.captured_body.as_ref().map_or(0, |body| body.data.len()))
             }
             Err(error) => {
-                LOG.debug("Network proxy event size could not be measured", &[("error.type", LogValue::error_type(&error))]);
+                LOG.debug(
+                    "Network proxy event size could not be measured",
+                    &[("error.type", LogValue::error_type(&error))],
+                );
                 self.record_dropped_event();
                 return;
             }
@@ -178,7 +184,9 @@ impl NetworkProxyEventQueue {
                 Self::take_ready_waiter(&mut state)
             } else {
                 let mut overflowed = false;
-                while state.buffered.len() >= self.maximum_events || state.buffered_bytes + byte_count > self.maximum_bytes {
+                while state.buffered.len() >= self.maximum_events
+                    || state.buffered_bytes + byte_count > self.maximum_bytes
+                {
                     let Some(removed) = state.buffered.pop_front() else {
                         overflowed = true;
                         break;
@@ -324,7 +332,10 @@ mod tests {
         .unwrap()
     }
 
-    fn sinks(recorder: &Arc<Recorder>, gate: Option<(Arc<Gate>, &'static str)>) -> (NetworkProxyEventSink, NetworkProxyDroppedEventSink) {
+    fn sinks(
+        recorder: &Arc<Recorder>,
+        gate: Option<(Arc<Gate>, &'static str)>,
+    ) -> (NetworkProxyEventSink, NetworkProxyDroppedEventSink) {
         let events = recorder.clone();
         let drops = recorder.clone();
         let event_sink: NetworkProxyEventSink = Arc::new(move |event: NetworkEvent| {
@@ -356,11 +367,14 @@ mod tests {
         pump.offer_event(event(2));
         pump.offer_event(event(3));
         pump.finish().await;
-        assert_eq!(recorder.deliveries(), [
-            PumpDelivery::Event("flow-1".into()),
-            PumpDelivery::Event("flow-2".into()),
-            PumpDelivery::Event("flow-3".into()),
-        ]);
+        assert_eq!(
+            recorder.deliveries(),
+            [
+                PumpDelivery::Event("flow-1".into()),
+                PumpDelivery::Event("flow-2".into()),
+                PumpDelivery::Event("flow-3".into()),
+            ]
+        );
     }
 
     #[tokio::test]
@@ -376,12 +390,15 @@ mod tests {
         pump.offer_event(event(4));
         gate.release.notify_one();
         pump.finish().await;
-        assert_eq!(recorder.deliveries(), [
-            PumpDelivery::Event("flow-1".into()),
-            PumpDelivery::Dropped(1),
-            PumpDelivery::Event("flow-3".into()),
-            PumpDelivery::Event("flow-4".into()),
-        ]);
+        assert_eq!(
+            recorder.deliveries(),
+            [
+                PumpDelivery::Event("flow-1".into()),
+                PumpDelivery::Dropped(1),
+                PumpDelivery::Event("flow-3".into()),
+                PumpDelivery::Event("flow-4".into()),
+            ]
+        );
     }
 
     #[tokio::test]

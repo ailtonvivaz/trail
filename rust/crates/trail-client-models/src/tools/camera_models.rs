@@ -8,8 +8,7 @@ use trail_api as api;
 
 use crate::basics::{safe_diagnostic, wire_metadata};
 use crate::{
-    ResponseMetadata, SafeDiagnostic, TrailClientError, TrailClientErrorCode, TrailClientKind,
-    TrailErrorDetail,
+    ResponseMetadata, SafeDiagnostic, TrailClientError, TrailClientErrorCode, TrailClientKind, TrailErrorDetail,
 };
 
 crate::wire_enum! {
@@ -92,18 +91,12 @@ impl TryFrom<PreviewRequestSource> for CameraPreviewRequest {
     type Error = TrailClientError;
 
     fn try_from(source: PreviewRequestSource) -> Result<Self, Self::Error> {
-        Self::new(
-            source.max_width,
-            source.format.unwrap_or(CameraPreviewFormat::Png),
-        )
+        Self::new(source.max_width, source.format.unwrap_or(CameraPreviewFormat::Png))
     }
 }
 
 impl CameraPreviewRequest {
-    pub fn new(
-        max_width: Option<i64>,
-        format: CameraPreviewFormat,
-    ) -> Result<Self, TrailClientError> {
+    pub fn new(max_width: Option<i64>, format: CameraPreviewFormat) -> Result<Self, TrailClientError> {
         if max_width.is_some_and(|width| !(1..=4096).contains(&width)) {
             return Err(TrailClientError::new(
                 TrailClientErrorCode::InvalidArgument,
@@ -206,10 +199,7 @@ impl TryFrom<FrameCodeSource> for CameraFrameCode {
 }
 
 impl CameraFrameCode {
-    pub fn new(
-        payload: impl Into<String>,
-        symbology: CameraCodeSymbology,
-    ) -> Result<Self, TrailClientError> {
+    pub fn new(payload: impl Into<String>, symbology: CameraCodeSymbology) -> Result<Self, TrailClientError> {
         let payload = payload.into();
         if payload.is_empty() || payload.len() > 4096 {
             return Err(TrailClientError::new(
@@ -326,13 +316,7 @@ impl CameraSource {
                 }
             }
         }
-        Ok(Self {
-            kind,
-            path,
-            webcam_id,
-            fit,
-            mirror: mirror.unwrap_or_else(|| Self::default_mirror(kind)),
-        })
+        Ok(Self { kind, path, webcam_id, fit, mirror: mirror.unwrap_or_else(|| Self::default_mirror(kind)) })
     }
 }
 
@@ -367,11 +351,8 @@ fn validate_optional(
 }
 
 fn invalid_source(field: &str) -> TrailClientError {
-    TrailClientError::new(
-        TrailClientErrorCode::InvalidArgument,
-        "Camera source is invalid.",
-    )
-    .with_details(vec![TrailErrorDetail::new("field", field)])
+    TrailClientError::new(TrailClientErrorCode::InvalidArgument, "Camera source is invalid.")
+        .with_details(vec![TrailErrorDetail::new("field", field)])
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -399,10 +380,7 @@ impl TryFrom<SelectionSource> for CameraSourceSelection {
 }
 
 impl CameraSourceSelection {
-    pub fn new(
-        source: CameraSource,
-        application_id: impl Into<String>,
-    ) -> Result<Self, TrailClientError> {
+    pub fn new(source: CameraSource, application_id: impl Into<String>) -> Result<Self, TrailClientError> {
         let application_id = application_id.into();
         if !is_canonical_text(&application_id, 255) {
             return Err(TrailClientError::new(
@@ -411,10 +389,7 @@ impl CameraSourceSelection {
             )
             .with_details(vec![TrailErrorDetail::new("field", "applicationId")]));
         }
-        Ok(Self {
-            source,
-            application_id,
-        })
+        Ok(Self { source, application_id })
     }
 }
 
@@ -527,12 +502,8 @@ struct DescriptionSource {
 impl From<DescriptionSource> for CameraCapabilityDescription {
     fn from(source: DescriptionSource) -> Self {
         // Absent: every supported source takes the fit and the mirror.
-        let fit_sources = source
-            .fit_sources
-            .unwrap_or_else(|| source.supported_sources.clone());
-        let mirror_sources = source
-            .mirror_sources
-            .unwrap_or_else(|| source.supported_sources.clone());
+        let fit_sources = source.fit_sources.unwrap_or_else(|| source.supported_sources.clone());
+        let mirror_sources = source.mirror_sources.unwrap_or_else(|| source.supported_sources.clone());
         Self {
             supported_sources: source.supported_sources,
             requires_cold_boot: source.requires_cold_boot,
@@ -603,10 +574,7 @@ pub struct CameraTransactionReport {
 
 impl CameraTransactionReport {
     pub fn committed(&self) -> bool {
-        matches!(
-            self.disposition,
-            CameraTransactionDisposition::Committed | CameraTransactionDisposition::Unchanged
-        )
+        matches!(self.disposition, CameraTransactionDisposition::Committed | CameraTransactionDisposition::Unchanged)
     }
 }
 
@@ -657,19 +625,13 @@ pub struct CameraActivationConfirmationResult {
 }
 
 fn invalid_camera(field: &str) -> TrailClientError {
-    TrailClientError::new(
-        TrailClientErrorCode::ProtocolMismatch,
-        "The daemon returned invalid Camera wire data.",
-    )
-    .with_details(vec![TrailErrorDetail::new("field", field)])
+    TrailClientError::new(TrailClientErrorCode::ProtocolMismatch, "The daemon returned invalid Camera wire data.")
+        .with_details(vec![TrailErrorDetail::new("field", field)])
 }
 
 fn invalid_parity(field: &str) -> TrailClientError {
-    TrailClientError::new(
-        TrailClientErrorCode::ProtocolMismatch,
-        "The daemon returned invalid Desktop parity data.",
-    )
-    .with_details(vec![TrailErrorDetail::new("field", field)])
+    TrailClientError::new(TrailClientErrorCode::ProtocolMismatch, "The daemon returned invalid Desktop parity data.")
+        .with_details(vec![TrailErrorDetail::new("field", field)])
 }
 
 fn client_kind(kind: TrailClientKind) -> api::ClientKind {
@@ -820,15 +782,8 @@ impl CameraPreviewFrame {
         let y = exact_integer(headers.safe_area_y).filter(|y| *y >= 0);
         let area_width = exact_integer(headers.safe_area_width).filter(|width| *width >= 0);
         let area_height = exact_integer(headers.safe_area_height).filter(|height| *height >= 0);
-        let (
-            Some(width),
-            Some(height),
-            Some(origin),
-            Some(x),
-            Some(y),
-            Some(area_width),
-            Some(area_height),
-        ) = (width, height, origin, x, y, area_width, area_height)
+        let (Some(width), Some(height), Some(origin), Some(x), Some(y), Some(area_width), Some(area_height)) =
+            (width, height, origin, x, y, area_width, area_height)
         else {
             return Err(invalid());
         };
@@ -841,12 +796,7 @@ impl CameraPreviewFrame {
             width,
             height,
             origin,
-            safe_area: CameraFrameRect {
-                x,
-                y,
-                width: area_width,
-                height: area_height,
-            },
+            safe_area: CameraFrameRect { x, y, width: area_width, height: area_height },
         })
     }
 }
@@ -858,10 +808,8 @@ impl CameraPreviewResult {
         protocol_version: crate::TrailProtocolVersion,
         frame: Option<CameraPreviewFrame>,
     ) -> Result<Self, TrailClientError> {
-        let generation = provenance
-            .generation
-            .and_then(|value| u64::try_from(value).ok())
-            .filter(|generation| *generation > 0);
+        let generation =
+            provenance.generation.and_then(|value| u64::try_from(value).ok()).filter(|generation| *generation > 0);
         let (Some(device_id), Some(session_id), Some(generation), Some(correlation_id)) = (
             provenance.device_id,
             provenance.session_id.filter(|id| !id.is_empty()),
@@ -882,19 +830,13 @@ impl CameraPreviewResult {
             session_id,
             generation,
             frame,
-            metadata: ResponseMetadata {
-                protocol_version,
-                correlation_id,
-            },
+            metadata: ResponseMetadata { protocol_version, correlation_id },
         })
     }
 }
 
 fn generation(value: i64) -> Result<u64, TrailClientError> {
-    u64::try_from(value)
-        .ok()
-        .filter(|generation| *generation > 0)
-        .ok_or_else(|| invalid_camera("camera.generation"))
+    u64::try_from(value).ok().filter(|generation| *generation > 0).ok_or_else(|| invalid_camera("camera.generation"))
 }
 
 /// Not empty and without surrounding blanks.
@@ -906,18 +848,13 @@ fn source_kind(value: api::CameraSourceKind) -> Result<CameraSourceKind, TrailCl
     CameraSourceKind::from_raw(value.as_str()).ok_or_else(|| invalid_camera("camera.sourceKind"))
 }
 
-fn source_kinds(
-    values: Vec<api::CameraSourceKind>,
-) -> Result<Vec<CameraSourceKind>, TrailClientError> {
+fn source_kinds(values: Vec<api::CameraSourceKind>) -> Result<Vec<CameraSourceKind>, TrailClientError> {
     values.into_iter().map(source_kind).collect()
 }
 
 /// Each kind at most once, in canonical order.
 fn is_canonical_kinds(kinds: &[CameraSourceKind]) -> bool {
-    CameraSourceKind::ALL
-        .iter()
-        .filter(|kind| kinds.contains(kind))
-        .eq(kinds.iter())
+    CameraSourceKind::ALL.iter().filter(|kind| kinds.contains(kind)).eq(kinds.iter())
 }
 
 impl TryFrom<api::CameraSource> for CameraSource {
@@ -938,8 +875,7 @@ impl TryFrom<api::CameraRuntimeSnapshot> for CameraRuntimeSnapshot {
 
     fn try_from(source: api::CameraRuntimeSnapshot) -> Result<Self, Self::Error> {
         let state = CameraRuntimeState::from_raw(source.state.as_str()).filter(|_| {
-            source.process_id.is_none_or(|process| process > 0)
-                && source.application_id.as_deref().is_none_or(is_token)
+            source.process_id.is_none_or(|process| process > 0) && source.application_id.as_deref().is_none_or(is_token)
         });
         let state = state.ok_or_else(|| invalid_camera("camera.runtime"))?;
         let capture_state = source
@@ -952,14 +888,8 @@ impl TryFrom<api::CameraRuntimeSnapshot> for CameraRuntimeSnapshot {
         Ok(Self {
             state,
             capture_state,
-            active_source: source
-                .active_source
-                .map(CameraSource::try_from)
-                .transpose()?,
-            pending_source: source
-                .pending_source
-                .map(CameraSource::try_from)
-                .transpose()?,
+            active_source: source.active_source.map(CameraSource::try_from).transpose()?,
+            pending_source: source.pending_source.map(CameraSource::try_from).transpose()?,
             application_id: source.application_id,
             process_id: source.process_id,
             diagnostic: source.diagnostic.map(safe_diagnostic),
@@ -970,23 +900,14 @@ impl TryFrom<api::CameraRuntimeSnapshot> for CameraRuntimeSnapshot {
 fn surface(source: api::CameraSurfaceCoverage) -> Result<CameraSurfaceCoverage, TrailClientError> {
     let valid = is_token(&source.id)
         && source.id.len() <= 64
-        && source
-            .note
-            .as_ref()
-            .is_none_or(|note| !note.is_empty() && note.len() <= 1024);
+        && source.note.as_ref().is_none_or(|note| !note.is_empty() && note.len() <= 1024);
     if !valid {
         return Err(invalid_camera("camera.description.surfaces"));
     }
-    Ok(CameraSurfaceCoverage {
-        id: source.id,
-        supported: source.supported,
-        note: source.note,
-    })
+    Ok(CameraSurfaceCoverage { id: source.id, supported: source.supported, note: source.note })
 }
 
-fn frame_geometry(
-    source: api::CameraFrameGeometry,
-) -> Result<CameraFrameGeometry, TrailClientError> {
+fn frame_geometry(source: api::CameraFrameGeometry) -> Result<CameraFrameGeometry, TrailClientError> {
     let geometry_source = CameraFrameGeometrySource::from_raw(source.source.as_str())
         .filter(|_| (1..=16384).contains(&source.width) && (1..=16384).contains(&source.height))
         .ok_or_else(|| invalid_camera("camera.description.frame"))?;
@@ -1002,27 +923,13 @@ fn frame_geometry(
             if !inside {
                 return Err(invalid_camera("camera.description.frame.safeArea"));
             }
-            Ok(CameraFrameRect {
-                x: rect.x,
-                y: rect.y,
-                width: rect.width,
-                height: rect.height,
-            })
+            Ok(CameraFrameRect { x: rect.x, y: rect.y, width: rect.width, height: rect.height })
         })
         .transpose()?;
-    Ok(CameraFrameGeometry {
-        width: source.width,
-        height: source.height,
-        safe_area,
-        source: geometry_source,
-    })
+    Ok(CameraFrameGeometry { width: source.width, height: source.height, safe_area, source: geometry_source })
 }
 
-fn valid_cold_boot(
-    policy: CameraColdBootPolicy,
-    sources: &[CameraSourceKind],
-    hint: Option<&str>,
-) -> bool {
+fn valid_cold_boot(policy: CameraColdBootPolicy, sources: &[CameraSourceKind], hint: Option<&str>) -> bool {
     match policy {
         CameraColdBootPolicy::Unsupported => sources.is_empty() && hint.is_none(),
         CameraColdBootPolicy::UserApprovalRequired => {
@@ -1047,22 +954,15 @@ impl TryFrom<api::CameraDescription> for CameraCapabilityDescription {
                     .ok_or_else(|| invalid_camera("camera.description.previewOrigin"))
             })
             .transpose()?;
-        let among_supported = |kinds: &[CameraSourceKind]| {
-            is_canonical_kinds(kinds) && kinds.iter().all(|kind| supported.contains(kind))
-        };
-        let cold_boot_policy =
-            CameraColdBootPolicy::from_raw(source.cold_boot_policy.as_str()).ok_or_else(invalid)?;
-        let applies_on =
-            CameraApplyTiming::from_raw(source.applies_on.as_str()).ok_or_else(invalid)?;
+        let among_supported =
+            |kinds: &[CameraSourceKind]| is_canonical_kinds(kinds) && kinds.iter().all(|kind| supported.contains(kind));
+        let cold_boot_policy = CameraColdBootPolicy::from_raw(source.cold_boot_policy.as_str()).ok_or_else(invalid)?;
+        let applies_on = CameraApplyTiming::from_raw(source.applies_on.as_str()).ok_or_else(invalid)?;
         if !(is_canonical_kinds(&supported)
             && among_supported(&cold_boot)
             && fit.as_deref().is_none_or(among_supported)
             && mirror.as_deref().is_none_or(among_supported)
-            && valid_cold_boot(
-                cold_boot_policy,
-                &cold_boot,
-                source.cold_boot_hint.as_deref(),
-            ))
+            && valid_cold_boot(cold_boot_policy, &cold_boot, source.cold_boot_hint.as_deref()))
         {
             return Err(invalid());
         }
@@ -1074,11 +974,7 @@ impl TryFrom<api::CameraDescription> for CameraCapabilityDescription {
             cold_boot_policy,
             cold_boot_hint: source.cold_boot_hint,
             applies_on,
-            surfaces: source
-                .surfaces
-                .into_iter()
-                .map(surface)
-                .collect::<Result<_, _>>()?,
+            surfaces: source.surfaces.into_iter().map(surface).collect::<Result<_, _>>()?,
             preview_origin,
             frame: source.frame.map(frame_geometry).transpose()?,
             runtime: source.runtime.try_into()?,
@@ -1202,8 +1098,7 @@ impl TryFrom<api::HostCameraCatalogResponse> for HostCameraCatalogResult {
         let invalid = || invalid_parity("hostCameraCatalog");
         let generation = u64::try_from(source.generation).map_err(|_| invalid())?;
         let authorization =
-            HostCameraAuthorizationState::from_raw(source.catalog.authorization.as_str())
-                .ok_or_else(invalid)?;
+            HostCameraAuthorizationState::from_raw(source.catalog.authorization.as_str()).ok_or_else(invalid)?;
         let devices = source
             .catalog
             .devices
@@ -1216,11 +1111,7 @@ impl TryFrom<api::HostCameraCatalogResponse> for HostCameraCatalogResult {
                     supported: device.supported,
                     selected: device.selected,
                     is_default: device.is_default,
-                    diagnostics: device
-                        .diagnostics
-                        .into_iter()
-                        .map(safe_diagnostic)
-                        .collect(),
+                    diagnostics: device.diagnostics.into_iter().map(safe_diagnostic).collect(),
                 })
             })
             .collect::<Result<_, TrailClientError>>()?;
@@ -1231,12 +1122,7 @@ impl TryFrom<api::HostCameraCatalogResponse> for HostCameraCatalogResult {
             catalog: HostCameraCatalog {
                 authorization,
                 devices,
-                diagnostics: source
-                    .catalog
-                    .diagnostics
-                    .into_iter()
-                    .map(safe_diagnostic)
-                    .collect(),
+                diagnostics: source.catalog.diagnostics.into_iter().map(safe_diagnostic).collect(),
             },
             metadata: wire_metadata(source.metadata),
         })
@@ -1256,13 +1142,7 @@ mod tests {
         path: Option<&str>,
         webcam_id: Option<&str>,
     ) -> Result<CameraSource, TrailClientError> {
-        CameraSource::new(
-            kind,
-            path.map(str::to_owned),
-            webcam_id.map(str::to_owned),
-            CameraSourceFit::Contain,
-            None,
-        )
+        CameraSource::new(kind, path.map(str::to_owned), webcam_id.map(str::to_owned), CameraSourceFit::Contain, None)
     }
 
     fn description(android: bool) -> Value {
@@ -1308,34 +1188,18 @@ mod tests {
         let image = source(CameraSourceKind::Image, Some("/tmp/frame.png"), None).expect("image");
         assert_eq!(image.path.as_deref(), Some("/tmp/frame.png"));
         assert_eq!(image.webcam_id, None);
-        let webcam =
-            source(CameraSourceKind::Webcam, None, Some("camera-built-in")).expect("webcam");
+        let webcam = source(CameraSourceKind::Webcam, None, Some("camera-built-in")).expect("webcam");
         assert_eq!(webcam.path, None);
         assert_eq!(webcam.webcam_id.as_deref(), Some("camera-built-in"));
         assert!(source(CameraSourceKind::Video, None, None).is_err());
-        assert!(
-            source(
-                CameraSourceKind::Webcam,
-                Some("/tmp/not-a-webcam.mov"),
-                None
-            )
-            .is_err()
-        );
-        assert!(
-            source(
-                CameraSourceKind::Image,
-                Some("/tmp/frame.png"),
-                Some("contradictory")
-            )
-            .is_err()
-        );
+        assert!(source(CameraSourceKind::Webcam, Some("/tmp/not-a-webcam.mov"), None).is_err());
+        assert!(source(CameraSourceKind::Image, Some("/tmp/frame.png"), Some("contradictory")).is_err());
     }
 
     #[test]
     fn camera_selection_requires_one_canonical_application_identity() {
         let webcam = source(CameraSourceKind::Webcam, None, None).expect("webcam");
-        let selection =
-            CameraSourceSelection::new(webcam.clone(), "com.example.app").expect("selection");
+        let selection = CameraSourceSelection::new(webcam.clone(), "com.example.app").expect("selection");
         assert_eq!(selection.application_id, "com.example.app");
         assert!(CameraSourceSelection::new(webcam.clone(), " com.example.app").is_err());
         assert!(CameraSourceSelection::new(webcam, "").is_err());
@@ -1363,9 +1227,7 @@ mod tests {
             assert!(serde_json::from_str::<CameraSourceSelection>(text).is_err());
         }
         assert!(serde_json::from_str::<CameraPreviewRequest>(r#"{"maxWidth":4097}"#).is_err());
-        assert!(
-            serde_json::from_str::<CameraFrameCode>(r#"{"payload":"","symbology":"qr"}"#).is_err()
-        );
+        assert!(serde_json::from_str::<CameraFrameCode>(r#"{"payload":"","symbology":"qr"}"#).is_err());
     }
 
     #[test]
@@ -1384,10 +1246,7 @@ mod tests {
     #[test]
     fn android_cold_boot_guidance_and_injected_geometry_are_preserved() {
         let described = read_description(description(true)).expect("description");
-        assert_eq!(
-            described.requires_cold_boot,
-            [CameraSourceKind::Video, CameraSourceKind::Webcam]
-        );
+        assert_eq!(described.requires_cold_boot, [CameraSourceKind::Video, CameraSourceKind::Webcam]);
         assert!(described.mirror_sources.is_empty());
         let value = serde_json::to_value(&described).expect("json");
         assert_eq!(value["coldBootPolicy"], "user-approval-required");
@@ -1401,15 +1260,9 @@ mod tests {
         let mut unordered = description(false);
         unordered["supportedSources"] = json!(["video", "image"]);
         let mut hintless = description(true);
-        hintless
-            .as_object_mut()
-            .expect("object")
-            .remove("coldBootHint");
+        hintless.as_object_mut().expect("object").remove("coldBootHint");
         for value in [unordered, hintless] {
-            assert_eq!(
-                read_description(value),
-                Err(invalid_camera("camera.description"))
-            );
+            assert_eq!(read_description(value), Err(invalid_camera("camera.description")));
         }
     }
 
@@ -1446,14 +1299,9 @@ mod tests {
             safe_area_width: Some(320.0),
             safe_area_height: Some(220.0),
         };
-        let frame =
-            CameraPreviewFrame::from_response(CameraPreviewFormat::Png, vec![1, 2, 3], headers)
-                .expect("frame");
+        let frame = CameraPreviewFrame::from_response(CameraPreviewFormat::Png, vec![1, 2, 3], headers).expect("frame");
         assert_eq!(serde_json::to_value(&frame).expect("json")["data"], "AQID");
-        let outside = CameraPreviewFrameHeaders {
-            safe_area_height: Some(231.0),
-            ..headers
-        };
+        let outside = CameraPreviewFrameHeaders { safe_area_height: Some(231.0), ..headers };
         assert_eq!(
             CameraPreviewFrame::from_response(CameraPreviewFormat::Png, vec![1], outside),
             Err(invalid_camera("camera.preview"))
@@ -1478,8 +1326,7 @@ mod tests {
             if !codes.is_null() {
                 value["codes"] = codes;
             }
-            let wire: api::CameraCodeReadResponse =
-                serde_json::from_value(value).expect("codes response");
+            let wire: api::CameraCodeReadResponse = serde_json::from_value(value).expect("codes response");
             wire.try_into().expect("codes")
         };
         assert_eq!(read(Value::Null).codes, None);

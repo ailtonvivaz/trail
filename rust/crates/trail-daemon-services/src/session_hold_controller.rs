@@ -2,8 +2,8 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use futures_util::future::{BoxFuture, Shared};
 use futures_util::FutureExt;
+use futures_util::future::{BoxFuture, Shared};
 use trail_base::TrailResult;
 use trail_runtime::{SessionPingReceipt, SessionSnapshot};
 use trail_session::SessionHandle;

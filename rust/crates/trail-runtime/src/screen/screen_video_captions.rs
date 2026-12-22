@@ -75,28 +75,17 @@ impl Pace {
     /// The estimate of the normal rate when the voice said nothing to its end.
     fn length(&self, count: u64) -> u64 {
         match self.longest {
-            Some((characters, nanoseconds)) => {
-                (nanoseconds as f64 / characters as f64 * count as f64) as u64
-            }
+            Some((characters, nanoseconds)) => (nanoseconds as f64 / characters as f64 * count as f64) as u64,
             None => count * ScreenVideoCaptions::ESTIMATED_NANOSECONDS_PER_CHARACTER,
         }
     }
 }
 
-const PAUSES: [&str; 14] = [
-    ".", ",", ";", ":", "!", "?", "…", "。", "、", "，", "；", "：", "！", "？",
-];
+const PAUSES: [&str; 14] = [".", ",", ";", ":", "!", "?", "…", "。", "、", "，", "；", "：", "！", "？"];
 
 fn joined(text: &str, next: &str) -> String {
-    let paused = text
-        .graphemes(true)
-        .next_back()
-        .is_some_and(|last| PAUSES.contains(&last));
-    if paused {
-        format!("{text} {next}")
-    } else {
-        format!("{text}, {next}")
-    }
+    let paused = text.graphemes(true).next_back().is_some_and(|last| PAUSES.contains(&last));
+    if paused { format!("{text} {next}") } else { format!("{text}, {next}") }
 }
 
 impl ScreenVideoCaptions {
@@ -107,8 +96,7 @@ impl ScreenVideoCaptions {
     pub const MINIMUM_ESTIMATED_NANOSECONDS: u64 = 1_000_000_000;
 
     fn estimated_end(start: u64, characters: u64) -> u64 {
-        let estimate = Self::MINIMUM_ESTIMATED_NANOSECONDS
-            .max(characters * Self::ESTIMATED_NANOSECONDS_PER_CHARACTER);
+        let estimate = Self::MINIMUM_ESTIMATED_NANOSECONDS.max(characters * Self::ESTIMATED_NANOSECONDS_PER_CHARACTER);
         start + estimate
     }
 
@@ -129,12 +117,7 @@ impl ScreenVideoCaptions {
                 continue;
             }
             let characters = text.graphemes(true).count() as u64;
-            let run = Run {
-                start: t,
-                end: speech.end_t,
-                characters,
-                interrupted: speech.interrupted,
-            };
+            let run = Run { start: t, end: speech.end_t, characters, interrupted: speech.interrupted };
             let group = speech.group.as_deref();
             match pieces.last_mut() {
                 Some(last) if group.is_some() && last.group == group => {
@@ -153,13 +136,7 @@ impl ScreenVideoCaptions {
                     if let Some(previous) = previous {
                         pace.add(&previous.run);
                     }
-                    pieces.push(Piece {
-                        text: text.to_owned(),
-                        group,
-                        start: t,
-                        end: speech.end_t,
-                        run,
-                    });
+                    pieces.push(Piece { text: text.to_owned(), group, start: t, end: speech.end_t, run });
                 }
             }
         }

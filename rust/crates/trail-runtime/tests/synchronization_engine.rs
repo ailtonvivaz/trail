@@ -16,13 +16,7 @@ const SECOND: u64 = 1_000 * MS;
 type Snapshot = Arc<PerceptionSnapshot>;
 
 fn screen(id: &str, label: &str, checked: Option<bool>, spinner: bool) -> Snapshot {
-    let application = node(
-        0,
-        None,
-        PerceptionRole::Application,
-        "Application",
-        rect(0.0, 0.0, 100.0, 200.0),
-    );
+    let application = node(0, None, PerceptionRole::Application, "Application", rect(0.0, 0.0, 100.0, 200.0));
     let (role, platform_role) = match (spinner, checked) {
         (true, _) => (PerceptionRole::ProgressIndicator, "ActivityIndicator"),
         (false, None) => (PerceptionRole::Text, "StaticText"),
@@ -32,11 +26,7 @@ fn screen(id: &str, label: &str, checked: Option<bool>, spinner: bool) -> Snapsh
     element.label = Some(label.into());
     element.checkable = checked.map(|_| true);
     element.checked = checked;
-    let observation = PlatformPerceptionObservation::new(
-        APP,
-        geometry(100.0, 200.0, 2.0),
-        vec![application, element],
-    );
+    let observation = PlatformPerceptionObservation::new(APP, geometry(100.0, 200.0, 2.0), vec![application, element]);
     let request = PerceptionRequest::new(APP).unwrap();
     Arc::new(PerceptionSnapshotBuilder::build(observation, &request, provenance(id, 1)).unwrap())
 }
@@ -99,17 +89,10 @@ async fn observe(
     script: Vec<Snapshot>,
 ) -> SynchronizationResult {
     let script = Script::new(script);
-    SynchronizationEngine::observe(
-        policy,
-        baseline,
-        None,
-        timeout * MS,
-        &AdvancingClock::default(),
-        || {
-            let next = script.next();
-            async move { Ok(next) }
-        },
-    )
+    SynchronizationEngine::observe(policy, baseline, None, timeout * MS, &AdvancingClock::default(), || {
+        let next = script.next();
+        async move { Ok(next) }
+    })
     .await
 }
 
@@ -151,9 +134,7 @@ async fn change_returns_the_first_semantically_different_observation() {
 
 #[tokio::test]
 async fn a_retryable_read_failure_keeps_a_settle_polling_and_the_deadline_reports_it() {
-    let restarting = || {
-        TrailError::new(TrailErrorCode::RunnerUnavailable, "restarting").retryable(true)
-    };
+    let restarting = || TrailError::new(TrailErrorCode::RunnerUnavailable, "restarting").retryable(true);
     let changed = snapshot("changed", "B");
     let failures = AtomicUsize::new(2);
     let recovered = SynchronizationEngine::observe(
@@ -163,14 +144,8 @@ async fn a_retryable_read_failure_keeps_a_settle_polling_and_the_deadline_report
         SECOND,
         &AdvancingClock::default(),
         || {
-            let fail = failures
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-                .is_ok();
-            let outcome: TrailResult<Snapshot> = if fail {
-                Err(restarting())
-            } else {
-                Ok(changed.clone())
-            };
+            let fail = failures.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok();
+            let outcome: TrailResult<Snapshot> = if fail { Err(restarting()) } else { Ok(changed.clone()) };
             async move { outcome }
         },
     )
@@ -199,10 +174,7 @@ async fn every_transition_resets_the_quiet_window_including_the_return_to_baseli
     assert_eq!(result.terminal, SynchronizationTerminal::Settled);
     assert!(result.changed);
     assert_eq!(result.observation_count, 4);
-    assert_eq!(
-        result.terminal_snapshot.unwrap().semantic_fingerprint,
-        baseline().semantic_fingerprint
-    );
+    assert_eq!(result.terminal_snapshot.unwrap().semantic_fingerprint, baseline().semantic_fingerprint);
     assert_eq!(result.timing.total_nanoseconds, 300 * MS);
 }
 
@@ -267,10 +239,7 @@ async fn settled_waits_out_a_loading_screen_and_starts_its_quiet_window_on_ready
     let ceiling = observe(settled, baseline(), 2_000, vec![loading.clone()]).await;
     assert_eq!(ceiling.terminal, SynchronizationTerminal::TimedOut);
     assert!(ceiling.changed);
-    assert_eq!(
-        ceiling.terminal_snapshot.map(|s| s.readiness),
-        Some(PerceptionReadiness::Loading)
-    );
+    assert_eq!(ceiling.terminal_snapshot.map(|s| s.readiness), Some(PerceptionReadiness::Loading));
 
     // `change` ignores readiness: the first difference is the answer.
     let change = InputCompletionPolicy::new(InputCompletionPolicyFields {
@@ -285,13 +254,7 @@ async fn settled_waits_out_a_loading_screen_and_starts_its_quiet_window_on_ready
 #[tokio::test]
 async fn timeout_is_data_and_keeps_the_last_observation() {
     let same = snapshot("same", "A");
-    let result = observe(
-        semantic(SynchronizationMode::Settled, 250),
-        baseline(),
-        250,
-        vec![same],
-    )
-    .await;
+    let result = observe(semantic(SynchronizationMode::Settled, 250), baseline(), 250, vec![same]).await;
     assert_eq!(result.terminal, SynchronizationTerminal::TimedOut);
     assert!(!result.changed);
     assert_eq!(result.observation_count, 3);
@@ -337,14 +300,7 @@ fn policies_reject_unbounded_and_incoherent_timings() {
     assert!(make(SynchronizationMode::Change, 0, None, None).is_err());
     assert!(make(SynchronizationMode::Settled, 100, Some(200), Some(50)).is_err());
     assert!(
-        SynchronizationWaitRequest::new(
-            Some(APP.into()),
-            InputCompletionPolicy::dispatch(),
-            None,
-            None,
-            None
-        )
-        .is_err()
+        SynchronizationWaitRequest::new(Some(APP.into()), InputCompletionPolicy::dispatch(), None, None, None).is_err()
     );
 }
 
@@ -353,29 +309,19 @@ async fn visual_change_detects_pixels_without_semantic_evidence() {
     let first = visual(0, 1);
     let changed = visual(255, 2);
     let script = Script::new([first.clone(), changed.clone()]);
-    let mut wait = SignalWait::new(
-        policy(SynchronizationMode::Change, SynchronizationSignal::Visual, 1_000, 100, 200),
-        SECOND,
-    );
+    let mut wait =
+        SignalWait::new(policy(SynchronizationMode::Change, SynchronizationSignal::Visual, 1_000, 100, 200), SECOND);
     wait.visual_baseline = Some(first);
     let result = SynchronizationEngine::observe_signals(wait, &AdvancingClock::default(), || {
         let visual = script.next();
-        async move {
-            Ok(ObservationSet {
-                semantic: None,
-                visual: Some(visual),
-            })
-        }
+        async move { Ok(ObservationSet { semantic: None, visual: Some(visual) }) }
     })
     .await;
     assert_eq!(result.signal, SynchronizationSignal::Visual);
     assert_eq!(result.terminal, SynchronizationTerminal::Changed);
     assert!(result.baseline.is_none());
     assert!(result.terminal_snapshot.is_none());
-    assert_eq!(
-        result.terminal_visual_observation.unwrap().fingerprint(),
-        changed.fingerprint()
-    );
+    assert_eq!(result.terminal_visual_observation.unwrap().fingerprint(), changed.fingerprint());
 }
 
 #[tokio::test]
@@ -384,11 +330,10 @@ async fn leaving_the_foreground_settles_home_and_stays_a_failure_for_any_other_a
         let mut wait = SignalWait::new(semantic(SynchronizationMode::Settled, 1_000), SECOND);
         wait.semantic_baseline = Some(baseline());
         wait.expects_application_to_leave = expected;
-        let result =
-            SynchronizationEngine::observe_signals(wait, &AdvancingClock::default(), || async {
-                Err(TrailError::new(TrailErrorCode::ApplicationNotForeground, "left"))
-            })
-            .await;
+        let result = SynchronizationEngine::observe_signals(wait, &AdvancingClock::default(), || async {
+            Err(TrailError::new(TrailErrorCode::ApplicationNotForeground, "left"))
+        })
+        .await;
         assert!(result.snapshot_after_settling().is_none());
         if expected {
             assert_eq!(result.terminal, SynchronizationTerminal::Settled);
@@ -406,19 +351,11 @@ async fn a_combined_settle_waits_until_both_channels_are_quiet() {
     let changed = snapshot("semantic-changed", "B");
     let visual_baseline = visual(0, 1);
     let visual_transition = visual(128, 3);
-    let set = |visual: &VisualObservation| ObservationSet {
-        semantic: Some(changed.clone()),
-        visual: Some(visual.clone()),
-    };
+    let set =
+        |visual: &VisualObservation| ObservationSet { semantic: Some(changed.clone()), visual: Some(visual.clone()) };
     let script = Script::new([set(&visual(255, 2)), set(&visual_transition)]);
     let mut wait = SignalWait::new(
-        policy(
-            SynchronizationMode::Settled,
-            SynchronizationSignal::SemanticAndVisual,
-            1_000,
-            100,
-            200,
-        ),
+        policy(SynchronizationMode::Settled, SynchronizationSignal::SemanticAndVisual, 1_000, 100, 200),
         SECOND,
     );
     wait.semantic_baseline = Some(baseline());
@@ -431,14 +368,8 @@ async fn a_combined_settle_waits_until_both_channels_are_quiet() {
     assert_eq!(result.terminal, SynchronizationTerminal::Settled);
     assert_eq!(result.observation_count, 4);
     assert_eq!(result.timing.total_nanoseconds, 300 * MS);
-    assert_eq!(
-        result.terminal_snapshot.unwrap().semantic_fingerprint,
-        changed.semantic_fingerprint
-    );
-    assert_eq!(
-        result.terminal_visual_observation.unwrap().fingerprint(),
-        visual_transition.fingerprint()
-    );
+    assert_eq!(result.terminal_snapshot.unwrap().semantic_fingerprint, changed.semantic_fingerprint);
+    assert_eq!(result.terminal_visual_observation.unwrap().fingerprint(), visual_transition.fingerprint());
 }
 
 #[tokio::test]
@@ -461,12 +392,7 @@ async fn settle_without_baseline(script: Vec<Snapshot>, first: Snapshot) -> Sync
     wait.requires_change = false;
     SynchronizationEngine::observe_signals(wait, &AdvancingClock::default(), || {
         let next = script.next();
-        async move {
-            Ok(ObservationSet {
-                semantic: Some(next),
-                visual: None,
-            })
-        }
+        async move { Ok(ObservationSet { semantic: Some(next), visual: None }) }
     })
     .await
 }
@@ -498,13 +424,7 @@ async fn settled_without_a_baseline_restarts_the_quiet_window_on_every_change() 
 
 #[tokio::test]
 async fn settled_with_a_baseline_still_requires_a_change() {
-    let result = observe(
-        semantic(SynchronizationMode::Settled, 500),
-        baseline(),
-        500,
-        vec![baseline()],
-    )
-    .await;
+    let result = observe(semantic(SynchronizationMode::Settled, 500), baseline(), 500, vec![baseline()]).await;
     assert_eq!(result.terminal, SynchronizationTerminal::TimedOut);
     assert!(!result.changed);
 }
@@ -531,12 +451,9 @@ async fn settle_abandoning(steps: Vec<Step>) -> SynchronizationResult {
                 Step::Value(snapshot) => Ok(snapshot),
                 Step::Abandoned(until) => {
                     clock.advance(until);
-                    Err(TrailError::new(
-                        TrailErrorCode::Timeout,
-                        "The Android Runner operation exceeded its deadline.",
-                    )
-                    .retryable(true)
-                    .abandoned_runner_read())
+                    Err(TrailError::new(TrailErrorCode::Timeout, "The Android Runner operation exceeded its deadline.")
+                        .retryable(true)
+                        .abandoned_runner_read())
                 }
             };
             async move { outcome }
@@ -549,14 +466,7 @@ async fn settle_abandoning(steps: Vec<Step>) -> SynchronizationResult {
 async fn an_abandoned_read_is_not_a_failure_and_the_settle_reads_again() {
     let terminal = snapshot("terminal", "C");
     let value = || Step::Value(terminal.clone());
-    let result = settle_abandoning(vec![
-        value(),
-        Step::Abandoned(150 * MS),
-        value(),
-        value(),
-        value(),
-    ])
-    .await;
+    let result = settle_abandoning(vec![value(), Step::Abandoned(150 * MS), value(), value(), value()]).await;
     assert_eq!(result.terminal, SynchronizationTerminal::Settled);
     assert_eq!(result.failure_code, None);
     assert_eq!(terminal_id(&result), "terminal");

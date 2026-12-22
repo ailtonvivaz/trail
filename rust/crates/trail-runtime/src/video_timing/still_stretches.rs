@@ -47,13 +47,10 @@ impl StillStretches {
                     if !(gap.start < piece.end && gap.end > piece.start) {
                         return vec![piece];
                     }
-                    [
-                        piece.start..piece.start.max(gap.start),
-                        piece.end.min(gap.end)..piece.end,
-                    ]
-                    .into_iter()
-                    .filter(|p| !p.is_empty())
-                    .collect()
+                    [piece.start..piece.start.max(gap.start), piece.end.min(gap.end)..piece.end]
+                        .into_iter()
+                        .filter(|p| !p.is_empty())
+                        .collect()
                 })
                 .collect();
         }

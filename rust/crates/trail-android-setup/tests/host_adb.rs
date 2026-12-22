@@ -51,9 +51,7 @@ async fn a_loose_adb_counts_only_when_adb_version_runs() {
     let (_root, environment) = layout(None);
     let presence = |exit| {
         let environment = environment.clone();
-        async move {
-            host_adb_presence(&environment, &FakeCommands::exiting(exit), &AndroidLooseAdbHealth::default()).await
-        }
+        async move { host_adb_presence(&environment, &FakeCommands::exiting(exit), &AndroidLooseAdbHealth::default()).await }
     };
     assert!(matches!(presence(Some(0)).await, AndroidAdbPresence::Loose { .. }));
     assert_eq!(presence(Some(1)).await, AndroidAdbPresence::None);

@@ -104,10 +104,7 @@ fn completions(command: &Info) -> Vec<String> {
                 comparison = " -ge";
             }
             position += 1;
-            format!(
-                "{}_should_offer_completions_for_positional \"{context}\" {position}{comparison}",
-                command.prefix()
-            )
+            format!("{}_should_offer_completions_for_positional \"{context}\" {position}{comparison}", command.prefix())
         } else {
             let mut names: Vec<String> = if argument.repeating {
                 Vec::new()

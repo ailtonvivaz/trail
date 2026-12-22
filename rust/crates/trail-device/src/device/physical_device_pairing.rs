@@ -43,14 +43,7 @@ string_enum! {
 
 impl PhysicalDevicePairingState {
     pub fn is_terminal(self) -> bool {
-        matches!(
-            self,
-            Self::Connected
-                | Self::PairedNotConnected
-                | Self::Failed
-                | Self::Cancelled
-                | Self::Expired
-        )
+        matches!(self, Self::Connected | Self::PairedNotConnected | Self::Failed | Self::Cancelled | Self::Expired)
     }
 }
 
@@ -125,20 +118,13 @@ pub struct PhysicalDevicePairingTicket {
 
 impl PhysicalDevicePairingTicket {
     pub fn new(pairing: PhysicalDevicePairing, qr_payload: Option<String>) -> Self {
-        Self {
-            pairing,
-            qr_payload,
-        }
+        Self { pairing, qr_payload }
     }
 }
 
 impl fmt::Display for PhysicalDevicePairingTicket {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "PhysicalDevicePairingTicket(pairing: {})",
-            self.pairing.id
-        )
+        write!(f, "PhysicalDevicePairingTicket(pairing: {})", self.pairing.id)
     }
 }
 
@@ -182,11 +168,7 @@ string_enum! {
 }
 
 impl PhysicalDevicePairingDiagnostic {
-    pub fn diagnostic(
-        self,
-        message: impl Into<String>,
-        fields: Vec<DiagnosticField>,
-    ) -> SafeDiagnostic {
+    pub fn diagnostic(self, message: impl Into<String>, fields: Vec<DiagnosticField>) -> SafeDiagnostic {
         SafeDiagnostic::new(self.as_str(), message, fields)
     }
 }
@@ -216,10 +198,7 @@ pub trait PhysicalDeviceWirelessUsing: DeviceDiscoveryProvider {
 #[async_trait]
 pub trait PhysicalDevicePairingAdapter: PhysicalDeviceWirelessUsing {
     /// Starts one attempt and returns at once; the state moves on `pairing_changes()`.
-    async fn start_pairing(
-        &self,
-        request: PhysicalDevicePairingRequest,
-    ) -> TrailResult<PhysicalDevicePairingTicket>;
+    async fn start_pairing(&self, request: PhysicalDevicePairingRequest) -> TrailResult<PhysicalDevicePairingTicket>;
 
     /// Ends a waiting attempt (`cancelled`). A terminal attempt is returned as it is.
     async fn cancel_pairing(&self, id: &str) -> TrailResult<PhysicalDevicePairing>;

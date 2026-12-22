@@ -230,9 +230,9 @@ impl AppDataContract {
         let safe = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b' ');
         if canonical(value, AppDataLimits::MAXIMUM_SOURCE_ID_BYTES)
             && !value.starts_with('/')
-            && value.split('/').all(|segment| {
-                !segment.is_empty() && segment != "." && segment != ".." && segment.bytes().all(safe)
-            })
+            && value
+                .split('/')
+                .all(|segment| !segment.is_empty() && segment != "." && segment != ".." && segment.bytes().all(safe))
         {
             Ok(())
         } else {

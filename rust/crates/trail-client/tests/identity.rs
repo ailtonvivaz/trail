@@ -3,11 +3,11 @@
 use std::collections::HashMap;
 
 use trail_api::{ClientKind, ProtocolVersion};
+use trail_client::wire::{CLIENT_NAME_HEADER, client_name_header_value};
 use trail_client::{
     ClientIdentityDetector, ClientParentProcess, DaemonEndpoint, KnownAgent, TrailClient, TrailClientConfiguration,
     TrailClientIdentity,
 };
-use trail_client::wire::{CLIENT_NAME_HEADER, client_name_header_value};
 
 const FALLBACK: &str = "cli-fallback";
 

@@ -57,22 +57,14 @@ pub(crate) fn delete_microphone_preset() -> Tool {
     Tool {
         name: "delete_microphone_preset".into(),
         title: "Delete microphone preset".into(),
-        description:
-            "Deletes an app's saved microphone preset. Find its ID with list_microphone_presets."
-                .into(),
+        description: "Deletes an app's saved microphone preset. Find its ID with list_microphone_presets.".into(),
         input_schema: schema::root_object(
-            &[
-                ("applicationId", schema::string()),
-                ("presetId", schema::string()),
-            ],
+            &[("applicationId", schema::string()), ("presetId", schema::string())],
             &["applicationId", "presetId"],
         ),
         annotations: support::mutating_annotations("Delete microphone preset", true, true),
         output_schema: Some(schema::root_object(
-            &[
-                ("applicationId", schema::string()),
-                ("presets", presets_schema()),
-            ],
+            &[("applicationId", schema::string()), ("presets", presets_schema())],
             &["applicationId", "presets"],
         )),
         meta: None,
@@ -104,23 +96,12 @@ fn presets_schema() -> Value {
                 schema::object(
                     &[
                         ("applicationId", schema::string()),
-                        (
-                            "language",
-                            schema::described_string("Speech language code, such as en-US."),
-                        ),
+                        ("language", schema::described_string("Speech language code, such as en-US.")),
                         ("loop", schema::boolean()),
-                        (
-                            "path",
-                            schema::described_string(
-                                "Absolute path to the audio file on the host.",
-                            ),
-                        ),
+                        ("path", schema::described_string("Absolute path to the audio file on the host.")),
                         ("source", schema::enumeration(&["file", "speech"])),
                         ("text", schema::described_string("Up to 256 characters.")),
-                        (
-                            "voice",
-                            schema::described_string("Name or identifier of an installed voice."),
-                        ),
+                        ("voice", schema::described_string("Name or identifier of an installed voice.")),
                     ],
                     &["source", "applicationId"],
                 ),

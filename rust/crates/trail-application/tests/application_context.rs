@@ -9,13 +9,11 @@ use trail_application::{
 };
 use trail_base::testing::FakeRuntimeClock;
 use trail_base::{
-    Buffering, Capabilities, EventSender, RuntimeClock, TrailError, TrailErrorCode, TrailResult,
-    event_stream,
+    Buffering, Capabilities, EventSender, RuntimeClock, TrailError, TrailErrorCode, TrailResult, event_stream,
 };
 use trail_runtime::{
-    ApplicationContextFields, ApplicationContextObservation, ApplicationPresence,
-    ApplicationPresenceExt, ApplicationRunState, ApplicationSurface, ApplicationTarget,
-    DeviceSessionConnection, SessionTeardownReport,
+    ApplicationContextFields, ApplicationContextObservation, ApplicationPresence, ApplicationPresenceExt,
+    ApplicationRunState, ApplicationSurface, ApplicationTarget, DeviceSessionConnection, SessionTeardownReport,
 };
 
 #[derive(Default)]
@@ -43,11 +41,7 @@ impl TestConnection {
             counter.fetch_add(1, Ordering::SeqCst);
         });
         Arc::new(Self {
-            script: Mutex::new(Script {
-                pulls: vec![initial],
-                streams: VecDeque::from([stream]),
-                ..Script::default()
-            }),
+            script: Mutex::new(Script { pulls: vec![initial], streams: VecDeque::from([stream]), ..Script::default() }),
             events,
             terminations,
         })
@@ -86,9 +80,7 @@ impl DeviceSessionConnection for TestConnection {
 
 #[async_trait]
 impl ApplicationContextConnection for TestConnection {
-    async fn observe_application_context(
-        &self,
-    ) -> TrailResult<ApplicationContextObservationStream> {
+    async fn observe_application_context(&self) -> TrailResult<ApplicationContextObservationStream> {
         let mut script = self.script.lock().unwrap();
         script.observer_requests += 1;
         Ok(script.streams.pop_front().expect("observed once"))
@@ -98,10 +90,7 @@ impl ApplicationContextConnection for TestConnection {
         let mut script = self.script.lock().unwrap();
         if script.failing_pulls > 0 {
             script.failing_pulls -= 1;
-            return Err(TrailError::new(
-                TrailErrorCode::Timeout,
-                "The guest log read exceeded its deadline.",
-            ));
+            return Err(TrailError::new(TrailErrorCode::Timeout, "The guest log read exceeded its deadline."));
         }
         let index = script.pulls_read.min(script.pulls.len() - 1);
         script.pulls_read += 1;
@@ -127,11 +116,7 @@ fn observation(app: &str, generation: u64, sequence: u64) -> ApplicationContextO
     ApplicationContextObservation::new(fields(surface, generation, sequence)).unwrap()
 }
 
-fn running(
-    surface: ApplicationSurface,
-    sequence: u64,
-    apps: &[&str],
-) -> ApplicationContextObservation {
+fn running(surface: ApplicationSurface, sequence: u64, apps: &[&str]) -> ApplicationContextObservation {
     let apps: BTreeSet<String> = apps.iter().map(ToString::to_string).collect();
     let mut fields = fields(surface, 1, sequence);
     fields.run_state = Some(ApplicationRunState::new(apps, BTreeSet::new(), true));
@@ -144,36 +129,17 @@ struct Fixture {
     context: SessionApplicationContext,
 }
 
-fn fixture(
-    initial: ApplicationContextObservation,
-    heartbeat: u64,
-    degraded: u64,
-    ceiling: u64,
-) -> Fixture {
+fn fixture(initial: ApplicationContextObservation, heartbeat: u64, degraded: u64, ceiling: u64) -> Fixture {
     let clock = Arc::new(FakeRuntimeClock::new(0));
     let connection = TestConnection::new(initial);
-    let context = SessionApplicationContext::with_intervals(
-        connection.clone(),
-        clock.clone(),
-        heartbeat,
-        degraded,
-        ceiling,
-    );
-    Fixture {
-        clock,
-        connection,
-        context,
-    }
+    let context =
+        SessionApplicationContext::with_intervals(connection.clone(), clock.clone(), heartbeat, degraded, ceiling);
+    Fixture { clock, connection, context }
 }
 
 /// Long intervals: only what a test drives happens.
 fn quiet(initial: ApplicationContextObservation) -> Fixture {
-    fixture(
-        initial,
-        1_000_000_000_000,
-        1_000_000_000_000,
-        1_000_000_000_000,
-    )
+    fixture(initial, 1_000_000_000_000, 1_000_000_000_000, 1_000_000_000_000)
 }
 
 async fn until(condition: impl Fn() -> bool) {
@@ -217,10 +183,7 @@ async fn bootstrap_pulls_once_push_stays_hot_and_reads_do_not_pull() {
     assert_eq!(fenced.0, "app.second");
     f.connection.emit(observation("app.third", 1, 4));
     wait_for_observation(&f.context, "app.third", 4).await;
-    let error = f
-        .context
-        .require_unchanged(&fenced.0, fenced.1)
-        .unwrap_err();
+    let error = f.context.require_unchanged(&fenced.0, fenced.1).unwrap_err();
     assert_eq!(error.code, TrailErrorCode::ApplicationContextChanged);
     for _ in 0..5 {
         f.context.current_application().unwrap();
@@ -233,10 +196,7 @@ async fn bootstrap_pulls_once_push_stays_hot_and_reads_do_not_pull() {
     assert_eq!(snapshot.metrics.ignored_observation_count, 1);
     assert_eq!(f.connection.pull_count(), 1);
     f.context.stop().await;
-    assert_eq!(
-        f.context.snapshot().health,
-        ApplicationContextHealth::Stopped
-    );
+    assert_eq!(f.context.snapshot().health, ApplicationContextHealth::Stopped);
 }
 
 #[tokio::test]
@@ -244,12 +204,8 @@ async fn the_selected_app_dying_behind_an_unchanged_surface_is_applied() {
     let home = |sequence, apps: &[&str]| running(ApplicationSurface::Home, sequence, apps);
     let f = quiet(home(1, &["app.selected", "system.a"]));
     f.context.start().await.unwrap();
-    f.context
-        .select(&ApplicationTarget::identifier("app.selected").unwrap())
-        .unwrap();
-    let presence = |context: &SessionApplicationContext| {
-        context.snapshot().application_presence.map(|p| p.presence)
-    };
+    f.context.select(&ApplicationTarget::identifier("app.selected").unwrap()).unwrap();
+    let presence = |context: &SessionApplicationContext| context.snapshot().application_presence.map(|p| p.presence);
     assert_eq!(presence(&f.context), Some(ApplicationPresence::Background));
 
     // A system process coming and going changes nothing for the selection.
@@ -264,8 +220,7 @@ async fn the_selected_app_dying_behind_an_unchanged_surface_is_applied() {
 #[tokio::test]
 async fn the_heartbeat_reconciles_and_reordered_observations_are_ignored() {
     let f = fixture(observation("app.first", 2, 5), 100, 20, 100);
-    f.connection
-        .enqueue_pull(observation("app.heartbeat", 2, 6));
+    f.connection.enqueue_pull(observation("app.heartbeat", 2, 6));
     f.context.start().await.unwrap();
     f.connection.emit(observation("app.stale", 1, 99));
     wait_for_ignored(&f.context, 1).await;
@@ -281,16 +236,11 @@ async fn the_heartbeat_reconciles_and_reordered_observations_are_ignored() {
 #[tokio::test]
 async fn element_input_grounds_on_the_package_drawing_a_system_surface() {
     let owner = "com.example.permissions";
-    let surface = ApplicationSurface::SystemUi {
-        owner: Some(owner.to_owned()),
-    };
+    let surface = ApplicationSurface::SystemUi { owner: Some(owner.to_owned()) };
     let f = quiet(ApplicationContextObservation::new(fields(surface, 1, 3)).unwrap());
     f.context.start().await.unwrap();
 
-    assert_eq!(
-        f.context.input_application().unwrap(),
-        (owner.to_owned(), 3, true)
-    );
+    assert_eq!(f.context.input_application().unwrap(), (owner.to_owned(), 3, true));
     f.context.require_unchanged(owner, 3).unwrap();
     assert!(f.context.current_application().is_err());
     f.context.stop().await;
@@ -298,22 +248,13 @@ async fn element_input_grounds_on_the_package_drawing_a_system_surface() {
 
 #[tokio::test]
 async fn awaiting_an_app_in_front_pulls_until_it_is_observed() {
-    let f = fixture(
-        observation("app.home", 2, 5),
-        1_000_000,
-        1_000_000,
-        1_000_000,
-    );
+    let f = fixture(observation("app.home", 2, 5), 1_000_000, 1_000_000, 1_000_000);
     f.connection.enqueue_pull(observation("app.home", 2, 5));
     f.connection.enqueue_pull(observation("app.launched", 2, 6));
     f.context.start().await.unwrap();
 
     let context = f.context.clone();
-    let wait = tokio::spawn(async move {
-        context
-            .await_foreground_polling("app.launched", 1_000, 100)
-            .await
-    });
+    let wait = tokio::spawn(async move { context.await_foreground_polling("app.launched", 1_000, 100).await });
     for step in 1..=2 {
         f.clock.advance_to_sleep_until(step * 100).await;
     }
@@ -324,20 +265,11 @@ async fn awaiting_an_app_in_front_pulls_until_it_is_observed() {
 
 #[tokio::test]
 async fn awaiting_an_app_that_stays_hidden_returns_false_at_the_deadline() {
-    let f = fixture(
-        observation("app.home", 2, 5),
-        1_000_000,
-        1_000_000,
-        1_000_000,
-    );
+    let f = fixture(observation("app.home", 2, 5), 1_000_000, 1_000_000, 1_000_000);
     f.context.start().await.unwrap();
 
     let context = f.context.clone();
-    let wait = tokio::spawn(async move {
-        context
-            .await_foreground_polling("app.launched", 250, 100)
-            .await
-    });
+    let wait = tokio::spawn(async move { context.await_foreground_polling("app.launched", 250, 100).await });
     for deadline in [100, 200, 250] {
         f.clock.advance_to_sleep_until(deadline).await;
     }
@@ -374,10 +306,7 @@ async fn a_degraded_context_backs_off_to_its_ceiling_and_a_success_starts_over()
         f.clock.advance_to_sleep_until(now).await;
     }
     wait_for_observation(&f.context, "app.first", 1).await;
-    assert_eq!(
-        f.context.snapshot().health,
-        ApplicationContextHealth::Healthy
-    );
+    assert_eq!(f.context.snapshot().health, ApplicationContextHealth::Healthy);
     assert_eq!(f.context.snapshot().metrics.pull_count, 6);
 
     // Healthy again: the heartbeat interval. A failure after it starts at the first delay.
@@ -385,10 +314,7 @@ async fn a_degraded_context_backs_off_to_its_ceiling_and_a_success_starts_over()
     now += 1_000;
     f.clock.advance_to_sleep_until(now).await;
     f.clock.wait_for_sleep_until(now + 20).await;
-    assert_eq!(
-        f.context.snapshot().health,
-        ApplicationContextHealth::PullOnly
-    );
+    assert_eq!(f.context.snapshot().health, ApplicationContextHealth::PullOnly);
     f.context.stop().await;
 }
 
@@ -409,10 +335,7 @@ async fn stop_is_awaitable_idempotent_and_leaves_no_work() {
         stop.await.unwrap();
     }
 
-    assert_eq!(
-        f.context.snapshot().health,
-        ApplicationContextHealth::Stopped
-    );
+    assert_eq!(f.context.snapshot().health, ApplicationContextHealth::Stopped);
     assert_eq!(f.connection.terminations.load(Ordering::SeqCst), 1);
     assert_eq!(f.clock.pending_sleeps(), 0);
 
@@ -428,10 +351,7 @@ async fn snapshot_observation_bootstraps_immediately_and_publishes_updates() {
 
     let mut stream = f.context.observe_snapshots();
     let bootstrap = stream.next().await.unwrap();
-    assert_eq!(
-        bootstrap.surface,
-        ApplicationSurface::Application("app.first".to_owned())
-    );
+    assert_eq!(bootstrap.surface, ApplicationSurface::Application("app.first".to_owned()));
     assert_eq!(bootstrap.sequence, Some(1));
     assert_eq!(bootstrap.health, ApplicationContextHealth::Healthy);
 
@@ -495,11 +415,7 @@ async fn a_stale_cached_app_is_overturned_by_a_fresh_read() {
     f.connection.enqueue_pull(observation("app.target", 1, 2));
 
     let context = f.context.clone();
-    let confirmation = tokio::spawn(async move {
-        context
-            .confirm_foreground_within("app.target", 200_000_000)
-            .await
-    });
+    let confirmation = tokio::spawn(async move { context.confirm_foreground_within("app.target", 200_000_000).await });
     f.clock.advance_to_sleep_until(100_000_000).await;
 
     assert!(confirmation.await.unwrap());
@@ -510,25 +426,15 @@ async fn a_stale_cached_app_is_overturned_by_a_fresh_read() {
 #[tokio::test]
 async fn another_app_in_front_for_the_whole_window_leaves_no_pending_launch() {
     let other = |sequence| {
-        running(
-            ApplicationSurface::Application("app.other".to_owned()),
-            sequence,
-            &["app.other", "app.target"],
-        )
+        running(ApplicationSurface::Application("app.other".to_owned()), sequence, &["app.other", "app.target"])
     };
     let f = quiet(other(1));
     f.context.start().await.unwrap();
-    f.context
-        .select(&ApplicationTarget::identifier("app.target").unwrap())
-        .unwrap();
+    f.context.select(&ApplicationTarget::identifier("app.target").unwrap()).unwrap();
     f.connection.enqueue_pull(other(2));
 
     let context = f.context.clone();
-    let confirmation = tokio::spawn(async move {
-        context
-            .confirm_foreground_within("app.target", 200_000_000)
-            .await
-    });
+    let confirmation = tokio::spawn(async move { context.confirm_foreground_within("app.target", 200_000_000).await });
     f.clock.advance_to_sleep_until(100_000_000).await;
     f.clock.advance_to_sleep_until(200_000_000).await;
     assert!(!confirmation.await.unwrap());

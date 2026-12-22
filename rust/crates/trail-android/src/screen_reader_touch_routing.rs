@@ -36,8 +36,8 @@ pub async fn plan(
                 if !explores_touch().await {
                     return Ok(None);
                 }
-                let two_fingers = matches!(action, PhysicalInputAction::Swipe { .. })
-                    && request.scrolls_past_screen_reader;
+                let two_fingers =
+                    matches!(action, PhysicalInputAction::Swipe { .. }) && request.scrolls_past_screen_reader;
                 Ok(Some(Plan { request: physical(action.clone(), request), two_fingers }))
             }
             PhysicalInputAction::TypeFocused { .. }

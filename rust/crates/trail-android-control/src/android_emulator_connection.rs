@@ -13,9 +13,8 @@ use tonic::metadata::{Ascii, MetadataValue};
 use tonic::transport::{Channel, Endpoint};
 use tonic::{Code, Request, Response, Status};
 use trail_base::{
-    Buffering, ContinuousRuntimeClock, OwnedTask, SharedClock, TrailError, TrailErrorCode,
-    Termination, ThrowingEventSender, ThrowingEventStream, TrailResult,
-    throwing_event_stream,
+    Buffering, ContinuousRuntimeClock, OwnedTask, SharedClock, Termination, ThrowingEventSender, ThrowingEventStream,
+    TrailError, TrailErrorCode, TrailResult, throwing_event_stream,
 };
 use trail_logging::LogValue;
 
@@ -120,10 +119,7 @@ impl AndroidEmulatorConnection {
             // folded one.
             LOG.debug(
                 "android_emulator_touch_panel_unavailable",
-                &[
-                    ("avd", LogValue::private(avd)),
-                    ("hasAVDDirectory", LogValue::private(directory.is_some())),
-                ],
+                &[("avd", LogValue::private(avd)), ("hasAVDDirectory", LogValue::private(directory.is_some()))],
             );
         }
         Ok(Self {
@@ -312,10 +308,8 @@ impl AndroidEmulatorConnection {
     }
 
     async fn physical_model(&self, target: PhysicalType, operation: &str) -> TrailResult<proto::PhysicalModelValue> {
-        let request = self.request(
-            proto::PhysicalModelValue { target: target.into(), ..Default::default() },
-            self.timeout,
-        );
+        let request =
+            self.request(proto::PhysicalModelValue { target: target.into(), ..Default::default() }, self.timeout);
         let value = self
             .invoke(operation, self.timeout, |mut client| async move { client.get_physical_model(request).await })
             .await?;
@@ -348,8 +342,7 @@ impl AndroidEmulatorConnection {
             },
             self.timeout,
         );
-        self.invoke(operation, self.timeout, |mut client| async move { client.set_physical_model(request).await })
-            .await
+        self.invoke(operation, self.timeout, |mut client| async move { client.set_physical_model(request).await }).await
     }
 
     async fn invoke<T, F, Fut>(&self, operation: &str, timeout: Option<Duration>, body: F) -> TrailResult<T>
@@ -377,7 +370,12 @@ impl AndroidEmulatorConnection {
     }
 
     /// Runs one server stream as a task the connection tracks, so `close` can end it.
-    fn server_stream<T, F, Fut>(&self, operation: &'static str, buffering: Buffering, body: F) -> ThrowingEventStream<T, TrailError>
+    fn server_stream<T, F, Fut>(
+        &self,
+        operation: &'static str,
+        buffering: Buffering,
+        body: F,
+    ) -> ThrowingEventStream<T, TrailError>
     where
         T: Send + 'static,
         F: FnOnce(Client, ThrowingEventSender<T, TrailError>) -> Fut + Send + 'static,
@@ -546,9 +544,8 @@ impl AndroidEmulatorControlling for AndroidEmulatorConnection {
 
     async fn gps_fix(&self) -> TrailResult<(f64, f64)> {
         let request = self.request((), self.timeout);
-        let state = self
-            .invoke("getGps", self.timeout, |mut client| async move { client.get_gps(request).await })
-            .await?;
+        let state =
+            self.invoke("getGps", self.timeout, |mut client| async move { client.get_gps(request).await }).await?;
         Ok((state.latitude, state.longitude))
     }
 
@@ -756,9 +753,13 @@ impl AndroidEmulatorInputting for AndroidEmulatorConnection {
 impl AndroidEmulatorFoldControlling for AndroidEmulatorConnection {
     async fn hinge_angle(&self) -> TrailResult<f64> {
         let value = self.physical_model(PhysicalType::HingeAngle0, "getPhysicalModel.hinge").await?;
-        value.value.unwrap_or_default().data.first().map(|angle| f64::from(*angle)).ok_or_else(|| {
-            Self::unexpected("getPhysicalModel.hinge", &self.avd_name, "hinge_value_missing")
-        })
+        value
+            .value
+            .unwrap_or_default()
+            .data
+            .first()
+            .map(|angle| f64::from(*angle))
+            .ok_or_else(|| Self::unexpected("getPhysicalModel.hinge", &self.avd_name, "hinge_value_missing"))
     }
 
     async fn set_hinge_angle(&self, degrees: f64) -> TrailResult<()> {
@@ -767,12 +768,7 @@ impl AndroidEmulatorFoldControlling for AndroidEmulatorConnection {
 
     async fn posture(&self) -> TrailResult<Option<AndroidEmulatorPosture>> {
         let value = self.physical_model(PhysicalType::Posture, "getPhysicalModel.posture").await?;
-        Ok(value
-            .value
-            .unwrap_or_default()
-            .data
-            .first()
-            .and_then(|number| Self::posture_from_number(*number as i32)))
+        Ok(value.value.unwrap_or_default().data.first().and_then(|number| Self::posture_from_number(*number as i32)))
     }
 
     async fn set_posture(&self, posture: AndroidEmulatorPosture) -> TrailResult<()> {

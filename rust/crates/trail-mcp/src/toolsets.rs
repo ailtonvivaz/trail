@@ -29,11 +29,7 @@ pub fn default_toolsets() -> Toolsets {
 
 /// The ids, for messages.
 pub fn ids() -> String {
-    TrailToolset::ALL
-        .iter()
-        .map(|toolset| toolset.as_str())
-        .collect::<Vec<_>>()
-        .join(", ")
+    TrailToolset::ALL.iter().map(|toolset| toolset.as_str()).collect::<Vec<_>>().join(", ")
 }
 
 /// The instructions line for the toolsets that are off in a session; `None` when none is.
@@ -46,18 +42,12 @@ pub fn off_line(enabled: &Toolsets) -> Option<String> {
     if off.is_empty() {
         return None;
     }
-    Some(format!(
-        "Toolsets off in this session, their tools are not listed: {}. {HOW_TO_ENABLE}",
-        off.join("; ")
-    ))
+    Some(format!("Toolsets off in this session, their tools are not listed: {}. {HOW_TO_ENABLE}", off.join("; ")))
 }
 
 /// The toolset a tool belongs to; every published tool is in exactly one.
 pub fn toolset_containing(tool_name: &str) -> Option<TrailToolset> {
-    TrailToolset::ALL
-        .iter()
-        .copied()
-        .find(|toolset| toolset.tool_names().contains(&tool_name))
+    TrailToolset::ALL.iter().copied().find(|toolset| toolset.tool_names().contains(&tool_name))
 }
 
 /// Android wireless pairing is not offered: its tools are published only while it is.
@@ -79,13 +69,9 @@ impl TrailToolset {
             Self::LocationCamera => {
                 "simulated location, place search, trips, saved places, camera and microphone sources"
             }
-            Self::Network => {
-                "proxy, traffic, flows, network conditions, network sharing, React Native"
-            }
+            Self::Network => "proxy, traffic, flows, network conditions, network sharing, React Native",
             Self::Logs => "app logs, crashes, performance, waits for state changes",
-            Self::Capture => {
-                "videos (with device sound) and the capture library and its settings, scenarios"
-            }
+            Self::Capture => "videos (with device sound) and the capture library and its settings, scenarios",
             Self::Advanced => {
                 "Trail itself: daemon, doctor, platform setup, diagnostics, quit settings, stream, remote access, command link, Simulator services"
             }
@@ -190,11 +176,7 @@ impl TrailToolset {
                 "get_clipboard",
                 "set_clipboard",
             ],
-            Self::ScreenReader => vec![
-                "get_screen_reader",
-                "set_screen_reader",
-                "perform_screen_reader_action",
-            ],
+            Self::ScreenReader => vec!["get_screen_reader", "set_screen_reader", "perform_screen_reader_action"],
             Self::LocationCamera => vec![
                 "get_location",
                 "set_location",
@@ -291,8 +273,5 @@ impl TrailMcpSessionToolsets {
 
 /// Names that must be in no more than one toolset.
 pub fn all_tool_names() -> HashSet<&'static str> {
-    TrailToolset::ALL
-        .iter()
-        .flat_map(|toolset| toolset.tool_names())
-        .collect()
+    TrailToolset::ALL.iter().flat_map(|toolset| toolset.tool_names()).collect()
 }

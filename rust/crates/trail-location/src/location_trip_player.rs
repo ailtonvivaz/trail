@@ -16,11 +16,7 @@ use trail_base::{OnDrop, SharedClock, TrailError, TrailErrorCode, TrailResult};
 pub trait LocationTripPositionSink: Send + Sync {
     /// `place` is `Some` only on the final step of a trip (the destination), so arrival titles the
     /// applied state; every other step passes `None`.
-    async fn set_location(
-        &self,
-        coordinates: LocationCoordinates,
-        place: Option<LocationPlace>,
-    ) -> TrailResult<()>;
+    async fn set_location(&self, coordinates: LocationCoordinates, place: Option<LocationPlace>) -> TrailResult<()>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -454,8 +450,7 @@ fn launch_worker(inner: &Arc<Inner>, state: &mut State, run_id: u64) {
 }
 
 async fn drive(inner: Arc<Inner>, run_id: u64, cancel: CancellationToken) {
-    let is_current =
-        |state: &State| state.run_id == Some(run_id) && state.phase == LocationTripPhase::Playing;
+    let is_current = |state: &State| state.run_id == Some(run_id) && state.phase == LocationTripPhase::Playing;
     loop {
         {
             let state = inner.lock();

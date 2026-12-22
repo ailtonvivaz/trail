@@ -182,7 +182,9 @@ pub enum ScreenStreamCommand {
     Shake,
     /// A foldable's hinge angle (0 closed, 180 flat), applied at once with no sweep and no wait
     /// for a panel to light. For live controls; poses stay finite fold changes.
-    Hinge { degrees: f64 },
+    Hinge {
+        degrees: f64,
+    },
     /// A foldable's physical orientation, applied at once.
     Orientation(trail_api::DevicePhysicalOrientation),
     /// One edge of a hardware button a person holds live. The daemon releases

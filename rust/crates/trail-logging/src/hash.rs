@@ -51,7 +51,8 @@ fn read_or_create_key(file: &Path) -> io::Result<Key> {
     let folder = file.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let name = file.file_name().ok_or(io::ErrorKind::InvalidInput)?.to_string_lossy();
     fs::create_dir_all(folder)?;
-    let draft = folder.join(format!(".{name}.{}", uuid::Uuid::from_bytes(fresh_key()?[..16].try_into().unwrap_or_default())));
+    let draft =
+        folder.join(format!(".{name}.{}", uuid::Uuid::from_bytes(fresh_key()?[..16].try_into().unwrap_or_default())));
     let fresh = fresh_key()?;
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);

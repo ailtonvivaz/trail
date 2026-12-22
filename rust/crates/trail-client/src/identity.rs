@@ -75,9 +75,24 @@ const CLAUDE: KnownAgent = KnownAgent {
 impl KnownAgent {
     pub const ALL: [Self; 5] = [
         CLAUDE,
-        Self { id: "codex", name: "Codex", executables: &["codex"], mcp_client_names: &["codex", "codex-mcp-client", "codex_mcp_client"] },
-        Self { id: "cursor", name: "Cursor", executables: &["cursor-agent"], mcp_client_names: &["cursor", "cursor-vscode"] },
-        Self { id: "gemini", name: "Gemini CLI", executables: &["gemini"], mcp_client_names: &["gemini-cli", "gemini"] },
+        Self {
+            id: "codex",
+            name: "Codex",
+            executables: &["codex"],
+            mcp_client_names: &["codex", "codex-mcp-client", "codex_mcp_client"],
+        },
+        Self {
+            id: "cursor",
+            name: "Cursor",
+            executables: &["cursor-agent"],
+            mcp_client_names: &["cursor", "cursor-vscode"],
+        },
+        Self {
+            id: "gemini",
+            name: "Gemini CLI",
+            executables: &["gemini"],
+            mcp_client_names: &["gemini-cli", "gemini"],
+        },
         Self { id: "opencode", name: "OpenCode", executables: &["opencode"], mcp_client_names: &["opencode"] },
     ];
 
@@ -150,9 +165,8 @@ impl ClientIdentityDetector {
         fallback_instance_id: &str,
     ) -> TrailClientIdentity {
         let terminal = environment("TERM_PROGRAM").and_then(|program| Self::terminal_name(&program));
-        let identity = |instance_id: String, name: Option<&str>| {
-            TrailClientIdentity::new(ClientKind::Cli, instance_id, name)
-        };
+        let identity =
+            |instance_id: String, name: Option<&str>| TrailClientIdentity::new(ClientKind::Cli, instance_id, name);
         if let Some(session) = Self::identity_token(environment("TRAIL_SESSION_ID")) {
             return identity(format!("cli-task-{session}"), terminal.as_deref());
         }

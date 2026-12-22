@@ -28,11 +28,8 @@ pub fn display(
             "The Android display rotation is not a Surface.ROTATION_* value.",
         ));
     }
-    let unturned = if surface_rotation % 2 == 1 {
-        ScreenPixelSize::new(upright.height, upright.width)?
-    } else {
-        upright
-    };
+    let unturned =
+        if surface_rotation % 2 == 1 { ScreenPixelSize::new(upright.height, upright.width)? } else { upright };
     ScreenDisplay::new(IDENTIFIER, 1, None, native.unwrap_or(unturned), content_rotation(surface_rotation))
 }
 

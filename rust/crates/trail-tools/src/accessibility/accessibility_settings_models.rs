@@ -81,10 +81,7 @@ impl AccessibilitySettingKey {
     }
 
     pub fn is_fast_host_setting(self) -> bool {
-        matches!(
-            self,
-            Self::Appearance | Self::TextSize | Self::IncreaseContrast
-        )
+        matches!(self, Self::Appearance | Self::TextSize | Self::IncreaseContrast)
     }
 }
 
@@ -129,9 +126,8 @@ pub struct AccessibilitySettingsCatalog;
 
 impl AccessibilitySettingsCatalog {
     /// `UIContentSizeCategory` in order, named as iOS abbreviates them.
-    pub const IOS_CONTENT_SIZES: [&'static str; 12] = [
-        "XS", "S", "M", "L", "XL", "XXL", "XXXL", "AX1", "AX2", "AX3", "AX4", "AX5",
-    ];
+    pub const IOS_CONTENT_SIZES: [&'static str; 12] =
+        ["XS", "S", "M", "L", "XL", "XXL", "XXXL", "AX1", "AX2", "AX3", "AX4", "AX5"];
 
     pub fn ios() -> Vec<AccessibilitySettingDescriptor> {
         use AccessibilitySettingKey as Key;
@@ -141,34 +137,13 @@ impl AccessibilitySettingsCatalog {
         vec![
             row(Key::Appearance, Choice, &["light", "dark"], None),
             row(Key::TextSize, Choice, &Self::IOS_CONTENT_SIZES, None),
-            row(
-                Key::BoldText,
-                Toggle,
-                &on_off,
-                Some("Open applications may require relaunch."),
-            ),
+            row(Key::BoldText, Toggle, &on_off, Some("Open applications may require relaunch.")),
             row(Key::IncreaseContrast, Toggle, &on_off, None),
             row(Key::ReduceMotion, Toggle, &on_off, None),
             row(Key::ReduceTransparency, Toggle, &on_off, None),
             row(Key::ButtonShapes, Toggle, &on_off, None),
-            row(
-                Key::InvertColors,
-                Toggle,
-                &on_off,
-                Some("Invert colors uses iOS Smart Invert."),
-            ),
-            row(
-                Key::ColorFilter,
-                Choice,
-                &[
-                    "none",
-                    "grayscale",
-                    "protanopia",
-                    "deuteranopia",
-                    "tritanopia",
-                ],
-                None,
-            ),
+            row(Key::InvertColors, Toggle, &on_off, Some("Invert colors uses iOS Smart Invert.")),
+            row(Key::ColorFilter, Choice, &["none", "grayscale", "protanopia", "deuteranopia", "tritanopia"], None),
         ]
     }
 
@@ -201,8 +176,7 @@ impl AccessibilitySettingsCatalog {
     /// Whether `keys` is a duplicate-free subsequence of the canonical order.
     pub fn is_canonical(keys: &[AccessibilitySettingKey]) -> bool {
         let mut order = AccessibilitySettingKey::CATALOG_ORDER.iter();
-        keys.iter()
-            .all(|key| order.any(|candidate| candidate == key))
+        keys.iter().all(|key| order.any(|candidate| candidate == key))
     }
 
     /// The keys a read of `mode` reports for a platform catalog.
@@ -213,9 +187,7 @@ impl AccessibilitySettingsCatalog {
         catalog
             .iter()
             .map(|descriptor| descriptor.key)
-            .filter(|key| {
-                mode != AccessibilitySettingsReadMode::Fast || key.is_fast_host_setting()
-            })
+            .filter(|key| mode != AccessibilitySettingsReadMode::Fast || key.is_fast_host_setting())
             .collect()
     }
 
@@ -225,10 +197,7 @@ impl AccessibilitySettingsCatalog {
         catalog_keys: Option<&[AccessibilitySettingKey]>,
     ) -> TrailResult<()> {
         let keys: Vec<AccessibilitySettingKey> = settings.iter().map(|state| state.key).collect();
-        if keys.is_empty()
-            || !Self::is_canonical(&keys)
-            || catalog_keys.is_some_and(|expected| expected != keys)
-        {
+        if keys.is_empty() || !Self::is_canonical(&keys) || catalog_keys.is_some_and(|expected| expected != keys) {
             let named: Vec<&str> = keys.iter().map(|key| key.as_str()).collect();
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,
@@ -267,12 +236,7 @@ impl AccessibilitySettingState {
                 "Accessibility setting availability is inconsistent.",
             ));
         }
-        Ok(Self {
-            key,
-            value,
-            supported,
-            reason,
-        })
+        Ok(Self { key, value, supported, reason })
     }
 }
 
@@ -308,11 +272,7 @@ impl AccessibilitySettingsPayload {
                 AccessibilitySettingsCatalog::validate(state.key, value, &catalog)?;
             }
         }
-        Ok(Self {
-            mode,
-            catalog,
-            settings,
-        })
+        Ok(Self { mode, catalog, settings })
     }
 }
 

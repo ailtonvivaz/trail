@@ -117,10 +117,7 @@ impl AndroidAVDWriter {
 }
 
 fn pointer_ini(folder: &Path, name: &str, api_level: u32) -> String {
-    format!(
-        "avd.ini.encoding=UTF-8\npath={}\npath.rel=avd/{name}.avd\ntarget=android-{api_level}\n",
-        folder.display()
-    )
+    format!("avd.ini.encoding=UTF-8\npath={}\npath.rel=avd/{name}.avd\ntarget=android-{api_level}\n", folder.display())
 }
 
 /// Control and invisible format characters.
@@ -232,9 +229,7 @@ impl AndroidSkinFetcher {
         let text = format!(
             "https://android.googlesource.com/platform/tools/adt/idea/+archive/refs/heads/mirror-goog-studio-main/artwork/resources/device-art-resources/{profile}.tar.gz"
         );
-        Url::parse(&text)
-            .inspect_err(|error| LOG.debug("Skin URL invalid", &[("error", LogValue::error(error))]))
-            .ok()
+        Url::parse(&text).inspect_err(|error| LOG.debug("Skin URL invalid", &[("error", LogValue::error(error))])).ok()
     }
 
     /// The skin folder, or `None` when it could not be obtained.

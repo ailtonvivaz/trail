@@ -33,12 +33,7 @@ pub enum RegionalPlatform {
 }
 
 impl RegionalPlatform {
-    pub const ALL: [Self; 4] = [
-        Self::IosSimulator,
-        Self::AndroidEmulator,
-        Self::AndroidDevice,
-        Self::IosDevice,
-    ];
+    pub const ALL: [Self; 4] = [Self::IosSimulator, Self::AndroidEmulator, Self::AndroidDevice, Self::IosDevice];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -74,12 +69,7 @@ pub enum RegionalTimeMode {
 }
 
 impl RegionalTimeMode {
-    pub const ALL: [Self; 4] = [
-        Self::Automatic,
-        Self::StatusBar,
-        Self::Application,
-        Self::Manual,
-    ];
+    pub const ALL: [Self; 4] = [Self::Automatic, Self::StatusBar, Self::Application, Self::Manual];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -105,10 +95,7 @@ impl RegionalTimeMode {
 #[non_exhaustive]
 pub struct RegionalClock {
     pub mode: RegionalTimeMode,
-    #[serde(
-        serialize_with = "dates::optional::serialize",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(serialize_with = "dates::optional::serialize", skip_serializing_if = "Option::is_none")]
     pub custom_time: Option<SystemTime>,
 }
 
@@ -129,10 +116,7 @@ impl TryFrom<ClockSource> for RegionalClock {
 }
 
 impl RegionalClock {
-    pub const AUTOMATIC: Self = Self {
-        mode: RegionalTimeMode::Automatic,
-        custom_time: None,
-    };
+    pub const AUTOMATIC: Self = Self { mode: RegionalTimeMode::Automatic, custom_time: None };
 
     /// Rejects a custom time on automatic and a missing one on any other mode.
     pub fn new(mode: RegionalTimeMode, custom_time: Option<SystemTime>) -> TrailResult<Self> {
@@ -174,14 +158,8 @@ impl TryFrom<TimeZoneSource> for RegionalTimeZone {
 
     fn try_from(source: TimeZoneSource) -> TrailResult<Self> {
         match source {
-            TimeZoneSource {
-                identifier: Some(identifier),
-                ..
-            } => Ok(Self::Identifier(identifier)),
-            TimeZoneSource {
-                automatic: Some(true),
-                ..
-            } => Ok(Self::Automatic),
+            TimeZoneSource { identifier: Some(identifier), .. } => Ok(Self::Identifier(identifier)),
+            TimeZoneSource { automatic: Some(true), .. } => Ok(Self::Automatic),
             _ => Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,
                 "A time zone is either automatic or an IANA identifier.",
@@ -193,14 +171,8 @@ impl TryFrom<TimeZoneSource> for RegionalTimeZone {
 impl From<RegionalTimeZone> for TimeZoneSource {
     fn from(zone: RegionalTimeZone) -> Self {
         match zone {
-            RegionalTimeZone::Automatic => Self {
-                automatic: Some(true),
-                identifier: None,
-            },
-            RegionalTimeZone::Identifier(identifier) => Self {
-                automatic: None,
-                identifier: Some(identifier),
-            },
+            RegionalTimeZone::Automatic => Self { automatic: Some(true), identifier: None },
+            RegionalTimeZone::Identifier(identifier) => Self { automatic: None, identifier: Some(identifier) },
         }
     }
 }
@@ -218,12 +190,7 @@ pub enum RegionalField {
 }
 
 impl RegionalField {
-    pub const ALL: [Self; 4] = [
-        Self::Languages,
-        Self::Region,
-        Self::TimeZone,
-        Self::ApplicationTime,
-    ];
+    pub const ALL: [Self; 4] = [Self::Languages, Self::Region, Self::TimeZone, Self::ApplicationTime];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -302,11 +269,7 @@ pub struct RegionalCapabilities {
 }
 
 impl RegionalCapabilities {
-    fn plain(
-        platform: RegionalPlatform,
-        region_is_independent: bool,
-        time_modes: &[RegionalTimeMode],
-    ) -> Self {
+    fn plain(platform: RegionalPlatform, region_is_independent: bool, time_modes: &[RegionalTimeMode]) -> Self {
         Self {
             platform,
             region_is_independent,
@@ -320,10 +283,7 @@ impl RegionalCapabilities {
 
     /// These capabilities with the lists the device itself offers.
     pub fn with(&self, supported: Option<RegionalSupport>) -> Self {
-        Self {
-            supported,
-            ..self.clone()
-        }
+        Self { supported, ..self.clone() }
     }
 
     /// iOS without the in-app time (until its hooks ship).
@@ -350,31 +310,19 @@ impl RegionalCapabilities {
             home_screen_restart_fields: vec![RegionalField::Languages],
             application_relaunch_fields: vec![RegionalField::Languages],
             read_only_fields: vec![RegionalField::TimeZone],
-            ..Self::plain(
-                RegionalPlatform::IosDevice,
-                true,
-                &[RegionalTimeMode::Automatic],
-            )
+            ..Self::plain(RegionalPlatform::IosDevice, true, &[RegionalTimeMode::Automatic])
         }
     }
 
     pub fn android_emulator() -> Self {
-        Self::plain(
-            RegionalPlatform::AndroidEmulator,
-            false,
-            &[RegionalTimeMode::Automatic, RegionalTimeMode::Manual],
-        )
+        Self::plain(RegionalPlatform::AndroidEmulator, false, &[RegionalTimeMode::Automatic, RegionalTimeMode::Manual])
     }
 
     /// Manual time like the emulator's: the shell sets a physical device's clock without root
     /// (`cmd alarm set-time`, live on a moto g54, Android 15). A device that refuses it fails the
     /// change with the shell's answer and is put back on network time.
     pub fn android_device() -> Self {
-        Self::plain(
-            RegionalPlatform::AndroidDevice,
-            false,
-            &[RegionalTimeMode::Automatic, RegionalTimeMode::Manual],
-        )
+        Self::plain(RegionalPlatform::AndroidDevice, false, &[RegionalTimeMode::Automatic, RegionalTimeMode::Manual])
     }
 }
 
@@ -414,36 +362,24 @@ pub struct RegionalChanges {
 
 impl RegionalChanges {
     pub fn is_empty(&self) -> bool {
-        self.languages.is_none()
-            && self.region.is_none()
-            && self.time_zone.is_none()
-            && self.clock.is_none()
+        self.languages.is_none() && self.region.is_none() && self.time_zone.is_none() && self.clock.is_none()
     }
 
     /// The fields this change set actually changes on a device in `current`.
     pub fn fields(&self, current: &RegionalSettings) -> HashSet<RegionalField> {
         let mut fields = HashSet::new();
-        if self
-            .languages
-            .as_ref()
-            .is_some_and(|languages| *languages != current.languages)
-        {
+        if self.languages.as_ref().is_some_and(|languages| *languages != current.languages) {
             fields.insert(RegionalField::Languages);
         }
         if self.region.is_some() && self.region != current.region {
             fields.insert(RegionalField::Region);
         }
-        if self
-            .time_zone
-            .as_ref()
-            .is_some_and(|zone| *zone != current.time_zone)
-        {
+        if self.time_zone.as_ref().is_some_and(|zone| *zone != current.time_zone) {
             fields.insert(RegionalField::TimeZone);
         }
         if self.clock.is_some_and(|clock| {
             clock != current.clock
-                && (clock.mode == RegionalTimeMode::Application
-                    || current.clock.mode == RegionalTimeMode::Application)
+                && (clock.mode == RegionalTimeMode::Application || current.clock.mode == RegionalTimeMode::Application)
         }) {
             fields.insert(RegionalField::ApplicationTime);
         }
@@ -462,10 +398,7 @@ pub struct RegionalEffect {
 }
 
 impl RegionalEffect {
-    pub const IMMEDIATE: Self = Self {
-        restarts_home_screen: false,
-        relaunches_application: false,
-    };
+    pub const IMMEDIATE: Self = Self { restarts_home_screen: false, relaunches_application: false };
 
     pub fn is_immediate(self) -> bool {
         self == Self::IMMEDIATE
@@ -489,18 +422,12 @@ impl RegionalEffect {
 #[serde(rename_all = "camelCase")]
 pub struct RegionalApplyReceipt {
     pub restarted_home_screen: bool,
-    #[serde(
-        rename = "relaunchedApplicationID",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "relaunchedApplicationID", skip_serializing_if = "Option::is_none")]
     pub relaunched_application_id: Option<String>,
 }
 
 impl RegionalApplyReceipt {
-    pub const IMMEDIATE: Self = Self {
-        restarted_home_screen: false,
-        relaunched_application_id: None,
-    };
+    pub const IMMEDIATE: Self = Self { restarted_home_screen: false, relaunched_application_id: None };
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

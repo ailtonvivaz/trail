@@ -80,9 +80,7 @@ async fn a_call_returns_its_own_result_matched_by_id() {
 #[tokio::test]
 async fn a_cdp_error_surfaces_as_remote() {
     let socket = FakeSocket::new(|id, _| {
-        Some(format!(
-            r#"{{"id":{id},"error":{{"code":-32601,"message":"Unsupported method 'Network.enable'"}}}}"#
-        ))
+        Some(format!(r#"{{"id":{id},"error":{{"code":-32601,"message":"Unsupported method 'Network.enable'"}}}}"#))
     });
     let cdp = CdpConnection::new(socket);
     assert_eq!(

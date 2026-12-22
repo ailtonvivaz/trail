@@ -123,9 +123,7 @@ arguments! {
 
 impl ServicesOffCommand {
     pub fn command() -> Command {
-        Command::new("off")
-            .about("Leave Simulators exactly as Apple ships them.")
-            .parses::<Self>()
+        Command::new("off").about("Leave Simulators exactly as Apple ships them.").parses::<Self>()
     }
 }
 
@@ -201,9 +199,6 @@ arguments! {
 
 impl MeasureCommand {
     pub fn command() -> Command {
-        Command::new("measure")
-            .about("What a booted Simulator costs the host right now.")
-            .parses::<Self>()
+        Command::new("measure").about("What a booted Simulator costs the host right now.").parses::<Self>()
     }
 }
-

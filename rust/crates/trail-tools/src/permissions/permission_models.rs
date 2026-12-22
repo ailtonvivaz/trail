@@ -301,15 +301,7 @@ impl AppPermission {
         note: Option<String>,
     ) -> Self {
         native_identifiers.sort();
-        Self {
-            kind,
-            label: kind.label().to_owned(),
-            status,
-            settable_statuses,
-            native_identifiers,
-            impacts,
-            note,
-        }
+        Self { kind, label: kind.label().to_owned(), status, settable_statuses, native_identifiers, impacts, note }
     }
 }
 
@@ -322,22 +314,14 @@ pub struct AppPermissionsProviderPayload {
 }
 
 impl AppPermissionsProviderPayload {
-    pub fn new(
-        bundle_id: impl Into<String>,
-        mut permissions: Vec<AppPermission>,
-        note: Option<String>,
-    ) -> Self {
+    pub fn new(bundle_id: impl Into<String>, mut permissions: Vec<AppPermission>, note: Option<String>) -> Self {
         permissions.sort_by(|lhs, rhs| {
             lhs.label
                 .cmp(&rhs.label)
                 .then_with(|| lhs.kind.cmp(&rhs.kind))
                 .then_with(|| lhs.native_identifiers.cmp(&rhs.native_identifiers))
         });
-        Self {
-            bundle_id: bundle_id.into(),
-            permissions,
-            note,
-        }
+        Self { bundle_id: bundle_id.into(), permissions, note }
     }
 }
 

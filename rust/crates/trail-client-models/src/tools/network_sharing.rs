@@ -88,9 +88,7 @@ fn date(text: &str, field: &str) -> Result<Timestamp, TrailClientError> {
     Timestamp::parse(text).ok_or_else(|| invalid_output(field))
 }
 
-fn device(
-    source: api::NetworkSharingDevice,
-) -> Result<TrailNetworkSharingDevice, TrailClientError> {
+fn device(source: api::NetworkSharingDevice) -> Result<TrailNetworkSharingDevice, TrailClientError> {
     Ok(TrailNetworkSharingDevice {
         id: source.id,
         name: source.name,
@@ -98,10 +96,7 @@ fn device(
             .unwrap_or(TrailNetworkSharingDeviceKind::Other),
         ip_address: source.ip_address,
         added_at: date(&source.added_at, "networkSharing.addedAt")?,
-        last_used_at: source
-            .last_used_at
-            .map(|value| date(&value, "networkSharing.lastUsedAt"))
-            .transpose()?,
+        last_used_at: source.last_used_at.map(|value| date(&value, "networkSharing.lastUsedAt")).transpose()?,
         in_use: source.in_use,
         address_changed: source.address_changed,
     })
@@ -114,17 +109,11 @@ impl TryFrom<api::NetworkSharingStatus> for TrailNetworkSharingStatus {
         Ok(Self {
             enabled: source.enabled,
             listening: source.listening,
-            issue: source
-                .issue
-                .and_then(|value| TrailNetworkSharingIssue::from_raw(value.as_str())),
+            issue: source.issue.and_then(|value| TrailNetworkSharingIssue::from_raw(value.as_str())),
             port: source.port,
             addresses: source.addresses,
             domains: source.domains,
-            devices: source
-                .devices
-                .into_iter()
-                .map(device)
-                .collect::<Result<_, _>>()?,
+            devices: source.devices.into_iter().map(device).collect::<Result<_, _>>()?,
         })
     }
 }
@@ -133,21 +122,13 @@ impl TryFrom<api::NetworkSharingInvitation> for TrailNetworkSharingInvitation {
     type Error = TrailClientError;
 
     fn try_from(source: api::NetworkSharingInvitation) -> Result<Self, TrailClientError> {
-        Ok(Self {
-            expires_at: date(&source.expires_at, "networkSharing.expiresAt")?,
-            url: source.url,
-        })
+        Ok(Self { expires_at: date(&source.expires_at, "networkSharing.expiresAt")?, url: source.url })
     }
 }
 
 impl From<TrailNetworkSharingChange> for api::NetworkSharingChangeRequest {
     fn from(change: TrailNetworkSharingChange) -> Self {
-        let mut request = Self {
-            enabled: None,
-            add_domain: None,
-            remove_domain: None,
-            remove_device_id: None,
-        };
+        let mut request = Self { enabled: None, add_domain: None, remove_domain: None, remove_device_id: None };
         match change {
             TrailNetworkSharingChange::Enabled(enabled) => request.enabled = Some(enabled),
             TrailNetworkSharingChange::AddDomain(domain) => request.add_domain = Some(domain),
@@ -181,12 +162,7 @@ mod tests {
         );
 
         let request =
-            api::NetworkSharingChangeRequest::from(TrailNetworkSharingChange::RemoveDevice {
-                id: "one".into(),
-            });
-        assert_eq!(
-            serde_json::to_value(request).unwrap(),
-            json!({"removeDeviceId": "one"})
-        );
+            api::NetworkSharingChangeRequest::from(TrailNetworkSharingChange::RemoveDevice { id: "one".into() });
+        assert_eq!(serde_json::to_value(request).unwrap(), json!({"removeDeviceId": "one"}));
     }
 }

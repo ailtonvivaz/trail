@@ -34,8 +34,7 @@ use trail_base::{OwnedTask, SharedClock, monotonic_deadline};
 use trail_logging::LogValue;
 
 use super::android_scrcpy_dependencies::{
-    AndroidScrcpyArtifactProvider, AndroidScrcpyProcessFactory, AndroidScrcpyProcessLeasing,
-    AndroidScrcpyTunnelFactory,
+    AndroidScrcpyArtifactProvider, AndroidScrcpyProcessFactory, AndroidScrcpyProcessLeasing, AndroidScrcpyTunnelFactory,
 };
 use super::android_scrcpy_process::{AndroidScrcpyLaunchConfiguration, AndroidScrcpyRole};
 use super::android_scrcpy_protocol::AndroidScrcpyProtocol;
@@ -135,16 +134,12 @@ impl AndroidScrcpyAudioSource {
     /// The device's API level, read over adb (`ro.build.version.sdk`); `None` when it cannot be
     /// read.
     pub async fn sdk_level(adb_path: &Path, serial: &str, commands: &SharedCommandRunner) -> Option<i64> {
-        let mut command =
-            AndroidCommand::new(adb_path, ["-s", serial, "shell", "getprop", "ro.build.version.sdk"]);
+        let mut command = AndroidCommand::new(adb_path, ["-s", serial, "shell", "getprop", "ro.build.version.sdk"]);
         command.output_limit_bytes = 1_024;
         match commands.run(command, Duration::from_secs(5)).await {
             Ok(result) => {
-                let level = result
-                    .termination
-                    .succeeded()
-                    .then(|| result.standard_output.trim().parse().ok())
-                    .flatten();
+                let level =
+                    result.termination.succeeded().then(|| result.standard_output.trim().parse().ok()).flatten();
                 if level.is_none() {
                     STREAM.debug(
                         "android_audio_sdk_level_unreadable",
@@ -280,9 +275,8 @@ impl Inner {
         self.lock().process = Some(process.clone());
         self.check_running()?;
 
-        let tunnel = (dependencies.tunnel_factory)(self.serial.clone(), socket_name)
-            .await
-            .map_err(|error| setup(&error))?;
+        let tunnel =
+            (dependencies.tunnel_factory)(self.serial.clone(), socket_name).await.map_err(|error| setup(&error))?;
         if !self.install(|state| state.tunnel = Some(tunnel.clone())) {
             tunnel.close().await;
             return self.check_running();

@@ -34,25 +34,13 @@ pub struct Package {
 }
 
 impl File {
-    pub fn new(
-        path: impl Into<String>,
-        markdown: impl Into<String>,
-        package: impl Into<String>,
-    ) -> Self {
-        Self {
-            path: path.into(),
-            markdown: markdown.into(),
-            package: package.into(),
-        }
+    pub fn new(path: impl Into<String>, markdown: impl Into<String>, package: impl Into<String>) -> Self {
+        Self { path: path.into(), markdown: markdown.into(), package: package.into() }
     }
 
     pub fn topic(&self) -> Option<&str> {
         if self.path == "SKILL.md" {
-            if self.package == NAME {
-                None
-            } else {
-                self.package.strip_prefix("trail-")
-            }
+            if self.package == NAME { None } else { self.package.strip_prefix("trail-") }
         } else {
             let name = self.path.strip_prefix("references/").unwrap_or(&self.path);
             Some(name.strip_suffix(".md").unwrap_or(name))
@@ -91,29 +79,18 @@ impl File {
 /// The embedded guides, under the original topic names on the CLI and MCP while preserving the
 /// package paths on disk.
 pub fn guides() -> Vec<File> {
-    SOURCES
-        .iter()
-        .map(|(package, path, markdown)| File::new(*path, *markdown, *package))
-        .collect()
+    SOURCES.iter().map(|(package, path, markdown)| File::new(*path, *markdown, *package)).collect()
 }
 
 /// Topics a person or an agent can ask for by name, in reading order.
 pub fn topics() -> Vec<String> {
-    guides()
-        .iter()
-        .filter_map(|file| file.topic().map(str::to_owned))
-        .chain(["commands".to_owned()])
-        .collect()
+    guides().iter().filter_map(|file| file.topic().map(str::to_owned)).chain(["commands".to_owned()]).collect()
 }
 
 /// All guides and the command map generated from this build.
 pub fn files() -> Vec<File> {
     let mut files = guides();
-    files.push(File::new(
-        "references/commands.md",
-        commands_reference(&catalog::current()),
-        NAME,
-    ));
+    files.push(File::new("references/commands.md", commands_reference(&catalog::current()), NAME));
     files
 }
 
@@ -122,10 +99,7 @@ pub fn markdown(topic: Option<&str>) -> Option<String> {
     if topic == Some("commands") {
         return Some(commands_reference(&catalog::current()));
     }
-    guides()
-        .into_iter()
-        .find(|file| file.topic() == topic)
-        .map(|file| file.markdown)
+    guides().into_iter().find(|file| file.topic() == topic).map(|file| file.markdown)
 }
 
 pub fn packages(files: &[File]) -> Vec<Package> {
@@ -133,21 +107,12 @@ pub fn packages(files: &[File]) -> Vec<Package> {
     for file in files {
         grouped.entry(&file.package).or_default().push(file.clone());
     }
-    grouped
-        .into_iter()
-        .map(|(name, files)| Package {
-            name: name.to_owned(),
-            files,
-        })
-        .collect()
+    grouped.into_iter().map(|(name, files)| Package { name: name.to_owned(), files }).collect()
 }
 
 /// The `trail` CLI command group that does what the MCP tool does.
 pub fn cli_command(tool_name: &str) -> Option<&'static str> {
-    CLI_COMMANDS
-        .iter()
-        .find(|(name, _)| *name == tool_name)
-        .map(|(_, command)| *command)
+    CLI_COMMANDS.iter().find(|(name, _)| *name == tool_name).map(|(_, command)| *command)
 }
 
 /// Every tool of the catalog with whether it only reads and its CLI command, grouped by toolset:
@@ -162,25 +127,15 @@ pub fn commands_reference(definitions: &[Tool]) -> String {
     let mut listed: HashSet<&str> = HashSet::new();
     for toolset in TrailToolset::ALL {
         let names = toolset.tool_names();
-        let tools: Vec<&Tool> = definitions
-            .iter()
-            .filter(|tool| names.contains(&tool.name.as_str()))
-            .collect();
+        let tools: Vec<&Tool> = definitions.iter().filter(|tool| names.contains(&tool.name.as_str())).collect();
         if tools.is_empty() {
             continue;
         }
-        lines.extend([
-            String::new(),
-            format!("## {}", toolset.as_str()),
-            String::new(),
-        ]);
+        lines.extend([String::new(), format!("## {}", toolset.as_str()), String::new()]);
         lines.extend(tools.iter().map(|tool| line(tool)));
         listed.extend(tools.iter().map(|tool| tool.name.as_str()));
     }
-    let other: Vec<&Tool> = definitions
-        .iter()
-        .filter(|tool| !listed.contains(tool.name.as_str()))
-        .collect();
+    let other: Vec<&Tool> = definitions.iter().filter(|tool| !listed.contains(tool.name.as_str())).collect();
     if !other.is_empty() {
         lines.extend([String::new(), "## other".to_owned(), String::new()]);
         lines.extend(other.iter().map(|tool| line(tool)));
@@ -194,10 +149,7 @@ const IRREVERSIBLE_PREFIXES: [&str; 3] = ["erase_", "delete_", "forget_"];
 fn line(tool: &Tool) -> String {
     let kind = if tool.annotations.read_only_hint {
         "read"
-    } else if IRREVERSIBLE_PREFIXES
-        .iter()
-        .any(|prefix| tool.name.starts_with(prefix))
-    {
+    } else if IRREVERSIBLE_PREFIXES.iter().any(|prefix| tool.name.starts_with(prefix)) {
         "erases"
     } else {
         "changes"

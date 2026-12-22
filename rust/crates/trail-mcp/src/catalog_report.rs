@@ -75,26 +75,17 @@ impl TrailMcpCatalogReport {
                 .filter(|entry| entry.always_load)
                 .map(|entry| entry.visible_bytes)
                 .sum(),
-            deferred_name_bytes: entries
-                .iter()
-                .filter(|entry| !entry.always_load)
-                .map(|entry| entry.name.len())
-                .sum(),
-            instructions_bytes: instructions::instructions(&selection.starting_toolsets(), true)
-                .len(),
-            largest_visible_tool: largest.map(|entry| LargestTool {
-                name: entry.name.clone(),
-                visible_bytes: entry.visible_bytes,
-            }),
+            deferred_name_bytes: entries.iter().filter(|entry| !entry.always_load).map(|entry| entry.name.len()).sum(),
+            instructions_bytes: instructions::instructions(&selection.starting_toolsets(), true).len(),
+            largest_visible_tool: largest
+                .map(|entry| LargestTool { name: entry.name.clone(), visible_bytes: entry.visible_bytes }),
             tools: entries,
         })
     }
 }
 
 fn encoded_length<T: Serialize>(value: &T) -> usize {
-    serde_json::to_vec(value)
-        .expect("tool definitions hold only JSON values with string keys")
-        .len()
+    serde_json::to_vec(value).expect("tool definitions hold only JSON values with string keys").len()
 }
 
 fn entry(tool: &Tool) -> Entry {
@@ -110,10 +101,7 @@ fn entry(tool: &Tool) -> Entry {
         output_schema_bytes: tool.output_schema.as_ref().map_or(0, encoded_length),
         visible_bytes: encoded_length(&visible),
         wire_bytes: encoded_length(tool),
-        always_load: tool
-            .meta
-            .as_ref()
-            .and_then(|meta| meta.get(catalog::ALWAYS_LOAD_METADATA_KEY))
+        always_load: tool.meta.as_ref().and_then(|meta| meta.get(catalog::ALWAYS_LOAD_METADATA_KEY))
             == Some(&Value::Bool(true)),
     }
 }

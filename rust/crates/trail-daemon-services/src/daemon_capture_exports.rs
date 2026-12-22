@@ -13,10 +13,8 @@ use trail_host::file_identity;
 use trail_logging::{Area, LogValue, Logger};
 
 use crate::daemon_capture_format::DaemonCaptureId;
-use crate::daemon_capture_manifest::{
-    DaemonCaptureExport, DaemonCaptureKind, DaemonCaptureStatus,
-};
-use crate::daemon_capture_store::{failed, DaemonCaptureStore};
+use crate::daemon_capture_manifest::{DaemonCaptureExport, DaemonCaptureKind, DaemonCaptureStatus};
+use crate::daemon_capture_store::{DaemonCaptureStore, failed};
 use crate::foundation_json::{self, Layout, Slashes};
 
 static LOG: Logger = Logger::new(Area::Daemon, "capture-exports");
@@ -104,9 +102,9 @@ impl DaemonCaptureExportJob {
             } else {
                 state.percentage = Some(percentage);
                 let now = self.clock.now();
-                let due = state.notified.is_none_or(|last| {
-                    u128::from(now.saturating_sub(last)) >= Self::NOTIFICATION_INTERVAL.as_nanos()
-                });
+                let due = state
+                    .notified
+                    .is_none_or(|last| u128::from(now.saturating_sub(last)) >= Self::NOTIFICATION_INTERVAL.as_nanos());
                 if due {
                     state.notified = Some(now);
                 }
@@ -216,11 +214,9 @@ impl DaemonCaptureExports {
             return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Invalid capture or export ID."));
         };
         let mut receipts = self.read(&capture_id)?;
-        let taken = self
-            .active
-            .values()
-            .any(|job| job.capture_id == capture_id && parse_uuid(&job.export_id) == Some(uuid))
-            || receipts.iter().any(|receipt| parse_uuid(&receipt.status.export_id) == Some(uuid));
+        let taken =
+            self.active.values().any(|job| job.capture_id == capture_id && parse_uuid(&job.export_id) == Some(uuid))
+                || receipts.iter().any(|receipt| parse_uuid(&receipt.status.export_id) == Some(uuid));
         if taken {
             return Err(duplicate_export());
         }
@@ -312,9 +308,8 @@ impl DaemonCaptureExports {
                 && Some(result.kind) == receipt.kind
                 && result.export_id.as_deref() == Some(job.export_id.as_str())
                 && result.capture_id == job.capture_id;
-            let output = unchanged
-                .then(|| output_identity(&result, &job.folder, receipt.reservation.as_ref()))
-                .flatten();
+            let output =
+                unchanged.then(|| output_identity(&result, &job.folder, receipt.reservation.as_ref())).flatten();
             let Some(output) = output else {
                 // The render ended: its receipt is terminal even when the file cannot be confirmed.
                 receipt.status.phase = DaemonCaptureExportPhase::Failed;
@@ -329,11 +324,8 @@ impl DaemonCaptureExports {
             }
             receipt.status.result = Some(result);
         } else {
-            receipt.status.phase = if interrupted {
-                DaemonCaptureExportPhase::Interrupted
-            } else {
-                DaemonCaptureExportPhase::Failed
-            };
+            receipt.status.phase =
+                if interrupted { DaemonCaptureExportPhase::Interrupted } else { DaemonCaptureExportPhase::Failed };
         }
         receipts.insert(0, receipt);
         self.save(receipts, &job.capture_id)
@@ -471,9 +463,7 @@ fn output_identity(result: &DaemonCaptureExport, folder: &Path, reservation: Opt
 
 /// A UUID written with its hyphens, in any case.
 fn parse_uuid(text: &str) -> Option<uuid::Uuid> {
-    uuid::Uuid::try_parse(text)
-        .ok()
-        .filter(|uuid| uuid.hyphenated().to_string() == text.to_lowercase())
+    uuid::Uuid::try_parse(text).ok().filter(|uuid| uuid.hyphenated().to_string() == text.to_lowercase())
 }
 
 /// The path with its symbolic links followed, in the form the system hands out: a `/private`

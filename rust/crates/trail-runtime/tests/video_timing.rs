@@ -11,10 +11,7 @@ fn activity(spans: &[(u64, u64)]) -> VideoActivity {
 }
 
 fn find(duration: u64, picture: &[(u64, u64)], sound: &[(u64, u64)]) -> Vec<(u64, u64)> {
-    StillStretches::find(duration, &activity(picture), &activity(sound))
-        .into_iter()
-        .map(|r| (r.start, r.end))
-        .collect()
+    StillStretches::find(duration, &activity(picture), &activity(sound)).into_iter().map(|r| (r.start, r.end)).collect()
 }
 
 fn spans(activity: &VideoActivity) -> Vec<(u64, u64)> {
@@ -24,43 +21,20 @@ fn spans(activity: &VideoActivity) -> Vec<(u64, u64)> {
 #[test]
 fn still_stretches_need_two_quiet_seconds() {
     let at = |t| (t, t);
-    assert_eq!(
-        find(4 * SECOND, &[at(0), at(3 * SECOND)], &[]),
-        [(0, 3 * SECOND)]
-    );
+    assert_eq!(find(4 * SECOND, &[at(0), at(3 * SECOND)], &[]), [(0, 3 * SECOND)]);
     assert_eq!(find(3 * SECOND, &[at(0), at(1_999 * MS)], &[]), []);
     assert_eq!(
-        find(
-            10 * SECOND,
-            &[at(0), at(10 * SECOND)],
-            &[(4 * SECOND, 5 * SECOND)]
-        ),
+        find(10 * SECOND, &[at(0), at(10 * SECOND)], &[(4 * SECOND, 5 * SECOND)]),
         [(0, 4 * SECOND), (5 * SECOND, 10 * SECOND)]
     );
-    assert_eq!(
-        find(5 * SECOND, &[(0, SECOND)], &[]),
-        [(SECOND, 5 * SECOND)]
-    );
-    assert_eq!(
-        find(5 * SECOND, &[at(0), at(9 * SECOND)], &[]),
-        [(0, 5 * SECOND)]
-    );
+    assert_eq!(find(5 * SECOND, &[(0, SECOND)], &[]), [(SECOND, 5 * SECOND)]);
+    assert_eq!(find(5 * SECOND, &[at(0), at(9 * SECOND)], &[]), [(0, 5 * SECOND)]);
 }
 
 #[test]
 fn time_nobody_saw_splits_a_stretch() {
-    let left = StillStretches::excluding(
-        &[3 * SECOND..6 * SECOND],
-        &[0..10 * SECOND, 20 * SECOND..22 * SECOND],
-    );
-    assert_eq!(
-        left,
-        [
-            0..3 * SECOND,
-            6 * SECOND..10 * SECOND,
-            20 * SECOND..22 * SECOND
-        ]
-    );
+    let left = StillStretches::excluding(&[3 * SECOND..6 * SECOND], &[0..10 * SECOND, 20 * SECOND..22 * SECOND]);
+    assert_eq!(left, [0..3 * SECOND, 6 * SECOND..10 * SECOND, 20 * SECOND..22 * SECOND]);
     let nothing = StillStretches::excluding(&[SECOND..9 * SECOND], &[0..10 * SECOND]);
     assert!(nothing.is_empty());
 }
@@ -73,15 +47,8 @@ fn an_edit_keeps_half_a_second_at_each_end() {
 
 #[test]
 fn skip_removes_the_editable_part_and_keep_plays_the_whole_video() {
-    for (handling, expected) in [
-        (StillStretchHandling::Keep, 10 * SECOND),
-        (StillStretchHandling::Skip, 7 * SECOND),
-    ] {
-        let map = VideoTimeMap::for_still_stretches(
-            10 * SECOND,
-            &[2 * SECOND..6 * SECOND],
-            handling,
-        );
+    for (handling, expected) in [(StillStretchHandling::Keep, 10 * SECOND), (StillStretchHandling::Skip, 7 * SECOND)] {
+        let map = VideoTimeMap::for_still_stretches(10 * SECOND, &[2 * SECOND..6 * SECOND], handling);
         assert_eq!(map.output_duration(), expected);
     }
 }
@@ -92,10 +59,7 @@ fn marks_closer_than_two_seconds_join_into_one_span() {
     for instant in [0, SECOND, 2_999 * MS, 5 * SECOND] {
         activity.mark_at(instant);
     }
-    assert_eq!(
-        spans(&activity),
-        [(0, 2_999 * MS), (5 * SECOND, 5 * SECOND)]
-    );
+    assert_eq!(spans(&activity), [(0, 2_999 * MS), (5 * SECOND, 5 * SECOND)]);
 }
 
 #[test]
@@ -108,12 +72,7 @@ fn a_late_mark_lands_in_place_and_joins_its_neighbours() {
     activity.mark_at(4 * SECOND);
     assert_eq!(
         spans(&activity),
-        [
-            (0, 0),
-            (4 * SECOND, 4 * SECOND),
-            (8_500 * MS, 10 * SECOND),
-            (20 * SECOND, 20 * SECOND),
-        ]
+        [(0, 0), (4 * SECOND, 4 * SECOND), (8_500 * MS, 10 * SECOND), (20 * SECOND, 20 * SECOND),]
     );
 }
 
@@ -171,19 +130,12 @@ fn stillness_counts_lost_sound_as_sound_and_trusts_nothing_after_a_cut_loss_list
         channels: 2,
         byte_count: 0,
         duration_nanoseconds: 10 * SECOND,
-        gaps: Some(vec![ScreenAudioGap {
-            start_nanoseconds: 4 * SECOND,
-            duration_nanoseconds: SECOND,
-        }]),
+        gaps: Some(vec![ScreenAudioGap { start_nanoseconds: 4 * SECOND, duration_nanoseconds: SECOND }]),
         gaps_truncated: None,
     };
     let found = stillness.stretches(10 * SECOND, &ScreenVideoSound::Recorded(track.clone()));
     let ranges: Vec<_> = found.iter().map(ScreenVideoStretch::range).collect();
     assert_eq!(ranges, [0..3_900 * MS, 5_100 * MS..10 * SECOND]);
     track.gaps_truncated = Some(true);
-    assert!(
-        stillness
-            .stretches(10 * SECOND, &ScreenVideoSound::Recorded(track))
-            .is_empty()
-    );
+    assert!(stillness.stretches(10 * SECOND, &ScreenVideoSound::Recorded(track)).is_empty());
 }

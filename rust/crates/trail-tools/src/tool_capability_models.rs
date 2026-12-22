@@ -111,16 +111,8 @@ pub struct ToolOperationAvailability {
 }
 
 impl ToolOperationAvailability {
-    pub fn new(
-        id: impl Into<String>,
-        status: ToolCapabilityStatus,
-        diagnostic: Option<SafeDiagnostic>,
-    ) -> Self {
-        Self {
-            id: id.into(),
-            status,
-            diagnostic,
-        }
+    pub fn new(id: impl Into<String>, status: ToolCapabilityStatus, diagnostic: Option<SafeDiagnostic>) -> Self {
+        Self { id: id.into(), status, diagnostic }
     }
 }
 
@@ -163,20 +155,11 @@ impl ToolCapabilityAvailability {
         diagnostic: Option<SafeDiagnostic>,
     ) -> Self {
         operations.sort_by(|lhs, rhs| {
-            lhs.id
-                .cmp(&rhs.id)
-                .then_with(|| lhs.status.as_str().cmp(rhs.status.as_str()))
-                .then_with(|| {
-                    diagnostic_sort_key(lhs.diagnostic.as_ref())
-                        .cmp(&diagnostic_sort_key(rhs.diagnostic.as_ref()))
-                })
+            lhs.id.cmp(&rhs.id).then_with(|| lhs.status.as_str().cmp(rhs.status.as_str())).then_with(|| {
+                diagnostic_sort_key(lhs.diagnostic.as_ref()).cmp(&diagnostic_sort_key(rhs.diagnostic.as_ref()))
+            })
         });
-        Self {
-            id,
-            status,
-            operations,
-            diagnostic,
-        }
+        Self { id, status, operations, diagnostic }
     }
 }
 
@@ -184,21 +167,11 @@ fn diagnostic_sort_key(diagnostic: Option<&SafeDiagnostic>) -> String {
     let Some(diagnostic) = diagnostic else {
         return String::new();
     };
-    let mut fields: Vec<(&str, &str)> = diagnostic
-        .fields
-        .iter()
-        .map(|field| (field.key.as_str(), field.value.as_str()))
-        .collect();
+    let mut fields: Vec<(&str, &str)> =
+        diagnostic.fields.iter().map(|field| (field.key.as_str(), field.value.as_str())).collect();
     fields.sort_unstable();
-    let fields = fields
-        .iter()
-        .map(|(key, value)| format!("{key}={value}"))
-        .collect::<Vec<_>>()
-        .join("&");
-    format!(
-        "{}\u{1F}{}\u{1F}{fields}",
-        diagnostic.code, diagnostic.message
-    )
+    let fields = fields.iter().map(|(key, value)| format!("{key}={value}")).collect::<Vec<_>>().join("&");
+    format!("{}\u{1F}{}\u{1F}{fields}", diagnostic.code, diagnostic.message)
 }
 
 /// Deterministic capability snapshot bound to exactly one live Session generation.
@@ -230,13 +203,7 @@ struct ReportSource {
 
 impl From<ReportSource> for ToolCapabilityReport {
     fn from(source: ReportSource) -> Self {
-        Self::new(
-            source.provider_id,
-            source.device_id,
-            source.session_id,
-            source.generation,
-            source.capabilities,
-        )
+        Self::new(source.provider_id, source.device_id, source.session_id, source.generation, source.capabilities)
     }
 }
 
@@ -249,12 +216,6 @@ impl ToolCapabilityReport {
         mut capabilities: Vec<ToolCapabilityAvailability>,
     ) -> Self {
         capabilities.sort_by_key(|capability| capability.id);
-        Self {
-            provider_id: provider_id.into(),
-            device_id,
-            session_id: session_id.into(),
-            generation,
-            capabilities,
-        }
+        Self { provider_id: provider_id.into(), device_id, session_id: session_id.into(), generation, capabilities }
     }
 }

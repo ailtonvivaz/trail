@@ -6,9 +6,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use trail_android::command::AndroidCommand;
-use trail_android::tooling::{
-    AdbInstallation, HostEnvironment, HostPlatform, HostTool, HostToolResolver,
-};
+use trail_android::tooling::{AdbInstallation, HostEnvironment, HostPlatform, HostTool, HostToolResolver};
 use trail_base::OnDrop;
 use trail_logging::{Area, LogValue, Logger};
 

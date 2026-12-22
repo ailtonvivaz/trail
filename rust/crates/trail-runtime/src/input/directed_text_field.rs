@@ -4,9 +4,7 @@
 use trail_base::{DeviceId, TrailError, TrailErrorCode};
 
 use super::*;
-use crate::perception::{
-    PerceptionElement, PerceptionProjection, PerceptionRole, PerceptionSnapshot,
-};
+use crate::perception::{PerceptionElement, PerceptionProjection, PerceptionRole, PerceptionSnapshot};
 use crate::text::non_blank;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,9 +69,8 @@ fn unique<'a>(
     {
         return None;
     }
-    let carries = |e: &PerceptionElement| {
-        e.accessibility_identifier.as_deref().is_some_and(|i| crate::text::same(i, identifier))
-    };
+    let carries =
+        |e: &PerceptionElement| e.accessibility_identifier.as_deref().is_some_and(|i| crate::text::same(i, identifier));
     let index = snapshot.elements.iter().position(carries)?;
     if snapshot.elements[index + 1..].iter().any(carries) {
         return None;
@@ -95,8 +92,7 @@ fn unique<'a>(
         }
         // List views can reuse both the editor and the row identifier for another item.
         if matches!(ancestor.role, PerceptionRole::ListItem | PerceptionRole::List)
-            || (ancestor.role != PerceptionRole::Application
-                && ancestor.frame_in_screen_points.is_empty())
+            || (ancestor.role != PerceptionRole::Application && ancestor.frame_in_screen_points.is_empty())
         {
             return None;
         }
@@ -126,11 +122,8 @@ impl ElementQueryResolver {
         snapshot: &PerceptionSnapshot,
     ) -> Result<ResolvedElementQuery, TrailError> {
         let resolved = Self::resolve(query, snapshot)?;
-        let Selection::Found {
-            position,
-            candidate_count,
-            matched_by: ElementMatchKind::Exact,
-        } = Self::select(query, snapshot)
+        let Selection::Found { position, candidate_count, matched_by: ElementMatchKind::Exact } =
+            Self::select(query, snapshot)
         else {
             return Err(unidentified_editor());
         };

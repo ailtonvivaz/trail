@@ -37,23 +37,12 @@ fn before_schema() -> Value {
         &[
             ("displayIdentifier", schema::integer_range(Some(0), None)),
             ("hingeAngleDegrees", schema::number()),
-            (
-                "orientation",
-                schema::enumeration(&values::<DevicePhysicalOrientation>()),
-            ),
+            ("orientation", schema::enumeration(&values::<DevicePhysicalOrientation>())),
             ("panelCount", schema::integer_range(Some(2), None)),
             ("pose", schema::enumeration(&values::<DevicePose>())),
             ("posture", schema::enumeration(&values::<DevicePosture>())),
-            (
-                "supportedPoses",
-                schema::array(schema::enumeration(&values::<DevicePose>())),
-            ),
+            ("supportedPoses", schema::array(schema::enumeration(&values::<DevicePose>()))),
         ],
-        &[
-            "posture",
-            "displayIdentifier",
-            "panelCount",
-            "supportedPoses",
-        ],
+        &["posture", "displayIdentifier", "panelCount", "supportedPoses"],
     )
 }

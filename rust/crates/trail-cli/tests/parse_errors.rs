@@ -3,8 +3,7 @@ use trail_cli::TrailCommand;
 
 #[test]
 fn wrong_invocations_print_what_is_expected() {
-    let golden: serde_json::Value =
-        serde_json::from_str(include_str!("golden/cli-parse-errors.json")).unwrap();
+    let golden: serde_json::Value = serde_json::from_str(include_str!("golden/cli-parse-errors.json")).unwrap();
     let root = TrailCommand::command();
     let context = Context { columns: 80, shell: None };
     for (line, expected) in golden.as_object().unwrap() {

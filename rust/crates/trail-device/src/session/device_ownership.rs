@@ -13,8 +13,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use trail_base::{
-    Buffering, DeviceId, EventSender, EventStream, OwnedTask, TrailError, TrailErrorCode,
-    TrailResult, event_stream,
+    Buffering, DeviceId, EventSender, EventStream, OwnedTask, TrailError, TrailErrorCode, TrailResult, event_stream,
 };
 
 /// What runs when another Trail asks this daemon to release a device.

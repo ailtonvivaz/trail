@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use super::ScreenBrief;
 use crate::basics::{
-    ElementWaitOutcome, ElementWaitState, PerceptionFormat, SynchronizationResult,
-    SynchronizationTerminal, SynchronizationWaitResult, TrailClientErrorCode,
+    ElementWaitOutcome, ElementWaitState, PerceptionFormat, SynchronizationResult, SynchronizationTerminal,
+    SynchronizationWaitResult, TrailClientErrorCode,
 };
 
 /// What an element wait or an element-targeted action reports: the last state it saw.
@@ -14,9 +14,7 @@ pub struct ElementStateBrief {
 
 impl From<&ElementWaitOutcome> for ElementStateBrief {
     fn from(outcome: &ElementWaitOutcome) -> Self {
-        Self {
-            state: outcome.state,
-        }
+        Self { state: outcome.state }
     }
 }
 
@@ -42,10 +40,7 @@ impl SynchronizationBrief {
         Self {
             terminal: result.terminal,
             changed: result.changed,
-            screen: result
-                .terminal_snapshot
-                .as_deref()
-                .map(|snapshot| ScreenBrief::new(snapshot, format)),
+            screen: result.terminal_snapshot.as_deref().map(|snapshot| ScreenBrief::new(snapshot, format)),
             failure_code: result.failure_code,
             element: result.element.as_ref().map(ElementStateBrief::from),
         }

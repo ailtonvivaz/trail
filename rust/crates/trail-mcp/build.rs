@@ -18,11 +18,7 @@ fn main() -> io::Result<()> {
             continue;
         }
         let directory = entry.path();
-        files.push((
-            package.clone(),
-            "SKILL.md".to_owned(),
-            directory.join("SKILL.md"),
-        ));
+        files.push((package.clone(), "SKILL.md".to_owned(), directory.join("SKILL.md")));
         let references = directory.join("references");
         println!("cargo:rerun-if-changed={}", references.display());
         for reference in fs::read_dir(&references)? {
@@ -30,11 +26,7 @@ fn main() -> io::Result<()> {
             if path.extension().is_some_and(|extension| extension == "md")
                 && let Some(name) = path.file_name()
             {
-                files.push((
-                    package.clone(),
-                    format!("references/{}", name.to_string_lossy()),
-                    path.clone(),
-                ));
+                files.push((package.clone(), format!("references/{}", name.to_string_lossy()), path.clone()));
             }
         }
     }
@@ -44,11 +36,7 @@ fn main() -> io::Result<()> {
     for (package, path, file) in &files {
         println!("cargo:rerun-if-changed={}", file.display());
         let absolute = absolute(file)?;
-        writeln!(
-            source,
-            "    ({package:?}, {path:?}, include_str!({absolute:?})),"
-        )
-        .map_err(io::Error::other)?;
+        writeln!(source, "    ({package:?}, {path:?}, include_str!({absolute:?})),").map_err(io::Error::other)?;
     }
     source.push_str("]\n");
     let out = PathBuf::from(env::var_os("OUT_DIR").ok_or(io::ErrorKind::NotFound)?);

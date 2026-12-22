@@ -55,21 +55,13 @@ pub struct AccessibilityNode {
     pub placeholder: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub role_description: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "wire::optional_rect",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "wire::optional_rect", skip_serializing_if = "Option::is_none")]
     pub frame_in_screen_points: Option<ScreenRect>,
     /// Where UIKit itself would tap to activate this element. The centre of
     /// `frame_in_screen_points` is not a substitute: on a settings row the frame covers the whole
     /// row and its centre lands on the label, where a tap does nothing. `None` when the element
     /// exposes no activation point.
-    #[serde(
-        default,
-        deserialize_with = "wire::optional_point",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "wire::optional_point", skip_serializing_if = "Option::is_none")]
     pub activation_point_in_screen_points: Option<ScreenPoint>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
@@ -136,14 +128,10 @@ impl AccessibilityNode {
             return Err(mismatch("Accessibility node hierarchy is invalid."));
         }
         if init.secure && init.value.is_some() {
-            return Err(mismatch(
-                "Secure accessibility nodes must not expose a value.",
-            ));
+            return Err(mismatch("Secure accessibility nodes must not expose a value."));
         }
         if init.checked.is_some() && init.checkable != Some(true) {
-            return Err(mismatch(
-                "Only a checkable accessibility node can be checked.",
-            ));
+            return Err(mismatch("Only a checkable accessibility node can be checked."));
         }
         Ok(Self {
             index: init.index,
@@ -207,17 +195,9 @@ impl AccessibilityTreePayload {
         keyboard_frame: Option<ScreenRect>,
     ) -> TrailResult<Self> {
         if nodes.is_empty() || nodes.len() > accessibility_limits::MAXIMUM_NODE_COUNT {
-            return Err(mismatch(
-                "Accessibility tree must contain a bounded non-empty node list.",
-            ));
+            return Err(mismatch("Accessibility tree must contain a bounded non-empty node list."));
         }
-        Ok(Self {
-            geometry,
-            nodes,
-            application_id: non_empty(application_id),
-            truncation_reason,
-            keyboard_frame,
-        })
+        Ok(Self { geometry, nodes, application_id: non_empty(application_id), truncation_reason, keyboard_frame })
     }
 }
 

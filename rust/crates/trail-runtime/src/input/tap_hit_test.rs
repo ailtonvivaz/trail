@@ -8,8 +8,8 @@
 use trail_base::{TrailError, TrailErrorCode, TrailErrorDetail};
 
 use super::{ElementSignature, GroundedElement};
-use crate::synchronization::ElementCoverage;
 use crate::screen::{ScreenPoint, ScreenRect};
+use crate::synchronization::ElementCoverage;
 
 pub mod tap_refusal_reason {
     pub const COVERED: &str = "target_covered";
@@ -66,9 +66,7 @@ impl TapHitTest {
             return TapHitVerdict::UnrelatedOccupant { frame };
         }
         if !grounding.is_hit(occupant, accessibility_process_id) {
-            return TapHitVerdict::Covered {
-                cause: name.to_owned(),
-            };
+            return TapHitVerdict::Covered { cause: name.to_owned() };
         }
         // Only the element itself says where it is: a child (the text inside a button) lies inside
         // it.
@@ -92,9 +90,7 @@ impl TapHitTest {
     /// read away.
     pub fn coverage(verdict: &TapHitVerdict) -> ElementCoverage {
         match verdict {
-            TapHitVerdict::Covered { cause } => ElementCoverage::Covered {
-                cause: cause.clone(),
-            },
+            TapHitVerdict::Covered { cause } => ElementCoverage::Covered { cause: cause.clone() },
             _ => ElementCoverage::Clear,
         }
     }
@@ -140,14 +136,8 @@ impl TapHitTest {
         with_details(error, extra)
     }
 
-    pub fn moved_error(
-        old: &ScreenRect,
-        new: &ScreenRect,
-        element_id: &str,
-        action_id: Option<&str>,
-    ) -> TrailError {
-        let describe =
-            |r: &ScreenRect| format!("{:.1},{:.1},{:.1},{:.1}", r.x, r.y, r.width, r.height);
+    pub fn moved_error(old: &ScreenRect, new: &ScreenRect, element_id: &str, action_id: Option<&str>) -> TrailError {
+        let describe = |r: &ScreenRect| format!("{:.1},{:.1},{:.1},{:.1}", r.x, r.y, r.width, r.height);
         refusal(
             "The element moved on screen after it was resolved, so the touch point is stale and \
              nothing was tapped. Ask again to read it where it is now.",

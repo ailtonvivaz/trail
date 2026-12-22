@@ -64,23 +64,14 @@ pub struct ApplicationPresenceHint {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ApplicationPresenceSnapshot {
-    #[serde(
-        rename = "targetApplicationId",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "targetApplicationId", skip_serializing_if = "Option::is_none")]
     pub target_application_id: Option<String>,
-    #[serde(
-        rename = "targetApplicationInstanceId",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "targetApplicationInstanceId", skip_serializing_if = "Option::is_none")]
     pub target_application_instance_id: Option<String>,
     pub presence: ApplicationPresence,
     #[serde(rename = "observedSurface")]
     pub observed_surface: ApplicationContextSurface,
-    #[serde(
-        rename = "observedApplicationId",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "observedApplicationId", skip_serializing_if = "Option::is_none")]
     pub observed_application_id: Option<String>,
     pub origin: ApplicationPresenceOrigin,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -109,41 +100,20 @@ pub struct ApplicationContextSnapshot {
     #[serde(rename = "sessionGeneration")]
     pub session_generation: u64,
     pub surface: ApplicationContextSurface,
-    #[serde(
-        rename = "surfaceApplicationId",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "surfaceApplicationId", skip_serializing_if = "Option::is_none")]
     pub surface_application_id: Option<String>,
     /// Every application on screen, the focused one first; absent when unknown.
-    #[serde(
-        rename = "visibleApplicationIds",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "visibleApplicationIds", skip_serializing_if = "Option::is_none")]
     pub visible_application_ids: Option<Vec<String>>,
-    #[serde(
-        rename = "selectedApplicationId",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "selectedApplicationId", skip_serializing_if = "Option::is_none")]
     pub selected_application_id: Option<String>,
-    #[serde(
-        rename = "applicationPresence",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "applicationPresence", skip_serializing_if = "Option::is_none")]
     pub application_presence: Option<ApplicationPresenceSnapshot>,
-    #[serde(
-        rename = "observationGeneration",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "observationGeneration", skip_serializing_if = "Option::is_none")]
     pub observation_generation: Option<u64>,
-    #[serde(
-        rename = "observationSequence",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "observationSequence", skip_serializing_if = "Option::is_none")]
     pub observation_sequence: Option<u64>,
-    #[serde(
-        rename = "observedAtMonotonicNanoseconds",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "observedAtMonotonicNanoseconds", skip_serializing_if = "Option::is_none")]
     pub observed_at_monotonic_nanoseconds: Option<u64>,
     pub health: ApplicationContextHealth,
     #[serde(rename = "lastFailureCode", skip_serializing_if = "Option::is_none")]

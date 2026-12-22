@@ -30,10 +30,7 @@ impl PartialEq for ElementSignature {
     fn eq(&self, other: &Self) -> bool {
         self.role == other.role
             && same(&self.platform_role, &other.platform_role)
-            && same_option(
-                self.accessibility_identifier.as_deref(),
-                other.accessibility_identifier.as_deref(),
-            )
+            && same_option(self.accessibility_identifier.as_deref(), other.accessibility_identifier.as_deref())
             && same_option(self.label.as_deref(), other.label.as_deref())
             && same_option(self.value.as_deref(), other.value.as_deref())
             && self.frame_in_screen_points == other.frame_in_screen_points
@@ -88,11 +85,7 @@ impl GroundedElement {
     /// Whether what a hit-test found at the activation point is this element (or its content).
     ///
     /// Compares the target and its known subtree before considering folded accessibility content.
-    pub fn is_hit(
-        &self,
-        occupant: &ElementSignature,
-        accessibility_process_id: Option<i64>,
-    ) -> bool {
+    pub fn is_hit(&self, occupant: &ElementSignature, accessibility_process_id: Option<i64>) -> bool {
         if self.signature == *occupant || Self::same_identity(&self.signature, occupant) {
             return true;
         }
@@ -120,10 +113,8 @@ impl GroundedElement {
             && named(occupant.label.as_deref()).is_none()
             && named(occupant.accessibility_identifier.as_deref()).is_none()
             && named(occupant.value.as_deref()).is_none()
-            && Self::intersection_over_union(
-                &self.signature.frame_in_screen_points,
-                &occupant.frame_in_screen_points,
-            ) >= 0.5
+            && Self::intersection_over_union(&self.signature.frame_in_screen_points, &occupant.frame_in_screen_points)
+                >= 0.5
     }
 
     /// A text or image lying inside the element is its own content (a cell's title, a button's
@@ -131,25 +122,16 @@ impl GroundedElement {
     /// reaches the element. A text counts only when the element's label says it (a whole element's
     /// label is its parts' text): a toast's label over a cell is not the cell's and covers it. Any
     /// image inside counts. Anything interactive, or reaching outside the element, still covers it.
-    pub(crate) fn is_content_part(
-        occupant: &ElementSignature,
-        element: &ElementSignature,
-    ) -> bool {
-        if !contains_rect(
-            &element.frame_in_screen_points,
-            &occupant.frame_in_screen_points,
-        ) {
+    pub(crate) fn is_content_part(occupant: &ElementSignature, element: &ElementSignature) -> bool {
+        if !contains_rect(&element.frame_in_screen_points, &occupant.frame_in_screen_points) {
             return false;
         }
         match occupant.role {
             PerceptionRole::Text => {
-                let Some(text) = named(occupant.label.as_deref())
-                    .or_else(|| named(occupant.value.as_deref()))
-                else {
+                let Some(text) = named(occupant.label.as_deref()).or_else(|| named(occupant.value.as_deref())) else {
                     return false;
                 };
-                named(element.label.as_deref())
-                    .is_some_and(|label| folded(label).contains(&folded(text)))
+                named(element.label.as_deref()).is_some_and(|label| folded(label).contains(&folded(text)))
             }
             // An icon-only button's image is named by its symbol ("chevron.backward"), not by the
             // button's label, and sits on the activation point: any image inside counts.
@@ -159,10 +141,9 @@ impl GroundedElement {
     }
 
     pub fn same_identity(a: &ElementSignature, b: &ElementSignature) -> bool {
-        if let (Some(identifier), Some(other)) = (
-            named(a.accessibility_identifier.as_deref()),
-            named(b.accessibility_identifier.as_deref()),
-        ) {
+        if let (Some(identifier), Some(other)) =
+            (named(a.accessibility_identifier.as_deref()), named(b.accessibility_identifier.as_deref()))
+        {
             return same(identifier, other);
         }
         if let (Some(label), Some(other)) = (named(a.label.as_deref()), named(b.label.as_deref())) {
@@ -181,11 +162,7 @@ impl GroundedElement {
         }
         let intersection = (right - left) * (bottom - top);
         let union = a.width * a.height + b.width * b.height - intersection;
-        if union > 0.0 {
-            intersection / union
-        } else {
-            0.0
-        }
+        if union > 0.0 { intersection / union } else { 0.0 }
     }
 }
 

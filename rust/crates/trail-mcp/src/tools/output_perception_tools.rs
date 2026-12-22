@@ -53,15 +53,9 @@ fn device_id_schema() -> Value {
 fn protected_screen_schema() -> Value {
     schema::object(
         &[
-            (
-                "credential",
-                schema::enumeration(&values::<ProtectedScreenCredential>()),
-            ),
+            ("credential", schema::enumeration(&values::<ProtectedScreenCredential>())),
             ("keyboardShown", schema::boolean()),
-            (
-                "kind",
-                schema::enumeration(&values::<ProtectedScreenKind>()),
-            ),
+            ("kind", schema::enumeration(&values::<ProtectedScreenKind>())),
             ("packageName", schema::string()),
         ],
         &["kind"],

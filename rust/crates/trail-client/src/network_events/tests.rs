@@ -83,7 +83,10 @@ async fn open_preserves_identity_and_decodes_traffic_through_terminal_close() {
     assert_eq!(network_event.method.as_deref(), Some("GET"));
     assert_eq!(
         stream.events.next().await,
-        Some(Ok(NetworkEventStreamEvent::Closed { sequence: 3, reason: NetworkEventStreamCloseReason::TrafficStopped }))
+        Some(Ok(NetworkEventStreamEvent::Closed {
+            sequence: 3,
+            reason: NetworkEventStreamCloseReason::TrafficStopped
+        }))
     );
     assert!(stream.events.next().await.is_none());
 

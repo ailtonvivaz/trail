@@ -10,8 +10,8 @@ use trail_api as api;
 use super::network_event_models::{NetworkEvent, NetworkEventKind};
 use super::network_flow_models::NetworkBodyDirection;
 use crate::{
-    ResponseMetadata, TrailClientError, TrailClientErrorCode, TrailErrorDetail,
-    TrailProtocolVersion, is_control_scalar, trimmed,
+    ResponseMetadata, TrailClientError, TrailClientErrorCode, TrailErrorDetail, TrailProtocolVersion,
+    is_control_scalar, trimmed,
 };
 
 const MAXIMUM_CAPTURED_BODY_BYTES: i64 = 10 * 1_024 * 1_024;
@@ -33,25 +33,15 @@ fn is_bounded_text(value: &str, maximum_bytes: usize) -> bool {
 }
 
 fn validate_traffic_id(value: &str) -> Result<(), TrailClientError> {
-    if is_bounded_text(value, 255) {
-        Ok(())
-    } else {
-        Err(invalid_argument("trafficId"))
-    }
+    if is_bounded_text(value, 255) { Ok(()) } else { Err(invalid_argument("trafficId")) }
 }
 
 fn is_canonical_digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    value.len() == 64 && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 fn sha256_hex(data: &[u8]) -> String {
-    Sha256::digest(data)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    Sha256::digest(data).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn write_base64<S: Serializer>(data: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
@@ -99,9 +89,8 @@ impl NetworkBodyReference {
         truncated: bool,
     ) -> Result<Self, TrailClientError> {
         let sha256 = sha256.into();
-        let bounded = |value: &Option<String>, maximum: usize| {
-            value.as_deref().is_none_or(|v| is_bounded_text(v, maximum))
-        };
+        let bounded =
+            |value: &Option<String>, maximum: usize| value.as_deref().is_none_or(|v| is_bounded_text(v, maximum));
         if !is_canonical_digest(&sha256)
             || byte_count < 0
             || !(0..=MAXIMUM_CAPTURED_BODY_BYTES).contains(&captured_count)
@@ -148,14 +137,7 @@ impl<'de> Deserialize<'de> for NetworkBodyReference {
             content_encoding: raw.content_encoding,
             filename: raw.filename,
         };
-        Self::new(
-            raw.sha256,
-            raw.byte_count,
-            raw.captured_count,
-            description,
-            raw.truncated,
-        )
-        .map_err(D::Error::custom)
+        Self::new(raw.sha256, raw.byte_count, raw.captured_count, description, raw.truncated).map_err(D::Error::custom)
     }
 }
 
@@ -181,17 +163,10 @@ impl NetworkBodyReadResult {
     ) -> Result<Self, TrailClientError> {
         let traffic_id = traffic_id.into();
         validate_traffic_id(&traffic_id)?;
-        if i64::try_from(data.len()) != Ok(reference.captured_count)
-            || sha256_hex(&data) != reference.sha256
-        {
+        if i64::try_from(data.len()) != Ok(reference.captured_count) || sha256_hex(&data) != reference.sha256 {
             return Err(invalid("data", TrailClientErrorCode::ProtocolMismatch));
         }
-        Ok(Self {
-            traffic_id,
-            reference,
-            data,
-            protocol_version,
-        })
+        Ok(Self { traffic_id, reference, data, protocol_version })
     }
 }
 
@@ -208,13 +183,7 @@ impl<'de> Deserialize<'de> for NetworkBodyReadResult {
             protocol_version: TrailProtocolVersion,
         }
         let raw = Raw::deserialize(deserializer)?;
-        Self::new(
-            raw.traffic_id,
-            raw.reference,
-            raw.data,
-            raw.protocol_version,
-        )
-        .map_err(D::Error::custom)
+        Self::new(raw.traffic_id, raw.reference, raw.data, raw.protocol_version).map_err(D::Error::custom)
     }
 }
 
@@ -238,16 +207,12 @@ impl NetworkHARExportResult {
     ) -> Result<Self, TrailClientError> {
         let traffic_id = traffic_id.into();
         validate_traffic_id(&traffic_id)?;
-        let is_document = serde_json::from_slice::<serde_json::Value>(&data)
-            .is_ok_and(|value| value.is_object() || value.is_array());
+        let is_document =
+            serde_json::from_slice::<serde_json::Value>(&data).is_ok_and(|value| value.is_object() || value.is_array());
         if !is_document {
             return Err(invalid("data", TrailClientErrorCode::ProtocolMismatch));
         }
-        Ok(Self {
-            traffic_id,
-            data,
-            protocol_version,
-        })
+        Ok(Self { traffic_id, data, protocol_version })
     }
 }
 
@@ -287,11 +252,7 @@ impl NetworkEventBackfillResult {
         if events.len() > 5_000 {
             return Err(invalid("events", TrailClientErrorCode::ProtocolMismatch));
         }
-        Ok(Self {
-            traffic_id,
-            events,
-            metadata,
-        })
+        Ok(Self { traffic_id, events, metadata })
     }
 }
 
@@ -311,20 +272,12 @@ impl<'de> Deserialize<'de> for NetworkEventBackfillResult {
 
 impl NetworkEventBackfillResult {
     /// The retained body of one flow's request or response; the latest event wins.
-    pub fn body_reference(
-        &self,
-        flow_id: &str,
-        direction: NetworkBodyDirection,
-    ) -> Option<&NetworkBodyReference> {
+    pub fn body_reference(&self, flow_id: &str, direction: NetworkBodyDirection) -> Option<&NetworkBodyReference> {
         let kind = match direction {
             NetworkBodyDirection::Request => NetworkEventKind::Request,
             NetworkBodyDirection::Response => NetworkEventKind::Response,
         };
-        let event = self
-            .events
-            .iter()
-            .rev()
-            .find(|event| event.flow_id == flow_id && event.kind == kind)?;
+        let event = self.events.iter().rev().find(|event| event.flow_id == flow_id && event.kind == kind)?;
         event.body.as_ref()?.reference.as_ref()
     }
 }
@@ -375,14 +328,7 @@ impl NetworkCondition {
         {
             return Err(invalid_argument("condition"));
         }
-        let condition = Self {
-            profile,
-            down_kbps,
-            up_kbps,
-            latency_milliseconds,
-            loss,
-            offline,
-        };
+        let condition = Self { profile, down_kbps, up_kbps, latency_milliseconds, loss, offline };
         if profile != NetworkConditionProfile::Custom && condition != Self::canonical(profile) {
             return Err(invalid_argument("profile"));
         }
@@ -411,14 +357,7 @@ impl NetworkCondition {
             Profile::Edge => (240, 240, 400, false),
             Profile::Offline => (0, 0, 0, true),
         };
-        Self {
-            profile,
-            down_kbps,
-            up_kbps,
-            latency_milliseconds,
-            loss: 0.0,
-            offline,
-        }
+        Self { profile, down_kbps, up_kbps, latency_milliseconds, loss: 0.0, offline }
     }
 }
 
@@ -436,15 +375,8 @@ impl<'de> Deserialize<'de> for NetworkCondition {
             offline: bool,
         }
         let raw = Raw::deserialize(deserializer)?;
-        Self::new(
-            raw.profile,
-            raw.down_kbps,
-            raw.up_kbps,
-            raw.latency_milliseconds,
-            raw.loss,
-            raw.offline,
-        )
-        .map_err(D::Error::custom)
+        Self::new(raw.profile, raw.down_kbps, raw.up_kbps, raw.latency_milliseconds, raw.loss, raw.offline)
+            .map_err(D::Error::custom)
     }
 }
 
@@ -467,12 +399,7 @@ impl NetworkConditionState {
     ) -> Result<Self, TrailClientError> {
         let traffic_id = traffic_id.into();
         validate_traffic_id(&traffic_id)?;
-        Ok(Self {
-            traffic_id,
-            condition,
-            generation,
-            metadata,
-        })
+        Ok(Self { traffic_id, condition, generation, metadata })
     }
 }
 
@@ -487,27 +414,21 @@ impl<'de> Deserialize<'de> for NetworkConditionState {
             metadata: ResponseMetadata,
         }
         let raw = Raw::deserialize(deserializer)?;
-        Self::new(raw.traffic_id, raw.condition, raw.generation, raw.metadata)
-            .map_err(D::Error::custom)
+        Self::new(raw.traffic_id, raw.condition, raw.generation, raw.metadata).map_err(D::Error::custom)
     }
 }
 
 // --- Wire ---
 
 /// Reads a wire value through the model's own checked decoding.
-fn decode_checked<Model: DeserializeOwned>(
-    source: &impl Serialize,
-    field: &str,
-) -> Result<Model, TrailClientError> {
-    serde_json::to_value(source)
-        .and_then(serde_json::from_value)
-        .map_err(|_| {
-            TrailClientError::new(
-                TrailClientErrorCode::ProtocolMismatch,
-                "The daemon returned invalid Desktop parity data.",
-            )
-            .with_details(vec![TrailErrorDetail::new("field", field)])
-        })
+fn decode_checked<Model: DeserializeOwned>(source: &impl Serialize, field: &str) -> Result<Model, TrailClientError> {
+    serde_json::to_value(source).and_then(serde_json::from_value).map_err(|_| {
+        TrailClientError::new(
+            TrailClientErrorCode::ProtocolMismatch,
+            "The daemon returned invalid Desktop parity data.",
+        )
+        .with_details(vec![TrailErrorDetail::new("field", field)])
+    })
 }
 
 impl TryFrom<api::NetworkEventBackfillResponse> for NetworkEventBackfillResult {
@@ -573,10 +494,7 @@ mod tests {
     const BODY_DIGEST: &str = "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5";
 
     fn reference(digit: char) -> NetworkBodyReference {
-        let description = NetworkBodyDescription {
-            media_type: Some("application/json".into()),
-            ..Default::default()
-        };
+        let description = NetworkBodyDescription { media_type: Some("application/json".into()), ..Default::default() };
         NetworkBodyReference::new(digit.to_string().repeat(64), 10, 10, description, false).unwrap()
     }
 
@@ -594,10 +512,7 @@ mod tests {
     }
 
     fn metadata() -> ResponseMetadata {
-        ResponseMetadata {
-            protocol_version: TrailProtocolVersion::CURRENT,
-            correlation_id: "backfill".into(),
-        }
+        ResponseMetadata { protocol_version: TrailProtocolVersion::CURRENT, correlation_id: "backfill".into() }
     }
 
     #[test]
@@ -617,13 +532,9 @@ mod tests {
         .unwrap();
         assert_eq!(result.data, b"body");
         assert_eq!(serde_json::to_value(&result).unwrap()["data"], "Ym9keQ==");
-        let other = NetworkBodyReadResult::new(
-            "capture-one",
-            reference,
-            b"bodz".to_vec(),
-            TrailProtocolVersion::CURRENT,
-        )
-        .unwrap_err();
+        let other =
+            NetworkBodyReadResult::new("capture-one", reference, b"bodz".to_vec(), TrailProtocolVersion::CURRENT)
+                .unwrap_err();
         assert_eq!(other.code, TrailClientErrorCode::ProtocolMismatch);
 
         let wifi = NetworkCondition::preset(NetworkConditionProfile::Wifi).unwrap();
@@ -634,19 +545,13 @@ mod tests {
         );
         assert!(NetworkCondition::new(NetworkConditionProfile::Wifi, 1, 1, 1, 0.0, false).is_err());
         assert!(NetworkCondition::preset(NetworkConditionProfile::Custom).is_err());
-        assert!(
-            NetworkCondition::new(NetworkConditionProfile::Custom, 1, 0, 0, 0.0, true).is_err()
-        );
+        assert!(NetworkCondition::new(NetworkConditionProfile::Custom, 1, 0, 0, 0.0, true).is_err());
     }
 
     #[test]
     fn har_export_must_be_a_json_document() {
         let export = |data: &str| {
-            NetworkHARExportResult::new(
-                "capture-one",
-                data.as_bytes().to_vec(),
-                TrailProtocolVersion::CURRENT,
-            )
+            NetworkHARExportResult::new("capture-one", data.as_bytes().to_vec(), TrailProtocolVersion::CURRENT)
         };
         assert!(export(r#"{"log":{}}"#).is_ok());
         assert!(export("3").is_err());
@@ -657,16 +562,7 @@ mod tests {
     fn a_flow_body_reference_is_the_latest_event_of_the_asked_direction() {
         let (request, first, latest) = (reference('a'), reference('b'), reference('c'));
         let response = |flow: &str, at: &str, status, body: &NetworkBodyReference| {
-            NetworkEvent::response(
-                flow,
-                at,
-                None,
-                status,
-                None,
-                Default::default(),
-                summary(body),
-            )
-            .unwrap()
+            NetworkEvent::response(flow, at, None, status, None, Default::default(), summary(body)).unwrap()
         };
         let backfill = NetworkEventBackfillResult::new(
             "traffic-one",
@@ -707,10 +603,7 @@ mod tests {
         }))
         .unwrap();
         let backfill = NetworkEventBackfillResult::try_from(wire.clone()).unwrap();
-        assert_eq!(
-            backfill.events[0].headers.as_ref().unwrap()["accept"],
-            vec!["a".to_owned()]
-        );
+        assert_eq!(backfill.events[0].headers.as_ref().unwrap()["accept"], vec!["a".to_owned()]);
 
         let mut broken = wire;
         broken.events[0].method = None;

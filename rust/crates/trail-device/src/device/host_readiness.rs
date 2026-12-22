@@ -1,14 +1,11 @@
 //! The read-only answer to "can this host use each platform?".
 
 use serde::{Deserialize, Serialize};
-use trail_base::{
-    DeviceEnvironment, DeviceNamespace, DevicePlatform, TrailError, TrailErrorCode, TrailResult,
-};
-
+use trail_base::{DeviceEnvironment, DeviceNamespace, DevicePlatform, TrailError, TrailErrorCode, TrailResult};
 
 use crate::device::device_models::platform_order;
-use crate::{DeviceShellFrameDiagnosis, 
-    DeviceDescriptor, DeviceObservedState, DiagnosticField, HostPlatformSetup,
+use crate::{
+    DeviceDescriptor, DeviceObservedState, DeviceShellFrameDiagnosis, DiagnosticField, HostPlatformSetup,
     HostPlatformSetupReason, PhysicalDeviceReadiness, ReadinessCheck, SafeDiagnostic,
 };
 
@@ -67,11 +64,7 @@ pub struct HostToolchainEvidence {
 }
 
 impl HostToolchainEvidence {
-    pub fn new(
-        selection: impl Into<String>,
-        path: impl Into<String>,
-        version: impl Into<String>,
-    ) -> Self {
+    pub fn new(selection: impl Into<String>, path: impl Into<String>, version: impl Into<String>) -> Self {
         Self {
             selection: selection.into(),
             path: path.into(),
@@ -205,41 +198,32 @@ impl HostReadinessProbe {
         });
         let invalid = |message: &str| TrailError::new(TrailErrorCode::InvalidArgument, message);
         if environment != DeviceEnvironment::Physical && !init.physical_devices.is_empty() {
-            return Err(
-                invalid("Per-device readiness is only for a physical host probe.")
-                    .detail("adapterId", &init.adapter_id),
-            );
+            return Err(invalid("Per-device readiness is only for a physical host probe.")
+                .detail("adapterId", &init.adapter_id));
         }
         if (init.status == HostReadinessStatus::NotConfigured) != init.setup_reason.is_some() {
-            return Err(invalid(
-                "A setup reason is required exactly for a not-configured host probe.",
-            )
-            .detail("adapterId", &init.adapter_id));
+            return Err(invalid("A setup reason is required exactly for a not-configured host probe.")
+                .detail("adapterId", &init.adapter_id));
         }
         if init.adapter_id.is_empty() {
             return Err(invalid("Host readiness adapter ID must not be empty."));
         }
         if init.available_device_count < 0 {
-            return Err(invalid("Host readiness device count must not be negative.")
-                .detail("adapterId", &init.adapter_id));
+            return Err(
+                invalid("Host readiness device count must not be negative.").detail("adapterId", &init.adapter_id)
+            );
         }
         match init.status {
             HostReadinessStatus::Ready => {
                 if init.available_device_count == 0 || init.diagnostic.is_some() {
-                    return Err(
-                        invalid("A ready host probe requires devices and no diagnostic.")
-                            .detail("adapterId", &init.adapter_id),
-                    );
+                    return Err(invalid("A ready host probe requires devices and no diagnostic.")
+                        .detail("adapterId", &init.adapter_id));
                 }
             }
-            HostReadinessStatus::Blocked
-            | HostReadinessStatus::Unavailable
-            | HostReadinessStatus::NotConfigured => {
+            HostReadinessStatus::Blocked | HostReadinessStatus::Unavailable | HostReadinessStatus::NotConfigured => {
                 if init.available_device_count != 0 || init.diagnostic.is_none() {
-                    return Err(invalid(
-                        "A non-ready host probe requires a diagnostic and no available devices.",
-                    )
-                    .detail("adapterId", &init.adapter_id));
+                    return Err(invalid("A non-ready host probe requires a diagnostic and no available devices.")
+                        .detail("adapterId", &init.adapter_id));
                 }
             }
         }
@@ -266,22 +250,15 @@ impl HostReadinessProbe {
         devices: &[DeviceDescriptor],
         evidence: HostReadinessEvidence,
     ) -> TrailResult<Self> {
-        let available = devices
-            .iter()
-            .filter(|device| device.observed_state != DeviceObservedState::Unavailable)
-            .count();
+        let available =
+            devices.iter().filter(|device| device.observed_state != DeviceObservedState::Unavailable).count();
         let available = i64::try_from(available).unwrap_or(i64::MAX);
         let mut init = HostReadinessProbeInit {
             environment: Some(namespace.environment()),
             toolchain: evidence.toolchain,
             host_checks: evidence.host_checks,
             physical_devices: evidence.physical_devices,
-            ..HostReadinessProbeInit::new(
-                adapter_id,
-                namespace.platform(),
-                HostReadinessStatus::Ready,
-                available,
-            )
+            ..HostReadinessProbeInit::new(adapter_id, namespace.platform(), HostReadinessStatus::Ready, available)
         };
         if available > 0 {
             init.shell_frame_advisories = evidence.shell_frame_advisories;
@@ -323,12 +300,7 @@ impl HostReadinessProbe {
         Self::new(HostReadinessProbeInit {
             diagnostic: Some(setup.diagnostic()),
             setup_reason: Some(setup.reason),
-            ..HostReadinessProbeInit::new(
-                &setup.adapter_id,
-                setup.platform,
-                HostReadinessStatus::NotConfigured,
-                0,
-            )
+            ..HostReadinessProbeInit::new(&setup.adapter_id, setup.platform, HostReadinessStatus::NotConfigured, 0)
         })
     }
 
@@ -344,12 +316,7 @@ impl HostReadinessProbe {
             diagnostic: Some(diagnostic),
             toolchain,
             host_checks,
-            ..HostReadinessProbeInit::new(
-                adapter_id,
-                namespace.platform(),
-                HostReadinessStatus::Unavailable,
-                0,
-            )
+            ..HostReadinessProbeInit::new(adapter_id, namespace.platform(), HostReadinessStatus::Unavailable, 0)
         })
     }
 }
@@ -397,22 +364,14 @@ pub struct HostReadinessReport {
 }
 
 impl HostReadinessReport {
-    pub fn new(
-        mut probes: Vec<HostReadinessProbe>,
-        poll_exceptions: Vec<ObservationPollException>,
-    ) -> Self {
+    pub fn new(mut probes: Vec<HostReadinessProbe>, poll_exceptions: Vec<ObservationPollException>) -> Self {
         probes.sort_by(|a, b| {
-            (platform_order(a.platform), &a.adapter_id)
-                .cmp(&(platform_order(b.platform), &b.adapter_id))
+            (platform_order(a.platform), &a.adapter_id).cmp(&(platform_order(b.platform), &b.adapter_id))
         });
         Self {
-            can_use_trail: probes
-                .iter()
-                .any(|probe| probe.status == HostReadinessStatus::Ready),
+            can_use_trail: probes.iter().any(|probe| probe.status == HostReadinessStatus::Ready),
             configuration_required: !probes.is_empty()
-                && probes
-                    .iter()
-                    .all(|probe| probe.status == HostReadinessStatus::NotConfigured),
+                && probes.iter().all(|probe| probe.status == HostReadinessStatus::NotConfigured),
             probes,
             poll_exceptions,
         }

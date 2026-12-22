@@ -33,10 +33,7 @@ impl MicrophoneSelection {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MicrophoneInputLevel {
     /// 0...1, ten readings a second.
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub level: Option<f64>,
     /// `microphone_permission_denied`, `input_gone` or `unavailable`.
     #[serde(rename = "unavailableReason", skip_serializing_if = "Option::is_none")]
@@ -104,20 +101,13 @@ pub struct MicrophoneState {
     pub permission: String,
     pub history: Vec<MicrophoneEvent>,
     /// Measured audio level in 0...1, absent when no measurement is available.
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub level: Option<f64>,
     /// The source the device plays, with its fields; absent when off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selection: Option<MicrophoneSelection>,
     /// Seconds of audio a file or speech source plays at each recording, its first silence included.
-    #[serde(
-        rename = "audioDuration",
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(rename = "audioDuration", skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub audio_duration: Option<f64>,
     /// The Mac's inputs a host source can play, when the device offers it.
     pub inputs: Vec<MicrophoneInput>,
@@ -134,10 +124,7 @@ pub struct MicrophoneEvent {
     #[serde(serialize_with = "crate::numbers")]
     pub timestamp: f64,
     /// Elapsed seconds for a completed injection.
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub duration: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -214,10 +201,7 @@ impl TryFrom<trail_api::MicrophoneState> for MicrophoneState {
 
     fn try_from(source: trail_api::MicrophoneState) -> Result<Self, TrailClientError> {
         validate_resolved_device_id(&source.device_id, "microphone")?;
-        if source
-            .level
-            .is_some_and(|level| !(0.0..=1.0).contains(&level))
-        {
+        if source.level.is_some_and(|level| !(0.0..=1.0).contains(&level)) {
             return Err(TrailClientError::new(
                 TrailClientErrorCode::ProtocolMismatch,
                 "The daemon returned an invalid microphone level.",
@@ -251,10 +235,7 @@ impl TryFrom<trail_api::MicrophoneState> for MicrophoneState {
                 .inputs
                 .unwrap_or_default()
                 .into_iter()
-                .map(|input| MicrophoneInput {
-                    id: input.id,
-                    name: input.name,
-                })
+                .map(|input| MicrophoneInput { id: input.id, name: input.name })
                 .collect(),
             default_input: source.default_input,
         })
@@ -266,10 +247,7 @@ impl From<trail_api::MicrophoneDriverState> for MicrophoneDriverState {
         use trail_api::MicrophoneDriverStateStatus as Wire;
         let simulators = |list: Vec<trail_api::MicrophoneDriverSimulator>| {
             list.into_iter()
-                .map(|simulator| MicrophoneDriverSimulator {
-                    device_id: simulator.device_id,
-                    name: simulator.name,
-                })
+                .map(|simulator| MicrophoneDriverSimulator { device_id: simulator.device_id, name: simulator.name })
                 .collect()
         };
         Self {
@@ -287,10 +265,7 @@ impl From<trail_api::MicrophoneDriverState> for MicrophoneDriverState {
 
 impl From<trail_api::MicrophoneInputLevel> for MicrophoneInputLevel {
     fn from(source: trail_api::MicrophoneInputLevel) -> Self {
-        Self {
-            level: source.level,
-            unavailable_reason: source.unavailable_reason,
-        }
+        Self { level: source.level, unavailable_reason: source.unavailable_reason }
     }
 }
 
@@ -341,10 +316,7 @@ mod tests {
         for level in [-0.01, 1.01] {
             let error = MicrophoneState::try_from(state(Some(level))).unwrap_err();
             assert_eq!(error.code, TrailClientErrorCode::ProtocolMismatch);
-            assert_eq!(
-                error.message,
-                "The daemon returned an invalid microphone level."
-            );
+            assert_eq!(error.message, "The daemon returned an invalid microphone level.");
         }
     }
 
@@ -358,8 +330,7 @@ mod tests {
             language: Some("pt-BR".to_owned()),
             ..MicrophoneSelection::default()
         };
-        let request =
-            selection.set_source_request("@started", trail_api::ClientKind::Cli, "test-set");
+        let request = selection.set_source_request("@started", trail_api::ClientKind::Cli, "test-set");
         assert_eq!(
             serde_json::to_value(request).unwrap(),
             serde_json::json!({
@@ -379,12 +350,8 @@ mod tests {
             "test-install",
         );
         assert_eq!(install.restart_simulators, Some(true));
-        let remove = MicrophoneDriverAction::Remove.change_request(
-            false,
-            None,
-            trail_api::ClientKind::Cli,
-            "test-remove",
-        );
+        let remove =
+            MicrophoneDriverAction::Remove.change_request(false, None, trail_api::ClientKind::Cli, "test-remove");
         assert_eq!(remove.restart_simulators, None);
         assert_eq!(remove.confirmed_simulator_ids, None);
     }
@@ -392,12 +359,7 @@ mod tests {
     #[test]
     fn every_driver_status_reads_from_the_wire_under_the_same_value() {
         use trail_api::MicrophoneDriverStateStatus as Wire;
-        for wire in [
-            Wire::Installed,
-            Wire::Missing,
-            Wire::Outdated,
-            Wire::NotLoaded,
-        ] {
+        for wire in [Wire::Installed, Wire::Missing, Wire::Outdated, Wire::NotLoaded] {
             let expected = serde_json::to_value(wire).unwrap();
             let state = MicrophoneDriverState::from(trail_api::MicrophoneDriverState {
                 status: wire,

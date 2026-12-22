@@ -126,13 +126,17 @@ impl LocationPlacesStore {
         candidate: LocationPlacesSnapshot,
     ) -> Result<LocationPlacesSnapshot, LocationPlacesError> {
         let envelope = StorageEnvelopeRef { schema_version: SCHEMA_VERSION, places: &candidate.places };
-        let data = json_file::encode(&envelope)
-            .map_err(|error| LocationPlacesError::StorageFailure { operation: "encode", description: error.to_string() })?;
+        let data = json_file::encode(&envelope).map_err(|error| LocationPlacesError::StorageFailure {
+            operation: "encode",
+            description: error.to_string(),
+        })?;
         if data.len() > LocationPlacesLimits::MAXIMUM_STORE_BYTES {
             return Err(too_large());
         }
-        json_file::write_atomically(&self.file_path, &data)
-            .map_err(|error| LocationPlacesError::StorageFailure { operation: "write", description: error.to_string() })?;
+        json_file::write_atomically(&self.file_path, &data).map_err(|error| LocationPlacesError::StorageFailure {
+            operation: "write",
+            description: error.to_string(),
+        })?;
         *current = candidate.clone();
         Ok(candidate)
     }
@@ -146,8 +150,7 @@ fn too_large() -> LocationPlacesError {
 }
 
 fn load(file_path: &Path) -> Result<LocationPlacesSnapshot, LocationPlacesError> {
-    let read_failure =
-        |description: String| LocationPlacesError::StorageFailure { operation: "read", description };
+    let read_failure = |description: String| LocationPlacesError::StorageFailure { operation: "read", description };
     let data = match std::fs::read(file_path) {
         Ok(data) => data,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return LocationPlacesSnapshot::new(Vec::new()),
@@ -156,8 +159,7 @@ fn load(file_path: &Path) -> Result<LocationPlacesSnapshot, LocationPlacesError>
     if data.len() > LocationPlacesLimits::MAXIMUM_STORE_BYTES {
         return Err(too_large());
     }
-    let envelope: StorageEnvelope =
-        serde_json::from_slice(&data).map_err(|error| read_failure(error.to_string()))?;
+    let envelope: StorageEnvelope = serde_json::from_slice(&data).map_err(|error| read_failure(error.to_string()))?;
     if envelope.schema_version != SCHEMA_VERSION {
         return Err(LocationPlacesError::CorruptStore);
     }

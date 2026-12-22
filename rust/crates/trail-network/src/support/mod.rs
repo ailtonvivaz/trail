@@ -56,10 +56,10 @@ pub(crate) fn atomic_write(path: &Path, contents: &[u8]) -> std::io::Result<()> 
         && error.kind() != std::io::ErrorKind::NotFound
     {
         // The write already failed; the hidden temporary file is skipped by every listing.
-        LOG.debug("Temporary file was not removed after a failed write", &[
-            ("path", LogValue::private(temporary.display())),
-            ("error", LogValue::error(&error)),
-        ]);
+        LOG.debug(
+            "Temporary file was not removed after a failed write",
+            &[("path", LogValue::private(temporary.display())), ("error", LogValue::error(&error))],
+        );
     }
     result
 }
@@ -78,7 +78,9 @@ impl std::error::Error for BlockingInterrupted {}
 
 /// Runs file work on Tokio's blocking pool, so it never holds up a runtime thread. A panic in
 /// the work resumes in the caller.
-pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, BlockingInterrupted> {
+pub(crate) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, BlockingInterrupted> {
     match tokio::task::spawn_blocking(work).await {
         Ok(value) => Ok(value),
         Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),

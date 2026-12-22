@@ -3,8 +3,7 @@ use trail_cli::TrailCommand;
 
 #[test]
 fn every_help_text_matches() {
-    let golden: serde_json::Value =
-        serde_json::from_str(include_str!("golden/cli-help-texts.json")).unwrap();
+    let golden: serde_json::Value = serde_json::from_str(include_str!("golden/cli-help-texts.json")).unwrap();
     let root = TrailCommand::command();
     let context = Context { columns: 80, shell: None };
     let mut wrong = Vec::new();
@@ -23,7 +22,13 @@ fn every_help_text_matches() {
     for (path, got, want) in wrong.iter().take(4) {
         println!("=== {path}\n--- got\n{got}\n--- want\n{want}");
     }
-    assert!(wrong.is_empty(), "{} of {} differ: {:?}", wrong.len(), golden.as_object().unwrap().len(), wrong.iter().map(|w| &w.0).collect::<Vec<_>>());
+    assert!(
+        wrong.is_empty(),
+        "{} of {} differ: {:?}",
+        wrong.len(),
+        golden.as_object().unwrap().len(),
+        wrong.iter().map(|w| &w.0).collect::<Vec<_>>()
+    );
 }
 
 #[test]
@@ -41,7 +46,9 @@ fn the_dumped_tree_matches() {
 
 /// Reports the first command that differs instead of the whole tree.
 fn compare(path: &str, got: &serde_json::Value, want: &serde_json::Value) {
-    for key in ["commandName", "abstract", "discussion", "defaultSubcommand", "shouldDisplay", "arguments", "superCommands"] {
+    for key in
+        ["commandName", "abstract", "discussion", "defaultSubcommand", "shouldDisplay", "arguments", "superCommands"]
+    {
         assert_eq!(got[key], want[key], "{path}: {key}");
     }
     let children = |v: &serde_json::Value| v["subcommands"].as_array().cloned().unwrap_or_default();

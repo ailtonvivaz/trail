@@ -503,7 +503,8 @@ impl CrashReportSummary {
 
     /// The first line to show for the crash: its message, else exception and signal.
     pub fn headline(&self) -> String {
-        if let Some(first) = self.message.as_deref().and_then(|message| message.split('\n').find(|line| !line.is_empty()))
+        if let Some(first) =
+            self.message.as_deref().and_then(|message| message.split('\n').find(|line| !line.is_empty()))
         {
             return first.to_owned();
         }

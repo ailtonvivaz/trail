@@ -50,11 +50,7 @@ pub trait TrailMcpClient: Send + Sync {
 
     async fn daemon_health(&self) -> TrailClientResult<Value>;
     async fn host_readiness(&self) -> TrailClientResult<Value>;
-    async fn export_diagnostics(
-        &self,
-        destination: Option<&Path>,
-        note: Option<&str>,
-    ) -> TrailClientResult<Value>;
+    async fn export_diagnostics(&self, destination: Option<&Path>, note: Option<&str>) -> TrailClientResult<Value>;
     async fn quit_settings(&self) -> TrailClientResult<Value>;
     async fn change_quit_settings(
         &self,
@@ -79,11 +75,7 @@ pub trait TrailMcpClient: Send + Sync {
         device_name: Option<&str>,
         components: &[String],
     ) -> TrailClientResult<Value>;
-    async fn platform_setup_license(
-        &self,
-        platform: DevicePlatform,
-        id: &str,
-    ) -> TrailClientResult<Value>;
+    async fn platform_setup_license(&self, platform: DevicePlatform, id: &str) -> TrailClientResult<Value>;
     async fn cancel_platform_setup(&self, platform: DevicePlatform) -> TrailClientResult<Value>;
     async fn detect_platform_setup(&self) -> TrailClientResult<Value>;
     async fn toolsets(&self) -> TrailClientResult<Value>;
@@ -114,12 +106,7 @@ pub trait TrailMcpClient: Send + Sync {
     fn observe_microphone_presets(&self, application_id: &str) -> ObservedStream;
     fn observe_deep_links(&self, application_id: &str) -> ObservedStream;
     fn observe_app_data_sources(&self, device_id: &str, application_id: &str) -> ObservedStream;
-    fn observe_app_data_content(
-        &self,
-        device_id: &str,
-        application_id: &str,
-        source_id: &str,
-    ) -> ObservedStream;
+    fn observe_app_data_content(&self, device_id: &str, application_id: &str, source_id: &str) -> ObservedStream;
     fn observe_app_data_table(
         &self,
         device_id: &str,
@@ -149,16 +136,8 @@ pub trait TrailMcpClient: Send + Sync {
         application_id: Option<&str>,
         process_id: Option<i64>,
     ) -> ObservedStream;
-    fn observe_simulator_services(
-        &self,
-        device_id: &str,
-        bundle_id: Option<&str>,
-    ) -> ObservedStream;
-    fn observe_accessibility_settings(
-        &self,
-        device_id: &str,
-        mode: AccessibilitySettingsReadMode,
-    ) -> ObservedStream;
+    fn observe_simulator_services(&self, device_id: &str, bundle_id: Option<&str>) -> ObservedStream;
+    fn observe_accessibility_settings(&self, device_id: &str, mode: AccessibilitySettingsReadMode) -> ObservedStream;
     fn observe_react_native(&self, device_id: &str, application_id: &str) -> ObservedStream;
     fn observe_network_traffic(&self, device_id: &str) -> ObservedStream;
     fn observe_biometric_enrollment(&self, device_id: &str) -> ObservedStream;
@@ -181,8 +160,7 @@ pub trait TrailMcpClient: Send + Sync {
     async fn device_control(&self, device_id: &str) -> TrailClientResult<Value>;
     async fn release_device_control(&self, device_id: &str) -> TrailClientResult<Value>;
     async fn physical_device_preferences(&self) -> TrailClientResult<Value>;
-    async fn set_physical_device_preferences(&self, preferences: Value)
-    -> TrailClientResult<Value>;
+    async fn set_physical_device_preferences(&self, preferences: Value) -> TrailClientResult<Value>;
     async fn capture_perception_snapshot(
         &self,
         device_id: &str,
@@ -217,21 +195,9 @@ pub trait TrailMcpClient: Send + Sync {
         scroll_into_view: bool,
         expect_screen_reader: Option<Value>,
     ) -> TrailClientResult<Value>;
-    async fn screen_reader_state(
-        &self,
-        device_id: &str,
-        enabled: Option<bool>,
-    ) -> TrailClientResult<Value>;
-    async fn set_screen_reader_speech_rate(
-        &self,
-        device_id: &str,
-        value: f64,
-    ) -> TrailClientResult<Value>;
-    async fn set_screen_reader_caption_panel(
-        &self,
-        device_id: &str,
-        shown: bool,
-    ) -> TrailClientResult<Value>;
+    async fn screen_reader_state(&self, device_id: &str, enabled: Option<bool>) -> TrailClientResult<Value>;
+    async fn set_screen_reader_speech_rate(&self, device_id: &str, value: f64) -> TrailClientResult<Value>;
+    async fn set_screen_reader_caption_panel(&self, device_id: &str, shown: bool) -> TrailClientResult<Value>;
     async fn regional_settings(&self, device_id: &str) -> TrailClientResult<Value>;
     async fn apply_regional_changes(
         &self,
@@ -239,21 +205,13 @@ pub trait TrailMcpClient: Send + Sync {
         changes: Value,
         relaunch_arguments: &[String],
     ) -> TrailClientResult<Value>;
-    async fn preview_regional_changes(
-        &self,
-        device_id: &str,
-        changes: Value,
-    ) -> TrailClientResult<Value>;
+    async fn preview_regional_changes(&self, device_id: &str, changes: Value) -> TrailClientResult<Value>;
     async fn perform_screen_reader_command(
         &self,
         device_id: &str,
         command: ScreenReaderCommand,
     ) -> TrailClientResult<Value>;
-    async fn move_screen_reader_cursor(
-        &self,
-        device_id: &str,
-        target: Value,
-    ) -> TrailClientResult<Value>;
+    async fn move_screen_reader_cursor(&self, device_id: &str, target: Value) -> TrailClientResult<Value>;
     async fn read_screen_reader(
         &self,
         device_id: &str,
@@ -285,10 +243,7 @@ pub trait TrailMcpClient: Send + Sync {
         timeout_milliseconds: u64,
         poll_interval_milliseconds: u64,
     ) -> TrailClientResult<Value>;
-    async fn open_screen_stream_probe(
-        &self,
-        device_id: &str,
-    ) -> TrailClientResult<Box<dyn ScreenStreamHandle>>;
+    async fn open_screen_stream_probe(&self, device_id: &str) -> TrailClientResult<Box<dyn ScreenStreamHandle>>;
     async fn run_action_batch(
         &self,
         device_id: &str,
@@ -329,11 +284,7 @@ pub trait TrailMcpClient: Send + Sync {
         application_id: Option<&str>,
         process_id: Option<i64>,
     ) -> TrailClientResult<Value>;
-    async fn list_app_data_sources(
-        &self,
-        device_id: &str,
-        application_id: &str,
-    ) -> TrailClientResult<Value>;
+    async fn list_app_data_sources(&self, device_id: &str, application_id: &str) -> TrailClientResult<Value>;
     async fn read_app_data_content(
         &self,
         device_id: &str,
@@ -357,27 +308,14 @@ pub trait TrailMcpClient: Send + Sync {
         application_id: Option<&str>,
         include: &[AccessibilityTreeLayer],
     ) -> TrailClientResult<Value>;
-    async fn accessibility_hit_test(
-        &self,
-        device_id: &str,
-        point: Value,
-    ) -> TrailClientResult<Value>;
+    async fn accessibility_hit_test(&self, device_id: &str, point: Value) -> TrailClientResult<Value>;
     async fn accessibility_settings(
         &self,
         device_id: &str,
         mode: AccessibilitySettingsReadMode,
     ) -> TrailClientResult<Value>;
-    async fn apply_accessibility_setting(
-        &self,
-        device_id: &str,
-        key: Value,
-        value: &str,
-    ) -> TrailClientResult<Value>;
-    async fn restore_accessibility_settings(
-        &self,
-        device_id: &str,
-        settings: &[Value],
-    ) -> TrailClientResult<Value>;
+    async fn apply_accessibility_setting(&self, device_id: &str, key: Value, value: &str) -> TrailClientResult<Value>;
+    async fn restore_accessibility_settings(&self, device_id: &str, settings: &[Value]) -> TrailClientResult<Value>;
     async fn restart_accessibility_service(&self, device_id: &str) -> TrailClientResult<Value>;
     async fn set_location(
         &self,
@@ -433,11 +371,7 @@ pub trait TrailMcpClient: Send + Sync {
         orientation: DevicePhysicalOrientation,
     ) -> TrailClientResult<Value>;
     async fn device_rotation_lock(&self, device_id: &str) -> TrailClientResult<Value>;
-    async fn set_device_rotation_lock(
-        &self,
-        device_id: &str,
-        automatic: bool,
-    ) -> TrailClientResult<Value>;
+    async fn set_device_rotation_lock(&self, device_id: &str, automatic: bool) -> TrailClientResult<Value>;
     async fn start_physical_device_pairing(
         &self,
         platform: DevicePlatform,
@@ -447,24 +381,15 @@ pub trait TrailMcpClient: Send + Sync {
     ) -> TrailClientResult<Value>;
     async fn physical_device_pairing(&self, id: &str) -> TrailClientResult<Value>;
     async fn cancel_physical_device_pairing(&self, id: &str) -> TrailClientResult<Value>;
-    async fn connect_physical_device(
-        &self,
-        platform: DevicePlatform,
-        address: &str,
-    ) -> TrailClientResult<Value>;
-    async fn disconnect_physical_device(
-        &self,
-        platform: DevicePlatform,
-        address: &str,
-    ) -> TrailClientResult<Value>;
+    async fn connect_physical_device(&self, platform: DevicePlatform, address: &str) -> TrailClientResult<Value>;
+    async fn disconnect_physical_device(&self, platform: DevicePlatform, address: &str) -> TrailClientResult<Value>;
     async fn disconnect_device_wifi(&self, device_id: &str) -> TrailClientResult<Value>;
     async fn use_device_over_wifi(&self, device_id: &str) -> TrailClientResult<Value>;
     async fn restart_adb_server(&self) -> TrailClientResult<()>;
     fn observe_device_pairings(&self) -> ObservedStream;
     async fn present_device(&self, device_id: &str) -> TrailClientResult<Value>;
     async fn diagnose_device_frame(&self, device_id: &str) -> TrailClientResult<Value>;
-    async fn repair_device_frame(&self, device_id: &str, confirm: bool)
-    -> TrailClientResult<Value>;
+    async fn repair_device_frame(&self, device_id: &str, confirm: bool) -> TrailClientResult<Value>;
     async fn start_capture(
         &self,
         device_id: &str,
@@ -473,50 +398,21 @@ pub trait TrailMcpClient: Send + Sync {
         device_sound: Option<bool>,
     ) -> TrailClientResult<Value>;
     async fn stop_capture(&self, capture_id: &str) -> TrailClientResult<Value>;
-    async fn list_captures(
-        &self,
-        device_id: Option<&str>,
-        kind: Option<Value>,
-    ) -> TrailClientResult<Value>;
-    async fn export_capture(
-        &self,
-        reference: &CaptureReference,
-        options: Value,
-    ) -> TrailClientResult<Value>;
+    async fn list_captures(&self, device_id: Option<&str>, kind: Option<Value>) -> TrailClientResult<Value>;
+    async fn export_capture(&self, reference: &CaptureReference, options: Value) -> TrailClientResult<Value>;
     async fn read_capture(&self, reference: &CaptureReference) -> TrailClientResult<Value>;
     async fn import_capture(&self, path: &str) -> TrailClientResult<Value>;
     async fn delete_captures(&self, capture_ids: &[String]) -> TrailClientResult<Value>;
     async fn list_crashes(&self, query: Value) -> TrailClientResult<Value>;
-    async fn read_crash(
-        &self,
-        reference: &str,
-        detail: Value,
-        wait: Option<Value>,
-    ) -> TrailClientResult<Value>;
+    async fn read_crash(&self, reference: &str, detail: Value, wait: Option<Value>) -> TrailClientResult<Value>;
     async fn simulator_profile_catalog(&self) -> TrailClientResult<Value>;
     async fn perform_remote_access(&self, action: Value) -> TrailClientResult<Value>;
     async fn network_sharing(&self) -> TrailClientResult<Value>;
     async fn change_network_sharing(&self, change: Value) -> TrailClientResult<Value>;
-    async fn simulator_profile(
-        &self,
-        device_id: Option<&str>,
-        bundle_id: Option<&str>,
-    ) -> TrailClientResult<Value>;
-    async fn change_simulator_profile(
-        &self,
-        change: Value,
-        device_id: Option<&str>,
-    ) -> TrailClientResult<Value>;
-    async fn measure_simulator_profile(
-        &self,
-        device_id: &str,
-        top_count: i64,
-    ) -> TrailClientResult<Value>;
-    async fn list_app_permissions(
-        &self,
-        device_id: &str,
-        bundle_id: &str,
-    ) -> TrailClientResult<Value>;
+    async fn simulator_profile(&self, device_id: Option<&str>, bundle_id: Option<&str>) -> TrailClientResult<Value>;
+    async fn change_simulator_profile(&self, change: Value, device_id: Option<&str>) -> TrailClientResult<Value>;
+    async fn measure_simulator_profile(&self, device_id: &str, top_count: i64) -> TrailClientResult<Value>;
+    async fn list_app_permissions(&self, device_id: &str, bundle_id: &str) -> TrailClientResult<Value>;
     async fn set_app_permission(
         &self,
         device_id: &str,
@@ -524,23 +420,11 @@ pub trait TrailMcpClient: Send + Sync {
         kind: PermissionKind,
         status: PermissionStatus,
     ) -> TrailClientResult<Value>;
-    async fn reset_app_permissions(
-        &self,
-        device_id: &str,
-        bundle_id: &str,
-    ) -> TrailClientResult<Value>;
+    async fn reset_app_permissions(&self, device_id: &str, bundle_id: &str) -> TrailClientResult<Value>;
     async fn detect_biometric_prompt(&self, device_id: &str) -> TrailClientResult<Value>;
     async fn biometric_enrollment(&self, device_id: &str) -> TrailClientResult<Value>;
-    async fn set_biometric_enrollment(
-        &self,
-        device_id: &str,
-        enrolled: bool,
-    ) -> TrailClientResult<Value>;
-    async fn respond_to_biometric_prompt(
-        &self,
-        device_id: &str,
-        outcome: Value,
-    ) -> TrailClientResult<Value>;
+    async fn set_biometric_enrollment(&self, device_id: &str, enrolled: bool) -> TrailClientResult<Value>;
+    async fn respond_to_biometric_prompt(&self, device_id: &str, outcome: Value) -> TrailClientResult<Value>;
     async fn read_clipboard(&self, device_id: &str) -> TrailClientResult<Value>;
     async fn validate_scenario(&self, source: &str, file_name: &str) -> TrailClientResult<Value>;
     async fn start_scenario_run(
@@ -561,11 +445,7 @@ pub trait TrailMcpClient: Send + Sync {
         progress: Value,
     ) -> TrailClientResult<Value>;
     async fn write_clipboard(&self, device_id: &str, text: &str) -> TrailClientResult<Value>;
-    async fn configure_network_proxy(
-        &self,
-        device_id: &str,
-        configuration: Value,
-    ) -> TrailClientResult<Value>;
+    async fn configure_network_proxy(&self, device_id: &str, configuration: Value) -> TrailClientResult<Value>;
     async fn clear_network_proxy(&self, device_id: &str) -> TrailClientResult<Value>;
     async fn probe_network_proxy(
         &self,
@@ -581,16 +461,8 @@ pub trait TrailMcpClient: Send + Sync {
         relaunch: bool,
     ) -> TrailClientResult<Value>;
     async fn network_traffic_state(&self, device_id: &str) -> TrailClientResult<Value>;
-    async fn react_native_status(
-        &self,
-        device_id: &str,
-        application_id: &str,
-    ) -> TrailClientResult<Value>;
-    async fn reconnect_react_native(
-        &self,
-        device_id: &str,
-        application_id: &str,
-    ) -> TrailClientResult<Value>;
+    async fn react_native_status(&self, device_id: &str, application_id: &str) -> TrailClientResult<Value>;
+    async fn reconnect_react_native(&self, device_id: &str, application_id: &str) -> TrailClientResult<Value>;
     async fn stop_network_traffic(&self, device_id: &str) -> TrailClientResult<Value>;
     async fn read_network_flow_body(
         &self,
@@ -600,11 +472,7 @@ pub trait TrailMcpClient: Send + Sync {
     ) -> TrailClientResult<Value>;
     async fn export_network_har(&self, traffic_id: &str) -> TrailClientResult<Value>;
     async fn network_condition_state(&self, traffic_id: &str) -> TrailClientResult<Value>;
-    async fn apply_network_condition(
-        &self,
-        traffic_id: &str,
-        condition: Value,
-    ) -> TrailClientResult<Value>;
+    async fn apply_network_condition(&self, traffic_id: &str, condition: Value) -> TrailClientResult<Value>;
     async fn clear_network_condition(&self, traffic_id: &str) -> TrailClientResult<Value>;
     async fn reconcile_network_condition(&self, traffic_id: &str) -> TrailClientResult<Value>;
     async fn query_network_flows(
@@ -619,11 +487,7 @@ pub trait TrailMcpClient: Send + Sync {
     async fn microphone(&self, device_id: &str) -> TrailClientResult<Value>;
     async fn set_microphone(&self, selection: Value, device_id: &str) -> TrailClientResult<Value>;
     async fn describe_camera(&self, device_id: &str) -> TrailClientResult<Value>;
-    async fn set_camera_source(
-        &self,
-        device_id: &str,
-        selection: Value,
-    ) -> TrailClientResult<Value>;
+    async fn set_camera_source(&self, device_id: &str, selection: Value) -> TrailClientResult<Value>;
     async fn clear_camera(&self, device_id: &str) -> TrailClientResult<Value>;
     async fn camera_runtime_health(&self, device_id: &str) -> TrailClientResult<Value>;
     async fn restart_camera_runtime(&self, device_id: &str) -> TrailClientResult<Value>;
@@ -639,47 +503,19 @@ pub trait TrailMcpClient: Send + Sync {
     async fn host_cameras(&self, device_id: &str) -> TrailClientResult<Value>;
     async fn list_applications(&self, device_id: &str) -> TrailClientResult<Value>;
     async fn application_context(&self, device_id: &str) -> TrailClientResult<Value>;
-    async fn select_application(
-        &self,
-        device_id: &str,
-        application_id: &str,
-    ) -> TrailClientResult<Value>;
-    async fn install_application(
-        &self,
-        device_id: &str,
-        bundle_url: &Path,
-    ) -> TrailClientResult<Value>;
-    async fn uninstall_application(
-        &self,
-        device_id: &str,
-        application_id: &str,
-    ) -> TrailClientResult<Value>;
+    async fn select_application(&self, device_id: &str, application_id: &str) -> TrailClientResult<Value>;
+    async fn install_application(&self, device_id: &str, bundle_url: &Path) -> TrailClientResult<Value>;
+    async fn uninstall_application(&self, device_id: &str, application_id: &str) -> TrailClientResult<Value>;
     async fn launch_application(
         &self,
         device_id: &str,
         application_id: Option<&str>,
         options: Value,
     ) -> TrailClientResult<Value>;
-    async fn activate_application(
-        &self,
-        device_id: &str,
-        application_id: Option<&str>,
-    ) -> TrailClientResult<Value>;
-    async fn terminate_application(
-        &self,
-        device_id: &str,
-        application_id: Option<&str>,
-    ) -> TrailClientResult<Value>;
-    async fn reset_application(
-        &self,
-        device_id: &str,
-        application_id: Option<&str>,
-    ) -> TrailClientResult<Value>;
-    async fn clear_application_data(
-        &self,
-        device_id: &str,
-        application_id: Option<&str>,
-    ) -> TrailClientResult<Value>;
+    async fn activate_application(&self, device_id: &str, application_id: Option<&str>) -> TrailClientResult<Value>;
+    async fn terminate_application(&self, device_id: &str, application_id: Option<&str>) -> TrailClientResult<Value>;
+    async fn reset_application(&self, device_id: &str, application_id: Option<&str>) -> TrailClientResult<Value>;
+    async fn clear_application_data(&self, device_id: &str, application_id: Option<&str>) -> TrailClientResult<Value>;
     async fn application_details(
         &self,
         device_id: &str,
@@ -693,28 +529,11 @@ pub trait TrailMcpClient: Send + Sync {
         destination: &Path,
     ) -> TrailClientResult<Value>;
     async fn open_url(&self, device_id: &str, url: &Path) -> TrailClientResult<Value>;
-    async fn application_icon_image(
-        &self,
-        device_id: &str,
-        application_id: &str,
-    ) -> TrailClientResult<Value>;
+    async fn application_icon_image(&self, device_id: &str, application_id: &str) -> TrailClientResult<Value>;
     async fn microphone_presets(&self, application_id: &str) -> TrailClientResult<Value>;
     async fn save_microphone_preset(&self, preset: Value) -> TrailClientResult<Value>;
-    async fn delete_microphone_preset(
-        &self,
-        id: &str,
-        application_id: &str,
-    ) -> TrailClientResult<Value>;
+    async fn delete_microphone_preset(&self, id: &str, application_id: &str) -> TrailClientResult<Value>;
     async fn saved_deep_links(&self, application_id: &str) -> TrailClientResult<Value>;
-    async fn save_deep_link(
-        &self,
-        application_id: &str,
-        name: &str,
-        url: &Path,
-    ) -> TrailClientResult<Value>;
-    async fn delete_saved_deep_link(
-        &self,
-        application_id: &str,
-        link_id: &str,
-    ) -> TrailClientResult<Value>;
+    async fn save_deep_link(&self, application_id: &str, name: &str, url: &Path) -> TrailClientResult<Value>;
+    async fn delete_saved_deep_link(&self, application_id: &str, link_id: &str) -> TrailClientResult<Value>;
 }

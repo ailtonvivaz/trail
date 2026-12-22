@@ -7,17 +7,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use trail_cli::environment::{
-    ApplicationEnvironment,
-    LocationEnvironment,
-    NetworkEnvironment,
-    ObservationEnvironment,
-    ScreenReaderEnvironment,
-    RegionalEnvironment,
-    DevicePairingEnvironment,
-    ScenarioEnvironment,
-    BatchEnvironment,
-    UpdateEnvironment,
-    DaemonEnvironment, CommandEnvironment,
+    ApplicationEnvironment, BatchEnvironment, CommandEnvironment, DaemonEnvironment, DevicePairingEnvironment,
+    LocationEnvironment, NetworkEnvironment, ObservationEnvironment, RegionalEnvironment, ScenarioEnvironment,
+    ScreenReaderEnvironment, UpdateEnvironment,
 };
 use trail_client::TrailClientResult;
 use trail_client::installation::{Notice, TrailCommandLink};

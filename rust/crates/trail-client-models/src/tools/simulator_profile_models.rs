@@ -57,10 +57,7 @@ impl TrailSimulatorProfileCatalog {
 
     /// What a surface lists, in order.
     pub fn listed_features(&self) -> Vec<&TrailSimulatorFeature> {
-        self.features
-            .iter()
-            .filter(|feature| !feature.hidden)
-            .collect()
+        self.features.iter().filter(|feature| !feature.hidden).collect()
     }
 }
 
@@ -86,11 +83,7 @@ impl TrailSimulatorFeatureUse {
         if declared.contains(&feature.id) {
             return Self::Uses;
         }
-        if feature.absence_proves {
-            Self::DoesNotUse
-        } else {
-            Self::MayUse
-        }
+        if feature.absence_proves { Self::DoesNotUse } else { Self::MayUse }
     }
 }
 
@@ -111,10 +104,7 @@ pub struct TrailSimulatorApplicationFeatures {
 
 impl TrailSimulatorApplicationFeatures {
     pub fn declared_features(&self) -> BTreeSet<String> {
-        self.features
-            .iter()
-            .map(|evidence| evidence.feature.clone())
-            .collect()
+        self.features.iter().map(|evidence| evidence.feature.clone()).collect()
     }
 }
 
@@ -233,10 +223,7 @@ pub struct TrailSimulatorHomeLayout {
     #[serde(rename = "canRestore")]
     pub can_restore: bool,
     /// What Apple's widget extensions hold right now; absent while the device is down.
-    #[serde(
-        rename = "appleWidgetsFootprintBytes",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "appleWidgetsFootprintBytes", skip_serializing_if = "Option::is_none")]
     pub apple_widgets_footprint_bytes: Option<u64>,
 }
 
@@ -256,10 +243,7 @@ pub struct TrailSimulatorMeasurement {
     pub booted: bool,
     #[serde(rename = "processCount", skip_serializing_if = "Option::is_none")]
     pub process_count: Option<i64>,
-    #[serde(
-        rename = "physicalFootprintBytes",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "physicalFootprintBytes", skip_serializing_if = "Option::is_none")]
     pub physical_footprint_bytes: Option<u64>,
     pub heaviest: Vec<TrailSimulatorProcess>,
     #[serde(rename = "hostLoadAverage1m", serialize_with = "crate::numbers")]
@@ -337,11 +321,7 @@ impl TrailSimulatorProfileChange {
             Self::CancelHomeLayoutChange => Operation::CancelHomeLayoutChange,
             Self::SetAll { enabled, reason } => {
                 request.reason = Some(reason.clone());
-                if *enabled {
-                    Operation::EnableAll
-                } else {
-                    Operation::DisableAll
-                }
+                if *enabled { Operation::EnableAll } else { Operation::DisableAll }
             }
         };
         request
@@ -433,12 +413,8 @@ impl TryFrom<trail_api::SimulatorFeatureNotice> for TrailSimulatorFeatureNotice 
         Ok(Self {
             raised_at: wire_timestamp(&source.raised_at, "raisedAt")?,
             origin: match source.origin {
-                trail_api::SimulatorFeatureNoticeOrigin::Action => {
-                    TrailSimulatorFeatureNoticeOrigin::Action
-                }
-                trail_api::SimulatorFeatureNoticeOrigin::Application => {
-                    TrailSimulatorFeatureNoticeOrigin::Application
-                }
+                trail_api::SimulatorFeatureNoticeOrigin::Action => TrailSimulatorFeatureNoticeOrigin::Action,
+                trail_api::SimulatorFeatureNoticeOrigin::Application => TrailSimulatorFeatureNoticeOrigin::Application,
             },
             feature: source.feature,
             bundle_id: source.bundle_id,
@@ -455,9 +431,7 @@ impl From<trail_api::SimulatorHomeLayout> for TrailSimulatorHomeLayout {
                 trail_api::SimulatorHomeLayoutPending::ClearAppleWidgets => {
                     TrailSimulatorHomeLayoutChange::ClearAppleWidgets
                 }
-                trail_api::SimulatorHomeLayoutPending::Restore => {
-                    TrailSimulatorHomeLayoutChange::Restore
-                }
+                trail_api::SimulatorHomeLayoutPending::Restore => TrailSimulatorHomeLayoutChange::Restore,
             }),
             can_restore: source.can_restore,
             apple_widgets_footprint_bytes: source.apple_widgets_footprint_bytes.map(bytes),
@@ -473,29 +447,20 @@ impl TryFrom<trail_api::SimulatorProfileResponse> for TrailSimulatorProfile {
             slim_enabled: source.slim_enabled,
             device_id: source.device_id,
             settings: source.settings.map(Into::into),
-            state: source
-                .state
-                .map(TrailSimulatorProfileState::try_from)
-                .transpose()?,
-            notices: source
-                .notices
-                .into_iter()
-                .map(TrailSimulatorFeatureNotice::try_from)
-                .collect::<Result<_, _>>()?,
+            state: source.state.map(TrailSimulatorProfileState::try_from).transpose()?,
+            notices: source.notices.into_iter().map(TrailSimulatorFeatureNotice::try_from).collect::<Result<_, _>>()?,
             home_layout: source.home_layout.map(Into::into),
-            application: source
-                .application
-                .map(|application| TrailSimulatorApplicationFeatures {
-                    bundle_id: application.bundle_id,
-                    features: application
-                        .features
-                        .into_iter()
-                        .map(|feature| TrailSimulatorApplicationFeatureEvidence {
-                            feature: feature.feature,
-                            evidence: feature.evidence,
-                        })
-                        .collect(),
-                }),
+            application: source.application.map(|application| TrailSimulatorApplicationFeatures {
+                bundle_id: application.bundle_id,
+                features: application
+                    .features
+                    .into_iter()
+                    .map(|feature| TrailSimulatorApplicationFeatureEvidence {
+                        feature: feature.feature,
+                        evidence: feature.evidence,
+                    })
+                    .collect(),
+            }),
         })
     }
 }

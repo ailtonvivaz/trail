@@ -13,8 +13,8 @@
 use std::path::Path;
 
 pub use trail_api::ObserveCommandLinkValue as TrailCommandLinkStatus;
-pub use trail_api::ObserveCommandLinkValueState as TrailCommandLinkStatusState;
 use trail_api::ObserveCommandLinkValueChannel as WireChannel;
+pub use trail_api::ObserveCommandLinkValueState as TrailCommandLinkStatusState;
 
 use super::{TrailCommandLink, TrailCommandLinkState, TrailInstallationChannel};
 

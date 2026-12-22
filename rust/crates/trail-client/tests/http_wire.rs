@@ -6,16 +6,16 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::sync::Notify;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Notify;
 use trail_api::{CaptureExportRequest, ProtocolVersion};
 use trail_base::SharedClock;
 use trail_base::testing::FakeRuntimeClock;
 use trail_client::lifecycle::{LoadedDaemonState, TrailClientDaemonLifecycle};
 use trail_client::wire::LONG_REQUEST_TIMEOUT;
 use trail_client::{
-    DaemonEndpoint, DaemonStatus, DaemonWire, TrailCallConfirmation, TrailClient,
-    TrailClientConfiguration, TrailClientErrorCode as Code, TrailClientResult,
+    DaemonEndpoint, DaemonStatus, DaemonWire, TrailCallConfirmation, TrailClient, TrailClientConfiguration,
+    TrailClientErrorCode as Code, TrailClientResult,
 };
 
 enum Reply {
@@ -317,8 +317,7 @@ async fn a_silent_daemon_times_out_on_the_injected_clock() {
 
     // An export may still be writing when the transport stops waiting.
     let export: CaptureExportRequest =
-        serde_json::from_value(json!({ "exportId": "export-1", "captureId": "capture-1" }))
-            .unwrap();
+        serde_json::from_value(json!({ "exportId": "export-1", "captureId": "capture-1" })).unwrap();
     let budget = u64::try_from(LONG_REQUEST_TIMEOUT.as_nanos()).unwrap();
     let (result, ()) = tokio::join!(wire.export_capture(&export), elapse(2, budget));
     let error = result.unwrap_err();
@@ -385,12 +384,8 @@ async fn a_rejected_credential_is_reloaded_once() {
 
 #[tokio::test]
 async fn a_credential_rejected_twice_is_the_answer() {
-    let daemon =
-        FakeDaemon::start([refused(401, "unauthenticated"), refused(401, "unauthenticated")]).await;
-    let error = client(&daemon, ["old", "new"])
-        .call(|wire| async move { wire.get_health().await })
-        .await
-        .unwrap_err();
+    let daemon = FakeDaemon::start([refused(401, "unauthenticated"), refused(401, "unauthenticated")]).await;
+    let error = client(&daemon, ["old", "new"]).call(|wire| async move { wire.get_health().await }).await.unwrap_err();
     assert_eq!(error.code, Code::Unauthenticated);
     assert_eq!(daemon.received().len(), 2);
 }

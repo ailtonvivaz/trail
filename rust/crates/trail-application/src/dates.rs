@@ -17,11 +17,7 @@ fn seconds_since_reference(date: SystemTime) -> f64 {
 fn from_seconds_since_reference(seconds: f64) -> Option<SystemTime> {
     let unix = seconds + REFERENCE_UNIX_SECONDS;
     let span = Duration::try_from_secs_f64(unix.abs()).ok()?;
-    if unix < 0.0 {
-        UNIX_EPOCH.checked_sub(span)
-    } else {
-        UNIX_EPOCH.checked_add(span)
-    }
+    if unix < 0.0 { UNIX_EPOCH.checked_sub(span) } else { UNIX_EPOCH.checked_add(span) }
 }
 
 pub(crate) mod required {
@@ -45,24 +41,16 @@ pub(crate) mod required {
 pub(crate) mod optional {
     use super::*;
 
-    pub fn serialize<S: Serializer>(
-        date: &Option<SystemTime>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
+    pub fn serialize<S: Serializer>(date: &Option<SystemTime>, serializer: S) -> Result<S::Ok, S::Error> {
         match date {
             Some(date) => super::required::serialize(date, serializer),
             None => serializer.serialize_none(),
         }
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Option<SystemTime>, D::Error> {
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<SystemTime>, D::Error> {
         Option::<f64>::deserialize(deserializer)?
-            .map(|seconds| {
-                from_seconds_since_reference(seconds)
-                    .ok_or_else(|| D::Error::custom("date out of range"))
-            })
+            .map(|seconds| from_seconds_since_reference(seconds).ok_or_else(|| D::Error::custom("date out of range")))
             .transpose()
     }
 }

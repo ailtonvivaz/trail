@@ -55,8 +55,7 @@ arguments! {
 
 impl InputDoubleTapCommand {
     pub fn command() -> Command {
-        Command::new("double-tap")
-            .parses::<Self>()
+        Command::new("double-tap").parses::<Self>()
     }
 }
 
@@ -72,8 +71,7 @@ arguments! {
 
 impl InputLongPressCommand {
     pub fn command() -> Command {
-        Command::new("long-press")
-            .parses::<Self>()
+        Command::new("long-press").parses::<Self>()
     }
 }
 
@@ -90,7 +88,9 @@ arguments! {
 impl InputSwipeCommand {
     pub fn command() -> Command {
         Command::new("swipe")
-            .discussion("--fingers 2...5 swipes with that many fingers together, laid out like a hand (a three-finger swipe).")
+            .discussion(
+                "--fingers 2...5 swipes with that many fingers together, laid out like a hand (a three-finger swipe).",
+            )
             .parses::<Self>()
     }
 }
@@ -129,8 +129,7 @@ arguments! {
 
 impl InputDragCommand {
     pub fn command() -> Command {
-        Command::new("drag")
-            .parses::<Self>()
+        Command::new("drag").parses::<Self>()
     }
 }
 
@@ -147,8 +146,7 @@ arguments! {
 
 impl InputTypeCommand {
     pub fn command() -> Command {
-        Command::new("type")
-            .parses::<Self>()
+        Command::new("type").parses::<Self>()
     }
 }
 
@@ -181,9 +179,7 @@ arguments! {
 
 impl InputClearCommand {
     pub fn command() -> Command {
-        Command::new("clear-text")
-            .about("Empty a field (a fill with no text).")
-            .parses::<Self>()
+        Command::new("clear-text").about("Empty a field (a fill with no text).").parses::<Self>()
     }
 }
 
@@ -197,8 +193,7 @@ arguments! {
 
 impl InputKeyCommand {
     pub fn command() -> Command {
-        Command::new("press-key")
-            .parses::<Self>()
+        Command::new("press-key").parses::<Self>()
     }
 }
 
@@ -210,8 +205,7 @@ arguments! {
 
 impl InputHomeCommand {
     pub fn command() -> Command {
-        Command::new("home")
-            .parses::<Self>()
+        Command::new("home").parses::<Self>()
     }
 }
 
@@ -224,8 +218,7 @@ arguments! {
 
 impl InputBackCommand {
     pub fn command() -> Command {
-        Command::new("back")
-            .parses::<Self>()
+        Command::new("back").parses::<Self>()
     }
 }
 
@@ -237,8 +230,7 @@ arguments! {
 
 impl InputAppSwitcherCommand {
     pub fn command() -> Command {
-        Command::new("app-switcher")
-            .parses::<Self>()
+        Command::new("app-switcher").parses::<Self>()
     }
 }
 
@@ -250,8 +242,7 @@ arguments! {
 
 impl InputShakeCommand {
     pub fn command() -> Command {
-        Command::new("shake")
-            .parses::<Self>()
+        Command::new("shake").parses::<Self>()
     }
 }
 
@@ -270,4 +261,3 @@ impl InputButtonCommand {
             .parses::<Self>()
     }
 }
-

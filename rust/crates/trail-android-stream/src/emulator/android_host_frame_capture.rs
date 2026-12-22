@@ -33,9 +33,7 @@ impl AndroidEmulatorSessionHostFrameCapture {
             }
             Err(error) => return Err(error),
         };
-        let frame = emulator
-            .screenshot_within(AndroidEmulatorScreenPixelFormat::Png, 0, 0, 0, Some(timeout))
-            .await?;
+        let frame = emulator.screenshot_within(AndroidEmulatorScreenPixelFormat::Png, 0, 0, 0, Some(timeout)).await?;
         let usable = frame.format == AndroidEmulatorScreenPixelFormat::Png && !frame.is_empty();
         Ok(usable.then_some(frame.pixels))
     }

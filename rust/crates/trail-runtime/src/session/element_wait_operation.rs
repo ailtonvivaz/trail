@@ -7,8 +7,7 @@ use super::DeviceSessionConnection;
 use crate::input::{ElementQuery, ElementQueryResolver, GroundedElement, Selection};
 use crate::perception::PerceptionSnapshot;
 use crate::synchronization::{
-    ElementCoverage, ElementSighting, ElementSightingSelection, ElementWaitElement,
-    ElementWaitEvaluator,
+    ElementCoverage, ElementSighting, ElementSightingSelection, ElementWaitElement, ElementWaitEvaluator,
 };
 
 /// A narrow platform capability for the element wait. The element itself is read on Perception
@@ -18,10 +17,7 @@ use crate::synchronization::{
 pub trait ElementObservationConnection: DeviceSessionConnection {
     /// What answers a hit-test at the element's activation point. `None` when this surface cannot
     /// tell; never a guess.
-    async fn element_coverage(
-        &self,
-        grounding: &GroundedElement,
-    ) -> TrailResult<Option<ElementCoverage>>;
+    async fn element_coverage(&self, grounding: &GroundedElement) -> TrailResult<Option<ElementCoverage>>;
 }
 
 impl ElementSighting {
@@ -47,19 +43,10 @@ impl ElementSighting {
                     .map(str::to_owned),
                 ..Self::new(ElementSightingSelection::NotFound, None, on_screen)
             },
-            Selection::Ambiguous {
-                candidate_count,
-                matched_by,
-            } => Self::new(
-                ElementSightingSelection::Ambiguous { candidate_count },
-                Some(matched_by),
-                on_screen,
-            ),
-            Selection::Found {
-                position,
-                candidate_count,
-                matched_by,
-            } => {
+            Selection::Ambiguous { candidate_count, matched_by } => {
+                Self::new(ElementSightingSelection::Ambiguous { candidate_count }, Some(matched_by), on_screen)
+            }
+            Selection::Found { position, candidate_count, matched_by } => {
                 let coverage = ElementQueryResolver::tree_coverage(position, snapshot);
                 let element = &snapshot.elements[coverage.target];
                 let frame = element.frame_in_screen_points;
@@ -81,13 +68,7 @@ impl ElementSighting {
                         enabled: Some(element.enabled),
                         on_screen: visible,
                         activation_point: visible
-                            .then(|| {
-                                ElementWaitEvaluator::normalized_point(
-                                    coverage.forwarded_point,
-                                    &frame,
-                                    viewport,
-                                )
-                            })
+                            .then(|| ElementWaitEvaluator::normalized_point(coverage.forwarded_point, &frame, viewport))
                             .flatten(),
                     }),
                     candidate_count,

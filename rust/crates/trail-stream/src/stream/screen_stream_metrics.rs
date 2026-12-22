@@ -65,12 +65,8 @@ impl ScreenStreamDurationHistogram {
         u64::MAX,
     ];
 
-    pub const ZERO: Self = Self {
-        sample_count: 0,
-        total_nanoseconds: 0,
-        maximum_nanoseconds: 0,
-        cumulative_bucket_counts: [0; BUCKETS],
-    };
+    pub const ZERO: Self =
+        Self { sample_count: 0, total_nanoseconds: 0, maximum_nanoseconds: 0, cumulative_bucket_counts: [0; BUCKETS] };
 
     pub fn new(
         sample_count: u64,
@@ -88,12 +84,7 @@ impl ScreenStreamDurationHistogram {
         if counts[BUCKETS - 1] != sample_count || !counts.is_sorted() {
             return Err(invalid());
         }
-        Ok(Self {
-            sample_count,
-            total_nanoseconds,
-            maximum_nanoseconds,
-            cumulative_bucket_counts: counts,
-        })
+        Ok(Self { sample_count, total_nanoseconds, maximum_nanoseconds, cumulative_bucket_counts: counts })
     }
 
     pub fn adding(&self, other: &Self) -> Self {
@@ -103,10 +94,7 @@ impl ScreenStreamDurationHistogram {
         }
         Self {
             sample_count: ScreenStreamSaturating::add(self.sample_count, other.sample_count),
-            total_nanoseconds: ScreenStreamSaturating::add(
-                self.total_nanoseconds,
-                other.total_nanoseconds,
-            ),
+            total_nanoseconds: ScreenStreamSaturating::add(self.total_nanoseconds, other.total_nanoseconds),
             maximum_nanoseconds: self.maximum_nanoseconds.max(other.maximum_nanoseconds),
             cumulative_bucket_counts: counts,
         }
@@ -151,22 +139,13 @@ pub struct ScreenStreamSubscriberStatistics {
 impl ScreenStreamSubscriberStatistics {
     pub fn adding(&self, other: &Self) -> Self {
         Self {
-            dropped_frame_count: ScreenStreamSaturating::add(
-                self.dropped_frame_count,
-                other.dropped_frame_count,
-            ),
+            dropped_frame_count: ScreenStreamSaturating::add(self.dropped_frame_count, other.dropped_frame_count),
             resynchronization_count: ScreenStreamSaturating::add(
                 self.resynchronization_count,
                 other.resynchronization_count,
             ),
-            buffered_chunk_count: ScreenStreamSaturating::add(
-                self.buffered_chunk_count,
-                other.buffered_chunk_count,
-            ),
-            buffered_byte_count: ScreenStreamSaturating::add(
-                self.buffered_byte_count,
-                other.buffered_byte_count,
-            ),
+            buffered_chunk_count: ScreenStreamSaturating::add(self.buffered_chunk_count, other.buffered_chunk_count),
+            buffered_byte_count: ScreenStreamSaturating::add(self.buffered_byte_count, other.buffered_byte_count),
             awaiting_keyframe_count: ScreenStreamSaturating::add(
                 self.awaiting_keyframe_count,
                 other.awaiting_keyframe_count,
@@ -224,13 +203,10 @@ impl ScreenStreamDurationHistogramAccumulator {
     pub fn record(&mut self, duration_nanoseconds: u64) {
         let histogram = &mut self.histogram;
         histogram.sample_count = ScreenStreamSaturating::increment(histogram.sample_count);
-        histogram.total_nanoseconds =
-            ScreenStreamSaturating::add(histogram.total_nanoseconds, duration_nanoseconds);
+        histogram.total_nanoseconds = ScreenStreamSaturating::add(histogram.total_nanoseconds, duration_nanoseconds);
         histogram.maximum_nanoseconds = histogram.maximum_nanoseconds.max(duration_nanoseconds);
-        for (count, bound) in histogram
-            .cumulative_bucket_counts
-            .iter_mut()
-            .zip(ScreenStreamDurationHistogram::UPPER_BOUND_NANOSECONDS)
+        for (count, bound) in
+            histogram.cumulative_bucket_counts.iter_mut().zip(ScreenStreamDurationHistogram::UPPER_BOUND_NANOSECONDS)
         {
             if duration_nanoseconds <= bound {
                 *count = ScreenStreamSaturating::increment(*count);
@@ -278,11 +254,7 @@ impl ScreenStreamProducerMetricsRecorder {
             return;
         }
         let gauges = self::gauges(&state.statistics);
-        *state = ProducerState {
-            epoch_raw_value: epoch.raw_value(),
-            statistics: gauges,
-            ..ProducerState::default()
-        };
+        *state = ProducerState { epoch_raw_value: epoch.raw_value(), statistics: gauges, ..ProducerState::default() };
     }
 
     pub fn record_captured_frame(&self, epoch: ScreenStreamEpoch) {
@@ -306,12 +278,7 @@ impl ScreenStreamProducerMetricsRecorder {
         });
     }
 
-    pub fn record_encoded_frame(
-        &self,
-        epoch: ScreenStreamEpoch,
-        byte_count: usize,
-        is_keyframe: bool,
-    ) {
+    pub fn record_encoded_frame(&self, epoch: ScreenStreamEpoch, byte_count: usize, is_keyframe: bool) {
         self.mutate(epoch.raw_value(), |state| {
             let statistics = &mut state.statistics;
             increment(&mut statistics.encoded_frame_count);
@@ -325,37 +292,25 @@ impl ScreenStreamProducerMetricsRecorder {
     pub fn record_stable_pixel_copy(&self, epoch: ScreenStreamEpoch, byte_count: usize) {
         self.mutate(epoch.raw_value(), |state| {
             increment(&mut state.statistics.stable_pixel_copy_count);
-            add(
-                &mut state.statistics.stable_pixel_copied_byte_count,
-                byte_count,
-            );
+            add(&mut state.statistics.stable_pixel_copied_byte_count, byte_count);
         });
     }
 
     pub fn record_encoded_payload_materialization(&self, epoch_raw_value: u64, byte_count: usize) {
         self.mutate(epoch_raw_value, |state| {
             increment(&mut state.statistics.encoded_payload_materialization_count);
-            add(
-                &mut state.statistics.encoded_payload_materialized_byte_count,
-                byte_count,
-            );
+            add(&mut state.statistics.encoded_payload_materialized_byte_count, byte_count);
         });
     }
 
-    pub fn record_capture_to_encode_start(
-        &self,
-        epoch: ScreenStreamEpoch,
-        duration_nanoseconds: u64,
-    ) {
+    pub fn record_capture_to_encode_start(&self, epoch: ScreenStreamEpoch, duration_nanoseconds: u64) {
         self.mutate(epoch.raw_value(), |state| {
             state.capture_to_encode_start.record(duration_nanoseconds);
         });
     }
 
     pub fn record_encode(&self, epoch_raw_value: u64, duration_nanoseconds: u64) {
-        self.mutate(epoch_raw_value, |state| {
-            state.encode.record(duration_nanoseconds)
-        });
+        self.mutate(epoch_raw_value, |state| state.encode.record(duration_nanoseconds));
     }
 
     pub fn set_active_source(&self, active: bool) {

@@ -56,16 +56,10 @@ impl DeviceDisplayState {
         if !physical {
             match device.observed_state {
                 DeviceObservedState::Transitioning => {
-                    return if is_stopping {
-                        Self::Stopping
-                    } else {
-                        Self::Starting
-                    };
+                    return if is_stopping { Self::Stopping } else { Self::Starting };
                 }
                 DeviceObservedState::Stopped => return Self::Off,
-                DeviceObservedState::Started
-                | DeviceObservedState::Unavailable
-                | DeviceObservedState::Unknown => {}
+                DeviceObservedState::Started | DeviceObservedState::Unavailable | DeviceObservedState::Unknown => {}
             }
         } else if device.presence == Some(DevicePresence::Disconnected) {
             // Reconnecting only while a route can come back by itself: a Wi-Fi route was listed when
@@ -74,9 +68,10 @@ impl DeviceDisplayState {
             // request stays and resumes on the plug).
             // A denied Local Network does not come back by itself either: only the user allowing it
             // does.
-            let denied_local_network = device.diagnostic.as_ref().is_some_and(|diagnostic| {
-                diagnostic.code == PhysicalDeviceDiagnostic::LocalNetworkDenied.as_str()
-            });
+            let denied_local_network = device
+                .diagnostic
+                .as_ref()
+                .is_some_and(|diagnostic| diagnostic.code == PhysicalDeviceDiagnostic::LocalNetworkDenied.as_str());
             let wireless_may_return = device.last_had_wireless_route && !denied_local_network;
             return if usage.is_some_and(|usage| usage.requested) && wireless_may_return {
                 Self::Reconnecting
@@ -87,10 +82,7 @@ impl DeviceDisplayState {
         if held_by_another_trail {
             return Self::InUseByOtherTrail;
         }
-        if physical
-            && (device.diagnostic.is_some()
-                || device.observed_state != DeviceObservedState::Started)
-        {
+        if physical && (device.diagnostic.is_some() || device.observed_state != DeviceObservedState::Started) {
             return Self::NeedsAttention;
         }
         match usage.map_or(DeviceUsageState::Free, |usage| usage.state) {

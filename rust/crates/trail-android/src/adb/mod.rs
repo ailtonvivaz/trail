@@ -9,5 +9,5 @@ pub use client::{AdbServerClient, DEFAULT_ADDRESS, DEFAULT_SHELL_OUTPUT_LIMIT, D
 pub use device_list::{
     AdbConnectionState, AdbDeviceEntry, AdbTransportKind, mdns_serial_number, parse_device_line, parse_device_list,
 };
-pub use wire::{AdbServerError, LengthPrefixedDecoder, MAXIMUM_PAYLOAD_BYTES, decode_length, encode_request};
 pub use pairing::*;
+pub use wire::{AdbServerError, LengthPrefixedDecoder, MAXIMUM_PAYLOAD_BYTES, decode_length, encode_request};

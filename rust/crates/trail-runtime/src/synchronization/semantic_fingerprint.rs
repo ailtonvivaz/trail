@@ -25,11 +25,7 @@ impl SemanticFingerprint {
 
     /// The fingerprint of what a snapshot means: the screen and each element's content, place and
     /// state.
-    pub fn snapshot(
-        application_id: &str,
-        geometry: &ScreenGeometry,
-        elements: &[PerceptionElement],
-    ) -> String {
+    pub fn snapshot(application_id: &str, geometry: &ScreenGeometry, elements: &[PerceptionElement]) -> String {
         let mut hasher = Sha256::new();
         let viewport = geometry.viewport_in_screen_points;
         let pixels = geometry.pixel_size;
@@ -141,17 +137,10 @@ impl StableIdentityContext {
         for node in nodes {
             *duplicate_counts.entry(SiblingKey::of(node)).or_insert(0) += 1;
         }
-        Self {
-            duplicate_counts,
-            ordinals: HashMap::new(),
-        }
+        Self { duplicate_counts, ordinals: HashMap::new() }
     }
 
-    pub fn stable_id(
-        &mut self,
-        node: &PlatformPerceptionNode,
-        parent_stable_id: Option<&str>,
-    ) -> String {
+    pub fn stable_id(&mut self, node: &PlatformPerceptionNode, parent_stable_id: Option<&str>) -> String {
         let key = SiblingKey::of(node);
         let duplicated = self.duplicate_counts.get(&key).copied().unwrap_or(0) > 1;
         let slot = self.ordinals.entry(key).or_insert(0);
@@ -159,11 +148,6 @@ impl StableIdentityContext {
         *slot += 1;
         let identifier = identifier(node);
         let ordinal = (identifier.is_none() || duplicated).then(|| ordinal.to_string());
-        SemanticFingerprint::stable_id(&[
-            parent_stable_id,
-            Some(node.role.as_str()),
-            identifier,
-            ordinal.as_deref(),
-        ])
+        SemanticFingerprint::stable_id(&[parent_stable_id, Some(node.role.as_str()), identifier, ordinal.as_deref()])
     }
 }

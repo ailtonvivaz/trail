@@ -29,7 +29,8 @@ pub const TOKEN_LENGTH: usize = 43;
 
 /// Whether `value` has the shape of an issued token (checked before any file is touched).
 pub fn is_well_formed_token(value: &str) -> bool {
-    value.len() == TOKEN_LENGTH && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    value.len() == TOKEN_LENGTH
+        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
 #[derive(Clone)]

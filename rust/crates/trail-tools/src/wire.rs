@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Deserializer, Serializer, de::Error};
 use trail_runtime::{
-    DevicePhysicalOrientation, DevicePosture, NormalizedPoint, ScreenCornerRadii, ScreenDisplay,
-    ScreenGeometry, ScreenPixelSize, ScreenPoint, ScreenRect,
+    DevicePhysicalOrientation, DevicePosture, NormalizedPoint, ScreenCornerRadii, ScreenDisplay, ScreenGeometry,
+    ScreenPixelSize, ScreenPoint, ScreenRect,
 };
 
 /// An integral double is written without a fraction (`100`, not `100.0`), as every Trail client
@@ -96,10 +96,7 @@ impl GeometrySource {
             .transpose()?;
         let radii = self
             .corner_radii
-            .map(|r| {
-                ScreenCornerRadii::new(r.top_left, r.top_right, r.bottom_right, r.bottom_left)
-                    .map_err(E::custom)
-            })
+            .map(|r| ScreenCornerRadii::new(r.top_left, r.top_right, r.bottom_right, r.bottom_left).map_err(E::custom))
             .transpose()?;
         ScreenGeometry::new(
             self.viewport_in_screen_points.build()?,
@@ -113,34 +110,22 @@ impl GeometrySource {
     }
 }
 
-pub(crate) fn optional_rect<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<ScreenRect>, D::Error> {
-    Option::<RectSource>::deserialize(deserializer)?
-        .map(RectSource::build)
-        .transpose()
+pub(crate) fn optional_rect<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<ScreenRect>, D::Error> {
+    Option::<RectSource>::deserialize(deserializer)?.map(RectSource::build).transpose()
 }
 
-pub(crate) fn optional_point<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<ScreenPoint>, D::Error> {
-    Option::<PointSource>::deserialize(deserializer)?
-        .map(PointSource::build)
-        .transpose()
+pub(crate) fn optional_point<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<ScreenPoint>, D::Error> {
+    Option::<PointSource>::deserialize(deserializer)?.map(PointSource::build).transpose()
 }
 
-pub(crate) fn geometry<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<ScreenGeometry, D::Error> {
+pub(crate) fn geometry<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ScreenGeometry, D::Error> {
     GeometrySource::deserialize(deserializer)?.build()
 }
 
 pub(crate) fn optional_geometry<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<ScreenGeometry>, D::Error> {
-    Option::<GeometrySource>::deserialize(deserializer)?
-        .map(GeometrySource::build)
-        .transpose()
+    Option::<GeometrySource>::deserialize(deserializer)?.map(GeometrySource::build).transpose()
 }
 
 pub(crate) mod normalized_point {
@@ -155,20 +140,11 @@ pub(crate) mod normalized_point {
         y: f64,
     }
 
-    pub(crate) fn serialize<S: Serializer>(
-        point: &NormalizedPoint,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        Written {
-            x: point.x,
-            y: point.y,
-        }
-        .serialize(serializer)
+    pub(crate) fn serialize<S: Serializer>(point: &NormalizedPoint, serializer: S) -> Result<S::Ok, S::Error> {
+        Written { x: point.x, y: point.y }.serialize(serializer)
     }
 
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<NormalizedPoint, D::Error> {
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<NormalizedPoint, D::Error> {
         let source = PointSource::deserialize(deserializer)?;
         NormalizedPoint::new(source.x, source.y).map_err(D::Error::custom)
     }

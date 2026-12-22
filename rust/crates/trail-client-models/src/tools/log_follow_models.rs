@@ -23,19 +23,9 @@ pub struct LogFollowOpened {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum LogFollowEvent {
-    Entry {
-        sequence: u64,
-        entry: Box<LogEntry>,
-    },
-    Dropped {
-        sequence: u64,
-        count: i64,
-        reason: LogFollowDropReason,
-    },
-    Closed {
-        sequence: u64,
-        reason: String,
-    },
+    Entry { sequence: u64, entry: Box<LogEntry> },
+    Dropped { sequence: u64, count: i64, reason: LogFollowDropReason },
+    Closed { sequence: u64, reason: String },
 }
 
 #[cfg(test)]
@@ -48,9 +38,6 @@ mod tests {
             LogFollowDropReason::from_raw("oversized_source_line"),
             Some(LogFollowDropReason::OversizedSourceLine)
         );
-        assert_eq!(
-            LogFollowDropReason::BufferOverflow.as_str(),
-            "buffer_overflow"
-        );
+        assert_eq!(LogFollowDropReason::BufferOverflow.as_str(), "buffer_overflow");
     }
 }

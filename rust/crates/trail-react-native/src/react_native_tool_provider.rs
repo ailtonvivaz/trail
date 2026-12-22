@@ -10,9 +10,7 @@ use crate::react_native_target_ownership::{
 };
 use async_trait::async_trait;
 use std::sync::Arc;
-use trail_base::{
-    Buffering, Capabilities, DeviceId, OwnedTask, TrailError, TrailErrorCode, TrailResult, event_stream,
-};
+use trail_base::{Buffering, Capabilities, DeviceId, OwnedTask, TrailError, TrailErrorCode, TrailResult, event_stream};
 use trail_device::DeviceDescriptor;
 use trail_diagnostics::{LogFollowProviderEvent, LogFollowProviderSubscription};
 use trail_logging::LogValue;

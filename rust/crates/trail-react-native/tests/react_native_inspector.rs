@@ -10,10 +10,10 @@ use trail_device::{
 };
 use trail_react_native::{
     HostMetroPorts, ListeningProcess, ListeningSockets, MetroEndpoint, MetroHttpError, MetroHttpFetching,
-    MetroInspectorClient, MetroTarget, ReactNativeDeviceIdentity, ReactNativeDeviceLog,
-    ReactNativeInspectionState, ReactNativeInspectorLocator, ReactNativeLocated, ReactNativeLogMarking,
-    ReactNativeOwnershipOutcome, ReactNativeOwnershipProof, ReactNativePlatform, ReactNativeTargetCapabilities,
-    ReactNativeTargetMatch, ReactNativeTargetMatcher, ReactNativeTargetOwnership, SystemListeningSockets,
+    MetroInspectorClient, MetroTarget, ReactNativeDeviceIdentity, ReactNativeDeviceLog, ReactNativeInspectionState,
+    ReactNativeInspectorLocator, ReactNativeLocated, ReactNativeLogMarking, ReactNativeOwnershipOutcome,
+    ReactNativeOwnershipProof, ReactNativePlatform, ReactNativeTargetCapabilities, ReactNativeTargetMatch,
+    ReactNativeTargetMatcher, ReactNativeTargetOwnership, SystemListeningSockets,
 };
 
 /// `/json/list` as Metro (Expo SDK 57, RN 0.86) answered with the sample app running on an
@@ -50,10 +50,7 @@ fn target(id: &str, device_name: &str) -> MetroTarget {
         device_name: Some(device_name.into()),
         logical_device_id: id.split('-').next().map(str::to_owned),
         web_socket_debugger_url: "ws://127.0.0.1:8081/inspector/debug?device=x&page=1".into(),
-        capabilities: ReactNativeTargetCapabilities {
-            supports_multiple_debuggers: true,
-            native_page_reloads: true,
-        },
+        capabilities: ReactNativeTargetCapabilities { supports_multiple_debuggers: true, native_page_reloads: true },
     }
 }
 
@@ -413,17 +410,11 @@ fn other_devices_shape_the_identity() {
         1,
     ))
     .unwrap();
-    let mut init = DeviceDescriptorInit::new(
-        device_id("00008130"),
-        "iPhone Teste",
-        "iOS 27.3",
-        DeviceObservedState::Started,
-        1,
-    );
+    let mut init =
+        DeviceDescriptorInit::new(device_id("00008130"), "iPhone Teste", "iOS 27.3", DeviceObservedState::Started, 1);
     init.hardware_model = Some("iPhone16,1".into());
     init.physical_connection = Some(
-        PhysicalDeviceConnection::new([DeviceTransport::Usb], DeviceTransport::Usb, "iPhone16,1", None, None)
-            .unwrap(),
+        PhysicalDeviceConnection::new([DeviceTransport::Usb], DeviceTransport::Usb, "iPhone16,1", None, None).unwrap(),
     );
     let other_phone = DeviceDescriptor::new(init).unwrap();
     let identity = physical_iphone().excluding(&[simulator, other_phone]);

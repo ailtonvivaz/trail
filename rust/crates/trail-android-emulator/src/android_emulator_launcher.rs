@@ -11,7 +11,9 @@ use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_logging::LogValue;
 use trail_stream::SpawnLedger;
 
-use crate::android_emulator_camera_scene::{AndroidAVDHome, AndroidEmulatorCameraScene, AndroidEmulatorEnvironmentFile};
+use crate::android_emulator_camera_scene::{
+    AndroidAVDHome, AndroidEmulatorCameraScene, AndroidEmulatorEnvironmentFile,
+};
 
 /// How an Emulator boot starts: from the AVD's saved quickboot snapshot, or from a power-on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -24,7 +26,12 @@ pub enum AndroidEmulatorBootMode {
 pub trait AndroidEmulatorLaunching: Send + Sync {
     /// Starts the Emulator process for `avd_name` and returns how it was asked to boot: `Snapshot`
     /// when the AVD has a quickboot snapshot and `cold_boot` is false, `Cold` otherwise.
-    async fn launch(&self, executable_path: &Path, avd_name: &str, cold_boot: bool) -> TrailResult<AndroidEmulatorBootMode>;
+    async fn launch(
+        &self,
+        executable_path: &Path,
+        avd_name: &str,
+        cold_boot: bool,
+    ) -> TrailResult<AndroidEmulatorBootMode>;
 
     /// Whether the boot the Emulator started for `avd_name` restored the quickboot snapshot.
     /// `Some(false)` when the Emulator refused it and powered on instead (the guest is a cold boot
@@ -82,7 +89,12 @@ impl LocalAndroidEmulatorLauncher {
 
 #[async_trait]
 impl AndroidEmulatorLaunching for LocalAndroidEmulatorLauncher {
-    async fn launch(&self, executable_path: &Path, avd_name: &str, cold_boot: bool) -> TrailResult<AndroidEmulatorBootMode> {
+    async fn launch(
+        &self,
+        executable_path: &Path,
+        avd_name: &str,
+        cold_boot: bool,
+    ) -> TrailResult<AndroidEmulatorBootMode> {
         // The snapshot is the state the last stop left (Trail saves it right before stopping the
         // Emulator), so every boot restores it. After a crash it is the last clean stop: what
         // changed since is lost, nothing older.
@@ -98,7 +110,8 @@ impl AndroidEmulatorLaunching for LocalAndroidEmulatorLauncher {
             AndroidEmulatorLaunchArguments::free_loopback_port()?,
             boot_mode,
         );
-        let mut command = tokio::process::Command::from(trail_host::process::detached_command(executable_path.as_os_str()));
+        let mut command =
+            tokio::process::Command::from(trail_host::process::detached_command(executable_path.as_os_str()));
         command.args(&arguments).stdin(Stdio::null());
         // The Emulator says whether it restored the snapshot on its own output; a file beside the
         // AVD keeps that for `restored_snapshot` (no log file: the output is dropped).
@@ -112,9 +125,12 @@ impl AndroidEmulatorLaunching for LocalAndroidEmulatorLauncher {
 
         SpawnLedger::shared().record_start(&executable_path.to_string_lossy(), &arguments);
         let mut child = command.spawn().map_err(|_| {
-            TrailError::new(TrailErrorCode::HostTransportUnavailable, "The Android Emulator process could not be started.")
-                .retryable(true)
-                .detail("avd", avd_name)
+            TrailError::new(
+                TrailErrorCode::HostTransportUnavailable,
+                "The Android Emulator process could not be started.",
+            )
+            .retryable(true)
+            .detail("avd", avd_name)
         })?;
         let process_identifier = child.id();
         if let Some(process_identifier) = process_identifier {
@@ -259,7 +275,9 @@ mod tests {
         let arguments = AndroidEmulatorLaunchArguments::make("Pixel_9", 8600, AndroidEmulatorBootMode::Cold);
 
         assert_eq!(&arguments[..2], ["-avd", "Pixel_9"]);
-        let after = |flag: &str| arguments.iter().position(|argument| argument == flag).map(|index| arguments[index + 1].as_str());
+        let after = |flag: &str| {
+            arguments.iter().position(|argument| argument == flag).map(|index| arguments[index + 1].as_str())
+        };
         assert_eq!(after("-camera-back"), Some("virtualscene"));
         assert_eq!(after("-grpc"), Some("8600"));
         for flag in ["-grpc-use-token", "-no-window", "-no-metrics"] {
@@ -276,15 +294,38 @@ mod tests {
         assert_eq!(
             AndroidEmulatorLaunchArguments::make("Pixel_9", 8600, AndroidEmulatorBootMode::Snapshot),
             [
-                "-avd", "Pixel_9", "-camera-back", "virtualscene", "-grpc", "8600", "-grpc-use-token", "-no-window",
-                "-gpu", "host", "-snapshot", "trail-quickboot", "-no-snapshot-save", "-no-metrics",
+                "-avd",
+                "Pixel_9",
+                "-camera-back",
+                "virtualscene",
+                "-grpc",
+                "8600",
+                "-grpc-use-token",
+                "-no-window",
+                "-gpu",
+                "host",
+                "-snapshot",
+                "trail-quickboot",
+                "-no-snapshot-save",
+                "-no-metrics",
             ]
         );
         assert_eq!(
             AndroidEmulatorLaunchArguments::make("Pixel_9", 8600, AndroidEmulatorBootMode::Cold),
             [
-                "-avd", "Pixel_9", "-camera-back", "virtualscene", "-grpc", "8600", "-grpc-use-token", "-no-window",
-                "-gpu", "host", "-no-snapshot-load", "-no-snapshot-save", "-no-metrics",
+                "-avd",
+                "Pixel_9",
+                "-camera-back",
+                "virtualscene",
+                "-grpc",
+                "8600",
+                "-grpc-use-token",
+                "-no-window",
+                "-gpu",
+                "host",
+                "-no-snapshot-load",
+                "-no-snapshot-save",
+                "-no-metrics",
             ]
         );
     }

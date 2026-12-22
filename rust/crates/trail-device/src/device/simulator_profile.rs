@@ -19,9 +19,7 @@ pub struct SimulatorFeatureId {
 
 impl SimulatorFeatureId {
     pub fn new(raw_value: impl Into<String>) -> Self {
-        Self {
-            raw_value: raw_value.into(),
-        }
+        Self { raw_value: raw_value.into() }
     }
 
     pub fn as_str(&self) -> &str {
@@ -99,11 +97,7 @@ pub struct SimulatorFeatureEnablement {
 
 impl SimulatorFeatureEnablement {
     pub fn new(feature: SimulatorFeatureId, reason: impl Into<String>) -> Self {
-        Self {
-            feature,
-            reason: reason.into(),
-            decided_at: OffsetDateTime::now_utc(),
-        }
+        Self { feature, reason: reason.into(), decided_at: OffsetDateTime::now_utc() }
     }
 }
 
@@ -154,10 +148,7 @@ impl SimulatorProfileState {
     }
 
     pub fn with_live_enabled_features(&self, features: Vec<SimulatorFeatureEnablement>) -> Self {
-        Self {
-            live_enabled_features: features,
-            ..self.clone()
-        }
+        Self { live_enabled_features: features, ..self.clone() }
     }
 }
 
@@ -201,11 +192,7 @@ pub struct SimulatorFeatureNotice {
 
 impl SimulatorFeatureNotice {
     pub fn new(feature: SimulatorFeatureId, origin: SimulatorFeatureNoticeOrigin) -> Self {
-        Self {
-            feature,
-            origin,
-            raised_at: OffsetDateTime::now_utc(),
-        }
+        Self { feature, origin, raised_at: OffsetDateTime::now_utc() }
     }
 }
 
@@ -237,10 +224,7 @@ impl SimulatorProfileSettings {
     /// switch). Off, Trail terminates the wallpaper extensions that only fill the gallery; it writes
     /// nothing either way.
     pub fn keeps_wallpaper_gallery(&self) -> bool {
-        !self.is_slim_enabled
-            || self
-                .enabled_features
-                .contains(&SimulatorFeatureId::new(Self::WALLPAPER_FEATURE))
+        !self.is_slim_enabled || self.enabled_features.contains(&SimulatorFeatureId::new(Self::WALLPAPER_FEATURE))
     }
 }
 
@@ -290,10 +274,7 @@ impl Default for SimulatorProfileConfig {
 impl SimulatorProfileConfig {
     /// Nothing slimmed: what a Trail that cannot remember its choices does.
     pub fn stock() -> Self {
-        Self {
-            is_slim_enabled: false,
-            ..Self::default()
-        }
+        Self { is_slim_enabled: false, ..Self::default() }
     }
 
     /// What should happen on one device: its own say wins over the global one, feature by feature.
@@ -337,11 +318,7 @@ pub trait SimulatorProfileConfiguring: Send + Sync {
     ) -> TrailResult<SimulatorProfileSettings>;
 
     /// Turns slimming on or off, globally when `udid` is `None`.
-    async fn set_slim(
-        &self,
-        enabled: bool,
-        udid: Option<&str>,
-    ) -> TrailResult<SimulatorProfileConfig>;
+    async fn set_slim(&self, enabled: bool, udid: Option<&str>) -> TrailResult<SimulatorProfileConfig>;
 
     /// Replaces a device's whole choice at once: slim or not, and exactly which features are on.
     /// "All on" and "all off" are this, and so is the first feature turned off on a stock device.
@@ -384,10 +361,7 @@ impl StaticSimulatorProfileConfiguration {
     }
 
     fn read_only() -> TrailError {
-        TrailError::new(
-            TrailErrorCode::CapabilityUnavailable,
-            "This Trail has no Simulator profile store to change.",
-        )
+        TrailError::new(TrailErrorCode::CapabilityUnavailable, "This Trail has no Simulator profile store to change.")
     }
 }
 
@@ -485,11 +459,7 @@ pub struct SimulatorProfileCatalogSummary {
 impl SimulatorProfileCatalogSummary {
     /// What a surface lists: everything but the hidden features.
     pub fn listed_features(&self) -> Vec<SimulatorFeature> {
-        self.features
-            .iter()
-            .filter(|feature| !feature.hidden)
-            .cloned()
-            .collect()
+        self.features.iter().filter(|feature| !feature.hidden).cloned().collect()
     }
 }
 
@@ -542,10 +512,7 @@ pub trait SimulatorProfileOperating: Capabilities {
     async fn simulator_profile_state(&self, device_id: &DeviceId) -> Option<SimulatorProfileState>;
 
     /// Unloads the profile's jobs in a device that is already up, writing nothing to it.
-    async fn slim_running_simulator(
-        &self,
-        device_id: &DeviceId,
-    ) -> TrailResult<SimulatorProfileState>;
+    async fn slim_running_simulator(&self, device_id: &DeviceId) -> TrailResult<SimulatorProfileState>;
 
     /// Turns one feature on or off in the running guest, and remembers it for this device.
     async fn set_simulator_feature(
@@ -557,22 +524,12 @@ pub trait SimulatorProfileOperating: Capabilities {
     ) -> TrailResult<SimulatorProfileState>;
 
     /// Loads everything back into the running guest, for this session.
-    async fn restore_simulator_stock(
-        &self,
-        device_id: &DeviceId,
-    ) -> TrailResult<SimulatorProfileState>;
+    async fn restore_simulator_stock(&self, device_id: &DeviceId) -> TrailResult<SimulatorProfileState>;
 
-    async fn measure_simulator(
-        &self,
-        device_id: &DeviceId,
-        top_count: usize,
-    ) -> Option<SimulatorProfileMeasurement>;
+    async fn measure_simulator(&self, device_id: &DeviceId, top_count: usize) -> Option<SimulatorProfileMeasurement>;
 
     /// The device's home screen layout: Apple widgets on it, and any change waiting for a boot.
-    async fn simulator_home_layout(
-        &self,
-        device_id: &DeviceId,
-    ) -> Option<SimulatorHomeLayoutStatus>;
+    async fn simulator_home_layout(&self, device_id: &DeviceId) -> Option<SimulatorHomeLayoutStatus>;
 
     /// Records a layout change for the next boot Trail does. Only ever because the person asked.
     async fn request_simulator_home_layout_change(
@@ -582,10 +539,8 @@ pub trait SimulatorProfileOperating: Capabilities {
     ) -> TrailResult<SimulatorHomeLayoutStatus>;
 
     /// Takes back a layout change that has not reached a boot yet.
-    async fn cancel_simulator_home_layout_change(
-        &self,
-        device_id: &DeviceId,
-    ) -> TrailResult<SimulatorHomeLayoutStatus>;
+    async fn cancel_simulator_home_layout_change(&self, device_id: &DeviceId)
+    -> TrailResult<SimulatorHomeLayoutStatus>;
 
     /// Turns every listed feature on or off at once, live when the device runs.
     async fn set_all_simulator_features(

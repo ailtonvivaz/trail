@@ -23,10 +23,7 @@ fn a_histogram_uses_the_fixed_inclusive_cumulative_buckets() {
         10_000_000_000,
         u64::MAX,
     ];
-    assert_eq!(
-        ScreenStreamDurationHistogram::UPPER_BOUND_NANOSECONDS,
-        expected
-    );
+    assert_eq!(ScreenStreamDurationHistogram::UPPER_BOUND_NANOSECONDS, expected);
 
     let mut accumulator = ScreenStreamDurationHistogramAccumulator::new();
     for bound in expected {
@@ -35,18 +32,14 @@ fn a_histogram_uses_the_fixed_inclusive_cumulative_buckets() {
     let snapshot = accumulator.snapshot();
 
     assert_eq!(snapshot.sample_count, 15);
-    assert_eq!(
-        snapshot.cumulative_bucket_counts.to_vec(),
-        (1..=15).collect::<Vec<u64>>()
-    );
+    assert_eq!(snapshot.cumulative_bucket_counts.to_vec(), (1..=15).collect::<Vec<u64>>());
     assert_eq!(snapshot.total_nanoseconds, u64::MAX);
     assert_eq!(snapshot.maximum_nanoseconds, u64::MAX);
 }
 
 #[test]
 fn histograms_and_counters_saturate_without_wrapping() {
-    let saturated =
-        ScreenStreamDurationHistogram::new(u64::MAX, u64::MAX, u64::MAX, &[u64::MAX; 15]).unwrap();
+    let saturated = ScreenStreamDurationHistogram::new(u64::MAX, u64::MAX, u64::MAX, &[u64::MAX; 15]).unwrap();
     let one = ScreenStreamDurationHistogram::new(1, 1, 1, &[1; 15]).unwrap();
 
     let combined = saturated.adding(&one);
@@ -84,10 +77,7 @@ fn statistics_keep_their_wire_keys_and_refuse_a_zero_epoch() {
     assert_eq!(json["epoch"], 4);
     assert_eq!(json["producer"]["encodeInFlightCount"], 0);
     assert_eq!(json["transport"]["writeNanoseconds"]["sampleCount"], 0);
-    assert_eq!(
-        serde_json::from_value::<ScreenStreamStatistics>(json.clone()).unwrap(),
-        statistics
-    );
+    assert_eq!(serde_json::from_value::<ScreenStreamStatistics>(json.clone()).unwrap(), statistics);
 
     json["epoch"] = 0.into();
     assert!(serde_json::from_value::<ScreenStreamStatistics>(json).is_err());
@@ -175,10 +165,8 @@ fn subscriber_aggregates_saturate_and_transport_composes_over_a_zero_snapshot() 
     assert_eq!(aggregate.queue_nanoseconds.cumulative_bucket_counts[14], 2);
 
     let epoch = ScreenStreamEpoch::new(4).unwrap();
-    let producer = ScreenStreamProducerStatistics {
-        encoded_frame_count: 3,
-        ..ScreenStreamProducerStatistics::default()
-    };
+    let producer =
+        ScreenStreamProducerStatistics { encoded_frame_count: 3, ..ScreenStreamProducerStatistics::default() };
     let runtime = ScreenStreamStatistics::new(42, epoch, producer, aggregate);
     assert_eq!(runtime.transport, ScreenStreamTransportStatistics::ZERO);
 

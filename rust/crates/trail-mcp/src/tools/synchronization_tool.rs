@@ -52,35 +52,20 @@ fn format_schema() -> Value {
 }
 
 fn element_schema() -> Value {
-    schema::object(
-        &[("state", schema::enumeration(&values::<ElementWaitState>()))],
-        &["state"],
-    )
+    schema::object(&[("state", schema::enumeration(&values::<ElementWaitState>()))], &["state"])
 }
 
 fn screen_schema() -> Value {
     schema::object(
         &[
             ("app", schema::string()),
-            (
-                "elements",
-                schema::bounded_array(common::agent_perception_element(), 128),
-            ),
+            ("elements", schema::bounded_array(common::agent_perception_element(), 128)),
             ("keyboard", schema::boolean()),
             ("lines", schema::array(schema::string())),
             ("omitted", schema::integer_range(Some(1), None)),
-            (
-                "presence",
-                schema::enumeration(&values::<ApplicationPresence>()),
-            ),
-            (
-                "readiness",
-                schema::enumeration(&values::<PerceptionReadiness>()),
-            ),
-            (
-                "screenReader",
-                schema::enumeration(&values::<ScreenReaderKind>()),
-            ),
+            ("presence", schema::enumeration(&values::<ApplicationPresence>())),
+            ("readiness", schema::enumeration(&values::<PerceptionReadiness>())),
+            ("screenReader", schema::enumeration(&values::<ScreenReaderKind>())),
             ("truncated", schema::boolean()),
         ],
         &["app"],

@@ -63,10 +63,7 @@ pub(crate) fn list_sessions() -> Tool {
         input_schema: schema::root_object(&[], &[]),
         annotations: support::read_only_annotations("List Trail sessions"),
         output_schema: Some(schema::root_object(
-            &[
-                ("metadata", common::response_metadata()),
-                ("sessions", schema::array(sessions_schema())),
-            ],
+            &[("metadata", common::response_metadata()), ("sessions", schema::array(sessions_schema()))],
             &["sessions", "metadata"],
         )),
         meta: None,
@@ -92,46 +89,24 @@ fn sessions_schema() -> Value {
             (
                 "claims",
                 schema::array(schema::object(
-                    &[
-                        ("claimId", schema::string()),
-                        ("kind", schema::string()),
-                        ("ownerId", schema::string()),
-                    ],
+                    &[("claimId", schema::string()), ("kind", schema::string()), ("ownerId", schema::string())],
                     &["claimId", "kind", "ownerId"],
                 )),
             ),
-            (
-                "createdMonotonicNanoseconds",
-                schema::integer_range(Some(0), None),
-            ),
+            ("createdMonotonicNanoseconds", schema::integer_range(Some(0), None)),
             ("daemonBootId", schema::string()),
             ("deviceId", schema::string()),
             ("generation", schema::integer_range(Some(0), None)),
-            (
-                "health",
-                schema::enumeration(&["healthy", "degraded", "failed", "unknown"]),
-            ),
-            (
-                "idleSinceMonotonicNanoseconds",
-                schema::integer_range(Some(0), None),
-            ),
-            (
-                "lastFailure",
-                schema::enumeration(&values::<TrailClientErrorCode>()),
-            ),
+            ("health", schema::enumeration(&["healthy", "degraded", "failed", "unknown"])),
+            ("idleSinceMonotonicNanoseconds", schema::integer_range(Some(0), None)),
+            ("lastFailure", schema::enumeration(&values::<TrailClientErrorCode>())),
             (
                 "owners",
                 schema::array(schema::object(
                     &[
-                        (
-                            "acquiredMonotonicNanoseconds",
-                            schema::integer_range(Some(0), None),
-                        ),
+                        ("acquiredMonotonicNanoseconds", schema::integer_range(Some(0), None)),
                         ("clientInstanceId", schema::string()),
-                        (
-                            "clientKind",
-                            schema::enumeration(&values::<TrailClientKind>()),
-                        ),
+                        ("clientKind", schema::enumeration(&values::<TrailClientKind>())),
                         ("correlationId", schema::string()),
                         ("operation", schema::string()),
                         ("ownerId", schema::string()),
@@ -146,17 +121,11 @@ fn sessions_schema() -> Value {
                     ],
                 )),
             ),
-            (
-                "readiness",
-                schema::enumeration(&["notProbed", "probing", "ready", "failed"]),
-            ),
+            ("readiness", schema::enumeration(&["notProbed", "probing", "ready", "failed"])),
             ("refcount", schema::integer_range(Some(0), None)),
             ("sessionId", schema::string()),
             ("staleReleaseCount", schema::integer_range(Some(0), None)),
-            (
-                "state",
-                schema::enumeration(&["creating", "ready", "retiring", "quarantined"]),
-            ),
+            ("state", schema::enumeration(&["creating", "ready", "retiring", "quarantined"])),
         ],
         &[
             "deviceId",

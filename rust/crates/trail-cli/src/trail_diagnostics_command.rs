@@ -28,4 +28,3 @@ impl DiagnosticsExportCommand {
             .parses::<Self>()
     }
 }
-

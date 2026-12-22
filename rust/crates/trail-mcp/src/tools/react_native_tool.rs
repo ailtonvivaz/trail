@@ -37,10 +37,7 @@ fn target_schema() -> Value {
             (
                 "capabilities",
                 schema::object(
-                    &[
-                        ("nativePageReloads", schema::boolean()),
-                        ("supportsMultipleDebuggers", schema::boolean()),
-                    ],
+                    &[("nativePageReloads", schema::boolean()), ("supportsMultipleDebuggers", schema::boolean())],
                     &["supportsMultipleDebuggers", "nativePageReloads"],
                 ),
             ),

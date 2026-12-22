@@ -47,15 +47,8 @@ impl TryFrom<LinkFields> for SavedDeepLink {
     type Error = TrailError;
 
     fn try_from(fields: LinkFields) -> TrailResult<Self> {
-        let url = absolute_url_string(&fields.url)
-            .ok_or_else(|| SavedDeepLinkContract::invalid("url"))?;
-        Self::new(
-            fields.id,
-            fields.application_id,
-            fields.name,
-            url,
-            fields.created_at,
-        )
+        let url = absolute_url_string(&fields.url).ok_or_else(|| SavedDeepLinkContract::invalid("url"))?;
+        Self::new(fields.id, fields.application_id, fields.name, url, fields.created_at)
     }
 }
 
@@ -85,13 +78,7 @@ impl SavedDeepLink {
         SavedDeepLinkContract::validate_id(&id)?;
         SavedDeepLinkContract::validate_name(&name)?;
         SavedDeepLinkContract::validate_url(&url)?;
-        Ok(Self {
-            id,
-            application_id,
-            name,
-            url,
-            created_at,
-        })
+        Ok(Self { id, application_id, name, url, created_at })
     }
 }
 
@@ -134,10 +121,7 @@ impl SavedDeepLinkCollection {
                 return Err(SavedDeepLinkContract::invalid("links.id"));
             }
         }
-        Ok(Self {
-            application_id,
-            links,
-        })
+        Ok(Self { application_id, links })
     }
 }
 
@@ -145,20 +129,14 @@ pub struct SavedDeepLinkContract;
 
 impl SavedDeepLinkContract {
     pub fn validate_application_id(value: &str) -> TrailResult<()> {
-        let valid = Self::canonical(
-            value,
-            SavedDeepLinkLimits::MAXIMUM_APPLICATION_ID_BYTE_COUNT,
-        ) && !value
-            .chars()
-            .any(|c| is_blank_scalar(c) || is_control_scalar(c));
+        let valid = Self::canonical(value, SavedDeepLinkLimits::MAXIMUM_APPLICATION_ID_BYTE_COUNT)
+            && !value.chars().any(|c| is_blank_scalar(c) || is_control_scalar(c));
         Self::require(valid, "applicationId")
     }
 
     pub fn validate_id(value: &str) -> TrailResult<()> {
         let valid = Self::canonical(value, SavedDeepLinkLimits::MAXIMUM_ID_BYTE_COUNT)
-            && value
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+            && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
         Self::require(valid, "id")
     }
 
@@ -170,29 +148,17 @@ impl SavedDeepLinkContract {
 
     pub fn validate_url(value: &str) -> TrailResult<()> {
         let valid = Self::canonical(value, SavedDeepLinkLimits::MAXIMUM_URL_BYTE_COUNT)
-            && value
-                .split_once(':')
-                .is_some_and(|(scheme, _)| Self::valid_scheme(scheme))
-            && !value
-                .chars()
-                .any(|c| is_blank_scalar(c) || is_control_scalar(c));
+            && value.split_once(':').is_some_and(|(scheme, _)| Self::valid_scheme(scheme))
+            && !value.chars().any(|c| is_blank_scalar(c) || is_control_scalar(c));
         Self::require(valid, "url")
     }
 
     pub fn invalid(field: &str) -> TrailError {
-        TrailError::new(
-            TrailErrorCode::InvalidArgument,
-            "The saved deep link is invalid.",
-        )
-        .detail("field", field)
+        TrailError::new(TrailErrorCode::InvalidArgument, "The saved deep link is invalid.").detail("field", field)
     }
 
     fn require(valid: bool, field: &str) -> TrailResult<()> {
-        if valid {
-            Ok(())
-        } else {
-            Err(Self::invalid(field))
-        }
+        if valid { Ok(()) } else { Err(Self::invalid(field)) }
     }
 
     fn canonical(value: &str, maximum_byte_count: usize) -> bool {
@@ -281,19 +247,13 @@ fn needs_encoding(authority: Option<&str>, tail: &str) -> bool {
         || extra_hash
         || broken_escape(tail)
         || path.chars().any(|c| c != '%' && !is_path_character(c))
-        || query
-            .chars()
-            .chain(fragment.unwrap_or_default().chars())
-            .any(|c| c != '%' && !is_query_character(c))
+        || query.chars().chain(fragment.unwrap_or_default().chars()).any(|c| c != '%' && !is_query_character(c))
 }
 
 fn broken_escape(text: &str) -> bool {
     let bytes = text.as_bytes();
     bytes.iter().enumerate().any(|(index, &byte)| {
-        byte == b'%'
-            && !bytes
-                .get(index + 1..index + 3)
-                .is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit))
+        byte == b'%' && !bytes.get(index + 1..index + 3).is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit))
     })
 }
 
@@ -333,22 +293,16 @@ fn push_authority(out: &mut String, authority: &str, encodes: bool) -> Option<()
         }
     };
     if port.is_some_and(|port| !port.bytes().all(|b| b.is_ascii_digit()))
-        || host
-            .chars()
-            .any(|c| is_blank_scalar(c) || is_control_scalar(c))
+        || host.chars().any(|c| is_blank_scalar(c) || is_control_scalar(c))
     {
         return None;
     }
     if let Some(user) = user {
-        push_encoded(out, user, encodes, |c| {
-            c.is_ascii_alphanumeric() || "-._~!$&'()*+,;=:".contains(c)
-        });
+        push_encoded(out, user, encodes, |c| c.is_ascii_alphanumeric() || "-._~!$&'()*+,;=:".contains(c));
         out.push('@');
     }
     if host.is_ascii() {
-        push_encoded(out, host, encodes, |c| {
-            c.is_ascii_alphanumeric() || "-._~!$&'()*+,;=:[]".contains(c)
-        });
+        push_encoded(out, host, encodes, |c| c.is_ascii_alphanumeric() || "-._~!$&'()*+,;=:[]".contains(c));
     } else {
         for (index, label) in host.split('.').enumerate() {
             if index > 0 {
@@ -375,11 +329,7 @@ fn punycode(label: &str) -> Option<String> {
     const T_MIN: u32 = 1;
     const T_MAX: u32 = 26;
     let digit = |value: u32| -> char {
-        let byte = if value < 26 {
-            b'a' + value as u8
-        } else {
-            b'0' + (value - 26) as u8
-        };
+        let byte = if value < 26 { b'a' + value as u8 } else { b'0' + (value - 26) as u8 };
         char::from(byte)
     };
     let code_points: Vec<u32> = label.chars().map(u32::from).collect();

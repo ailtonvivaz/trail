@@ -3,9 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::support::is_control_scalar;
-use super::{
-    ElementQuery, InputLimits, PerceptionRole, ScreenRect, TrailClientError, TrailClientErrorCode,
-};
+use super::{ElementQuery, InputLimits, PerceptionRole, ScreenRect, TrailClientError, TrailClientErrorCode};
 
 crate::wire_enum! {
     /// How an element query found its element: its exact text, or the tolerant fallback (trimmed,
@@ -71,11 +69,7 @@ impl TryFrom<ConditionSource> for ElementWaitCondition {
 }
 
 impl ElementWaitCondition {
-    pub fn new(
-        query: ElementQuery,
-        until: ElementWaitUntil,
-        text: Option<String>,
-    ) -> Result<Self, TrailClientError> {
+    pub fn new(query: ElementQuery, until: ElementWaitUntil, text: Option<String>) -> Result<Self, TrailClientError> {
         if until == ElementWaitUntil::HasText {
             let valid = text.as_deref().is_some_and(|text| {
                 !text.is_empty()

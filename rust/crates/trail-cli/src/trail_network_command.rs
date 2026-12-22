@@ -44,9 +44,7 @@ arguments! {
 
 impl NetworkTrafficStartCommand {
     pub fn command() -> Command {
-        Command::new("start")
-            .about("Start or reattach Network traffic for one application.")
-            .parses::<Self>()
+        Command::new("start").about("Start or reattach Network traffic for one application.").parses::<Self>()
     }
 }
 
@@ -59,9 +57,7 @@ arguments! {
 
 impl NetworkTrafficStatusCommand {
     pub fn command() -> Command {
-        Command::new("status")
-            .about("Read the live Network traffic state for one device.")
-            .parses::<Self>()
+        Command::new("status").about("Read the live Network traffic state for one device.").parses::<Self>()
     }
 }
 
@@ -74,9 +70,7 @@ arguments! {
 
 impl NetworkTrafficStopCommand {
     pub fn command() -> Command {
-        Command::new("stop")
-            .about("Stop Network traffic and release its device Session.")
-            .parses::<Self>()
+        Command::new("stop").about("Stop Network traffic and release its device Session.").parses::<Self>()
     }
 }
 
@@ -110,9 +104,7 @@ arguments! {
 
 impl NetworkConfigureCommand {
     pub fn command() -> Command {
-        Command::new("configure")
-            .about("Configure proxy injection for an application on one device.")
-            .parses::<Self>()
+        Command::new("configure").about("Configure proxy injection for an application on one device.").parses::<Self>()
     }
 }
 
@@ -125,9 +117,7 @@ arguments! {
 
 impl NetworkClearCommand {
     pub fn command() -> Command {
-        Command::new("clear")
-            .about("Disable Network proxy injection on one device.")
-            .parses::<Self>()
+        Command::new("clear").about("Disable Network proxy injection on one device.").parses::<Self>()
     }
 }
 
@@ -142,9 +132,6 @@ arguments! {
 
 impl NetworkProbeCommand {
     pub fn command() -> Command {
-        Command::new("probe")
-            .about("Verify that Network hooks are active in an application process.")
-            .parses::<Self>()
+        Command::new("probe").about("Verify that Network hooks are active in an application process.").parses::<Self>()
     }
 }
-

@@ -12,10 +12,9 @@ fn failure(failure: ChannelFailure) -> TrailClientError {
         ChannelFailure::Closed => {
             TrailClientError::new(TrailClientErrorCode::Cancelled, "The Session hold was cancelled.")
         }
-        ChannelFailure::Handshake(401) => TrailClientError::new(
-            TrailClientErrorCode::Unauthenticated,
-            "The daemon rejected the current credential.",
-        ),
+        ChannelFailure::Handshake(401) => {
+            TrailClientError::new(TrailClientErrorCode::Unauthenticated, "The daemon rejected the current credential.")
+        }
         ChannelFailure::Handshake(_) | ChannelFailure::Transport => {
             TrailClientError::new(TrailClientErrorCode::DaemonUnavailable, "The Session hold connection failed.")
                 .retryable(true)

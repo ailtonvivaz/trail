@@ -14,12 +14,10 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use trail_application::ApplicationContextObservationStream;
 use trail_base::{
-    Buffering, ContinuousRuntimeClock, EventSender, SharedClock, ThrowingEventSender, ThrowingEventStream,
-    TrailError, TrailErrorCode, TrailResult, Yielded, event_stream, throwing_event_stream,
+    Buffering, ContinuousRuntimeClock, EventSender, SharedClock, ThrowingEventSender, ThrowingEventStream, TrailError,
+    TrailErrorCode, TrailResult, Yielded, event_stream, throwing_event_stream,
 };
-use trail_runtime::{
-    ApplicationContextFields, ApplicationContextObservation, ApplicationRunState, ApplicationSurface,
-};
+use trail_runtime::{ApplicationContextFields, ApplicationContextObservation, ApplicationRunState, ApplicationSurface};
 
 use crate::command::{AndroidCommand, CommandResult, CommandRunner, CommandTermination, SharedCommandRunner};
 use crate::device_user::AndroidDeviceUserResolver;
@@ -36,10 +34,7 @@ pub struct AndroidApplicationContextEventStream {
 }
 
 impl AndroidApplicationContextEventStream {
-    pub fn new(
-        lines: ThrowingEventStream<String, TrailError>,
-        cancel: impl Fn() + Send + Sync + 'static,
-    ) -> Self {
+    pub fn new(lines: ThrowingEventStream<String, TrailError>, cancel: impl Fn() + Send + Sync + 'static) -> Self {
         Self { lines, cancel: Arc::new(cancel) }
     }
 
@@ -100,12 +95,7 @@ impl AndroidApplicationContextEventStreamOpening for AndroidSubprocessApplicatio
 }
 
 impl AndroidSubprocessApplicationContextEventStreamOpener {
-    async fn follow(
-        self,
-        command: AndroidCommand,
-        sender: ThrowingEventSender<String, TrailError>,
-        stop: Arc<Notify>,
-    ) {
+    async fn follow(self, command: AndroidCommand, sender: ThrowingEventSender<String, TrailError>, stop: Arc<Notify>) {
         let outcome = tokio::select! {
             outcome = self.read(&command, &sender) => outcome,
             // The child is dropped with the read, which kills it.
@@ -124,12 +114,9 @@ impl AndroidSubprocessApplicationContextEventStreamOpener {
     ) -> TrailResult<()> {
         let name = &self.stream_name;
         let failed = |error: std::io::Error| {
-            TrailError::new(
-                TrailErrorCode::HostTransportUnavailable,
-                format!("The {name} event stream failed."),
-            )
-            .retryable(true)
-            .detail("causeType", error.kind().to_string())
+            TrailError::new(TrailErrorCode::HostTransportUnavailable, format!("The {name} event stream failed."))
+                .retryable(true)
+                .detail("causeType", error.kind().to_string())
         };
         let mut child = tokio::process::Command::new(&command.executable)
             .args(&command.arguments)
@@ -168,10 +155,9 @@ impl AndroidSubprocessApplicationContextEventStreamOpener {
         if status.success() {
             return Ok(());
         }
-        let termination = status.code().map_or_else(
-            || format!("signaled({})", crate::command::signal(status)),
-            |code| format!("exited({code})"),
-        );
+        let termination = status
+            .code()
+            .map_or_else(|| format!("signaled({})", crate::command::signal(status)), |code| format!("exited({code})"));
         Err(TrailError::new(
             TrailErrorCode::HostTransportUnavailable,
             format!("The {name} event stream ended unexpectedly."),
@@ -380,9 +366,7 @@ impl AndroidApplicationContextProvider {
     }
 
     pub async fn reconcile(&self) -> TrailResult<ApplicationContextObservation> {
-        let result = self
-            .run(vec!["shell".to_owned(), Self::reconcile_script()])
-            .await?;
+        let result = self.run(vec!["shell".to_owned(), Self::reconcile_script()]).await?;
         if !result.termination.succeeded() {
             return Err(TrailError::new(
                 TrailErrorCode::HostTransportUnavailable,
@@ -465,9 +449,7 @@ impl AndroidApplicationContextProvider {
             .retryable(true)
             .detail("termination", describe(result.termination)));
         }
-        let Some(resolved) =
-            AndroidActivityManagerLineParser::launcher_application_id(&result.standard_output)
-        else {
+        let Some(resolved) = AndroidActivityManagerLineParser::launcher_application_id(&result.standard_output) else {
             return Err(TrailError::new(
                 TrailErrorCode::HostTransportUnavailable,
                 "The Android Home application could not be identified.",
@@ -640,14 +622,12 @@ fn expression(pattern: &str) -> Regex {
 static START: LazyLock<Regex> =
     LazyLock::new(|| expression(r"START u0 \{[^}]*\bcmp=([A-Za-z0-9._]+)\/([A-Za-z0-9._$]*)"));
 static HOME: LazyLock<Regex> = LazyLock::new(|| expression(r"cat=\[android\.intent\.category\.HOME\]"));
-static DISPLAYED: LazyLock<Regex> =
-    LazyLock::new(|| expression(r"Displayed ([A-Za-z0-9._]+)\/([A-Za-z0-9._$]*)"));
+static DISPLAYED: LazyLock<Regex> = LazyLock::new(|| expression(r"Displayed ([A-Za-z0-9._]+)\/([A-Za-z0-9._$]*)"));
 static START_PROCESS: LazyLock<Regex> =
     LazyLock::new(|| expression(r"Start proc \d+:([A-Za-z0-9._]+)(?::[A-Za-z0-9._]+)?\/"));
 static KILLING: LazyLock<Regex> = LazyLock::new(|| expression(r"Killing (\d+):([A-Za-z0-9._]+)\/"));
-static DIED: LazyLock<Regex> = LazyLock::new(|| {
-    expression(r"Force removing ActivityRecord\{(\S+)\s+u\d+\s+([A-Za-z0-9._]+)\/")
-});
+static DIED: LazyLock<Regex> =
+    LazyLock::new(|| expression(r"Force removing ActivityRecord\{(\S+)\s+u\d+\s+([A-Za-z0-9._]+)\/"));
 static RESUMED: LazyLock<Regex> = LazyLock::new(|| {
     expression(
         r"(?:topResumedActivity|mResumedActivity|ResumedActivity)\s*[:=]\s*ActivityRecord\{([^\s]+)\s+u\d+\s+([^\s/]+)\/[^\s}]*",

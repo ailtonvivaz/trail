@@ -44,19 +44,14 @@ fn env(name: &str) -> String {
 }
 
 fn load(path: &Path, schemas: &mut BTreeMap<String, Yaml>) {
-    let text =
-        std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    let documents = YamlLoader::load_from_str(&text)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let text = std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let documents = YamlLoader::load_from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     let found = documents[0]["components"]["schemas"]
         .as_hash()
         .unwrap_or_else(|| panic!("{}: no components.schemas", path.display()));
     for (name, schema) in found {
         let name = name.as_str().expect("schema name").to_owned();
-        assert!(
-            schemas.insert(name.clone(), schema.clone()).is_none(),
-            "schema {name} is declared twice"
-        );
+        assert!(schemas.insert(name.clone(), schema.clone()).is_none(), "schema {name} is declared twice");
     }
 }
 
@@ -182,10 +177,7 @@ impl<'a> Generator<'a> {
             if additional.as_bool() == Some(true) || free {
                 return Definition::Alias(Type::Map(Box::new(Type::Json)));
             }
-            return Definition::Struct {
-                fields: Vec::new(),
-                strict: additional.as_bool() == Some(false),
-            };
+            return Definition::Struct { fields: Vec::new(), strict: additional.as_bool() == Some(false) };
         }
         Definition::Alias(self.type_of(&format!("{name}Item"), schema))
     }
@@ -207,9 +199,7 @@ impl<'a> Generator<'a> {
             Some("boolean") => Type::Bool,
             Some("number") => Type::F64,
             Some("integer") => integer(schema),
-            Some("array") => Type::List(Box::new(
-                self.type_of(&format!("{name}Item"), &schema["items"]),
-            )),
+            Some("array") => Type::List(Box::new(self.type_of(&format!("{name}Item"), &schema["items"]))),
             Some("object") => {
                 let additional = &schema["additionalProperties"];
                 if schema["properties"].as_hash().is_some() || additional.as_bool() == Some(false) {
@@ -246,11 +236,7 @@ impl<'a> Generator<'a> {
     /// Flattens an object schema, following `allOf`; a later declaration of a property replaces an
     /// earlier one.
     fn object(&self, name: &str, schema: &'a Yaml) -> Object<'a> {
-        let mut object = Object {
-            properties: Vec::new(),
-            required: BTreeSet::new(),
-            strict: false,
-        };
+        let mut object = Object { properties: Vec::new(), required: BTreeSet::new(), strict: false };
         self.merge(name, schema, &mut object);
         object
     }
@@ -276,8 +262,7 @@ impl<'a> Generator<'a> {
             }
         }
         for required in schema["required"].as_vec().into_iter().flatten() {
-            into.required
-                .insert(required.as_str().expect("required name").to_owned());
+            into.required.insert(required.as_str().expect("required name").to_owned());
         }
         into.strict |= schema["additionalProperties"].as_bool() == Some(false);
     }
@@ -309,10 +294,7 @@ impl<'a> Generator<'a> {
             };
             let optional = nullable || !object.required.contains(&property.json);
             if let Some(constant) = &constant {
-                self.validators.insert(
-                    validator_name(constant, optional),
-                    (constant.clone(), optional),
-                );
+                self.validators.insert(validator_name(constant, optional), (constant.clone(), optional));
             }
             let base = field_name(&property.json);
             let mut rust = base.clone();
@@ -329,19 +311,9 @@ impl<'a> Generator<'a> {
                 };
                 doc = Some(doc.map_or(line.clone(), |doc| format!("{doc}\n\n{line}")));
             }
-            fields.push(Field {
-                json: property.json,
-                rust,
-                ty,
-                optional,
-                constant,
-                doc,
-            });
+            fields.push(Field { json: property.json, rust, ty, optional, constant, doc });
         }
-        Definition::Struct {
-            fields,
-            strict: object.strict,
-        }
+        Definition::Struct { fields, strict: object.strict }
     }
 
     /// An untagged enum is exact only when every alternative rejects foreign keys. Otherwise the
@@ -351,17 +323,11 @@ impl<'a> Generator<'a> {
         let targets: Vec<String> = alternatives
             .iter()
             .map(|alternative| {
-                reference(alternative)
-                    .unwrap_or_else(|| panic!("{name}: oneOf alternative is not a $ref"))
+                reference(alternative).unwrap_or_else(|| panic!("{name}: oneOf alternative is not a $ref"))
             })
             .collect();
         if targets.iter().all(|target| self.is_strict(target)) {
-            Definition::Union(
-                targets
-                    .into_iter()
-                    .map(|target| (target.clone(), target))
-                    .collect(),
-            )
+            Definition::Union(targets.into_iter().map(|target| (target.clone(), target)).collect())
         } else {
             Definition::Alias(Type::Json)
         }
@@ -387,12 +353,10 @@ impl<'a> Generator<'a> {
             return false;
         }
         match self.definitions.get(name).map(|(_, definition)| definition) {
-            Some(Definition::Struct { fields, .. }) => fields
-                .iter()
-                .any(|field| self.holds(&field.ty, target, seen)),
-            Some(Definition::Union(variants)) => variants
-                .iter()
-                .any(|(_, ty)| self.holds(&Type::Named(ty.clone()), target, seen)),
+            Some(Definition::Struct { fields, .. }) => fields.iter().any(|field| self.holds(&field.ty, target, seen)),
+            Some(Definition::Union(variants)) => {
+                variants.iter().any(|(_, ty)| self.holds(&Type::Named(ty.clone()), target, seen))
+            }
             Some(Definition::Alias(ty)) => self.holds(ty, target, seen),
             _ => false,
         }
@@ -445,9 +409,7 @@ impl<'a> Generator<'a> {
     }
 
     fn write_struct(&self, out: &mut String, name: &str, fields: &[Field], strict: bool) {
-        out.push_str(
-            "#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]\n",
-        );
+        out.push_str("#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]\n");
         if strict {
             out.push_str("#[serde(deny_unknown_fields)]\n");
         }
@@ -485,14 +447,10 @@ impl<'a> Generator<'a> {
     }
 
     fn write_validators(&self, out: &mut String) {
-        out.push_str(
-            "/// Decoders that reject anything but a property's `const`.\nmod constants {\n",
-        );
+        out.push_str("/// Decoders that reject anything but a property's `const`.\nmod constants {\n");
         for (name, (constant, optional)) in &self.validators {
             let (ty, expect, value) = match constant {
-                Const::Text(value) => {
-                    ("::std::string::String", "expect_text", format!("{value:?}"))
-                }
+                Const::Text(value) => ("::std::string::String", "expect_text", format!("{value:?}")),
                 Const::Integer(value) => ("i64", "expect_integer", value.to_string()),
             };
             let (ty, body) = if *optional {
@@ -546,9 +504,7 @@ fn enumeration(name: &str, values: &[Yaml]) -> Definition {
     let variants = values
         .iter()
         .map(|value| {
-            let value = value
-                .as_str()
-                .unwrap_or_else(|| panic!("{name}: enum value is not a string"));
+            let value = value.as_str().unwrap_or_else(|| panic!("{name}: enum value is not a string"));
             let base = pascal(value);
             let mut variant = base.clone();
             let mut suffix = 2;
@@ -591,9 +547,7 @@ fn field_name(json: &str) -> String {
         }
         if c.is_ascii_uppercase() && index > 0 {
             let previous = characters[index - 1];
-            let next_is_lower = characters
-                .get(index + 1)
-                .is_some_and(char::is_ascii_lowercase);
+            let next_is_lower = characters.get(index + 1).is_some_and(char::is_ascii_lowercase);
             if previous.is_ascii_lowercase()
                 || previous.is_ascii_digit()
                 || (previous.is_ascii_uppercase() && next_is_lower)
@@ -609,11 +563,10 @@ fn field_name(json: &str) -> String {
     match name.as_str() {
         // Keywords that cannot be raw identifiers.
         "self" | "super" | "crate" | "_" => name.push('_'),
-        "as" | "async" | "await" | "break" | "const" | "continue" | "dyn" | "else" | "enum"
-        | "extern" | "false" | "fn" | "for" | "gen" | "if" | "impl" | "in" | "let" | "loop"
-        | "match" | "mod" | "move" | "mut" | "pub" | "ref" | "return" | "static" | "struct"
-        | "trait" | "true" | "type" | "unsafe" | "use" | "where" | "while" | "abstract"
-        | "become" | "box" | "do" | "final" | "macro" | "override" | "priv" | "try" | "typeof"
+        "as" | "async" | "await" | "break" | "const" | "continue" | "dyn" | "else" | "enum" | "extern" | "false"
+        | "fn" | "for" | "gen" | "if" | "impl" | "in" | "let" | "loop" | "match" | "mod" | "move" | "mut" | "pub"
+        | "ref" | "return" | "static" | "struct" | "trait" | "true" | "type" | "unsafe" | "use" | "where" | "while"
+        | "abstract" | "become" | "box" | "do" | "final" | "macro" | "override" | "priv" | "try" | "typeof"
         | "unsized" | "virtual" | "yield" => name.insert_str(0, "r#"),
         _ => {}
     }
@@ -626,11 +579,7 @@ fn validator_name(constant: &Const, optional: bool) -> String {
         Const::Integer(value) => format!("integer_{value}"),
     };
     let value = value.replace("r#", "");
-    if optional {
-        format!("optional_{value}")
-    } else {
-        value
-    }
+    if optional { format!("optional_{value}") } else { value }
 }
 
 fn render(ty: &Type) -> String {
@@ -644,10 +593,7 @@ fn render(ty: &Type) -> String {
         Type::Json => "::serde_json::Value".into(),
         Type::Named(name) => name.clone(),
         Type::List(inner) => format!("::std::vec::Vec<{}>", render(inner)),
-        Type::Map(inner) => format!(
-            "::std::collections::BTreeMap<::std::string::String, {}>",
-            render(inner)
-        ),
+        Type::Map(inner) => format!("::std::collections::BTreeMap<::std::string::String, {}>", render(inner)),
     }
 }
 

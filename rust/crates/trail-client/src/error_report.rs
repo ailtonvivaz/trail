@@ -28,16 +28,42 @@ pub struct TrailErrorReport {
 
 /// Keys that carry caller-supplied text, selectors, credentials, or raw process output.
 const SENSITIVE_KEYS: [&str; 20] = [
-    "pin", "selector", "value", "snapshotValue", "character", "unsupportedCharacter", "credential",
-    "requestedValue", "rawValue", "header", "environment", "rpcMessage", "stderr", "labels", "metadata",
-    "shown", "acceptedValues", "detail", "diagnostic", "displayName",
+    "pin",
+    "selector",
+    "value",
+    "snapshotValue",
+    "character",
+    "unsupportedCharacter",
+    "credential",
+    "requestedValue",
+    "rawValue",
+    "header",
+    "environment",
+    "rpcMessage",
+    "stderr",
+    "labels",
+    "metadata",
+    "shown",
+    "acceptedValues",
+    "detail",
+    "diagnostic",
+    "displayName",
 ];
 const SENSITIVE_KEY_CACHE: &str = "cacheKey";
 
 /// A key containing one of these fragments is sensitive whatever its exact spelling.
 const SENSITIVE_FRAGMENTS: [&str; 11] = [
-    "text", "secret", "token", "password", "passcode", "credential", "cookie", "authorization", "query",
-    "selector", "typed",
+    "text",
+    "secret",
+    "token",
+    "password",
+    "passcode",
+    "credential",
+    "cookie",
+    "authorization",
+    "query",
+    "selector",
+    "typed",
 ];
 
 impl TrailErrorReport {

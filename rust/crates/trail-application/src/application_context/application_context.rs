@@ -8,32 +8,26 @@ use async_trait::async_trait;
 use futures_util::future::{BoxFuture, FutureExt, Shared};
 use tokio::task::{AbortHandle, JoinError};
 use trail_base::{
-    EventStream, OnDrop, RetryBackoff, SharedClock, TrailError, TrailErrorCode, TrailErrorDetail,
-    TrailResult,
+    EventStream, OnDrop, RetryBackoff, SharedClock, TrailError, TrailErrorCode, TrailErrorDetail, TrailResult,
 };
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
-    ApplicationContextObservation, ApplicationPresenceExt, ApplicationPresenceReducer,
-    ApplicationPresenceSnapshot, ApplicationSelectionKey, ApplicationSurface, ApplicationTarget,
-    DeviceSessionConnection,
+    ApplicationContextObservation, ApplicationPresenceExt, ApplicationPresenceReducer, ApplicationPresenceSnapshot,
+    ApplicationSelectionKey, ApplicationSurface, ApplicationTarget, DeviceSessionConnection,
 };
 
 use super::application_context_demand::ApplicationContextDemand;
-use super::application_context_snapshot_stream::{
-    ApplicationContextSnapshotHub, ApplicationContextSnapshotStream,
-};
+use super::application_context_snapshot_stream::{ApplicationContextSnapshotHub, ApplicationContextSnapshotStream};
 
 static LOG: Logger = Logger::new(Area::Runtime, "application-context");
 
 /// Platform events of the application context; the first error ends it.
-pub type ApplicationContextObservationStream =
-    EventStream<TrailResult<ApplicationContextObservation>>;
+pub type ApplicationContextObservationStream = EventStream<TrailResult<ApplicationContextObservation>>;
 
 #[async_trait]
 pub trait ApplicationContextConnection: DeviceSessionConnection {
     /// Hot platform events. Ending or failing marks the context degraded until reconciliation.
-    async fn observe_application_context(&self)
-    -> TrailResult<ApplicationContextObservationStream>;
+    async fn observe_application_context(&self) -> TrailResult<ApplicationContextObservationStream>;
 
     /// Authoritative bootstrap/recovery read. It is never part of a healthy action hot path.
     async fn reconcile_application_context(&self) -> TrailResult<ApplicationContextObservation>;
@@ -62,13 +56,7 @@ pub enum ApplicationContextHealth {
 }
 
 impl ApplicationContextHealth {
-    pub const ALL: [Self; 5] = [
-        Self::Starting,
-        Self::Healthy,
-        Self::Recovering,
-        Self::PullOnly,
-        Self::Stopped,
-    ];
+    pub const ALL: [Self; 5] = [Self::Starting, Self::Healthy, Self::Recovering, Self::PullOnly, Self::Stopped];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -168,14 +156,10 @@ impl ReconcileFailure {
 }
 
 fn cancelled() -> TrailError {
-    TrailError::new(
-        TrailErrorCode::Cancelled,
-        "The application context stopped.",
-    )
+    TrailError::new(TrailErrorCode::Cancelled, "The application context stopped.")
 }
 
-type Reconciliation =
-    Shared<BoxFuture<'static, Result<ApplicationContextObservation, Option<TrailError>>>>;
+type Reconciliation = Shared<BoxFuture<'static, Result<ApplicationContextObservation, Option<TrailError>>>>;
 
 struct Recovery {
     id: u64,
@@ -199,10 +183,7 @@ impl Drain {
                 if let Err(error) = joined
                     && error.is_panic()
                 {
-                    LOG.fault(
-                        "Application context task panicked",
-                        &[("error", LogValue::private(error))],
-                    );
+                    LOG.fault("Application context task panicked", &[("error", LogValue::private(error))]);
                 }
             })
             .boxed()
@@ -324,10 +305,7 @@ impl SessionApplicationContext {
                 return Ok(());
             }
         }
-        self.0
-            .connection
-            .use_application_context_demand(self.0.snapshot_hub.demand())
-            .await;
+        self.0.connection.use_application_context_demand(self.0.snapshot_hub.demand()).await;
         match self.reconcile(false).await {
             Ok(initial) => self.apply(initial, ObservationSource::Pull),
             Err(ReconcileFailure::Cancelled) => return Err(cancelled()),
@@ -349,20 +327,12 @@ impl SessionApplicationContext {
         self.select_for(target, &ApplicationSelectionKey::Shared)
     }
 
-    pub fn select_for(
-        &self,
-        target: &ApplicationTarget,
-        key: &ApplicationSelectionKey,
-    ) -> TrailResult<String> {
+    pub fn select_for(&self, target: &ApplicationTarget, key: &ApplicationSelectionKey) -> TrailResult<String> {
         let mut state = self.lock();
         match target {
             ApplicationTarget::Identifier(identifier) => {
                 state.selections.insert(key.clone(), identifier.clone());
-                if state
-                    .pending_foreground
-                    .as_ref()
-                    .is_some_and(|(pending, _)| pending != identifier)
-                {
+                if state.pending_foreground.as_ref().is_some_and(|(pending, _)| pending != identifier) {
                     state.pending_foreground = None;
                 }
                 if *key == ApplicationSelectionKey::Shared
@@ -398,13 +368,8 @@ impl SessionApplicationContext {
     /// observed in front before the deadline; a system surface over it (a permission dialog) keeps
     /// it hidden, which is not a failure of the launch. A failed pull is recorded like the
     /// heartbeat's.
-    pub async fn await_foreground(
-        &self,
-        application_id: &str,
-        timeout_nanoseconds: u64,
-    ) -> TrailResult<bool> {
-        self.await_foreground_polling(application_id, timeout_nanoseconds, 100_000_000)
-            .await
+    pub async fn await_foreground(&self, application_id: &str, timeout_nanoseconds: u64) -> TrailResult<bool> {
+        self.await_foreground_polling(application_id, timeout_nanoseconds, 100_000_000).await
     }
 
     pub async fn await_foreground_polling(
@@ -418,17 +383,10 @@ impl SessionApplicationContext {
         loop {
             {
                 let mut state = self.lock();
-                let in_front = state
-                    .observation
-                    .as_ref()
-                    .and_then(|o| o.surface.foreground_application_id())
+                let in_front = state.observation.as_ref().and_then(|o| o.surface.foreground_application_id())
                     == Some(application_id);
                 if in_front {
-                    if state
-                        .pending_foreground
-                        .as_ref()
-                        .is_some_and(|(pending, _)| pending == application_id)
-                    {
+                    if state.pending_foreground.as_ref().is_some_and(|(pending, _)| pending == application_id) {
                         state.pending_foreground = None;
                     }
                     return Ok(true);
@@ -436,16 +394,12 @@ impl SessionApplicationContext {
                 if state.stopped || clock.now() >= deadline {
                     state.pending_foreground = Some((
                         application_id.to_owned(),
-                        clock
-                            .now()
-                            .saturating_add(Self::PENDING_FOREGROUND_GRACE_NANOSECONDS),
+                        clock.now().saturating_add(Self::PENDING_FOREGROUND_GRACE_NANOSECONDS),
                     ));
                     return Ok(false);
                 }
             }
-            clock
-                .sleep_until(clock.now().saturating_add(poll_nanoseconds).min(deadline))
-                .await;
+            clock.sleep_until(clock.now().saturating_add(poll_nanoseconds).min(deadline)).await;
             match self.reconcile(false).await {
                 Ok(observation) => self.apply(observation, ObservationSource::Pull),
                 Err(ReconcileFailure::Cancelled) => return Err(cancelled()),
@@ -461,40 +415,26 @@ impl SessionApplicationContext {
     /// Drops the selection of `key` when it is `application_id`.
     pub fn clear_selection_for(&self, application_id: &str, key: &ApplicationSelectionKey) {
         let mut state = self.lock();
-        if state
-            .pending_foreground
-            .as_ref()
-            .is_some_and(|(pending, _)| pending == application_id)
-        {
+        if state.pending_foreground.as_ref().is_some_and(|(pending, _)| pending == application_id) {
             state.pending_foreground = None;
         }
         if state.selections.get(key).map(String::as_str) != Some(application_id) {
             return;
         }
         state.selections.remove(key);
-        let targeted = state
-            .application_presence
-            .as_ref()
-            .and_then(|p| p.target_application_id.as_deref())
+        let targeted = state.application_presence.as_ref().and_then(|p| p.target_application_id.as_deref())
             == Some(application_id);
         if *key == ApplicationSelectionKey::Shared
             && targeted
             && let Some(observation) = &state.observation
         {
-            state.application_presence = Some(ApplicationPresenceReducer::reduce(
-                None,
-                state.application_presence.as_ref(),
-                observation,
-            ));
+            state.application_presence =
+                Some(ApplicationPresenceReducer::reduce(None, state.application_presence.as_ref(), observation));
         }
         self.publish_snapshot(&state);
     }
 
-    pub fn require_unchanged(
-        &self,
-        expected_application_id: &str,
-        since_sequence: u64,
-    ) -> TrailResult<()> {
+    pub fn require_unchanged(&self, expected_application_id: &str, since_sequence: u64) -> TrailResult<()> {
         let state = self.lock();
         let Some(observation) = &state.observation else {
             return Err(TrailError::new(
@@ -525,15 +465,10 @@ impl SessionApplicationContext {
     /// one is not yet seen in front, and the heartbeat only reads again seconds later. Leaves no
     /// pending launch behind. Returns whether the app is in front now.
     pub async fn confirm_foreground(&self, application_id: &str) -> bool {
-        self.confirm_foreground_within(application_id, 1_500_000_000)
-            .await
+        self.confirm_foreground_within(application_id, 1_500_000_000).await
     }
 
-    pub async fn confirm_foreground_within(
-        &self,
-        application_id: &str,
-        timeout_nanoseconds: u64,
-    ) -> bool {
+    pub async fn confirm_foreground_within(&self, application_id: &str, timeout_nanoseconds: u64) -> bool {
         let had_pending = {
             let state = self.lock();
             if state.stopped {
@@ -541,18 +476,12 @@ impl SessionApplicationContext {
             }
             state.pending_foreground.is_some()
         };
-        let in_front = match self
-            .await_foreground(application_id, timeout_nanoseconds)
-            .await
-        {
+        let in_front = match self.await_foreground(application_id, timeout_nanoseconds).await {
             Ok(in_front) => in_front,
             Err(error) => {
                 LOG.debug(
                     "Foreground confirmation stopped",
-                    &[
-                        ("applicationId", LogValue::hash(application_id)),
-                        ("error", LogValue::public(error.code)),
-                    ],
+                    &[("applicationId", LogValue::hash(application_id)), ("error", LogValue::public(error.code))],
                 );
                 false
             }
@@ -591,10 +520,7 @@ impl SessionApplicationContext {
                 Some((identifier.to_owned(), observation.sequence))
             })
             .ok_or_else(|| {
-                TrailError::new(
-                    TrailErrorCode::ApplicationNotForeground,
-                    "No foreground application is available.",
-                )
+                TrailError::new(TrailErrorCode::ApplicationNotForeground, "No foreground application is available.")
             })
     }
 
@@ -605,10 +531,7 @@ impl SessionApplicationContext {
     /// pull first: the push stream may still trail a launch that just happened. An app whose launch
     /// confirmation gave up moments ago is still coming up: the read waits for it in front until
     /// the grace deadline instead of refusing (one wait per launch).
-    pub async fn presence_for_reading(
-        &self,
-        application_id: &str,
-    ) -> Option<ApplicationPresenceSnapshot> {
+    pub async fn presence_for_reading(&self, application_id: &str) -> Option<ApplicationPresenceSnapshot> {
         let current = self.presence_of(application_id)?;
         if current.presence.draws_readable_screen() || self.lock().stopped {
             return Some(current);
@@ -624,10 +547,7 @@ impl SessionApplicationContext {
             }
         }
         let refreshed = self.presence_of(application_id);
-        if refreshed
-            .as_ref()
-            .is_some_and(|p| !p.presence.draws_readable_screen())
-        {
+        if refreshed.as_ref().is_some_and(|p| !p.presence.draws_readable_screen()) {
             let pending = {
                 let mut state = self.lock();
                 match &state.pending_foreground {
@@ -646,10 +566,7 @@ impl SessionApplicationContext {
                 if let Err(error) = self.await_foreground(application_id, deadline - now).await {
                     // Only a stopped context reaches here (a failed pull is recorded inside the
                     // wait).
-                    LOG.debug(
-                        "Pending foreground wait stopped",
-                        &[("error", LogValue::public(error.code))],
-                    );
+                    LOG.debug("Pending foreground wait stopped", &[("error", LogValue::public(error.code))]);
                     return self.presence_of(application_id);
                 }
                 // A wait that ran out is this launch's last chance: the next read refuses at once.
@@ -667,11 +584,7 @@ impl SessionApplicationContext {
         {
             return Some(presence.clone());
         }
-        Some(ApplicationPresenceReducer::reduce(
-            Some(application_id),
-            None,
-            observation,
-        ))
+        Some(ApplicationPresenceReducer::reduce(Some(application_id), None, observation))
     }
 
     /// An explicit target may have just been brought forward outside Trail. Only a conflicting or
@@ -685,9 +598,7 @@ impl SessionApplicationContext {
             let state = self.lock();
             let current = self.snapshot_of(&state, key);
             let conflicting = requested.is_some() && requested != current.focused_owner();
-            if state.stopped
-                || !(current.health != ApplicationContextHealth::Healthy || conflicting)
-            {
+            if state.stopped || !(current.health != ApplicationContextHealth::Healthy || conflicting) {
                 return Ok(current);
             }
             state.health != ApplicationContextHealth::Healthy
@@ -712,31 +623,26 @@ impl SessionApplicationContext {
         self.snapshot_of(&self.lock(), key)
     }
 
-    fn snapshot_of(
-        &self,
-        state: &State,
-        key: &ApplicationSelectionKey,
-    ) -> ApplicationContextSnapshot {
+    fn snapshot_of(&self, state: &State, key: &ApplicationSelectionKey) -> ApplicationContextSnapshot {
         let selected = state.selections.get(key);
         let presence = if *key == ApplicationSelectionKey::Shared {
             state.application_presence.clone()
         } else {
-            state.observation.as_ref().map(|observation| {
-                ApplicationPresenceReducer::reduce(selected.map(String::as_str), None, observation)
-            })
+            state
+                .observation
+                .as_ref()
+                .map(|observation| ApplicationPresenceReducer::reduce(selected.map(String::as_str), None, observation))
         };
         let observation = state.observation.as_ref();
         ApplicationContextSnapshot {
             surface: observation.map_or(ApplicationSurface::Unknown, |o| o.surface.clone()),
-            visible_application_ids: observation
-                .map_or_else(Vec::new, |o| o.visible_application_ids.clone()),
+            visible_application_ids: observation.map_or_else(Vec::new, |o| o.visible_application_ids.clone()),
             selected_application_id: selected.cloned(),
             application_presence: presence,
             home_application_id: observation.and_then(|o| o.home_application_id.clone()),
             generation: observation.map(|o| o.generation),
             sequence: observation.map(|o| o.sequence),
-            observed_at_monotonic_nanoseconds: observation
-                .map(|o| o.observed_at_monotonic_nanoseconds),
+            observed_at_monotonic_nanoseconds: observation.map(|o| o.observed_at_monotonic_nanoseconds),
             health: state.health,
             last_failure_code: state.last_failure_code,
             metrics: state.metrics,
@@ -749,14 +655,9 @@ impl SessionApplicationContext {
         self.observe_snapshots_for(&ApplicationSelectionKey::Shared)
     }
 
-    pub fn observe_snapshots_for(
-        &self,
-        key: &ApplicationSelectionKey,
-    ) -> ApplicationContextSnapshotStream {
+    pub fn observe_snapshots_for(&self, key: &ApplicationSelectionKey) -> ApplicationContextSnapshotStream {
         let state = self.lock();
-        self.0
-            .snapshot_hub
-            .subscribe(self.snapshot_of(&state, key), key.clone())
+        self.0.snapshot_hub.subscribe(self.snapshot_of(&state, key), key.clone())
     }
 
     pub fn snapshot_subscriber_count(&self) -> usize {
@@ -785,11 +686,7 @@ impl SessionApplicationContext {
             }
             // The handles stay until every caller can observe the same completed drain: a second
             // concurrent stop must not return merely because the first one already set `stopped`.
-            (
-                state.observer.clone(),
-                state.heartbeat.clone(),
-                state.recovery.as_ref().map(|r| r.result.clone()),
-            )
+            (state.observer.clone(), state.heartbeat.clone(), state.recovery.as_ref().map(|r| r.result.clone()))
         };
         if let Some(observer) = observer {
             observer.done.await;
@@ -805,9 +702,7 @@ impl SessionApplicationContext {
         state.observer = None;
         state.heartbeat = None;
         state.recovery = None;
-        self.0
-            .snapshot_hub
-            .finish(|key| self.snapshot_of(&state, key));
+        self.0.snapshot_hub.finish(|key| self.snapshot_of(&state, key));
     }
 
     async fn consume_events(&self) {
@@ -838,11 +733,8 @@ impl SessionApplicationContext {
     /// state (a pull or an event that went well) brings the delay back to the interval.
     async fn run_heartbeat(&self) {
         let inner = &self.0;
-        let mut degraded_backoff = RetryBackoff::new(
-            inner.degraded_interval_nanoseconds,
-            inner.degraded_ceiling_nanoseconds,
-            0.0,
-        );
+        let mut degraded_backoff =
+            RetryBackoff::new(inner.degraded_interval_nanoseconds, inner.degraded_ceiling_nanoseconds, 0.0);
         let observation_reads = inner.connection.application_context_observation_reads();
         loop {
             let (health, observing, stopped) = {
@@ -888,16 +780,11 @@ impl SessionApplicationContext {
 
     async fn pause(&self, nanoseconds: u64) {
         let clock = &self.0.clock;
-        clock
-            .sleep_until(clock.now().saturating_add(nanoseconds))
-            .await;
+        clock.sleep_until(clock.now().saturating_add(nanoseconds)).await;
     }
 
     /// Reads the context, sharing a read already in flight.
-    async fn reconcile(
-        &self,
-        is_recovery: bool,
-    ) -> Result<ApplicationContextObservation, ReconcileFailure> {
+    async fn reconcile(&self, is_recovery: bool) -> Result<ApplicationContextObservation, ReconcileFailure> {
         let result = {
             let mut state = self.lock();
             match &state.recovery {
@@ -922,11 +809,7 @@ impl SessionApplicationContext {
                     });
                     let abort = handle.abort_handle();
                     let result = handle.map(joined).boxed().shared();
-                    state.recovery = Some(Recovery {
-                        id,
-                        result: result.clone(),
-                        abort,
-                    });
+                    state.recovery = Some(Recovery { id, result: result.clone(), abort });
                     result
                 }
             }
@@ -992,9 +875,7 @@ impl SessionApplicationContext {
     }
 
     fn publish_snapshot(&self, state: &State) {
-        self.0
-            .snapshot_hub
-            .publish(|key| self.snapshot_of(state, key));
+        self.0.snapshot_hub.publish(|key| self.snapshot_of(state, key));
     }
 }
 
@@ -1006,11 +887,8 @@ fn joined(
         Ok(outcome) => outcome.map_err(Some),
         Err(error) if error.is_cancelled() => Err(None),
         Err(error) => Err(Some(
-            TrailError::new(
-                TrailErrorCode::HostTransportUnavailable,
-                "Application context observation failed.",
-            )
-            .detail("errorType", error.to_string()),
+            TrailError::new(TrailErrorCode::HostTransportUnavailable, "Application context observation failed.")
+                .detail("errorType", error.to_string()),
         )),
     }
 }

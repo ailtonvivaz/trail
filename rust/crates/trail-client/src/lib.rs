@@ -7,11 +7,11 @@
 
 mod client;
 mod error;
-pub mod installation;
 pub mod identity;
+pub mod installation;
 pub mod lifecycle;
-pub mod stream;
 pub mod observations;
+pub mod stream;
 pub mod wire;
 
 mod action_batch_variables;
@@ -42,6 +42,7 @@ pub use observations::{
     LocationTripFollow, LocationTripObservationBridge, LocationTripOpened, ScreenGate, TrailLiveConnection,
     TrailObservationPayloadKey, TrailObservationStream, TrailObservationTopic, TrailObserved, TrailObservedReading,
 };
+pub use progress::{TrailProgress, TrailProgressReporter, TrailProgressUpdate};
 pub use stream::{
     EncodedScreenChunk, ScreenPointerContact, ScreenPointerEvent, ScreenPointerPhase, ScreenStream,
     ScreenStreamBinaryCodec, ScreenStreamBinaryLimits, ScreenStreamChunkKind, ScreenStreamCloseReason,
@@ -49,7 +50,6 @@ pub use stream::{
     ScreenStreamEvents, ScreenStreamFormat, ScreenStreamGeometry, ScreenStreamOpened, ScreenStreamProtocol,
     ScreenStreamReady, ScreenStreamReconnect, ScreenStreamStatistics, ScreenTouch,
 };
-pub use progress::{TrailProgress, TrailProgressReporter, TrailProgressUpdate};
 pub use timing::{Format as TimingFormat, Phase as TimingPhase, TrailClientTiming, phase_name};
 pub use wire::{BinaryResponse, DaemonEndpoint, DaemonWire, TrailCallConfirmation};
 

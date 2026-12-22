@@ -2,9 +2,7 @@ use crate::urls;
 use serde::Deserialize;
 use serde_json::Value;
 use std::time::{Duration, UNIX_EPOCH};
-use trail_diagnostics::{
-    JavaScriptLogDetail, JavaScriptStackFrame, LogEntry, LogSeverity, LogSource, LogSourceMerge,
-};
+use trail_diagnostics::{JavaScriptLogDetail, JavaScriptStackFrame, LogEntry, LogSeverity, LogSource, LogSourceMerge};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Turns a React Native inspector's console calls and uncaught exceptions into log entries.
@@ -154,8 +152,19 @@ fn severity(kind: Option<&str>) -> LogSeverity {
         Some("warning" | "warn") => LogSeverity::Warning,
         Some("debug" | "trace") => LogSeverity::Debug,
         Some(
-            "log" | "info" | "dir" | "dirxml" | "table" | "count" | "timeEnd" | "startGroup"
-            | "startGroupCollapsed" | "endGroup" | "clear" | "profile" | "profileEnd",
+            "log"
+            | "info"
+            | "dir"
+            | "dirxml"
+            | "table"
+            | "count"
+            | "timeEnd"
+            | "startGroup"
+            | "startGroupCollapsed"
+            | "endGroup"
+            | "clear"
+            | "profile"
+            | "profileEnd",
         ) => LogSeverity::Info,
         _ => LogSeverity::Unknown,
     }

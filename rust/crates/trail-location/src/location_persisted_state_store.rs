@@ -97,10 +97,7 @@ impl LocationPersistedStateStore {
             Ok(data) => data,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Devices::new(),
             Err(error) => {
-                LOG.debug(
-                    "Persisted location state unreadable; ignoring it",
-                    &[("cause", LogValue::error(&error))],
-                );
+                LOG.debug("Persisted location state unreadable; ignoring it", &[("cause", LogValue::error(&error))]);
                 return Devices::new();
             }
         };
@@ -111,10 +108,7 @@ impl LocationPersistedStateStore {
                 Devices::new()
             }
             Err(error) => {
-                LOG.debug(
-                    "Persisted location state unreadable; ignoring it",
-                    &[("cause", LogValue::error(&error))],
-                );
+                LOG.debug("Persisted location state unreadable; ignoring it", &[("cause", LogValue::error(&error))]);
                 Devices::new()
             }
         }

@@ -15,13 +15,11 @@ pub use application::application_icon::{
     ApplicationIconDescriptor, ApplicationIconLimits, ApplicationIconUnavailableReason,
 };
 pub use application::application_models::{
-    ApplicationBuildType, ApplicationDataAccess, ApplicationDetails, ApplicationDistribution,
-    ApplicationExport, ApplicationLaunchOptions, ApplicationList, ApplicationOperation,
-    ApplicationOperationReceipt, InstalledApplication,
+    ApplicationBuildType, ApplicationDataAccess, ApplicationDetails, ApplicationDistribution, ApplicationExport,
+    ApplicationLaunchOptions, ApplicationList, ApplicationOperation, ApplicationOperationReceipt, InstalledApplication,
 };
 pub use application::saved_deep_link::{
-    SavedDeepLink, SavedDeepLinkCollection, SavedDeepLinkContract, SavedDeepLinkLimits,
-    absolute_url_string,
+    SavedDeepLink, SavedDeepLinkCollection, SavedDeepLinkContract, SavedDeepLinkLimits, absolute_url_string,
 };
 pub use application_context::application_context::{
     ApplicationContextConnection, ApplicationContextHealth, ApplicationContextMetrics,

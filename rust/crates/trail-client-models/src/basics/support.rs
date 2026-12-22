@@ -107,9 +107,7 @@ impl Timestamp {
     }
 
     pub fn from_unix_milliseconds(milliseconds: i64) -> Option<Self> {
-        OffsetDateTime::from_unix_timestamp_nanos(i128::from(milliseconds) * 1_000_000)
-            .ok()
-            .map(Self)
+        OffsetDateTime::from_unix_timestamp_nanos(i128::from(milliseconds) * 1_000_000).ok().map(Self)
     }
 
     pub fn from_unix_seconds(seconds: i64) -> Option<Self> {

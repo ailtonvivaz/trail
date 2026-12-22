@@ -35,9 +35,7 @@ impl PerceptionRequest {
         let valid = trimmed(&application_id) == application_id
             && !application_id.is_empty()
             && application_id.len() <= perception_limits::MAXIMUM_APPLICATION_ID_BYTES
-            && !application_id
-                .chars()
-                .any(|c| is_blank_scalar(c) || is_control_scalar(c));
+            && !application_id.chars().any(|c| is_blank_scalar(c) || is_control_scalar(c));
         if !valid {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,
@@ -134,13 +132,9 @@ impl PlatformPerceptionNode {
     #[must_use]
     pub fn normalized(mut self) -> Self {
         self.checked = self.checked.filter(|_| self.checkable == Some(true));
-        self.system_owner = self
-            .system_owner
-            .filter(|_| self.role == PerceptionRole::Window);
-        self.activation_point_in_screen_points = activation_point(
-            self.activation_point_in_screen_points,
-            &self.frame_in_screen_points,
-        );
+        self.system_owner = self.system_owner.filter(|_| self.role == PerceptionRole::Window);
+        self.activation_point_in_screen_points =
+            activation_point(self.activation_point_in_screen_points, &self.frame_in_screen_points);
         self
     }
 }
@@ -207,10 +201,7 @@ pub struct PerceptionElement {
     pub role: PerceptionRole,
     #[serde(rename = "platformRole")]
     pub platform_role: String,
-    #[serde(
-        rename = "accessibilityIdentifier",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "accessibilityIdentifier", skip_serializing_if = "Option::is_none")]
     pub accessibility_identifier: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
@@ -363,11 +354,7 @@ impl PerceptionSnapshot {
     /// This snapshot, read while the application had `presence` and the device's reader was
     /// `screen_reader`.
     #[must_use]
-    pub fn reading(
-        mut self,
-        presence: Option<ApplicationPresence>,
-        screen_reader: Option<ScreenReaderState>,
-    ) -> Self {
+    pub fn reading(mut self, presence: Option<ApplicationPresence>, screen_reader: Option<ScreenReaderState>) -> Self {
         self.presence = presence;
         self.screen_reader = screen_reader;
         self

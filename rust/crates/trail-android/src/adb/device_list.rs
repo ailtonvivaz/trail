@@ -121,8 +121,8 @@ pub fn parse_device_line(line: &str) -> Option<AdbDeviceEntry> {
     // An mDNS instance renamed after a name conflict has a space in it
     // (`adb-<serial>-<id> (2)._adb-tls-connect._tcp`): the serial runs up to the service type.
     if !tokens[0].contains("._adb")
-        && let Some(end) = (1..tokens.len())
-            .find(|&index| MDNS_SERVICE_SUFFIXES.iter().any(|suffix| tokens[index].ends_with(suffix)))
+        && let Some(end) =
+            (1..tokens.len()).find(|&index| MDNS_SERVICE_SUFFIXES.iter().any(|suffix| tokens[index].ends_with(suffix)))
     {
         let serial = tokens[..=end].join(" ");
         tokens.splice(..=end, [serial]);

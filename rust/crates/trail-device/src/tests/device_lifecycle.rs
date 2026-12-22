@@ -5,10 +5,7 @@ use tokio::sync::{mpsc, oneshot};
 use trail_base::{TrailError, TrailErrorCode};
 
 use crate::testing::*;
-use crate::{
-    DeviceDescriptor, DeviceLifecycleCoordinator, DeviceObservedState, DeviceStartResult,
-    DeviceStopResult,
-};
+use crate::{DeviceDescriptor, DeviceLifecycleCoordinator, DeviceObservedState, DeviceStartResult, DeviceStopResult};
 
 fn started(native: &str) -> DeviceDescriptor {
     device(IosSimulator, native, native, DeviceObservedState::Started)
@@ -36,10 +33,7 @@ async fn concurrent_callers_share_one_start() {
                     if let Some(released) = released {
                         let _ = released.await;
                     }
-                    Ok(DeviceStartResult {
-                        device,
-                        already_started: false,
-                    })
+                    Ok(DeviceStartResult { device, already_started: false })
                 })
                 .await
         })
@@ -51,10 +45,7 @@ async fn concurrent_callers_share_one_start() {
     tokio::task::yield_now().await;
     release.send(()).unwrap();
 
-    let (first, second) = (
-        first.await.unwrap().unwrap(),
-        second.await.unwrap().unwrap(),
-    );
+    let (first, second) = (first.await.unwrap().unwrap(), second.await.unwrap().unwrap());
     assert_eq!(first, second);
     assert_eq!(invocations.load(Ordering::SeqCst), 1);
 }
@@ -65,22 +56,13 @@ async fn a_failed_start_does_not_block_a_retry() {
     let coordinator = DeviceLifecycleCoordinator::new();
     let failed = coordinator
         .start(device.device_id.clone(), async {
-            Err(TrailError::new(
-                TrailErrorCode::Timeout,
-                "Injected start timeout.",
-            ))
+            Err(TrailError::new(TrailErrorCode::Timeout, "Injected start timeout."))
         })
         .await;
     assert_eq!(failed.unwrap_err().code, TrailErrorCode::Timeout);
 
-    let result = DeviceStartResult {
-        device: device.clone(),
-        already_started: false,
-    };
-    let retried = coordinator
-        .start(device.device_id.clone(), async move { Ok(result) })
-        .await
-        .unwrap();
+    let result = DeviceStartResult { device: device.clone(), already_started: false };
+    let retried = coordinator.start(device.device_id.clone(), async move { Ok(result) }).await.unwrap();
     assert_eq!(retried.device, device);
 }
 
@@ -101,10 +83,7 @@ async fn a_stop_waits_for_the_start_in_flight() {
                     let _ = entered.send(());
                     let _ = released.await;
                     crate::locked(&order).push("start");
-                    Ok(DeviceStartResult {
-                        device,
-                        already_started: false,
-                    })
+                    Ok(DeviceStartResult { device, already_started: false })
                 })
                 .await
         })
@@ -117,10 +96,7 @@ async fn a_stop_waits_for_the_start_in_flight() {
             coordinator
                 .stop(id, async move {
                     crate::locked(&order).push("stop");
-                    Ok(DeviceStopResult {
-                        device,
-                        already_stopped: false,
-                    })
+                    Ok(DeviceStopResult { device, already_stopped: false })
                 })
                 .await
         })

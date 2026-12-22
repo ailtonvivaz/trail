@@ -153,12 +153,11 @@ impl<R: CommandRunner> AndroidADBServerSteward<R> {
         adb_path: &std::path::Path,
         argument: &str,
     ) -> TrailResult<trail_android::command::CommandResult> {
-        self.executor
-            .run(AndroidCommand::new(adb_path, [argument]), Self::COMMAND_TIMEOUT)
-            .await
-            .map_err(|error: CommandError| {
+        self.executor.run(AndroidCommand::new(adb_path, [argument]), Self::COMMAND_TIMEOUT).await.map_err(
+            |error: CommandError| {
                 TrailError::new(TrailErrorCode::HostTransportUnavailable, error.message).retryable(true)
-            })
+            },
+        )
     }
 
     /// The user turned Wi-Fi on, so the adb server must browse mDNS (Trail started it without,
@@ -251,7 +250,10 @@ fn start_time_from_identity(
 impl<R: CommandRunner> AndroidProcessInspecting for SystemProcessInspector<R> {
     fn current(&self) -> AndroidProcessIdentity {
         let pid = i32::try_from(std::process::id()).unwrap_or(i32::MAX);
-        AndroidProcessIdentity { pid, started_at: Self::start_time_of(pid).unwrap_or(AndroidProcessStartTime::DISTANT_PAST) }
+        AndroidProcessIdentity {
+            pid,
+            started_at: Self::start_time_of(pid).unwrap_or(AndroidProcessStartTime::DISTANT_PAST),
+        }
     }
 
     async fn listening_adb_server_pid(&self) -> Option<i32> {

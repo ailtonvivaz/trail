@@ -27,4 +27,3 @@ impl CaptureSettingsCommand {
             .parses::<Self>()
     }
 }
-

@@ -27,13 +27,7 @@ struct Seed {
 }
 
 fn labelled(label: &'static str) -> Seed {
-    Seed {
-        identifier: None,
-        label: Some(label),
-        enabled: true,
-        x: 10.0,
-        y: 20.0,
-    }
+    Seed { identifier: None, label: Some(label), enabled: true, x: 10.0, y: 20.0 }
 }
 
 impl Seed {
@@ -65,8 +59,7 @@ fn screen(seeds: &[Seed], system_owner: Option<&str>, truncated: bool) -> Snapsh
         built.enabled = seed.enabled;
         nodes.push(built);
     }
-    let mut observation =
-        PlatformPerceptionObservation::new(APP, geometry(100.0, 200.0, 2.0), nodes);
+    let mut observation = PlatformPerceptionObservation::new(APP, geometry(100.0, 200.0, 2.0), nodes);
     observation.truncated = truncated;
     observation.truncation_reason = truncated.then(|| "node_limit".to_owned());
     Arc::new(build_observation(observation))
@@ -89,11 +82,7 @@ fn query(fields: ElementQueryFields) -> ElementQuery {
 }
 
 fn by_value(value: &str, index: Option<i64>) -> ElementQuery {
-    query(ElementQueryFields {
-        value: Some(value.into()),
-        index,
-        ..ElementQueryFields::default()
-    })
+    query(ElementQueryFields { value: Some(value.into()), index, ..ElementQueryFields::default() })
 }
 
 fn by_id(identifier: &str, index: Option<i64>) -> ElementQuery {
@@ -105,10 +94,7 @@ fn by_id(identifier: &str, index: Option<i64>) -> ElementQuery {
 }
 
 fn buttons() -> ElementQuery {
-    query(ElementQueryFields {
-        role: Some(PerceptionRole::Button),
-        ..ElementQueryFields::default()
-    })
+    query(ElementQueryFields { role: Some(PerceptionRole::Button), ..ElementQueryFields::default() })
 }
 
 fn condition(query: ElementQuery, until: ElementWaitUntil) -> ElementWaitCondition {
@@ -125,10 +111,7 @@ fn policy(timeout: u64) -> InputCompletionPolicy {
 }
 
 fn read_of(condition: &ElementWaitCondition, snapshot: &Snapshot) -> ElementRead {
-    ElementRead {
-        sighting: ElementSighting::perception(&condition.query, snapshot),
-        snapshot: Some(snapshot.clone()),
-    }
+    ElementRead { sighting: ElementSighting::perception(&condition.query, snapshot), snapshot: Some(snapshot.clone()) }
 }
 
 async fn no_probe(_: GroundedElement) -> TrailResult<Option<ElementCoverage>> {
@@ -136,11 +119,7 @@ async fn no_probe(_: GroundedElement) -> TrailResult<Option<ElementCoverage>> {
 }
 
 /// A wait that reads the scripted snapshots in order, with no platform hit-test.
-async fn wait_on(
-    condition: &ElementWaitCondition,
-    timeout: u64,
-    script: Vec<Snapshot>,
-) -> ElementWaitRun {
+async fn wait_on(condition: &ElementWaitCondition, timeout: u64, script: Vec<Snapshot>) -> ElementWaitRun {
     let script = Script::new(script);
     SynchronizationEngine::observe_element(
         condition,
@@ -184,14 +163,8 @@ fn tolerant_text_is_trimmed_composed_and_case_insensitive() {
     assert!(tolerant_match(Some("CAFÉ"), "cafe\u{301}"));
     assert!(!tolerant_match(Some("Continue"), "   "));
     assert!(!tolerant_match(None, "x"));
-    assert_eq!(
-        match_fields(&[Some("Go"), Some("go")], "go"),
-        Some(ElementMatchKind::Exact)
-    );
-    assert_eq!(
-        match_fields(&[Some(" GO ")], "go"),
-        Some(ElementMatchKind::Tolerant)
-    );
+    assert_eq!(match_fields(&[Some("Go"), Some("go")], "go"), Some(ElementMatchKind::Exact));
+    assert_eq!(match_fields(&[Some(" GO ")], "go"), Some(ElementMatchKind::Tolerant));
     assert_eq!(match_fields(&[Some("Stop")], "go"), None);
 }
 
@@ -205,10 +178,7 @@ fn an_exact_match_wins_and_is_reported_exact() {
 
 #[test]
 fn a_unique_tolerant_match_is_accepted_and_reported_tolerant() {
-    let s = snapshot(&[
-        labelled("  Fazer Log-in "),
-        labelled("Cancelar").at(10.0, 60.0),
-    ]);
+    let s = snapshot(&[labelled("  Fazer Log-in "), labelled("Cancelar").at(10.0, 60.0)]);
     let resolved = ElementQueryResolver::resolve(&by_value("fazer log-in", None), &s).unwrap();
     assert_eq!(resolved.element.label.as_deref(), Some("  Fazer Log-in "));
     assert_eq!(resolved.matched_by, ElementMatchKind::Tolerant);
@@ -237,10 +207,7 @@ fn regrounding_retries_only_a_unique_tolerant_match_with_the_exact_target() {
     let request = |application: ApplicationTarget, value: &str| {
         InputActionRequest::new(
             "0f8b6a4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b",
-            InputAction::Element(Box::new(ElementInputAction::Tap {
-                application,
-                query: by_value(value, None),
-            })),
+            InputAction::Element(Box::new(ElementInputAction::Tap { application, query: by_value(value, None) })),
             InputCompletionPolicy::dispatch(),
             false,
             None,
@@ -248,14 +215,10 @@ fn regrounding_retries_only_a_unique_tolerant_match_with_the_exact_target() {
         )
         .unwrap()
     };
-    let retry = |request: &InputActionRequest| {
-        TolerantElementRegrounding::retry_request(request, APP, &s).unwrap()
-    };
+    let retry = |request: &InputActionRequest| TolerantElementRegrounding::retry_request(request, APP, &s).unwrap();
     let loose = request(ApplicationTarget::identifier(APP).unwrap(), "allow once");
-    let PlatformInputAction::Element(PlatformElementInputAction::Tap {
-        application_id,
-        target,
-    }) = retry(&loose).unwrap().action
+    let PlatformInputAction::Element(PlatformElementInputAction::Tap { application_id, target }) =
+        retry(&loose).unwrap().action
     else {
         panic!("expected a tap");
     };
@@ -267,9 +230,8 @@ fn regrounding_retries_only_a_unique_tolerant_match_with_the_exact_target() {
 
 #[test]
 fn conditions_validate_their_text() {
-    let make = |until, text: Option<&str>| {
-        ElementWaitCondition::new(by_value("Total", None), until, text.map(str::to_owned))
-    };
+    let make =
+        |until, text: Option<&str>| ElementWaitCondition::new(by_value("Total", None), until, text.map(str::to_owned));
     assert!(make(ElementWaitUntil::HasText, None).is_err());
     assert!(make(ElementWaitUntil::Appears, Some("x")).is_err());
     assert!(make(ElementWaitUntil::HasText, Some("R$ 10")).is_ok());
@@ -280,13 +242,7 @@ fn element_waits_require_a_condition_and_input_cannot_use_element_mode() {
     let element = policy(1_000);
     let go = condition(by_value("Go", None), ElementWaitUntil::Appears);
     let request = |application: Option<&str>, policy: InputCompletionPolicy, element| {
-        SynchronizationWaitRequest::new(
-            application.map(str::to_owned),
-            policy,
-            None,
-            None,
-            element,
-        )
+        SynchronizationWaitRequest::new(application.map(str::to_owned), policy, None, None, element)
     };
     assert!(request(Some(APP), element.clone(), Some(go.clone())).is_ok());
     assert!(request(Some(APP), element.clone(), None).is_err());
@@ -317,10 +273,7 @@ fn element_waits_require_a_condition_and_input_cannot_use_element_mode() {
 
 fn found(element: ElementWaitElement, on_screen: usize) -> ElementSighting {
     ElementSighting::new(
-        ElementSightingSelection::Found {
-            element: Box::new(element),
-            candidate_count: 1,
-        },
+        ElementSightingSelection::Found { element: Box::new(element), candidate_count: 1 },
         Some(ElementMatchKind::Exact),
         on_screen,
     )
@@ -345,9 +298,7 @@ fn the_evaluator_reports_each_condition_and_state() {
     let make = |until, text: Option<&str>| {
         ElementWaitCondition::new(by_value("x", None), until, text.map(str::to_owned)).unwrap()
     };
-    let judge = |sighting: &ElementSighting, until| {
-        ElementWaitEvaluator::evaluate(sighting, &make(until, None), None)
-    };
+    let judge = |sighting: &ElementSighting, until| ElementWaitEvaluator::evaluate(sighting, &make(until, None), None);
     let here = rect(10.0, 10.0, 40.0, 20.0);
     let present = found(total(here, true, true), 1);
     assert!(judge(&present, Until::Appears).satisfied);
@@ -372,16 +323,10 @@ fn the_evaluator_reports_each_condition_and_state() {
 
     assert_eq!(judge(&present, Until::Actionable).state, State::Moving);
     let previous = rect(11.0, 10.0, 40.0, 20.0);
-    let stable = ElementWaitEvaluator::evaluate(
-        &present,
-        &make(Until::Actionable, None),
-        Some(&previous),
-    );
+    let stable = ElementWaitEvaluator::evaluate(&present, &make(Until::Actionable, None), Some(&previous));
     assert_eq!(stable.state, State::Actionable);
     assert!(stable.needs_coverage);
-    let cover = ElementCoverage::Covered {
-        cause: "Tab Bar".to_owned(),
-    };
+    let cover = ElementCoverage::Covered { cause: "Tab Bar".to_owned() };
     let (covered, cause) = ElementWaitEvaluator::applying(Some(&cover), stable);
     assert_eq!(covered.state, State::Covered);
     assert!(!covered.satisfied);
@@ -390,9 +335,7 @@ fn the_evaluator_reports_each_condition_and_state() {
     let disabled = found(total(here, false, true), 1);
     assert_eq!(judge(&disabled, Until::Actionable).state, State::Disabled);
 
-    let text = |wanted| {
-        ElementWaitEvaluator::evaluate(&present, &make(Until::HasText, Some(wanted)), None)
-    };
+    let text = |wanted| ElementWaitEvaluator::evaluate(&present, &make(Until::HasText, Some(wanted)), None);
     let matched = text(" total: 3 ");
     assert!(matched.satisfied);
     assert_eq!(matched.text_matched_by, Some(ElementMatchKind::Tolerant));
@@ -441,12 +384,7 @@ async fn actionable_needs_two_steady_reads_and_a_clear_hit_test() {
     let next = condition(by_value("Next", None), ElementWaitUntil::Actionable);
     let sliding = snapshot(&[labelled("Next").at(60.0, 20.0)]);
     let settled = snapshot(&[labelled("Next")]);
-    for initial in [
-        ElementCoverage::Covered {
-            cause: "Toast".to_owned(),
-        },
-        ElementCoverage::Unconfirmed,
-    ] {
+    for initial in [ElementCoverage::Covered { cause: "Toast".to_owned() }, ElementCoverage::Unconfirmed] {
         let script = Script::new([sliding.clone(), settled.clone()]);
         let probes = AtomicUsize::new(0);
         let run = SynchronizationEngine::observe_element(
@@ -461,11 +399,7 @@ async fn actionable_needs_two_steady_reads_and_a_clear_hit_test() {
             |_| {
                 // Only the second probe confirms the recipient.
                 let first = probes.fetch_add(1, Ordering::SeqCst) == 0;
-                let coverage = if first {
-                    initial.clone()
-                } else {
-                    ElementCoverage::Clear
-                };
+                let coverage = if first { initial.clone() } else { ElementCoverage::Clear };
                 async move { Ok(Some(coverage)) }
             },
         )
@@ -521,10 +455,7 @@ async fn a_gap_in_the_reads_breaks_the_proof_of_a_steady_frame() {
     let next = condition(by_value("Next", None), ElementWaitUntil::Actionable);
     let s = snapshot(&[labelled("Next")]);
     for error in [
-        TrailError::new(
-            TrailErrorCode::ObservationStale,
-            "Screen changed during the read.",
-        ),
+        TrailError::new(TrailErrorCode::ObservationStale, "Screen changed during the read."),
         TrailError::new(TrailErrorCode::RunnerUnavailable, "Read interrupted.").retryable(true),
     ] {
         let clock = AdvancingClock::default();
@@ -534,11 +465,7 @@ async fn a_gap_in_the_reads_breaks_the_proof_of_a_steady_frame() {
             300 * MS,
             &clock,
             || {
-                let outcome = if clock.now() == 100 * MS {
-                    Err(error.clone())
-                } else {
-                    Ok(read_of(&next, &s))
-                };
+                let outcome = if clock.now() == 100 * MS { Err(error.clone()) } else { Ok(read_of(&next, &s)) };
                 async move { outcome }
             },
             |_| async { Ok(Some(ElementCoverage::Clear)) },
@@ -584,8 +511,8 @@ fn stale_root() -> TrailError {
 
 #[tokio::test]
 async fn a_read_made_stale_by_a_concurrent_mutation_is_read_again() {
-    let stale = TrailError::new(TrailErrorCode::ObservationStale, "stale")
-        .detail("reason", "mutation_started_during_capture");
+    let stale =
+        TrailError::new(TrailErrorCode::ObservationStale, "stale").detail("reason", "mutation_started_during_capture");
     let (run, reads) = recovering("Next", 1, stale).await;
     assert_eq!(run.terminal, SynchronizationTerminal::Satisfied);
     assert_eq!(run.observation_count, 1);
@@ -613,10 +540,7 @@ async fn a_failed_read_ends_the_wait_as_failed_with_its_code() {
 async fn only_retryable_failures_until_the_deadline_end_as_timed_out() {
     let run = failing(1_000, ElementWaitUntil::Appears, stale_root()).await;
     assert_eq!(run.terminal, SynchronizationTerminal::TimedOut);
-    assert_eq!(
-        run.last_read_error,
-        Some(TrailErrorCode::CapabilityUnavailable)
-    );
+    assert_eq!(run.last_read_error, Some(TrailErrorCode::CapabilityUnavailable));
     assert_eq!(run.failure_code, None);
     assert!(run.outcome.is_none());
 }
@@ -636,18 +560,11 @@ async fn observe_done(until: ElementWaitUntil, script: Vec<Snapshot>) -> Element
 
 #[tokio::test]
 async fn a_truncated_tree_cannot_establish_absence() {
-    for until in [
-        ElementWaitUntil::Disappears,
-        ElementWaitUntil::Appears,
-        ElementWaitUntil::Actionable,
-    ] {
+    for until in [ElementWaitUntil::Disappears, ElementWaitUntil::Appears, ElementWaitUntil::Actionable] {
         let cut = partial(&[labelled("Other")]);
         let run = observe_done(until, vec![cut.clone()]).await;
         assert_eq!(run.terminal, SynchronizationTerminal::TimedOut);
-        assert_eq!(
-            run.last_read_error,
-            Some(TrailErrorCode::CapabilityUnavailable)
-        );
+        assert_eq!(run.last_read_error, Some(TrailErrorCode::CapabilityUnavailable));
         assert!(run.outcome.is_none());
         assert_eq!(run.last_snapshot, Some(cut));
     }
@@ -688,10 +605,7 @@ async fn a_failed_final_read_keeps_the_last_completed_sighting() {
     assert_eq!(run.terminal, SynchronizationTerminal::TimedOut);
     assert_eq!(state(&run), Some(ElementWaitState::NotFound));
     assert_eq!(run.observation_count, 1);
-    assert_eq!(
-        run.last_read_error,
-        Some(TrailErrorCode::CapabilityUnavailable)
-    );
+    assert_eq!(run.last_read_error, Some(TrailErrorCode::CapabilityUnavailable));
 }
 
 #[test]
@@ -744,10 +658,7 @@ async fn a_miss_behind_a_system_dialog_is_a_system_overlay_with_its_owner() {
     let dialog = permission_dialog();
     let home = by_id("home.title", None);
     let sighting = |q: &ElementQuery, s: &Snapshot| ElementSighting::perception(q, s);
-    assert_eq!(
-        sighting(&home, &dialog).system_overlay_owner.as_deref(),
-        Some(OWNER)
-    );
+    assert_eq!(sighting(&home, &dialog).system_overlay_owner.as_deref(), Some(OWNER));
     // The dialog's own element is an ordinary hit.
     let allow = sighting(&by_id(ALLOW_ID, None), &dialog);
     assert_eq!(allow.system_overlay_owner, None);

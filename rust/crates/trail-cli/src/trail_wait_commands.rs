@@ -35,8 +35,7 @@ arguments! {
 
 impl WaitScreenChangeCommand {
     pub fn command() -> Command {
-        Command::new("screen-change")
-            .parses::<Self>()
+        Command::new("screen-change").parses::<Self>()
     }
 }
 
@@ -78,4 +77,3 @@ impl WaitElementCommand {
             .parses::<Self>()
     }
 }
-

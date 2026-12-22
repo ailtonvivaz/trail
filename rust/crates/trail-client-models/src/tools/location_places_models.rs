@@ -5,8 +5,7 @@ use uuid::Uuid;
 
 use crate::wire_metadata;
 use crate::{
-    LocationCoordinates, ResponseMetadata, Timestamp, TrailClientError, TrailClientErrorCode,
-    TrailErrorDetail,
+    LocationCoordinates, ResponseMetadata, Timestamp, TrailClientError, TrailClientErrorCode, TrailErrorDetail,
 };
 
 crate::wire_enum! {
@@ -120,9 +119,7 @@ impl LocationPlacesSnapshot {
             detail,
             coordinates,
             place_id,
-            pinned: pinned
-                .or(existing.map(|place| place.pinned))
-                .unwrap_or(false),
+            pinned: pinned.or(existing.map(|place| place.pinned)).unwrap_or(false),
             last_used_at: existing.map_or(now, |place| place.last_used_at),
             created_at,
             updated_at: now.max(created_at),
@@ -168,10 +165,7 @@ pub struct LocationTripStatus {
     #[serde(rename = "deviceId")]
     pub device_id: String,
     pub phase: LocationTripPhase,
-    #[serde(
-        rename = "currentSegmentIndex",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "currentSegmentIndex", skip_serializing_if = "Option::is_none")]
     pub current_segment_index: Option<i64>,
     #[serde(rename = "currentCoordinates", skip_serializing_if = "Option::is_none")]
     pub current_coordinates: Option<LocationCoordinates>,
@@ -183,11 +177,7 @@ pub struct LocationTripStatus {
     pub path_distance_meters: f64,
     #[serde(rename = "remainingMeters", serialize_with = "crate::numbers")]
     pub remaining_meters: f64,
-    #[serde(
-        rename = "remainingSeconds",
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(rename = "remainingSeconds", skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub remaining_seconds: Option<f64>,
     #[serde(rename = "fractionCompleted", serialize_with = "crate::numbers")]
     pub fraction_completed: f64,
@@ -313,12 +303,7 @@ impl From<&SavedLocationPlace> for trail_api::SavedLocationPlace {
 
 impl From<&LocationTripDestination> for trail_api::LocationTripDestination {
     fn from(source: &LocationTripDestination) -> Self {
-        let mut destination = Self {
-            place: None,
-            coordinates: None,
-            place_id: None,
-            query: None,
-        };
+        let mut destination = Self { place: None, coordinates: None, place_id: None, query: None };
         match source {
             LocationTripDestination::Place(place) => destination.place = Some(place.into()),
             LocationTripDestination::Coordinates(point) => {
@@ -338,10 +323,7 @@ impl TryFrom<trail_api::LocationPlace> for LocationPlace {
         Ok(Self {
             name: source.name,
             detail: source.detail,
-            coordinates: LocationCoordinates::new(
-                source.coordinates.latitude,
-                source.coordinates.longitude,
-            )?,
+            coordinates: LocationCoordinates::new(source.coordinates.latitude, source.coordinates.longitude)?,
             place_id: source.place_id,
         })
     }
@@ -352,11 +334,7 @@ impl TryFrom<trail_api::LocationSearchResponse> for LocationSearchResult {
 
     fn try_from(source: trail_api::LocationSearchResponse) -> Result<Self, TrailClientError> {
         Ok(Self {
-            places: source
-                .places
-                .into_iter()
-                .map(LocationPlace::try_from)
-                .collect::<Result<_, _>>()?,
+            places: source.places.into_iter().map(LocationPlace::try_from).collect::<Result<_, _>>()?,
             metadata: wire_metadata(source.metadata),
         })
     }
@@ -364,11 +342,8 @@ impl TryFrom<trail_api::LocationSearchResponse> for LocationSearchResult {
 
 /// What the daemon sent for a saved place, a trip or a readback does not hold together.
 pub(crate) fn invalid_parity(field: &str) -> TrailClientError {
-    TrailClientError::new(
-        TrailClientErrorCode::ProtocolMismatch,
-        "The daemon returned invalid Desktop parity data.",
-    )
-    .with_details(vec![TrailErrorDetail::new("field", field)])
+    TrailClientError::new(TrailClientErrorCode::ProtocolMismatch, "The daemon returned invalid Desktop parity data.")
+        .with_details(vec![TrailErrorDetail::new("field", field)])
 }
 
 impl TryFrom<trail_api::LocationPlacesResponse> for LocationPlacesSnapshot {
@@ -379,8 +354,7 @@ impl TryFrom<trail_api::LocationPlacesResponse> for LocationPlacesSnapshot {
             .places
             .into_iter()
             .map(|place| {
-                let time =
-                    |text: &str| Timestamp::parse(text).ok_or_else(|| invalid_parity("place.date"));
+                let time = |text: &str| Timestamp::parse(text).ok_or_else(|| invalid_parity("place.date"));
                 Ok(SavedLocationPlace {
                     id: Uuid::try_parse(&place.id)
                         .ok()
@@ -391,19 +365,13 @@ impl TryFrom<trail_api::LocationPlacesResponse> for LocationPlacesSnapshot {
                     updated_at: time(&place.updated_at)?,
                     name: place.name,
                     detail: place.detail,
-                    coordinates: LocationCoordinates::new(
-                        place.coordinates.latitude,
-                        place.coordinates.longitude,
-                    )?,
+                    coordinates: LocationCoordinates::new(place.coordinates.latitude, place.coordinates.longitude)?,
                     place_id: place.place_id,
                     pinned: place.pinned,
                 })
             })
             .collect::<Result<_, TrailClientError>>()?;
-        Ok(Self {
-            places,
-            metadata: wire_metadata(source.metadata),
-        })
+        Ok(Self { places, metadata: wire_metadata(source.metadata) })
     }
 }
 
@@ -425,8 +393,7 @@ impl TryFrom<trail_api::LocationTripStatusResponse> for LocationTripStatus {
     type Error = TrailClientError;
 
     fn try_from(source: trail_api::LocationTripStatusResponse) -> Result<Self, TrailClientError> {
-        let unsigned =
-            |value: i64| u64::try_from(value).map_err(|_| invalid_parity("locationTrip"));
+        let unsigned = |value: i64| u64::try_from(value).map_err(|_| invalid_parity("locationTrip"));
         Ok(Self {
             device_id: source.device_id,
             phase: source.phase.into(),
@@ -455,8 +422,7 @@ impl TryFrom<trail_api::LocationTripPathResponse> for LocationTripPath {
     fn try_from(source: trail_api::LocationTripPathResponse) -> Result<Self, TrailClientError> {
         Ok(Self {
             device_id: source.device_id,
-            path_revision: u64::try_from(source.path_revision)
-                .map_err(|_| invalid_parity("locationTripPath"))?,
+            path_revision: u64::try_from(source.path_revision).map_err(|_| invalid_parity("locationTripPath"))?,
             points: source.points.into_iter().map(trip_point).collect(),
             destination: source.destination.map(trip_place),
             metadata: wire_metadata(source.metadata),
@@ -492,8 +458,7 @@ mod tests {
             },
         };
         let coordinates = LocationCoordinates::new(3.0, 4.0).unwrap();
-        let save =
-            |id, name: &str| snapshot.saving_place(id, name, None, coordinates, None, None, now);
+        let save = |id, name: &str| snapshot.saving_place(id, name, None, coordinates, None, None, now);
 
         let updated = save(id, "New");
         let added = save(Uuid::from_u128(2), "Other");
@@ -523,20 +488,12 @@ mod tests {
         assert_eq!(printed["placeId"], "opaque");
         assert_eq!(printed["createdAt"], "1970-01-01T00:00:00Z");
         assert!(printed.get("detail").is_none());
-        assert_eq!(
-            serde_json::from_value::<SavedLocationPlace>(printed).unwrap(),
-            place
-        );
+        assert_eq!(serde_json::from_value::<SavedLocationPlace>(printed).unwrap(), place);
     }
 
     #[test]
     fn a_trip_destination_names_exactly_one_thing() {
-        let wire = trail_api::LocationTripDestination::from(&LocationTripDestination::Query(
-            "park".to_owned(),
-        ));
-        assert_eq!(
-            serde_json::to_value(wire).unwrap(),
-            serde_json::json!({"query": "park"})
-        );
+        let wire = trail_api::LocationTripDestination::from(&LocationTripDestination::Query("park".to_owned()));
+        assert_eq!(serde_json::to_value(wire).unwrap(), serde_json::json!({"query": "park"}));
     }
 }

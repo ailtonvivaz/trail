@@ -24,9 +24,7 @@ arguments! {
 
 impl PermissionsCommandList {
     pub fn command() -> Command {
-        Command::new("list")
-            .about("List declared permissions and current states.")
-            .parses::<Self>()
+        Command::new("list").about("List declared permissions and current states.").parses::<Self>()
     }
 }
 
@@ -42,9 +40,7 @@ arguments! {
 
 impl PermissionsCommandSet {
     pub fn command() -> Command {
-        Command::new("set")
-            .about("Apply and confirm one application permission state.")
-            .parses::<Self>()
+        Command::new("set").about("Apply and confirm one application permission state.").parses::<Self>()
     }
 }
 
@@ -58,9 +54,6 @@ arguments! {
 
 impl PermissionsCommandReset {
     pub fn command() -> Command {
-        Command::new("reset")
-            .about("Reset all application permissions to Ask.")
-            .parses::<Self>()
+        Command::new("reset").about("Reset all application permissions to Ask.").parses::<Self>()
     }
 }
-

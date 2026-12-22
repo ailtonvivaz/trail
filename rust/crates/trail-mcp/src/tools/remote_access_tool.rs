@@ -58,23 +58,13 @@ fn clients_schema() -> Value {
 
 fn nearby_pairing_schema() -> Value {
     schema::object(
-        &[
-            ("accepting", schema::boolean()),
-            ("approverPresent", schema::boolean()),
-            ("pausedUntil", schema::number()),
-        ],
+        &[("accepting", schema::boolean()), ("approverPresent", schema::boolean()), ("pausedUntil", schema::number())],
         &["accepting", "approverPresent"],
     )
 }
 
 fn pairing_session_schema() -> Value {
-    schema::object(
-        &[
-            ("expiresAt", schema::number()),
-            ("sessionId", schema::string()),
-        ],
-        &["sessionId", "expiresAt"],
-    )
+    schema::object(&[("expiresAt", schema::number()), ("sessionId", schema::string())], &["sessionId", "expiresAt"])
 }
 
 fn pending_requests_schema() -> Value {
@@ -88,14 +78,7 @@ fn pending_requests_schema() -> Value {
             ("shown", schema::boolean()),
             ("untrustedDeviceName", schema::string()),
         ],
-        &[
-            "requestId",
-            "untrustedDeviceName",
-            "deviceModel",
-            "requestedAt",
-            "kind",
-            "shown",
-        ],
+        &["requestId", "untrustedDeviceName", "deviceModel", "requestedAt", "kind", "shown"],
     ))
 }
 
@@ -109,12 +92,6 @@ fn recent_direct_pairings_schema() -> Value {
             ("requestId", schema::string()),
             ("untrustedDeviceName", schema::string()),
         ],
-        &[
-            "requestId",
-            "clientId",
-            "untrustedDeviceName",
-            "deviceModel",
-            "pairedAt",
-        ],
+        &["requestId", "clientId", "untrustedDeviceName", "deviceModel", "pairedAt"],
     ))
 }

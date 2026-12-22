@@ -6,12 +6,11 @@ use trail_api as api;
 use crate::{
     ApplicationAnnouncement, LocationCoordinates, LocationTravelMode, LocationTripControlAction,
     LocationTripDestination, SavedLocationPlace, ScreenReaderCommand, ScreenReaderCommandEffect,
-    ScreenReaderCommandPath, ScreenReaderCommandResult, ScreenReaderCursor,
-    ScreenReaderCursorFrame, ScreenReaderCursorTarget, ScreenReaderKind, ScreenReaderReadKind,
-    ScreenReaderReadResult, ScreenReaderSpeechRate, ScreenReaderSpeechRateScale, ScreenReaderState,
-    ScreenReaderStateResult, ScreenReaderUtterance, ScreenReaderUtteranceOrigin,
-    ScreenReaderVariant, Timestamp, TrailClientError, TrailClientErrorCode, TrailClientKind,
-    TrailErrorDetail, invalid_output, invalid_wire_integer, is_blank_scalar, is_control_scalar,
+    ScreenReaderCommandPath, ScreenReaderCommandResult, ScreenReaderCursor, ScreenReaderCursorFrame,
+    ScreenReaderCursorTarget, ScreenReaderKind, ScreenReaderReadKind, ScreenReaderReadResult, ScreenReaderSpeechRate,
+    ScreenReaderSpeechRateScale, ScreenReaderState, ScreenReaderStateResult, ScreenReaderUtterance,
+    ScreenReaderUtteranceOrigin, ScreenReaderVariant, Timestamp, TrailClientError, TrailClientErrorCode,
+    TrailClientKind, TrailErrorDetail, invalid_output, invalid_wire_integer, is_blank_scalar, is_control_scalar,
     trimmed, wire_metadata,
 };
 
@@ -24,45 +23,23 @@ fn invalid(field: &str, message: impl Into<String>) -> TrailClientError {
 }
 
 fn require(valid: bool, field: &str, message: &str) -> Result<(), TrailClientError> {
-    if valid {
-        Ok(())
-    } else {
-        Err(invalid(field, message))
-    }
+    if valid { Ok(()) } else { Err(invalid(field, message)) }
 }
 
 /// Neither the device ID nor the client instance ID may be empty.
-pub fn validate_operation_identity(
-    device_id: &str,
-    client_instance_id: &str,
-) -> Result<(), TrailClientError> {
-    require(
-        !device_id.is_empty(),
-        "deviceId",
-        "The device ID must not be empty.",
-    )?;
-    require(
-        !client_instance_id.is_empty(),
-        "clientInstanceId",
-        "The client instance ID must not be empty.",
-    )
+pub fn validate_operation_identity(device_id: &str, client_instance_id: &str) -> Result<(), TrailClientError> {
+    require(!device_id.is_empty(), "deviceId", "The device ID must not be empty.")?;
+    require(!client_instance_id.is_empty(), "clientInstanceId", "The client instance ID must not be empty.")
 }
 
 /// The device and the client of a device-scoped Desktop parity operation.
-pub fn validate_desktop_parity_target(
-    device_id: &str,
-    client_instance_id: &str,
-) -> Result<(), TrailClientError> {
+pub fn validate_desktop_parity_target(device_id: &str, client_instance_id: &str) -> Result<(), TrailClientError> {
     validate_operation_identity(device_id, client_instance_id)?;
     validate_identity(device_id, "deviceId", IDENTIFIER_BYTES)?;
     validate_identity(client_instance_id, "clientInstanceId", IDENTIFIER_BYTES)
 }
 
-fn validate_identity(
-    value: &str,
-    field: &str,
-    maximum_byte_count: usize,
-) -> Result<(), TrailClientError> {
+fn validate_identity(value: &str, field: &str, maximum_byte_count: usize) -> Result<(), TrailClientError> {
     require(
         !value.is_empty() && value.len() <= maximum_byte_count && value == trimmed(value),
         field,
@@ -71,28 +48,19 @@ fn validate_identity(
 }
 
 fn has_blank_or_control(value: &str) -> bool {
-    value
-        .chars()
-        .any(|c| is_blank_scalar(c) || is_control_scalar(c))
+    value.chars().any(|c| is_blank_scalar(c) || is_control_scalar(c))
 }
 
 /// An application identifier as the icon request takes it.
 pub fn validate_parity_application_id(value: &str) -> Result<(), TrailClientError> {
     validate_identity(value, "applicationId", 255)?;
-    require(
-        !has_blank_or_control(value),
-        "applicationId",
-        "The application identifier is invalid.",
-    )
+    require(!has_blank_or_control(value), "applicationId", "The application identifier is invalid.")
 }
 
 /// The revision an icon request may hint: a lowercase SHA-256 in hexadecimal.
 pub fn validate_icon_revision_hint(value: &str) -> Result<(), TrailClientError> {
     require(
-        value.len() == 64
-            && value
-                .bytes()
-                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+        value.len() == 64 && value.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
         "revisionHint",
         "The application icon revision hint is invalid.",
     )
@@ -100,19 +68,13 @@ pub fn validate_icon_revision_hint(value: &str) -> Result<(), TrailClientError> 
 
 pub fn validate_deep_link_application_id(value: &str) -> Result<(), TrailClientError> {
     validate_identity(value, "applicationId", 300)?;
-    require(
-        !has_blank_or_control(value),
-        "applicationId",
-        "The saved Deep Link application identifier is invalid.",
-    )
+    require(!has_blank_or_control(value), "applicationId", "The saved Deep Link application identifier is invalid.")
 }
 
 pub fn validate_saved_deep_link_id(value: &str) -> Result<(), TrailClientError> {
     validate_identity(value, "linkId", 64)?;
     require(
-        value
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
+        value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
         "linkId",
         "The saved Deep Link identifier is invalid.",
     )
@@ -120,18 +82,12 @@ pub fn validate_saved_deep_link_id(value: &str) -> Result<(), TrailClientError> 
 
 pub fn validate_saved_deep_link_name(value: &str) -> Result<(), TrailClientError> {
     validate_identity(value, "name", 4_096)?;
-    require(
-        !value.chars().any(is_control_scalar),
-        "name",
-        "The saved Deep Link name is invalid.",
-    )
+    require(!value.chars().any(is_control_scalar), "name", "The saved Deep Link name is invalid.")
 }
 
 /// A saved Deep Link keeps an absolute URL, written without blanks or control characters.
 pub fn validate_saved_deep_link_url(value: &str) -> Result<(), TrailClientError> {
-    let has_scheme = value
-        .split_once(':')
-        .is_some_and(|(scheme, _)| is_valid_url_scheme(scheme));
+    let has_scheme = value.split_once(':').is_some_and(|(scheme, _)| is_valid_url_scheme(scheme));
     require(
         value.len() <= 4_096 && has_scheme && !has_blank_or_control(value),
         "url",
@@ -141,9 +97,7 @@ pub fn validate_saved_deep_link_url(value: &str) -> Result<(), TrailClientError>
 
 fn is_valid_url_scheme(value: &str) -> bool {
     let mut characters = value.chars();
-    characters
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic())
+    characters.next().is_some_and(|first| first.is_ascii_alphabetic())
         && characters.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
 }
 
@@ -159,16 +113,10 @@ pub fn validate_saved_location_place(place: &SavedLocationPlace) -> Result<(), T
 
 fn validate_saved_location_name(value: &str, field: &str) -> Result<(), TrailClientError> {
     validate_identity(value, field, 256)?;
-    require(
-        !value.chars().any(is_control_scalar),
-        field,
-        "A saved Location name is invalid.",
-    )
+    require(!value.chars().any(is_control_scalar), field, "A saved Location name is invalid.")
 }
 
-fn validate_saved_location_coordinates(
-    coordinates: LocationCoordinates,
-) -> Result<(), TrailClientError> {
+fn validate_saved_location_coordinates(coordinates: LocationCoordinates) -> Result<(), TrailClientError> {
     require(
         coordinates.latitude.is_finite() && (-90.0..=90.0).contains(&coordinates.latitude),
         "latitude",
@@ -181,16 +129,9 @@ fn validate_saved_location_coordinates(
     )
 }
 
-fn validate_location_text(
-    value: &str,
-    field: &str,
-    maximum_byte_count: usize,
-) -> Result<(), TrailClientError> {
+fn validate_location_text(value: &str, field: &str, maximum_byte_count: usize) -> Result<(), TrailClientError> {
     if trimmed(value).is_empty() || value.len() > maximum_byte_count {
-        return Err(invalid(
-            field,
-            format!("The Location {field} must be 1 to {maximum_byte_count} bytes of text."),
-        ));
+        return Err(invalid(field, format!("The Location {field} must be 1 to {maximum_byte_count} bytes of text.")));
     }
     Ok(())
 }
@@ -205,21 +146,15 @@ pub fn validate_location_search(query: &str, limit: Option<i64>) -> Result<(), T
     )
 }
 
-pub fn validate_location_trip_destination(
-    destination: &LocationTripDestination,
-) -> Result<(), TrailClientError> {
+pub fn validate_location_trip_destination(destination: &LocationTripDestination) -> Result<(), TrailClientError> {
     match destination {
         LocationTripDestination::Place(place) => {
             validate_saved_location_name(&place.name, "destination.place.name")?;
             validate_saved_location_coordinates(place.coordinates)
         }
         LocationTripDestination::Coordinates(point) => validate_saved_location_coordinates(*point),
-        LocationTripDestination::PlaceId(id) => {
-            validate_location_text(id, "destination.placeId", 512)
-        }
-        LocationTripDestination::Query(text) => {
-            validate_location_text(text, "destination.query", 256)
-        }
+        LocationTripDestination::PlaceId(id) => validate_location_text(id, "destination.placeId", 512),
+        LocationTripDestination::Query(text) => validate_location_text(text, "destination.query", 256),
     }
 }
 
@@ -229,36 +164,20 @@ pub fn validate_location_trip_control(
     mode: Option<LocationTravelMode>,
 ) -> Result<(), TrailClientError> {
     if action == LocationTripControlAction::Configure {
-        require(
-            mode.is_some(),
-            "mode",
-            "Location trip configuration requires a mode.",
-        )
+        require(mode.is_some(), "mode", "Location trip configuration requires a mode.")
     } else {
-        require(
-            mode.is_none(),
-            "action",
-            "Only the configure action accepts a Location trip mode.",
-        )
+        require(mode.is_none(), "action", "Only the configure action accepts a Location trip mode.")
     }
 }
 
 /// The capture a Network operation names.
 pub fn validate_parity_network_traffic_id(value: &str) -> Result<(), TrailClientError> {
     validate_identity(value, "trafficId", 255)?;
-    require(
-        !value.chars().any(is_control_scalar),
-        "trafficId",
-        "The Network capture identifier is invalid.",
-    )
+    require(!value.chars().any(is_control_scalar), "trafficId", "The Network capture identifier is invalid.")
 }
 
 pub fn validate_network_event_backfill_limit(limit: i64) -> Result<(), TrailClientError> {
-    require(
-        (1..=5_000).contains(&limit),
-        "limit",
-        "The Network event backfill limit is invalid.",
-    )
+    require((1..=5_000).contains(&limit), "limit", "The Network event backfill limit is invalid.")
 }
 
 /// Who the client is, as a request says it.
@@ -306,9 +225,7 @@ impl From<api::ScreenReaderSpeechRate> for ScreenReaderSpeechRate {
             value: source.value,
             scale: match source.scale {
                 api::ScreenReaderSpeechRateScale::Percent => ScreenReaderSpeechRateScale::Percent,
-                api::ScreenReaderSpeechRateScale::Multiplier => {
-                    ScreenReaderSpeechRateScale::Multiplier
-                }
+                api::ScreenReaderSpeechRateScale::Multiplier => ScreenReaderSpeechRateScale::Multiplier,
             },
             minimum: source.minimum,
             maximum: source.maximum,
@@ -350,9 +267,7 @@ impl TryFrom<api::ScreenReaderUtterance> for ScreenReaderUtterance {
             mark: source.mark.max(0).unsigned_abs(),
             group: source.group,
             interrupted: source.interrupted,
-            origin: source
-                .origin
-                .and_then(|origin| ScreenReaderUtteranceOrigin::from_raw(origin.as_str())),
+            origin: source.origin.and_then(|origin| ScreenReaderUtteranceOrigin::from_raw(origin.as_str())),
             started_at: source.started_at.as_deref().map(spoken_at).transpose()?,
             ended_at: source.ended_at.as_deref().map(spoken_at).transpose()?,
         })
@@ -378,9 +293,7 @@ fn screen_reader_generation(value: i64) -> Result<u64, TrailClientError> {
     u64::try_from(value).map_err(|_| invalid_wire_integer("screenReader.generation"))
 }
 
-fn utterances(
-    source: Vec<api::ScreenReaderUtterance>,
-) -> Result<Vec<ScreenReaderUtterance>, TrailClientError> {
+fn utterances(source: Vec<api::ScreenReaderUtterance>) -> Result<Vec<ScreenReaderUtterance>, TrailClientError> {
     source.into_iter().map(TryInto::try_into).collect()
 }
 
@@ -409,16 +322,11 @@ impl TryFrom<api::ScreenReaderCommandResponse> for ScreenReaderCommandResult {
             device_id: source.device_id,
             session_id: source.session_id,
             generation: screen_reader_generation(source.generation)?,
-            command: source
-                .command
-                .and_then(|command| ScreenReaderCommand::from_raw(command.as_str())),
-            path: ScreenReaderCommandPath::from_raw(source.path.as_str())
-                .unwrap_or(ScreenReaderCommandPath::Gesture),
+            command: source.command.and_then(|command| ScreenReaderCommand::from_raw(command.as_str())),
+            path: ScreenReaderCommandPath::from_raw(source.path.as_str()).unwrap_or(ScreenReaderCommandPath::Gesture),
             cursor: source.cursor.map(Into::into),
             utterances: utterances(source.utterances)?,
-            effect: source
-                .effect
-                .and_then(|effect| ScreenReaderCommandEffect::from_raw(effect.as_str())),
+            effect: source.effect.and_then(|effect| ScreenReaderCommandEffect::from_raw(effect.as_str())),
             elapsed_milliseconds: source.elapsed_ms,
             metadata: wire_metadata(source.metadata),
         })
@@ -441,11 +349,7 @@ impl ScreenReaderReadResult {
             utterances: source.utterances.map(utterances).transpose()?,
             announcements: source
                 .announcements
-                .map(|list| {
-                    list.into_iter()
-                        .map(ApplicationAnnouncement::try_from)
-                        .collect::<Result<Vec<_>, _>>()
-                })
+                .map(|list| list.into_iter().map(ApplicationAnnouncement::try_from).collect::<Result<Vec<_>, _>>())
                 .transpose()?,
             next: source.next.map(|next| next.max(0).unsigned_abs()),
             metadata: wire_metadata(source.metadata),
@@ -456,17 +360,10 @@ impl ScreenReaderReadResult {
 impl From<&ScreenReaderCursorTarget> for api::ScreenReaderCursorTarget {
     fn from(source: &ScreenReaderCursorTarget) -> Self {
         match source {
-            ScreenReaderCursorTarget::Element { id } => Self {
-                element_id: Some(id.clone()),
-                point: None,
-            },
-            ScreenReaderCursorTarget::Point(point) => Self {
-                element_id: None,
-                point: Some(api::NormalizedPoint {
-                    x: point.x,
-                    y: point.y,
-                }),
-            },
+            ScreenReaderCursorTarget::Element { id } => Self { element_id: Some(id.clone()), point: None },
+            ScreenReaderCursorTarget::Point(point) => {
+                Self { element_id: None, point: Some(api::NormalizedPoint { x: point.x, y: point.y }) }
+            }
         }
     }
 }
@@ -561,22 +458,13 @@ mod tests {
 
     #[test]
     fn a_missing_client_identity_is_refused() {
-        assert_invalid(
-            "clientInstanceId",
-            validate_desktop_parity_target(DEVICE, ""),
-        );
-        assert_invalid(
-            "deviceId",
-            validate_desktop_parity_target(" invalid-device", "c"),
-        );
+        assert_invalid("clientInstanceId", validate_desktop_parity_target(DEVICE, ""));
+        assert_invalid("deviceId", validate_desktop_parity_target(" invalid-device", "c"));
     }
 
     #[test]
     fn an_application_icon_takes_a_canonical_target_and_revision() {
-        assert_invalid(
-            "applicationId",
-            validate_parity_application_id("com.example. invalid"),
-        );
+        assert_invalid("applicationId", validate_parity_application_id("com.example. invalid"));
         assert_invalid("revisionHint", validate_icon_revision_hint(&"A".repeat(64)));
         assert_invalid("revisionHint", validate_icon_revision_hint(&"٠".repeat(32)));
         assert!(validate_icon_revision_hint(&"a0".repeat(32)).is_ok());
@@ -584,10 +472,7 @@ mod tests {
 
     #[test]
     fn saved_deep_links_take_canonical_inputs() {
-        assert_invalid(
-            "applicationId",
-            validate_deep_link_application_id("com.example. invalid"),
-        );
+        assert_invalid("applicationId", validate_deep_link_application_id("com.example. invalid"));
         assert_invalid("name", validate_saved_deep_link_name("  Settings  "));
         assert_invalid("url", validate_saved_deep_link_url("settings/profile"));
         assert_invalid("linkId", validate_saved_deep_link_id("link/one"));
@@ -620,23 +505,14 @@ mod tests {
         assert_invalid("limit", validate_location_search("park", Some(11)));
         assert_invalid(
             "action",
-            validate_location_trip_control(
-                LocationTripControlAction::Pause,
-                Some(LocationTravelMode::Walk),
-            ),
+            validate_location_trip_control(LocationTripControlAction::Pause, Some(LocationTravelMode::Walk)),
         );
-        assert_invalid(
-            "mode",
-            validate_location_trip_control(LocationTripControlAction::Configure, None),
-        );
+        assert_invalid("mode", validate_location_trip_control(LocationTripControlAction::Configure, None));
     }
 
     #[test]
     fn network_operations_take_a_canonical_capture_and_limit() {
-        assert_invalid(
-            "trafficId",
-            validate_parity_network_traffic_id(" capture-one"),
-        );
+        assert_invalid("trafficId", validate_parity_network_traffic_id(" capture-one"));
         assert_invalid("limit", validate_network_event_backfill_limit(0));
     }
 
@@ -650,8 +526,7 @@ mod tests {
                 "metadata":{"protocolVersion":{"major":0,"minor":5},"correlationId":"c"}}"#,
         )
         .unwrap();
-        let result =
-            ScreenReaderReadResult::from_wire(response, ScreenReaderReadKind::Cursor).unwrap();
+        let result = ScreenReaderReadResult::from_wire(response, ScreenReaderReadKind::Cursor).unwrap();
         assert_eq!(result.read, ScreenReaderReadKind::Speech);
         assert_eq!(result.next, Some(0));
         let utterance = &result.utterances.unwrap()[0];

@@ -22,14 +22,11 @@ pub enum ApplicationSurface {
 impl ApplicationSurface {
     pub fn default_evidence(&self) -> ApplicationContextEvidence {
         match self {
-            Self::Application(identifier) => ApplicationContextEvidence::Foreground {
-                application_id: identifier.clone(),
-                instance_id: None,
-            },
+            Self::Application(identifier) => {
+                ApplicationContextEvidence::Foreground { application_id: identifier.clone(), instance_id: None }
+            }
             Self::Home => ApplicationContextEvidence::Home,
-            Self::SystemUi { owner } => ApplicationContextEvidence::SystemUi {
-                owner: owner.clone(),
-            },
+            Self::SystemUi { owner } => ApplicationContextEvidence::SystemUi { owner: owner.clone() },
             Self::Unknown => ApplicationContextEvidence::Unknown { reason: None },
         }
     }
@@ -58,11 +55,7 @@ pub struct ApplicationRunState {
 impl ApplicationRunState {
     pub fn new(running: BTreeSet<String>, ended: BTreeSet<String>, complete: bool) -> Self {
         let ended = ended.difference(&running).cloned().collect();
-        Self {
-            running,
-            ended,
-            complete,
-        }
+        Self { running, ended, complete }
     }
 
     /// Whether `application_id` runs; `None` when the record cannot tell.
@@ -129,12 +122,9 @@ impl ApplicationContextObservation {
         let evidence = evidence.unwrap_or_else(|| surface.default_evidence());
         evidence.validate(&surface)?;
         let focused = surface.foreground_application_id().map(str::to_owned);
-        let visible =
-            visible_application_ids.unwrap_or_else(|| focused.clone().into_iter().collect());
+        let visible = visible_application_ids.unwrap_or_else(|| focused.clone().into_iter().collect());
         let unique: HashSet<&String> = visible.iter().collect();
-        if !((focused.is_none() || visible.first() == focused.as_ref())
-            && unique.len() == visible.len())
-        {
+        if !((focused.is_none() || visible.first() == focused.as_ref()) && unique.len() == visible.len()) {
             return invalid("Visible applications must start with the focused one, without repeats.");
         }
         for identifier in &visible {
@@ -153,9 +143,6 @@ impl ApplicationContextObservation {
     }
 
     pub fn revision(&self) -> ApplicationContextRevision {
-        ApplicationContextRevision {
-            generation: self.generation,
-            sequence: self.sequence,
-        }
+        ApplicationContextRevision { generation: self.generation, sequence: self.sequence }
     }
 }

@@ -23,10 +23,7 @@ pub struct TrailScenarioDiagnostic {
 impl TrailScenarioDiagnostic {
     /// `file:line:column: message`, the form editors and terminals link.
     pub fn formatted(&self, file_name: &str) -> String {
-        format!(
-            "{file_name}:{}:{}: {}",
-            self.line, self.column, self.message
-        )
+        format!("{file_name}:{}:{}: {}", self.line, self.column, self.message)
     }
 }
 
@@ -86,10 +83,7 @@ pub struct TrailScenarioSummary {
 impl TrailScenarioSummary {
     /// Without the step list, which whoever holds the file already has.
     pub fn brief(&self) -> Self {
-        Self {
-            step_calls: None,
-            ..self.clone()
-        }
+        Self { step_calls: None, ..self.clone() }
     }
 }
 
@@ -111,11 +105,7 @@ impl TrailScenarioValidation {
     }
 
     pub fn erasure_warning(&self) -> String {
-        match self
-            .summary
-            .as_ref()
-            .and_then(|summary| summary.erases_data_for.as_ref())
-        {
+        match self.summary.as_ref().and_then(|summary| summary.erases_data_for.as_ref()) {
             Some(apps) if !apps.is_empty() => {
                 format!(" This Scenario erases app data for {}.", apps.join(", "))
             }
@@ -179,10 +169,7 @@ pub struct TrailScenarioRunRect {
 pub struct TrailScenarioRunResolved {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub point: Option<TrailScenarioRunPoint>,
-    #[serde(
-        rename = "frameInScreenPoints",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "frameInScreenPoints", skip_serializing_if = "Option::is_none")]
     pub frame_in_screen_points: Option<TrailScenarioRunRect>,
 }
 

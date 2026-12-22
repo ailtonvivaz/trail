@@ -8,8 +8,8 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use futures_util::future::{BoxFuture, Shared};
 use futures_util::FutureExt;
+use futures_util::future::{BoxFuture, Shared};
 use tokio::task::AbortHandle;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_logging::{Area, LogValue, Logger};
@@ -104,10 +104,7 @@ impl WatchStretchFollower {
                     }
                     LOG.debug(
                         "Watched stretch failed; following the device",
-                        &[
-                            ("device", LogValue::id(&stretch.device_id)),
-                            ("error", LogValue::error(&terminal.error)),
-                        ],
+                        &[("device", LogValue::id(&stretch.device_id)), ("error", LogValue::error(&terminal.error))],
                     );
                 }
             }

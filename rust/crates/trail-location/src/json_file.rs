@@ -79,10 +79,7 @@ pub(crate) mod iso8601 {
     use time::format_description::well_known::Rfc3339;
 
     pub(crate) fn serialize<S: Serializer>(date: &OffsetDateTime, serializer: S) -> Result<S::Ok, S::Error> {
-        let whole = date
-            .to_offset(time::UtcOffset::UTC)
-            .replace_nanosecond(0)
-            .map_err(serde::ser::Error::custom)?;
+        let whole = date.to_offset(time::UtcOffset::UTC).replace_nanosecond(0).map_err(serde::ser::Error::custom)?;
         serializer.serialize_str(&whole.format(&Rfc3339).map_err(serde::ser::Error::custom)?)
     }
 

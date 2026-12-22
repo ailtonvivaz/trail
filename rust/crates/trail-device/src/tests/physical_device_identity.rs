@@ -3,8 +3,8 @@ use trail_base::{DeviceEnvironment, DevicePlatform, TrailResult};
 use super::Provider;
 use crate::testing::*;
 use crate::{
-    DeviceDescriptor, DeviceDescriptorInit, DeviceDiscovery, DeviceId, DeviceObservedState,
-    DeviceTransport, PhysicalDeviceConnection, PhysicalDeviceDiagnostic, SafeDiagnostic,
+    DeviceDescriptor, DeviceDescriptorInit, DeviceDiscovery, DeviceId, DeviceObservedState, DeviceTransport,
+    PhysicalDeviceConnection, PhysicalDeviceDiagnostic, SafeDiagnostic,
 };
 
 fn physical(
@@ -22,46 +22,22 @@ fn physical(
         timestamp,
     );
     init.diagnostic = diagnostic;
-    init.physical_connection = Some(PhysicalDeviceConnection::new(
-        transports.iter().copied(),
-        active,
-        "iPhone18,1",
-        None,
-        None,
-    )?);
+    init.physical_connection =
+        Some(PhysicalDeviceConnection::new(transports.iter().copied(), active, "iPhone18,1", None, None)?);
     DeviceDescriptor::new(init)
 }
 
 fn cabled() -> DeviceDescriptor {
-    physical(
-        &[DeviceTransport::Usb],
-        DeviceTransport::Usb,
-        DeviceObservedState::Started,
-        None,
-        1,
-    )
-    .unwrap()
+    physical(&[DeviceTransport::Usb], DeviceTransport::Usb, DeviceObservedState::Started, None, 1).unwrap()
 }
 
 #[test]
 fn every_namespace_names_one_platform_and_environment() {
     for (namespace, platform, environment) in [
-        (
-            IosSimulator,
-            DevicePlatform::Ios,
-            DeviceEnvironment::Simulator,
-        ),
-        (
-            AndroidEmulator,
-            DevicePlatform::Android,
-            DeviceEnvironment::Emulator,
-        ),
+        (IosSimulator, DevicePlatform::Ios, DeviceEnvironment::Simulator),
+        (AndroidEmulator, DevicePlatform::Android, DeviceEnvironment::Emulator),
         (IosDevice, DevicePlatform::Ios, DeviceEnvironment::Physical),
-        (
-            AndroidDevice,
-            DevicePlatform::Android,
-            DeviceEnvironment::Physical,
-        ),
+        (AndroidDevice, DevicePlatform::Android, DeviceEnvironment::Physical),
     ] {
         assert_eq!(namespace.platform(), platform);
         assert_eq!(namespace.environment(), environment);
@@ -90,23 +66,14 @@ fn a_physical_descriptor_carries_its_connection() {
     .unwrap();
     assert_eq!(device.environment, DeviceEnvironment::Physical);
     let connection = device.physical_connection.unwrap();
-    assert_eq!(
-        connection.transports,
-        [DeviceTransport::Usb, DeviceTransport::Network]
-    );
+    assert_eq!(connection.transports, [DeviceTransport::Usb, DeviceTransport::Network]);
     assert_eq!(connection.active_transport, DeviceTransport::Usb);
     assert_eq!(connection.hardware_model, "iPhone18,1");
 }
 
 #[test]
 fn a_physical_descriptor_without_a_connection_is_rejected() {
-    let init = DeviceDescriptorInit::new(
-        id(IosDevice, "udid"),
-        "iPhone",
-        "iOS 27.2",
-        DeviceObservedState::Started,
-        1,
-    );
+    let init = DeviceDescriptorInit::new(id(IosDevice, "udid"), "iPhone", "iOS 27.2", DeviceObservedState::Started, 1);
     assert!(DeviceDescriptor::new(init).is_err());
 }
 
@@ -135,10 +102,7 @@ fn a_physical_namespace_cannot_claim_a_virtual_environment() {
 #[test]
 fn a_connection_needs_its_active_transport_listed_and_a_hardware_model() {
     let usb = DeviceTransport::Usb;
-    assert!(
-        PhysicalDeviceConnection::new([DeviceTransport::Network], usb, "Pixel 10", None, None)
-            .is_err()
-    );
+    assert!(PhysicalDeviceConnection::new([DeviceTransport::Network], usb, "Pixel 10", None, None).is_err());
     assert!(PhysicalDeviceConnection::new([], usb, "x", None, None).is_err());
     assert!(PhysicalDeviceConnection::new([usb], usb, "", None, None).is_err());
 }
@@ -146,38 +110,23 @@ fn a_connection_needs_its_active_transport_listed_and_a_hardware_model() {
 #[test]
 fn duplicate_transports_collapse_and_keep_a_stable_order() {
     let (usb, network) = (DeviceTransport::Usb, DeviceTransport::Network);
-    let connection =
-        PhysicalDeviceConnection::new([network, usb, network], network, "Pixel 10", None, None)
-            .unwrap();
+    let connection = PhysicalDeviceConnection::new([network, usb, network], network, "Pixel 10", None, None).unwrap();
     assert_eq!(connection.transports, [usb, network]);
 }
 
 #[test]
 fn a_physical_device_is_never_observed_stopped() {
-    let result = physical(
-        &[DeviceTransport::Usb],
-        DeviceTransport::Usb,
-        DeviceObservedState::Stopped,
-        None,
-        1,
-    );
+    let result = physical(&[DeviceTransport::Usb], DeviceTransport::Usb, DeviceObservedState::Stopped, None, 1);
     assert!(result.is_err());
 }
 
 #[test]
 fn a_physical_device_that_is_not_ready_must_say_why() {
     let unavailable = |diagnostic| {
-        physical(
-            &[DeviceTransport::Usb],
-            DeviceTransport::Usb,
-            DeviceObservedState::Unavailable,
-            diagnostic,
-            1,
-        )
+        physical(&[DeviceTransport::Usb], DeviceTransport::Usb, DeviceObservedState::Unavailable, diagnostic, 1)
     };
     assert!(unavailable(None).is_err());
-    let untrusted =
-        unavailable(Some(PhysicalDeviceDiagnostic::DeviceUntrusted.diagnostic())).unwrap();
+    let untrusted = unavailable(Some(PhysicalDeviceDiagnostic::DeviceUntrusted.diagnostic())).unwrap();
     assert_eq!(untrusted.diagnostic.unwrap().code, "device_untrusted");
 }
 
@@ -195,10 +144,7 @@ fn physical_diagnostic_codes_are_stable_wire_values() {
         (D::PhysicalUnsupported, "physical_unsupported"),
         (D::MediaSessionBusy, "media_session_busy"),
         (D::MediaSessionTaken, "media_session_taken"),
-        (
-            D::AccessibilityServiceUnresponsive,
-            "accessibility_service_unresponsive",
-        ),
+        (D::AccessibilityServiceUnresponsive, "accessibility_service_unresponsive"),
         (D::ScreenOff, "screen_off"),
     ] {
         assert_eq!(diagnostic.as_str(), code);
@@ -209,40 +155,20 @@ fn physical_diagnostic_codes_are_stable_wire_values() {
 
 #[tokio::test]
 async fn a_transport_change_is_a_new_observation_not_an_identity_conflict() {
-    let usb = physical(
-        &[DeviceTransport::Usb],
-        DeviceTransport::Usb,
-        DeviceObservedState::Started,
-        None,
-        10,
-    )
-    .unwrap();
-    let network = physical(
-        &[DeviceTransport::Network],
-        DeviceTransport::Network,
-        DeviceObservedState::Started,
-        None,
-        20,
-    )
-    .unwrap();
+    let usb = physical(&[DeviceTransport::Usb], DeviceTransport::Usb, DeviceObservedState::Started, None, 10).unwrap();
+    let network =
+        physical(&[DeviceTransport::Network], DeviceTransport::Network, DeviceObservedState::Started, None, 20)
+            .unwrap();
     assert!(!usb.has_same_observation(&network));
 
-    let snapshot =
-        DeviceDiscovery::new(vec![Provider::listing("ios-device", vec![network.clone()])])
-            .discover()
-            .await;
+    let snapshot = DeviceDiscovery::new(vec![Provider::listing("ios-device", vec![network.clone()])]).discover().await;
     assert_eq!(snapshot.devices, [network]);
     assert!(snapshot.diagnostics.is_empty());
 }
 
 #[test]
 fn physical_devices_sort_after_virtual_devices_of_the_same_platform() {
-    let simulator = device(
-        IosSimulator,
-        "sim",
-        "Z simulator",
-        DeviceObservedState::Started,
-    );
+    let simulator = device(IosSimulator, "sim", "Z simulator", DeviceObservedState::Started);
     assert!(simulator.deterministic_cmp(&cabled()).is_lt());
 }
 
@@ -256,7 +182,6 @@ fn the_physical_connection_survives_json() {
         1,
     )
     .unwrap();
-    let decoded: DeviceDescriptor =
-        serde_json::from_str(&serde_json::to_string(&device).unwrap()).unwrap();
+    let decoded: DeviceDescriptor = serde_json::from_str(&serde_json::to_string(&device).unwrap()).unwrap();
     assert_eq!(decoded, device);
 }

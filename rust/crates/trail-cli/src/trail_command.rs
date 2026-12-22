@@ -113,8 +113,7 @@ impl TrailRun for DaemonStartCommand {
     async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
         let output = TrailCommandOutput::new(environment);
         let outcome: Operation = async {
-            let daemon =
-                with_progress(environment, self.json, "Starting daemon…", environment.ensure_daemon()).await?;
+            let daemon = with_progress(environment, self.json, "Starting daemon…", environment.ensure_daemon()).await?;
             let human = format!("Trail daemon is ready at {}.", daemon.endpoint);
             output.success("daemon.start", &daemon, self.json, &human)
         }
@@ -125,8 +124,7 @@ impl TrailRun for DaemonStartCommand {
 
 impl DaemonStartCommand {
     pub fn command() -> Command {
-        Command::new("start")
-            .parses::<Self>()
+        Command::new("start").parses::<Self>()
     }
 }
 
@@ -153,8 +151,7 @@ impl TrailRun for DaemonStatusCommand {
     async fn run(self: Box<Self>, environment: &dyn CommandEnvironment) -> Result<(), CommandFailure> {
         let output = TrailCommandOutput::new(environment);
         let outcome: Operation = async {
-            let mut payload =
-                DaemonStatusOutput { state: "stopped", daemon: None, reason: None, host_readiness: None };
+            let mut payload = DaemonStatusOutput { state: "stopped", daemon: None, reason: None, host_readiness: None };
             let human = match environment.daemon_status().await? {
                 DaemonStatus::Stopped => "Trail daemon is stopped.".to_owned(),
                 DaemonStatus::Running(daemon) => {
@@ -203,8 +200,7 @@ impl TrailRun for DaemonStatusCommand {
 
 impl DaemonStatusCommand {
     pub fn command() -> Command {
-        Command::new("status")
-            .parses::<Self>()
+        Command::new("status").parses::<Self>()
     }
 }
 
@@ -217,9 +213,7 @@ arguments! {
 
 impl DaemonHealthCommand {
     pub fn command() -> Command {
-        Command::new("health")
-            .about("Show the health of each platform adapter of the running daemon.")
-            .parses::<Self>()
+        Command::new("health").about("Show the health of each platform adapter of the running daemon.").parses::<Self>()
     }
 }
 
@@ -232,8 +226,7 @@ arguments! {
 
 impl DaemonStopCommand {
     pub fn command() -> Command {
-        Command::new("stop")
-            .parses::<Self>()
+        Command::new("stop").parses::<Self>()
     }
 }
 
@@ -273,9 +266,7 @@ arguments! {
 
 impl DevicesListCommand {
     pub fn command() -> Command {
-        Command::new("list")
-            .about("List the discovered devices.")
-            .parses::<Self>()
+        Command::new("list").about("List the discovered devices.").parses::<Self>()
     }
 }
 
@@ -290,9 +281,7 @@ arguments! {
 
 impl DeviceStartCommand {
     pub fn command() -> Command {
-        Command::new("start")
-            .about("Start (boot) a device.")
-            .parses::<Self>()
+        Command::new("start").about("Start (boot) a device.").parses::<Self>()
     }
 }
 
@@ -306,9 +295,7 @@ arguments! {
 
 impl DeviceStopCommand {
     pub fn command() -> Command {
-        Command::new("stop")
-            .about("Stop (shut down) a device.")
-            .parses::<Self>()
+        Command::new("stop").about("Stop (shut down) a device.").parses::<Self>()
     }
 }
 
@@ -324,9 +311,7 @@ arguments! {
 
 impl DeviceRestartCommand {
     pub fn command() -> Command {
-        Command::new("restart")
-            .about("Restart (reboot) a device.")
-            .parses::<Self>()
+        Command::new("restart").about("Restart (reboot) a device.").parses::<Self>()
     }
 }
 
@@ -362,9 +347,7 @@ arguments! {
 
 impl DeviceForgetCommand {
     pub fn command() -> Command {
-        Command::new("forget")
-            .about("Forget a disconnected physical device: Trail stops listing it.")
-            .parses::<Self>()
+        Command::new("forget").about("Forget a disconnected physical device: Trail stops listing it.").parses::<Self>()
     }
 }
 
@@ -449,8 +432,7 @@ arguments! {
 
 impl SessionsCommand {
     pub fn command() -> Command {
-        Command::new("sessions")
-            .parses::<Self>()
+        Command::new("sessions").parses::<Self>()
     }
 }
 
@@ -474,8 +456,7 @@ arguments! {
 
 impl SessionProbeCommand {
     pub fn command() -> Command {
-        Command::new("probe")
-            .parses::<Self>()
+        Command::new("probe").parses::<Self>()
     }
 }
 
@@ -504,8 +485,6 @@ arguments! {
 
 impl SessionHoldCommand {
     pub fn command() -> Command {
-        Command::new("hold")
-            .parses::<Self>()
+        Command::new("hold").parses::<Self>()
     }
 }
-

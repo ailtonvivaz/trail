@@ -4,9 +4,7 @@ use crate::react_native_console_mapper::ReactNativeConsoleMapper;
 use serde_json::{Map, Value, json};
 use std::sync::{Arc, Mutex};
 use trail_base::{Buffering, OwnedTask, event_stream};
-use trail_diagnostics::{
-    LogEntry, LogFollowLimits, LogFollowProviderEvent, LogFollowProviderSubscription,
-};
+use trail_diagnostics::{LogEntry, LogFollowLimits, LogFollowProviderEvent, LogFollowProviderSubscription};
 use trail_logging::LogValue;
 
 /// Reads a React Native app's console through its inspector.
@@ -21,10 +19,7 @@ const MAXIMUM_PREVIEW_PROPERTIES: usize = 32;
 
 impl ReactNativeConsoleReader {
     /// The buffered console, oldest first, at most the last `limit` entries.
-    pub async fn backfill(
-        connection: Arc<dyn CdpSession>,
-        limit: usize,
-    ) -> Result<Vec<LogEntry>, CdpError> {
+    pub async fn backfill(connection: Arc<dyn CdpSession>, limit: usize) -> Result<Vec<LogEntry>, CdpError> {
         connection.start().await;
         let mut stream = connection.subscribe(CDP_EVENT_BUFFER).await;
         let replayed = match connection.call_marking_events("Runtime.enable", json!({})).await {

@@ -46,8 +46,7 @@ impl TrailClientConfiguration {
         let daemon_executable =
             environment("TRAIL_DAEMON_EXECUTABLE").filter(|value| !value.is_empty()).map(PathBuf::from);
         let started = resolve_daemon_executable(daemon_executable.as_deref(), current_executable().as_deref());
-        let data_directory =
-            resolve_data_home(environment, home_directory, started.as_deref(), cfg!(debug_assertions));
+        let data_directory = resolve_data_home(environment, home_directory, started.as_deref(), cfg!(debug_assertions));
         Self::new(data_directory, daemon_executable)
     }
 }

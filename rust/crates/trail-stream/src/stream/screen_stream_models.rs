@@ -6,8 +6,7 @@ use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_runtime::{ScreenGeometry, ScreenStreamEpoch};
 
 use super::screen_stream_metrics::{
-    ScreenStreamProducerStatistics, ScreenStreamSubscriberStatistics,
-    ScreenStreamTransportStatistics,
+    ScreenStreamProducerStatistics, ScreenStreamSubscriberStatistics, ScreenStreamTransportStatistics,
 };
 
 pub struct ScreenStreamLimits;
@@ -117,31 +116,16 @@ impl EncodedScreenChunk {
         payload: Bytes,
     ) -> TrailResult<Self> {
         if sequence == 0 {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "A screen stream sequence must be positive.",
-            ));
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "A screen stream sequence must be positive."));
         }
         if payload.is_empty() || payload.len() > ScreenStreamLimits::MAXIMUM_PAYLOAD_BYTES {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,
                 "A screen stream payload must be non-empty and bounded.",
             )
-            .detail(
-                "maximumBytes",
-                ScreenStreamLimits::MAXIMUM_PAYLOAD_BYTES.to_string(),
-            ));
+            .detail("maximumBytes", ScreenStreamLimits::MAXIMUM_PAYLOAD_BYTES.to_string()));
         }
-        Ok(Self {
-            kind,
-            codec,
-            format,
-            epoch,
-            sequence,
-            captured_at_monotonic_nanoseconds,
-            geometry,
-            payload,
-        })
+        Ok(Self { kind, codec, format, epoch, sequence, captured_at_monotonic_nanoseconds, geometry, payload })
     }
 }
 
@@ -149,16 +133,11 @@ impl EncodedScreenChunk {
 mod epoch_number {
     use super::*;
 
-    pub fn serialize<S: Serializer>(
-        epoch: &ScreenStreamEpoch,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
+    pub fn serialize<S: Serializer>(epoch: &ScreenStreamEpoch, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_u64(epoch.raw_value())
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<ScreenStreamEpoch, D::Error> {
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ScreenStreamEpoch, D::Error> {
         ScreenStreamEpoch::new(u64::deserialize(deserializer)?).map_err(serde::de::Error::custom)
     }
 }
@@ -194,10 +173,7 @@ impl ScreenStreamStatistics {
     /// The daemon composes its bounded writer statistics without rebuilding or mutating
     /// producer/subscriber measurements.
     pub fn with_transport(&self, transport: ScreenStreamTransportStatistics) -> Self {
-        Self {
-            transport,
-            ..self.clone()
-        }
+        Self { transport, ..self.clone() }
     }
 }
 

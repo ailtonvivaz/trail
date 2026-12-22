@@ -40,9 +40,9 @@ impl AndroidTalkBackVariant {
 
     /// The known build whose service this component names (full or short form).
     pub fn owning(component: &str) -> Option<Self> {
-        Self::KNOWN.into_iter().find(|variant| {
-            component.strip_prefix(variant.package_name).is_some_and(|rest| rest.starts_with('/'))
-        })
+        Self::KNOWN
+            .into_iter()
+            .find(|variant| component.strip_prefix(variant.package_name).is_some_and(|rest| rest.starts_with('/')))
     }
 }
 
@@ -343,10 +343,7 @@ impl AndroidTalkBackKeymap {
 
     /// One shell command printing the `versionName=` line of `package_name`, nothing when absent.
     pub fn version_script(package_name: &str) -> String {
-        format!(
-            "dumpsys package {} 2>/dev/null | grep -m1 'versionName='; true",
-            AndroidShell::quote(package_name)
-        )
+        format!("dumpsys package {} 2>/dev/null | grep -m1 'versionName='; true", AndroidShell::quote(package_name))
     }
 
     /// The version in `version_script`'s output.

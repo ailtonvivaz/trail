@@ -15,8 +15,8 @@ use trail_base::testing::FakeRuntimeClock;
 
 use super::live_connection::{ObservationConnector, ObservationOpening, TrailLiveConnection, TrailObservationStream};
 use super::mailbox::Mailbox;
-use super::socket::{ObservationSocket, ObservationSocketFactory, ObservationSocketMessage, connect_failure};
 use super::socket::SystemObservationSocketFactory;
+use super::socket::{ObservationSocket, ObservationSocketFactory, ObservationSocketMessage, connect_failure};
 use super::topic::{TrailObservationPayloadKey, TrailObservationTopic, TrailObserved};
 use crate::lifecycle::CLIENT_BUILD_REPLACED_REASON;
 use crate::wire::SocketConnectFailure;
@@ -74,9 +74,7 @@ impl FakeLiveSocket {
     }
 
     fn fail(&self) {
-        self.deliver(Err(
-            TrailClientError::new(TrailClientErrorCode::DaemonUnavailable, "drop").retryable(true)
-        ));
+        self.deliver(Err(TrailClientError::new(TrailClientErrorCode::DaemonUnavailable, "drop").retryable(true)));
     }
 
     fn sent(&self) -> Vec<String> {
@@ -564,9 +562,7 @@ async fn a_retryable_error_resubscribes_that_stream_only_and_the_healthy_one_kee
     assert_eq!(element(&mut retried).await, value(1, 1));
     assert_eq!(element(&mut healthy).await, value(5, 1));
 
-    socket.push(&format!(
-        r#"{{"type":"observe.unsubscribed","id":"{a}","reason":"error","error":{RETRYABLE_ERROR}}}"#
-    ));
+    socket.push(&format!(r#"{{"type":"observe.unsubscribed","id":"{a}","reason":"error","error":{RETRYABLE_ERROR}}}"#));
     let error = assert_stale(element(&mut retried).await);
     assert_eq!(error.code, TrailClientErrorCode::DaemonUnavailable);
     elapse(&clock, 100).await;

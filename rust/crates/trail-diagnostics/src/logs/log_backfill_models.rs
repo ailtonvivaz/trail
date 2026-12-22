@@ -49,16 +49,8 @@ pub enum LogSeverity {
 }
 
 impl LogSeverity {
-    pub const ALL: [Self; 8] = [
-        Self::Critical,
-        Self::Error,
-        Self::Warning,
-        Self::Notice,
-        Self::Info,
-        Self::Debug,
-        Self::Trace,
-        Self::Unknown,
-    ];
+    pub const ALL: [Self; 8] =
+        [Self::Critical, Self::Error, Self::Warning, Self::Notice, Self::Info, Self::Debug, Self::Trace, Self::Unknown];
 
     pub fn as_str(self) -> &'static str {
         match self {

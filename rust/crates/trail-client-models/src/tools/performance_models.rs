@@ -18,10 +18,7 @@ crate::wire_enum! {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PerformanceMetrics {
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub cpu_percent: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resident_memory_bytes: Option<u64>,
@@ -84,30 +81,18 @@ pub struct PerformanceDiskIOMetrics {
     pub read_bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub written_bytes: Option<u64>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub read_bytes_per_second: Option<f64>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub written_bytes_per_second: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PerformanceNetworkMetrics {
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub received_bytes_per_second: Option<f64>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub sent_bytes_per_second: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub open_socket_count: Option<i64>,
@@ -118,44 +103,23 @@ pub struct PerformanceNetworkMetrics {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PerformanceFrameMetrics {
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub jank_percent: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dropped_frame_count: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_frame_count: Option<i64>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub p50_milliseconds: Option<f64>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub p90_milliseconds: Option<f64>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub p95_milliseconds: Option<f64>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub p99_milliseconds: Option<f64>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub frame_deadline_milliseconds: Option<f64>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub refresh_rate_hz: Option<f64>,
 }
 
@@ -171,10 +135,7 @@ crate::wire_enum! {
 #[serde(rename_all = "camelCase")]
 pub struct PerformanceHangMetrics {
     pub state: PerformanceHangState,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub observed_stall_milliseconds: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason_code: Option<String>,
@@ -221,19 +182,11 @@ impl TryFrom<api::PerformanceSampleResponse> for PerformanceSample {
         let metrics = &source.metrics;
         if !is_canonical_identifier(&source.device_id)
             || source.session_id.is_empty()
-            || source
-                .application_id
-                .as_ref()
-                .is_some_and(|v| v.is_empty() || v.len() > 255)
+            || source.application_id.as_ref().is_some_and(|v| v.is_empty() || v.len() > 255)
             || source.selected_process_id.is_some_and(|v| v <= 0)
-            || metrics
-                .cpu_percent
-                .is_some_and(|v| !(v.is_finite() && v >= 0.0))
+            || metrics.cpu_percent.is_some_and(|v| !(v.is_finite() && v >= 0.0))
             || metrics.resident_memory_bytes.is_some_and(|v| v <= 0)
-            || source
-                .note
-                .as_ref()
-                .is_some_and(|v| v.is_empty() || v.len() > 4096)
+            || source.note.as_ref().is_some_and(|v| v.is_empty() || v.len() > 4096)
             || source.metadata.correlation_id.is_empty()
         {
             return Err(invalid());
@@ -248,10 +201,7 @@ impl TryFrom<api::PerformanceSampleResponse> for PerformanceSample {
             target_source,
             metrics: PerformanceMetrics {
                 cpu_percent: source.metrics.cpu_percent,
-                resident_memory_bytes: source
-                    .metrics
-                    .resident_memory_bytes
-                    .and_then(|v| u64::try_from(v).ok()),
+                resident_memory_bytes: source.metrics.resident_memory_bytes.and_then(|v| u64::try_from(v).ok()),
                 ..PerformanceMetrics::default()
             },
             note: source.note,
@@ -293,10 +243,7 @@ mod tests {
     fn metric_keys_keep_their_spelling() {
         let metrics = PerformanceMetrics {
             disk_io: Some(PerformanceDiskIOMetrics::default()),
-            memory: Some(PerformanceMemoryMetrics {
-                total_pss_bytes: Some(1),
-                ..Default::default()
-            }),
+            memory: Some(PerformanceMemoryMetrics { total_pss_bytes: Some(1), ..Default::default() }),
             frames: Some(PerformanceFrameMetrics {
                 p50_milliseconds: Some(16.0),
                 refresh_rate_hz: Some(60.0),

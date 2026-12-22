@@ -19,7 +19,7 @@ pub use coexistence::{DaemonCoexistence, ExecutableOnDisk, Notice, Replacement, 
 pub use command_link::{TrailCommandLink, TrailCommandLinkError, TrailCommandLinkState};
 pub use command_link_report::{TrailCommandLinkAction, TrailCommandLinkReport};
 pub use command_link_status::{TrailCommandLinkStatus, TrailCommandLinkStatusState};
-pub use executable::{resolve_command_executable, resolve_daemon_executable, current_executable};
+pub use executable::{current_executable, resolve_command_executable, resolve_daemon_executable};
 pub use shared_files::{adb_server_record_file, device_owners_directory, shared_ios_device_list_file};
 pub use stable_executable::TrailStableExecutable;
 pub use version::TrailProductVersion;

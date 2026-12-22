@@ -39,9 +39,7 @@ impl std::error::Error for Error {}
 
 impl From<io::Error> for Error {
     fn from(error: io::Error) -> Self {
-        Self {
-            description: error.to_string(),
-        }
+        Self { description: error.to_string() }
     }
 }
 
@@ -58,10 +56,7 @@ pub fn state(agent: TrailAgent, home: &Path, environment: &Environment, files: &
     match inventory(&parent, files) {
         Ok((_, state)) => state,
         Err(error) => {
-            LOG.debug(
-                "Could not inspect installed skills",
-                &[("error", LogValue::private(&error))],
-            );
+            LOG.debug("Could not inspect installed skills", &[("error", LogValue::private(&error))]);
             State::Foreign("an inaccessible or unsafe skills directory".to_owned())
         }
     }
@@ -74,21 +69,11 @@ pub fn install(
     replacing_foreign: bool,
     files: &[File],
 ) -> Result<State, Error> {
-    update(
-        &agent.skills_directory(home, environment),
-        files,
-        false,
-        replacing_foreign,
-    )
+    update(&agent.skills_directory(home, environment), files, false, replacing_foreign)
 }
 
 pub fn remove(agent: TrailAgent, home: &Path, environment: &Environment) -> Result<State, Error> {
-    update(
-        &agent.skills_directory(home, environment),
-        &skill::files(),
-        true,
-        false,
-    )
+    update(&agent.skills_directory(home, environment), &skill::files(), true, false)
 }
 
 /// Brings Trail's own outdated skills up to date for an agent registered to `trail_executable`, with
@@ -102,8 +87,7 @@ pub fn update_if_outdated(
     trail_executable: &str,
 ) -> Result<bool, Error> {
     let files = skill::files();
-    if agent_integration::state(agent, home, environment, trail_executable)
-        != RegistrationState::Registered
+    if agent_integration::state(agent, home, environment, trail_executable) != RegistrationState::Registered
         || state(agent, home, environment, &files) != State::Outdated
     {
         return Ok(false);
@@ -135,11 +119,7 @@ fn inventory(parent: &Path, files: &[File]) -> Result<(Vec<Entry>, State), Error
     for package in skill::packages(files) {
         let path = parent.join(&package.name);
         let state = inspect(&path, &package)?;
-        entries.push(Entry {
-            package,
-            path,
-            state,
-        });
+        entries.push(Entry { package, path, state });
     }
     let foreign = entries.iter().find_map(|entry| match &entry.state {
         State::Foreign(reason) => Some(format!("{} is {reason}", entry.package.name)),
@@ -147,10 +127,7 @@ fn inventory(parent: &Path, files: &[File]) -> Result<(Vec<Entry>, State), Error
     });
     let state = if let Some(reason) = foreign {
         State::Foreign(reason)
-    } else if entries
-        .iter()
-        .all(|entry| entry.state == State::NotInstalled)
-    {
+    } else if entries.iter().all(|entry| entry.state == State::NotInstalled) {
         State::NotInstalled
     } else if entries.iter().all(|entry| entry.state == State::Installed) {
         State::Installed
@@ -216,10 +193,7 @@ fn inspect(path: &Path, package: &Package) -> Result<State, Error> {
                 let Some(data) = markdown_contents(&file)? else {
                     return Ok(State::Outdated);
                 };
-                actual.insert(
-                    format!("references/{}", child.file_name().to_string_lossy()),
-                    data,
-                );
+                actual.insert(format!("references/{}", child.file_name().to_string_lossy()), data);
             }
         } else {
             let Some(data) = markdown_contents(&item)? else {
@@ -228,16 +202,9 @@ fn inspect(path: &Path, package: &Package) -> Result<State, Error> {
             actual.insert(name, data);
         }
     }
-    let expected: HashMap<String, Vec<u8>> = package
-        .files
-        .iter()
-        .map(|file| (file.path.clone(), file.markdown.clone().into_bytes()))
-        .collect();
-    Ok(if actual == expected {
-        State::Installed
-    } else {
-        State::Outdated
-    })
+    let expected: HashMap<String, Vec<u8>> =
+        package.files.iter().map(|file| (file.path.clone(), file.markdown.clone().into_bytes())).collect();
+    Ok(if actual == expected { State::Installed } else { State::Outdated })
 }
 
 fn markdown_contents(path: &Path) -> io::Result<Option<Vec<u8>>> {
@@ -252,16 +219,11 @@ fn points_into_trail_app(link: &Path) -> bool {
     let destination = match fs::read_link(link) {
         Ok(destination) => destination,
         Err(error) => {
-            LOG.debug(
-                "Could not read a skill link",
-                &[("error", LogValue::error(&error))],
-            );
+            LOG.debug("Could not read a skill link", &[("error", LogValue::error(&error))]);
             return false;
         }
     };
-    let target = link
-        .parent()
-        .map_or_else(|| destination.clone(), |parent| parent.join(&destination));
+    let target = link.parent().map_or_else(|| destination.clone(), |parent| parent.join(&destination));
     let mut standardized: Vec<Component<'_>> = Vec::new();
     for component in target.components() {
         match component {
@@ -272,47 +234,30 @@ fn points_into_trail_app(link: &Path) -> bool {
             other => standardized.push(other),
         }
     }
-    standardized
-        .iter()
-        .any(|component| component.as_os_str() == "Trail.app")
+    standardized.iter().any(|component| component.as_os_str() == "Trail.app")
 }
 
 /// Stage outside discovery, then move whole directories and links. The displaced content stays in
 /// the staging folder only until the new set is in place (a failure moves it back), then it is
 /// deleted. Never writes or deletes through a link and never merges into a directory supplied by the
 /// agent.
-fn update(
-    parent: &Path,
-    files: &[File],
-    removing: bool,
-    replacing_foreign: bool,
-) -> Result<State, Error> {
+fn update(parent: &Path, files: &[File], removing: bool, replacing_foreign: bool) -> Result<State, Error> {
     let (entries, state) = inventory(parent, files)?;
     if let State::Foreign(reason) = &state
         && !replacing_foreign
     {
         return Err(Error {
-            description: format!(
-                "{reason} in {}. Trail left the skills unchanged.",
-                parent.display()
-            ),
+            description: format!("{reason} in {}. Trail left the skills unchanged.", parent.display()),
         });
     }
-    let goal = if removing {
-        State::NotInstalled
-    } else {
-        State::Installed
-    };
+    let goal = if removing { State::NotInstalled } else { State::Installed };
     let changes: Vec<&Entry> = entries.iter().filter(|entry| entry.state != goal).collect();
     if changes.is_empty() {
         return Ok(goal);
     }
 
     fs::create_dir_all(parent)?;
-    let staging = parent
-        .parent()
-        .unwrap_or(parent)
-        .join(format!(".trail-staging-{}", uuid::Uuid::new_v4()));
+    let staging = parent.parent().unwrap_or(parent).join(format!(".trail-staging-{}", uuid::Uuid::new_v4()));
     fs::create_dir(&staging)?;
     let mut moves: Vec<(PathBuf, PathBuf)> = Vec::new();
     let outcome = (|| -> Result<(), Error> {
@@ -323,10 +268,7 @@ fn update(
         };
         if !removing {
             for entry in &changes {
-                write(
-                    &entry.package,
-                    &staging.join(format!("new-{}", entry.package.name)),
-                )?;
+                write(&entry.package, &staging.join(format!("new-{}", entry.package.name)))?;
             }
         }
         for entry in &changes {
@@ -334,10 +276,7 @@ fn update(
                 shift(entry.path.clone(), staging.join(&entry.package.name))?;
             }
             if !removing {
-                shift(
-                    staging.join(format!("new-{}", entry.package.name)),
-                    entry.path.clone(),
-                )?;
+                shift(staging.join(format!("new-{}", entry.package.name)), entry.path.clone())?;
             }
         }
         Ok(())
@@ -345,10 +284,7 @@ fn update(
     if let Err(failure) = outcome {
         for (from, to) in moves.iter().rev() {
             if let Err(error) = fs::rename(to, from) {
-                LOG.debug(
-                    "Could not restore a skill folder",
-                    &[("error", LogValue::error(&error))],
-                );
+                LOG.debug("Could not restore a skill folder", &[("error", LogValue::error(&error))]);
                 return Err(Error {
                     description: format!(
                         "Could not restore the skills. Check {} and {}.",
@@ -366,14 +302,9 @@ fn update(
 }
 
 fn write(package: &Package, folder: &Path) -> io::Result<()> {
-    let create = |path: &Path, text: &str| -> io::Result<()> {
-        fs::File::create_new(path)?.write_all(text.as_bytes())
-    };
+    let create = |path: &Path, text: &str| -> io::Result<()> { fs::File::create_new(path)?.write_all(text.as_bytes()) };
     for file in &package.files {
-        let path = file
-            .path
-            .split('/')
-            .fold(folder.to_path_buf(), |path, part| path.join(part));
+        let path = file.path.split('/').fold(folder.to_path_buf(), |path, part| path.join(part));
         if let Some(directory) = path.parent() {
             fs::create_dir_all(directory)?;
         }
@@ -384,9 +315,6 @@ fn write(package: &Package, folder: &Path) -> io::Result<()> {
 
 fn clean(path: &Path) {
     if let Err(error) = fs::remove_dir_all(path) {
-        LOG.debug(
-            "Could not remove skill staging folder",
-            &[("error", LogValue::private(&error))],
-        );
+        LOG.debug("Could not remove skill staging folder", &[("error", LogValue::private(&error))]);
     }
 }

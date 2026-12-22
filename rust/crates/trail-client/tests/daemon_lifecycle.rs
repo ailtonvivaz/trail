@@ -13,8 +13,8 @@ use trail_api::{HealthResponse, ProtocolVersion};
 use trail_base::testing::FakeRuntimeClock;
 use trail_client::installation::{Notice, Side, TrailProductVersion, build_identity_of};
 use trail_client::lifecycle::{
-    DaemonHealthChecking, DaemonLifecycle, DaemonProcessLaunching, DaemonRegistry, DaemonReplacing,
-    DaemonStateStore, ProcessIdentityReading, StartupLock, TrailClientDaemonLifecycle,
+    DaemonHealthChecking, DaemonLifecycle, DaemonProcessLaunching, DaemonRegistry, DaemonReplacing, DaemonStateStore,
+    ProcessIdentityReading, StartupLock, TrailClientDaemonLifecycle,
 };
 use trail_client::{
     DaemonEndpoint, DaemonStatus, TrailClientConfiguration, TrailClientError, TrailClientErrorCode as Code,
@@ -372,8 +372,7 @@ async fn status_reads_old_and_new_registries_without_locking_or_spawning() {
         root.write(&current);
         let launcher = FakeLauncher::idle();
         let health = FakeHealth::ready();
-        let lifecycle =
-            Setup { launcher: launcher.clone(), health: health.clone(), ..Setup::default() }.build(&root);
+        let lifecycle = Setup { launcher: launcher.clone(), health: health.clone(), ..Setup::default() }.build(&root);
 
         let DaemonStatus::Running(running) = lifecycle.inner.status().await else { panic!("expected running") };
         assert_eq!(running.daemon_boot_id, BOOT);
@@ -428,9 +427,8 @@ async fn ensure_starts_one_daemon_under_the_startup_lock() {
     let spawned = registry(43, "daemon-spawned");
     let launcher = FakeLauncher::publishing(&root, &spawned);
     let health = FakeHealth::ready();
-    let identity = FakeIdentity::new(|pid| {
-        if pid == 43 { IdentityEvidence::Matching } else { IdentityEvidence::MismatchProven }
-    });
+    let identity =
+        FakeIdentity::new(|pid| if pid == 43 { IdentityEvidence::Matching } else { IdentityEvidence::MismatchProven });
     let lifecycle = Setup {
         executable: Some(executable.clone()),
         launcher: launcher.clone(),
@@ -459,11 +457,9 @@ async fn stale_cleanup_needs_repeated_mismatch_proof_before_one_spawn() {
     let replacement = registry(43, "daemon-replacement");
     root.write(&stale);
     let launcher = FakeLauncher::publishing(&root, &replacement);
-    let identity = FakeIdentity::new(|pid| {
-        if pid == 42 { IdentityEvidence::MismatchProven } else { IdentityEvidence::Matching }
-    });
-    let lifecycle =
-        Setup { launcher: launcher.clone(), identity: identity.clone(), ..Setup::default() }.build(&root);
+    let identity =
+        FakeIdentity::new(|pid| if pid == 42 { IdentityEvidence::MismatchProven } else { IdentityEvidence::Matching });
+    let lifecycle = Setup { launcher: launcher.clone(), identity: identity.clone(), ..Setup::default() }.build(&root);
 
     let state = lifecycle.ensure().await.unwrap();
 
@@ -604,8 +600,7 @@ fn a_loaded_endpoint_carries_the_registered_protocol() {
 
 #[test]
 fn registry_parsing_rejects_noncanonical_process_identities() {
-    for identity in
-        ["darwin:042:100:1", "darwin:42:0100:1", "darwin:42:100:1000000", "linux:042:100", "linux:42:0100"]
+    for identity in ["darwin:042:100:1", "darwin:42:0100:1", "darwin:42:100:1000000", "linux:042:100", "linux:42:0100"]
     {
         let root = Root::new();
         root.write(&with(registry(42, "daemon-invalid-identity"), "processStartIdentity", identity));
@@ -615,8 +610,7 @@ fn registry_parsing_rejects_noncanonical_process_identities() {
 
 #[test]
 fn a_credential_must_be_the_exact_lowercase_hex_encoding() {
-    let invalid =
-        ["a".repeat(63), "a".repeat(65), "A".repeat(64), "g".repeat(64), format!("{}\n", "a".repeat(64))];
+    let invalid = ["a".repeat(63), "a".repeat(65), "A".repeat(64), "g".repeat(64), format!("{}\n", "a".repeat(64))];
     for token in invalid {
         let root = Root::new();
         let current = registry(42, "daemon-token");
@@ -632,8 +626,8 @@ async fn a_daemon_from_this_same_build_is_reused() {
     root.write(&current);
     let launcher = FakeLauncher::idle();
     let replacer = Arc::new(FakeReplacer::expecting(Some("uuid:aa")));
-    let lifecycle = Setup { launcher: launcher.clone(), replacer: Some(replacer.clone()), ..Setup::default() }
-        .build(&root);
+    let lifecycle =
+        Setup { launcher: launcher.clone(), replacer: Some(replacer.clone()), ..Setup::default() }.build(&root);
 
     assert_eq!(lifecycle.ensure().await.unwrap().registry, parsed(&current));
     assert_eq!(launcher.count(), 0);
@@ -673,13 +667,9 @@ async fn a_daemon_from_another_build_is_asked_to_stop_and_replaced() {
         let (replacer, gone) = obedient(&root, FakeReplacer::expecting(Some("uuid:ours")));
         let launcher = FakeLauncher::publishing(&root, &new);
         let identity = replacing(&old, &new, move || *gone.lock().unwrap());
-        let lifecycle = Setup {
-            launcher: launcher.clone(),
-            identity,
-            replacer: Some(replacer.clone()),
-            ..Setup::default()
-        }
-        .build(&root);
+        let lifecycle =
+            Setup { launcher: launcher.clone(), identity, replacer: Some(replacer.clone()), ..Setup::default() }
+                .build(&root);
 
         assert_eq!(lifecycle.ensure().await.unwrap().registry, parsed(&new));
         assert_eq!(replacer.requests(), 1);
@@ -769,8 +759,8 @@ async fn a_client_rebuilt_on_disk_leaves_the_new_builds_daemon_alone() {
     root.write(&first);
     let replacer = Arc::new(FakeReplacer::reading(&[Some("uuid:old"), Some("uuid:new")]));
     let launcher = FakeLauncher::idle();
-    let lifecycle = Setup { launcher: launcher.clone(), replacer: Some(replacer.clone()), ..Setup::default() }
-        .build(&root);
+    let lifecycle =
+        Setup { launcher: launcher.clone(), replacer: Some(replacer.clone()), ..Setup::default() }.build(&root);
     assert_eq!(lifecycle.ensure().await.unwrap().registry, parsed(&first));
 
     // A rebuild replaced traild on disk and the new build's client brought its daemon up.
@@ -792,8 +782,7 @@ async fn a_client_rebuilt_on_disk_does_not_start_the_new_build_itself() {
     root.write(&first);
     let replacer = Arc::new(FakeReplacer::reading(&[Some("uuid:old"), Some("uuid:new")]));
     let launcher = FakeLauncher::idle();
-    let lifecycle =
-        Setup { launcher: launcher.clone(), replacer: Some(replacer), ..Setup::default() }.build(&root);
+    let lifecycle = Setup { launcher: launcher.clone(), replacer: Some(replacer), ..Setup::default() }.build(&root);
     assert_eq!(lifecycle.ensure().await.unwrap().registry, parsed(&first));
 
     // The daemon went away and nobody started another yet.
@@ -834,13 +823,9 @@ async fn a_newer_daemon_with_the_same_protocol_minor_is_used_with_a_notice() {
     root.write(&daemon);
     let replacer = Arc::new(release_replacer(release_client(ProtocolVersion::CURRENT.minor)));
     let launcher = FakeLauncher::idle();
-    let lifecycle = Setup {
-        launcher: launcher.clone(),
-        replacer: Some(replacer.clone()),
-        development: false,
-        ..Setup::default()
-    }
-    .build(&root);
+    let lifecycle =
+        Setup { launcher: launcher.clone(), replacer: Some(replacer.clone()), development: false, ..Setup::default() }
+            .build(&root);
 
     let state = lifecycle.ensure().await.unwrap();
 
@@ -855,13 +840,9 @@ async fn blocked(root: &Root, daemon: &Value, client: Side) -> TrailClientError 
     root.write(daemon);
     let replacer = Arc::new(release_replacer(client));
     let launcher = FakeLauncher::idle();
-    let lifecycle = Setup {
-        launcher: launcher.clone(),
-        replacer: Some(replacer.clone()),
-        development: false,
-        ..Setup::default()
-    }
-    .build(root);
+    let lifecycle =
+        Setup { launcher: launcher.clone(), replacer: Some(replacer.clone()), development: false, ..Setup::default() }
+            .build(root);
     let error = lifecycle.error().await;
     assert_eq!(replacer.requests(), 0);
     assert_eq!(launcher.count(), 0);
@@ -923,8 +904,7 @@ async fn an_older_orphaned_or_versionless_daemon_is_replaced() {
         }
         let new = built(91, "daemon-new", "uuid:ours");
         root.write(&old);
-        let (replacer, gone) =
-            obedient(&root, release_replacer(release_client(ProtocolVersion::CURRENT.minor)));
+        let (replacer, gone) = obedient(&root, release_replacer(release_client(ProtocolVersion::CURRENT.minor)));
         let launcher = FakeLauncher::publishing(&root, &new);
         let identity = replacing(&old, &new, move || *gone.lock().unwrap());
         let lifecycle = Setup {

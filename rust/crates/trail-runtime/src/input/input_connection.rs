@@ -4,8 +4,8 @@ use async_trait::async_trait;
 use trail_base::{TrailError, TrailErrorCode};
 
 use super::{
-    ElementGrounding, HardwareButton, HardwareButtonPhase, InteractivePointerEvent,
-    PlatformActionResult, PlatformInputActionRequest,
+    ElementGrounding, HardwareButton, HardwareButtonPhase, InteractivePointerEvent, PlatformActionResult,
+    PlatformInputActionRequest,
 };
 use crate::session::DeviceSessionConnection;
 
@@ -18,15 +18,9 @@ pub trait InputConnection: DeviceSessionConnection {
         ElementGrounding::Platform
     }
 
-    async fn perform_input(
-        &self,
-        request: PlatformInputActionRequest,
-    ) -> Result<PlatformActionResult, TrailError>;
+    async fn perform_input(&self, request: PlatformInputActionRequest) -> Result<PlatformActionResult, TrailError>;
 
-    async fn perform_interactive_pointer(
-        &self,
-        _event: InteractivePointerEvent,
-    ) -> Result<(), TrailError> {
+    async fn perform_interactive_pointer(&self, _event: InteractivePointerEvent) -> Result<(), TrailError> {
         Err(TrailError::new(
             TrailErrorCode::InputUnsupported,
             "Interactive pointer input is unavailable for this device provider.",

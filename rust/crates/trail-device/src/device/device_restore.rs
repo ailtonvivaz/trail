@@ -6,10 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use trail_base::{
-    DeviceId, RuntimeDeadlineOutcome, SharedClock, TrailResult, runtime_deadline,
-    with_runtime_deadline,
-};
+use trail_base::{DeviceId, RuntimeDeadlineOutcome, SharedClock, TrailResult, runtime_deadline, with_runtime_deadline};
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::DeviceSessionConnection;
 
@@ -82,9 +79,7 @@ mod base64_bytes {
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
-        STANDARD
-            .decode(String::deserialize(deserializer)?)
-            .map_err(serde::de::Error::custom)
+        STANDARD.decode(String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
     }
 }
 
@@ -92,23 +87,16 @@ mod milliseconds_since_1970 {
     use serde::{Deserialize, Deserializer, Serializer};
     use time::OffsetDateTime;
 
-    pub fn serialize<S: Serializer>(
-        date: &OffsetDateTime,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
+    pub fn serialize<S: Serializer>(date: &OffsetDateTime, serializer: S) -> Result<S::Ok, S::Error> {
         let nanoseconds = date.unix_timestamp_nanos();
         if nanoseconds % 1_000_000 == 0 {
-            serializer.serialize_i64(
-                i64::try_from(nanoseconds / 1_000_000).map_err(serde::ser::Error::custom)?,
-            )
+            serializer.serialize_i64(i64::try_from(nanoseconds / 1_000_000).map_err(serde::ser::Error::custom)?)
         } else {
             serializer.serialize_f64(nanoseconds as f64 / 1_000_000.0)
         }
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<OffsetDateTime, D::Error> {
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<OffsetDateTime, D::Error> {
         let milliseconds = f64::deserialize(deserializer)?;
         OffsetDateTime::from_unix_timestamp_nanos((milliseconds * 1_000_000.0) as i128)
             .map_err(serde::de::Error::custom)
@@ -146,13 +134,10 @@ impl DeviceRestoreMoment {
         let ours = entry.owner == process_owner;
         match self {
             Self::Acquisition { session_id } => {
-                !ours
-                    || (entry.lifetime == DeviceRestoreLifetime::Session
-                        && &entry.session_id != session_id)
+                !ours || (entry.lifetime == DeviceRestoreLifetime::Session && &entry.session_id != session_id)
             }
             Self::SessionEnd { session_id } => {
-                ours && entry.lifetime == DeviceRestoreLifetime::Session
-                    && &entry.session_id == session_id
+                ours && entry.lifetime == DeviceRestoreLifetime::Session && &entry.session_id == session_id
             }
             Self::RuntimeShutdown => ours,
         }
@@ -204,10 +189,7 @@ impl DeviceRestoreLedger for InMemoryDeviceRestoreLedger {
     }
 
     fn entries(&self, device_id: &DeviceId) -> TrailResult<Vec<DeviceRestoreEntry>> {
-        Ok(crate::locked(&self.state)
-            .get(device_id)
-            .cloned()
-            .unwrap_or_default())
+        Ok(crate::locked(&self.state).get(device_id).cloned().unwrap_or_default())
     }
 
     fn remove(&self, key: &DeviceRestoreKey, device_id: &DeviceId) -> TrailResult<()> {
@@ -242,13 +224,7 @@ impl DeviceRestoreCoordinator {
         clock: SharedClock,
         entry_deadline_nanoseconds: u64,
     ) -> Self {
-        Self::with_process_owner(
-            device_id,
-            ledger,
-            clock,
-            entry_deadline_nanoseconds,
-            DeviceRestoreProcess::owner(),
-        )
+        Self::with_process_owner(device_id, ledger, clock, entry_deadline_nanoseconds, DeviceRestoreProcess::owner())
     }
 
     pub fn with_process_owner(
@@ -283,10 +259,7 @@ impl DeviceRestoreCoordinator {
             Err(error) => {
                 LOG.debug(
                     "ledger_read_failed",
-                    &[
-                        ("device", LogValue::public(self.device_id.clone())),
-                        ("error", LogValue::error(&error)),
-                    ],
+                    &[("device", LogValue::public(self.device_id.clone())), ("error", LogValue::error(&error))],
                 );
                 return DeviceRestoreReport::default();
             }
@@ -294,19 +267,15 @@ impl DeviceRestoreCoordinator {
 
         let mut report = DeviceRestoreReport::default();
         // The newest change is undone first.
-        let mut due: Vec<_> = entries
-            .into_iter()
-            .filter(|entry| moment.applies_to(entry, &self.process_owner))
-            .collect();
+        let mut due: Vec<_> =
+            entries.into_iter().filter(|entry| moment.applies_to(entry, &self.process_owner)).collect();
         due.sort_by_key(|entry| std::cmp::Reverse(entry.recorded_at));
         for entry in due {
             let key = entry.key.clone();
             let deadline = runtime_deadline(self.entry_deadline_nanoseconds, self.clock.as_ref());
             let target = connection.clone();
-            let outcome = with_runtime_deadline(deadline, self.clock.clone(), async move {
-                target.restore(&entry).await
-            })
-            .await;
+            let outcome =
+                with_runtime_deadline(deadline, self.clock.clone(), async move { target.restore(&entry).await }).await;
             let fields = |error: Option<LogValue>| {
                 let mut fields = vec![
                     ("device", LogValue::public(self.device_id.clone())),
@@ -316,26 +285,18 @@ impl DeviceRestoreCoordinator {
                 fields
             };
             match outcome {
-                RuntimeDeadlineOutcome::Completed(Ok(())) => match self
-                    .ledger
-                    .remove(&key, &self.device_id)
-                {
+                RuntimeDeadlineOutcome::Completed(Ok(())) => match self.ledger.remove(&key, &self.device_id) {
                     Ok(()) => report.restored.push(key.clone()),
                     Err(error) => {
                         // Undone on the device; the entry would be undone again, which is harmless.
-                        LOG.debug(
-                            "ledger_remove_failed",
-                            &fields(Some(LogValue::error(&error))),
-                        );
-                        let pending =
-                            Self::pending_diagnostic(&key, &self.device_id, "ledger_remove_failed");
+                        LOG.debug("ledger_remove_failed", &fields(Some(LogValue::error(&error))));
+                        let pending = Self::pending_diagnostic(&key, &self.device_id, "ledger_remove_failed");
                         report.pending.insert(key.clone(), pending);
                     }
                 },
                 RuntimeDeadlineOutcome::Completed(Err(error)) => {
                     LOG.debug("restore_failed", &fields(Some(LogValue::error(&error))));
-                    let pending =
-                        Self::pending_diagnostic(&key, &self.device_id, error.code.as_str());
+                    let pending = Self::pending_diagnostic(&key, &self.device_id, error.code.as_str());
                     report.pending.insert(key.clone(), pending);
                 }
                 RuntimeDeadlineOutcome::TimedOut => {
@@ -382,11 +343,7 @@ impl DeviceRestoreCoordinator {
     }
 
     /// The diagnostic never carries the saved value (a clipboard text, a proxy host).
-    pub fn pending_diagnostic(
-        key: &DeviceRestoreKey,
-        device_id: &DeviceId,
-        reason: &str,
-    ) -> SafeDiagnostic {
+    pub fn pending_diagnostic(key: &DeviceRestoreKey, device_id: &DeviceId, reason: &str) -> SafeDiagnostic {
         // A simulated location survives the channel that set it: name it, so a wrong GPS is not a
         // mystery.
         let (code, message) = if *key == DeviceRestoreKey::LOCATION_SIMULATION {
@@ -395,10 +352,7 @@ impl DeviceRestoreCoordinator {
                 "A simulated location is still active on this device; Trail will clear it on the next attempt.",
             )
         } else {
-            (
-                "restore_pending",
-                "Trail could not put back what it changed on this device; it will try again.",
-            )
+            ("restore_pending", "Trail could not put back what it changed on this device; it will try again.")
         };
         SafeDiagnostic::new(
             code,

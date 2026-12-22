@@ -72,9 +72,7 @@ pub fn parse<T>(root: &Command<T>, arguments: &[String], context: &Context) -> R
     }
     match parse::parse(root, arguments) {
         Ok(parse::Request::Run(value)) => Ok(value),
-        Ok(parse::Request::Help { stack, hidden }) => {
-            Err(Exit::text(help::render(&stack, context.columns, hidden)))
-        }
+        Ok(parse::Request::Help { stack, hidden }) => Err(Exit::text(help::render(&stack, context.columns, hidden))),
         Ok(parse::Request::Version(version)) => Err(Exit::text(version)),
         Ok(parse::Request::DumpHelp(stack)) => Err(Exit::text(dump::render(&stack))),
         Err(refusal) => Err(refused(root, &refusal, arguments, context)),
@@ -86,12 +84,7 @@ pub fn validation_exit<T>(root: &Command<T>, message: &str) -> Exit {
     Exit::refusal(format!("Error: {message}\n{}", help::usage_message(&[root])), EXIT_USAGE)
 }
 
-fn refused<T>(
-    root: &Command<T>,
-    refusal: &parse::Refusal<'_, T>,
-    arguments: &[String],
-    context: &Context,
-) -> Exit {
+fn refused<T>(root: &Command<T>, refusal: &parse::Refusal<'_, T>, arguments: &[String], context: &Context) -> Exit {
     let args = refusal.stack.last().map(|c| c.args.as_slice()).unwrap_or_default();
     let (message, help) = error::describe(&refusal.error, args);
     let message = if message.is_empty() { message } else { format!("Error: {message}\n") };

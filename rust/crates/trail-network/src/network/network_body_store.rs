@@ -133,7 +133,11 @@ type StoreResult<T> = Result<T, NetworkBodyStoreError>;
 
 impl NetworkBodyStore {
     pub fn new(directory: impl AsRef<Path>, limits: NetworkBodyStoreLimits) -> Self {
-        Self { directory: trail_host::paths::standardized(directory.as_ref()), limits, state: Mutex::new(State::default()) }
+        Self {
+            directory: trail_host::paths::standardized(directory.as_ref()),
+            limits,
+            state: Mutex::new(State::default()),
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -157,7 +161,10 @@ impl NetworkBodyStore {
         let supplied_count = supplied_bytes.len();
         let byte_count = declared_byte_count.unwrap_or(supplied_count as i64);
         if byte_count < 0 || (byte_count as u64) < supplied_count as u64 {
-            return Err(NetworkBodyStoreError::InvalidDeclaredByteCount { declared: byte_count, supplied: supplied_count });
+            return Err(NetworkBodyStoreError::InvalidDeclaredByteCount {
+                declared: byte_count,
+                supplied: supplied_count,
+            });
         }
         let captured = &supplied_bytes[..supplied_count.min(self.limits.maximum_captured_bytes_per_body)];
         let sha256 = sha256_hex(captured);
@@ -312,7 +319,9 @@ impl NetworkBodyStore {
         let mut entries = ordered_entries(state);
         let mut stored = stored_byte_count(&entries)?;
         let mut index = 0;
-        while entries.len() - index > self.limits.maximum_entry_count || stored > self.limits.maximum_stored_bytes as i64 {
+        while entries.len() - index > self.limits.maximum_entry_count
+            || stored > self.limits.maximum_stored_bytes as i64
+        {
             let Some(victim) = entries.get(index) else {
                 return Err(NetworkBodyStoreError::CorruptIndex { reason: "eviction-underflow".into() });
             };
@@ -412,7 +421,10 @@ mod tests {
     }
 
     fn expect_missing(reference: &NetworkBodyReference, store: &NetworkBodyStore) {
-        assert_eq!(store.read(reference).unwrap_err(), NetworkBodyStoreError::MissingBody { sha256: reference.sha256.clone() });
+        assert_eq!(
+            store.read(reference).unwrap_err(),
+            NetworkBodyStoreError::MissingBody { sha256: reference.sha256.clone() }
+        );
     }
 
     #[test]
@@ -460,12 +472,15 @@ mod tests {
         let references: Vec<NetworkBodyReference> = std::thread::scope(|scope| {
             let handles: Vec<_> = (0..32)
                 .map(|_| {
-                    scope.spawn(|| store.store(&body, None, Some("application/octet-stream".into()), None, None, None).unwrap())
+                    scope.spawn(|| {
+                        store.store(&body, None, Some("application/octet-stream".into()), None, None, None).unwrap()
+                    })
                 })
                 .collect();
             handles.into_iter().map(|handle| handle.join().unwrap()).collect()
         });
-        let digests: std::collections::HashSet<&String> = references.iter().map(|reference| &reference.sha256).collect();
+        let digests: std::collections::HashSet<&String> =
+            references.iter().map(|reference| &reference.sha256).collect();
         assert_eq!(digests.len(), 1);
         let statistics = store.statistics().unwrap();
         assert_eq!(statistics.entry_count, 1);
@@ -553,7 +568,10 @@ mod tests {
         std::fs::write(directory.path().join(format!("{orphan_sha256}.body")), b"orphan").unwrap();
 
         let reopened = NetworkBodyStore::new(directory.path(), limits(8, 64, 8));
-        assert_eq!(reopened.statistics().unwrap().sha256_in_eviction_order, vec![persisted.sha256.clone(), orphan_sha256.clone()]);
+        assert_eq!(
+            reopened.statistics().unwrap().sha256_in_eviction_order,
+            vec![persisted.sha256.clone(), orphan_sha256.clone()]
+        );
         assert_eq!(reopened.read(&persisted).unwrap(), b"persiste");
         let manifest = std::fs::read_to_string(directory.path().join("index.json")).unwrap();
         assert_eq!(

@@ -183,8 +183,7 @@ async fn relaunch(
     let clock = Arc::new(FakeRuntimeClock::new(0));
     let shared: SharedClock = clock.clone();
     let observed = stream::iter(readings.into_iter().map(Ok));
-    let observed =
-        if ends { observed.boxed() } else { observed.chain(stream::pending()).boxed() };
+    let observed = if ends { observed.boxed() } else { observed.chain(stream::pending()).boxed() };
     let run = NetworkTrafficRelaunch::run(
         "app.one",
         async {

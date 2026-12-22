@@ -5,10 +5,10 @@ use trail_runtime::{DeviceUsage, DeviceUsageState};
 
 use crate::testing::*;
 use crate::{
-    DEFAULT_LAST_SEEN_WRITE_THROTTLE_MILLISECONDS, DeviceDescriptor, DeviceDescriptorInit,
-    DeviceDiscoverySnapshot, DeviceDisplayState, DeviceId, DeviceObservedState, DevicePresence,
-    DeviceTransport, DiagnosticField, KnownDevice, KnownDeviceMerge, KnownDeviceMergeInput,
-    KnownDeviceMergeResult, PhysicalDeviceConnection, PhysicalDeviceDiagnostic, SafeDiagnostic,
+    DEFAULT_LAST_SEEN_WRITE_THROTTLE_MILLISECONDS, DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoverySnapshot,
+    DeviceDisplayState, DeviceId, DeviceObservedState, DevicePresence, DeviceTransport, DiagnosticField, KnownDevice,
+    KnownDeviceMerge, KnownDeviceMergeInput, KnownDeviceMergeResult, PhysicalDeviceConnection,
+    PhysicalDeviceDiagnostic, SafeDiagnostic,
 };
 
 struct Physical {
@@ -37,20 +37,11 @@ impl Physical {
             None => DeviceObservedState::Started,
             Some(_) => DeviceObservedState::Unavailable,
         };
-        let mut init =
-            DeviceDescriptorInit::new(id(IosDevice, "iphone-1"), self.name, self.runtime, state, 1);
+        let mut init = DeviceDescriptorInit::new(id(IosDevice, "iphone-1"), self.name, self.runtime, state, 1);
         init.manufacturer = self.manufacturer.map(str::to_owned);
         init.diagnostic = self.diagnostic;
-        init.physical_connection = Some(
-            PhysicalDeviceConnection::new(
-                [self.transport],
-                self.transport,
-                "iPhone18,1",
-                None,
-                None,
-            )
-            .unwrap(),
-        );
+        init.physical_connection =
+            Some(PhysicalDeviceConnection::new([self.transport], self.transport, "iPhone18,1", None, None).unwrap());
         DeviceDescriptor::new(init).unwrap()
     }
 }
@@ -60,11 +51,7 @@ fn physical() -> DeviceDescriptor {
 }
 
 fn simulator(started: bool) -> DeviceDescriptor {
-    let state = if started {
-        DeviceObservedState::Started
-    } else {
-        DeviceObservedState::Stopped
-    };
+    let state = if started { DeviceObservedState::Started } else { DeviceObservedState::Stopped };
     device(IosSimulator, "SIM-1", "Test Sim", state)
 }
 
@@ -81,111 +68,57 @@ fn present(snapshot: &DeviceDiscoverySnapshot) -> HashSet<DeviceId> {
         .collect()
 }
 
-fn input(
-    devices: Vec<DeviceDescriptor>,
-    known: Vec<KnownDevice>,
-    now: i64,
-) -> KnownDeviceMergeInput {
+fn input(devices: Vec<DeviceDescriptor>, known: Vec<KnownDevice>, now: i64) -> KnownDeviceMergeInput {
     KnownDeviceMergeInput::new(snapshot(devices), known, now)
 }
 
-fn merge(
-    devices: Vec<DeviceDescriptor>,
-    known: Vec<KnownDevice>,
-    now: i64,
-) -> KnownDeviceMergeResult {
+fn merge(devices: Vec<DeviceDescriptor>, known: Vec<KnownDevice>, now: i64) -> KnownDeviceMergeResult {
     KnownDeviceMerge::merge(input(devices, known, now))
 }
 
 /// The merge that follows `previous` in the same daemon.
-fn next(
-    previous: &KnownDeviceMergeResult,
-    devices: Vec<DeviceDescriptor>,
-    now: i64,
-) -> KnownDeviceMergeResult {
+fn next(previous: &KnownDeviceMergeResult, devices: Vec<DeviceDescriptor>, now: i64) -> KnownDeviceMergeResult {
     let mut input = input(devices, previous.known.clone(), now);
     input.previously_present = present(&previous.snapshot);
     KnownDeviceMerge::merge(input)
 }
 
 fn record(native: &str, name: &str, runtime: &str) -> KnownDevice {
-    KnownDevice::new(
-        id(IosDevice, native),
-        DevicePlatform::Ios,
-        name,
-        runtime,
-        1,
-        1,
-    )
+    KnownDevice::new(id(IosDevice, native), DevicePlatform::Ios, name, runtime, 1, 1)
 }
 
 fn physical_entry(result: &KnownDeviceMergeResult) -> &DeviceDescriptor {
-    result
-        .snapshot
-        .devices
-        .iter()
-        .find(|d| d.device_id.namespace() == IosDevice)
-        .unwrap()
+    result.snapshot.devices.iter().find(|d| d.device_id.namespace() == IosDevice).unwrap()
 }
 
 #[test]
 fn the_model_name_is_remembered() {
-    let named = physical()
-        .with_model_name(Some("iPhone 17 Pro".into()))
-        .unwrap();
+    let named = physical().with_model_name(Some("iPhone 17 Pro".into())).unwrap();
     let first = merge(vec![named], Vec::new(), 1_000);
     assert_eq!(first.known[0].model_name.as_deref(), Some("iPhone 17 Pro"));
-    assert_eq!(
-        first.snapshot.devices[0].model_name.as_deref(),
-        Some("iPhone 17 Pro")
-    );
+    assert_eq!(first.snapshot.devices[0].model_name.as_deref(), Some("iPhone 17 Pro"));
 
     let unnamed = merge(vec![physical()], first.known, 2_000);
-    assert_eq!(
-        unnamed.snapshot.devices[0].model_name.as_deref(),
-        Some("iPhone 17 Pro")
-    );
+    assert_eq!(unnamed.snapshot.devices[0].model_name.as_deref(), Some("iPhone 17 Pro"));
 
     let gone = next(&unnamed, Vec::new(), 3_000);
-    assert_eq!(
-        gone.snapshot.devices[0].presence,
-        Some(DevicePresence::Disconnected)
-    );
-    assert_eq!(
-        gone.snapshot.devices[0].model_name.as_deref(),
-        Some("iPhone 17 Pro")
-    );
+    assert_eq!(gone.snapshot.devices[0].presence, Some(DevicePresence::Disconnected));
+    assert_eq!(gone.snapshot.devices[0].model_name.as_deref(), Some("iPhone 17 Pro"));
 }
 
 #[test]
 fn the_manufacturer_is_remembered() {
-    let samsung = Physical {
-        manufacturer: Some("samsung"),
-        ..Default::default()
-    }
-    .descriptor();
+    let samsung = Physical { manufacturer: Some("samsung"), ..Default::default() }.descriptor();
     let first = merge(vec![samsung], Vec::new(), 1_000);
     assert_eq!(first.known[0].manufacturer.as_deref(), Some("samsung"));
-    assert_eq!(
-        first.snapshot.devices[0].manufacturer.as_deref(),
-        Some("samsung")
-    );
+    assert_eq!(first.snapshot.devices[0].manufacturer.as_deref(), Some("samsung"));
 
     let unread = merge(vec![physical()], first.known, 2_000);
-    assert_eq!(
-        unread.snapshot.devices[0].manufacturer.as_deref(),
-        Some("samsung")
-    );
+    assert_eq!(unread.snapshot.devices[0].manufacturer.as_deref(), Some("samsung"));
 
     let gone = next(&unread, Vec::new(), 3_000);
-    assert_eq!(
-        gone.snapshot.devices[0].presence,
-        Some(DevicePresence::Disconnected)
-    );
-    assert_eq!(
-        gone.snapshot.devices[0].manufacturer.as_deref(),
-        Some("samsung")
-    );
+    assert_eq!(gone.snapshot.devices[0].presence, Some(DevicePresence::Disconnected));
+    assert_eq!(gone.snapshot.devices[0].manufacturer.as_deref(), Some("samsung"));
 }
 
 #[test]
@@ -200,38 +133,20 @@ fn a_gone_device_carries_the_adapters_explanation() {
     input.previously_present = present(&first.snapshot);
     input.disconnection_explanations = HashMap::from([(physical().device_id, why.clone())]);
     let gone = KnownDeviceMerge::merge(input);
-    assert_eq!(
-        gone.snapshot.devices[0].presence,
-        Some(DevicePresence::Disconnected)
-    );
+    assert_eq!(gone.snapshot.devices[0].presence, Some(DevicePresence::Disconnected));
     assert_eq!(gone.snapshot.devices[0].diagnostic, Some(why));
 }
 
 #[test]
 fn a_model_name_change_keeps_every_other_field_and_drops_an_empty_name() {
-    let device = Physical {
-        transport: DeviceTransport::Network,
-        ..Default::default()
-    }
-    .descriptor();
-    let named = device
-        .with_model_name(Some("iPhone 17 Pro".into()))
-        .unwrap();
+    let device = Physical { transport: DeviceTransport::Network, ..Default::default() }.descriptor();
+    let named = device.with_model_name(Some("iPhone 17 Pro".into())).unwrap();
     assert_eq!(named.model_name.as_deref(), Some("iPhone 17 Pro"));
     assert_eq!(named.with_model_name(None).unwrap(), device);
-    assert_eq!(
-        device
-            .with_model_name(Some(String::new()))
-            .unwrap()
-            .model_name,
-        None
-    );
+    assert_eq!(device.with_model_name(Some(String::new())).unwrap().model_name, None);
 }
 
-fn gone_init(
-    state: DeviceObservedState,
-    diagnostic: PhysicalDeviceDiagnostic,
-) -> DeviceDescriptorInit {
+fn gone_init(state: DeviceObservedState, diagnostic: PhysicalDeviceDiagnostic) -> DeviceDescriptorInit {
     let mut init = DeviceDescriptorInit::new(id(IosDevice, "gone"), "Gone", "iOS 27.1", state, 1);
     init.diagnostic = Some(diagnostic.diagnostic());
     init.presence = Some(DevicePresence::Disconnected);
@@ -249,18 +164,9 @@ fn a_disconnected_physical_device_is_unavailable_and_says_so() {
     assert_eq!(gone.presence, Some(DevicePresence::Disconnected));
 
     for (state, diagnostic) in [
-        (
-            DeviceObservedState::Started,
-            PhysicalDeviceDiagnostic::DeviceDisconnected,
-        ),
-        (
-            DeviceObservedState::Stopped,
-            PhysicalDeviceDiagnostic::DeviceDisconnected,
-        ),
-        (
-            DeviceObservedState::Unavailable,
-            PhysicalDeviceDiagnostic::DeviceUntrusted,
-        ),
+        (DeviceObservedState::Started, PhysicalDeviceDiagnostic::DeviceDisconnected),
+        (DeviceObservedState::Stopped, PhysicalDeviceDiagnostic::DeviceDisconnected),
+        (DeviceObservedState::Unavailable, PhysicalDeviceDiagnostic::DeviceUntrusted),
     ] {
         assert!(DeviceDescriptor::new(gone_init(state, diagnostic)).is_err());
     }
@@ -268,13 +174,7 @@ fn a_disconnected_physical_device_is_unavailable_and_says_so() {
 
 #[test]
 fn a_connected_physical_device_needs_its_connection() {
-    let mut init = DeviceDescriptorInit::new(
-        id(IosDevice, "x"),
-        "X",
-        "iOS 27.1",
-        DeviceObservedState::Started,
-        1,
-    );
+    let mut init = DeviceDescriptorInit::new(id(IosDevice, "x"), "X", "iOS 27.1", DeviceObservedState::Started, 1);
     assert!(DeviceDescriptor::new(init.clone()).is_err());
     init.presence = Some(DevicePresence::Connected);
     assert!(DeviceDescriptor::new(init).is_err());
@@ -300,10 +200,7 @@ fn a_new_physical_device_is_recorded_and_listed_as_connected_and_known() {
     assert_eq!(result.known[0].first_seen_milliseconds, 1_000);
     assert_eq!(result.known[0].last_seen_milliseconds, 1_000);
     assert_eq!(result.known[0].last_transport, Some(DeviceTransport::Usb));
-    assert_eq!(
-        result.known[0].hardware_model.as_deref(),
-        Some("iPhone18,1")
-    );
+    assert_eq!(result.known[0].hardware_model.as_deref(), Some("iPhone18,1"));
     let phone = physical_entry(&result);
     assert_eq!(phone.presence, Some(DevicePresence::Connected));
     assert!(phone.is_known);
@@ -340,21 +237,14 @@ fn an_absent_device_after_a_restart_keeps_the_last_time_it_was_seen() {
     let first = merge(vec![physical()], Vec::new(), 1_000);
     let seen_later = next(&first, vec![physical()], 50_000);
     let restarted = merge(Vec::new(), seen_later.known, 900_000);
-    assert_eq!(
-        restarted.snapshot.devices[0].last_seen_milliseconds,
-        Some(50_000)
-    );
+    assert_eq!(restarted.snapshot.devices[0].last_seen_milliseconds, Some(50_000));
 }
 
 #[test]
 fn changed_metadata_updates_the_record_and_keeps_first_seen() {
     let first = merge(vec![physical()], Vec::new(), 1_000);
-    let renamed = Physical {
-        name: "Renamed",
-        runtime: "iOS 27.2",
-        transport: DeviceTransport::Network,
-        ..Default::default()
-    };
+    let renamed =
+        Physical { name: "Renamed", runtime: "iOS 27.2", transport: DeviceTransport::Network, ..Default::default() };
     let second = next(&first, vec![renamed.descriptor()], 5_000);
     assert!(second.changed);
     let record = &second.known[0];
@@ -373,10 +263,7 @@ fn a_device_that_disappears_is_listed_disconnected_and_stamped_on_the_way_out() 
     let phone = physical_entry(&gone);
     assert_eq!(phone.presence, Some(DevicePresence::Disconnected));
     assert_eq!(phone.observed_state, DeviceObservedState::Unavailable);
-    assert_eq!(
-        phone.diagnostic.as_ref().unwrap().code,
-        "device_disconnected"
-    );
+    assert_eq!(phone.diagnostic.as_ref().unwrap().code, "device_disconnected");
     assert_eq!(phone.name, "Test iPhone");
     assert_eq!(phone.runtime, "iOS 27.1");
     assert_eq!(phone.last_seen_milliseconds, Some(7_000));
@@ -398,10 +285,7 @@ fn a_record_read_at_startup_is_listed_disconnected_without_a_rewrite() {
     let result = merge(Vec::new(), vec![old], 500);
     assert!(!result.changed);
     assert_eq!(result.snapshot.devices.len(), 1);
-    assert_eq!(
-        result.snapshot.devices[0].presence,
-        Some(DevicePresence::Disconnected)
-    );
+    assert_eq!(result.snapshot.devices[0].presence, Some(DevicePresence::Disconnected));
     assert_eq!(result.snapshot.devices[0].last_seen_milliseconds, Some(20));
 }
 
@@ -411,10 +295,7 @@ fn a_device_that_comes_back_is_connected_again() {
     let gone = next(&first, Vec::new(), 2);
     let back = merge(vec![physical()], gone.known, 3);
     assert!(!back.changed);
-    assert_eq!(
-        back.snapshot.devices[0].presence,
-        Some(DevicePresence::Connected)
-    );
+    assert_eq!(back.snapshot.devices[0].presence, Some(DevicePresence::Connected));
 }
 
 #[test]
@@ -439,26 +320,18 @@ fn display_state_follows_the_precedence() {
 
     let booting = device(IosSimulator, "B", "B", DeviceObservedState::Transitioning);
     assert_eq!(state(&booting, false, None), S::Starting);
-    assert_eq!(
-        DeviceDisplayState::derive(&booting, false, true, None),
-        S::Stopping
-    );
+    assert_eq!(DeviceDisplayState::derive(&booting, false, true, None), S::Stopping);
     assert_eq!(state(&booting, true, None), S::Starting);
 
     assert_eq!(state(&physical(), false, None), S::Connected);
     assert_eq!(state(&physical(), true, None), S::InUseByOtherTrail);
-    let untrusted = Physical {
-        diagnostic: Some(PhysicalDeviceDiagnostic::DeviceUntrusted.diagnostic()),
-        ..Default::default()
-    }
-    .descriptor();
+    let untrusted =
+        Physical { diagnostic: Some(PhysicalDeviceDiagnostic::DeviceUntrusted.diagnostic()), ..Default::default() }
+            .descriptor();
     assert_eq!(state(&untrusted, false, None), S::NeedsAttention);
     assert_eq!(state(&untrusted, true, None), S::InUseByOtherTrail);
 
-    let gone = merge(Vec::new(), vec![record("iphone-1", "Gone", "iOS 27")], 2)
-        .snapshot
-        .devices
-        .remove(0);
+    let gone = merge(Vec::new(), vec![record("iphone-1", "Gone", "iOS 27")], 2).snapshot.devices.remove(0);
     assert_eq!(state(&gone, false, None), S::Disconnected);
     assert_eq!(state(&gone, true, None), S::Disconnected);
 }
@@ -476,38 +349,23 @@ fn display_state_reads_the_use_axis() {
     ] {
         assert_eq!(state(&connected, false, Some(&usage(use_state))), expected);
     }
-    assert_eq!(
-        state(&connected, false, Some(&DeviceUsage::free())),
-        S::Connected
-    );
+    assert_eq!(state(&connected, false, Some(&DeviceUsage::free())), S::Connected);
     let mut busy = DeviceUsage::free();
     busy.active_operations = 2;
     assert_eq!(state(&connected, false, Some(&busy)), S::Connected);
-    assert_eq!(
-        state(&connected, true, Some(&usage(DeviceUsageState::InUse))),
-        S::InUseByOtherTrail
-    );
-    let untrusted = Physical {
-        diagnostic: Some(PhysicalDeviceDiagnostic::DeviceUntrusted.diagnostic()),
-        ..Default::default()
-    }
-    .descriptor();
-    assert_eq!(
-        state(&untrusted, false, Some(&usage(DeviceUsageState::InUse))),
-        S::NeedsAttention
-    );
+    assert_eq!(state(&connected, true, Some(&usage(DeviceUsageState::InUse))), S::InUseByOtherTrail);
+    let untrusted =
+        Physical { diagnostic: Some(PhysicalDeviceDiagnostic::DeviceUntrusted.diagnostic()), ..Default::default() }
+            .descriptor();
+    assert_eq!(state(&untrusted, false, Some(&usage(DeviceUsageState::InUse))), S::NeedsAttention);
 
-    let gone = |transport: Option<DeviceTransport>,
-                had_wireless: Option<bool>,
-                why: Option<SafeDiagnostic>| {
+    let gone = |transport: Option<DeviceTransport>, had_wireless: Option<bool>, why: Option<SafeDiagnostic>| {
         let mut known = record("iphone-1", "Gone", "iOS 27");
         known.last_transport = transport;
         known.last_had_wireless_route = had_wireless;
         let mut input = input(Vec::new(), vec![known], 2);
         if let Some(why) = why {
-            input
-                .disconnection_explanations
-                .insert(physical().device_id, why);
+            input.disconnection_explanations.insert(physical().device_id, why);
         }
         KnownDeviceMerge::merge(input).snapshot.devices.remove(0)
     };
@@ -516,32 +374,17 @@ fn display_state_reads_the_use_axis() {
     let wireless = gone(Some(DeviceTransport::Network), None, None);
     let cable = gone(Some(DeviceTransport::Usb), None, None);
     let cable_with_wireless = gone(Some(DeviceTransport::Usb), Some(true), None);
-    assert_eq!(
-        state(&wireless, false, Some(&reconnecting)),
-        S::Reconnecting
-    );
+    assert_eq!(state(&wireless, false, Some(&reconnecting)), S::Reconnecting);
     assert_eq!(state(&cable, false, Some(&reconnecting)), S::Disconnected);
-    assert_eq!(
-        state(&cable_with_wireless, false, Some(&reconnecting)),
-        S::Reconnecting
-    );
-    assert_eq!(
-        state(&gone(None, None, None), false, Some(&reconnecting)),
-        S::Disconnected
-    );
+    assert_eq!(state(&cable_with_wireless, false, Some(&reconnecting)), S::Reconnecting);
+    assert_eq!(state(&gone(None, None, None), false, Some(&reconnecting)), S::Disconnected);
     assert_eq!(state(&wireless, false, Some(&free)), S::Disconnected);
     let denied = gone(
         Some(DeviceTransport::Network),
         Some(true),
-        Some(
-            PhysicalDeviceDiagnostic::LocalNetworkDenied
-                .diagnostic_with_message("Allow Trail.", Vec::new()),
-        ),
+        Some(PhysicalDeviceDiagnostic::LocalNetworkDenied.diagnostic_with_message("Allow Trail.", Vec::new())),
     );
-    assert_eq!(
-        denied.diagnostic.as_ref().unwrap().code,
-        "local_network_denied"
-    );
+    assert_eq!(denied.diagnostic.as_ref().unwrap().code, "local_network_denied");
     assert_eq!(state(&denied, false, Some(&reconnecting)), S::Disconnected);
     assert_eq!(state(&wireless, true, Some(&reconnecting)), S::Reconnecting);
 
@@ -553,14 +396,8 @@ fn display_state_reads_the_use_axis() {
 
 #[test]
 fn a_known_device_round_trips_through_json() {
-    let mut known = KnownDevice::new(
-        id(AndroidDevice, "TESTSERIAL01"),
-        DevicePlatform::Android,
-        "Pixel",
-        "Android 16",
-        1,
-        2,
-    );
+    let mut known =
+        KnownDevice::new(id(AndroidDevice, "TESTSERIAL01"), DevicePlatform::Android, "Pixel", "Android 16", 1, 2);
     known.hardware_model = Some("Pixel 10".into());
     known.last_transport = Some(DeviceTransport::Network);
     let json = serde_json::to_string(&known).unwrap();
@@ -586,8 +423,5 @@ fn a_remembered_wifi_device_deferred_to_another_trail_stays_connected() {
     assert_eq!(connection.transports, [DeviceTransport::Network]);
     assert_eq!(connection.network_address, None);
     assert!(!merged.changed);
-    assert_eq!(
-        state(descriptor, true, None),
-        DeviceDisplayState::InUseByOtherTrail
-    );
+    assert_eq!(state(descriptor, true, None), DeviceDisplayState::InUseByOtherTrail);
 }

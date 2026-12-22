@@ -10,4 +10,3 @@ arguments! {
         confirm: bool = Arg::flag().help(help::CONFIRM),
     }
 }
-

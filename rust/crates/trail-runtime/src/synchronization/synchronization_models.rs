@@ -77,8 +77,7 @@ impl InputCompletionPolicy {
             timeout_milliseconds: 10_000,
             poll_interval_milliseconds: 100,
             quiet_window_milliseconds: 300,
-            visual_difference_threshold_permille:
-                synchronization_limits::DEFAULT_VISUAL_DIFFERENCE_THRESHOLD_PERMILLE,
+            visual_difference_threshold_permille: synchronization_limits::DEFAULT_VISUAL_DIFFERENCE_THRESHOLD_PERMILLE,
         }
     }
 
@@ -88,15 +87,11 @@ impl InputCompletionPolicy {
             mode: fields.mode,
             signal: fields.signal.unwrap_or(defaults.signal),
             application_id: fields.application_id,
-            timeout_milliseconds: fields
-                .timeout_milliseconds
-                .unwrap_or(defaults.timeout_milliseconds),
+            timeout_milliseconds: fields.timeout_milliseconds.unwrap_or(defaults.timeout_milliseconds),
             poll_interval_milliseconds: fields
                 .poll_interval_milliseconds
                 .unwrap_or(defaults.poll_interval_milliseconds),
-            quiet_window_milliseconds: fields
-                .quiet_window_milliseconds
-                .unwrap_or(defaults.quiet_window_milliseconds),
+            quiet_window_milliseconds: fields.quiet_window_milliseconds.unwrap_or(defaults.quiet_window_milliseconds),
             visual_difference_threshold_permille: fields
                 .visual_difference_threshold_permille
                 .unwrap_or(defaults.visual_difference_threshold_permille),
@@ -106,33 +101,22 @@ impl InputCompletionPolicy {
         }
         let timeout = policy.timeout_milliseconds;
         if timeout == 0 || timeout > synchronization_limits::MAXIMUM_TIMEOUT_MILLISECONDS {
-            return Err(invalid(
-                "Synchronization timeout must be in 1...60000 milliseconds.",
-            ));
+            return Err(invalid("Synchronization timeout must be in 1...60000 milliseconds."));
         }
         let poll = policy.poll_interval_milliseconds;
         if !(poll >= synchronization_limits::MINIMUM_POLL_INTERVAL_MILLISECONDS
             && poll <= synchronization_limits::MAXIMUM_POLL_INTERVAL_MILLISECONDS
             && poll <= timeout)
         {
-            return Err(invalid(
-                "Synchronization poll interval is outside its bounded timeout.",
-            ));
+            return Err(invalid("Synchronization poll interval is outside its bounded timeout."));
         }
         let quiet = policy.quiet_window_milliseconds;
-        if !(quiet > 0
-            && quiet <= synchronization_limits::MAXIMUM_QUIET_WINDOW_MILLISECONDS
-            && quiet <= timeout)
-        {
-            return Err(invalid(
-                "Synchronization quiet window is outside its bounded timeout.",
-            ));
+        if !(quiet > 0 && quiet <= synchronization_limits::MAXIMUM_QUIET_WINDOW_MILLISECONDS && quiet <= timeout) {
+            return Err(invalid("Synchronization quiet window is outside its bounded timeout."));
         }
         let threshold = policy.visual_difference_threshold_permille;
         if !(threshold > 0 && threshold <= visual_observation_limits::MAXIMUM_DIFFERENCE_PERMILLE) {
-            return Err(invalid(
-                "Visual synchronization threshold must be in 1...1000 permille.",
-            ));
+            return Err(invalid("Visual synchronization threshold must be in 1...1000 permille."));
         }
         Ok(policy)
     }
@@ -148,10 +132,8 @@ impl InputCompletionPolicy {
 
     /// This policy watching only the semantic signal; `None` when it has none to fall back on.
     pub fn dropping_visual_signal(&self) -> Option<Self> {
-        (includes_semantic(self.signal) && includes_visual(self.signal)).then(|| Self {
-            signal: SynchronizationSignal::Semantic,
-            ..self.clone()
-        })
+        (includes_semantic(self.signal) && includes_visual(self.signal))
+            .then(|| Self { signal: SynchronizationSignal::Semantic, ..self.clone() })
     }
 
     pub fn poll_interval_nanoseconds(&self) -> u64 {
@@ -202,14 +184,8 @@ impl<'de> Deserialize<'de> for InputCompletionPolicy {
         // The encoded form always carries these three.
         for (name, present) in [
             ("timeoutMilliseconds", fields.timeout_milliseconds.is_some()),
-            (
-                "pollIntervalMilliseconds",
-                fields.poll_interval_milliseconds.is_some(),
-            ),
-            (
-                "quietWindowMilliseconds",
-                fields.quiet_window_milliseconds.is_some(),
-            ),
+            ("pollIntervalMilliseconds", fields.poll_interval_milliseconds.is_some()),
+            ("quietWindowMilliseconds", fields.quiet_window_milliseconds.is_some()),
         ] {
             if !present {
                 return Err(D::Error::missing_field(name));
@@ -221,17 +197,9 @@ impl<'de> Deserialize<'de> for InputCompletionPolicy {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SynchronizationTiming {
-    #[serde(
-        rename = "firstChangeNanoseconds",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "firstChangeNanoseconds", default, skip_serializing_if = "Option::is_none")]
     pub first_change_nanoseconds: Option<u64>,
-    #[serde(
-        rename = "settleNanoseconds",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "settleNanoseconds", default, skip_serializing_if = "Option::is_none")]
     pub settle_nanoseconds: Option<u64>,
     #[serde(rename = "totalNanoseconds")]
     pub total_nanoseconds: u64,
@@ -260,11 +228,7 @@ pub struct SynchronizationResult {
 
 impl SynchronizationResult {
     /// A result with no observation yet; set what was seen on the value.
-    pub fn new(
-        mode: SynchronizationMode,
-        terminal: SynchronizationTerminal,
-        timing: SynchronizationTiming,
-    ) -> Self {
+    pub fn new(mode: SynchronizationMode, terminal: SynchronizationTerminal, timing: SynchronizationTiming) -> Self {
         Self {
             mode,
             signal: SynchronizationSignal::Semantic,
@@ -285,9 +249,7 @@ impl SynchronizationResult {
     /// The last screen read during the wait. With no completed observation, the wire evidence can
     /// still hold the baseline, including when Home succeeded by leaving the application.
     pub fn snapshot_after_settling(&self) -> Option<&PerceptionSnapshot> {
-        self.terminal_snapshot
-            .as_deref()
-            .filter(|_| self.observation_count > 0)
+        self.terminal_snapshot.as_deref().filter(|_| self.observation_count > 0)
     }
 }
 
@@ -314,38 +276,20 @@ impl SynchronizationWaitRequest {
             PerceptionRequest::new(application_id.as_str())?;
         }
         if policy.mode == SynchronizationMode::Dispatch {
-            return Err(invalid(
-                "An explicit wait requires change, settled or element mode.",
-            ));
+            return Err(invalid("An explicit wait requires change, settled or element mode."));
         }
         let element_mode = policy.mode == SynchronizationMode::Element;
         if element_mode != element.is_some() {
-            return Err(invalid(
-                "An element condition goes with element mode, and element mode needs one.",
-            ));
+            return Err(invalid("An element condition goes with element mode, and element mode needs one."));
         }
         if element_mode
-            && !(policy.signal == SynchronizationSignal::Semantic
-                && baseline.is_none()
-                && visual_baseline.is_none())
+            && !(policy.signal == SynchronizationSignal::Semantic && baseline.is_none() && visual_baseline.is_none())
         {
-            return Err(invalid(
-                "An element wait reads the element itself; it takes no signal or baseline.",
-            ));
+            return Err(invalid("An element wait reads the element itself; it takes no signal or baseline."));
         }
-        if policy
-            .application_id
-            .as_ref()
-            .is_some_and(|id| Some(id) != application_id.as_ref())
-        {
+        if policy.application_id.as_ref().is_some_and(|id| Some(id) != application_id.as_ref()) {
             return Err(invalid("Wait application identifiers must agree."));
         }
-        Ok(Self {
-            application_id,
-            policy,
-            baseline,
-            visual_baseline,
-            element,
-        })
+        Ok(Self { application_id, policy, baseline, visual_baseline, element })
     }
 }

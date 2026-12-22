@@ -16,8 +16,8 @@ mod react_native_tool_provider;
 mod urls;
 
 pub use cdp_connection::{
-    CDP_EVENT_BUFFER, CdpCloseCause, CdpConnection, CdpError, CdpEvent, CdpSession, CdpTransport,
-    CdpTransportClosed, CdpTransportError, WebSocketCdpTransport,
+    CDP_EVENT_BUFFER, CdpCloseCause, CdpConnection, CdpError, CdpEvent, CdpSession, CdpTransport, CdpTransportClosed,
+    CdpTransportError, WebSocketCdpTransport,
 };
 pub use host_metro_ports::{HostMetroPorts, ListeningProcess, ListeningSockets, SystemListeningSockets};
 pub use metro_inspector_client::{MetroHttpError, MetroHttpFetching, MetroInspectorClient, ReqwestMetroHttp};
@@ -26,8 +26,8 @@ pub use react_native_apple_dev_server::ReactNativeAppleDevServer;
 pub use react_native_console_mapper::ReactNativeConsoleMapper;
 pub use react_native_console_reader::ReactNativeConsoleReader;
 pub use react_native_inspector_sessions::{
-    CdpSessionLease, OpenCdpConnection, ReactNativeInspectorError, ReactNativeInspectorSessions,
-    ReactNativeSessionKey, SharedCdpSession,
+    CdpSessionLease, OpenCdpConnection, ReactNativeInspectorError, ReactNativeInspectorSessions, ReactNativeSessionKey,
+    SharedCdpSession,
 };
 pub use react_native_models::{
     MetroEndpoint, MetroTarget, ReactNativeDeviceIdentity, ReactNativeInspectionState, ReactNativePlatform,

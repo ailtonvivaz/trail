@@ -69,9 +69,12 @@ pub fn parse_avd_list(output: &str) -> Vec<String> {
 /// The emulator rows of `adb devices -l`, sorted by serial.
 pub fn parse_adb_devices(output: &str) -> Result<Vec<AdbDeviceRecord>, TrailError> {
     if !lines(output).any(|line| line.starts_with("List of devices attached")) {
-        return Err(TrailError::new(TrailErrorCode::HostTransportUnavailable, "ADB returned an unrecognized device list.")
-            .retryable(true)
-            .detail("source", "adb devices -l"));
+        return Err(TrailError::new(
+            TrailErrorCode::HostTransportUnavailable,
+            "ADB returned an unrecognized device list.",
+        )
+        .retryable(true)
+        .detail("source", "adb devices -l"));
     }
     let mut states: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for line in lines(output) {
@@ -202,8 +205,7 @@ impl<R: CommandRunner> EmulatorDiscovery<R> {
         let now = observed_monotonic_nanoseconds;
         let avd_output =
             self.required(&self.tools.emulator.executable_path, &["-list-avds"], "emulator -list-avds").await?;
-        let adb_output =
-            self.required(&self.tools.adb.executable_path, &["devices", "-l"], "adb devices -l").await?;
+        let adb_output = self.required(&self.tools.adb.executable_path, &["devices", "-l"], "adb devices -l").await?;
 
         // `emulator -list-avds` also lists an AVD whose `.avd` folder is gone (only its `.ini`
         // is left): it cannot boot, so it is not a device. A running instance is still real and

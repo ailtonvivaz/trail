@@ -96,9 +96,7 @@ fn response_generation(
     u64::try_from(generation)
         .ok()
         .filter(|generation| {
-            *generation > 0
-                && is_canonical_identifier(device_id)
-                && is_canonical_identifier(session_id)
+            *generation > 0 && is_canonical_identifier(device_id) && is_canonical_identifier(session_id)
         })
         .ok_or_else(|| invalid_output(field))
 }
@@ -107,16 +105,11 @@ impl TryFrom<api::BiometricPromptResponse> for BiometricPromptResult {
     type Error = TrailClientError;
 
     fn try_from(source: api::BiometricPromptResponse) -> Result<Self, Self::Error> {
-        let generation = response_generation(
-            &source.device_id,
-            &source.session_id,
-            source.generation,
-            "biometricPrompt",
-        )?;
+        let generation =
+            response_generation(&source.device_id, &source.session_id, source.generation, "biometricPrompt")?;
         let modality = BiometricModality::from_raw(source.modality.as_str())
             .filter(|modality| {
-                source.active == (*modality != BiometricModality::None)
-                    && (source.active || source.anchor.is_none())
+                source.active == (*modality != BiometricModality::None) && (source.active || source.anchor.is_none())
             })
             .ok_or_else(|| invalid_output("biometricPrompt"))?;
         let anchor = source
@@ -129,12 +122,7 @@ impl TryFrom<api::BiometricPromptResponse> for BiometricPromptResult {
                     && value.x + value.width <= 1.000_001
                     && value.y + value.height <= 1.000_001;
                 if inside {
-                    Ok(NormalizedRect {
-                        x: value.x,
-                        y: value.y,
-                        width: value.width,
-                        height: value.height,
-                    })
+                    Ok(NormalizedRect { x: value.x, y: value.y, width: value.width, height: value.height })
                 } else {
                     Err(invalid_output("biometricPrompt.anchor"))
                 }
@@ -161,20 +149,14 @@ impl TryFrom<api::BiometricEnrollmentResponse> for BiometricEnrollmentResult {
     type Error = TrailClientError;
 
     fn try_from(source: api::BiometricEnrollmentResponse) -> Result<Self, Self::Error> {
-        let generation = response_generation(
-            &source.device_id,
-            &source.session_id,
-            source.generation,
-            "biometricEnrollment",
-        )?;
+        let generation =
+            response_generation(&source.device_id, &source.session_id, source.generation, "biometricEnrollment")?;
         Ok(Self {
             device_id: source.device_id,
             session_id: source.session_id,
             generation,
             enrolled: source.enrolled,
-            sensor: source
-                .sensor
-                .and_then(|sensor| BiometricModality::from_raw(sensor.as_str())),
+            sensor: source.sensor.and_then(|sensor| BiometricModality::from_raw(sensor.as_str())),
             metadata: wire_metadata(source.metadata),
         })
     }
@@ -184,14 +166,10 @@ impl TryFrom<api::BiometricMatchResponse> for BiometricMatchResult {
     type Error = TrailClientError;
 
     fn try_from(source: api::BiometricMatchResponse) -> Result<Self, Self::Error> {
-        let generation = response_generation(
-            &source.device_id,
-            &source.session_id,
-            source.generation,
-            "biometricMatch",
-        )?;
-        let outcome = BiometricMatchOutcome::from_raw(source.outcome.as_str())
-            .ok_or_else(|| invalid_output("biometricMatch"))?;
+        let generation =
+            response_generation(&source.device_id, &source.session_id, source.generation, "biometricMatch")?;
+        let outcome =
+            BiometricMatchOutcome::from_raw(source.outcome.as_str()).ok_or_else(|| invalid_output("biometricMatch"))?;
         Ok(Self {
             device_id: source.device_id,
             session_id: source.session_id,
@@ -232,8 +210,7 @@ mod tests {
     #[test]
     fn an_active_prompt_keeps_its_anchor_and_defaults_to_authentication() {
         let anchor = json!({"x": 0.25, "y": 0.5, "width": 0.5, "height": 0.5});
-        let result =
-            BiometricPromptResult::try_from(prompt(true, "face", anchor)).expect("valid prompt");
+        let result = BiometricPromptResult::try_from(prompt(true, "face", anchor)).expect("valid prompt");
         assert_eq!(result.purpose, BiometricPromptPurpose::Authentication);
         assert_eq!(
             serde_json::to_string(&result.anchor).expect("json"),
@@ -244,15 +221,10 @@ mod tests {
     #[test]
     fn a_prompt_whose_activity_contradicts_its_modality_or_anchor_is_refused() {
         let anchor = json!({"x": 0, "y": 0, "width": 1, "height": 1});
-        for response in [
-            prompt(true, "none", Value::Null),
-            prompt(false, "face", Value::Null),
-            prompt(false, "none", anchor),
-        ] {
-            assert_eq!(
-                BiometricPromptResult::try_from(response),
-                Err(invalid_output("biometricPrompt"))
-            );
+        for response in
+            [prompt(true, "none", Value::Null), prompt(false, "face", Value::Null), prompt(false, "none", anchor)]
+        {
+            assert_eq!(BiometricPromptResult::try_from(response), Err(invalid_output("biometricPrompt")));
         }
         let outside = json!({"x": 0.9, "y": 0, "width": 0.5, "height": 1});
         assert_eq!(

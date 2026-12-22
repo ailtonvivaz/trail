@@ -27,24 +27,16 @@ pub(crate) fn save_deep_link() -> Tool {
             &[
                 (
                     "applicationId",
-                    schema::described_string(
-                        "Application identifier (bundle ID on iOS, package name on Android).",
-                    ),
+                    schema::described_string("Application identifier (bundle ID on iOS, package name on Android)."),
                 ),
                 ("name", schema::string()),
                 ("operation", schema::constant_string("save")),
-                (
-                    "url",
-                    schema::described_string("Absolute URL, including its scheme."),
-                ),
+                ("url", schema::described_string("Absolute URL, including its scheme.")),
             ],
             &["applicationId", "name", "url"],
         ),
         annotations: support::mutating_annotations("Save deep link", false, true),
-        output_schema: Some(schema::root_any_of(vec![
-            output_schema_schema(),
-            output_schema_schema_2(),
-        ])),
+        output_schema: Some(schema::root_any_of(vec![output_schema_schema(), output_schema_schema_2()])),
         meta: None,
     }
 }
@@ -58,9 +50,7 @@ pub(crate) fn delete_deep_link() -> Tool {
             &[
                 (
                     "applicationId",
-                    schema::described_string(
-                        "Application identifier (bundle ID on iOS, package name on Android).",
-                    ),
+                    schema::described_string("Application identifier (bundle ID on iOS, package name on Android)."),
                 ),
                 ("linkId", schema::string()),
                 ("operation", schema::constant_string("delete")),
@@ -68,10 +58,7 @@ pub(crate) fn delete_deep_link() -> Tool {
             &["applicationId", "linkId"],
         ),
         annotations: support::mutating_annotations("Delete deep link", true, true),
-        output_schema: Some(schema::root_any_of(vec![
-            output_schema_schema(),
-            output_schema_schema_2(),
-        ])),
+        output_schema: Some(schema::root_any_of(vec![output_schema_schema(), output_schema_schema_2()])),
         meta: None,
     }
 }
@@ -91,11 +78,7 @@ fn links_schema() -> Value {
 
 fn output_schema_schema() -> Value {
     schema::object(
-        &[
-            ("applicationId", schema::string()),
-            ("links", links_schema()),
-            ("metadata", common::response_metadata()),
-        ],
+        &[("applicationId", schema::string()), ("links", links_schema()), ("metadata", common::response_metadata())],
         &["applicationId", "links", "metadata"],
     )
 }

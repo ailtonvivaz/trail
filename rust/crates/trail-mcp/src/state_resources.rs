@@ -61,11 +61,7 @@ impl TrailMcpStateResources {
             return Ok(Some(vec![text_content(uri, device)?]));
         }
         if let Some(capture_id) = identifier(uri, CAPTURE_PREFIX) {
-            let result = self
-                .client
-                .read_capture(&CaptureReference::Id(capture_id))
-                .await
-                .map_err(client_failure)?;
+            let result = self.client.read_capture(&CaptureReference::Id(capture_id)).await.map_err(client_failure)?;
             let capture = &result["capture"];
             let mut contents = vec![text_content(uri, capture)?];
             if let Some(file) = capture["image"]["file"].as_str()
@@ -94,8 +90,7 @@ fn client_failure(error: trail_client::TrailClientError) -> RpcError {
 }
 
 fn text_content(uri: &str, value: &Value) -> Result<Value, RpcError> {
-    let text = serde_json::to_string_pretty(value)
-        .map_err(|error| RpcError::internal(error.to_string()))?;
+    let text = serde_json::to_string_pretty(value).map_err(|error| RpcError::internal(error.to_string()))?;
     Ok(json!({ "uri": uri, "mimeType": "application/json", "text": text }))
 }
 
@@ -103,18 +98,12 @@ fn text_content(uri: &str, value: &Value) -> Result<Value, RpcError> {
 /// carrying it.
 pub fn link(capture: &Value) -> Result<Content, ToolFailure> {
     let field = |name: &str| {
-        capture
-            .get(name)
-            .and_then(Value::as_str)
-            .ok_or(ToolFailure::Unexpected("Capture without its identity"))
+        capture.get(name).and_then(Value::as_str).ok_or(ToolFailure::Unexpected("Capture without its identity"))
     };
     Ok(Content::ResourceLink {
         uri: format!("{CAPTURE_PREFIX}{}", field("captureId")?),
         name: field("name")?.to_owned(),
-        title: capture
-            .get("title")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
+        title: capture.get("title").and_then(Value::as_str).map(str::to_owned),
         description: Some(format!("{} Capture at {}", field("kind")?, field("path")?)),
         mime_type: Some("application/json".to_owned()),
     })
@@ -126,10 +115,7 @@ pub fn identifier(uri: &str, prefix: &str) -> Option<String> {
     // A stray `%` is an invalid address, not a literal character.
     let bytes = raw.as_bytes();
     let well_formed = bytes.iter().enumerate().all(|(index, byte)| {
-        *byte != b'%'
-            || bytes
-                .get(index + 1..index + 3)
-                .is_some_and(|digits| digits.iter().all(u8::is_ascii_hexdigit))
+        *byte != b'%' || bytes.get(index + 1..index + 3).is_some_and(|digits| digits.iter().all(u8::is_ascii_hexdigit))
     });
     if !well_formed {
         return None;
@@ -137,13 +123,9 @@ pub fn identifier(uri: &str, prefix: &str) -> Option<String> {
     let identifier = match percent_decode_str(raw).decode_utf8() {
         Ok(identifier) => identifier,
         Err(error) => {
-            LOG.debug(
-                "Resource address is not text",
-                &[("error", LogValue::error(&error))],
-            );
+            LOG.debug("Resource address is not text", &[("error", LogValue::error(&error))]);
             return None;
         }
     };
-    (!identifier.is_empty() && !identifier.contains('/') && identifier.len() <= 1_024)
-        .then(|| identifier.into_owned())
+    (!identifier.is_empty() && !identifier.contains('/') && identifier.len() <= 1_024).then(|| identifier.into_owned())
 }

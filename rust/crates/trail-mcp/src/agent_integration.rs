@@ -37,30 +37,25 @@ impl TrailAgent {
     /// `claudio` runs Claude Code from another folder), else `~/.claude` / `~/.codex`.
     pub fn configuration_directory(self, home: &Path, environment: &Environment) -> PathBuf {
         match self {
-            Self::ClaudeCode => directory(environment.get("CLAUDE_CONFIG_DIR"), home)
-                .unwrap_or_else(|| home.join(".claude")),
-            Self::Codex => directory(environment.get("CODEX_HOME"), home)
-                .unwrap_or_else(|| home.join(".codex")),
+            Self::ClaudeCode => {
+                directory(environment.get("CLAUDE_CONFIG_DIR"), home).unwrap_or_else(|| home.join(".claude"))
+            }
+            Self::Codex => directory(environment.get("CODEX_HOME"), home).unwrap_or_else(|| home.join(".codex")),
         }
     }
 
     /// The folder the agent loads user skills from.
     pub fn skills_directory(self, home: &Path, environment: &Environment) -> PathBuf {
-        self.configuration_directory(home, environment)
-            .join("skills")
+        self.configuration_directory(home, environment).join("skills")
     }
 
     /// The file holding the agent's user-scope MCP servers.
     pub fn mcp_configuration(self, home: &Path, environment: &Environment) -> PathBuf {
         match self {
             // With CLAUDE_CONFIG_DIR, Claude Code keeps `.claude.json` inside that folder.
-            Self::ClaudeCode => directory(environment.get("CLAUDE_CONFIG_DIR"), home).map_or_else(
-                || home.join(".claude.json"),
-                |folder| folder.join(".claude.json"),
-            ),
-            Self::Codex => self
-                .configuration_directory(home, environment)
-                .join("config.toml"),
+            Self::ClaudeCode => directory(environment.get("CLAUDE_CONFIG_DIR"), home)
+                .map_or_else(|| home.join(".claude.json"), |folder| folder.join(".claude.json")),
+            Self::Codex => self.configuration_directory(home, environment).join("config.toml"),
         }
     }
 
@@ -78,10 +73,7 @@ impl TrailAgent {
     /// never run.
     pub fn is_detected(self, home: &Path, environment: &Environment) -> bool {
         if self.configuration_directory(home, environment).is_dir() {
-            DETECTION_LOG.debug(
-                "Agent detected by its folder",
-                &[("agent", LogValue::public(self.as_str()))],
-            );
+            DETECTION_LOG.debug("Agent detected by its folder", &[("agent", LogValue::public(self.as_str()))]);
             return true;
         }
         let path = environment.get("PATH").map(String::as_str).unwrap_or("");
@@ -92,15 +84,10 @@ impl TrailAgent {
             home.join(".local").join("bin"),
         ]);
         let binary = trail_host::process::executable_name(self.binary_name());
-        let found = folders
-            .iter()
-            .any(|folder| !folder.as_os_str().is_empty() && folder.join(&binary).is_file());
+        let found = folders.iter().any(|folder| !folder.as_os_str().is_empty() && folder.join(&binary).is_file());
         DETECTION_LOG.debug(
             "Agent detection by its command",
-            &[
-                ("agent", LogValue::public(self.as_str())),
-                ("found", LogValue::public(found)),
-            ],
+            &[("agent", LogValue::public(self.as_str())), ("found", LogValue::public(found))],
         );
         found
     }
@@ -148,12 +135,7 @@ pub type Runner<'a> = dyn Fn(&str, &[String]) -> std::io::Result<(i32, String)> 
 
 pub const SERVER_NAME: &str = "trail";
 
-pub fn state(
-    agent: TrailAgent,
-    home: &Path,
-    environment: &Environment,
-    trail_executable: &str,
-) -> RegistrationState {
+pub fn state(agent: TrailAgent, home: &Path, environment: &Environment, trail_executable: &str) -> RegistrationState {
     match registered_command(agent, home, environment) {
         Err(error) => RegistrationState::Unreadable(error.description),
         Ok(None) => RegistrationState::NotRegistered,
@@ -175,10 +157,7 @@ pub fn registered_command(
 ) -> Result<Option<String>, RegistrationError> {
     let path = agent.mcp_configuration(home, environment);
     let unreadable = |error: &std::io::Error| {
-        REGISTRATION_LOG.debug(
-            "Agent configuration not read",
-            &[("error", LogValue::error(error))],
-        );
+        REGISTRATION_LOG.debug("Agent configuration not read", &[("error", LogValue::error(error))]);
     };
     match agent {
         TrailAgent::ClaudeCode => {
@@ -189,14 +168,9 @@ pub fn registered_command(
                     return Ok(None);
                 }
             };
-            let not_object = || RegistrationError {
-                description: format!("{} is not a JSON object", path.display()),
-            };
+            let not_object = || RegistrationError { description: format!("{} is not a JSON object", path.display()) };
             let root: Value = serde_json::from_slice(&data).map_err(|error| {
-                REGISTRATION_LOG.debug(
-                    "Agent configuration is not JSON",
-                    &[("error", LogValue::error(&error))],
-                );
+                REGISTRATION_LOG.debug("Agent configuration is not JSON", &[("error", LogValue::error(&error))]);
                 not_object()
             })?;
             let root = root.as_object().ok_or_else(not_object)?;
@@ -232,14 +206,8 @@ pub fn same_executable(left: &str, right: &str) -> bool {
 
 fn resolving_links(path: &str) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|error| {
-        REGISTRATION_LOG.debug(
-            "Command path not resolved",
-            &[("error", LogValue::error(&error))],
-        );
-        Path::new(path)
-            .components()
-            .filter(|component| *component != Component::CurDir)
-            .collect()
+        REGISTRATION_LOG.debug("Command path not resolved", &[("error", LogValue::error(&error))]);
+        Path::new(path).components().filter(|component| *component != Component::CurDir).collect()
     })
 }
 
@@ -261,10 +229,7 @@ pub fn register(
             // Unreadable config: registered again below, as for any other path.
             REGISTRATION_LOG.debug(
                 "Agent MCP registration could not be read",
-                &[
-                    ("agent", LogValue::private(agent.as_str())),
-                    ("reason", LogValue::private(&error)),
-                ],
+                &[("agent", LogValue::private(agent.as_str())), ("reason", LogValue::private(&error))],
             );
             None
         }
@@ -272,10 +237,7 @@ pub fn register(
     if current == RegistrationState::Registered && written.as_deref() == Some(trail_executable) {
         return Ok(RegistrationState::Registered);
     }
-    if matches!(
-        current,
-        RegistrationState::Registered | RegistrationState::RegisteredElsewhere(_)
-    ) {
+    if matches!(current, RegistrationState::Registered | RegistrationState::RegisteredElsewhere(_)) {
         invoke(agent, remove_arguments(agent), run)?;
     }
     invoke(agent, add_arguments(agent, trail_executable), run)?;
@@ -302,35 +264,17 @@ pub fn unregister(
 pub fn manual_command(agent: TrailAgent, trail_executable: &str) -> String {
     std::iter::once(agent.binary_name().to_owned())
         .chain(add_arguments(agent, trail_executable))
-        .map(|argument| {
-            if argument.contains(' ') {
-                format!("'{argument}'")
-            } else {
-                argument
-            }
-        })
+        .map(|argument| if argument.contains(' ') { format!("'{argument}'") } else { argument })
         .collect::<Vec<_>>()
         .join(" ")
 }
 
 pub fn add_arguments(agent: TrailAgent, trail_executable: &str) -> Vec<String> {
     let arguments: &[&str] = match agent {
-        TrailAgent::ClaudeCode => &[
-            "mcp",
-            "add",
-            "--scope",
-            "user",
-            SERVER_NAME,
-            "--",
-            trail_executable,
-            "mcp",
-        ],
+        TrailAgent::ClaudeCode => &["mcp", "add", "--scope", "user", SERVER_NAME, "--", trail_executable, "mcp"],
         TrailAgent::Codex => &["mcp", "add", SERVER_NAME, "--", trail_executable, "mcp"],
     };
-    arguments
-        .iter()
-        .map(|argument| (*argument).to_owned())
-        .collect()
+    arguments.iter().map(|argument| (*argument).to_owned()).collect()
 }
 
 pub fn remove_arguments(agent: TrailAgent) -> Vec<String> {
@@ -338,36 +282,19 @@ pub fn remove_arguments(agent: TrailAgent) -> Vec<String> {
         TrailAgent::ClaudeCode => &["mcp", "remove", "--scope", "user", SERVER_NAME],
         TrailAgent::Codex => &["mcp", "remove", SERVER_NAME],
     };
-    arguments
-        .iter()
-        .map(|argument| (*argument).to_owned())
-        .collect()
+    arguments.iter().map(|argument| (*argument).to_owned()).collect()
 }
 
-fn invoke(
-    agent: TrailAgent,
-    arguments: Vec<String>,
-    run: &Runner<'_>,
-) -> Result<(), RegistrationError> {
+fn invoke(agent: TrailAgent, arguments: Vec<String>, run: &Runner<'_>) -> Result<(), RegistrationError> {
     let program = agent.binary_name();
-    let (status, output) = run(program, &arguments).map_err(|error| RegistrationError {
-        description: format!("Could not run {program}: {error}"),
-    })?;
+    let (status, output) = run(program, &arguments)
+        .map_err(|error| RegistrationError { description: format!("Could not run {program}: {error}") })?;
     if status == 0 {
         return Ok(());
     }
     let output = output.trim();
-    let suffix = if output.is_empty() {
-        String::new()
-    } else {
-        format!(": {output}")
-    };
-    Err(RegistrationError {
-        description: format!(
-            "{program} {} failed ({status}){suffix}",
-            arguments.join(" ")
-        ),
-    })
+    let suffix = if output.is_empty() { String::new() } else { format!(": {output}") };
+    Err(RegistrationError { description: format!("{program} {} failed ({status}){suffix}", arguments.join(" ")) })
 }
 
 /// `command` of the `[mcp_servers.trail]` table in Codex's `config.toml`.
@@ -390,10 +317,7 @@ pub fn codex_command(text: &str) -> Option<String> {
             continue;
         }
         let value = value.trim();
-        let quote = value
-            .chars()
-            .next()
-            .filter(|quote| matches!(quote, '"' | '\''))?;
+        let quote = value.chars().next().filter(|quote| matches!(quote, '"' | '\''))?;
         if value.len() < 2 || !value.ends_with(quote) {
             return None;
         }
@@ -404,9 +328,7 @@ pub fn codex_command(text: &str) -> Option<String> {
 
 /// Runs the agent's CLI found on `PATH`.
 pub fn run_agent_cli(program: &str, arguments: &[String]) -> std::io::Result<(i32, String)> {
-    let output = std::process::Command::new(program)
-        .args(arguments)
-        .output()?;
+    let output = std::process::Command::new(program).args(arguments).output()?;
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&output.stderr));
     Ok((output.status.code().unwrap_or(-1), text))

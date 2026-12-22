@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::basics::{
-    ApplicationPresence, PerceptionCompactRenderer, PerceptionElement, PerceptionFormat,
-    PerceptionReadiness, PerceptionSnapshot, ScreenReaderKind,
+    ApplicationPresence, PerceptionCompactRenderer, PerceptionElement, PerceptionFormat, PerceptionReadiness,
+    PerceptionSnapshot, ScreenReaderKind,
 };
 
 /// The brief form of an agent snapshot: the app, the state that departs from the default and the
@@ -49,22 +49,13 @@ impl ScreenBrief {
     pub fn new(snapshot: &PerceptionSnapshot, format: PerceptionFormat) -> Self {
         Self {
             app: snapshot.application_id.clone(),
-            presence: snapshot
-                .presence
-                .filter(|presence| *presence != ApplicationPresence::Foreground),
-            screen_reader: snapshot
-                .screen_reader
-                .as_ref()
-                .filter(|reader| reader.enabled)
-                .map(|reader| reader.reader),
+            presence: snapshot.presence.filter(|presence| *presence != ApplicationPresence::Foreground),
+            screen_reader: snapshot.screen_reader.as_ref().filter(|reader| reader.enabled).map(|reader| reader.reader),
             keyboard: snapshot.keyboard_visible == Some(true),
-            readiness: snapshot
-                .readiness
-                .filter(|readiness| *readiness != PerceptionReadiness::Ready),
+            readiness: snapshot.readiness.filter(|readiness| *readiness != PerceptionReadiness::Ready),
             truncated: snapshot.truncated,
             omitted: (snapshot.omitted_element_count > 0).then_some(snapshot.omitted_element_count),
-            lines: (format == PerceptionFormat::Compact)
-                .then(|| PerceptionCompactRenderer::lines(snapshot)),
+            lines: (format == PerceptionFormat::Compact).then(|| PerceptionCompactRenderer::lines(snapshot)),
             elements: (format == PerceptionFormat::Full).then(|| snapshot.elements.clone()),
         }
     }

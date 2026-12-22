@@ -32,8 +32,5 @@ pub fn geometry(width: f64, height: f64, scale: f64) -> ScreenGeometry {
 }
 
 pub fn flatten(elements: &[AccessibilityTreeElement]) -> Vec<&AccessibilityTreeElement> {
-    elements
-        .iter()
-        .flat_map(|element| std::iter::once(element).chain(flatten(&element.children)))
-        .collect()
+    elements.iter().flat_map(|element| std::iter::once(element).chain(flatten(&element.children))).collect()
 }

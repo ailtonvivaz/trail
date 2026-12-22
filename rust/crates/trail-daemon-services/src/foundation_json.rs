@@ -164,10 +164,7 @@ mod tests {
     fn an_indented_document_sorts_keys_and_spells_empty_containers_and_slashes() {
         let value = serde_json::json!({"b10": 1.0, "b9": [], "A": "x/y", "a2": {}});
         let text = String::from_utf8(encode(&value, Layout::Pretty, Slashes::Escaped).unwrap()).unwrap();
-        assert_eq!(
-            text,
-            "{\n  \"A\" : \"x\\/y\",\n  \"a2\" : {\n\n  },\n  \"b9\" : [\n\n  ],\n  \"b10\" : 1\n}"
-        );
+        assert_eq!(text, "{\n  \"A\" : \"x\\/y\",\n  \"a2\" : {\n\n  },\n  \"b9\" : [\n\n  ],\n  \"b10\" : 1\n}");
         let compact = encode(&value, Layout::Compact, Slashes::Plain).unwrap();
         assert_eq!(compact, br#"{"A":"x/y","a2":{},"b9":[],"b10":1}"#);
     }

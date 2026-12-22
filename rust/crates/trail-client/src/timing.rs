@@ -75,10 +75,7 @@ pub struct TrailClientTiming {
 
 impl TrailClientTiming {
     pub fn new(format: Option<Format>) -> Self {
-        Self {
-            enabled: AtomicBool::new(format.is_some()),
-            state: Mutex::new(State { format, ..State::default() }),
-        }
+        Self { enabled: AtomicBool::new(format.is_some()), state: Mutex::new(State { format, ..State::default() }) }
     }
 
     /// The process-wide collector the client reports to.

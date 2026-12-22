@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{ElementStateBrief, ScreenBrief};
 use crate::basics::{
-    PerceptionFormat, TrailActionBatchResult, TrailActionBatchStepResult,
-    TrailActionBatchStepVerdict, TrailActionBatchVerdict, TrailElementAssertion,
+    PerceptionFormat, TrailActionBatchResult, TrailActionBatchStepResult, TrailActionBatchStepVerdict,
+    TrailActionBatchVerdict, TrailElementAssertion,
 };
 
 /// One step of a batch, in the brief form: what it was and how it ended.
@@ -65,10 +65,7 @@ impl ActionBatchBrief {
             .steps
             .iter()
             .filter(|step| {
-                !matches!(
-                    step.verdict,
-                    TrailActionBatchStepVerdict::Skipped | TrailActionBatchStepVerdict::Pending
-                )
+                !matches!(step.verdict, TrailActionBatchStepVerdict::Skipped | TrailActionBatchStepVerdict::Pending)
             })
             .map(ActionBatchStepBrief::from)
             .collect();
@@ -102,11 +99,7 @@ impl ElementAssertionBrief {
     pub fn new(assertion: &TrailElementAssertion, format: PerceptionFormat) -> Self {
         Self {
             passed: assertion.passed,
-            element: assertion
-                .synchronization
-                .element
-                .as_ref()
-                .map(ElementStateBrief::from),
+            element: assertion.synchronization.element.as_ref().map(ElementStateBrief::from),
             screen: assertion
                 .synchronization
                 .terminal_snapshot

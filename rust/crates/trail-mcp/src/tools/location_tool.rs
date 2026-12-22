@@ -50,18 +50,12 @@ pub(crate) fn delete_location_place() -> Tool {
         title: "Delete location place".into(),
         description: "Deletes a saved place by id from the shared recent places.".into(),
         input_schema: schema::root_object(
-            &[(
-                "id",
-                schema::described_string("Place ID (UUID), as listed by get_location places."),
-            )],
+            &[("id", schema::described_string("Place ID (UUID), as listed by get_location places."))],
             &["id"],
         ),
         annotations: support::mutating_annotations("Delete location place", true, true),
         output_schema: Some(schema::root_object(
-            &[
-                ("metadata", common::response_metadata()),
-                ("places", places_schema()),
-            ],
+            &[("metadata", common::response_metadata()), ("places", places_schema())],
             &["places", "metadata"],
         )),
         meta: None,
@@ -93,13 +87,7 @@ fn place_schema() -> Value {
 }
 
 fn coordinates_schema() -> Value {
-    schema::object(
-        &[
-            ("latitude", schema::number()),
-            ("longitude", schema::number()),
-        ],
-        &["latitude", "longitude"],
-    )
+    schema::object(&[("latitude", schema::number()), ("longitude", schema::number())], &["latitude", "longitude"])
 }
 
 fn places_schema() -> Value {
@@ -115,14 +103,6 @@ fn places_schema() -> Value {
             ("placeId", schema::string()),
             ("updatedAt", schema::string()),
         ],
-        &[
-            "id",
-            "name",
-            "coordinates",
-            "pinned",
-            "lastUsedAt",
-            "createdAt",
-            "updatedAt",
-        ],
+        &["id", "name", "coordinates", "pinned", "lastUsedAt", "createdAt", "updatedAt"],
     ))
 }

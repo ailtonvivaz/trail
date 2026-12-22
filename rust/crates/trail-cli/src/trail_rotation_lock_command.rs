@@ -62,4 +62,3 @@ impl RotationLockCommand {
             .parses::<Self>()
     }
 }
-

@@ -5,9 +5,7 @@ use trail_base::{TrailError, TrailErrorCode, TrailResult};
 
 pub use trail_api::{ElementWaitState, ElementWaitUntil};
 
-use crate::input::{
-    ElementMatchKind, ElementQuery, GroundedElement, NormalizedPoint, input_limits, match_fields,
-};
+use crate::input::{ElementMatchKind, ElementQuery, GroundedElement, NormalizedPoint, input_limits, match_fields};
 use crate::perception::PerceptionRole;
 use crate::screen::{ScreenPoint, ScreenRect};
 use crate::text::is_control_scalar;
@@ -22,22 +20,14 @@ pub struct ElementWaitCondition {
 }
 
 impl ElementWaitCondition {
-    pub fn new(
-        query: ElementQuery,
-        until: ElementWaitUntil,
-        text: Option<String>,
-    ) -> TrailResult<Self> {
+    pub fn new(query: ElementQuery, until: ElementWaitUntil, text: Option<String>) -> TrailResult<Self> {
         let invalid = |message| Err(TrailError::new(TrailErrorCode::InvalidArgument, message));
         if until == ElementWaitUntil::HasText {
             let valid = text.as_ref().is_some_and(|t| {
-                !t.is_empty()
-                    && t.len() <= input_limits::MAXIMUM_SELECTOR_BYTES
-                    && !t.chars().any(is_control_scalar)
+                !t.is_empty() && t.len() <= input_limits::MAXIMUM_SELECTOR_BYTES && !t.chars().any(is_control_scalar)
             });
             if !valid {
-                return invalid(
-                    "An element wait for text needs a non-empty text without control characters.",
-                );
+                return invalid("An element wait for text needs a non-empty text without control characters.");
             }
         } else if text.is_some() {
             return invalid("`text` only applies to an element wait until hasText.");
@@ -66,13 +56,8 @@ pub struct ElementWaitElement {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ElementSightingSelection {
     NotFound,
-    Ambiguous {
-        candidate_count: usize,
-    },
-    Found {
-        element: Box<ElementWaitElement>,
-        candidate_count: usize,
-    },
+    Ambiguous { candidate_count: usize },
+    Found { element: Box<ElementWaitElement>, candidate_count: usize },
 }
 
 /// One read of the queried element on the surface that resolves the tap.
@@ -112,9 +97,7 @@ impl ElementSighting {
         match &self.selection {
             ElementSightingSelection::NotFound => 0,
             ElementSightingSelection::Ambiguous { candidate_count }
-            | ElementSightingSelection::Found {
-                candidate_count, ..
-            } => *candidate_count,
+            | ElementSightingSelection::Found { candidate_count, .. } => *candidate_count,
         }
     }
 
@@ -168,12 +151,7 @@ pub struct Verdict {
 
 impl Verdict {
     fn unmet(state: ElementWaitState) -> Self {
-        Self {
-            state,
-            satisfied: false,
-            needs_coverage: false,
-            text_matched_by: None,
-        }
+        Self { state, satisfied: false, needs_coverage: false, text_matched_by: None }
     }
 }
 
@@ -199,10 +177,7 @@ impl ElementWaitEvaluator {
                 _ if gone => State::Offscreen,
                 _ => State::Present,
             };
-            return Verdict {
-                satisfied: gone,
-                ..Verdict::unmet(state)
-            };
+            return Verdict { satisfied: gone, ..Verdict::unmet(state) };
         }
         match &sighting.selection {
             // Nothing matched while a system surface covers the app: not "absent", the app is
@@ -218,27 +193,16 @@ impl ElementWaitEvaluator {
                     return Verdict::unmet(State::Offscreen);
                 }
                 match condition.until {
-                    Until::Appears | Until::Disappears => Verdict {
-                        satisfied: true,
-                        ..Verdict::unmet(State::Present)
-                    },
+                    Until::Appears | Until::Disappears => Verdict { satisfied: true, ..Verdict::unmet(State::Present) },
                     Until::HasText => {
                         let found = condition.text.as_deref().and_then(|text| {
                             match_fields(
-                                &[
-                                    element.value.as_deref(),
-                                    element.label.as_deref(),
-                                    element.title.as_deref(),
-                                ],
+                                &[element.value.as_deref(), element.label.as_deref(), element.title.as_deref()],
                                 text,
                             )
                         });
                         Verdict {
-                            state: if found.is_none() {
-                                State::TextMismatch
-                            } else {
-                                State::Present
-                            },
+                            state: if found.is_none() { State::TextMismatch } else { State::Present },
                             satisfied: found.is_some(),
                             needs_coverage: false,
                             text_matched_by: found,
@@ -263,11 +227,7 @@ impl ElementWaitEvaluator {
                         if !stable {
                             return Verdict::unmet(State::Moving);
                         }
-                        Verdict {
-                            satisfied: true,
-                            needs_coverage: true,
-                            ..Verdict::unmet(State::Actionable)
-                        }
+                        Verdict { satisfied: true, needs_coverage: true, ..Verdict::unmet(State::Actionable) }
                     }
                 }
             }
@@ -276,21 +236,15 @@ impl ElementWaitEvaluator {
 
     /// Applies a hit-test answer to a verdict that asked for one. An unknown answer (`None`: the
     /// surface could not hit-test) leaves the verdict standing; the caller logs why.
-    pub fn applying(
-        coverage: Option<&ElementCoverage>,
-        verdict: Verdict,
-    ) -> (Verdict, Option<String>) {
+    pub fn applying(coverage: Option<&ElementCoverage>, verdict: Verdict) -> (Verdict, Option<String>) {
         if !verdict.needs_coverage {
             return (verdict, None);
         }
         match coverage {
-            Some(ElementCoverage::Unconfirmed) => {
-                (Verdict::unmet(ElementWaitState::Present), None)
+            Some(ElementCoverage::Unconfirmed) => (Verdict::unmet(ElementWaitState::Present), None),
+            Some(ElementCoverage::Covered { cause }) => {
+                (Verdict::unmet(ElementWaitState::Covered), Some(cause.clone()))
             }
-            Some(ElementCoverage::Covered { cause }) => (
-                Verdict::unmet(ElementWaitState::Covered),
-                Some(cause.clone()),
-            ),
             _ => (verdict, None),
         }
     }

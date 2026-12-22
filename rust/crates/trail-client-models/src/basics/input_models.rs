@@ -7,9 +7,8 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use super::support::{is_blank_scalar, is_control_scalar, trimmed};
 use super::{
-    ElementMatchKind, PerceptionRole, ResponseMetadata, ScreenGeometry, ScreenReaderState,
-    ScreenRect, ScrollOutcome, SynchronizationResult, TrailClientError, TrailClientErrorCode,
-    TrailErrorDetail,
+    ElementMatchKind, PerceptionRole, ResponseMetadata, ScreenGeometry, ScreenReaderState, ScreenRect, ScrollOutcome,
+    SynchronizationResult, TrailClientError, TrailClientErrorCode, TrailErrorDetail,
 };
 
 /// Durations a gesture takes when the caller names none: one table, so `trail input` and the MCP
@@ -68,9 +67,7 @@ impl TryFrom<PointSource> for NormalizedPoint {
 impl NormalizedPoint {
     pub fn new(x: f64, y: f64) -> Result<Self, TrailClientError> {
         if !((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)) {
-            return Err(invalid(
-                "Normalized input coordinates must be finite values in 0...1.",
-            ));
+            return Err(invalid("Normalized input coordinates must be finite values in 0...1."));
         }
         Ok(Self { x, y })
     }
@@ -156,13 +153,9 @@ impl ApplicationTarget {
         if trimmed(value) != value
             || value.is_empty()
             || value.len() > InputLimits::MAXIMUM_APPLICATION_ID_BYTES
-            || value
-                .chars()
-                .any(|c| is_blank_scalar(c) || is_control_scalar(c))
+            || value.chars().any(|c| is_blank_scalar(c) || is_control_scalar(c))
         {
-            return Err(invalid(
-                "Application target requires a valid application identifier.",
-            ));
+            return Err(invalid("Application target requires a valid application identifier."));
         }
         Ok(())
     }
@@ -179,10 +172,7 @@ pub struct ElementQuery {
     pub value: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    #[serde(
-        rename = "accessibilityIdentifier",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "accessibilityIdentifier", skip_serializing_if = "Option::is_none")]
     pub accessibility_identifier: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub role: Option<PerceptionRole>,
@@ -217,14 +207,7 @@ impl TryFrom<ElementQuerySource> for ElementQuery {
 
 impl ElementQuery {
     pub fn new(source: ElementQuerySource) -> Result<Self, TrailClientError> {
-        let ElementQuerySource {
-            value,
-            label,
-            accessibility_identifier,
-            role,
-            index,
-            mut element_id,
-        } = source;
+        let ElementQuerySource { value, label, accessibility_identifier, role, index, mut element_id } = source;
         if value.is_none()
             && label.is_none()
             && accessibility_identifier.is_none()
@@ -238,9 +221,8 @@ impl ElementQuery {
         if let Some(reference) = element_id.take() {
             let bare = reference.strip_prefix('@').unwrap_or(&reference);
             let count = bare.chars().count();
-            let well_formed = (2..=7).contains(&count)
-                && bare.starts_with('e')
-                && bare.chars().skip(1).all(char::is_numeric);
+            let well_formed =
+                (2..=7).contains(&count) && bare.starts_with('e') && bare.chars().skip(1).all(char::is_numeric);
             if !well_formed {
                 return Err(invalid_field(
                     "An element reference looks like e23 (or @e23), as the snapshot shows it.",
@@ -249,11 +231,9 @@ impl ElementQuery {
             }
             element_id = Some(bare.to_owned());
         }
-        for (field, candidate) in [
-            ("value", &value),
-            ("label", &label),
-            ("accessibilityIdentifier", &accessibility_identifier),
-        ] {
+        for (field, candidate) in
+            [("value", &value), ("label", &label), ("accessibilityIdentifier", &accessibility_identifier)]
+        {
             let Some(text) = candidate else { continue };
             if text.is_empty()
                 || text.len() > InputLimits::MAXIMUM_SELECTOR_BYTES
@@ -268,14 +248,7 @@ impl ElementQuery {
         if index.is_some_and(|index| index < 0) {
             return Err(invalid("Element query index must be zero or greater."));
         }
-        Ok(Self {
-            value,
-            label,
-            accessibility_identifier,
-            role,
-            index,
-            element_id,
-        })
+        Ok(Self { value, label, accessibility_identifier, role, index, element_id })
     }
 }
 
@@ -371,33 +344,15 @@ pub enum PhysicalInputAction {
 #[derive(Debug, Clone, PartialEq)]
 pub enum MultiTouchGesture {
     /// `fingers` fingers side by side, down and up together at `point`.
-    Tap {
-        point: NormalizedPoint,
-        fingers: i64,
-    },
+    Tap { point: NormalizedPoint, fingers: i64 },
     /// `fingers` fingers side by side moving together from `from` to `to`.
-    Swipe {
-        from: NormalizedPoint,
-        to: NormalizedPoint,
-        fingers: i64,
-        duration: InputDuration,
-    },
+    Swipe { from: NormalizedPoint, to: NormalizedPoint, fingers: i64, duration: InputDuration },
     /// Fingers on a circle around `center`, its radius multiplied by `scale` (above 1 spreads)
     /// while the circle turns by `degrees` (positive is clockwise on screen). A rotation is a pinch
     /// with scale 1; at least one of the two must change.
-    Pinch {
-        center: NormalizedPoint,
-        scale: f64,
-        degrees: f64,
-        fingers: i64,
-        duration: InputDuration,
-    },
+    Pinch { center: NormalizedPoint, scale: f64, degrees: f64, fingers: i64, duration: InputDuration },
     /// Each finger from `from[i]` to `to[i]`, together, in a straight line.
-    Paths {
-        from: Vec<NormalizedPoint>,
-        to: Vec<NormalizedPoint>,
-        duration: InputDuration,
-    },
+    Paths { from: Vec<NormalizedPoint>, to: Vec<NormalizedPoint>, duration: InputDuration },
 }
 
 impl MultiTouchGesture {
@@ -411,12 +366,7 @@ pub enum ElementMultiTouch {
     /// `fingers` fingers side by side tapping the element's center.
     Tap { fingers: i64 },
     /// A pinch around the element's center (see [`MultiTouchGesture::Pinch`]).
-    Pinch {
-        scale: f64,
-        degrees: f64,
-        fingers: i64,
-        duration: InputDuration,
-    },
+    Pinch { scale: f64, degrees: f64, fingers: i64, duration: InputDuration },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -636,19 +586,12 @@ impl InputAction {
                 | PhysicalInputAction::AppSwitcher
                 | PhysicalInputAction::Shake
                 | PhysicalInputAction::PressButton { .. } => Ok(()),
-                PhysicalInputAction::LongPress { duration, .. } => {
-                    require_at_least(*duration, 250, "duration")
-                }
+                PhysicalInputAction::LongPress { duration, .. } => require_at_least(*duration, 250, "duration"),
                 PhysicalInputAction::Swipe { from, to, duration } => {
                     require_distinct(from, to)?;
                     require_at_least(*duration, 50, "duration")
                 }
-                PhysicalInputAction::Drag {
-                    from,
-                    to,
-                    move_duration,
-                    ..
-                } => {
+                PhysicalInputAction::Drag { from, to, move_duration, .. } => {
                     require_distinct(from, to)?;
                     require_at_least(*move_duration, 50, "moveDuration")
                 }
@@ -656,27 +599,18 @@ impl InputAction {
                 PhysicalInputAction::MultiTouch(gesture) => validate_gesture(gesture),
             },
             Self::Element(action) => match action {
-                ElementInputAction::Tap { application, .. }
-                | ElementInputAction::DoubleTap { application, .. } => {
+                ElementInputAction::Tap { application, .. } | ElementInputAction::DoubleTap { application, .. } => {
                     validate_application(application)
                 }
-                ElementInputAction::LongPress {
-                    application,
-                    duration,
-                    ..
-                } => {
+                ElementInputAction::LongPress { application, duration, .. } => {
                     validate_application(application)?;
                     require_at_least(*duration, 250, "duration")
                 }
-                ElementInputAction::Type {
-                    application, text, ..
-                } => {
+                ElementInputAction::Type { application, text, .. } => {
                     validate_application(application)?;
                     validate_text(text)
                 }
-                ElementInputAction::Fill {
-                    application, text, ..
-                } => {
+                ElementInputAction::Fill { application, text, .. } => {
                     validate_application(application)?;
                     // Empty is the clear.
                     if text.len() > InputLimits::MAXIMUM_TEXT_BYTES {
@@ -684,22 +618,15 @@ impl InputAction {
                     }
                     Ok(())
                 }
-                ElementInputAction::MultiTouch {
-                    application,
-                    gesture,
-                    ..
-                } => {
+                ElementInputAction::MultiTouch { application, gesture, .. } => {
                     validate_application(application)?;
                     match gesture {
                         ElementMultiTouch::Tap { fingers } => {
                             require_fingers(*fingers, 2, MultiTouchGesture::MAXIMUM_FINGERS)
                         }
-                        ElementMultiTouch::Pinch {
-                            scale,
-                            degrees,
-                            fingers,
-                            duration,
-                        } => validate_pinch(*scale, *degrees, *fingers, *duration),
+                        ElementMultiTouch::Pinch { scale, degrees, fingers, duration } => {
+                            validate_pinch(*scale, *degrees, *fingers, *duration)
+                        }
                     }
                 }
             },
@@ -711,70 +638,41 @@ fn validate_gesture(gesture: &MultiTouchGesture) -> Result<(), TrailClientError>
     let maximum = MultiTouchGesture::MAXIMUM_FINGERS;
     match gesture {
         MultiTouchGesture::Tap { fingers, .. } => require_fingers(*fingers, 2, maximum),
-        MultiTouchGesture::Swipe {
-            from,
-            to,
-            fingers,
-            duration,
-        } => {
+        MultiTouchGesture::Swipe { from, to, fingers, duration } => {
             require_fingers(*fingers, 2, maximum)?;
             require_distinct(from, to)?;
             require_at_least(*duration, 50, "duration")
         }
-        MultiTouchGesture::Pinch {
-            scale,
-            degrees,
-            fingers,
-            duration,
-            ..
-        } => validate_pinch(*scale, *degrees, *fingers, *duration),
+        MultiTouchGesture::Pinch { scale, degrees, fingers, duration, .. } => {
+            validate_pinch(*scale, *degrees, *fingers, *duration)
+        }
         MultiTouchGesture::Paths { from, to, duration } => {
             require_fingers(from.len() as i64, 1, maximum)?;
             if from.len() != to.len() {
-                return Err(invalid_field(
-                    "Multi-touch paths need as many end points as start points.",
-                    "to",
-                ));
+                return Err(invalid_field("Multi-touch paths need as many end points as start points.", "to"));
             }
             require_at_least(*duration, 50, "duration")
         }
     }
 }
 
-fn validate_pinch(
-    scale: f64,
-    degrees: f64,
-    fingers: i64,
-    duration: InputDuration,
-) -> Result<(), TrailClientError> {
+fn validate_pinch(scale: f64, degrees: f64, fingers: i64, duration: InputDuration) -> Result<(), TrailClientError> {
     require_fingers(fingers, 2, MultiTouchGesture::MAXIMUM_FINGERS)?;
     if !(0.1..=10.0).contains(&scale) {
-        return Err(invalid_field(
-            "Pinch scale must be within 0.1...10.",
-            "scale",
-        ));
+        return Err(invalid_field("Pinch scale must be within 0.1...10.", "scale"));
     }
     if !(-720.0..=720.0).contains(&degrees) {
-        return Err(invalid_field(
-            "Pinch rotation must be within -720...720 degrees.",
-            "degrees",
-        ));
+        return Err(invalid_field("Pinch rotation must be within -720...720 degrees.", "degrees"));
     }
     if scale == 1.0 && degrees == 0.0 {
-        return Err(invalid_field(
-            "A pinch must change the scale (not 1) or turn by a non-zero angle.",
-            "scale",
-        ));
+        return Err(invalid_field("A pinch must change the scale (not 1) or turn by a non-zero angle.", "scale"));
     }
     require_at_least(duration, 50, "duration")
 }
 
 fn require_fingers(count: i64, lower: i64, upper: i64) -> Result<(), TrailClientError> {
     if !(lower..=upper).contains(&count) {
-        return Err(invalid_field(
-            &format!("Finger count must be within {lower}...{upper}."),
-            "fingers",
-        ));
+        return Err(invalid_field(&format!("Finger count must be within {lower}...{upper}."), "fingers"));
     }
     Ok(())
 }
@@ -793,25 +691,16 @@ fn validate_application(application: &ApplicationTarget) -> Result<(), TrailClie
     }
 }
 
-fn require_at_least(
-    duration: InputDuration,
-    minimum: u64,
-    field: &str,
-) -> Result<(), TrailClientError> {
+fn require_at_least(duration: InputDuration, minimum: u64, field: &str) -> Result<(), TrailClientError> {
     if duration.milliseconds < minimum {
-        return Err(invalid_field(
-            "Input duration is below the supported minimum.",
-            field,
-        ));
+        return Err(invalid_field("Input duration is below the supported minimum.", field));
     }
     Ok(())
 }
 
 fn require_distinct(from: &NormalizedPoint, to: &NormalizedPoint) -> Result<(), TrailClientError> {
     if from == to {
-        return Err(invalid(
-            "Swipe and drag require distinct start and end points.",
-        ));
+        return Err(invalid("Swipe and drag require distinct start and end points."));
     }
     Ok(())
 }

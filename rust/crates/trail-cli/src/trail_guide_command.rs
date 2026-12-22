@@ -18,4 +18,3 @@ impl GuideCommand {
             .parses::<Self>()
     }
 }
-

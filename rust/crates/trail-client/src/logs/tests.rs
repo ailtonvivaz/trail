@@ -33,8 +33,7 @@ async fn a_device_selector_resolves_once_to_the_canonical_log_session_identity()
     });
     let endpoint = endpoint("boot-log-follow", ProtocolVersion::CURRENT);
 
-    let mut follow =
-        open_device_follow(&endpoint, "@started", &FakeSocketFactory(socket.clone())).await.unwrap();
+    let mut follow = open_device_follow(&endpoint, "@started", &FakeSocketFactory(socket.clone())).await.unwrap();
 
     assert_eq!(follow.opened.session.device_id, "ios-simulator:canonical");
     assert!(matches!(follow.events.next().await, Some(Ok(LogFollowEvent::Closed { .. }))));

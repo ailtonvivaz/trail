@@ -22,4 +22,3 @@ impl DeviceModelCommand {
             .parses::<Self>()
     }
 }
-

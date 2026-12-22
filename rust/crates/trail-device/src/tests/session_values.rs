@@ -20,8 +20,7 @@ fn the_locked_error_is_actionable_and_retryable() {
 #[test]
 fn a_disconnection_keeps_an_unknown_outcome_unknown() {
     let device = id(IosDevice, "00008150-001A2B3C4D5E6F70");
-    let unknown =
-        TrailError::new(TrailErrorCode::ActionOutcomeUnknown, "?").detail("reason", "other");
+    let unknown = TrailError::new(TrailErrorCode::ActionOutcomeUnknown, "?").detail("reason", "other");
     let marked = unknown.disconnecting(&device);
     assert_eq!(marked.code, TrailErrorCode::ActionOutcomeUnknown);
     assert!(!marked.retryable);
@@ -64,10 +63,7 @@ async fn owned_devices_are_published_now_and_after_every_change() {
     let mut observed = set.observe();
     assert_eq!(observed.next().await, Some(BTreeSet::new()));
     set.insert(device.clone());
-    assert_eq!(
-        observed.next().await,
-        Some(BTreeSet::from([device.clone()]))
-    );
+    assert_eq!(observed.next().await, Some(BTreeSet::from([device.clone()])));
     set.insert(device.clone());
     set.remove(&device);
     assert_eq!(observed.next().await, Some(BTreeSet::new()));

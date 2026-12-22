@@ -40,25 +40,86 @@ fn cases(contract: &Contract) -> Vec<(String, Build)> {
     type Headers = Box<dyn Fn(&Endpoint) -> Vec<(&'static str, String)>>;
     let admission: Vec<(&str, Headers)> = vec![
         ("no headers but the host", Box::new(|e| vec![("Host", e.host())])),
-        ("another host", Box::new(move |e| vec![("Host", "localhost:1".into()), ("Authorization", token(e)), ("X-Trail-Protocol-Version", PROTOCOL_VERSION.into())])),
-        ("localhost by name", Box::new(move |e| vec![("Host", format!("localhost:{}", e.port)), ("Authorization", token(e)), ("X-Trail-Protocol-Version", PROTOCOL_VERSION.into())])),
-        ("an origin", Box::new(move |e| vec![("Host", e.host()), ("Origin", "http://127.0.0.1".into()), ("Authorization", token(e)), ("X-Trail-Protocol-Version", PROTOCOL_VERSION.into())])),
+        (
+            "another host",
+            Box::new(move |e| {
+                vec![
+                    ("Host", "localhost:1".into()),
+                    ("Authorization", token(e)),
+                    ("X-Trail-Protocol-Version", PROTOCOL_VERSION.into()),
+                ]
+            }),
+        ),
+        (
+            "localhost by name",
+            Box::new(move |e| {
+                vec![
+                    ("Host", format!("localhost:{}", e.port)),
+                    ("Authorization", token(e)),
+                    ("X-Trail-Protocol-Version", PROTOCOL_VERSION.into()),
+                ]
+            }),
+        ),
+        (
+            "an origin",
+            Box::new(move |e| {
+                vec![
+                    ("Host", e.host()),
+                    ("Origin", "http://127.0.0.1".into()),
+                    ("Authorization", token(e)),
+                    ("X-Trail-Protocol-Version", PROTOCOL_VERSION.into()),
+                ]
+            }),
+        ),
         ("an origin and no token", Box::new(|e| vec![("Host", e.host()), ("Origin", "null".into())])),
-        ("a lowercase scheme", Box::new(|e| vec![("Host", e.host()), ("Authorization", format!("bearer {}", e.token)), ("X-Trail-Protocol-Version", PROTOCOL_VERSION.into())])),
-        ("a short token", Box::new(|e| vec![("Host", e.host()), ("Authorization", format!("Bearer {}", &e.token[1..])), ("X-Trail-Protocol-Version", PROTOCOL_VERSION.into())])),
-        ("another token", Box::new(|e| vec![("Host", e.host()), ("Authorization", format!("Bearer {}", "0".repeat(64))), ("X-Trail-Protocol-Version", PROTOCOL_VERSION.into())])),
-        ("no token and a wrong version", Box::new(|e| vec![("Host", e.host()), ("X-Trail-Protocol-Version", "9.9".into())])),
+        (
+            "a lowercase scheme",
+            Box::new(|e| {
+                vec![
+                    ("Host", e.host()),
+                    ("Authorization", format!("bearer {}", e.token)),
+                    ("X-Trail-Protocol-Version", PROTOCOL_VERSION.into()),
+                ]
+            }),
+        ),
+        (
+            "a short token",
+            Box::new(|e| {
+                vec![
+                    ("Host", e.host()),
+                    ("Authorization", format!("Bearer {}", &e.token[1..])),
+                    ("X-Trail-Protocol-Version", PROTOCOL_VERSION.into()),
+                ]
+            }),
+        ),
+        (
+            "another token",
+            Box::new(|e| {
+                vec![
+                    ("Host", e.host()),
+                    ("Authorization", format!("Bearer {}", "0".repeat(64))),
+                    ("X-Trail-Protocol-Version", PROTOCOL_VERSION.into()),
+                ]
+            }),
+        ),
+        (
+            "no token and a wrong version",
+            Box::new(|e| vec![("Host", e.host()), ("X-Trail-Protocol-Version", "9.9".into())]),
+        ),
         ("no version", Box::new(move |e| vec![("Host", e.host()), ("Authorization", token(e))])),
     ];
     for (name, headers) in admission {
         add(
             format!("admission: {name}"),
             Box::new(move |endpoint| {
-                headers(endpoint).iter().fold(Request::new("GET", "/v0/health"), |request, (key, value)| request.header(key, value))
+                headers(endpoint)
+                    .iter()
+                    .fold(Request::new("GET", "/v0/health"), |request, (key, value)| request.header(key, value))
             }),
         );
     }
-    for version in ["", "0", "0.", ".5", "0.5.0", "v0.5", "0.x", "0.4", "0.6", "1.0", "00.05", "0.65536", "-0.5", "٠.٥"] {
+    for version in ["", "0", "0.", ".5", "0.5.0", "v0.5", "0.x", "0.4", "0.6", "1.0", "00.05", "0.65536", "-0.5", "٠.٥"]
+    {
         add(
             format!("version {version:?}"),
             Box::new(move |endpoint| {
@@ -88,7 +149,10 @@ fn cases(contract: &Contract) -> Vec<(String, Build)> {
     ] {
         add(format!("route: {method} {path}"), Box::new(move |endpoint| Request::authorized(method, path, endpoint)));
     }
-    add("route: an unknown path without a token".into(), Box::new(|endpoint| Request::new("GET", "/v0/nothing").header("Host", &endpoint.host())));
+    add(
+        "route: an unknown path without a token".into(),
+        Box::new(|endpoint| Request::new("GET", "/v0/nothing").header("Host", &endpoint.host())),
+    );
 
     for operation in contract.operations() {
         let (method, path) = (operation.method.clone(), operation.path.clone());
@@ -132,17 +196,18 @@ fn cases(contract: &Contract) -> Vec<(String, Build)> {
 /// Asks both daemons every case whose name contains `filter`.
 pub async fn compare(reference: &Endpoint, candidate: &Endpoint, filter: &str) -> Result<Vec<Outcome>, String> {
     let contract = Contract::load()?;
-    let asked = cases(&contract).into_iter().filter(|(case, _)| case.contains(filter)).map(|(case, build)| async move {
-        let began = Instant::now();
-        let (left, right) = tokio::join!(ask(reference, build(reference)), ask(candidate, build(candidate)));
-        let took = began.elapsed();
-        let differences = match (left, right) {
-            (Ok(left), Ok(right)) => differences(&described(&left), &described(&right)),
-            (Err(left), Err(right)) if left == right => Vec::new(),
-            (left, right) => vec![format!("{} != {}", summary(left), summary(right))],
-        };
-        Outcome { case, differences, took }
-    });
+    let asked =
+        cases(&contract).into_iter().filter(|(case, _)| case.contains(filter)).map(|(case, build)| async move {
+            let began = Instant::now();
+            let (left, right) = tokio::join!(ask(reference, build(reference)), ask(candidate, build(candidate)));
+            let took = began.elapsed();
+            let differences = match (left, right) {
+                (Ok(left), Ok(right)) => differences(&described(&left), &described(&right)),
+                (Err(left), Err(right)) if left == right => Vec::new(),
+                (left, right) => vec![format!("{} != {}", summary(left), summary(right))],
+            };
+            Outcome { case, differences, took }
+        });
     Ok(futures_util::stream::iter(asked).buffered(CASES_AT_ONCE).collect().await)
 }
 
@@ -152,7 +217,9 @@ const CASES_AT_ONCE: usize = 16;
 /// A connection per case: a daemon may close it after refusing a request.
 async fn ask(endpoint: &Endpoint, request: Request) -> Result<Response, String> {
     let exchange = async { Connection::open(endpoint).await?.send(&request).await };
-    tokio::time::timeout(Duration::from_secs(30), exchange).await.unwrap_or_else(|_| Err("no answer within 30 s".into()))
+    tokio::time::timeout(Duration::from_secs(30), exchange)
+        .await
+        .unwrap_or_else(|_| Err("no answer within 30 s".into()))
 }
 
 fn summary(answer: Result<Response, String>) -> String {

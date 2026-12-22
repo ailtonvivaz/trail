@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use futures_util::FutureExt as _;
 use futures_util::future::{BoxFuture, Shared};
-use trail_android::command::{AndroidCommand, CommandError, CommandResult, SharedCommandRunner, CommandRunner};
+use trail_android::command::{AndroidCommand, CommandError, CommandResult, CommandRunner, SharedCommandRunner};
 use trail_android::log::STREAM;
 use trail_base::{SharedClock, TrailError, TrailErrorCode, TrailResult};
 use trail_logging::LogValue;
@@ -291,12 +291,7 @@ impl AndroidScrcpyProcessLease {
         match require_success(configuration.push_command(), "push", &commands).await {
             Ok(()) => {
                 let process = processes.start(configuration.server_command());
-                Ok(Self {
-                    configuration,
-                    commands,
-                    clock,
-                    state: Mutex::new(LeaseState::Running(Arc::new(process))),
-                })
+                Ok(Self { configuration, commands, clock, state: Mutex::new(LeaseState::Running(Arc::new(process))) })
             }
             // Nothing was pushed, so there is nothing to remove.
             Err(error) => Err(AndroidScrcpyProcessError::StartRolledBack {
@@ -548,10 +543,8 @@ async fn recover_owned_resources(
     let mut inconclusive = Vec::new();
     cleanup(configuration.remove_artifact_command(), "remove_artifact", &commands, &mut inconclusive).await;
     if !inconclusive.is_empty() {
-        STREAM.debug(
-            "scrcpy recovery command was inconclusive",
-            &[("operation", LogValue::private("remove_artifact"))],
-        );
+        STREAM
+            .debug("scrcpy recovery command was inconclusive", &[("operation", LogValue::private("remove_artifact"))]);
     }
 
     let mut artifact = Vec::new();

@@ -86,8 +86,7 @@ fn a_decoded_request_takes_defaults_and_stays_validated() {
 
 #[test]
 fn a_log_entry_keeps_the_wire_keys_and_defaults_to_the_system_source() {
-    let entry: LogEntry =
-        serde_json::from_str(r#"{"raw":"r","severity":"info","message":"m","processId":1}"#).unwrap();
+    let entry: LogEntry = serde_json::from_str(r#"{"raw":"r","severity":"info","message":"m","processId":1}"#).unwrap();
     assert_eq!((entry.source, entry.process_id), (LogSource::System, Some(1)));
     assert_eq!(
         serde_json::to_string(&entry).unwrap(),
@@ -186,17 +185,11 @@ fn observed_zeros_are_valid_and_empty_metrics_are_rejected() {
 
 #[test]
 fn inconsistent_observations_are_rejected() {
-    let process = PerformanceProcessMetrics {
-        thread_count: Some(2),
-        running_thread_count: Some(3),
-        ..Default::default()
-    };
+    let process =
+        PerformanceProcessMetrics { thread_count: Some(2), running_thread_count: Some(3), ..Default::default() };
     assert!(process.validated().is_err());
-    let dropped = PerformanceFrameMetrics {
-        dropped_frame_count: Some(11),
-        total_frame_count: Some(10),
-        ..Default::default()
-    };
+    let dropped =
+        PerformanceFrameMetrics { dropped_frame_count: Some(11), total_frame_count: Some(10), ..Default::default() };
     assert!(dropped.validated().is_err());
     let unordered = PerformanceFrameMetrics {
         total_frame_count: Some(10),
@@ -245,10 +238,7 @@ fn sources_merge_by_time_only_when_every_entry_has_a_full_date() {
         entry
     };
     let raws = |entries: Vec<LogEntry>| entries.into_iter().map(|entry| entry.raw).collect::<Vec<_>>();
-    let system = vec![
-        entry("s1", "2026-08-02 10:00:00.000000+0000"),
-        entry("s2", "2026-08-02 10:00:02.000+0000"),
-    ];
+    let system = vec![entry("s1", "2026-08-02 10:00:00.000000+0000"), entry("s2", "2026-08-02 10:00:02.000+0000")];
     let javascript = vec![entry("j1", "2026-08-02 07:00:01-0300"), entry("j2", "2026-08-02 10:00:02+0000")];
     assert_eq!(raws(LogSourceMerge::merge(system.clone(), javascript)), ["s1", "j1", "s2", "j2"]);
     let yearless = vec![entry("j1", "08-02 10:00:01.000")];

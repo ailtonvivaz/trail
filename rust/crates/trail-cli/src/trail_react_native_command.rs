@@ -46,4 +46,3 @@ impl ReactNativeConnectCommand {
             .parses::<Self>()
     }
 }
-

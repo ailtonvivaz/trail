@@ -49,17 +49,11 @@ pub fn values<T: Closed>() -> Vec<&'static str> {
 
 impl Closed for trail_base::DevicePlatform {
     fn words() -> Vec<&'static str> {
-        trail_base::DevicePlatform::ALL
-            .iter()
-            .map(|value| value.as_str())
-            .collect()
+        trail_base::DevicePlatform::ALL.iter().map(|value| value.as_str()).collect()
     }
 
     fn read(raw: &str) -> Option<Self> {
-        trail_base::DevicePlatform::ALL
-            .iter()
-            .copied()
-            .find(|value| value.as_str() == raw)
+        trail_base::DevicePlatform::ALL.iter().copied().find(|value| value.as_str() == raw)
     }
 }
 

@@ -91,8 +91,7 @@ pub async fn application_dev_server<R: CommandRunner>(
     // `run-as <package> --user <id> <command>`: its user option follows the package. `cat` of a
     // missing file fails like a non-debuggable app does; `|| true` keeps the exit status for
     // `run-as` alone.
-    let mut arguments: Vec<String> =
-        ["-s", serial, "shell", "run-as", application_id].map(str::to_owned).to_vec();
+    let mut arguments: Vec<String> = ["-s", serial, "shell", "run-as", application_id].map(str::to_owned).to_vec();
     arguments.extend(user.arguments());
     arguments.extend([
         "sh".to_owned(),
@@ -208,9 +207,7 @@ async fn ask_status(port: u16) -> std::io::Result<bool> {
         response.extend_from_slice(&chunk[..count]);
         let text = String::from_utf8_lossy(&response);
         let ok = text.lines().next().is_some_and(|line| line.split(' ').nth(1) == Some("200"));
-        let running = text
-            .split_once("\r\n\r\n")
-            .is_some_and(|(_, body)| body.contains("packager-status:running"));
+        let running = text.split_once("\r\n\r\n").is_some_and(|(_, body)| body.contains("packager-status:running"));
         if count == 0 || (ok && running) {
             return Ok(ok && running);
         }

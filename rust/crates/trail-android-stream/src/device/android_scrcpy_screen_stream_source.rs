@@ -26,25 +26,25 @@ use trail_stream::{ScreenStreamChunkKind, ScreenStreamFormat};
 
 use super::android_h264_annex_b_converter::AndroidH264AnnexBConverter;
 use super::android_scrcpy_dependencies::{
-    AndroidScrcpyArtifactProvider, AndroidScrcpyProcessFactory,
-    AndroidScrcpyTunnelFactory,
+    AndroidScrcpyArtifactProvider, AndroidScrcpyProcessFactory, AndroidScrcpyTunnelFactory,
 };
 use super::android_scrcpy_parser::AndroidScrcpyParser;
 use super::android_scrcpy_process::AndroidScrcpyLaunchConfiguration;
-use super::android_scrcpy_protocol::{AndroidScrcpyParserEvent, AndroidScrcpyParserLimits, AndroidScrcpySessionGeometry};
+use super::android_scrcpy_protocol::{
+    AndroidScrcpyParserEvent, AndroidScrcpyParserLimits, AndroidScrcpySessionGeometry,
+};
 use super::android_scrcpy_source_error::AndroidScrcpySourceError;
 use super::android_scrcpy_source_resources::AndroidScrcpySourceResources;
 use super::android_scrcpy_tunnel::AndroidScrcpyStreamSocket;
 use crate::shared::{
-    AndroidGeometryResolver, AndroidScreenStreamEventHandler, AndroidScreenStreamPacket, AndroidScreenStreamSourceEvent,
-    AndroidScreenStreamSourcing, AndroidScreenStreamTerminalHandler, AndroidScreenStreamVisualFrame,
-    AndroidStreamControlTarget, AndroidStreamGeometry, AndroidStreamSourceCallbacks, ScreenStreamWatchdog,
-    stall_reason_name,
+    AndroidGeometryResolver, AndroidScreenStreamEventHandler, AndroidScreenStreamPacket,
+    AndroidScreenStreamSourceEvent, AndroidScreenStreamSourcing, AndroidScreenStreamTerminalHandler,
+    AndroidScreenStreamVisualFrame, AndroidStreamControlTarget, AndroidStreamGeometry, AndroidStreamSourceCallbacks,
+    ScreenStreamWatchdog, stall_reason_name,
 };
 
-pub type AndroidScrcpyVisualSampler = Arc<
-    dyn Fn(ScreenGeometry) -> BoxFuture<'static, TrailResult<AndroidScreenStreamVisualFrame>> + Send + Sync,
->;
+pub type AndroidScrcpyVisualSampler =
+    Arc<dyn Fn(ScreenGeometry) -> BoxFuture<'static, TrailResult<AndroidScreenStreamVisualFrame>> + Send + Sync>;
 pub type AndroidScrcpyGeometryResolver =
     Arc<dyn Fn(AndroidScrcpySessionGeometry, ScreenGeometry) -> TrailResult<ScreenGeometry> + Send + Sync>;
 
@@ -131,10 +131,7 @@ pub struct AndroidScrcpyScreenStreamSource {
 impl AndroidScrcpyScreenStreamSource {
     pub fn new(dependencies: AndroidScrcpyScreenStreamDependencies) -> Self {
         let inner = Arc::new_cyclic(|weak| Inner {
-            resources: AndroidScrcpySourceResources::new(
-                dependencies.clock.clone(),
-                dependencies.reset_video_timeout,
-            ),
+            resources: AndroidScrcpySourceResources::new(dependencies.clock.clone(), dependencies.reset_video_timeout),
             converter: AndroidH264AnnexBConverter::default(),
             startup_operations: AtomicUsize::new(0),
             state: Mutex::default(),
@@ -415,10 +412,7 @@ impl Inner {
             }),
             Arc::new(move |reason| {
                 let Some(inner) = restarted.upgrade() else { return };
-                STREAM.debug(
-                    "scrcpy stream restart",
-                    &[("reason", LogValue::public(stall_reason_name(reason)))],
-                );
+                STREAM.debug("scrcpy stream restart", &[("reason", LogValue::public(stall_reason_name(reason)))]);
                 tokio::spawn(async move {
                     inner
                         .fail(
@@ -434,9 +428,8 @@ impl Inner {
             }),
         );
         watchdog.start();
-        let unavailable = |message: String| {
-            TrailError::new(TrailErrorCode::HostTransportUnavailable, message).retryable(true)
-        };
+        let unavailable =
+            |message: String| TrailError::new(TrailErrorCode::HostTransportUnavailable, message).retryable(true);
         let ended: Result<(), AndroidScrcpySourceError> = tokio::select! {
             biased;
             result = self.read_video(video.as_ref(), &watchdog) => match result {
@@ -525,10 +518,7 @@ impl Inner {
     async fn accept_session(&self, session: AndroidScrcpySessionGeometry) -> TrailResult<ScreenGeometry> {
         STREAM.debug(
             "scrcpy session",
-            &[
-                ("width", LogValue::public(session.pixel_width)),
-                ("height", LogValue::public(session.pixel_height)),
-            ],
+            &[("width", LogValue::public(session.pixel_width)), ("height", LogValue::public(session.pixel_height))],
         );
         let Some(opened_with) = self.lock().declared_geometry else {
             return Err(protocol_mismatch("scrcpy started without declared Runner geometry."));
@@ -702,8 +692,8 @@ impl Inner {
                         // `fail` aborts this task, so it runs in one of its own.
                         let failing = inner.clone();
                         tokio::spawn(async move {
-                            let error =
-                                AndroidScrcpySourceError::from(error).into_trail_error("The Android visual sampler failed.");
+                            let error = AndroidScrcpySourceError::from(error)
+                                .into_trail_error("The Android visual sampler failed.");
                             failing.fail(error).await;
                         });
                         return;
@@ -785,10 +775,7 @@ fn termination(result: &CommandResult) -> String {
 
 /// The screen as the device would capture it now: the declared geometry turned when the video says
 /// the screen turned since it was declared.
-fn capture_geometry(
-    session: AndroidScrcpySessionGeometry,
-    declared: ScreenGeometry,
-) -> TrailResult<ScreenGeometry> {
+fn capture_geometry(session: AndroidScrcpySessionGeometry, declared: ScreenGeometry) -> TrailResult<ScreenGeometry> {
     if session.orientation == ScreenOrientation::Unknown
         || declared.orientation == ScreenOrientation::Unknown
         || session.orientation == declared.orientation
@@ -796,10 +783,7 @@ fn capture_geometry(
         return Ok(declared);
     }
     let viewport = declared.viewport_in_screen_points;
-    let pixel_size = declared
-        .pixel_size
-        .map(|pixels| ScreenPixelSize::new(pixels.height, pixels.width))
-        .transpose()?;
+    let pixel_size = declared.pixel_size.map(|pixels| ScreenPixelSize::new(pixels.height, pixels.width)).transpose()?;
     ScreenGeometry::new(
         ScreenRect::new(viewport.x, viewport.y, viewport.height, viewport.width)?,
         pixel_size,

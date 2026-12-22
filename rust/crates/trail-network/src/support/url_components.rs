@@ -130,7 +130,10 @@ fn parse_authority(authority: &str) -> Option<(String, Option<u64>)> {
             None => (host_and_port.to_owned(), None),
         }
     };
-    if host.chars().any(|character| character.is_whitespace() || character.is_control() || "<>\"{}|\\^`".contains(character)) {
+    if host
+        .chars()
+        .any(|character| character.is_whitespace() || character.is_control() || "<>\"{}|\\^`".contains(character))
+    {
         return None;
     }
     let port = match port {
@@ -204,7 +207,9 @@ mod tests {
 
     #[test]
     fn splits_scheme_host_port_path_and_query() {
-        let components = UrlComponents::parse(concat!("https://user:password", "@", "Api.Example.com:8443/v2/orders?x=1#top")).unwrap();
+        let components =
+            UrlComponents::parse(concat!("https://user:password", "@", "Api.Example.com:8443/v2/orders?x=1#top"))
+                .unwrap();
         assert_eq!(components.scheme.as_deref(), Some("https"));
         assert_eq!(components.host.as_deref(), Some("Api.Example.com"));
         assert_eq!(components.port, Some(8443));

@@ -55,10 +55,7 @@ impl ReadinessCheck {
     ) -> TrailResult<Self> {
         let code = code.into();
         if code.is_empty() {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "A readiness check code must not be empty.",
-            ));
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "A readiness check code must not be empty."));
         }
         if status != ReadinessCheckStatus::Passed && diagnostic.is_none() {
             return Err(TrailError::new(
@@ -67,18 +64,11 @@ impl ReadinessCheck {
             )
             .detail("check", code));
         }
-        Ok(Self {
-            code,
-            status,
-            diagnostic,
-        })
+        Ok(Self { code, status, diagnostic })
     }
 
     /// A check that passed, optionally carrying what it read as diagnostic fields.
-    pub fn passed(
-        code: impl Into<String>,
-        diagnostic: Option<SafeDiagnostic>,
-    ) -> TrailResult<Self> {
+    pub fn passed(code: impl Into<String>, diagnostic: Option<SafeDiagnostic>) -> TrailResult<Self> {
         Self::new(code, ReadinessCheckStatus::Passed, diagnostic)
     }
 
@@ -99,10 +89,6 @@ pub struct PhysicalDeviceReadiness {
 
 impl PhysicalDeviceReadiness {
     pub fn new(device_id: DeviceId, name: impl Into<String>, checks: Vec<ReadinessCheck>) -> Self {
-        Self {
-            device_id,
-            name: name.into(),
-            checks,
-        }
+        Self { device_id, name: name.into(), checks }
     }
 }

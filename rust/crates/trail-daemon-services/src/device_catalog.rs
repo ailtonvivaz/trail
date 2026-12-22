@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use futures_util::future::{BoxFuture, Shared};
 use futures_util::FutureExt;
-use trail_base::{run_to_completion, DeviceId, TrailError, TrailErrorCode, TrailResult};
+use futures_util::future::{BoxFuture, Shared};
+use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult, run_to_completion};
 use trail_device::{
     DeviceDescriptor, DeviceDiscoverySnapshot, DeviceObservedState, DeviceReferenceCatalog, DeviceSelectionScope,
 };
@@ -137,10 +137,7 @@ impl DeviceCatalog {
                     )
                     .detail("deviceId", bound.as_str()));
                 };
-                return self
-                    .references
-                    .resolve(bound.as_str(), std::slice::from_ref(device), scope)
-                    .cloned();
+                return self.references.resolve(bound.as_str(), std::slice::from_ref(device), scope).cloned();
             }
             let device = self.resolve_in(session_default, scope, snapshot)?;
             lock(&self.state).bindings.insert(selector.to_owned(), device.device_id.clone());

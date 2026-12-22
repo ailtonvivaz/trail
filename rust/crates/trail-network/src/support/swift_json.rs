@@ -162,7 +162,16 @@ mod tests {
             String::from_utf8(to_vec(&value).unwrap()).unwrap(),
             r#"{"B":2,"_a":3,"a":"x\/y","b":1,"item10":4,"item9":5,"é":6}"#
         );
-        let text = json!(["q\"uote", "back\\slash", "tab\tnl\ncr\r", "\u{7f}del", "\u{1}ctl", "\u{1f}\u{1b}", "\u{8}\u{c}", "😀"]);
+        let text = json!([
+            "q\"uote",
+            "back\\slash",
+            "tab\tnl\ncr\r",
+            "\u{7f}del",
+            "\u{1}ctl",
+            "\u{1f}\u{1b}",
+            "\u{8}\u{c}",
+            "😀"
+        ]);
         assert_eq!(
             String::from_utf8(to_vec(&text).unwrap()).unwrap(),
             "[\"q\\\"uote\",\"back\\\\slash\",\"tab\\tnl\\ncr\\r\",\"\u{7f}del\",\"\\u0001ctl\",\"\\u001f\\u001b\",\"\\b\\f\",\"😀\"]"

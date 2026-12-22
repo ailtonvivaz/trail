@@ -20,11 +20,10 @@ fn failure(failure: ChannelFailure) -> TrailClientError {
         ChannelFailure::Handshake(400..=499) => {
             TrailClientError::new(Code::ProtocolMismatch, "The daemon rejected the log follow handshake.")
         }
-        ChannelFailure::Handshake(500..=599) => TrailClientError::new(
-            Code::DaemonUnavailable,
-            "The daemon could not accept the log follow connection.",
-        )
-        .retryable(true),
+        ChannelFailure::Handshake(500..=599) => {
+            TrailClientError::new(Code::DaemonUnavailable, "The daemon could not accept the log follow connection.")
+                .retryable(true)
+        }
         ChannelFailure::Handshake(_) | ChannelFailure::Transport => {
             TrailClientError::new(Code::DaemonUnavailable, "The log follow transport failed.").retryable(true)
         }

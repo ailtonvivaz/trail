@@ -26,35 +26,17 @@ fn invalid(message: impl Into<String>) -> TrailError {
 #[derive(Debug, Clone, PartialEq)]
 pub enum MultiTouchGesture {
     /// `fingers` fingers side by side, down and up together at `point` (their middle).
-    Tap {
-        point: NormalizedPoint,
-        fingers: usize,
-    },
+    Tap { point: NormalizedPoint, fingers: usize },
     /// `fingers` fingers side by side moving together from `from` to `to` (their middle).
-    Swipe {
-        from: NormalizedPoint,
-        to: NormalizedPoint,
-        fingers: usize,
-        duration: InputDuration,
-    },
+    Swipe { from: NormalizedPoint, to: NormalizedPoint, fingers: usize, duration: InputDuration },
     /// `fingers` fingers evenly on a circle around `center`, its radius multiplied by `scale`
     /// (above 1 spreads, zoom in; below 1 pinches, zoom out) while the circle turns by `degrees`
     /// (positive is clockwise on screen, as y grows downward). Both can combine; a rotation is a
     /// pinch with scale 1.
-    Pinch {
-        center: NormalizedPoint,
-        scale: f64,
-        degrees: f64,
-        fingers: usize,
-        duration: InputDuration,
-    },
+    Pinch { center: NormalizedPoint, scale: f64, degrees: f64, fingers: usize, duration: InputDuration },
     /// Each finger from `from[i]` to `to[i]`, together, in a straight line. The general form the
     /// others are shorthand for; `from == to` keeps the fingers still (a hold or a tap).
-    Paths {
-        from: Vec<NormalizedPoint>,
-        to: Vec<NormalizedPoint>,
-        duration: InputDuration,
-    },
+    Paths { from: Vec<NormalizedPoint>, to: Vec<NormalizedPoint>, duration: InputDuration },
 }
 
 impl MultiTouchGesture {
@@ -79,9 +61,7 @@ impl MultiTouchGesture {
 
     pub fn finger_count(&self) -> usize {
         match self {
-            Self::Tap { fingers, .. }
-            | Self::Swipe { fingers, .. }
-            | Self::Pinch { fingers, .. } => *fingers,
+            Self::Tap { fingers, .. } | Self::Swipe { fingers, .. } | Self::Pinch { fingers, .. } => *fingers,
             Self::Paths { from, .. } => from.len(),
         }
     }
@@ -89,9 +69,9 @@ impl MultiTouchGesture {
     pub fn duration(&self) -> Option<InputDuration> {
         match self {
             Self::Tap { .. } => None,
-            Self::Swipe { duration, .. }
-            | Self::Pinch { duration, .. }
-            | Self::Paths { duration, .. } => Some(*duration),
+            Self::Swipe { duration, .. } | Self::Pinch { duration, .. } | Self::Paths { duration, .. } => {
+                Some(*duration)
+            }
         }
     }
 
@@ -100,27 +80,14 @@ impl MultiTouchGesture {
     pub fn validate(&self) -> Result<(), TrailError> {
         match self {
             Self::Tap { fingers, .. } => require_shared(*fingers),
-            Self::Swipe {
-                from,
-                to,
-                fingers,
-                duration,
-            } => {
+            Self::Swipe { from, to, fingers, duration } => {
                 require_shared(*fingers)?;
                 if from == to {
-                    return Err(invalid(
-                        "A multi-finger swipe needs distinct start and end points.",
-                    ));
+                    return Err(invalid("A multi-finger swipe needs distinct start and end points."));
                 }
                 require_moving(*duration)
             }
-            Self::Pinch {
-                scale,
-                degrees,
-                fingers,
-                duration,
-                ..
-            } => {
+            Self::Pinch { scale, degrees, fingers, duration, .. } => {
                 require_shared(*fingers)?;
                 if !(scale.is_finite() && (0.1..=10.0).contains(scale)) {
                     return Err(invalid("A pinch scale must be in 0.1...10."));
@@ -129,9 +96,7 @@ impl MultiTouchGesture {
                     return Err(invalid("A pinch rotation must be in -720...720 degrees."));
                 }
                 if *scale == 1.0 && *degrees == 0.0 {
-                    return Err(invalid(
-                        "A pinch must change the scale (not 1) or turn by a non-zero angle.",
-                    ));
+                    return Err(invalid("A pinch must change the scale (not 1) or turn by a non-zero angle."));
                 }
                 require_moving(*duration)
             }
@@ -146,9 +111,7 @@ impl MultiTouchGesture {
                     return Err(invalid("Every finger needs both a start and an end point."));
                 }
                 if repeats(from) || repeats(to) {
-                    return Err(invalid(
-                        "Two fingers cannot start or end on the same point.",
-                    ));
+                    return Err(invalid("Two fingers cannot start or end on the same point."));
                 }
                 if from != to {
                     require_moving(*duration)?;
@@ -173,28 +136,14 @@ impl MultiTouchGesture {
         match self {
             Self::Tap { point, fingers } => {
                 let points = side_by_side(*fingers, *point, aspect)?;
-                Ok(MultiTouchPlan::new(
-                    vec![points.clone(), points],
-                    Self::TAP_HOLD_MILLISECONDS,
-                ))
+                Ok(MultiTouchPlan::new(vec![points.clone(), points], Self::TAP_HOLD_MILLISECONDS))
             }
-            Self::Swipe {
-                from,
-                to,
-                fingers,
-                duration,
-            } => {
+            Self::Swipe { from, to, fingers, duration } => {
                 let start = side_by_side(*fingers, *from, aspect)?;
                 let end = side_by_side(*fingers, *to, aspect)?;
                 straight(&start, &end, *duration)
             }
-            Self::Pinch {
-                center,
-                scale,
-                degrees,
-                fingers,
-                duration,
-            } => {
+            Self::Pinch { center, scale, degrees, fingers, duration } => {
                 let start_radius = if *scale == 1.0 {
                     Self::ROTATION_RADIUS
                 } else if *scale > 1.0 {
@@ -204,9 +153,7 @@ impl MultiTouchGesture {
                 };
                 let end_radius = start_radius * scale;
                 if end_radius < Self::MINIMUM_RADIUS {
-                    return Err(invalid(
-                        "The pinch closes the fingers onto one another; use a scale nearer 1.",
-                    ));
+                    return Err(invalid("The pinch closes the fingers onto one another; use a scale nearer 1."));
                 }
                 // Small steps along the arc: a rotation drawn as one chord would read as a pinch.
                 let steps = steps(*duration).max((degrees.abs() / 5.0).ceil() as usize);
@@ -222,9 +169,7 @@ impl MultiTouchGesture {
             }
             Self::Paths { from, to, duration } => {
                 if from == to {
-                    let hold = duration
-                        .milliseconds
-                        .max(Self::FRAME_INTERVAL_MILLISECONDS);
+                    let hold = duration.milliseconds.max(Self::FRAME_INTERVAL_MILLISECONDS);
                     Ok(MultiTouchPlan::new(vec![from.clone(), to.clone()], hold))
                 } else {
                     straight(from, to, *duration)
@@ -235,24 +180,13 @@ impl MultiTouchGesture {
 
     /// The touches this gesture made when played as `plan`, one per finger, all going down
     /// together: the mirrors draw every finger and the video keeps them.
-    pub fn performed_touches(
-        &self,
-        plan: &MultiTouchPlan,
-        start_milliseconds: u64,
-    ) -> Vec<PerformedTouch> {
-        let kind = if matches!(self, Self::Tap { .. }) {
-            ScreenTouchKind::Tap
-        } else {
-            ScreenTouchKind::Swipe
-        };
+    pub fn performed_touches(&self, plan: &MultiTouchPlan, start_milliseconds: u64) -> Vec<PerformedTouch> {
+        let kind = if matches!(self, Self::Tap { .. }) { ScreenTouchKind::Tap } else { ScreenTouchKind::Swipe };
         plan.paths()
             .into_iter()
             .map(|path| PerformedTouch {
                 kind,
-                points: path
-                    .into_iter()
-                    .map(|(point, ms)| PerformedTouchPoint::at(point, ms))
-                    .collect(),
+                points: path.into_iter().map(|(point, ms)| PerformedTouchPoint::at(point, ms)).collect(),
                 duration_milliseconds: plan.duration_milliseconds(),
                 start_milliseconds,
             })
@@ -261,17 +195,11 @@ impl MultiTouchGesture {
 }
 
 fn repeats(points: &[NormalizedPoint]) -> bool {
-    points
-        .iter()
-        .enumerate()
-        .any(|(i, p)| points[i + 1..].contains(p))
+    points.iter().enumerate().any(|(i, p)| points[i + 1..].contains(p))
 }
 
 fn require_shared(fingers: usize) -> Result<(), TrailError> {
-    let (low, high) = (
-        MultiTouchGesture::MINIMUM_SHARED_FINGERS,
-        MultiTouchGesture::MAXIMUM_FINGERS,
-    );
+    let (low, high) = (MultiTouchGesture::MINIMUM_SHARED_FINGERS, MultiTouchGesture::MAXIMUM_FINGERS);
     if !(low..=high).contains(&fingers) {
         return Err(invalid(format!(
             "A multi-finger gesture takes {low}...{high} fingers; one finger is the plain action."
@@ -282,18 +210,14 @@ fn require_shared(fingers: usize) -> Result<(), TrailError> {
 
 fn require_moving(duration: InputDuration) -> Result<(), TrailError> {
     if duration.milliseconds < 50 {
-        return Err(
-            invalid("Input duration is below the supported minimum.").detail("field", "duration")
-        );
+        return Err(invalid("Input duration is below the supported minimum.").detail("field", "duration"));
     }
     Ok(())
 }
 
 fn on_screen(x: f64, y: f64) -> Result<NormalizedPoint, TrailError> {
     if !((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)) {
-        return Err(invalid(
-            "A finger of this gesture would leave the screen; move it inward or make it smaller.",
-        ));
+        return Err(invalid("A finger of this gesture would leave the screen; move it inward or make it smaller."));
     }
     NormalizedPoint::new(x, y)
 }
@@ -318,15 +242,8 @@ fn straight(
 }
 
 /// Fingers as a hand puts them down, centered on `point`.
-fn side_by_side(
-    fingers: usize,
-    point: NormalizedPoint,
-    aspect: f64,
-) -> Result<Vec<NormalizedPoint>, TrailError> {
-    fingertip_points(fingers, point.x, point.y, aspect)
-        .into_iter()
-        .map(|(x, y)| on_screen(x, y))
-        .collect()
+fn side_by_side(fingers: usize, point: NormalizedPoint, aspect: f64) -> Result<Vec<NormalizedPoint>, TrailError> {
+    fingertip_points(fingers, point.x, point.y, aspect).into_iter().map(|(x, y)| on_screen(x, y)).collect()
 }
 
 /// The hand's fingertips at a mean `radius` screen widths from `center`, turned `turn` radians
@@ -361,34 +278,17 @@ pub enum ElementMultiTouch {
     /// `fingers` fingers side by side tapping the element's center.
     Tap { fingers: usize },
     /// A pinch around the element's center (see `MultiTouchGesture::Pinch`).
-    Pinch {
-        scale: f64,
-        degrees: f64,
-        fingers: usize,
-        duration: InputDuration,
-    },
+    Pinch { scale: f64, degrees: f64, fingers: usize, duration: InputDuration },
 }
 
 impl ElementMultiTouch {
     /// The point gesture this one becomes once the element's center is known.
     pub fn gesture(self, center: NormalizedPoint) -> MultiTouchGesture {
         match self {
-            Self::Tap { fingers } => MultiTouchGesture::Tap {
-                point: center,
-                fingers,
-            },
-            Self::Pinch {
-                scale,
-                degrees,
-                fingers,
-                duration,
-            } => MultiTouchGesture::Pinch {
-                center,
-                scale,
-                degrees,
-                fingers,
-                duration,
-            },
+            Self::Tap { fingers } => MultiTouchGesture::Tap { point: center, fingers },
+            Self::Pinch { scale, degrees, fingers, duration } => {
+                MultiTouchGesture::Pinch { center, scale, degrees, fingers, duration }
+            }
         }
     }
 
@@ -420,11 +320,7 @@ pub struct MultiTouchPlan {
 /// Where the multi-finger plan's reports go: a platform's touch transport.
 #[async_trait::async_trait]
 pub trait MultiTouchSink: Send + Sync {
-    async fn send(
-        &self,
-        points: &[NormalizedPoint],
-        phase: MultiTouchPhase,
-    ) -> Result<(), TrailError>;
+    async fn send(&self, points: &[NormalizedPoint], phase: MultiTouchPhase) -> Result<(), TrailError>;
 }
 
 impl MultiTouchPlan {
@@ -436,15 +332,10 @@ impl MultiTouchPlan {
     pub fn new(frames: Vec<Vec<NormalizedPoint>>, frame_interval_milliseconds: u64) -> Self {
         assert!(frames.len() >= 2, "A plan has a down frame and an up frame.");
         assert!(
-            frames
-                .iter()
-                .all(|f| f.len() == frames[0].len() && !f.is_empty()),
+            frames.iter().all(|f| f.len() == frames[0].len() && !f.is_empty()),
             "Every frame holds the same fingers."
         );
-        Self {
-            frames,
-            frame_interval_milliseconds,
-        }
+        Self { frames, frame_interval_milliseconds }
     }
 
     pub fn finger_count(&self) -> usize {

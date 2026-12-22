@@ -12,10 +12,24 @@ pub(crate) fn list_permissions() -> Tool {
     Tool {
         name: "list_permissions".into(),
         title: "List app permissions".into(),
-        description: "Lists application permissions on a device. Change them with set_permission or reset_permissions.".into(),
-        input_schema: schema::as_root(json!({"additionalProperties": false,"properties": json!({"applicationId": schema::string(),"bundleId": schema::string(),"deviceId": support::device_id_schema(),"operation": schema::constant_string("list")}),"required": [],"type": "object"})),
+        description: "Lists application permissions on a device. Change them with set_permission or reset_permissions."
+            .into(),
+        input_schema: schema::as_root(
+            json!({"additionalProperties": false,"properties": json!({"applicationId": schema::string(),"bundleId": schema::string(),"deviceId": support::device_id_schema(),"operation": schema::constant_string("list")}),"required": [],"type": "object"}),
+        ),
         annotations: support::read_only_annotations("List app permissions"),
-        output_schema: Some(schema::root_object(&[("bundleID", schema::string()),("deviceID", schema::string()),("generation", schema::integer_range(Some(0), None)),("metadata", common::response_metadata()),("note", schema::string()),("permissions", permissions_schema()),("sessionID", schema::string())], &["deviceID","sessionID","generation","bundleID","permissions","metadata"])),
+        output_schema: Some(schema::root_object(
+            &[
+                ("bundleID", schema::string()),
+                ("deviceID", schema::string()),
+                ("generation", schema::integer_range(Some(0), None)),
+                ("metadata", common::response_metadata()),
+                ("note", schema::string()),
+                ("permissions", permissions_schema()),
+                ("sessionID", schema::string()),
+            ],
+            &["deviceID", "sessionID", "generation", "bundleID", "permissions", "metadata"],
+        )),
         meta: None,
     }
 }
@@ -47,14 +61,7 @@ pub(crate) fn set_permission() -> Tool {
                 ("permissions", permissions_schema()),
                 ("sessionID", schema::string()),
             ],
-            &[
-                "deviceID",
-                "sessionID",
-                "generation",
-                "bundleID",
-                "permissions",
-                "metadata",
-            ],
+            &["deviceID", "sessionID", "generation", "bundleID", "permissions", "metadata"],
         )),
         meta: None,
     }
@@ -79,14 +86,7 @@ pub(crate) fn reset_permissions() -> Tool {
                 ("permissions", permissions_schema()),
                 ("sessionID", schema::string()),
             ],
-            &[
-                "deviceID",
-                "sessionID",
-                "generation",
-                "bundleID",
-                "permissions",
-                "metadata",
-            ],
+            &["deviceID", "sessionID", "generation", "bundleID", "permissions", "metadata"],
         )),
         meta: None,
     }
@@ -99,10 +99,7 @@ fn permissions_schema() -> Value {
                 "impacts",
                 schema::array(schema::object(
                     &[
-                        (
-                            "impact",
-                            schema::enumeration(&["none", "app-restart", "springboard-restart"]),
-                        ),
+                        ("impact", schema::enumeration(&["none", "app-restart", "springboard-restart"])),
                         ("status", status_schema()),
                     ],
                     &["status", "impact"],
@@ -115,14 +112,7 @@ fn permissions_schema() -> Value {
             ("settableStatuses", schema::array(status_schema())),
             ("status", status_schema()),
         ],
-        &[
-            "kind",
-            "label",
-            "status",
-            "settableStatuses",
-            "nativeIdentifiers",
-            "impacts",
-        ],
+        &["kind", "label", "status", "settableStatuses", "nativeIdentifiers", "impacts"],
     ))
 }
 

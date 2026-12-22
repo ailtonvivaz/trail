@@ -5,7 +5,8 @@ use serde_json::{Map, Value};
 use crate::schema;
 use crate::tool::Annotations;
 
-pub const DEVICE_ID_DESCRIPTION: &str = "ID, short reference, exact name or unique platform. Overrides the session default for this call.";
+pub const DEVICE_ID_DESCRIPTION: &str =
+    "ID, short reference, exact name or unique platform. Overrides the session default for this call.";
 
 pub fn device_id_schema() -> Value {
     schema::described_string(DEVICE_ID_DESCRIPTION)
@@ -30,9 +31,7 @@ pub fn text_queries(mut arguments: Map<String, Value>) -> Map<String, Value> {
 
 /// `@e3`: the sigil of an element of the last screen read, and nothing else after it.
 pub fn is_element_reference(text: &str) -> bool {
-    text.strip_prefix("@e").is_some_and(|digits| {
-        !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
-    })
+    text.strip_prefix("@e").is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 pub fn query_object(value: Value) -> Value {

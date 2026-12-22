@@ -35,7 +35,12 @@ impl LogSink for Recorder {
 }
 
 fn entry(message: &str) -> LogEntry {
-    LogEntry { date: SystemTime::now(), level: LogLevel::Debug, category: "daemon.test".into(), message: message.into() }
+    LogEntry {
+        date: SystemTime::now(),
+        level: LogLevel::Debug,
+        category: "daemon.test".into(),
+        message: message.into(),
+    }
 }
 
 fn is_hash(text: &str, prefix: &str) -> bool {
@@ -102,7 +107,8 @@ impl std::error::Error for Failure {}
 #[test]
 fn an_error_never_writes_what_it_carries_in_a_release_build() {
     let failure = Failure { path: "/Users/dev/Projects/Secret/app".into() };
-    let trail = TrailError::new(TrailErrorCode::Timeout, "Ada's app did not answer").detail("applicationId", "com.example.app");
+    let trail =
+        TrailError::new(TrailErrorCode::Timeout, "Ada's app did not answer").detail("applicationId", "com.example.app");
     let missing = fs::read("/nonexistent/Secret").unwrap_err();
     with_reveals(false, || {
         let text = LogValue::error(&failure).as_str().to_owned();
@@ -175,7 +181,10 @@ fn a_line_names_its_time_level_process_and_category_and_keeps_a_multi_line_messa
         message: "Session retiring\nreason=closed".into(),
     };
     let line = format_line(&entry, "daemon", 42);
-    assert_eq!(line, "1970-01-01T00:00:00.000Z notice  daemon[42] runtime.session: Session retiring\n\treason=closed\n");
+    assert_eq!(
+        line,
+        "1970-01-01T00:00:00.000Z notice  daemon[42] runtime.session: Session retiring\n\treason=closed\n"
+    );
     let levels: Vec<_> = line.lines().map(level_of_line).collect();
     assert_eq!(levels, [Some(LogLevel::Notice), None]);
 }

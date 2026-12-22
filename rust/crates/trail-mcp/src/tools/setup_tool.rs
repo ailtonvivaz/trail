@@ -45,10 +45,7 @@ pub(crate) fn cancel_platform_setup() -> Tool {
 
 fn disk_schema() -> Value {
     schema::object(
-        &[
-            ("freeBytes", schema::integer_range(Some(0), None)),
-            ("volume", schema::string()),
-        ],
+        &[("freeBytes", schema::integer_range(Some(0), None)), ("volume", schema::string())],
         &["freeBytes", "volume"],
     )
 }
@@ -82,26 +79,10 @@ fn job_schema() -> Value {
             ("resumable", schema::boolean()),
             ("startedAt", schema::described_string("ISO 8601.")),
             ("stepIndex", schema::integer_range(Some(0), None)),
-            (
-                "steps",
-                schema::array(schema::enumeration(&[
-                    "download",
-                    "install",
-                    "create_device",
-                ])),
-            ),
+            ("steps", schema::array(schema::enumeration(&["download", "install", "create_device"]))),
             ("updatedAt", schema::described_string("ISO 8601.")),
         ],
-        &[
-            "id",
-            "platform",
-            "steps",
-            "phase",
-            "consecutiveFailures",
-            "startedAt",
-            "updatedAt",
-            "resumable",
-        ],
+        &["id", "platform", "steps", "phase", "consecutiveFailures", "startedAt", "updatedAt", "resumable"],
     )
 }
 
@@ -151,11 +132,7 @@ fn platforms_schema() -> Value {
             (
                 "device",
                 schema::object(
-                    &[
-                        ("exists", schema::boolean()),
-                        ("modelID", schema::string()),
-                        ("name", schema::string()),
-                    ],
+                    &[("exists", schema::boolean()), ("modelID", schema::string()), ("name", schema::string())],
                     &["name", "exists"],
                 ),
             ),
@@ -177,10 +154,7 @@ fn platforms_schema() -> Value {
                         ),
                         ("component", schema::string()),
                         ("downloadBytes", schema::integer_range(Some(0), None)),
-                        (
-                            "kind",
-                            schema::enumeration(&["download", "install", "create_device"]),
-                        ),
+                        ("kind", schema::enumeration(&["download", "install", "create_device"])),
                         ("peakDiskBytes", schema::integer_range(Some(0), None)),
                     ],
                     &["kind"],
@@ -188,10 +162,7 @@ fn platforms_schema() -> Value {
             ),
             ("platform", schema::enumeration(&values::<DevicePlatform>())),
             ("reason", unsupported_reason_schema()),
-            (
-                "status",
-                schema::enumeration(&["checking", "ready", "needs_action", "unsupported"]),
-            ),
+            ("status", schema::enumeration(&["checking", "ready", "needs_action", "unsupported"])),
             (
                 "system",
                 schema::object(

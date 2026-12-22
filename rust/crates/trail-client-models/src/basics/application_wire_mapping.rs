@@ -44,29 +44,20 @@ impl TryFrom<trail_api::ApplicationDetailsResponse> for ApplicationDetails {
                 .installed_at
                 .map(|text| timestamp(&text, "applicationDetails.installedAt"))
                 .transpose()?,
-            updated_at: source
-                .updated_at
-                .map(|text| timestamp(&text, "applicationDetails.updatedAt"))
-                .transpose()?,
+            updated_at: source.updated_at.map(|text| timestamp(&text, "applicationDetails.updatedAt")).transpose()?,
             minimum_os_version: source.minimum_os_version,
             target_sdk_version: source.target_sdk_version,
             compile_sdk_version: source.compile_sdk_version,
             xcode_version: source.xcode_version,
             xcode_build: source.xcode_build,
-            build_type: source
-                .build_type
-                .and_then(|value| ApplicationBuildType::from_raw(value.as_str())),
+            build_type: source.build_type.and_then(|value| ApplicationBuildType::from_raw(value.as_str())),
             url_schemes: source.url_schemes,
             link_domains: source.link_domains,
             bundle_size_bytes: source.bundle_size_bytes,
             data_size_bytes: source.data_size_bytes,
             data_container_path: source.data_container_path,
-            data_access: source
-                .data_access
-                .and_then(|value| ApplicationDataAccess::from_raw(value.as_str())),
-            distribution: source
-                .distribution
-                .and_then(|value| ApplicationDistribution::from_raw(value.as_str())),
+            data_access: source.data_access.and_then(|value| ApplicationDataAccess::from_raw(value.as_str())),
+            distribution: source.distribution.and_then(|value| ApplicationDistribution::from_raw(value.as_str())),
             metadata: wire_metadata(source.metadata),
         })
     }
@@ -74,11 +65,7 @@ impl TryFrom<trail_api::ApplicationDetailsResponse> for ApplicationDetails {
 
 impl From<trail_api::ApplicationExportResponse> for ApplicationExport {
     fn from(source: trail_api::ApplicationExportResponse) -> Self {
-        Self {
-            application_id: source.application_id,
-            files: source.files,
-            metadata: wire_metadata(source.metadata),
-        }
+        Self { application_id: source.application_id, files: source.files, metadata: wire_metadata(source.metadata) }
     }
 }
 
@@ -102,10 +89,7 @@ impl TryFrom<trail_api::ApplicationOperationResponse> for ApplicationOperationRe
     type Error = TrailClientError;
 
     fn try_from(source: trail_api::ApplicationOperationResponse) -> Result<Self, Self::Error> {
-        let (Ok(generation), Ok(sequence)) = (
-            u64::try_from(source.generation),
-            u64::try_from(source.sequence),
-        ) else {
+        let (Ok(generation), Ok(sequence)) = (u64::try_from(source.generation), u64::try_from(source.sequence)) else {
             return Err(TrailClientError::new(
                 TrailClientErrorCode::ProtocolMismatch,
                 "Application operation counters are outside their public range.",
@@ -126,21 +110,13 @@ impl TryFrom<trail_api::ApplicationOperationResponse> for ApplicationOperationRe
 
 /// The error for an answer about a Desktop feature that does not hold together.
 pub fn invalid_parity_data(field: &str) -> TrailClientError {
-    TrailClientError::new(
-        TrailClientErrorCode::ProtocolMismatch,
-        "The daemon returned invalid Desktop parity data.",
-    )
-    .with_details(vec![TrailErrorDetail::new("field", field)])
+    TrailClientError::new(TrailClientErrorCode::ProtocolMismatch, "The daemon returned invalid Desktop parity data.")
+        .with_details(vec![TrailErrorDetail::new("field", field)])
 }
 
 /// Reads a model whose JSON keys are the wire's own.
-fn parity_decode<T: DeserializeOwned>(
-    source: &impl Serialize,
-    field: &str,
-) -> Result<T, TrailClientError> {
-    serde_json::to_value(source)
-        .and_then(serde_json::from_value)
-        .map_err(|_| invalid_parity_data(field))
+fn parity_decode<T: DeserializeOwned>(source: &impl Serialize, field: &str) -> Result<T, TrailClientError> {
+    serde_json::to_value(source).and_then(serde_json::from_value).map_err(|_| invalid_parity_data(field))
 }
 
 impl TryFrom<trail_api::ApplicationContextResponse> for ApplicationContextSnapshot {
@@ -178,9 +154,7 @@ impl TryFrom<trail_api::ScenarioRunResponse> for TrailScenarioRunResult {
 fn has_url_scheme(url: &str) -> bool {
     url.split_once(':').is_some_and(|(scheme, _)| {
         scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-            && scheme
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+            && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
     })
 }
 
@@ -199,8 +173,7 @@ pub fn saved_deep_links(
             if link.application_id != expected_application_id || !has_url_scheme(&link.url) {
                 return Err(invalid_parity_data("deepLink"));
             }
-            let created_at = Timestamp::parse(&link.created_at)
-                .ok_or_else(|| invalid_parity_data("deepLink"))?;
+            let created_at = Timestamp::parse(&link.created_at).ok_or_else(|| invalid_parity_data("deepLink"))?;
             Ok(SavedDeepLink {
                 id: link.id,
                 application_id: link.application_id,
@@ -236,11 +209,8 @@ pub fn saved_deep_link_deletion(
 
 /// The error for application icon data that does not hold together.
 pub fn invalid_icon_data(field: &str) -> TrailClientError {
-    TrailClientError::new(
-        TrailClientErrorCode::ProtocolMismatch,
-        "The daemon returned invalid Application icon data.",
-    )
-    .with_details(vec![TrailErrorDetail::new("field", field)])
+    TrailClientError::new(TrailClientErrorCode::ProtocolMismatch, "The daemon returned invalid Application icon data.")
+        .with_details(vec![TrailErrorDetail::new("field", field)])
 }
 
 /// What an icon request answered. With `asset_available` the bytes are read next and checked with
@@ -277,9 +247,9 @@ pub fn application_icon_answer(
             ApplicationIconAvailability::Available {}
         }
         _ => {
-            let reason = source.unavailable_reason.and_then(|reason| {
-                ApplicationIconUnavailableReason::from_raw(reason.as_str())
-            });
+            let reason = source
+                .unavailable_reason
+                .and_then(|reason| ApplicationIconUnavailableReason::from_raw(reason.as_str()));
             let empty = media_type.is_none()
                 && source.byte_count == 0
                 && source.sha256.is_none()
@@ -292,16 +262,11 @@ pub fn application_icon_answer(
             }
         }
     };
-    if source.unchanged
-        && (revision_hint != source.revision.as_deref() || source.asset_available)
-    {
+    if source.unchanged && (revision_hint != source.revision.as_deref() || source.asset_available) {
         return Err(invalid_icon_data("unchanged"));
     }
     if source.asset_available
-        && (source.unchanged
-            || source.revision.is_none()
-            || source.sha256.is_none()
-            || media_type.is_none())
+        && (source.unchanged || source.revision.is_none() || source.sha256.is_none() || media_type.is_none())
     {
         return Err(invalid_icon_data("assetDescriptor"));
     }
@@ -336,10 +301,7 @@ pub fn check_application_icon_asset(
     {
         return Err(invalid_icon_data("assetHeaders"));
     }
-    if !matches!(
-        descriptor.media_type.as_deref(),
-        Some("image/png" | "image/jpeg")
-    ) {
+    if !matches!(descriptor.media_type.as_deref(), Some("image/png" | "image/jpeg")) {
         return Err(invalid_icon_data("assetMediaType"));
     }
     if i64::try_from(data.len()) != Ok(descriptor.byte_count)

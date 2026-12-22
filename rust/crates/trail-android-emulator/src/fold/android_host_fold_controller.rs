@@ -14,8 +14,8 @@ use trail_base::{
     event_stream,
 };
 use trail_device::{
-    DeviceFoldChangeRequest, DeviceFoldChangeSubscribers, DeviceFoldDrive, DeviceFoldState, DeviceFoldTarget, DevicePose,
-    HeldOrientation,
+    DeviceFoldChangeRequest, DeviceFoldChangeSubscribers, DeviceFoldDrive, DeviceFoldState, DeviceFoldTarget,
+    DevicePose, HeldOrientation,
 };
 use trail_logging::LogValue;
 use trail_runtime::{DevicePhysicalOrientation, ScreenDisplay, ScreenGeometry, ScreenPixelSize};
@@ -50,7 +50,8 @@ pub struct AndroidADBFoldGuestReader {
 
 impl AndroidADBFoldGuestReader {
     pub const SEPARATOR: &'static str = "__TRAIL_FOLD_DUMPSYS_DISPLAY__";
-    pub const SHELL_SCRIPT: &'static str = "cmd device_state state; echo __TRAIL_FOLD_DUMPSYS_DISPLAY__; dumpsys display";
+    pub const SHELL_SCRIPT: &'static str =
+        "cmd device_state state; echo __TRAIL_FOLD_DUMPSYS_DISPLAY__; dumpsys display";
 
     pub fn reading(output: &str) -> AndroidFoldGuestReading {
         let parts: Vec<&str> = output.split(Self::SEPARATOR).collect();
@@ -65,7 +66,8 @@ impl AndroidADBFoldGuestReader {
 #[async_trait]
 impl AndroidFoldGuestReader for AndroidADBFoldGuestReader {
     async fn read(&self) -> TrailResult<AndroidFoldGuestReading> {
-        let mut command = AndroidCommand::new(&self.adb_path, ["-s", self.serial.as_str(), "shell", Self::SHELL_SCRIPT]);
+        let mut command =
+            AndroidCommand::new(&self.adb_path, ["-s", self.serial.as_str(), "shell", Self::SHELL_SCRIPT]);
         command.output_limit_bytes = 4 * 1_024 * 1_024;
         let result = self
             .command_executor
@@ -177,7 +179,8 @@ impl Default for AndroidHostFoldTiming {
 }
 
 /// Opens the Emulator's physical model; the Session's own gRPC connection.
-pub type AndroidFoldControlFactory = Arc<dyn Fn() -> TrailResult<Arc<dyn AndroidEmulatorFoldControlling>> + Send + Sync>;
+pub type AndroidFoldControlFactory =
+    Arc<dyn Fn() -> TrailResult<Arc<dyn AndroidEmulatorFoldControlling>> + Send + Sync>;
 
 struct State {
     control: Option<Arc<dyn AndroidEmulatorFoldControlling>>,
@@ -221,7 +224,15 @@ impl AndroidHostFoldController {
         control: AndroidFoldControlFactory,
         clock: SharedClock,
     ) -> Self {
-        Self::with(layout, serial, guest, control, AndroidFoldHingeRanges::default(), AndroidHostFoldTiming::default(), clock)
+        Self::with(
+            layout,
+            serial,
+            guest,
+            control,
+            AndroidFoldHingeRanges::default(),
+            AndroidHostFoldTiming::default(),
+            clock,
+        )
     }
 
     pub fn with(
@@ -607,7 +618,10 @@ impl AndroidHostFoldController {
         Ok(DevicePhysicalOrientation::android_emulator(rotation.x, rotation.y, rotation.z))
     }
 
-    async fn set_rotation(control: &dyn AndroidEmulatorFoldControlling, orientation: DevicePhysicalOrientation) -> TrailResult<()> {
+    async fn set_rotation(
+        control: &dyn AndroidEmulatorFoldControlling,
+        orientation: DevicePhysicalOrientation,
+    ) -> TrailResult<()> {
         let Some(z) = orientation.android_emulator_z_degrees() else {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,
@@ -666,10 +680,14 @@ impl AndroidHostFoldController {
                 return Ok(panel);
             }
             if self.now() >= deadline {
-                let mut error = TrailError::new(TrailErrorCode::Timeout, "The foldable did not light the expected panel in time.")
-                    .retryable(true)
-                    .detail("litPanel", panel.map_or("unresolved", AndroidFoldPanel::as_str))
-                    .detail("committedState", reading.committed_state.as_ref().map_or("unknown", |state| state.name.as_str()));
+                let mut error =
+                    TrailError::new(TrailErrorCode::Timeout, "The foldable did not light the expected panel in time.")
+                        .retryable(true)
+                        .detail("litPanel", panel.map_or("unresolved", AndroidFoldPanel::as_str))
+                        .detail(
+                            "committedState",
+                            reading.committed_state.as_ref().map_or("unknown", |state| state.name.as_str()),
+                        );
                 if let Some(expected) = expected {
                     error = error.detail("expectedPanel", expected.as_str());
                 }
@@ -744,7 +762,8 @@ impl AndroidHostFoldController {
         orientation: Option<DevicePhysicalOrientation>,
     ) -> TrailResult<DeviceFoldState> {
         // The poses `change` accepts: the hinge ranges decide which panel each one lights.
-        let supported: Vec<DevicePose> = DevicePose::ALL.iter().copied().filter(|pose| self.ranges.reaches(*pose)).collect();
+        let supported: Vec<DevicePose> =
+            DevicePose::ALL.iter().copied().filter(|pose| self.ranges.reaches(*pose)).collect();
         DeviceFoldState::new(
             panel.posture(),
             Some(angle),
@@ -779,7 +798,10 @@ impl AndroidHostFoldController {
         .detail("reason", reason)
         .detail(
             "defaultDisplay",
-            reading.snapshot.default_display.map_or_else(|| "none".to_owned(), |display| display.physical_id.to_string()),
+            reading
+                .snapshot
+                .default_display
+                .map_or_else(|| "none".to_owned(), |display| display.physical_id.to_string()),
         )
         .detail("builtInPanels", reading.snapshot.built_in_panels.len().to_string())
     }

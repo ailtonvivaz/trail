@@ -1,6 +1,4 @@
-use crate::cdp_connection::{
-    CdpCloseCause, CdpConnection, CdpError, CdpEvent, CdpSession,
-};
+use crate::cdp_connection::{CdpCloseCause, CdpConnection, CdpError, CdpEvent, CdpSession};
 use crate::log::LOG;
 use crate::react_native_models::{MetroEndpoint, MetroTarget};
 use async_trait::async_trait;
@@ -322,8 +320,7 @@ struct SessionsState {
     displaced: HashMap<ReactNativeSessionKey, String>,
 }
 
-pub type OpenCdpConnection =
-    Arc<dyn Fn(&MetroTarget, &MetroEndpoint) -> Result<CdpConnection, CdpError> + Send + Sync>;
+pub type OpenCdpConnection = Arc<dyn Fn(&MetroTarget, &MetroEndpoint) -> Result<CdpConnection, CdpError> + Send + Sync>;
 
 struct SessionsInner {
     open: OpenCdpConnection,
@@ -437,13 +434,7 @@ impl ReactNativeInspectorSessions {
                 None => {
                     let (sender, receiver) = watch::channel(None);
                     state.opening.insert(key.clone(), receiver.clone());
-                    tokio::spawn(open_session(
-                        self.0.clone(),
-                        key.clone(),
-                        target.clone(),
-                        endpoint.clone(),
-                        sender,
-                    ));
+                    tokio::spawn(open_session(self.0.clone(), key.clone(), target.clone(), endpoint.clone(), sender));
                     receiver
                 }
             };

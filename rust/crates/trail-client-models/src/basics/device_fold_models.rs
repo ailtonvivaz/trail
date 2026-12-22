@@ -51,10 +51,7 @@ crate::wire_enum! {
 pub struct DeviceFoldState {
     pub posture: DevicePosture,
     /// Absent when the guest delivered no hinge sample.
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub hinge_angle_degrees: Option<f64>,
     pub display_identifier: i64,
     pub panel_count: i64,

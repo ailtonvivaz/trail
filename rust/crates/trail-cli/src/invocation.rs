@@ -64,9 +64,8 @@ impl Parses for Command {
 
 /// What `trail --version` prints.
 pub(crate) fn version_text() -> String {
-    let identity = std::env::current_exe()
-        .ok()
-        .and_then(|executable| trail_client::installation::build_identity_of(&executable));
+    let identity =
+        std::env::current_exe().ok().and_then(|executable| trail_client::installation::build_identity_of(&executable));
     format!(
         "trail {} (protocol {}, build {})",
         TrailProductVersion::current(),

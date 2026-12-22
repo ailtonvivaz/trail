@@ -8,9 +8,7 @@ pub use trail_api::ScrollDirection;
 
 use crate::input::{ElementQuery, ScreenReaderExpectation, ScreenReaderState};
 use crate::perception::{PerceptionRequest, PerceptionSnapshot};
-use crate::synchronization::{
-    ElementWaitCondition, ElementWaitOutcome, ElementWaitUntil, synchronization_limits,
-};
+use crate::synchronization::{ElementWaitCondition, ElementWaitOutcome, ElementWaitUntil, synchronization_limits};
 
 /// The direction rules. `down` reveals what is below, so the finger moves up. `auto` picks it from
 /// where the target is, or `down` and back.
@@ -72,16 +70,11 @@ impl ScrollRequest {
         timeout_milliseconds: u64,
         expect_screen_reader: Option<ScreenReaderExpectation>,
     ) -> Result<Self, TrailError> {
-        let invalid = |message: String| {
-            Err(TrailError::new(TrailErrorCode::InvalidArgument, message))
-        };
+        let invalid = |message: String| Err(TrailError::new(TrailErrorCode::InvalidArgument, message));
         if let Some(application_id) = &application_id {
             PerceptionRequest::new(application_id.as_str())?;
         }
-        if until
-            .as_ref()
-            .is_some_and(|u| u.until == ElementWaitUntil::Disappears)
-        {
+        if until.as_ref().is_some_and(|u| u.until == ElementWaitUntil::Disappears) {
             return invalid(
                 "A scroll brings an element in: use appears, actionable or hasText (wait for \
                  disappears instead)."
@@ -93,19 +86,9 @@ impl ScrollRequest {
         }
         let ceiling = synchronization_limits::MAXIMUM_TIMEOUT_MILLISECONDS;
         if timeout_milliseconds == 0 || timeout_milliseconds > ceiling {
-            return invalid(format!(
-                "The scroll timeout must be in 1...{ceiling} milliseconds."
-            ));
+            return invalid(format!("The scroll timeout must be in 1...{ceiling} milliseconds."));
         }
-        Ok(Self {
-            application_id,
-            until,
-            direction,
-            within,
-            max_swipes,
-            timeout_milliseconds,
-            expect_screen_reader,
-        })
+        Ok(Self { application_id, until, direction, within, max_swipes, timeout_milliseconds, expect_screen_reader })
     }
 
     pub fn timeout_nanoseconds(&self) -> u64 {

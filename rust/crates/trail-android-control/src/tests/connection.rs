@@ -53,7 +53,10 @@ async fn every_call_shares_one_authorized_connection() {
     assert_eq!(connection.gps_fix().await.unwrap(), (1.5, -2.5));
     assert_eq!(connection.host_cameras().await.unwrap()[0].name, "Example Camera");
     let status = connection.status().await.unwrap();
-    assert_eq!((status.version.as_str(), status.uptime_milliseconds, status.booted, status.heartbeat), ("37.2", 1_000, true, 7));
+    assert_eq!(
+        (status.version.as_str(), status.uptime_milliseconds, status.booted, status.heartbeat),
+        ("37.2", 1_000, true, 7)
+    );
     assert_eq!(emulator.script.connections.load(Ordering::SeqCst), 1);
     connection.close().await;
 }
@@ -252,9 +255,10 @@ async fn a_unary_call_to_an_emulator_that_is_not_there_fails_as_transport() {
 
 #[tokio::test]
 async fn a_scoped_connection_returns_the_bodys_failure() {
-    let result = AndroidEmulatorConnection::with_connection(&unreachable(), Some(DEFAULT_CALL_TIMEOUT), async |connection| {
-        connection.gps_fix().await.map(|_| ())
-    })
-    .await;
+    let result =
+        AndroidEmulatorConnection::with_connection(&unreachable(), Some(DEFAULT_CALL_TIMEOUT), async |connection| {
+            connection.gps_fix().await.map(|_| ())
+        })
+        .await;
     assert_eq!(result.unwrap_err().code, TrailErrorCode::HostTransportUnavailable);
 }

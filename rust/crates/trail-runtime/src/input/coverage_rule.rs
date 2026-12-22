@@ -39,21 +39,8 @@ pub struct CoverageItem {
 }
 
 impl CoverageItem {
-    pub fn new(
-        frame: Option<ScreenRect>,
-        activation_point: Option<ScreenPoint>,
-        depth: usize,
-        acts: bool,
-    ) -> Self {
-        Self {
-            frame,
-            activation_point,
-            depth,
-            acts,
-            surface: None,
-            cover_frame: frame,
-            bar: false,
-        }
+    pub fn new(frame: Option<ScreenRect>, activation_point: Option<ScreenPoint>, depth: usize, acts: bool) -> Self {
+        Self { frame, activation_point, depth, acts, surface: None, cover_frame: frame, bar: false }
     }
 }
 
@@ -101,10 +88,7 @@ impl CoverageStructure {
             parent[position] = stack.last().copied();
             stack.push(position);
         }
-        Self {
-            parent,
-            subtree_end,
-        }
+        Self { parent, subtree_end }
     }
 
     /// `ancestor` holds `index` in its subtree (an item is not its own ancestor).
@@ -173,16 +157,12 @@ impl CoverageRule {
         }
         let mut bars: Vec<Bar> = Vec::new();
         for (position, tab_parent) in tab_parent.iter().enumerate() {
-            let (Some(owner), Some(frame)) =
-                (*tab_parent, non_empty(items[position].frame.as_ref()))
-            else {
+            let (Some(owner), Some(frame)) = (*tab_parent, non_empty(items[position].frame.as_ref())) else {
                 continue;
             };
             let top = frame.y;
             let bottom = frame.y + frame.height;
-            let existing = bars
-                .iter_mut()
-                .find(|b| b.parent == owner && top < b.max_y && bottom > b.min_y);
+            let existing = bars.iter_mut().find(|b| b.parent == owner && top < b.max_y && bottom > b.min_y);
             if let Some(bar) = existing {
                 bar.min_x = bar.min_x.min(frame.x);
                 bar.min_y = bar.min_y.min(top);
@@ -205,24 +185,20 @@ impl CoverageRule {
             for bar in bars.iter_mut().filter(|b| b.members.len() >= 2) {
                 let tabs = bar.members.clone();
                 for position in 0..items.len() {
-                    if tab_parent[position].is_some()
-                        || !items[position].acts
-                        || parent[position] != Some(bar.parent)
-                    {
+                    if tab_parent[position].is_some() || !items[position].acts || parent[position] != Some(bar.parent) {
                         continue;
                     }
                     let Some(frame) = non_empty(items[position].frame.as_ref()) else {
                         continue;
                     };
-                    if !(frame.y >= bar.min_y - tolerance
-                        && frame.y + frame.height <= bar.max_y + tolerance)
-                    {
+                    if !(frame.y >= bar.min_y - tolerance && frame.y + frame.height <= bar.max_y + tolerance) {
                         continue;
                     }
                     let crosses_tab = tabs.iter().any(|&tab| {
-                        items[tab].frame.as_ref().is_some_and(|t| {
-                            frame.x < t.x + t.width && t.x < frame.x + frame.width
-                        })
+                        items[tab]
+                            .frame
+                            .as_ref()
+                            .is_some_and(|t| frame.x < t.x + t.width && t.x < frame.x + frame.width)
                     });
                     if crosses_tab {
                         continue;
@@ -260,16 +236,10 @@ impl CoverageRule {
     /// automation view's keyboard container, when this is the screen reader's tree, which hangs the
     /// keyboard's unnamed parts loose beside its keys): an unnamed element inside it is part of the
     /// keyboard.
-    pub fn keyboard_members(
-        candidates: &[KeyboardCandidate],
-        keyboard_frame: Option<&ScreenRect>,
-    ) -> Vec<bool> {
+    pub fn keyboard_members(candidates: &[KeyboardCandidate], keyboard_frame: Option<&ScreenRect>) -> Vec<bool> {
         let mut members = vec![false; candidates.len()];
         for (position, candidate) in candidates.iter().enumerate() {
-            let under_keyboard = candidate
-                .parent
-                .and_then(|p| members.get(p).copied())
-                .unwrap_or(false);
+            let under_keyboard = candidate.parent.and_then(|p| members.get(p).copied()).unwrap_or(false);
             members[position] = candidate.is_keyboard || candidate.is_key || under_keyboard;
         }
         if !members.contains(&true) {
@@ -322,9 +292,9 @@ impl CoverageRule {
             let Some(host) = window(position).filter(|h| keyboard_windows.contains(h)) else {
                 continue;
             };
-            let below_top = keyboard_top.get(&host).is_some_and(|&top| {
-                non_empty(candidate.frame.as_ref()).is_some_and(|f| f.y >= top)
-            });
+            let below_top = keyboard_top
+                .get(&host)
+                .is_some_and(|&top| non_empty(candidate.frame.as_ref()).is_some_and(|f| f.y >= top));
             if candidate.is_known_control || below_top {
                 members[position] = true;
             }
@@ -400,10 +370,8 @@ impl CoverageRule {
         let structure = CoverageStructure::new(&items);
         let mut overflowing: HashSet<usize> = HashSet::new();
         for (position, item) in items.iter().enumerate() {
-            if let (Some(parent), Some(frame)) = (
-                structure.parent[position],
-                non_empty(item.frame.as_ref()),
-            ) && runs_past(frame, viewport)
+            if let (Some(parent), Some(frame)) = (structure.parent[position], non_empty(item.frame.as_ref()))
+                && runs_past(frame, viewport)
             {
                 overflowing.insert(parent);
             }
@@ -444,33 +412,21 @@ impl CoverageRule {
     pub fn edge_frame(frame: &ScreenRect, viewport: &ScreenRect) -> ScreenRect {
         let top = frame.y + frame.height / 2.0 < viewport.y + viewport.height / 2.0;
         let min_y = if top { viewport.y } else { frame.y };
-        let max_y = if top {
-            frame.y + frame.height
-        } else {
-            viewport.y + viewport.height
-        };
+        let max_y = if top { frame.y + frame.height } else { viewport.y + viewport.height };
         ScreenRect::new(frame.x, min_y, frame.width, (max_y - min_y).max(0.0)).unwrap_or(*frame)
     }
 
     /// The tab surface held in a bar's subtree, when the bar is a tab bar's container.
-    pub fn surface_in_subtree(
-        index: usize,
-        items: &[CoverageItem],
-        structure: &CoverageStructure,
-    ) -> Option<i64> {
+    pub fn surface_in_subtree(index: usize, items: &[CoverageItem], structure: &CoverageStructure) -> Option<i64> {
         if index >= items.len() {
             return None;
         }
-        items[index + 1..structure.subtree_end[index]]
-            .iter()
-            .filter_map(|i| i.surface)
-            .find(|&s| s != KEYBOARD_SURFACE)
+        items[index + 1..structure.subtree_end[index]].iter().filter_map(|i| i.surface).find(|&s| s != KEYBOARD_SURFACE)
     }
 
     /// The point a touch on the element lands on: its activation point, or the center of its frame.
     pub fn touch_point(item: &CoverageItem) -> Option<ScreenPoint> {
-        item.activation_point
-            .or_else(|| non_empty(item.frame.as_ref()).map(ScreenRect::center))
+        item.activation_point.or_else(|| non_empty(item.frame.as_ref()).map(ScreenRect::center))
     }
 
     /// The index of the first element drawn over `index` at its activation point, if any: a later
@@ -497,10 +453,7 @@ impl CoverageRule {
             if candidate.surface.is_some() && candidate.surface == element.surface {
                 return false;
             }
-            point.x >= area.x
-                && point.x < area.x + area.width
-                && point.y >= area.y
-                && point.y < area.y + area.height
+            point.x >= area.x && point.x < area.x + area.width && point.y >= area.y && point.y < area.y + area.height
         };
         // `bar`, listed before `other`, is drawn over it: `other` lies in a sibling branch of the
         // bar laid out under the whole bar.
@@ -508,22 +461,15 @@ impl CoverageRule {
             if !(bar < other && items[bar].bar) || structure.is_ancestor(bar, other) {
                 return false;
             }
-            let Some(parent) = structure.parent[bar].filter(|&p| structure.is_ancestor(p, other))
-            else {
+            let Some(parent) = structure.parent[bar].filter(|&p| structure.is_ancestor(p, other)) else {
                 return false;
             };
-            let (Some(area), Some(branch)) = (
-                items[bar].cover_frame.as_ref(),
-                structure.branch(other, parent),
-            ) else {
+            let (Some(area), Some(branch)) = (items[bar].cover_frame.as_ref(), structure.branch(other, parent)) else {
                 return false;
             };
             // Content runs on past the bar (a scroll view under it, or one cut right below it); a
             // branch that fits inside the bar's strip (a toast, a badge) is drawn on it instead.
-            items[branch]
-                .frame
-                .as_ref()
-                .is_some_and(|f| !holds_frame(area, f))
+            items[branch].frame.as_ref().is_some_and(|f| !holds_frame(area, f))
         };
         // The bar the element belongs to, when it is a bar's control: content scrolled under that
         // bar is drawn beneath it and cannot cover it, though the tree lists it later.
@@ -537,16 +483,12 @@ impl CoverageRule {
         // Skip the element's own subtree: its content is the element.
         for later in structure.subtree_end[index]..items.len() {
             let candidate = &items[later];
-            if (candidate.acts || candidate.bar)
-                && holds(candidate)
-                && !own_bar.is_some_and(|bar| is_drawn(bar, later))
+            if (candidate.acts || candidate.bar) && holds(candidate) && !own_bar.is_some_and(|bar| is_drawn(bar, later))
             {
                 return Some(later);
             }
         }
-        (0..index)
-            .rev()
-            .find(|&earlier| is_drawn(earlier, index) && holds(&items[earlier]))
+        (0..index).rev().find(|&earlier| is_drawn(earlier, index) && holds(&items[earlier]))
     }
 }
 
@@ -561,11 +503,7 @@ fn bounding(min_x: f64, min_y: f64, max_x: f64, max_y: f64) -> Option<ScreenRect
 /// from the platform's own identity of the keyboard, never from where the keys happen to be. A
 /// named element under the keyboard is the app's (a row the keyboard hides) and stays content,
 /// covered by the keyboard; so does a bar above it ("Done").
-fn join_unnamed_parts(
-    keyboard_frame: &ScreenRect,
-    candidates: &[KeyboardCandidate],
-    members: &mut [bool],
-) {
+fn join_unnamed_parts(keyboard_frame: &ScreenRect, candidates: &[KeyboardCandidate], members: &mut [bool]) {
     if keyboard_frame.is_empty() {
         return;
     }

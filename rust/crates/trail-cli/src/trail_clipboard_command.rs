@@ -22,9 +22,7 @@ arguments! {
 
 impl ClipboardCommandRead {
     pub fn command() -> Command {
-        Command::new("read")
-            .about("Read exact clipboard text.")
-            .parses::<Self>()
+        Command::new("read").about("Read exact clipboard text.").parses::<Self>()
     }
 }
 
@@ -40,9 +38,6 @@ arguments! {
 
 impl ClipboardCommandWrite {
     pub fn command() -> Command {
-        Command::new("write")
-            .about("Write exact clipboard text from an argument or standard input.")
-            .parses::<Self>()
+        Command::new("write").about("Write exact clipboard text from an argument or standard input.").parses::<Self>()
     }
 }
-

@@ -12,9 +12,8 @@ fn screen() -> ScreenRect {
 
 fn nodes() -> Vec<PlatformPerceptionNode> {
     use PerceptionRole::*;
-    let make = |index, parent, role: PerceptionRole, frame| {
-        node(index, parent, role, &format!("AX{}", role.as_str()), frame)
-    };
+    let make =
+        |index, parent, role: PerceptionRole, frame| node(index, parent, role, &format!("AX{}", role.as_str()), frame);
     let mut application = make(0, None, Application, screen());
     application.label = Some("Example App".into());
     let window = make(1, Some(0), Window, screen());
@@ -36,25 +35,15 @@ fn nodes() -> Vec<PlatformPerceptionNode> {
 }
 
 fn snapshot(display: Option<ScreenDisplay>) -> PerceptionSnapshot {
-    let geometry = ScreenGeometry::new(
-        screen(),
-        Some(ScreenPixelSize::new(1179, 2556).unwrap()),
-        3.0,
-        None,
-        display,
-        None,
-    )
-    .unwrap();
+    let geometry =
+        ScreenGeometry::new(screen(), Some(ScreenPixelSize::new(1179, 2556).unwrap()), 3.0, None, display, None)
+            .unwrap();
     build("com.example.app", geometry, nodes())
 }
 
 #[test]
 fn stable_ids_of_a_fixed_screen() {
-    let ids: Vec<_> = snapshot(None)
-        .elements
-        .into_iter()
-        .map(|e| e.stable_id)
-        .collect();
+    let ids: Vec<_> = snapshot(None).elements.into_iter().map(|e| e.stable_id).collect();
     assert_eq!(
         ids,
         [
@@ -70,10 +59,7 @@ fn stable_ids_of_a_fixed_screen() {
 
 #[test]
 fn the_fingerprint_of_a_fixed_screen() {
-    assert_eq!(
-        snapshot(None).semantic_fingerprint,
-        "3aeb04869a1e702a67c49b83e35e0310a531ef213ea49beca7788c4bacf82dcd"
-    );
+    assert_eq!(snapshot(None).semantic_fingerprint, "3aeb04869a1e702a67c49b83e35e0310a531ef213ea49beca7788c4bacf82dcd");
 }
 
 #[test]
@@ -89,20 +75,9 @@ fn the_display_of_a_foldable_is_part_of_the_fingerprint() {
 #[test]
 fn a_posture_change_changes_the_fingerprint_of_the_same_tree() {
     let pixels = ScreenPixelSize::new(1398, 2034).unwrap();
-    let geometry = |display| {
-        ScreenGeometry::new(
-            rect(0.0, 0.0, 466.0, 678.0),
-            Some(pixels),
-            3.0,
-            None,
-            display,
-            None,
-        )
-        .unwrap()
-    };
-    let display = |identifier, posture| {
-        ScreenDisplay::new(identifier, 2, Some(posture), pixels, 0).unwrap()
-    };
+    let geometry =
+        |display| ScreenGeometry::new(rect(0.0, 0.0, 466.0, 678.0), Some(pixels), 3.0, None, display, None).unwrap();
+    let display = |identifier, posture| ScreenDisplay::new(identifier, 2, Some(posture), pixels, 0).unwrap();
     let of = |d| SemanticFingerprint::snapshot("app", &geometry(d), &[]);
     let folded = of(Some(display(1, DevicePosture::Folded)));
     assert_ne!(folded, of(None));

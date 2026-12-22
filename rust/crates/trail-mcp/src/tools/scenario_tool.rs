@@ -34,8 +34,7 @@ pub(crate) fn cancel_scenario() -> Tool {
     Tool {
         name: "cancel_scenario".into(),
         title: "Cancel a Scenario Run".into(),
-        description: "Cancels the Scenario Run on a device, whoever started it, or a Run by runId."
-            .into(),
+        description: "Cancels the Scenario Run on a device, whoever started it, or a Run by runId.".into(),
         input_schema: schema::as_root(
             json!({"additionalProperties": false,"properties": json!({"deviceId": schema::string(),"operation": schema::constant_string("cancel"),"runId": schema::described_string("Without it, the device's Run.")}),"required": [],"type": "object"}),
         ),
@@ -100,10 +99,7 @@ fn diagnostics_schema() -> Value {
 }
 
 fn output_schema_schema_2() -> Value {
-    schema::object(
-        &[("run", run_schema()), ("runDirectory", schema::string())],
-        &["run", "runDirectory"],
-    )
+    schema::object(&[("run", run_schema()), ("runDirectory", schema::string())], &["run", "runDirectory"])
 }
 
 fn run_schema() -> Value {
@@ -113,44 +109,27 @@ fn run_schema() -> Value {
             (
                 "device",
                 schema::object(
-                    &[
-                        ("id", schema::string()),
-                        ("name", schema::string()),
-                        ("platform", schema::string()),
-                    ],
+                    &[("id", schema::string()), ("name", schema::string()), ("platform", schema::string())],
                     &["id", "platform"],
                 ),
             ),
             (
                 "error",
-                schema::object(
-                    &[("code", schema::string()), ("message", schema::string())],
-                    &["code", "message"],
-                ),
+                schema::object(&[("code", schema::string()), ("message", schema::string())], &["code", "message"]),
             ),
             ("finishedAt", schema::string()),
             ("id", schema::string()),
             (
                 "scenario",
                 schema::object(
-                    &[
-                        ("fileName", schema::string()),
-                        ("name", schema::string()),
-                        ("sha256", schema::string()),
-                    ],
+                    &[("fileName", schema::string()), ("name", schema::string()), ("sha256", schema::string())],
                     &["name", "fileName", "sha256"],
                 ),
             ),
             ("startedAt", schema::string()),
             (
                 "startedBy",
-                schema::object(
-                    &[
-                        ("clientKind", schema::string()),
-                        ("clientName", schema::string()),
-                    ],
-                    &["clientKind"],
-                ),
+                schema::object(&[("clientKind", schema::string()), ("clientName", schema::string())], &["clientKind"]),
             ),
             (
                 "steps",
@@ -204,40 +183,20 @@ fn run_schema() -> Value {
                         ("summary", schema::string()),
                         ("title", schema::string()),
                         ("tool", schema::string()),
-                        (
-                            "verdict",
-                            schema::enumeration(&[
-                                "pending", "running", "passed", "failed", "skipped",
-                            ]),
-                        ),
+                        ("verdict", schema::enumeration(&["pending", "running", "passed", "failed", "skipped"])),
                     ],
                     &["index", "tool", "summary", "verdict"],
                 )),
             ),
-            (
-                "verdict",
-                schema::enumeration(&["running", "passed", "failed", "cancelled"]),
-            ),
+            ("verdict", schema::enumeration(&["running", "passed", "failed", "cancelled"])),
         ],
-        &[
-            "id",
-            "scenario",
-            "device",
-            "app",
-            "startedAt",
-            "verdict",
-            "steps",
-        ],
+        &["id", "scenario", "device", "app", "startedAt", "verdict", "steps"],
     )
 }
 
 fn output_schema_schema_3() -> Value {
     schema::object(
-        &[
-            ("diagnostics", diagnostics_schema()),
-            ("run", run_schema()),
-            ("runDirectory", schema::string()),
-        ],
+        &[("diagnostics", diagnostics_schema()), ("run", run_schema()), ("runDirectory", schema::string())],
         &["diagnostics"],
     )
 }

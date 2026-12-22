@@ -5,8 +5,8 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use trail_runtime::{
-    DeviceFrameCornerRadii, DeviceFrameLayerRole, DeviceFrameMaskPolarity, ScreenGeometry, ScreenPixelSize,
-    ScreenRect, ScreenVideoCaption, ScreenVideoSegment, ScreenVideoSound, ScreenVideoStretch, StillStretchHandling,
+    DeviceFrameCornerRadii, DeviceFrameLayerRole, DeviceFrameMaskPolarity, ScreenGeometry, ScreenPixelSize, ScreenRect,
+    ScreenVideoCaption, ScreenVideoSegment, ScreenVideoSound, ScreenVideoStretch, StillStretchHandling,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

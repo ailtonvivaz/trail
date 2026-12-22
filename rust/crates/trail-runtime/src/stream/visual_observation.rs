@@ -36,33 +36,21 @@ impl PlatformVisualSample {
         geometry: ScreenGeometry,
         luma: Vec<u8>,
     ) -> Result<Self, TrailError> {
-        let invalid =
-            |message: &str| Err(TrailError::new(TrailErrorCode::InvalidArgument, message));
+        let invalid = |message: &str| Err(TrailError::new(TrailErrorCode::InvalidArgument, message));
         if sequence == 0 {
             return invalid("A visual observation sequence must be positive.");
         }
         if luma.len() != visual_observation_limits::SAMPLE_BYTE_COUNT {
             return invalid("A visual observation must contain exactly 1024 luma bytes.");
         }
-        Ok(Self {
-            epoch,
-            sequence,
-            captured_at_monotonic_nanoseconds,
-            geometry,
-            luma,
-        })
+        Ok(Self { epoch, sequence, captured_at_monotonic_nanoseconds, geometry, luma })
     }
 
     pub fn difference_permille(&self, other: &Self) -> u16 {
         if self.geometry != other.geometry {
             return visual_observation_limits::MAXIMUM_DIFFERENCE_PERMILLE;
         }
-        let total: u64 = self
-            .luma
-            .iter()
-            .zip(&other.luma)
-            .map(|(&a, &b)| u64::from(a.abs_diff(b)))
-            .sum();
+        let total: u64 = self.luma.iter().zip(&other.luma).map(|(&a, &b)| u64::from(a.abs_diff(b))).sum();
         let maximum = 255 * visual_observation_limits::SAMPLE_BYTE_COUNT as u64;
         ((total * 1_000 + maximum / 2) / maximum).min(1_000) as u16
     }
@@ -147,7 +135,5 @@ pub trait PlatformVisualObservationSubscription: Send + Sync {
 
 #[async_trait]
 pub trait VisualOutputConnection: DeviceSessionConnection {
-    async fn open_visual_observation(
-        &self,
-    ) -> Result<Box<dyn PlatformVisualObservationSubscription>, TrailError>;
+    async fn open_visual_observation(&self) -> Result<Box<dyn PlatformVisualObservationSubscription>, TrailError>;
 }

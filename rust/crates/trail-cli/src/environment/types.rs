@@ -77,9 +77,16 @@ pub enum RemoteAccessAction {
     Pair,
     /// Lifts the pause three refused or expired nearby requests started.
     ResumeNearby,
-    Allow { request_id: String, code: Option<String> },
-    Refuse { request_id: String },
-    Revoke { client_id: String },
+    Allow {
+        request_id: String,
+        code: Option<String>,
+    },
+    Refuse {
+        request_id: String,
+    },
+    Revoke {
+        client_id: String,
+    },
 }
 
 /// The archive `diagnostics export` wrote.

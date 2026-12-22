@@ -58,7 +58,8 @@ pub struct Connection(BufReader<TcpStream>);
 
 impl Connection {
     pub async fn open(endpoint: &Endpoint) -> Result<Self, String> {
-        let stream = TcpStream::connect(("127.0.0.1", endpoint.port)).await.map_err(|error| format!("connect: {error}"))?;
+        let stream =
+            TcpStream::connect(("127.0.0.1", endpoint.port)).await.map_err(|error| format!("connect: {error}"))?;
         stream.set_nodelay(true).map_err(|error| error.to_string())?;
         Ok(Self(BufReader::new(stream)))
     }

@@ -44,14 +44,8 @@ mod tests {
     #[tokio::test]
     async fn completes_before_the_deadline_and_times_out_after_it() {
         let clock = Arc::new(FakeRuntimeClock::new(100));
-        assert_eq!(
-            with_runtime_deadline(200, clock.clone(), async { 7 }).await,
-            RuntimeDeadlineOutcome::Completed(7)
-        );
-        assert_eq!(
-            with_runtime_deadline(100, clock.clone(), async { 7 }).await,
-            RuntimeDeadlineOutcome::TimedOut
-        );
+        assert_eq!(with_runtime_deadline(200, clock.clone(), async { 7 }).await, RuntimeDeadlineOutcome::Completed(7));
+        assert_eq!(with_runtime_deadline(100, clock.clone(), async { 7 }).await, RuntimeDeadlineOutcome::TimedOut);
         let waiting = tokio::spawn(with_runtime_deadline(200, clock.clone(), std::future::pending::<()>()));
         clock.advance_to_sleep_until(200).await;
         assert_eq!(waiting.await.unwrap(), RuntimeDeadlineOutcome::TimedOut);

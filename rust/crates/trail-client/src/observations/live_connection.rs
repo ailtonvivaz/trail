@@ -165,7 +165,11 @@ pub struct TrailLiveConnection {
 }
 
 impl TrailLiveConnection {
-    pub fn new(client_kind: ClientKind, client_instance_id: impl Into<String>, connector: ObservationConnector) -> Self {
+    pub fn new(
+        client_kind: ClientKind,
+        client_instance_id: impl Into<String>,
+        connector: ObservationConnector,
+    ) -> Self {
         Self::with_dependencies(
             client_kind,
             client_instance_id,
@@ -557,11 +561,7 @@ impl Driver {
         Ok(())
     }
 
-    async fn send_subscribe(
-        &mut self,
-        socket: &Arc<dyn ObservationSocket>,
-        wire_number: u64,
-    ) -> TrailClientResult<()> {
+    async fn send_subscribe(&mut self, socket: &Arc<dyn ObservationSocket>, wire_number: u64) -> TrailClientResult<()> {
         let Some(subscription) = self.subscriptions.get_mut(&wire_number) else { return Ok(()) };
         subscription.retry_at = None;
         if subscription.on_wire {
@@ -806,8 +806,7 @@ async fn send_unsubscribe(
     wire_id: &str,
     topic: &'static str,
 ) -> TrailClientResult<()> {
-    let message =
-        encode(&ObserveUnsubscribe { r#type: "observe.unsubscribe".to_owned(), id: wire_id.to_owned() })?;
+    let message = encode(&ObserveUnsubscribe { r#type: "observe.unsubscribe".to_owned(), id: wire_id.to_owned() })?;
     if let Err(error) = socket.send(message).await {
         LOG.debug(
             "Observation unsubscribe was not sent.",
@@ -823,9 +822,7 @@ fn is_fatal(error: &TrailClientError) -> bool {
         | TrailClientErrorCode::HostTransportUnavailable
         | TrailClientErrorCode::Forbidden => true,
         // This client's build was replaced on disk: no daemon will ever be its build again.
-        TrailClientErrorCode::DaemonUnavailable => {
-            error.detail_value("reason") == Some(CLIENT_BUILD_REPLACED_REASON)
-        }
+        TrailClientErrorCode::DaemonUnavailable => error.detail_value("reason") == Some(CLIENT_BUILD_REPLACED_REASON),
         _ => false,
     }
 }

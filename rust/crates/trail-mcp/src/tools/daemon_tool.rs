@@ -24,10 +24,7 @@ fn host_checks_schema() -> Value {
         &[
             ("code", schema::string()),
             ("diagnostic", common::safe_diagnostic()),
-            (
-                "status",
-                schema::enumeration(&values::<ReadinessCheckStatus>()),
-            ),
+            ("status", schema::enumeration(&values::<ReadinessCheckStatus>())),
         ],
         &["code", "status"],
     ))

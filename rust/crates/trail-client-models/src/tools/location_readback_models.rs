@@ -4,8 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::wire_metadata;
 use crate::{
-    LocationCoordinates, LocationPlace, ResponseMetadata, TrailClientError, invalid_parity,
-    validate_resolved_device_id,
+    LocationCoordinates, LocationPlace, ResponseMetadata, TrailClientError, invalid_parity, validate_resolved_device_id,
 };
 
 crate::wire_enum! {
@@ -18,16 +17,9 @@ crate::wire_enum! {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum LocationAppliedState {
     #[serde(rename = "set")]
-    Set {
-        coordinates: LocationCoordinates,
-        provenance: LocationAppliedProvenance,
-        revision: u64,
-    },
+    Set { coordinates: LocationCoordinates, provenance: LocationAppliedProvenance, revision: u64 },
     #[serde(rename = "cleared")]
-    Cleared {
-        provenance: LocationAppliedProvenance,
-        revision: u64,
-    },
+    Cleared { provenance: LocationAppliedProvenance, revision: u64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -52,10 +44,7 @@ impl TryFrom<trail_api::LocationReadbackResponse> for LocationReadbackResult {
 
     fn try_from(source: trail_api::LocationReadbackResponse) -> Result<Self, TrailClientError> {
         validate_resolved_device_id(&source.device_id, "location.readback")?;
-        let (Ok(generation), Ok(revision)) = (
-            u64::try_from(source.generation),
-            u64::try_from(source.revision),
-        ) else {
+        let (Ok(generation), Ok(revision)) = (u64::try_from(source.generation), u64::try_from(source.revision)) else {
             return Err(invalid_parity("locationReadback"));
         };
         let provenance = match source.provenance {
@@ -77,10 +66,7 @@ impl TryFrom<trail_api::LocationReadbackResponse> for LocationReadbackResult {
                 if source.latitude.is_some() || source.longitude.is_some() {
                     return Err(invalid_parity("coordinates"));
                 }
-                LocationAppliedState::Cleared {
-                    provenance,
-                    revision,
-                }
+                LocationAppliedState::Cleared { provenance, revision }
             }
         };
         Ok(Self {
@@ -100,10 +86,7 @@ mod tests {
 
     #[test]
     fn an_applied_state_is_written_under_its_case_name() {
-        let state = LocationAppliedState::Cleared {
-            provenance: LocationAppliedProvenance::Trip,
-            revision: 3,
-        };
+        let state = LocationAppliedState::Cleared { provenance: LocationAppliedProvenance::Trip, revision: 3 };
         assert_eq!(
             serde_json::to_value(state).unwrap(),
             serde_json::json!({"cleared": {"provenance": "trip", "revision": 3}})

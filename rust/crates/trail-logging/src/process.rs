@@ -53,8 +53,12 @@ pub fn add_log_file(process: LogProcess, data_directory: &Path, logs_directory: 
     // Every process of this installation hashes the user's values the same way. The key sits beside
     // `logs/`, never in it, so the diagnostics export never carries it.
     hash::use_installation_key(&data_directory.join("log-hash-key"));
-    let sink =
-        FileLogSink::new(logs_directory, process.as_str(), reveals_private_values(), FileLogSink::DEFAULT_MAXIMUM_BYTES);
+    let sink = FileLogSink::new(
+        logs_directory,
+        process.as_str(),
+        reveals_private_values(),
+        FileLogSink::DEFAULT_MAXIMUM_BYTES,
+    );
     add_destination(LogDestination::new(Arc::new(sink), LogLevel::Debug));
 }
 

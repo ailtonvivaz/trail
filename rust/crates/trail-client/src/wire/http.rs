@@ -166,7 +166,11 @@ impl DaemonWire {
             .then(|| BinaryResponse { headers: response.headers, body: response.body.into() }))
     }
 
-    pub(super) async fn empty<B: Serialize>(&self, request: WireRequest<'_>, body: Option<&B>) -> TrailClientResult<()> {
+    pub(super) async fn empty<B: Serialize>(
+        &self,
+        request: WireRequest<'_>,
+        body: Option<&B>,
+    ) -> TrailClientResult<()> {
         let response = self.send(request, body).await?;
         if response.headers.contains_key(PROTOCOL_HEADER) {
             self.require_protocol(&response.headers)?;
@@ -177,7 +181,10 @@ impl DaemonWire {
     async fn send<B: Serialize>(&self, request: WireRequest<'_>, body: Option<&B>) -> TrailClientResult<Answer> {
         let body = match body {
             Some(body) => Some(serde_json::to_vec(body).map_err(|error| {
-                TrailClientError::new(TrailClientErrorCode::InvalidArgument, format!("The request could not be encoded: {error}"))
+                TrailClientError::new(
+                    TrailClientErrorCode::InvalidArgument,
+                    format!("The request could not be encoded: {error}"),
+                )
             })?),
             None => None,
         };
@@ -269,9 +276,7 @@ impl DaemonWire {
         if body.is_some() {
             builder = builder.header("Content-Type", "application/json; charset=utf-8");
         }
-        builder
-            .body(Full::new(body.unwrap_or_default()))
-            .map_err(|error| Transport::Failed(error.to_string()))
+        builder.body(Full::new(body.unwrap_or_default())).map_err(|error| Transport::Failed(error.to_string()))
     }
 
     fn require_protocol(&self, headers: &HeaderMap) -> TrailClientResult<()> {

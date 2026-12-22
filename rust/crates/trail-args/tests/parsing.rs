@@ -23,10 +23,9 @@ fn positive(tap: &Tap) -> Result<(), ValidationError> {
 }
 
 fn command() -> Command<Tap> {
-    let tap = Command::new("tap")
-        .runs(<Tap as trail_args::Arguments>::declarations(), |matches| {
-            <Tap as trail_args::Arguments>::from_matches(matches)
-        });
+    let tap = Command::new("tap").runs(<Tap as trail_args::Arguments>::declarations(), |matches| {
+        <Tap as trail_args::Arguments>::from_matches(matches)
+    });
     Command::new("tool").subcommand(tap)
 }
 

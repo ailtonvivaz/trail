@@ -54,12 +54,7 @@ impl DaemonSimulatorProfileStore {
         seed: SimulatorProfileConfig,
         now: Arc<dyn Fn() -> SystemTime + Send + Sync>,
     ) -> Self {
-        Self {
-            file: data_directory.join("simulator-profile.json"),
-            now,
-            seed,
-            cached: Mutex::new(None),
-        }
+        Self { file: data_directory.join("simulator-profile.json"), now, seed, cached: Mutex::new(None) }
     }
 
     pub fn file(&self) -> &Path {
@@ -67,9 +62,7 @@ impl DaemonSimulatorProfileStore {
     }
 
     fn current(&self, cached: &mut Option<SimulatorProfileConfig>) -> SimulatorProfileConfig {
-        cached
-            .get_or_insert_with(|| self.load().unwrap_or_else(|| self.seed.clone()))
-            .clone()
+        cached.get_or_insert_with(|| self.load().unwrap_or_else(|| self.seed.clone())).clone()
     }
 
     fn now(&self) -> OffsetDateTime {
@@ -82,9 +75,7 @@ impl DaemonSimulatorProfileStore {
         }
         let loaded = std::fs::read(&self.file)
             .map_err(|error| LogValue::error(&error))
-            .and_then(|data| {
-                serde_json::from_slice::<Document>(&data).map_err(|error| LogValue::error(&error))
-            });
+            .and_then(|data| serde_json::from_slice::<Document>(&data).map_err(|error| LogValue::error(&error)));
         match loaded {
             Ok(document) => Some(document.config),
             Err(reason) => {
@@ -97,20 +88,11 @@ impl DaemonSimulatorProfileStore {
         }
     }
 
-    fn persist(
-        &self,
-        cached: &mut Option<SimulatorProfileConfig>,
-        config: &SimulatorProfileConfig,
-    ) -> TrailResult<()> {
-        let failed = |cause: &dyn std::fmt::Display| {
-            could_not_save("Simulator profile configuration", &self.file, cause)
-        };
-        let document = Document {
-            schema_version: CURRENT_SCHEMA_VERSION,
-            config: config.clone(),
-        };
-        let data = foundation_json::encode(&document, Layout::Pretty, Slashes::Escaped)
-            .map_err(|e| failed(&e))?;
+    fn persist(&self, cached: &mut Option<SimulatorProfileConfig>, config: &SimulatorProfileConfig) -> TrailResult<()> {
+        let failed =
+            |cause: &dyn std::fmt::Display| could_not_save("Simulator profile configuration", &self.file, cause);
+        let document = Document { schema_version: CURRENT_SCHEMA_VERSION, config: config.clone() };
+        let data = foundation_json::encode(&document, Layout::Pretty, Slashes::Escaped).map_err(|e| failed(&e))?;
         crate::atomic_file::write_creating_folder(&self.file, &data).map_err(|e| failed(&e))?;
         *cached = Some(config.clone());
         Ok(())
@@ -128,12 +110,7 @@ impl SimulatorProfileConfiguring for DaemonSimulatorProfileStore {
     }
 
     async fn notices(&self, udid: &str) -> Vec<SimulatorFeatureNotice> {
-        self.configuration()
-            .await
-            .devices
-            .get(udid)
-            .map(|device| device.notices.clone())
-            .unwrap_or_default()
+        self.configuration().await.devices.get(udid).map(|device| device.notices.clone()).unwrap_or_default()
     }
 
     async fn set_feature(
@@ -167,11 +144,7 @@ impl SimulatorProfileConfiguring for DaemonSimulatorProfileStore {
         Ok(config.settings(udid))
     }
 
-    async fn set_slim(
-        &self,
-        enabled: bool,
-        udid: Option<&str>,
-    ) -> TrailResult<SimulatorProfileConfig> {
+    async fn set_slim(&self, enabled: bool, udid: Option<&str>) -> TrailResult<SimulatorProfileConfig> {
         let mut cached = self.cached.lock().await;
         let mut config = self.current(&mut cached);
         match udid {

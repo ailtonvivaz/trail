@@ -259,10 +259,7 @@ async fn receive_events(state: Arc<HoldState>) -> TrailClientResult<()> {
         };
         let event = decode_event(&state, &text, next_sequence, release_correlation_id.as_deref())?;
         next_sequence = next_sequence.checked_add(1).ok_or_else(|| {
-            TrailClientError::new(
-                TrailClientErrorCode::ProtocolMismatch,
-                "The Session hold event sequence overflowed.",
-            )
+            TrailClientError::new(TrailClientErrorCode::ProtocolMismatch, "The Session hold event sequence overflowed.")
         })?;
         let released = matches!(event, SessionHoldEvent::Released { .. });
         // A reader that went away does not end the lease; `release` does.
@@ -303,11 +300,7 @@ async fn open(
         }
     };
     let (events_sender, events) = channel_events(Buffering::Newest(64));
-    events_sender.send(SessionHoldEvent::Acquired {
-        sequence: 1,
-        correlation_id,
-        session: Box::new(session.clone()),
-    });
+    events_sender.send(SessionHoldEvent::Acquired { sequence: 1, correlation_id, session: Box::new(session.clone()) });
     let state = Arc::new(HoldState {
         socket,
         protocol_version: endpoint.protocol_version,
@@ -333,15 +326,7 @@ impl TrailClient {
         let factory = system_factory();
         let factory = &factory;
         self.with_ensured_endpoint(|endpoint| async move {
-            open(
-                &endpoint,
-                device_id,
-                self.client_kind,
-                &self.client_instance_id,
-                factory,
-                &new_request_id(),
-            )
-            .await
+            open(&endpoint, device_id, self.client_kind, &self.client_instance_id, factory, &new_request_id()).await
         })
         .await
     }

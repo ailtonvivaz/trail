@@ -226,15 +226,12 @@ impl HostToolResolutionError {
     /// an existing directory. adb alone on the PATH (Homebrew's `android-platform-tools`, for
     /// physical devices) is no emulator SDK; a missing emulator inside an existing SDK root is a
     /// partial (broken) SDK.
-    pub fn indicates_absent_sdk(
-        &self,
-        environment: &HostEnvironment,
-        directory_exists: impl Fn(&str) -> bool,
-    ) -> bool {
+    pub fn indicates_absent_sdk(&self, environment: &HostEnvironment, directory_exists: impl Fn(&str) -> bool) -> bool {
         if self.kind != ResolutionErrorKind::ToolNotFound {
             return false;
         }
-        let configured = ["ANDROID_HOME", "ANDROID_SDK_ROOT"].into_iter().filter_map(|name| environment.non_empty(name));
+        let configured =
+            ["ANDROID_HOME", "ANDROID_SDK_ROOT"].into_iter().filter_map(|name| environment.non_empty(name));
         configured.map(str::to_owned).chain(environment.known_sdk_roots()).all(|root| !directory_exists(&root))
     }
 }
@@ -277,10 +274,7 @@ impl AdbInstallation {
             .filter_map(|line| line.split_once('='))
             .map(|(key, value)| (key.trim(), value.trim()))
             .collect();
-        let package = values
-            .get("Pkg.Path")
-            .copied()
-            .or_else(|| folder.file_name().and_then(|name| name.to_str()));
+        let package = values.get("Pkg.Path").copied().or_else(|| folder.file_name().and_then(|name| name.to_str()));
         match values.get("Pkg.Revision") {
             Some(revision) if package == Some("platform-tools") && !revision.is_empty() => {
                 let revision = (*revision).to_owned();
@@ -389,8 +383,7 @@ impl<F: HostToolFileSystem> HostToolResolver<F> {
             if !self.file_system.is_executable_file(&attempt.path, environment.platform) {
                 continue;
             }
-            let explicit_sdk =
-                matches!(attempt.source, HostToolSource::AndroidHome | HostToolSource::AndroidSdkRoot);
+            let explicit_sdk = matches!(attempt.source, HostToolSource::AndroidHome | HostToolSource::AndroidSdkRoot);
             if tool == HostTool::Adb
                 && !explicit_sdk
                 && self.file_system.adb_installation(&attempt.path) == AdbInstallation::Loose

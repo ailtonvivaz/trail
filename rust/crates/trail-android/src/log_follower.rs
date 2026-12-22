@@ -121,11 +121,8 @@ async fn follow(
     let mut emitter = AndroidLogSourceEmitter::new(sender);
     if let Some(key) = command.environment.keys().find(|key| key.is_empty() || key.contains(['=', '\0'])) {
         emitter.finish(Some(
-            TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "An Android log subprocess environment key is invalid.",
-            )
-            .detail("environmentKey", key),
+            TrailError::new(TrailErrorCode::InvalidArgument, "An Android log subprocess environment key is invalid.")
+                .detail("environmentKey", key),
         ));
         return;
     }

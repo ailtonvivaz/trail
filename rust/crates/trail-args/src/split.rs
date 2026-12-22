@@ -114,9 +114,7 @@ impl Split {
     pub fn remove(&mut self, index: Index) {
         match index.sub {
             None => self.elements.retain(|(i, _)| i.input != index.input),
-            Some(_) => self
-                .elements
-                .retain(|(i, _)| !(i.input == index.input && (i.sub.is_none() || *i == index))),
+            Some(_) => self.elements.retain(|(i, _)| !(i.input == index.input && (i.sub.is_none() || *i == index))),
         }
     }
 
@@ -129,9 +127,9 @@ impl Split {
     }
 
     fn terminator_between(&self, origin: Index, target: Index) -> bool {
-        self.elements.iter().any(|(i, e)| {
-            matches!(e, Element::Terminator) && i.input > origin.input && i.input < target.input
-        })
+        self.elements
+            .iter()
+            .any(|(i, e)| matches!(e, Element::Terminator) && i.input > origin.input && i.input < target.input)
     }
 
     /// The first whole argument after `origin`, with no terminator in between.
@@ -192,10 +190,7 @@ impl Split {
             self.elements.iter().filter(|(i, _)| i.sub.is_none()).map(|(i, _)| i.input).collect();
         self.elements
             .iter()
-            .filter(|(i, e)| {
-                !matches!(e, Element::Terminator)
-                    && (i.sub.is_none() || !complete.contains(&i.input))
-            })
+            .filter(|(i, e)| !matches!(e, Element::Terminator) && (i.sub.is_none() || !complete.contains(&i.input)))
             .map(|(i, e)| match (i.sub, e) {
                 (Some(_), Element::Option { name, value: None }) => name.synopsis(),
                 (Some(_), Element::Option { name, value: Some(value) }) => {

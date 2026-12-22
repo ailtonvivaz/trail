@@ -195,10 +195,7 @@ impl Arg {
 
     /// The name used to show the argument: the first long name.
     pub fn preferred_name(&self) -> Option<&Name> {
-        self.names
-            .iter()
-            .find(|n| !matches!(n, Name::Short(_)))
-            .or_else(|| self.names.first())
+        self.names.iter().find(|n| !matches!(n, Name::Short(_))).or_else(|| self.names.first())
     }
 
     fn unadorned_synopsis(&self) -> String {
@@ -206,11 +203,7 @@ impl Arg {
             ArgKind::Positional => format!("<{}>", self.value_name),
             kind => {
                 let name = self.preferred_name().map(Name::synopsis).unwrap_or_default();
-                if kind == ArgKind::Option {
-                    format!("{name} <{}>", self.value_name)
-                } else {
-                    name
-                }
+                if kind == ArgKind::Option { format!("{name} <{}>", self.value_name) } else { name }
             }
         }
     }
@@ -237,15 +230,10 @@ impl Arg {
         match self.kind {
             ArgKind::Positional => format!("<{}>", self.value_name),
             kind => {
-                let mut names: Vec<&Name> =
-                    self.names.iter().filter(|n| matches!(n, Name::Short(_))).collect();
+                let mut names: Vec<&Name> = self.names.iter().filter(|n| matches!(n, Name::Short(_))).collect();
                 names.extend(self.names.iter().filter(|n| !matches!(n, Name::Short(_))));
                 let joined = names.iter().map(|n| n.synopsis()).collect::<Vec<_>>().join(", ");
-                if kind == ArgKind::Option {
-                    format!("{joined} <{}>", self.value_name)
-                } else {
-                    joined
-                }
+                if kind == ArgKind::Option { format!("{joined} <{}>", self.value_name) } else { joined }
             }
         }
     }

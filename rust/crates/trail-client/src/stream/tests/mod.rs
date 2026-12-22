@@ -72,7 +72,12 @@ pub(super) async fn open_socket(socket: &Arc<FakeSocket>) -> ScreenStream {
     open_stream(&FakeFactory::sockets([socket])).await.unwrap()
 }
 
-pub(super) fn chunk(kind: ScreenStreamChunkKind, sequence: u64, epoch: u64, codec: ScreenStreamCodec) -> EncodedScreenChunk {
+pub(super) fn chunk(
+    kind: ScreenStreamChunkKind,
+    sequence: u64,
+    epoch: u64,
+    codec: ScreenStreamCodec,
+) -> EncodedScreenChunk {
     EncodedScreenChunk::new(
         kind,
         codec,
@@ -358,7 +363,9 @@ impl ScreenStreamSocket for FakeSocket {
             Some(Step::Text(text)) => Ok(ScreenStreamSocketMessage::Text(text)),
             Some(Step::Binary(data)) => Ok(ScreenStreamSocketMessage::Binary(data)),
             Some(Step::Failure(error)) => Err(error),
-            None => Err(TrailClientError::new(TrailClientErrorCode::Cancelled, "The fake screen stream socket closed.")),
+            None => {
+                Err(TrailClientError::new(TrailClientErrorCode::Cancelled, "The fake screen stream socket closed."))
+            }
         }
     }
 

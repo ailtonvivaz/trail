@@ -150,8 +150,7 @@ pub fn catalog_entries<'a>(entries: impl IntoIterator<Item = &'a str>) -> Vec<St
         .into_iter()
         .map(str::trim)
         .filter(|entry| {
-            entry.strip_prefix(ARCHIVE_ENTRY_PREFIX).is_some_and(|name| !name.contains('/'))
-                && entry.ends_with(".xml")
+            entry.strip_prefix(ARCHIVE_ENTRY_PREFIX).is_some_and(|name| !name.contains('/')) && entry.ends_with(".xml")
         })
         .map(str::to_owned)
         .collect();

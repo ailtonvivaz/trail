@@ -40,39 +40,19 @@ fn settings_schema() -> Value {
                     &[
                         (
                             "applicationRelaunchFields",
-                            schema::array(schema::enumeration(&[
-                                "languages",
-                                "region",
-                                "timeZone",
-                                "applicationTime",
-                            ])),
+                            schema::array(schema::enumeration(&["languages", "region", "timeZone", "applicationTime"])),
                         ),
                         (
                             "homeScreenRestartFields",
-                            schema::array(schema::enumeration(&[
-                                "languages",
-                                "region",
-                                "timeZone",
-                                "applicationTime",
-                            ])),
+                            schema::array(schema::enumeration(&["languages", "region", "timeZone", "applicationTime"])),
                         ),
                         (
                             "platform",
-                            schema::enumeration(&[
-                                "iOSSimulator",
-                                "androidEmulator",
-                                "androidDevice",
-                                "iOSDevice",
-                            ]),
+                            schema::enumeration(&["iOSSimulator", "androidEmulator", "androidDevice", "iOSDevice"]),
                         ),
                         (
                             "readOnlyFields",
-                            schema::array(schema::enumeration(&[
-                                "languages",
-                                "region",
-                                "timeZone",
-                                "applicationTime",
-                            ])),
+                            schema::array(schema::enumeration(&["languages", "region", "timeZone", "applicationTime"])),
                         ),
                         ("regionIsIndependent", schema::boolean()),
                         (
@@ -98,12 +78,7 @@ fn settings_schema() -> Value {
                         ),
                         (
                             "timeModes",
-                            schema::array(schema::enumeration(&[
-                                "automatic",
-                                "statusBar",
-                                "application",
-                                "manual",
-                            ])),
+                            schema::array(schema::enumeration(&["automatic", "statusBar", "application", "manual"])),
                         ),
                     ],
                     &[
@@ -120,25 +95,9 @@ fn settings_schema() -> Value {
             ("effectiveTimeZone", schema::string()),
             ("languages", schema::array(schema::string())),
             ("region", schema::string()),
-            (
-                "timeZone",
-                schema::object(
-                    &[
-                        ("automatic", schema::boolean()),
-                        ("identifier", schema::string()),
-                    ],
-                    &[],
-                ),
-            ),
+            ("timeZone", schema::object(&[("automatic", schema::boolean()), ("identifier", schema::string())], &[])),
         ],
-        &[
-            "languages",
-            "timeZone",
-            "effectiveTimeZone",
-            "clock",
-            "deviceTime",
-            "capabilities",
-        ],
+        &["languages", "timeZone", "effectiveTimeZone", "clock", "deviceTime", "capabilities"],
     )
 }
 
@@ -146,10 +105,7 @@ fn clock_schema() -> Value {
     schema::object(
         &[
             ("customTime", schema::string()),
-            (
-                "mode",
-                schema::enumeration(&["automatic", "statusBar", "application", "manual"]),
-            ),
+            ("mode", schema::enumeration(&["automatic", "statusBar", "application", "manual"])),
         ],
         &["mode"],
     )

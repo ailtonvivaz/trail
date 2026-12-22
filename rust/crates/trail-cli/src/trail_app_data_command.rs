@@ -24,8 +24,7 @@ arguments! {
 
 impl AppDataSourcesCommand {
     pub fn command() -> Command {
-        Command::new("sources")
-            .parses::<Self>()
+        Command::new("sources").parses::<Self>()
     }
 }
 
@@ -40,8 +39,7 @@ arguments! {
 
 impl AppDataReadCommand {
     pub fn command() -> Command {
-        Command::new("read")
-            .parses::<Self>()
+        Command::new("read").parses::<Self>()
     }
 }
 
@@ -60,8 +58,6 @@ arguments! {
 
 impl AppDataTableCommand {
     pub fn command() -> Command {
-        Command::new("table")
-            .parses::<Self>()
+        Command::new("table").parses::<Self>()
     }
 }
-

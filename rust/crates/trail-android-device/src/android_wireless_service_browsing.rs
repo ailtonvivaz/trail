@@ -36,8 +36,8 @@ fn instance_name(full_name: &str) -> Option<String> {
 impl AndroidWirelessServiceBrowsing for MdnsADBServiceBrowser {
     fn announcements(&self) -> EventStream<HashSet<String>> {
         let (sender, stream) = event_stream(Buffering::Newest(1));
-        let started = ServiceDaemon::new()
-            .and_then(|daemon| daemon.browse(Self::DOMAIN_TYPE).map(|events| (daemon, events)));
+        let started =
+            ServiceDaemon::new().and_then(|daemon| daemon.browse(Self::DOMAIN_TYPE).map(|events| (daemon, events)));
         let (daemon, events) = match started {
             Ok(started) => started,
             Err(error) => {

@@ -48,10 +48,7 @@ fn application_schema() -> Value {
             (
                 "features",
                 schema::array(schema::object(
-                    &[
-                        ("evidence", schema::string()),
-                        ("feature", schema::string()),
-                    ],
+                    &[("evidence", schema::string()), ("feature", schema::string())],
                     &["feature", "evidence"],
                 )),
             ),
@@ -71,15 +68,7 @@ fn features_schema() -> Value {
             ("labels", schema::array(schema::string())),
             ("requires", schema::array(schema::string())),
         ],
-        &[
-            "id",
-            "group",
-            "requires",
-            "labels",
-            "hidden",
-            "absenceProves",
-            "isDeviceFeature",
-        ],
+        &["id", "group", "requires", "labels", "hidden", "absenceProves", "isDeviceFeature"],
     ))
 }
 
@@ -87,10 +76,7 @@ fn heaviest_schema() -> Value {
     schema::array(schema::object(
         &[
             ("name", schema::string()),
-            (
-                "physicalFootprintBytes",
-                schema::integer_range(Some(0), None),
-            ),
+            ("physicalFootprintBytes", schema::integer_range(Some(0), None)),
             ("pid", schema::integer_range(Some(0), None)),
         ],
         &["pid", "name", "physicalFootprintBytes"],
@@ -101,15 +87,9 @@ fn home_layout_schema() -> Value {
     schema::object(
         &[
             ("appleWidgets", schema::integer_range(Some(0), None)),
-            (
-                "appleWidgetsFootprintBytes",
-                schema::integer_range(Some(0), None),
-            ),
+            ("appleWidgetsFootprintBytes", schema::integer_range(Some(0), None)),
             ("canRestore", schema::boolean()),
-            (
-                "pending",
-                schema::enumeration(&["clear_apple_widgets", "restore"]),
-            ),
+            ("pending", schema::enumeration(&["clear_apple_widgets", "restore"])),
         ],
         &["canRestore"],
     )
@@ -160,11 +140,7 @@ fn state_schema() -> Value {
             (
                 "liveEnabledFeatures",
                 schema::array(schema::object(
-                    &[
-                        ("decidedAt", schema::string()),
-                        ("feature", schema::string()),
-                        ("reason", schema::string()),
-                    ],
+                    &[("decidedAt", schema::string()), ("feature", schema::string()), ("reason", schema::string())],
                     &["feature", "reason", "decidedAt"],
                 )),
             ),

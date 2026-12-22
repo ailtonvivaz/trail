@@ -71,12 +71,7 @@ struct Ending {
 
 impl Ending {
     fn at(terminal: SynchronizationTerminal, finished_at: u64) -> Self {
-        Self {
-            terminal,
-            finished_at,
-            failure_code: None,
-            failure_contained: false,
-        }
+        Self { terminal, finished_at, failure_code: None, failure_contained: false }
     }
 
     /// A deadline reached after only transient read failures reports the last one: the wait ended
@@ -94,16 +89,14 @@ impl Ending {
 fn result(wait: &SignalWait, progress: Progress, ending: Ending) -> SynchronizationResult {
     let started_at = progress.started_at;
     let since_start = |at: u64| at.saturating_sub(started_at);
-    let baseline = wait.semantic_baseline_reference.clone().or_else(|| {
-        wait.semantic_baseline
-            .as_ref()
-            .map(|snapshot| snapshot.reference())
-    });
-    let visual_baseline = wait.visual_baseline_reference.clone().or_else(|| {
-        wait.visual_baseline
-            .as_ref()
-            .map(|observation| observation.reference.clone())
-    });
+    let baseline = wait
+        .semantic_baseline_reference
+        .clone()
+        .or_else(|| wait.semantic_baseline.as_ref().map(|snapshot| snapshot.reference()));
+    let visual_baseline = wait
+        .visual_baseline_reference
+        .clone()
+        .or_else(|| wait.visual_baseline.as_ref().map(|observation| observation.reference.clone()));
     SynchronizationResult {
         mode: wait.policy.mode,
         signal: wait.policy.signal,
@@ -117,11 +110,8 @@ fn result(wait: &SignalWait, progress: Progress, ending: Ending) -> Synchronizat
         timing: SynchronizationTiming {
             first_change_nanoseconds: progress.first_change_at.map(since_start),
             // Without a change (a settled wait with no baseline) the quiet ran from the start.
-            settle_nanoseconds: (ending.terminal == SynchronizationTerminal::Settled).then(|| {
-                ending
-                    .finished_at
-                    .saturating_sub(progress.first_change_at.unwrap_or(started_at))
-            }),
+            settle_nanoseconds: (ending.terminal == SynchronizationTerminal::Settled)
+                .then(|| ending.finished_at.saturating_sub(progress.first_change_at.unwrap_or(started_at))),
             total_nanoseconds: since_start(ending.finished_at),
         },
         failure_code: ending.failure_code,
@@ -130,14 +120,8 @@ fn result(wait: &SignalWait, progress: Progress, ending: Ending) -> Synchronizat
     }
 }
 
-fn visual_changed(
-    current: Option<&VisualObservation>,
-    baseline: Option<&VisualObservation>,
-    threshold: u16,
-) -> bool {
-    current
-        .zip(baseline)
-        .is_some_and(|(current, baseline)| current.difference_permille(baseline) >= threshold)
+fn visual_changed(current: Option<&VisualObservation>, baseline: Option<&VisualObservation>, threshold: u16) -> bool {
+    current.zip(baseline).is_some_and(|(current, baseline)| current.difference_permille(baseline) >= threshold)
 }
 
 fn fingerprint(snapshot: Option<&Arc<PerceptionSnapshot>>) -> Option<&str> {
@@ -160,10 +144,7 @@ impl SynchronizationEngine {
         C: Fn() -> F,
         F: Future<Output = TrailResult<Arc<PerceptionSnapshot>>>,
     {
-        assert!(
-            policy.signal == SynchronizationSignal::Semantic,
-            "observe takes a semantic policy"
-        );
+        assert!(policy.signal == SynchronizationSignal::Semantic, "observe takes a semantic policy");
         let wait = SignalWait {
             semantic_baseline: Some(baseline),
             semantic_baseline_reference: baseline_reference,
@@ -171,23 +152,14 @@ impl SynchronizationEngine {
         };
         Self::observe_signals(wait, clock, || {
             let capture = capture();
-            async move {
-                Ok(ObservationSet {
-                    semantic: Some(capture.await?),
-                    visual: None,
-                })
-            }
+            async move { Ok(ObservationSet { semantic: Some(capture.await?), visual: None }) }
         })
         .await
     }
 
     /// Reads the signals until they change (`change`) or change and then stay quiet (`settled`),
     /// the deadline passes, or a read fails. Panics when the policy and the baselines disagree.
-    pub async fn observe_signals<C, F>(
-        wait: SignalWait,
-        clock: &dyn RuntimeClock,
-        capture: C,
-    ) -> SynchronizationResult
+    pub async fn observe_signals<C, F>(wait: SignalWait, clock: &dyn RuntimeClock, capture: C) -> SynchronizationResult
     where
         C: Fn() -> F,
         F: Future<Output = TrailResult<ObservationSet>>,
@@ -196,22 +168,13 @@ impl SynchronizationEngine {
         let semantic = includes_semantic(policy.signal);
         let visual = includes_visual(policy.signal);
         let requires_change = wait.requires_change;
-        assert!(
-            policy.mode != SynchronizationMode::Dispatch,
-            "a dispatch completion observes nothing"
-        );
+        assert!(policy.mode != SynchronizationMode::Dispatch, "a dispatch completion observes nothing");
         assert!(
             requires_change || policy.mode == SynchronizationMode::Settled,
             "only a settled wait may end without a change"
         );
-        assert!(
-            !semantic || wait.semantic_baseline.is_some(),
-            "a semantic wait needs its baseline"
-        );
-        assert!(
-            !visual || wait.visual_baseline.is_some(),
-            "a visual wait needs its baseline"
-        );
+        assert!(!semantic || wait.semantic_baseline.is_some(), "a semantic wait needs its baseline");
+        assert!(!visual || wait.visual_baseline.is_some(), "a visual wait needs its baseline");
 
         let started_at = clock.now();
         let mut progress = Progress {
@@ -252,10 +215,7 @@ impl SynchronizationEngine {
                 Err(error) if error.is_abandoned_runner_read() && clock.now() < deadline => {
                     LOG.debug(
                         "synchronization_read_abandoned",
-                        &[
-                            ("mode", LogValue::public(policy.mode.as_str())),
-                            ("code", LogValue::public(error.code)),
-                        ],
+                        &[("mode", LogValue::public(policy.mode.as_str())), ("code", LogValue::public(error.code))],
                     );
                     let now = clock.now();
                     semantic_stable_since = semantic_stable_since.map(|_| now);
@@ -269,10 +229,7 @@ impl SynchronizationEngine {
                 Err(error) if error.is_transient_read_failure() && clock.now() < deadline => {
                     LOG.debug(
                         "synchronization_read_transient",
-                        &[
-                            ("mode", LogValue::public(policy.mode.as_str())),
-                            ("code", LogValue::public(error.code)),
-                        ],
+                        &[("mode", LogValue::public(policy.mode.as_str())), ("code", LogValue::public(error.code))],
                     );
                     last_read_error = Some(error.code);
                     let now = clock.now();
@@ -292,8 +249,7 @@ impl SynchronizationEngine {
                 // is the change, and nothing is left in it to settle. Any other action keeps this a
                 // failure, since an app that vanishes may have crashed.
                 Err(error)
-                    if error.code == TrailErrorCode::ApplicationNotForeground
-                        && wait.expects_application_to_leave =>
+                    if error.code == TrailErrorCode::ApplicationNotForeground && wait.expects_application_to_leave =>
                 {
                     let now = clock.now();
                     let terminal = if policy.mode == SynchronizationMode::Change {
@@ -315,16 +271,11 @@ impl SynchronizationEngine {
             }
             progress.observation_count += 1;
 
-            let semantic_transition = semantic
-                && fingerprint(observation.semantic.as_ref())
-                    != fingerprint(progress.last_semantic.as_ref());
+            let semantic_transition =
+                semantic && fingerprint(observation.semantic.as_ref()) != fingerprint(progress.last_semantic.as_ref());
             let threshold = policy.visual_difference_threshold_permille;
-            let visual_transition = visual
-                && visual_changed(
-                    observation.visual.as_ref(),
-                    progress.last_visual.as_ref(),
-                    threshold,
-                );
+            let visual_transition =
+                visual && visual_changed(observation.visual.as_ref(), progress.last_visual.as_ref(), threshold);
             if semantic_transition
                 && (progress.first_change_at.is_some() || !requires_change)
                 && let Some(previous) = &progress.last_semantic
@@ -338,10 +289,7 @@ impl SynchronizationEngine {
                     "synchronization_semantic_restart",
                     &[
                         ("structural", LogValue::private(shape.structural)),
-                        (
-                            "maxMovePt",
-                            LogValue::private(format_args!("{:.1}", shape.maximum_displacement)),
-                        ),
+                        ("maxMovePt", LogValue::private(format_args!("{:.1}", shape.maximum_displacement))),
                         ("moved", LogValue::private(shape.moved_count)),
                         ("elements", LogValue::private(current.elements.len())),
                         ("sinceStartMs", LogValue::private(since_start)),
@@ -356,14 +304,8 @@ impl SynchronizationEngine {
             }
 
             let changed_now = (semantic
-                && fingerprint(progress.last_semantic.as_ref())
-                    != fingerprint(wait.semantic_baseline.as_ref()))
-                || (visual
-                    && visual_changed(
-                        progress.last_visual.as_ref(),
-                        wait.visual_baseline.as_ref(),
-                        threshold,
-                    ));
+                && fingerprint(progress.last_semantic.as_ref()) != fingerprint(wait.semantic_baseline.as_ref()))
+                || (visual && visual_changed(progress.last_visual.as_ref(), wait.visual_baseline.as_ref(), threshold));
 
             if changed_now && progress.first_change_at.is_none() {
                 progress.first_change_at = Some(now);
@@ -375,18 +317,11 @@ impl SynchronizationEngine {
                 }
             } else if progress.first_change_at.is_some() || !requires_change {
                 if semantic {
-                    semantic_stable_since = if semantic_transition {
-                        Some(now)
-                    } else {
-                        semantic_stable_since.or(Some(now))
-                    };
+                    semantic_stable_since =
+                        if semantic_transition { Some(now) } else { semantic_stable_since.or(Some(now)) };
                 }
                 if visual {
-                    visual_stable_since = if visual_transition {
-                        Some(now)
-                    } else {
-                        visual_stable_since.or(Some(now))
-                    };
+                    visual_stable_since = if visual_transition { Some(now) } else { visual_stable_since.or(Some(now)) };
                 }
             }
 
@@ -401,20 +336,14 @@ impl SynchronizationEngine {
             // stays the policy's timeout, which then answers `timedOut` with that screen.
             if semantic
                 && may_settle
-                && progress
-                    .last_semantic
-                    .as_ref()
-                    .is_some_and(|s| s.readiness != PerceptionReadiness::Ready)
+                && progress.last_semantic.as_ref().is_some_and(|s| s.readiness != PerceptionReadiness::Ready)
             {
                 semantic_stable_since = Some(now);
             }
             let is_quiet = |watched: bool, since: Option<u64>| {
                 !watched || since.is_some_and(|s| now.saturating_sub(s) >= quiet_window)
             };
-            if may_settle
-                && is_quiet(semantic, semantic_stable_since)
-                && is_quiet(visual, visual_stable_since)
-            {
+            if may_settle && is_quiet(semantic, semantic_stable_since) && is_quiet(visual, visual_stable_since) {
                 let ending = Ending::at(SynchronizationTerminal::Settled, now);
                 return result(&wait, progress, ending);
             }
@@ -425,21 +354,14 @@ impl SynchronizationEngine {
             // closed ended the wait one read, ~150 ms, late).
             let read_lead = last_read_nanoseconds / 5 * 4;
             let closes_at = |since: Option<u64>| {
-                since
-                    .map(|s| s.saturating_add(quiet_window))
-                    .filter(|&at| at > now)
-                    .unwrap_or(u64::MAX)
+                since.map(|s| s.saturating_add(quiet_window)).filter(|&at| at > now).unwrap_or(u64::MAX)
             };
-            let quiet_deadline =
-                closes_at(semantic_stable_since).min(closes_at(visual_stable_since));
+            let quiet_deadline = closes_at(semantic_stable_since).min(closes_at(visual_stable_since));
             let lead_start = quiet_deadline.saturating_sub(read_lead);
             // The early read already ran and came back before the window closed (a faster read than
             // the last): the next one waits for the window itself, never back to back.
-            let closing_read = if quiet_deadline == u64::MAX || lead_start <= now {
-                quiet_deadline
-            } else {
-                lead_start
-            };
+            let closing_read =
+                if quiet_deadline == u64::MAX || lead_start <= now { quiet_deadline } else { lead_start };
             let wake = deadline.min(next_poll).min(closing_read);
             if wake > now {
                 clock.sleep_until(wake).await;
@@ -448,18 +370,10 @@ impl SynchronizationEngine {
     }
 }
 
-fn failed(
-    wait: &SignalWait,
-    progress: Progress,
-    error: &TrailError,
-    now: u64,
-) -> SynchronizationResult {
+fn failed(wait: &SignalWait, progress: Progress, error: &TrailError, now: u64) -> SynchronizationResult {
     LOG.debug(
         "synchronization_observation_failed",
-        &[
-            ("mode", LogValue::public(wait.policy.mode.as_str())),
-            ("code", LogValue::public(error.code)),
-        ],
+        &[("mode", LogValue::public(wait.policy.mode.as_str())), ("code", LogValue::public(error.code))],
     );
     let ending = Ending {
         terminal: SynchronizationTerminal::Failed,

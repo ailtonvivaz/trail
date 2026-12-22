@@ -103,10 +103,8 @@ pub(crate) mod optional_milliseconds {
 
     pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<SystemTime>, D::Error> {
         let text = Option::<String>::deserialize(deserializer)?;
-        text.map(|text| {
-            trail_diagnostics::dates::parse(&text).ok_or_else(|| serde::de::Error::custom("invalid date"))
-        })
-        .transpose()
+        text.map(|text| trail_diagnostics::dates::parse(&text).ok_or_else(|| serde::de::Error::custom("invalid date")))
+            .transpose()
     }
 }
 

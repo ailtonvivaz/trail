@@ -192,9 +192,7 @@ impl SdkFixture {
     }
 
     pub fn accept_licenses(&self) {
-        AndroidLicenseStore
-            .accept(&["android-sdk-license", "android-sdk-arm-dbt-license"], &self.sdk)
-            .expect("accept");
+        AndroidLicenseStore.accept(&["android-sdk-license", "android-sdk-arm-dbt-license"], &self.sdk).expect("accept");
     }
 
     /// A complete AVD (`.ini` + folder with `config.ini` naming `system_directory`).

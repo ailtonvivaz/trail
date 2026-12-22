@@ -48,19 +48,8 @@ impl SystemAudioRecordingIntent {
         Self::with_state(false, SystemAudioPermission::NotDetermined, probe)
     }
 
-    pub fn with_state(
-        is_allowed: bool,
-        permission: SystemAudioPermission,
-        probe: SystemAudioProbe,
-    ) -> Self {
-        Self {
-            state: Mutex::new(State {
-                is_allowed,
-                permission,
-            }),
-            signal: ChangeSignal::new(),
-            probe,
-        }
+    pub fn with_state(is_allowed: bool, permission: SystemAudioPermission, probe: SystemAudioProbe) -> Self {
+        Self { state: Mutex::new(State { is_allowed, permission }), signal: ChangeSignal::new(), probe }
     }
 
     /// True once a gesture turned the setting on (or `restore` re-opened it): tap-creating code may
@@ -76,11 +65,7 @@ impl SystemAudioRecordingIntent {
 
     /// The check tap-creating code must pass before it creates a tap.
     pub fn assert_allowed(&self) -> TrailResult<()> {
-        if self.is_allowed() {
-            Ok(())
-        } else {
-            Err(sound_not_requested())
-        }
+        if self.is_allowed() { Ok(()) } else { Err(sound_not_requested()) }
     }
 
     /// The user's gesture: opens the gate and runs an empty tap to trigger the system prompt now.
@@ -96,10 +81,7 @@ impl SystemAudioRecordingIntent {
             }
             Err(error) => {
                 // The probe did not answer: nothing new is known about the permission.
-                LOG.debug(
-                    "system_audio_probe_failed",
-                    &[("error", LogValue::error(&error))],
-                );
+                LOG.debug("system_audio_probe_failed", &[("error", LogValue::error(&error))]);
                 self.permission()
             }
         }
@@ -149,11 +131,8 @@ impl SystemAudioRecordingIntent {
 }
 
 fn sound_not_requested() -> TrailError {
-    TrailError::new(
-        TrailErrorCode::CapabilityUnavailable,
-        "Recording the device's sound is off. Turn it on first.",
-    )
-    .detail("reason", "sound_not_requested")
+    TrailError::new(TrailErrorCode::CapabilityUnavailable, "Recording the device's sound is off. Turn it on first.")
+        .detail("reason", "sound_not_requested")
 }
 
 /// What providers that create taps ask. The daemon binds its intent once at startup; nothing bound
@@ -172,8 +151,6 @@ impl SystemAudioRecordingEnvironment {
     }
 
     pub fn assert_allowed() -> TrailResult<()> {
-        Self::current()
-            .ok_or_else(sound_not_requested)?
-            .assert_allowed()
+        Self::current().ok_or_else(sound_not_requested)?.assert_allowed()
     }
 }

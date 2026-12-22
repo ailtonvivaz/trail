@@ -29,10 +29,7 @@ pub fn exact_match(candidate: Option<&str>, query: &str) -> bool {
 pub fn tolerant_key(text: &str) -> String {
     let visible: String = text.chars().filter(|&c| !is_private_use(c)).collect();
     // Lowercased scalar by scalar: no positional rules such as the Greek final sigma.
-    let lowercased: String = composed(trimmed(&visible))
-        .chars()
-        .flat_map(char::to_lowercase)
-        .collect();
+    let lowercased: String = composed(trimmed(&visible)).chars().flat_map(char::to_lowercase).collect();
     composed(&lowercased)
 }
 

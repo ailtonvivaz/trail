@@ -30,9 +30,7 @@ impl Matches<'_> {
 
     pub(crate) fn all(&self, key: &str) -> Vec<&str> {
         match self.parsed.get(key) {
-            Some(parsed) if !parsed.values.is_empty() => {
-                parsed.values.iter().map(String::as_str).collect()
-            }
+            Some(parsed) if !parsed.values.is_empty() => parsed.values.iter().map(String::as_str).collect(),
             _ => self.default_of(key).into_iter().collect(),
         }
     }
@@ -90,10 +88,7 @@ impl Matches<'_> {
 
 /// Reads one command's arguments from the line without consuming it: returns the values and the
 /// positions they used.
-fn lenient<'a>(
-    args: &'a [Arg],
-    split: &Split,
-) -> Result<(Matches<'a>, Vec<Index>, Split), ParseError> {
+fn lenient<'a>(args: &'a [Arg], split: &Split) -> Result<(Matches<'a>, Vec<Index>, Split), ParseError> {
     let find = |name: &Name| args.iter().find(|a| a.names.contains(name));
     let mut input = split.clone();
     let mut matches = Matches { args, parsed: HashMap::new() };
@@ -119,10 +114,7 @@ fn lenient<'a>(
                             Some(long) => Name::Long(long.to_owned()),
                             None => Name::LongSingleDash(typed.trim_start_matches('-').to_owned()),
                         };
-                        ParseError::MissingValueOrUnknownComposite {
-                            short: name.clone(),
-                            composite,
-                        }
+                        ParseError::MissingValueOrUnknownComposite { short: name.clone(), composite }
                     } else {
                         ParseError::MissingValue(name.clone())
                     }
@@ -206,9 +198,7 @@ fn positionals(
             }
         }
     }
-    let catch_all = args
-        .iter()
-        .find(|a| a.kind == ArgKind::Positional && a.parsing == Parsing::AllUnrecognized);
+    let catch_all = args.iter().find(|a| a.kind == ArgKind::Positional && a.parsing == Parsing::AllUnrecognized);
     if let Some(arg) = catch_all {
         for (index, element) in stack {
             captured.elements.push((*index, element.clone()));
@@ -244,11 +234,7 @@ impl<T> From<ParseError> for Stop<'_, T> {
 }
 
 /// `--help`, `--help-hidden`, `--experimental-dump-help` and `--version` win over other errors.
-fn built_ins<'a, T>(
-    stack: &[&'a Command<T>],
-    split: &Split,
-    requires_solo: bool,
-) -> Result<(), Stop<'a, T>> {
+fn built_ins<'a, T>(stack: &[&'a Command<T>], split: &Split, requires_solo: bool) -> Result<(), Stop<'a, T>> {
     if requires_solo {
         let Some((first, _)) = split.elements.first() else { return Ok(()) };
         if split.elements.iter().any(|(i, _)| i.input != first.input) {
@@ -274,10 +260,7 @@ fn built_ins<'a, T>(
     }
 }
 
-fn descend<'a, T>(
-    stack: &mut Vec<&'a Command<T>>,
-    split: &mut Split,
-) -> Result<Option<T>, Stop<'a, T>> {
+fn descend<'a, T>(stack: &mut Vec<&'a Command<T>>, split: &mut Split) -> Result<Option<T>, Stop<'a, T>> {
     loop {
         let node: &'a Command<T> = stack[stack.len() - 1];
         let (matches, used, captured) = lenient(&node.args, split)?;
@@ -329,15 +312,10 @@ fn help_command<'a, T>(root: &'a Command<T>, arguments: &[String]) -> Request<'a
     Request::Help { stack, hidden: false }
 }
 
-pub(crate) fn parse<'a, T>(
-    root: &'a Command<T>,
-    arguments: &[String],
-) -> Result<Request<'a, T>, Refusal<'a, T>> {
+pub(crate) fn parse<'a, T>(root: &'a Command<T>, arguments: &[String]) -> Result<Request<'a, T>, Refusal<'a, T>> {
     let mut stack = vec![root];
-    let mut split = Split::new(arguments).map_err(|invalid| Refusal {
-        stack: vec![root],
-        error: ParseError::InvalidOption(invalid.0),
-    })?;
+    let mut split = Split::new(arguments)
+        .map_err(|invalid| Refusal { stack: vec![root], error: ParseError::InvalidOption(invalid.0) })?;
 
     // `help` is a command of the root that no definition lists.
     if root.child("help").is_none()

@@ -42,21 +42,11 @@ fn document(
 }
 
 fn payload(nodes: Vec<AccessibilityNode>, application: Option<&str>) -> AccessibilityTreePayload {
-    AccessibilityTreePayload::new(
-        screen(),
-        nodes,
-        application.map(str::to_owned),
-        None,
-        None,
-    )
-    .unwrap()
+    AccessibilityTreePayload::new(screen(), nodes, application.map(str::to_owned), None, None).unwrap()
 }
 
 fn labeled(index: usize, parent: Option<usize>, depth: usize, role: &str, label: &str) -> AccessibilityNodeInit {
-    AccessibilityNodeInit {
-        label: text(label),
-        ..init(index, parent, depth, role)
-    }
+    AccessibilityNodeInit { label: text(label), ..init(index, parent, depth, role) }
 }
 
 fn framed(mut source: AccessibilityNodeInit, x: f64, y: f64, width: f64, height: f64) -> AccessibilityNode {
@@ -68,21 +58,12 @@ fn app_root(label: &str) -> AccessibilityNode {
     framed(labeled(0, None, 0, "AXApplication", label), 0.0, 0.0, 402.0, 874.0)
 }
 
-fn element<'a>(
-    document: &'a AccessibilityTreeDocument,
-    id: &str,
-) -> &'a AccessibilityTreeElement {
-    flatten(&document.elements)
-        .into_iter()
-        .find(|element| element.id == id)
-        .unwrap()
+fn element<'a>(document: &'a AccessibilityTreeDocument, id: &str) -> &'a AccessibilityTreeElement {
+    flatten(&document.elements).into_iter().find(|element| element.id == id).unwrap()
 }
 
 fn ids(document: &AccessibilityTreeDocument) -> Vec<String> {
-    flatten(&document.elements)
-        .into_iter()
-        .map(|element| element.id.clone())
-        .collect()
+    flatten(&document.elements).into_iter().map(|element| element.id.clone()).collect()
 }
 
 /// Application > group > group > group > [text field, button, static text]: the React Native
@@ -95,10 +76,7 @@ fn ios_login_payload() -> AccessibilityTreePayload {
         placeholder: text("000.000.000-00"),
         ..init(4, Some(3), 4, "AXTextField")
     };
-    let button = AccessibilityNodeInit {
-        traits_raw: Some(1),
-        ..labeled(5, Some(3), 4, "AXButton", "Entrar")
-    };
+    let button = AccessibilityNodeInit { traits_raw: Some(1), ..labeled(5, Some(3), 4, "AXButton", "Entrar") };
     payload(
         vec![
             app_root("Example App"),
@@ -132,10 +110,7 @@ fn android_payload() -> AccessibilityTreePayload {
                 label: text("12:30"),
                 ..android(1, Some(0), 1, "StaticText", "android.widget.TextView", system)
             }),
-            node(AccessibilityNodeInit {
-                label: text("Sample"),
-                ..android(2, None, 0, "FrameLayout", frame, sample)
-            }),
+            node(AccessibilityNodeInit { label: text("Sample"), ..android(2, None, 0, "FrameLayout", frame, sample) }),
             node(AccessibilityNodeInit {
                 label: text("Entrar"),
                 ..android(3, Some(2), 1, "Button", "android.widget.Button", sample)
@@ -192,17 +167,11 @@ fn ios_traits_merge_flags_and_named_bits() {
         heading: Some(false),
         ..labeled(1, Some(0), 1, "AXButton", "Go")
     };
-    let payload = payload(
-        vec![node(labeled(0, None, 0, "AXApplication", "App")), node(button)],
-        None,
-    );
+    let payload = payload(vec![node(labeled(0, None, 0, "AXApplication", "App")), node(button)], None);
     let standard = document(&payload, IosSimulator, Standard, &[]);
     let full = document(&payload, IosSimulator, Full, &[]);
     assert_eq!(element(&standard, "e1").traits, ["selected", "disabled", "button"]);
-    assert_eq!(
-        element(&full, "e1").traits,
-        ["selected", "disabled", "button", "scrollable", "bit63"]
-    );
+    assert_eq!(element(&full, "e1").traits, ["selected", "disabled", "button", "scrollable", "bit63"]);
     assert_eq!(element(&full, "e1").native_role.as_deref(), Some("AXButton"));
     assert_eq!(element(&standard, "e1").native_role, None);
 
@@ -216,10 +185,7 @@ fn ios_traits_merge_flags_and_named_bits() {
 
 #[test]
 fn ios_group_with_only_a_button_trait_is_a_button_and_a_stop() {
-    let group = AccessibilityNodeInit {
-        traits_raw: Some(1),
-        ..init(1, Some(0), 1, "AXGroup")
-    };
+    let group = AccessibilityNodeInit { traits_raw: Some(1), ..init(1, Some(0), 1, "AXGroup") };
     let toggle = AccessibilityNodeInit {
         subrole: text("AXSwitch"),
         value: text("1"),
@@ -227,14 +193,7 @@ fn ios_group_with_only_a_button_trait_is_a_button_and_a_stop() {
         checked: Some(true),
         ..labeled(2, Some(0), 1, "AXCheckBox", "Wi-Fi")
     };
-    let payload = payload(
-        vec![
-            node(labeled(0, None, 0, "AXApplication", "App")),
-            node(group),
-            node(toggle),
-        ],
-        None,
-    );
+    let payload = payload(vec![node(labeled(0, None, 0, "AXApplication", "App")), node(group), node(toggle)], None);
     let doc = document(&payload, IosSimulator, Standard, &[]);
     let elements = flatten(&doc.elements);
     assert_eq!(elements[1].role, Role::Button);
@@ -245,12 +204,10 @@ fn ios_group_with_only_a_button_trait_is_a_button_and_a_stop() {
 
 #[test]
 fn ios_tab_bar_item_is_a_tab_and_repeated_role_descriptions_leave_standard() {
-    let described = |index, parent, depth, role: &str, label: Option<&str>, description: &str| {
-        AccessibilityNodeInit {
-            label: label.map(str::to_owned),
-            role_description: text(description),
-            ..init(index, Some(parent), depth, role)
-        }
+    let described = |index, parent, depth, role: &str, label: Option<&str>, description: &str| AccessibilityNodeInit {
+        label: label.map(str::to_owned),
+        role_description: text(description),
+        ..init(index, Some(parent), depth, role)
     };
     let root = AccessibilityNodeInit {
         role_description: text("application"),
@@ -271,10 +228,7 @@ fn ios_tab_bar_item_is_a_tab_and_repeated_role_descriptions_leave_standard() {
         ..described(4, 0, 1, "AXSearchField", None, "search text field")
     };
     // A keyboard key: AXButton with keyboardKey (bit 5) and playsSound (bit 4).
-    let key = AccessibilityNodeInit {
-        traits_raw: Some(IOS_KEY),
-        ..labeled(7, Some(0), 1, "AXButton", "q")
-    };
+    let key = AccessibilityNodeInit { traits_raw: Some(IOS_KEY), ..labeled(7, Some(0), 1, "AXButton", "q") };
     let payload = payload(
         vec![
             node(root),
@@ -296,17 +250,13 @@ fn ios_tab_bar_item_is_a_tab_and_repeated_role_descriptions_leave_standard() {
     let standard = document(&payload, IosSimulator, Standard, &[Keyboard]);
     assert_eq!(element(&standard, "e1").role, Role::Tab);
     assert_eq!(ids(&standard), ["e0", "e1", "e2", "e3", "e4", "e6", "e7"]);
-    let descriptions: Vec<Option<&str>> = flatten(&standard.elements)
-        .into_iter()
-        .map(|element| element.role_description.as_deref())
-        .collect();
+    let descriptions: Vec<Option<&str>> =
+        flatten(&standard.elements).into_iter().map(|element| element.role_description.as_deref()).collect();
     assert_eq!(descriptions, [None, None, None, Some("seat"), None, None, None]);
     assert_eq!(element(&standard, "e7").role, Role::Key);
     let full = document(&payload, IosSimulator, Full, &[Keyboard]);
-    let descriptions: Vec<Option<&str>> = flatten(&full.elements)
-        .into_iter()
-        .map(|element| element.role_description.as_deref())
-        .collect();
+    let descriptions: Vec<Option<&str>> =
+        flatten(&full.elements).into_iter().map(|element| element.role_description.as_deref()).collect();
     assert_eq!(
         descriptions,
         [
@@ -324,10 +274,7 @@ fn ios_tab_bar_item_is_a_tab_and_repeated_role_descriptions_leave_standard() {
 
 #[test]
 fn standard_keeps_what_is_on_screen() {
-    let list = AccessibilityNodeInit {
-        identifier: text("list"),
-        ..init(1, Some(0), 1, "AXGroup")
-    };
+    let list = AccessibilityNodeInit { identifier: text("list"), ..init(1, Some(0), 1, "AXGroup") };
     let payload = payload(
         vec![
             app_root("Example App"),
@@ -345,10 +292,8 @@ fn standard_keeps_what_is_on_screen() {
     let standard = document(&payload, IosSimulator, Standard, &[]);
     assert_eq!(ids(&standard), ["e0", "e1", "e2", "e5"]);
     assert_eq!(standard.offscreen_elements, Some(2));
-    let order: Vec<usize> = flatten(&standard.elements)
-        .into_iter()
-        .filter_map(|element| element.reading_order)
-        .collect();
+    let order: Vec<usize> =
+        flatten(&standard.elements).into_iter().filter_map(|element| element.reading_order).collect();
     assert_eq!(order, [1, 2]);
     // The offscreen layer keeps the scrolled-away rows and says where they lie.
     let full = document(&payload, IosSimulator, Full, &[Offscreen]);
@@ -363,22 +308,15 @@ fn standard_keeps_what_is_on_screen() {
     assert_eq!(element(&full, "e2").offscreen, None);
     assert_eq!(full.layers, Some(vec![Offscreen]));
     // detail=full alone does not bring them: the layer does.
-    assert_eq!(
-        document(&payload, IosSimulator, Full, &[]).offscreen_elements,
-        Some(2)
-    );
+    assert_eq!(document(&payload, IosSimulator, Full, &[]).offscreen_elements, Some(2));
 }
 
 #[test]
 fn a_covered_control_names_its_cover() {
-    let search = AccessibilityNodeInit {
-        identifier: text("btn_search"),
-        ..labeled(1, Some(0), 1, "AXButton", "Buscar")
-    };
-    let tab = AccessibilityNodeInit {
-        subrole: text("AXTabButton"),
-        ..labeled(3, Some(0), 1, "AXRadioButton", "Buscar")
-    };
+    let search =
+        AccessibilityNodeInit { identifier: text("btn_search"), ..labeled(1, Some(0), 1, "AXButton", "Buscar") };
+    let tab =
+        AccessibilityNodeInit { subrole: text("AXTabButton"), ..labeled(3, Some(0), 1, "AXRadioButton", "Buscar") };
     let payload = payload(
         vec![
             app_root("Example App"),
@@ -408,10 +346,8 @@ fn tab_node(index: usize, parent: usize, depth: usize, label: &str, x: f64, widt
 
 #[test]
 fn a_button_in_the_gap_between_tabs_is_covered_by_the_bar() {
-    let search = AccessibilityNodeInit {
-        identifier: text("btn_search"),
-        ..labeled(1, Some(0), 1, "AXButton", "Buscar")
-    };
+    let search =
+        AccessibilityNodeInit { identifier: text("btn_search"), ..labeled(1, Some(0), 1, "AXButton", "Buscar") };
     let payload = payload(
         vec![
             app_root("Example App"),
@@ -466,18 +402,12 @@ fn a_bar_item_reported_as_button_is_part_of_the_bar() {
 }
 
 fn number_field() -> AccessibilityNode {
-    let field = AccessibilityNodeInit {
-        identifier: text("inpt_number"),
-        ..init(1, Some(0), 1, "AXTextField")
-    };
+    let field = AccessibilityNodeInit { identifier: text("inpt_number"), ..init(1, Some(0), 1, "AXTextField") };
     framed(field, 16.0, 640.0, 370.0, 44.0)
 }
 
 fn keyboard_key(index: usize, parent: usize, depth: usize, label: &str) -> AccessibilityNodeInit {
-    AccessibilityNodeInit {
-        traits_raw: Some(IOS_KEY),
-        ..labeled(index, Some(parent), depth, "AXButton", label)
-    }
+    AccessibilityNodeInit { traits_raw: Some(IOS_KEY), ..labeled(index, Some(parent), depth, "AXButton", label) }
 }
 
 #[test]
@@ -528,9 +458,7 @@ fn unnamed_keyboard_parts_leave_with_it() {
     // Suggestion buttons and the area under the keys hang from the application with no name;
     // "Concluído" is the app's own bar above the keyboard, "Linha" a named row of the app the
     // keyboard hides, and the unnamed card ends above it.
-    let key = |index, x, y| {
-        framed(keyboard_key(index, 0, 1, "q"), x, y, 36.0, 46.0)
-    };
+    let key = |index, x, y| framed(keyboard_key(index, 0, 1, "q"), x, y, 36.0, 46.0);
     let nodes = vec![
         app_root("Sample"),
         framed(labeled(1, Some(0), 1, "AXButton", "Concluído"), 300.0, 500.0, 90.0, 44.0),
@@ -542,14 +470,9 @@ fn unnamed_keyboard_parts_leave_with_it() {
         key(7, 362.0, 600.0),
         key(8, 100.0, 780.0),
     ];
-    let identified = AccessibilityTreePayload::new(
-        screen(),
-        nodes.clone(),
-        None,
-        None,
-        Some(rect(0.0, 546.0, 402.0, 328.0)),
-    )
-    .unwrap();
+    let identified =
+        AccessibilityTreePayload::new(screen(), nodes.clone(), None, None, Some(rect(0.0, 546.0, 402.0, 328.0)))
+            .unwrap();
     let lean = document(&identified, IosSimulator, Full, &[]);
     assert_eq!(ids(&lean), ["e0", "e1", "e4", "e5"]);
     assert_eq!(lean.keyboard_elements, Some(5));
@@ -583,10 +506,8 @@ fn a_system_surface_with_a_control_stays() {
         Some(sample),
     );
     let lean = document(&payload, AndroidEmulator, Standard, &[]);
-    let labels: Vec<&str> = flatten(&lean.elements)
-        .into_iter()
-        .filter_map(|element| element.label.as_deref())
-        .collect();
+    let labels: Vec<&str> =
+        flatten(&lean.elements).into_iter().filter_map(|element| element.label.as_deref()).collect();
     assert_eq!(labels, ["Start now", "Sample"]);
     assert_eq!(lean.system_elements, Some(2));
 }
@@ -630,10 +551,7 @@ fn application_filter_removes_other_apps_and_counts() {
     assert_eq!(doc.element_count, 3);
     let roots: Vec<&str> = doc.elements.iter().map(|element| element.id.as_str()).collect();
     assert_eq!(roots, ["e2"]);
-    let order: Vec<Option<usize>> = flatten(&doc.elements)
-        .into_iter()
-        .map(|element| element.reading_order)
-        .collect();
+    let order: Vec<Option<usize>> = flatten(&doc.elements).into_iter().map(|element| element.reading_order).collect();
     assert_eq!(order, [Some(1), Some(2), Some(3)]);
 }
 
@@ -648,11 +566,9 @@ fn android_without_heading_does_not_claim_it_observed() {
 
 #[test]
 fn frames_are_viewport_relative_with_four_decimals() {
-    let normalized = AccessibilityTreeBuilder::normalized(
-        &rect(16.6666, 900.0, 368.3333, 44.3333),
-        &rect(0.0, 0.0, 402.0, 874.0),
-    )
-    .unwrap();
+    let normalized =
+        AccessibilityTreeBuilder::normalized(&rect(16.6666, 900.0, 368.3333, 44.3333), &rect(0.0, 0.0, 402.0, 874.0))
+            .unwrap();
     assert_eq!(normalized.x, 0.0415);
     assert_eq!(normalized.y, 1.0297);
     assert_eq!(normalized.width, 0.9163);
@@ -676,8 +592,7 @@ fn json_leaves_out_nil_empty_and_default_keys() {
 
     // The full document also carries the screen geometry, and reads back.
     let full = document(&ios_login_payload(), IosSimulator, Full, &[]);
-    let decoded: AccessibilityTreeDocument =
-        serde_json::from_str(&serde_json::to_string(&full).unwrap()).unwrap();
+    let decoded: AccessibilityTreeDocument = serde_json::from_str(&serde_json::to_string(&full).unwrap()).unwrap();
     assert_eq!(decoded, full);
 }
 
@@ -691,18 +606,13 @@ fn truncation_reason_crosses_to_the_document() {
         None,
     )
     .unwrap();
-    assert_eq!(
-        document(&payload, IosSimulator, Standard, &[]).truncation.as_deref(),
-        Some("node_limit")
-    );
+    assert_eq!(document(&payload, IosSimulator, Standard, &[]).truncation.as_deref(), Some("node_limit"));
 }
 
 #[test]
 fn application_filter_must_be_a_bounded_identifier() {
     for filter in [String::new(), "a".repeat(256)] {
-        assert!(
-            AccessibilityTreeOptions::new(Standard, Some(filter), HashSet::new()).is_err()
-        );
+        assert!(AccessibilityTreeOptions::new(Standard, Some(filter), HashSet::new()).is_err());
     }
 }
 
@@ -717,10 +627,7 @@ fn the_android_input_method_window_is_the_keyboard() {
         source.frame_in_screen_points = Some(frame);
         node(source)
     };
-    let field = AccessibilityNodeInit {
-        focused: Some(true),
-        ..labeled(0, None, 0, "TextField", "Search settings")
-    };
+    let field = AccessibilityNodeInit { focused: Some(true), ..labeled(0, None, 0, "TextField", "Search settings") };
     let nodes = vec![
         keyboard_node(field, settings, "android.widget.EditText", rect(0.0, 40.0, 412.0, 56.0)),
         keyboard_node(
@@ -729,12 +636,7 @@ fn the_android_input_method_window_is_the_keyboard() {
             "android.widget.FrameLayout",
             rect(0.0, 600.0, 412.0, 315.0),
         ),
-        keyboard_node(
-            labeled(2, Some(1), 1, "View", "q"),
-            ime,
-            "android.view.View",
-            rect(0.0, 700.0, 41.0, 56.0),
-        ),
+        keyboard_node(labeled(2, Some(1), 1, "View", "q"), ime, "android.view.View", rect(0.0, 700.0, 41.0, 56.0)),
         keyboard_node(
             labeled(3, Some(1), 1, "View", "Use voice typing"),
             ime,
@@ -742,20 +644,11 @@ fn the_android_input_method_window_is_the_keyboard() {
             rect(360.0, 610.0, 48.0, 48.0),
         ),
     ];
-    let payload = AccessibilityTreePayload::new(
-        geometry(412.0, 915.0, 2.625),
-        nodes,
-        text(settings),
-        None,
-        None,
-    )
-    .unwrap();
+    let payload =
+        AccessibilityTreePayload::new(geometry(412.0, 915.0, 2.625), nodes, text(settings), None, None).unwrap();
 
     let labels = |doc: &AccessibilityTreeDocument| -> Vec<String> {
-        flatten(&doc.elements)
-            .into_iter()
-            .filter_map(|element| element.label.clone())
-            .collect()
+        flatten(&doc.elements).into_iter().filter_map(|element| element.label.clone()).collect()
     };
     let lean = document(&payload, AndroidEmulator, Standard, &[]);
     assert_eq!(labels(&lean), ["Search settings"]);
@@ -763,10 +656,7 @@ fn the_android_input_method_window_is_the_keyboard() {
 
     let full = document(&payload, AndroidEmulator, Full, &[Keyboard]);
     assert_eq!(labels(&full), ["Search settings", "q", "Use voice typing"]);
-    let unnamed = flatten(&full.elements)
-        .into_iter()
-        .find(|element| element.label.is_none())
-        .unwrap();
+    let unnamed = flatten(&full.elements).into_iter().find(|element| element.label.is_none()).unwrap();
     assert_eq!(unnamed.role, Role::Keyboard);
 }
 
@@ -783,13 +673,7 @@ fn an_app_view_named_keyboard_stays_content() {
         geometry(412.0, 915.0, 2.625),
         vec![
             owned(init(0, None, 0, "Keyboard"), "com.bank.pin.Keyboard", 600.0, 412.0, 315.0),
-            owned(
-                labeled(1, Some(0), 1, "Button", "1"),
-                "android.widget.Button",
-                700.0,
-                137.0,
-                56.0,
-            ),
+            owned(labeled(1, Some(0), 1, "Button", "1"), "android.widget.Button", 700.0, 137.0, 56.0),
         ],
         text("com.bank"),
         None,
@@ -797,10 +681,8 @@ fn an_app_view_named_keyboard_stays_content() {
     )
     .unwrap();
     let lean = document(&payload, AndroidEmulator, Standard, &[]);
-    let labels: Vec<&str> = flatten(&lean.elements)
-        .into_iter()
-        .filter_map(|element| element.label.as_deref())
-        .collect();
+    let labels: Vec<&str> =
+        flatten(&lean.elements).into_iter().filter_map(|element| element.label.as_deref()).collect();
     assert_eq!(labels, ["1"]);
     assert_eq!(lean.keyboard_elements, None);
 }

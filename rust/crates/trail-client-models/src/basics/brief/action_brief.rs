@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{ElementStateBrief, ScreenBrief, ScrollMovement, SynchronizationBrief};
 use crate::basics::{
-    ActionReceipt, ElementMatchKind, InputOutcome, PerceptionFormat, SynchronizationMode,
-    SynchronizationTerminal, TrailClientErrorCode, TypedFieldReading,
+    ActionReceipt, ElementMatchKind, InputOutcome, PerceptionFormat, SynchronizationMode, SynchronizationTerminal,
+    TrailClientErrorCode, TypedFieldReading,
 };
 
 /// What the field holds after a `type` or `fill`, as read: never compared with the text sent, since
@@ -21,11 +21,7 @@ pub struct FieldBrief {
 
 impl FieldBrief {
     pub fn new(value: Option<String>, secure: bool, clipped: bool) -> Self {
-        Self {
-            value,
-            secure: secure.then_some(true),
-            clipped: clipped.then_some(true),
-        }
+        Self { value, secure: secure.then_some(true), clipped: clipped.then_some(true) }
     }
 }
 
@@ -92,8 +88,7 @@ impl ActionBrief {
         if let Some(brief) = brief {
             // A wait that failed did not observe the screen after the action: whether it changed is
             // unknown, and `unchanged` would be a claim nobody checked.
-            result.changed =
-                (brief.terminal != SynchronizationTerminal::Failed).then_some(brief.changed);
+            result.changed = (brief.terminal != SynchronizationTerminal::Failed).then_some(brief.changed);
             result.terminal = Some(brief.terminal);
             result.failure_code = brief.failure_code;
             result.screen = brief.screen;

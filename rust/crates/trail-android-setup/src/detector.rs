@@ -206,11 +206,11 @@ impl AndroidSetupDetector {
         // second download.
         let host_adb = if sdk_has_tools { AndroidAdbPresence::None } else { (self.adb)().await };
         let tools_installed = sdk_has_tools || host_adb != AndroidAdbPresence::None;
-        let emulator_installed = exists("emulator/source.properties")
-            || emulator_folder.join(self.host.executable("emulator")).exists();
+        let emulator_installed =
+            exists("emulator/source.properties") || emulator_folder.join(self.host.executable("emulator")).exists();
         let image_folder = self.image_folder(target_api_level);
-        let target_image_installed = exists(&format!("{image_folder}/source.properties"))
-            || exists(&format!("{image_folder}/system.img"));
+        let target_image_installed =
+            exists(&format!("{image_folder}/source.properties")) || exists(&format!("{image_folder}/system.img"));
 
         let avd = if adding.is_none() { self.usable_avd(requested_api_level, &sdk) } else { None };
         let effective_api_level = avd.as_ref().map_or(target_api_level, |avd| avd.api_level);
@@ -236,8 +236,8 @@ impl AndroidSetupDetector {
             manifest.and_then(|manifest| manifest.latest(&image_component.package_path(self.host), self.host)),
         );
         let current = emulator_revision.as_deref().and_then(AndroidRepositoryRevision::parse);
-        let emulator_outdated = emulator_installed
-            && matches!((minimum, current), (Some(minimum), Some(current)) if current < minimum);
+        let emulator_outdated =
+            emulator_installed && matches!((minimum, current), (Some(minimum), Some(current)) if current < minimum);
 
         // What the plan installs, in order.
         let mut components = Vec::new();
@@ -349,11 +349,9 @@ impl AndroidSetupDetector {
         let mut levels: BTreeSet<u32> = manifest
             .into_iter()
             .flat_map(|manifest| &manifest.packages)
-            .filter_map(|package| {
-                match AndroidSetupComponent::from_package_path(&package.path, self.host) {
-                    Some(AndroidSetupComponent::SystemImage { api_level }) => Some(api_level),
-                    _ => None,
-                }
+            .filter_map(|package| match AndroidSetupComponent::from_package_path(&package.path, self.host) {
+                Some(AndroidSetupComponent::SystemImage { api_level }) => Some(api_level),
+                _ => None,
             })
             .collect();
         let images = sdk.join("system-images");
@@ -410,9 +408,8 @@ impl AndroidSetupDetector {
                 .map(|archive| archive.size_bytes);
             let peak = size.map(|size| {
                 let extracted = size.saturating_mul(component.extracted_factor_tenths()) / 10;
-                let peak = [size, extracted, Self::DISK_MARGIN_BYTES]
-                    .into_iter()
-                    .fold(extracted_so_far, i64::saturating_add);
+                let peak =
+                    [size, extracted, Self::DISK_MARGIN_BYTES].into_iter().fold(extracted_so_far, i64::saturating_add);
                 extracted_so_far = extracted_so_far.saturating_add(extracted);
                 peak
             });
@@ -516,7 +513,8 @@ impl AndroidSetupDetector {
             if best.as_ref().is_some_and(|current| current.api_level >= api_level) {
                 continue;
             }
-            best = Some(UsableAvd { name: name.to_owned(), profile: values.remove("hw.device.name"), api_level, image });
+            best =
+                Some(UsableAvd { name: name.to_owned(), profile: values.remove("hw.device.name"), api_level, image });
         }
         best
     }
@@ -551,9 +549,8 @@ fn minimum_emulator(
         let required = properties.dependencies().into_iter().find(|dependency| dependency.path == "emulator")?;
         AndroidRepositoryRevision::parse(&required.revision?)
     });
-    installed.or_else(|| {
-        image_package?.dependencies.iter().find(|dependency| dependency.path == "emulator")?.min_revision
-    })
+    installed
+        .or_else(|| image_package?.dependencies.iter().find(|dependency| dependency.path == "emulator")?.min_revision)
 }
 
 fn avd_api_level(image: &Path, config: &str, pointer: &Path) -> Option<u32> {

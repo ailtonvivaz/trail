@@ -16,7 +16,37 @@ use trail_api as api;
 use trail_client::installation::TrailProductVersion;
 use trail_client::{DaemonStatus, RunningDaemon, ScreenGate, TrailActionBatchStep, TrailClientResult, TrailObserved};
 use trail_client_models::{
-    AccessibilityHitTestResult, AccessibilityServiceRestartResult, AccessibilitySettingMutationResult, AccessibilitySettingState, AccessibilitySettingsResult, AccessibilityTreeResult, ActionReceipt, AppDataContentResult, AppDataSourceList, AppDataTableResult, AppPermissionsResult, ApplicationContextSnapshot, ApplicationDetails, ApplicationExport, ApplicationIconResult, ApplicationLaunchOptions, ApplicationList, ApplicationOperationReceipt, BiometricEnrollmentResult, BiometricMatchResult, BiometricPromptResult, CameraActivationConfirmationResult, CameraCodesResult, CameraDescriptionResult, CameraMutationResult, CameraPreviewResult, CameraRuntimeHealthResult, CameraSourceSelection, CaptureDeleteResult, CaptureExportOptions, CaptureExportResult, CaptureImportResult, CaptureListResult, CaptureReference, CaptureResult, ClipboardReadResult, ClipboardWriteResult, CrashDeleteResult, CrashDeletion, CrashExportResult, CrashListQuery, CrashListResult, CrashReadResult, DaemonHealth, DaemonShutdownResult, DeviceDeleteReceipt, DeviceFoldChangeResult, DeviceFoldResult, DeviceFoldTarget, DeviceForgetReceipt, DeviceList, DeviceModelDescriptor, DeviceOrientationChangeResult, DevicePresentationResult, DeviceRestartReceipt, DeviceRotationLockResult, DeviceShellFrameDiagnosisReport, DeviceShellFrameRepairReport, DeviceStartReceipt, DeviceStopReceipt, DeviceTakeOverReceipt, DeviceUseReceipt, DeviceUseReleaseReceipt, ElementWaitCondition, HostCameraCatalogResult, HostReadinessReport, InputAction, InputCompletionPolicy, LocationCoordinates, LocationMutationResult, LocationPlace, LocationPlacesSnapshot, LocationReadbackResult, LocationSearchResult, LocationTripDestination, LocationTripStatus, LogArchiveExport, LogBackfillResult, MicrophoneDriverState, MicrophoneInputLevel, MicrophonePreset, MicrophonePresetCollection, MicrophoneSelection, MicrophoneState, NetworkBodyReadResult, NetworkCondition, NetworkConditionState, NetworkFlowQueryFilter, NetworkFlowQueryResult, NetworkHARExportResult, NetworkProxyClearResult, NetworkProxyConfiguration, NetworkProxyProbeResult, NetworkTrafficState, NormalizedPoint, ObservationReference, PerceptionSnapshot, PerformanceSample, PermissionKind, PhysicalDeviceConnectionResult, PhysicalDevicePairing, PhysicalDevicePairingTicket, PhysicalDevicePreferences, ProtectedScreenResult, ReactNativeStatus, RegionalChangeResult, RegionalChanges, RegionalSettingsResult, SavedDeepLinkCollection, SavedDeepLinkDeletion, ScreenCapture, ScreenInfo, ScreenReaderCommandResult, ScreenReaderCursorTarget, ScreenReaderReadResult, ScreenReaderStateResult, ScreenReaderUtterance, ScrollRequest, ScrollResult, SessionList, SessionProbeResult, SynchronizationWaitResult, ToolCapabilityReport, TrailActionBatchDetail, TrailActionBatchResult, TrailCaptureSettings, TrailElementAssertion, TrailNetworkSharingChange, TrailNetworkSharingInvitation, TrailNetworkSharingStatus, TrailPlatformSetupJob, TrailPlatformSetupLicenseText, TrailPlatformSetupSnapshot, TrailQuitSettings, TrailRemoteAccessStatus, TrailScenarioRunResult, TrailScenarioRunSelector, TrailScenarioRunStart, TrailScenarioValidation, TrailSimulatorMeasurement, TrailSimulatorProfile, TrailSimulatorProfileCatalog, TrailSimulatorProfileChange, TrailToolset, TrailToolsetSettings,
+    AccessibilityHitTestResult, AccessibilityServiceRestartResult, AccessibilitySettingMutationResult,
+    AccessibilitySettingState, AccessibilitySettingsResult, AccessibilityTreeResult, ActionReceipt,
+    AppDataContentResult, AppDataSourceList, AppDataTableResult, AppPermissionsResult, ApplicationContextSnapshot,
+    ApplicationDetails, ApplicationExport, ApplicationIconResult, ApplicationLaunchOptions, ApplicationList,
+    ApplicationOperationReceipt, BiometricEnrollmentResult, BiometricMatchResult, BiometricPromptResult,
+    CameraActivationConfirmationResult, CameraCodesResult, CameraDescriptionResult, CameraMutationResult,
+    CameraPreviewResult, CameraRuntimeHealthResult, CameraSourceSelection, CaptureDeleteResult, CaptureExportOptions,
+    CaptureExportResult, CaptureImportResult, CaptureListResult, CaptureReference, CaptureResult, ClipboardReadResult,
+    ClipboardWriteResult, CrashDeleteResult, CrashDeletion, CrashExportResult, CrashListQuery, CrashListResult,
+    CrashReadResult, DaemonHealth, DaemonShutdownResult, DeviceDeleteReceipt, DeviceFoldChangeResult, DeviceFoldResult,
+    DeviceFoldTarget, DeviceForgetReceipt, DeviceList, DeviceModelDescriptor, DeviceOrientationChangeResult,
+    DevicePresentationResult, DeviceRestartReceipt, DeviceRotationLockResult, DeviceShellFrameDiagnosisReport,
+    DeviceShellFrameRepairReport, DeviceStartReceipt, DeviceStopReceipt, DeviceTakeOverReceipt, DeviceUseReceipt,
+    DeviceUseReleaseReceipt, ElementWaitCondition, HostCameraCatalogResult, HostReadinessReport, InputAction,
+    InputCompletionPolicy, LocationCoordinates, LocationMutationResult, LocationPlace, LocationPlacesSnapshot,
+    LocationReadbackResult, LocationSearchResult, LocationTripDestination, LocationTripStatus, LogArchiveExport,
+    LogBackfillResult, MicrophoneDriverState, MicrophoneInputLevel, MicrophonePreset, MicrophonePresetCollection,
+    MicrophoneSelection, MicrophoneState, NetworkBodyReadResult, NetworkCondition, NetworkConditionState,
+    NetworkFlowQueryFilter, NetworkFlowQueryResult, NetworkHARExportResult, NetworkProxyClearResult,
+    NetworkProxyConfiguration, NetworkProxyProbeResult, NetworkTrafficState, NormalizedPoint, ObservationReference,
+    PerceptionSnapshot, PerformanceSample, PermissionKind, PhysicalDeviceConnectionResult, PhysicalDevicePairing,
+    PhysicalDevicePairingTicket, PhysicalDevicePreferences, ProtectedScreenResult, ReactNativeStatus,
+    RegionalChangeResult, RegionalChanges, RegionalSettingsResult, SavedDeepLinkCollection, SavedDeepLinkDeletion,
+    ScreenCapture, ScreenInfo, ScreenReaderCommandResult, ScreenReaderCursorTarget, ScreenReaderReadResult,
+    ScreenReaderStateResult, ScreenReaderUtterance, ScrollRequest, ScrollResult, SessionList, SessionProbeResult,
+    SynchronizationWaitResult, ToolCapabilityReport, TrailActionBatchDetail, TrailActionBatchResult,
+    TrailCaptureSettings, TrailElementAssertion, TrailNetworkSharingChange, TrailNetworkSharingInvitation,
+    TrailNetworkSharingStatus, TrailPlatformSetupJob, TrailPlatformSetupLicenseText, TrailPlatformSetupSnapshot,
+    TrailQuitSettings, TrailRemoteAccessStatus, TrailScenarioRunResult, TrailScenarioRunSelector,
+    TrailScenarioRunStart, TrailScenarioValidation, TrailSimulatorMeasurement, TrailSimulatorProfile,
+    TrailSimulatorProfileCatalog, TrailSimulatorProfileChange, TrailToolset, TrailToolsetSettings,
 };
 use uuid::Uuid;
 
@@ -105,7 +135,10 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No physical device preferences operation was configured."))
     }
 
-    async fn set_physical_device_preferences(&self, _preferences: PhysicalDevicePreferences) -> TrailClientResult<PhysicalDevicePreferences> {
+    async fn set_physical_device_preferences(
+        &self,
+        _preferences: PhysicalDevicePreferences,
+    ) -> TrailClientResult<PhysicalDevicePreferences> {
         Err(unconfigured("No set physical device preferences operation was configured."))
     }
 
@@ -125,7 +158,11 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No diagnose device frame operation was configured."))
     }
 
-    async fn repair_device_frame(&self, _device_id: &str, _confirmed: bool) -> TrailClientResult<DeviceShellFrameRepairReport> {
+    async fn repair_device_frame(
+        &self,
+        _device_id: &str,
+        _confirmed: bool,
+    ) -> TrailClientResult<DeviceShellFrameRepairReport> {
         Err(unconfigured("No repair device frame operation was configured."))
     }
 
@@ -133,11 +170,21 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No device fold operation was configured."))
     }
 
-    async fn change_device_fold(&self, _device_id: &str, _target: DeviceFoldTarget, _orientation: Option<api::DevicePhysicalOrientation>, _angle: Option<i64>) -> TrailClientResult<DeviceFoldChangeResult> {
+    async fn change_device_fold(
+        &self,
+        _device_id: &str,
+        _target: DeviceFoldTarget,
+        _orientation: Option<api::DevicePhysicalOrientation>,
+        _angle: Option<i64>,
+    ) -> TrailClientResult<DeviceFoldChangeResult> {
         Err(unconfigured("No change device fold operation was configured."))
     }
 
-    async fn change_device_orientation(&self, _device_id: &str, _orientation: api::DevicePhysicalOrientation) -> TrailClientResult<DeviceOrientationChangeResult> {
+    async fn change_device_orientation(
+        &self,
+        _device_id: &str,
+        _orientation: api::DevicePhysicalOrientation,
+    ) -> TrailClientResult<DeviceOrientationChangeResult> {
         Err(unconfigured("No change device orientation operation was configured."))
     }
 
@@ -145,11 +192,21 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No device rotation lock operation was configured."))
     }
 
-    async fn set_device_rotation_lock(&self, _device_id: &str, _locked: bool) -> TrailClientResult<DeviceRotationLockResult> {
+    async fn set_device_rotation_lock(
+        &self,
+        _device_id: &str,
+        _locked: bool,
+    ) -> TrailClientResult<DeviceRotationLockResult> {
         Err(unconfigured("No set device rotation lock operation was configured."))
     }
 
-    async fn start_capture(&self, _device_id: &str, _kind: api::CaptureKind, _name: Option<&str>, _show_touches: Option<bool>) -> TrailClientResult<CaptureResult> {
+    async fn start_capture(
+        &self,
+        _device_id: &str,
+        _kind: api::CaptureKind,
+        _name: Option<&str>,
+        _show_touches: Option<bool>,
+    ) -> TrailClientResult<CaptureResult> {
         Err(unconfigured("No start capture operation was configured."))
     }
 
@@ -157,11 +214,19 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No stop capture operation was configured."))
     }
 
-    async fn list_captures(&self, _device_id: Option<&str>, _kind: Option<api::CaptureKind>) -> TrailClientResult<CaptureListResult> {
+    async fn list_captures(
+        &self,
+        _device_id: Option<&str>,
+        _kind: Option<api::CaptureKind>,
+    ) -> TrailClientResult<CaptureListResult> {
         Err(unconfigured("No list captures operation was configured."))
     }
 
-    async fn export_capture(&self, _capture: &CaptureReference, _options: CaptureExportOptions) -> TrailClientResult<CaptureExportResult> {
+    async fn export_capture(
+        &self,
+        _capture: &CaptureReference,
+        _options: CaptureExportOptions,
+    ) -> TrailClientResult<CaptureExportResult> {
         Err(unconfigured("No export capture operation was configured."))
     }
 
@@ -181,7 +246,12 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No list crashes operation was configured."))
     }
 
-    async fn read_crash(&self, _id: &str, _detail: api::CrashDetail, _wait: Option<Duration>) -> TrailClientResult<CrashReadResult> {
+    async fn read_crash(
+        &self,
+        _id: &str,
+        _detail: api::CrashDetail,
+        _wait: Option<Duration>,
+    ) -> TrailClientResult<CrashReadResult> {
         Err(unconfigured("No read crash operation was configured."))
     }
 
@@ -189,7 +259,11 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No export crash operation was configured."))
     }
 
-    async fn export_diagnostics(&self, _destination: Option<&Path>, _note: Option<&str>) -> TrailClientResult<DiagnosticsExport> {
+    async fn export_diagnostics(
+        &self,
+        _destination: Option<&Path>,
+        _note: Option<&str>,
+    ) -> TrailClientResult<DiagnosticsExport> {
         Err(unconfigured("No export diagnostics operation was configured."))
     }
 
@@ -197,7 +271,11 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No quit settings operation was configured."))
     }
 
-    async fn change_quit_settings(&self, _ask: Option<bool>, _devices: Option<api::QuitDevicesPolicy>) -> TrailClientResult<TrailQuitSettings> {
+    async fn change_quit_settings(
+        &self,
+        _ask: Option<bool>,
+        _devices: Option<api::QuitDevicesPolicy>,
+    ) -> TrailClientResult<TrailQuitSettings> {
         Err(unconfigured("No change quit settings operation was configured."))
     }
 
@@ -205,7 +283,11 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No capture settings operation was configured."))
     }
 
-    async fn change_capture_settings(&self, _first: Option<bool>, _second: Option<bool>) -> TrailClientResult<TrailCaptureSettings> {
+    async fn change_capture_settings(
+        &self,
+        _first: Option<bool>,
+        _second: Option<bool>,
+    ) -> TrailClientResult<TrailCaptureSettings> {
         Err(unconfigured("No change capture settings operation was configured."))
     }
 
@@ -213,15 +295,32 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No platform setup operation was configured."))
     }
 
-    async fn start_platform_setup(&self, _platform: api::DevicePlatform, _detach: bool, _build: Option<&str>, _model: Option<&str>, _accepted_licenses: &[String], _system_version: Option<&str>, _name: Option<&str>, _components: &[String]) -> TrailClientResult<TrailPlatformSetupJob> {
+    async fn start_platform_setup(
+        &self,
+        _platform: api::DevicePlatform,
+        _detach: bool,
+        _build: Option<&str>,
+        _model: Option<&str>,
+        _accepted_licenses: &[String],
+        _system_version: Option<&str>,
+        _name: Option<&str>,
+        _components: &[String],
+    ) -> TrailClientResult<TrailPlatformSetupJob> {
         Err(unconfigured("No start platform setup operation was configured."))
     }
 
-    async fn platform_setup_license(&self, _platform: api::DevicePlatform, _id: &str) -> TrailClientResult<TrailPlatformSetupLicenseText> {
+    async fn platform_setup_license(
+        &self,
+        _platform: api::DevicePlatform,
+        _id: &str,
+    ) -> TrailClientResult<TrailPlatformSetupLicenseText> {
         Err(unconfigured("No platform setup license operation was configured."))
     }
 
-    async fn cancel_platform_setup(&self, _platform: api::DevicePlatform) -> TrailClientResult<Option<TrailPlatformSetupJob>> {
+    async fn cancel_platform_setup(
+        &self,
+        _platform: api::DevicePlatform,
+    ) -> TrailClientResult<Option<TrailPlatformSetupJob>> {
         Err(unconfigured("No cancel platform setup operation was configured."))
     }
 
@@ -245,59 +344,133 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No tool capabilities operation was configured."))
     }
 
-    async fn read_log_backfill(&self, _device_id: &str, _scope: api::LogBackfillScope, _application_id: Option<&str>, _limit: i64, _since_seconds: i64, _source: Option<api::LogSource>) -> TrailClientResult<LogBackfillResult> {
+    async fn read_log_backfill(
+        &self,
+        _device_id: &str,
+        _scope: api::LogBackfillScope,
+        _application_id: Option<&str>,
+        _limit: i64,
+        _since_seconds: i64,
+        _source: Option<api::LogSource>,
+    ) -> TrailClientResult<LogBackfillResult> {
         Err(unconfigured("No read log backfill operation was configured."))
     }
 
-    async fn export_log_archive(&self, _device_id: &str, _last_seconds: Option<i64>, _destination: &str) -> TrailClientResult<LogArchiveExport> {
+    async fn export_log_archive(
+        &self,
+        _device_id: &str,
+        _last_seconds: Option<i64>,
+        _destination: &str,
+    ) -> TrailClientResult<LogArchiveExport> {
         Err(unconfigured("No export log archive operation was configured."))
     }
 
-    async fn list_app_data_sources(&self, _device_id: &str, _application_id: &str) -> TrailClientResult<AppDataSourceList> {
+    async fn list_app_data_sources(
+        &self,
+        _device_id: &str,
+        _application_id: &str,
+    ) -> TrailClientResult<AppDataSourceList> {
         Err(unconfigured("No list app data sources operation was configured."))
     }
 
-    async fn read_app_data_content(&self, _device_id: &str, _application_id: &str, _source_id: &str) -> TrailClientResult<AppDataContentResult> {
+    async fn read_app_data_content(
+        &self,
+        _device_id: &str,
+        _application_id: &str,
+        _source_id: &str,
+    ) -> TrailClientResult<AppDataContentResult> {
         Err(unconfigured("No read app data content operation was configured."))
     }
 
-    async fn read_app_data_table(&self, _device_id: &str, _application_id: &str, _source_id: &str, _table: &str, _offset: i64, _limit: i64, _include_internal: bool) -> TrailClientResult<AppDataTableResult> {
+    async fn read_app_data_table(
+        &self,
+        _device_id: &str,
+        _application_id: &str,
+        _source_id: &str,
+        _table: &str,
+        _offset: i64,
+        _limit: i64,
+        _include_internal: bool,
+    ) -> TrailClientResult<AppDataTableResult> {
         Err(unconfigured("No read app data table operation was configured."))
     }
 
-    async fn follow_logs(&self, _device_id: &str, _scope: api::LogBackfillScope, _application_id: Option<&str>, _source: Option<api::LogSource>) -> TrailClientResult<CommandLogFollow> {
+    async fn follow_logs(
+        &self,
+        _device_id: &str,
+        _scope: api::LogBackfillScope,
+        _application_id: Option<&str>,
+        _source: Option<api::LogSource>,
+    ) -> TrailClientResult<CommandLogFollow> {
         Err(unconfigured("No follow logs operation was configured."))
     }
 
-    async fn sample_performance(&self, _device_id: &str, _application_id: Option<&str>, _process_id: Option<i64>) -> TrailClientResult<PerformanceSample> {
+    async fn sample_performance(
+        &self,
+        _device_id: &str,
+        _application_id: Option<&str>,
+        _process_id: Option<i64>,
+    ) -> TrailClientResult<PerformanceSample> {
         Err(unconfigured("No sample performance operation was configured."))
     }
 
-    async fn capture_accessibility_tree(&self, _device_id: &str, _detail: api::AccessibilityTreeDetail, _application_id: Option<&str>, _include: &[api::AccessibilityTreeLayer]) -> TrailClientResult<AccessibilityTreeResult> {
+    async fn capture_accessibility_tree(
+        &self,
+        _device_id: &str,
+        _detail: api::AccessibilityTreeDetail,
+        _application_id: Option<&str>,
+        _include: &[api::AccessibilityTreeLayer],
+    ) -> TrailClientResult<AccessibilityTreeResult> {
         Err(unconfigured("No capture accessibility tree operation was configured."))
     }
 
-    async fn accessibility_hit_test(&self, _device_id: &str, _point: NormalizedPoint) -> TrailClientResult<AccessibilityHitTestResult> {
+    async fn accessibility_hit_test(
+        &self,
+        _device_id: &str,
+        _point: NormalizedPoint,
+    ) -> TrailClientResult<AccessibilityHitTestResult> {
         Err(unconfigured("No accessibility hit test operation was configured."))
     }
 
-    async fn read_accessibility_settings(&self, _device_id: &str, _mode: api::AccessibilitySettingsReadMode) -> TrailClientResult<AccessibilitySettingsResult> {
+    async fn read_accessibility_settings(
+        &self,
+        _device_id: &str,
+        _mode: api::AccessibilitySettingsReadMode,
+    ) -> TrailClientResult<AccessibilitySettingsResult> {
         Err(unconfigured("No read accessibility settings operation was configured."))
     }
 
-    async fn apply_accessibility_setting(&self, _device_id: &str, _key: api::AccessibilitySettingKey, _value: &str) -> TrailClientResult<AccessibilitySettingMutationResult> {
+    async fn apply_accessibility_setting(
+        &self,
+        _device_id: &str,
+        _key: api::AccessibilitySettingKey,
+        _value: &str,
+    ) -> TrailClientResult<AccessibilitySettingMutationResult> {
         Err(unconfigured("No apply accessibility setting operation was configured."))
     }
 
-    async fn restore_accessibility_settings(&self, _device_id: &str, _states: &[AccessibilitySettingState]) -> TrailClientResult<AccessibilitySettingsResult> {
+    async fn restore_accessibility_settings(
+        &self,
+        _device_id: &str,
+        _states: &[AccessibilitySettingState],
+    ) -> TrailClientResult<AccessibilitySettingsResult> {
         Err(unconfigured("No restore accessibility settings operation was configured."))
     }
 
-    async fn restart_accessibility_service(&self, _device_id: &str) -> TrailClientResult<AccessibilityServiceRestartResult> {
+    async fn restart_accessibility_service(
+        &self,
+        _device_id: &str,
+    ) -> TrailClientResult<AccessibilityServiceRestartResult> {
         Err(unconfigured("No restart accessibility service operation was configured."))
     }
 
-    async fn set_location(&self, _device_id: &str, _latitude: f64, _longitude: f64, _place: Option<LocationPlace>) -> TrailClientResult<LocationMutationResult> {
+    async fn set_location(
+        &self,
+        _device_id: &str,
+        _latitude: f64,
+        _longitude: f64,
+        _place: Option<LocationPlace>,
+    ) -> TrailClientResult<LocationMutationResult> {
         Err(unconfigured("No set location operation was configured."))
     }
 
@@ -317,7 +490,10 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No network sharing operation was configured."))
     }
 
-    async fn change_network_sharing(&self, _change: TrailNetworkSharingChange) -> TrailClientResult<TrailNetworkSharingStatus> {
+    async fn change_network_sharing(
+        &self,
+        _change: TrailNetworkSharingChange,
+    ) -> TrailClientResult<TrailNetworkSharingStatus> {
         Err(unconfigured("No change network sharing operation was configured."))
     }
 
@@ -325,27 +501,53 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No start network sharing invitation operation was configured."))
     }
 
-    async fn simulator_profile(&self, _device_id: Option<&str>, _bundle_id: Option<&str>) -> TrailClientResult<TrailSimulatorProfile> {
+    async fn simulator_profile(
+        &self,
+        _device_id: Option<&str>,
+        _bundle_id: Option<&str>,
+    ) -> TrailClientResult<TrailSimulatorProfile> {
         Err(unconfigured("No simulator profile operation was configured."))
     }
 
-    async fn change_simulator_profile(&self, _change: TrailSimulatorProfileChange, _device_id: Option<&str>) -> TrailClientResult<TrailSimulatorProfile> {
+    async fn change_simulator_profile(
+        &self,
+        _change: TrailSimulatorProfileChange,
+        _device_id: Option<&str>,
+    ) -> TrailClientResult<TrailSimulatorProfile> {
         Err(unconfigured("No change simulator profile operation was configured."))
     }
 
-    async fn measure_simulator_profile(&self, _device_id: &str, _seconds: i64) -> TrailClientResult<TrailSimulatorMeasurement> {
+    async fn measure_simulator_profile(
+        &self,
+        _device_id: &str,
+        _seconds: i64,
+    ) -> TrailClientResult<TrailSimulatorMeasurement> {
         Err(unconfigured("No measure simulator profile operation was configured."))
     }
 
-    async fn list_app_permissions(&self, _device_id: &str, _application_id: &str) -> TrailClientResult<AppPermissionsResult> {
+    async fn list_app_permissions(
+        &self,
+        _device_id: &str,
+        _application_id: &str,
+    ) -> TrailClientResult<AppPermissionsResult> {
         Err(unconfigured("No list app permissions operation was configured."))
     }
 
-    async fn set_app_permission(&self, _device_id: &str, _application_id: &str, _permission: PermissionKind, _status: api::PermissionStatus) -> TrailClientResult<AppPermissionsResult> {
+    async fn set_app_permission(
+        &self,
+        _device_id: &str,
+        _application_id: &str,
+        _permission: PermissionKind,
+        _status: api::PermissionStatus,
+    ) -> TrailClientResult<AppPermissionsResult> {
         Err(unconfigured("No set app permission operation was configured."))
     }
 
-    async fn reset_app_permissions(&self, _device_id: &str, _application_id: &str) -> TrailClientResult<AppPermissionsResult> {
+    async fn reset_app_permissions(
+        &self,
+        _device_id: &str,
+        _application_id: &str,
+    ) -> TrailClientResult<AppPermissionsResult> {
         Err(unconfigured("No reset app permissions operation was configured."))
     }
 
@@ -357,11 +559,19 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No biometric enrollment operation was configured."))
     }
 
-    async fn set_biometric_enrollment(&self, _device_id: &str, _enrolled: bool) -> TrailClientResult<BiometricEnrollmentResult> {
+    async fn set_biometric_enrollment(
+        &self,
+        _device_id: &str,
+        _enrolled: bool,
+    ) -> TrailClientResult<BiometricEnrollmentResult> {
         Err(unconfigured("No set biometric enrollment operation was configured."))
     }
 
-    async fn respond_to_biometric_prompt(&self, _device_id: &str, _outcome: api::BiometricMatchOutcome) -> TrailClientResult<BiometricMatchResult> {
+    async fn respond_to_biometric_prompt(
+        &self,
+        _device_id: &str,
+        _outcome: api::BiometricMatchOutcome,
+    ) -> TrailClientResult<BiometricMatchResult> {
         Err(unconfigured("No respond to biometric prompt operation was configured."))
     }
 
@@ -373,7 +583,11 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No write clipboard operation was configured."))
     }
 
-    async fn configure_network_proxy(&self, _device_id: &str, _configuration: NetworkProxyConfiguration) -> TrailClientResult<NetworkProxyConfiguration> {
+    async fn configure_network_proxy(
+        &self,
+        _device_id: &str,
+        _configuration: NetworkProxyConfiguration,
+    ) -> TrailClientResult<NetworkProxyConfiguration> {
         Err(unconfigured("No configure network proxy operation was configured."))
     }
 
@@ -381,15 +595,30 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No clear network proxy operation was configured."))
     }
 
-    async fn probe_network_proxy(&self, _device_id: &str, _url: &str, _expected: &str) -> TrailClientResult<NetworkProxyProbeResult> {
+    async fn probe_network_proxy(
+        &self,
+        _device_id: &str,
+        _url: &str,
+        _expected: &str,
+    ) -> TrailClientResult<NetworkProxyProbeResult> {
         Err(unconfigured("No probe network proxy operation was configured."))
     }
 
-    async fn open_network_events(&self, _device_id: &str, _traffic_id: &str) -> TrailClientResult<CommandNetworkEventStream> {
+    async fn open_network_events(
+        &self,
+        _device_id: &str,
+        _traffic_id: &str,
+    ) -> TrailClientResult<CommandNetworkEventStream> {
         Err(unconfigured("No open network events operation was configured."))
     }
 
-    async fn start_network_traffic(&self, _device_id: &str, _mode: &str, _application_id: Option<&str>, _confirmed: bool) -> TrailClientResult<NetworkTrafficState> {
+    async fn start_network_traffic(
+        &self,
+        _device_id: &str,
+        _mode: &str,
+        _application_id: Option<&str>,
+        _confirmed: bool,
+    ) -> TrailClientResult<NetworkTrafficState> {
         Err(unconfigured("No start network traffic operation was configured."))
     }
 
@@ -397,11 +626,19 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No network traffic state operation was configured."))
     }
 
-    async fn react_native_status(&self, _device_id: &str, _application_id: &str) -> TrailClientResult<ReactNativeStatus> {
+    async fn react_native_status(
+        &self,
+        _device_id: &str,
+        _application_id: &str,
+    ) -> TrailClientResult<ReactNativeStatus> {
         Err(unconfigured("No react native status operation was configured."))
     }
 
-    async fn reconnect_react_native(&self, _device_id: &str, _application_id: &str) -> TrailClientResult<ReactNativeStatus> {
+    async fn reconnect_react_native(
+        &self,
+        _device_id: &str,
+        _application_id: &str,
+    ) -> TrailClientResult<ReactNativeStatus> {
         Err(unconfigured("No reconnect react native operation was configured."))
     }
 
@@ -413,7 +650,11 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No microphone operation was configured."))
     }
 
-    async fn set_microphone(&self, _device_id: &str, _selection: MicrophoneSelection) -> TrailClientResult<MicrophoneState> {
+    async fn set_microphone(
+        &self,
+        _device_id: &str,
+        _selection: MicrophoneSelection,
+    ) -> TrailClientResult<MicrophoneState> {
         Err(unconfigured("No set microphone operation was configured."))
     }
 
@@ -421,7 +662,11 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No microphone driver operation was configured."))
     }
 
-    async fn change_microphone_driver(&self, _action: MicrophoneDriverAction, _confirmed: bool) -> TrailClientResult<MicrophoneDriverState> {
+    async fn change_microphone_driver(
+        &self,
+        _action: MicrophoneDriverAction,
+        _confirmed: bool,
+    ) -> TrailClientResult<MicrophoneDriverState> {
         Err(unconfigured("No change microphone driver operation was configured."))
     }
 
@@ -429,7 +674,11 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No describe camera operation was configured."))
     }
 
-    async fn set_camera_source(&self, _device_id: &str, _selection: CameraSourceSelection) -> TrailClientResult<CameraMutationResult> {
+    async fn set_camera_source(
+        &self,
+        _device_id: &str,
+        _selection: CameraSourceSelection,
+    ) -> TrailClientResult<CameraMutationResult> {
         Err(unconfigured("No set camera source operation was configured."))
     }
 
@@ -457,7 +706,12 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No release camera runtime operation was configured."))
     }
 
-    async fn capture_camera_preview(&self, _device_id: &str, _maximum: Option<i64>, _format: api::CameraPreviewFormat) -> TrailClientResult<CameraPreviewResult> {
+    async fn capture_camera_preview(
+        &self,
+        _device_id: &str,
+        _maximum: Option<i64>,
+        _format: api::CameraPreviewFormat,
+    ) -> TrailClientResult<CameraPreviewResult> {
         Err(unconfigured("No capture camera preview operation was configured."))
     }
 
@@ -485,15 +739,31 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No capture screen image operation was configured."))
     }
 
-    async fn capture_perception_snapshot(&self, _device_id: &str, _application_id: Option<&str>) -> TrailClientResult<PerceptionSnapshot> {
+    async fn capture_perception_snapshot(
+        &self,
+        _device_id: &str,
+        _application_id: Option<&str>,
+    ) -> TrailClientResult<PerceptionSnapshot> {
         Err(unconfigured("No capture perception snapshot operation was configured."))
     }
 
-    async fn capture_agent_perception_snapshot(&self, _device_id: &str, _application_id: Option<&str>, _layers: &[api::PerceptionLayer]) -> TrailClientResult<PerceptionSnapshot> {
+    async fn capture_agent_perception_snapshot(
+        &self,
+        _device_id: &str,
+        _application_id: Option<&str>,
+        _layers: &[api::PerceptionLayer],
+    ) -> TrailClientResult<PerceptionSnapshot> {
         Err(unconfigured("No capture agent perception snapshot operation was configured."))
     }
 
-    async fn perform_input(&self, _device_id: &str, _action: InputAction, _completion: InputCompletionPolicy, _confirmed: bool, _screen_reader: Option<api::ScreenReaderExpectation>) -> TrailClientResult<ActionReceipt> {
+    async fn perform_input(
+        &self,
+        _device_id: &str,
+        _action: InputAction,
+        _completion: InputCompletionPolicy,
+        _confirmed: bool,
+        _screen_reader: Option<api::ScreenReaderExpectation>,
+    ) -> TrailClientResult<ActionReceipt> {
         Err(unconfigured("No perform input operation was configured."))
     }
 
@@ -501,14 +771,26 @@ pub trait DaemonEnvironment: Send + Sync {
         Err(unconfigured("No scroll operation was configured."))
     }
 
-    async fn wait_for_synchronization(&self, _device_id: &str, _application_id: Option<&str>, _completion: InputCompletionPolicy, _after: Option<ObservationReference>) -> TrailClientResult<SynchronizationWaitResult> {
+    async fn wait_for_synchronization(
+        &self,
+        _device_id: &str,
+        _application_id: Option<&str>,
+        _completion: InputCompletionPolicy,
+        _after: Option<ObservationReference>,
+    ) -> TrailClientResult<SynchronizationWaitResult> {
         Err(unconfigured("No wait for synchronization operation was configured."))
     }
 
-    async fn wait_for_element(&self, _device_id: &str, _application_id: Option<&str>, _condition: ElementWaitCondition, _timeout_milliseconds: u64, _poll_interval_milliseconds: u64) -> TrailClientResult<SynchronizationWaitResult> {
+    async fn wait_for_element(
+        &self,
+        _device_id: &str,
+        _application_id: Option<&str>,
+        _condition: ElementWaitCondition,
+        _timeout_milliseconds: u64,
+        _poll_interval_milliseconds: u64,
+    ) -> TrailClientResult<SynchronizationWaitResult> {
         Err(unconfigured("No wait for element operation was configured."))
     }
-
 }
 
 #[async_trait]
@@ -529,23 +811,44 @@ pub trait ApplicationEnvironment: Send + Sync {
         Err(unconfigured("No Runtime Application operation was configured."))
     }
 
-    async fn uninstall(&self, _device_id: &str, _application_id: &str) -> TrailClientResult<ApplicationOperationReceipt> {
+    async fn uninstall(
+        &self,
+        _device_id: &str,
+        _application_id: &str,
+    ) -> TrailClientResult<ApplicationOperationReceipt> {
         Err(unconfigured("No Runtime Application operation was configured."))
     }
 
-    async fn launch(&self, _device_id: &str, _application_id: Option<&str>, _options: ApplicationLaunchOptions) -> TrailClientResult<ApplicationOperationReceipt> {
+    async fn launch(
+        &self,
+        _device_id: &str,
+        _application_id: Option<&str>,
+        _options: ApplicationLaunchOptions,
+    ) -> TrailClientResult<ApplicationOperationReceipt> {
         Err(unconfigured("No Runtime Application operation was configured."))
     }
 
-    async fn activate(&self, _device_id: &str, _application_id: Option<&str>) -> TrailClientResult<ApplicationOperationReceipt> {
+    async fn activate(
+        &self,
+        _device_id: &str,
+        _application_id: Option<&str>,
+    ) -> TrailClientResult<ApplicationOperationReceipt> {
         Err(unconfigured("No Runtime Application operation was configured."))
     }
 
-    async fn terminate(&self, _device_id: &str, _application_id: Option<&str>) -> TrailClientResult<ApplicationOperationReceipt> {
+    async fn terminate(
+        &self,
+        _device_id: &str,
+        _application_id: Option<&str>,
+    ) -> TrailClientResult<ApplicationOperationReceipt> {
         Err(unconfigured("No Runtime Application operation was configured."))
     }
 
-    async fn reset(&self, _device_id: &str, _application_id: Option<&str>) -> TrailClientResult<ApplicationOperationReceipt> {
+    async fn reset(
+        &self,
+        _device_id: &str,
+        _application_id: Option<&str>,
+    ) -> TrailClientResult<ApplicationOperationReceipt> {
         Err(unconfigured("No Runtime Application operation was configured."))
     }
 
@@ -557,15 +860,29 @@ pub trait ApplicationEnvironment: Send + Sync {
         Err(unconfigured("No Runtime Application operation was configured."))
     }
 
-    async fn clear_data(&self, _device_id: &str, _application_id: Option<&str>) -> TrailClientResult<ApplicationOperationReceipt> {
+    async fn clear_data(
+        &self,
+        _device_id: &str,
+        _application_id: Option<&str>,
+    ) -> TrailClientResult<ApplicationOperationReceipt> {
         Err(unconfigured("No Runtime Application operation was configured."))
     }
 
-    async fn details(&self, _device_id: &str, _application_id: Option<&str>, _include_data_size: bool) -> TrailClientResult<ApplicationDetails> {
+    async fn details(
+        &self,
+        _device_id: &str,
+        _application_id: Option<&str>,
+        _include_data_size: bool,
+    ) -> TrailClientResult<ApplicationDetails> {
         Err(unconfigured("No Runtime Application operation was configured."))
     }
 
-    async fn export(&self, _device_id: &str, _application_id: Option<&str>, _destination: &Path) -> TrailClientResult<ApplicationExport> {
+    async fn export(
+        &self,
+        _device_id: &str,
+        _application_id: Option<&str>,
+        _destination: &Path,
+    ) -> TrailClientResult<ApplicationExport> {
         Err(unconfigured("No Runtime Application operation was configured."))
     }
 
@@ -577,7 +894,11 @@ pub trait ApplicationEnvironment: Send + Sync {
         Err(unconfigured("No Runtime Application operation was configured."))
     }
 
-    async fn delete_microphone_preset(&self, _application_id: &str, _id: &str) -> TrailClientResult<MicrophonePresetCollection> {
+    async fn delete_microphone_preset(
+        &self,
+        _application_id: &str,
+        _id: &str,
+    ) -> TrailClientResult<MicrophonePresetCollection> {
         Err(unconfigured("No Runtime Application operation was configured."))
     }
 
@@ -585,14 +906,22 @@ pub trait ApplicationEnvironment: Send + Sync {
         Err(unconfigured("No Runtime Application operation was configured."))
     }
 
-    async fn save_deep_link(&self, _application_id: &str, _name: &str, _url: &str) -> TrailClientResult<SavedDeepLinkCollection> {
+    async fn save_deep_link(
+        &self,
+        _application_id: &str,
+        _name: &str,
+        _url: &str,
+    ) -> TrailClientResult<SavedDeepLinkCollection> {
         Err(unconfigured("No Runtime Application operation was configured."))
     }
 
-    async fn delete_deep_link(&self, _application_id: &str, _link_id: &str) -> TrailClientResult<SavedDeepLinkDeletion> {
+    async fn delete_deep_link(
+        &self,
+        _application_id: &str,
+        _link_id: &str,
+    ) -> TrailClientResult<SavedDeepLinkDeletion> {
         Err(unconfigured("No Runtime Application operation was configured."))
     }
-
 }
 
 #[async_trait]
@@ -605,7 +934,15 @@ pub trait LocationEnvironment: Send + Sync {
         Err(unconfigured("No Location operation was configured."))
     }
 
-    async fn save_place(&self, _id: Option<Uuid>, _name: &str, _detail: Option<&str>, _coordinates: LocationCoordinates, _place_id: Option<&str>, _pinned: Option<bool>) -> TrailClientResult<LocationPlacesSnapshot> {
+    async fn save_place(
+        &self,
+        _id: Option<Uuid>,
+        _name: &str,
+        _detail: Option<&str>,
+        _coordinates: LocationCoordinates,
+        _place_id: Option<&str>,
+        _pinned: Option<bool>,
+    ) -> TrailClientResult<LocationPlacesSnapshot> {
         Err(unconfigured("No Location operation was configured."))
     }
 
@@ -613,7 +950,12 @@ pub trait LocationEnvironment: Send + Sync {
         Err(unconfigured("No Location operation was configured."))
     }
 
-    async fn search(&self, _query: &str, _device_id: Option<&str>, _limit: Option<i64>) -> TrailClientResult<LocationSearchResult> {
+    async fn search(
+        &self,
+        _query: &str,
+        _device_id: Option<&str>,
+        _limit: Option<i64>,
+    ) -> TrailClientResult<LocationSearchResult> {
         Err(unconfigured("No Location operation was configured."))
     }
 
@@ -621,7 +963,12 @@ pub trait LocationEnvironment: Send + Sync {
         Err(unconfigured("No Location operation was configured."))
     }
 
-    async fn start_trip(&self, _device_id: &str, _destination: LocationTripDestination, _mode: api::LocationTravelMode) -> TrailClientResult<LocationTripStatus> {
+    async fn start_trip(
+        &self,
+        _device_id: &str,
+        _destination: LocationTripDestination,
+        _mode: api::LocationTravelMode,
+    ) -> TrailClientResult<LocationTripStatus> {
         Err(unconfigured("No Location operation was configured."))
     }
 
@@ -629,19 +976,36 @@ pub trait LocationEnvironment: Send + Sync {
         Err(unconfigured("No Location operation was configured."))
     }
 
-    async fn control_trip(&self, _device_id: &str, _action: api::LocationTripControlAction, _mode: Option<api::LocationTravelMode>) -> TrailClientResult<LocationTripStatus> {
+    async fn control_trip(
+        &self,
+        _device_id: &str,
+        _action: api::LocationTripControlAction,
+        _mode: Option<api::LocationTravelMode>,
+    ) -> TrailClientResult<LocationTripStatus> {
         Err(unconfigured("No Location operation was configured."))
     }
-
 }
 
 #[async_trait]
 pub trait NetworkEnvironment: Send + Sync {
-    async fn flows(&self, _device_id: Option<&str>, _traffic_id: &str, _operation: api::NetworkFlowQueryOperation, _flow_id: Option<&str>, _limit: i64, _filter: NetworkFlowQueryFilter) -> TrailClientResult<NetworkFlowQueryResult> {
+    async fn flows(
+        &self,
+        _device_id: Option<&str>,
+        _traffic_id: &str,
+        _operation: api::NetworkFlowQueryOperation,
+        _flow_id: Option<&str>,
+        _limit: i64,
+        _filter: NetworkFlowQueryFilter,
+    ) -> TrailClientResult<NetworkFlowQueryResult> {
         Err(unconfigured("No Network operation was configured."))
     }
 
-    async fn body(&self, _traffic_id: &str, _flow_id: &str, _direction: NetworkBodyDirection) -> TrailClientResult<NetworkBodyReadResult> {
+    async fn body(
+        &self,
+        _traffic_id: &str,
+        _flow_id: &str,
+        _direction: NetworkBodyDirection,
+    ) -> TrailClientResult<NetworkBodyReadResult> {
         Err(unconfigured("No Network operation was configured."))
     }
 
@@ -653,7 +1017,11 @@ pub trait NetworkEnvironment: Send + Sync {
         Err(unconfigured("No Network operation was configured."))
     }
 
-    async fn apply_condition(&self, _traffic_id: &str, _condition: NetworkCondition) -> TrailClientResult<NetworkConditionState> {
+    async fn apply_condition(
+        &self,
+        _traffic_id: &str,
+        _condition: NetworkCondition,
+    ) -> TrailClientResult<NetworkConditionState> {
         Err(unconfigured("No Network operation was configured."))
     }
 
@@ -664,7 +1032,6 @@ pub trait NetworkEnvironment: Send + Sync {
     async fn reconcile_condition(&self, _traffic_id: &str) -> TrailClientResult<NetworkConditionState> {
         Err(unconfigured("No Network operation was configured."))
     }
-
 }
 
 #[async_trait]
@@ -673,15 +1040,28 @@ pub trait ScreenReaderEnvironment: Send + Sync {
         Err(unconfigured("No state operation was configured."))
     }
 
-    async fn command(&self, _device_id: &str, _command: api::ScreenReaderCommand) -> TrailClientResult<ScreenReaderCommandResult> {
+    async fn command(
+        &self,
+        _device_id: &str,
+        _command: api::ScreenReaderCommand,
+    ) -> TrailClientResult<ScreenReaderCommandResult> {
         Err(unconfigured("No command operation was configured."))
     }
 
-    async fn move_cursor(&self, _device_id: &str, _target: ScreenReaderCursorTarget) -> TrailClientResult<ScreenReaderCommandResult> {
+    async fn move_cursor(
+        &self,
+        _device_id: &str,
+        _target: ScreenReaderCursorTarget,
+    ) -> TrailClientResult<ScreenReaderCommandResult> {
         Err(unconfigured("No move cursor operation was configured."))
     }
 
-    async fn read(&self, _device_id: &str, _kind: api::ScreenReaderReadKind, _after: Option<u64>) -> TrailClientResult<ScreenReaderReadResult> {
+    async fn read(
+        &self,
+        _device_id: &str,
+        _kind: api::ScreenReaderReadKind,
+        _after: Option<u64>,
+    ) -> TrailClientResult<ScreenReaderReadResult> {
         Err(unconfigured("No read operation was configured."))
     }
 
@@ -692,7 +1072,6 @@ pub trait ScreenReaderEnvironment: Send + Sync {
     async fn set_caption_panel(&self, _device_id: &str, _visible: bool) -> TrailClientResult<ScreenReaderStateResult> {
         Err(unconfigured("No set caption panel operation was configured."))
     }
-
 }
 
 #[async_trait]
@@ -701,15 +1080,25 @@ pub trait RegionalEnvironment: Send + Sync {
         Err(unconfigured("No read regional operation was configured."))
     }
 
-    async fn change_regional(&self, _device_id: &str, _changes: RegionalChanges, _relaunch_arguments: &[String], _dry_run: bool) -> TrailClientResult<RegionalChangeResult> {
+    async fn change_regional(
+        &self,
+        _device_id: &str,
+        _changes: RegionalChanges,
+        _relaunch_arguments: &[String],
+        _dry_run: bool,
+    ) -> TrailClientResult<RegionalChangeResult> {
         Err(unconfigured("No change regional operation was configured."))
     }
-
 }
 
 #[async_trait]
 pub trait DevicePairingEnvironment: Send + Sync {
-    async fn start_pairing(&self, _method: api::PhysicalDevicePairingMethod, _code: Option<&str>, _address: Option<&str>) -> TrailClientResult<PhysicalDevicePairingTicket> {
+    async fn start_pairing(
+        &self,
+        _method: api::PhysicalDevicePairingMethod,
+        _code: Option<&str>,
+        _address: Option<&str>,
+    ) -> TrailClientResult<PhysicalDevicePairingTicket> {
         Err(unconfigured("No start pairing operation was configured."))
     }
 
@@ -756,7 +1145,6 @@ pub trait DevicePairingEnvironment: Send + Sync {
     async fn restart_adb_server(&self) -> TrailClientResult<()> {
         Err(unconfigured("No restart adb server operation was configured."))
     }
-
 }
 
 #[async_trait]
@@ -765,11 +1153,22 @@ pub trait ScenarioEnvironment: Send + Sync {
         Err(unconfigured("No scenario operation was configured."))
     }
 
-    async fn start_scenario(&self, _device_id: &str, _source: &str, _file_name: &str, _variables: &BTreeMap<String, String>) -> TrailClientResult<TrailScenarioRunStart> {
+    async fn start_scenario(
+        &self,
+        _device_id: &str,
+        _source: &str,
+        _file_name: &str,
+        _variables: &BTreeMap<String, String>,
+    ) -> TrailClientResult<TrailScenarioRunStart> {
         Err(unconfigured("No scenario operation was configured."))
     }
 
-    async fn follow_scenario(&self, _device_id: &str, _run_id: &str, _progress: &(dyn Fn(TrailScenarioRunResult) + Send + Sync)) -> TrailClientResult<TrailScenarioRunResult> {
+    async fn follow_scenario(
+        &self,
+        _device_id: &str,
+        _run_id: &str,
+        _progress: &(dyn Fn(TrailScenarioRunResult) + Send + Sync),
+    ) -> TrailClientResult<TrailScenarioRunResult> {
         Err(unconfigured("No scenario operation was configured."))
     }
 
@@ -784,12 +1183,17 @@ pub trait ScenarioEnvironment: Send + Sync {
     async fn scenario_schema(&self) -> TrailClientResult<Vec<u8>> {
         Err(unconfigured("No scenario operation was configured."))
     }
-
 }
 
 #[async_trait]
 pub trait BatchEnvironment: Send + Sync {
-    async fn run_batch(&self, _device_id: &str, _steps: &[TrailActionBatchStep], _secrets: &BTreeMap<String, String>, _batch_id: &str) -> TrailClientResult<TrailActionBatchResult> {
+    async fn run_batch(
+        &self,
+        _device_id: &str,
+        _steps: &[TrailActionBatchStep],
+        _secrets: &BTreeMap<String, String>,
+        _batch_id: &str,
+    ) -> TrailClientResult<TrailActionBatchResult> {
         Err(unconfigured("No batch operation was configured."))
     }
 
@@ -801,10 +1205,16 @@ pub trait BatchEnvironment: Send + Sync {
         Err(unconfigured("No batch operation was configured."))
     }
 
-    async fn assert_element(&self, _device_id: &str, _application_id: Option<&str>, _condition: ElementWaitCondition, _timeout_milliseconds: u64, _poll_interval_milliseconds: u64) -> TrailClientResult<TrailElementAssertion> {
+    async fn assert_element(
+        &self,
+        _device_id: &str,
+        _application_id: Option<&str>,
+        _condition: ElementWaitCondition,
+        _timeout_milliseconds: u64,
+        _poll_interval_milliseconds: u64,
+    ) -> TrailClientResult<TrailElementAssertion> {
         Err(unconfigured("No batch operation was configured."))
     }
-
 }
 
 #[async_trait]
@@ -820,7 +1230,6 @@ pub trait UpdateEnvironment: Send + Sync {
     fn request_install(&self, _application: &Path) -> TrailClientResult<()> {
         Err(unconfigured("No request install operation was configured."))
     }
-
 }
 
 /// The daemon's observation channel, one stream per topic. The client behind it reconnects and
@@ -943,27 +1352,61 @@ pub trait ObservationEnvironment: Send + Sync {
         unobserved()
     }
 
-    fn app_data_sources(&self, _device_id: &str, _application_id: &str) -> Events<TrailObserved<api::SavedDeepLinkCollectionResponse>> {
+    fn app_data_sources(
+        &self,
+        _device_id: &str,
+        _application_id: &str,
+    ) -> Events<TrailObserved<api::SavedDeepLinkCollectionResponse>> {
         unobserved()
     }
 
-    fn app_data_content(&self, _device_id: &str, _application_id: &str, _source_id: &str) -> Events<TrailObserved<api::SavedDeepLinkCollectionResponse>> {
+    fn app_data_content(
+        &self,
+        _device_id: &str,
+        _application_id: &str,
+        _source_id: &str,
+    ) -> Events<TrailObserved<api::SavedDeepLinkCollectionResponse>> {
         unobserved()
     }
 
-    fn app_data_table(&self, _device_id: &str, _application_id: &str, _source_id: &str, _table: &str, _offset: u64, _limit: Option<u64>, _include_internal: bool) -> Events<TrailObserved<api::SavedDeepLinkCollectionResponse>> {
+    fn app_data_table(
+        &self,
+        _device_id: &str,
+        _application_id: &str,
+        _source_id: &str,
+        _table: &str,
+        _offset: u64,
+        _limit: Option<u64>,
+        _include_internal: bool,
+    ) -> Events<TrailObserved<api::SavedDeepLinkCollectionResponse>> {
         unobserved()
     }
 
-    fn permissions(&self, _device_id: &str, _application_id: &str) -> Events<TrailObserved<api::SavedDeepLinkCollectionResponse>> {
+    fn permissions(
+        &self,
+        _device_id: &str,
+        _application_id: &str,
+    ) -> Events<TrailObserved<api::SavedDeepLinkCollectionResponse>> {
         unobserved()
     }
 
-    fn perception(&self, _device_id: &str, _application_id: &str, _interval_milliseconds: Option<u64>) -> Events<TrailObserved<api::SavedDeepLinkCollectionResponse>> {
+    fn perception(
+        &self,
+        _device_id: &str,
+        _application_id: &str,
+        _interval_milliseconds: Option<u64>,
+    ) -> Events<TrailObserved<api::SavedDeepLinkCollectionResponse>> {
         unobserved()
     }
 
-    fn accessibility_tree(&self, _device_id: &str, _detail: api::AccessibilityTreeDetail, _application_id: Option<&str>, _include: &[api::AccessibilityTreeLayer], _interval_milliseconds: Option<u64>) -> Events<TrailObserved<api::SavedDeepLinkCollectionResponse>> {
+    fn accessibility_tree(
+        &self,
+        _device_id: &str,
+        _detail: api::AccessibilityTreeDetail,
+        _application_id: Option<&str>,
+        _include: &[api::AccessibilityTreeLayer],
+        _interval_milliseconds: Option<u64>,
+    ) -> Events<TrailObserved<api::SavedDeepLinkCollectionResponse>> {
         unobserved()
     }
 
@@ -1003,15 +1446,28 @@ pub trait ObservationEnvironment: Send + Sync {
         unobserved()
     }
 
-    fn performance(&self, _device_id: &str, _application_id: Option<&str>, _process_id: Option<u32>) -> Events<TrailObserved<ScreenReaderUtterance>> {
+    fn performance(
+        &self,
+        _device_id: &str,
+        _application_id: Option<&str>,
+        _process_id: Option<u32>,
+    ) -> Events<TrailObserved<ScreenReaderUtterance>> {
         unobserved()
     }
 
-    fn simulator_services(&self, _device_id: &str, _bundle_id: Option<&str>) -> Events<TrailObserved<ScreenReaderUtterance>> {
+    fn simulator_services(
+        &self,
+        _device_id: &str,
+        _bundle_id: Option<&str>,
+    ) -> Events<TrailObserved<ScreenReaderUtterance>> {
         unobserved()
     }
 
-    fn accessibility_settings(&self, _device_id: &str, _mode: api::AccessibilitySettingsReadMode) -> Events<TrailObserved<ScreenReaderUtterance>> {
+    fn accessibility_settings(
+        &self,
+        _device_id: &str,
+        _mode: api::AccessibilitySettingsReadMode,
+    ) -> Events<TrailObserved<ScreenReaderUtterance>> {
         unobserved()
     }
 
@@ -1046,5 +1502,4 @@ pub trait ObservationEnvironment: Send + Sync {
     fn screen_geometry(&self, _device_id: &str) -> Events<TrailObserved<ScreenReaderUtterance>> {
         unobserved()
     }
-
 }

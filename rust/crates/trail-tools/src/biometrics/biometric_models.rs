@@ -16,13 +16,7 @@ pub enum BiometricModality {
 }
 
 impl BiometricModality {
-    pub const ALL: [Self; 5] = [
-        Self::Face,
-        Self::Fingerprint,
-        Self::Iris,
-        Self::Unknown,
-        Self::None,
-    ];
+    pub const ALL: [Self; 5] = [Self::Face, Self::Fingerprint, Self::Iris, Self::Unknown, Self::None];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -81,21 +75,13 @@ pub struct NormalizedRect {
 impl NormalizedRect {
     pub fn new(x: f64, y: f64, width: f64, height: f64) -> TrailResult<Self> {
         let unit = |value: f64| (0.0..=1.0).contains(&value);
-        if !([x, y, width, height].into_iter().all(unit)
-            && x + width <= 1.000_001
-            && y + height <= 1.000_001)
-        {
+        if !([x, y, width, height].into_iter().all(unit) && x + width <= 1.000_001 && y + height <= 1.000_001) {
             return Err(TrailError::new(
                 TrailErrorCode::ProtocolMismatch,
                 "Normalized rectangles must remain inside the unit screen.",
             ));
         }
-        Ok(Self {
-            x,
-            y,
-            width,
-            height,
-        })
+        Ok(Self { x, y, width, height })
     }
 }
 

@@ -33,8 +33,7 @@ pub(crate) fn set_clipboard() -> Tool {
     Tool {
         name: "set_clipboard".into(),
         title: "Set clipboard".into(),
-        description: "Writes text to the clipboard of a Trail device, replacing what it held."
-            .into(),
+        description: "Writes text to the clipboard of a Trail device, replacing what it held.".into(),
         input_schema: schema::root_object(
             &[
                 ("deviceId", support::device_id_schema()),
@@ -52,13 +51,7 @@ pub(crate) fn set_clipboard() -> Tool {
                 ("metadata", common::response_metadata()),
                 ("sessionID", schema::string()),
             ],
-            &[
-                "deviceID",
-                "sessionID",
-                "generation",
-                "metadata",
-                "byteCount",
-            ],
+            &["deviceID", "sessionID", "generation", "metadata", "byteCount"],
         )),
         meta: None,
     }

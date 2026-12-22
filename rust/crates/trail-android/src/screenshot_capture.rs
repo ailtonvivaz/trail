@@ -84,8 +84,7 @@ impl AndroidScreenshotCapturer {
     /// Production capturer. Both finite commands share one stateless executor; the gRPC host frame
     /// comes per call from the Session that owns the connection.
     pub fn new() -> Self {
-        let executor: Arc<dyn AndroidScreenshotCommandExecuting> =
-            Arc::new(AndroidSubprocessScreenshotCommandExecutor);
+        let executor: Arc<dyn AndroidScreenshotCommandExecuting> = Arc::new(AndroidSubprocessScreenshotCommandExecutor);
         Self::with_executors(Some(Arc::clone(&executor)), executor)
     }
 
@@ -161,9 +160,8 @@ impl AndroidScreenshotCapturer {
         let host_view =
             if self.guest_only { AndroidScreenshotHostView::Interface } else { Self::host_view(runner_geometry) };
         // The first source that runs gets the whole budget; later ones what remains of it.
-        let first_source_ran = host_view != AndroidScreenshotHostView::Turned
-            && host_capture_trusted
-            && host_frame_capture.is_some();
+        let first_source_ran =
+            host_view != AndroidScreenshotHostView::Turned && host_capture_trusted && host_frame_capture.is_some();
         let foldable = runner_geometry.display.is_some_and(|display| display.is_foldable());
         let mut png = if host_view == AndroidScreenshotHostView::Turned {
             // The Emulator draws its host captures as the device is HELD: an interface turned apart
@@ -214,9 +212,7 @@ impl AndroidScreenshotCapturer {
             let budget = if first_source_ran { self.remaining(deadline)? } else { timeout };
             self.capture_logical_png(adb_path, serial, budget, false).await?
         };
-        if host_view == AndroidScreenshotHostView::HoldUnknown
-            && host_capture_trusted
-            && is_transposed(&png, expected)?
+        if host_view == AndroidScreenshotHostView::HoldUnknown && host_capture_trusted && is_transposed(&png, expected)?
         {
             // The hold is unknown (a locked Session reads the geometry over ADB): the host's capture
             // on its side is the interface turned from the hold.
@@ -227,8 +223,7 @@ impl AndroidScreenshotCapturer {
             png = self.capture_logical_png(adb_path, serial, self.remaining(deadline)?, foldable).await?;
         }
 
-        let size =
-            png_pixel_size(&png).map_err(|_| read_only_protocol_failure("screenshot_png_header_invalid"))?;
+        let size = png_pixel_size(&png).map_err(|_| read_only_protocol_failure("screenshot_png_header_invalid"))?;
         if size != expected {
             return Err(read_only_protocol_failure("screenshot_pixel_size_mismatch"));
         }
@@ -288,10 +283,7 @@ impl AndroidScreenshotCapturer {
         match capture.png(serial, timeout).await {
             Ok(Some(png)) => Ok(Some(png)),
             Ok(None) => {
-                self.log(
-                    "android_screenshot_host_frame_unavailable",
-                    &[("reason", "no_endpoint_or_frame".to_owned())],
-                );
+                self.log("android_screenshot_host_frame_unavailable", &[("reason", "no_endpoint_or_frame".to_owned())]);
                 Ok(None)
             }
             Err(error) if error.code == TrailErrorCode::Timeout => Err(error),
@@ -331,18 +323,9 @@ impl AndroidScreenshotCapturer {
 
         let command = AndroidScreenshotCommand::new(
             adb_path.to_path_buf(),
-            [
-                "-s",
-                serial,
-                "emu",
-                "screenrecord",
-                "screenshot",
-                "--display",
-                "0",
-                &directory.to_string_lossy(),
-            ]
-            .map(str::to_owned)
-            .to_vec(),
+            ["-s", serial, "emu", "screenrecord", "screenshot", "--display", "0", &directory.to_string_lossy()]
+                .map(str::to_owned)
+                .to_vec(),
             MAXIMUM_STANDARD_ERROR_BYTES,
             MAXIMUM_STANDARD_ERROR_BYTES,
         );
@@ -389,9 +372,8 @@ impl AndroidScreenshotCapturer {
     ) -> TrailResult<Vec<u8>> {
         let deadline = monotonic_deadline(timeout, self.clock.now());
         if !force_default_display {
-            let png = self
-                .run_logical_capture(adb_path, &["-s", serial, "exec-out", "screencap", "-p"], timeout)
-                .await?;
+            let png =
+                self.run_logical_capture(adb_path, &["-s", serial, "exec-out", "screencap", "-p"], timeout).await?;
             // With more than one display (a Pixel Fold's two panels) `screencap` without `-d`
             // writes this notice to stdout ahead of the PNG. Capture the default display by its
             // physical id.
@@ -399,8 +381,7 @@ impl AndroidScreenshotCapturer {
                 return Ok(png);
             }
         }
-        let display_id =
-            self.default_display_physical_id_of(adb_path, serial, self.remaining(deadline)?).await?;
+        let display_id = self.default_display_physical_id_of(adb_path, serial, self.remaining(deadline)?).await?;
         self.log("android_screenshot_logical_multiple_displays", &[("displayID", display_id.clone())]);
         self.run_logical_capture(
             adb_path,
@@ -463,18 +444,11 @@ impl AndroidScreenshotCapturer {
         None
     }
 
-    async fn run_bounded(
-        &self,
-        command: AndroidScreenshotCommand,
-        timeout: Duration,
-    ) -> TrailResult<Vec<u8>> {
+    async fn run_bounded(&self, command: AndroidScreenshotCommand, timeout: Duration) -> TrailResult<Vec<u8>> {
         let output_limit = command.standard_output_limit_bytes;
         let error_limit = command.standard_error_limit_bytes;
-        let result: AndroidScreenshotCommandResult = self
-            .fallback_executor
-            .run(command, timeout)
-            .await
-            .map_err(|error| map_command_error(&error, false))?;
+        let result: AndroidScreenshotCommandResult =
+            self.fallback_executor.run(command, timeout).await.map_err(|error| map_command_error(&error, false))?;
         if result.standard_output_truncated || result.standard_output.len() > output_limit {
             return Err(read_only_protocol_failure("screenshot_stdout_exceeded_limit"));
         }
@@ -507,10 +481,7 @@ impl AndroidScreenshotCapturer {
 
     fn remove_temporary_directory(&self, directory: &PathBuf) {
         if let Err(error) = std::fs::remove_dir_all(directory) {
-            self.log(
-                "android_screenshot_temporary_cleanup_failed",
-                &[("causeType", error.kind().to_string())],
-            );
+            self.log("android_screenshot_temporary_cleanup_failed", &[("causeType", error.kind().to_string())]);
         }
     }
 
@@ -539,8 +510,8 @@ fn read_host_output(directory: &Path) -> TrailResult<Vec<u8>> {
     if !file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("png")) {
         return Err(read_only_protocol_failure("host_output_file_set_invalid"));
     }
-    let metadata = std::fs::symlink_metadata(file)
-        .map_err(|_| read_only_protocol_failure("host_output_metadata_unreadable"))?;
+    let metadata =
+        std::fs::symlink_metadata(file).map_err(|_| read_only_protocol_failure("host_output_metadata_unreadable"))?;
     if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAXIMUM_SCREENSHOT_BYTES as u64 {
         return Err(read_only_protocol_failure("host_output_file_invalid"));
     }

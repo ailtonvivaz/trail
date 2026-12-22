@@ -144,12 +144,10 @@ impl TryFrom<CursorTargetSource> for ScreenReaderCursorTarget {
 
     fn try_from(source: CursorTargetSource) -> TrailResult<Self> {
         match source {
-            CursorTargetSource::Element { element_id } if element_id.is_empty() => {
-                Err(TrailError::new(
-                    TrailErrorCode::InvalidArgument,
-                    "A screen reader cursor element id cannot be empty.",
-                ))
-            }
+            CursorTargetSource::Element { element_id } if element_id.is_empty() => Err(TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                "A screen reader cursor element id cannot be empty.",
+            )),
             CursorTargetSource::Element { element_id } => Ok(Self::Element { id: element_id }),
             CursorTargetSource::Point { point } => Ok(Self::Point(point)),
         }
@@ -406,9 +404,7 @@ impl ScreenReaderCommandDispatch {
     pub fn new(
         receipt: impl Future<Output = TrailResult<ScreenReaderCommandProviderPayload>> + Send + 'static,
     ) -> Self {
-        Self {
-            receipt: Box::pin(receipt),
-        }
+        Self { receipt: Box::pin(receipt) }
     }
 
     /// A receipt known when the command was sent.

@@ -53,37 +53,24 @@ impl<T: Numbers> Numbers for BTreeMap<String, T> {
     }
 }
 
-pub(crate) fn numbers<T: Numbers, S: Serializer>(
-    value: &T,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
+pub(crate) fn numbers<T: Numbers, S: Serializer>(value: &T, serializer: S) -> Result<S::Ok, S::Error> {
     value.write(serializer)
 }
 
-pub(crate) fn expect_text<'de, D: Deserializer<'de>>(
-    deserializer: D,
-    expected: &str,
-) -> Result<String, D::Error> {
+pub(crate) fn expect_text<'de, D: Deserializer<'de>>(deserializer: D, expected: &str) -> Result<String, D::Error> {
     let value = String::deserialize(deserializer)?;
     if value == expected {
         Ok(value)
     } else {
-        Err(D::Error::custom(format_args!(
-            "expected `{expected}`, found `{value}`"
-        )))
+        Err(D::Error::custom(format_args!("expected `{expected}`, found `{value}`")))
     }
 }
 
-pub(crate) fn expect_integer<'de, D: Deserializer<'de>>(
-    deserializer: D,
-    expected: i64,
-) -> Result<i64, D::Error> {
+pub(crate) fn expect_integer<'de, D: Deserializer<'de>>(deserializer: D, expected: i64) -> Result<i64, D::Error> {
     let value = i64::deserialize(deserializer)?;
     if value == expected {
         Ok(value)
     } else {
-        Err(D::Error::custom(format_args!(
-            "expected `{expected}`, found `{value}`"
-        )))
+        Err(D::Error::custom(format_args!("expected `{expected}`, found `{value}`")))
     }
 }

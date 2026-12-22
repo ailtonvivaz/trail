@@ -8,9 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio::sync::Notify;
 
-use crate::input::{
-    InputAction, InteractivePointerContact, NormalizedPoint, PerformedTouch, PhysicalInputAction,
-};
+use crate::input::{InputAction, InteractivePointerContact, NormalizedPoint, PerformedTouch, PhysicalInputAction};
 use crate::screen::ScreenVideoDriver;
 use crate::session::SessionClientKind;
 
@@ -65,45 +63,20 @@ pub struct ScreenTouchPath {
 pub(crate) fn gesture_path(action: &PhysicalInputAction) -> Option<ScreenTouchPath> {
     use PhysicalInputAction as Action;
     use ScreenTouchKind as Kind;
-    let at = |point: &NormalizedPoint, ms| ScreenTouchGesturePoint {
-        x: point.x,
-        y: point.y,
-        ms,
-    };
-    let path = |kind, points, duration_milliseconds| {
-        Some(ScreenTouchPath {
-            kind,
-            points,
-            duration_milliseconds,
-        })
-    };
+    let at = |point: &NormalizedPoint, ms| ScreenTouchGesturePoint { x: point.x, y: point.y, ms };
+    let path = |kind, points, duration_milliseconds| Some(ScreenTouchPath { kind, points, duration_milliseconds });
     match action {
         Action::Tap { point } => path(Kind::Tap, vec![at(point, 0)], 0),
         Action::DoubleTap { point } => path(Kind::DoubleTap, vec![at(point, 0)], 0),
-        Action::LongPress { point, duration } => path(
-            Kind::LongPress,
-            vec![at(point, 0), at(point, duration.milliseconds)],
-            duration.milliseconds,
-        ),
-        Action::Swipe { from, to, duration } => path(
-            Kind::Swipe,
-            vec![at(from, 0), at(to, duration.milliseconds)],
-            duration.milliseconds,
-        ),
-        Action::Drag {
-            from,
-            to,
-            hold_duration,
-            move_duration,
-        } => {
-            let total = hold_duration
-                .milliseconds
-                .wrapping_add(move_duration.milliseconds);
-            let points = vec![
-                at(from, 0),
-                at(from, hold_duration.milliseconds),
-                at(to, total),
-            ];
+        Action::LongPress { point, duration } => {
+            path(Kind::LongPress, vec![at(point, 0), at(point, duration.milliseconds)], duration.milliseconds)
+        }
+        Action::Swipe { from, to, duration } => {
+            path(Kind::Swipe, vec![at(from, 0), at(to, duration.milliseconds)], duration.milliseconds)
+        }
+        Action::Drag { from, to, hold_duration, move_duration } => {
+            let total = hold_duration.milliseconds.wrapping_add(move_duration.milliseconds);
+            let points = vec![at(from, 0), at(from, hold_duration.milliseconds), at(to, total)];
             path(Kind::Drag, points, total)
         }
         // Where several fingers land depends on the screen's shape, which the platform knows: it
@@ -136,24 +109,12 @@ pub struct ScreenTouchGesture {
 
 impl ScreenTouchGesture {
     /// A touch the platform reports it made (`PlatformActionResult::touches`).
-    pub fn performed(
-        touch: &PerformedTouch,
-        touch_id: impl Into<String>,
-        origin: &ScreenTouchOrigin,
-    ) -> Self {
+    pub fn performed(touch: &PerformedTouch, touch_id: impl Into<String>, origin: &ScreenTouchOrigin) -> Self {
         Self {
             touch_id: touch_id.into(),
             kind: touch.kind,
             driver: origin.driver,
-            points: touch
-                .points
-                .iter()
-                .map(|p| ScreenTouchGesturePoint {
-                    x: p.x,
-                    y: p.y,
-                    ms: p.ms,
-                })
-                .collect(),
+            points: touch.points.iter().map(|p| ScreenTouchGesturePoint { x: p.x, y: p.y, ms: p.ms }).collect(),
             duration_milliseconds: touch.duration_milliseconds,
             author: Some(origin.author.clone()),
         }
@@ -240,16 +201,9 @@ impl ScreenTouchHub {
 
     /// The touches for the stream `stream_id`, opened under `lease_id`: everything published after
     /// this call, except what that lease itself sent.
-    pub fn subscribe(
-        &self,
-        stream_id: impl Into<String>,
-        lease_id: impl Into<String>,
-    ) -> ScreenTouchSubscription {
+    pub fn subscribe(&self, stream_id: impl Into<String>, lease_id: impl Into<String>) -> ScreenTouchSubscription {
         let mailbox = Arc::new(Mailbox::default());
-        let subscriber = Subscriber {
-            lease_id: lease_id.into(),
-            mailbox: mailbox.clone(),
-        };
+        let subscriber = Subscriber { lease_id: lease_id.into(), mailbox: mailbox.clone() };
         if let Some(previous) = lock(&self.subscribers).insert(stream_id.into(), subscriber) {
             close(&previous.mailbox);
         }
@@ -268,11 +222,8 @@ impl ScreenTouchHub {
         let mut subscribers = lock(&self.subscribers);
         // A dropped subscription leaves only the hub's handle on its queue.
         subscribers.retain(|_, s| Arc::strong_count(&s.mailbox) > 1);
-        let targets: Vec<Arc<Mailbox>> = subscribers
-            .values()
-            .filter(|s| s.lease_id != origin_lease_id)
-            .map(|s| s.mailbox.clone())
-            .collect();
+        let targets: Vec<Arc<Mailbox>> =
+            subscribers.values().filter(|s| s.lease_id != origin_lease_id).map(|s| s.mailbox.clone()).collect();
         drop(subscribers);
         let mut dropped = 0;
         for mailbox in targets {

@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::basics::{
-    ApplicationBuildType, ApplicationContextSnapshot, ApplicationContextSurface,
-    ApplicationDataAccess, ApplicationDetails, ApplicationDistribution, ApplicationList,
-    ApplicationOperation, ApplicationOperationReceipt, InstalledApplication, Timestamp,
+    ApplicationBuildType, ApplicationContextSnapshot, ApplicationContextSurface, ApplicationDataAccess,
+    ApplicationDetails, ApplicationDistribution, ApplicationList, ApplicationOperation, ApplicationOperationReceipt,
+    InstalledApplication, Timestamp,
 };
 
 /// The brief form of an application operation (open, activate, terminate, install, URL…):
@@ -19,23 +19,13 @@ pub struct ApplicationBrief {
 
 impl ApplicationBrief {
     pub fn new(operation: ApplicationOperation, app: Option<String>) -> Self {
-        Self {
-            operation,
-            app,
-            completed: true,
-        }
+        Self { operation, app, completed: true }
     }
 }
 
 impl From<&ApplicationOperationReceipt> for ApplicationBrief {
     fn from(receipt: &ApplicationOperationReceipt) -> Self {
-        Self::new(
-            receipt.operation,
-            receipt
-                .application_id
-                .clone()
-                .or_else(|| receipt.selected_application_id.clone()),
-        )
+        Self::new(receipt.operation, receipt.application_id.clone().or_else(|| receipt.selected_application_id.clone()))
     }
 }
 
@@ -50,10 +40,7 @@ pub struct ApplicationFrontBrief {
     pub visible: Option<Vec<String>>,
     #[serde(rename = "deviceId", skip_serializing_if = "Option::is_none")]
     pub device_id: Option<String>,
-    #[serde(
-        rename = "selectedApplicationId",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "selectedApplicationId", skip_serializing_if = "Option::is_none")]
     pub selected_application_id: Option<String>,
 }
 
@@ -62,10 +49,7 @@ impl From<&ApplicationContextSnapshot> for ApplicationFrontBrief {
         Self {
             app: context.surface_application_id.clone(),
             surface: context.surface,
-            visible: context
-                .visible_application_ids
-                .clone()
-                .filter(|visible| visible.len() > 1),
+            visible: context.visible_application_ids.clone().filter(|visible| visible.len() > 1),
             device_id: Some(context.device_id.clone()),
             selected_application_id: context.selected_application_id.clone(),
         }
@@ -103,21 +87,14 @@ impl From<&InstalledApplication> for ApplicationEntryBrief {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ApplicationListBrief {
     pub applications: Vec<ApplicationEntryBrief>,
-    #[serde(
-        rename = "selectedApplicationId",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "selectedApplicationId", skip_serializing_if = "Option::is_none")]
     pub selected_application_id: Option<String>,
 }
 
 impl From<&ApplicationList> for ApplicationListBrief {
     fn from(list: &ApplicationList) -> Self {
         Self {
-            applications: list
-                .applications
-                .iter()
-                .map(ApplicationEntryBrief::from)
-                .collect(),
+            applications: list.applications.iter().map(ApplicationEntryBrief::from).collect(),
             selected_application_id: list.selected_application_id.clone(),
         }
     }

@@ -185,17 +185,18 @@ fn network_event(object: serde_json::Map<String, serde_json::Value>) -> TrailCli
     serde_json::from_value(serde_json::Value::Object(object)).map_err(|error| {
         // The model's own refusal of a shape reads as one; anything else is an unreadable event.
         if error.to_string().contains("invalid Network event") {
-            TrailClientError::new(
-                TrailClientErrorCode::ProtocolMismatch,
-                "The daemon sent an invalid Network event.",
-            )
+            TrailClientError::new(TrailClientErrorCode::ProtocolMismatch, "The daemon sent an invalid Network event.")
         } else {
             protocol_error("event")
         }
     })
 }
 
-fn decode_active(state: &StreamState, text: &str, expected_sequence: u64) -> TrailClientResult<NetworkEventStreamEvent> {
+fn decode_active(
+    state: &StreamState,
+    text: &str,
+    expected_sequence: u64,
+) -> TrailClientResult<NetworkEventStreamEvent> {
     if text.len() > MAXIMUM_EVENT_BYTES {
         return Err(protocol_error("frameSize"));
     }

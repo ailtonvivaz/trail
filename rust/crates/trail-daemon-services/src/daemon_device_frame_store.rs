@@ -171,10 +171,7 @@ pub struct DaemonDeviceFrameStore {
 
 impl DaemonDeviceFrameStore {
     pub fn new(directory: impl Into<PathBuf>) -> Self {
-        Self {
-            directory: directory.into(),
-            state: Arc::new(Mutex::new(State::default())),
-        }
+        Self { directory: directory.into(), state: Arc::new(Mutex::new(State::default())) }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -201,11 +198,8 @@ impl DaemonDeviceFrameStore {
                 let task = tokio::spawn(resolve_and_publish(session, self.directory.clone()));
                 let resolving = async move {
                     task.await.unwrap_or_else(|error| {
-                        Err(TrailError::new(
-                            TrailErrorCode::Internal,
-                            "Resolving the device frame did not finish.",
-                        )
-                        .detail("cause", error.to_string()))
+                        Err(TrailError::new(TrailErrorCode::Internal, "Resolving the device frame did not finish.")
+                            .detail("cause", error.to_string()))
                     })
                 }
                 .boxed()
@@ -234,16 +228,9 @@ impl DaemonDeviceFrameStore {
         let response = outcome?.response();
         if current {
             // Earlier generations of this device can no longer be asked for.
-            state
-                .resolved
-                .retain(|entry| entry.device_id != device_id || entry.generation == generation);
+            state.resolved.retain(|entry| entry.device_id != device_id || entry.generation == generation);
             state.resolved.retain(|entry| !entry.matches(&device_id, generation, &geometry));
-            state.resolved.push(Entry {
-                device_id,
-                generation,
-                geometry,
-                value: response.clone(),
-            });
+            state.resolved.push(Entry { device_id, generation, geometry, value: response.clone() });
         }
         // Otherwise the host configuration changed while this ran: answer it, keep nothing.
         Ok(response)
@@ -376,12 +363,8 @@ async fn resolve_and_publish(session: Arc<dyn DeviceFrameSession>, directory: Pa
 }
 
 fn manifest_of(device_id: &DeviceId, frame: &PlatformDeviceFrame) -> TrailResult<DaemonDeviceFrameManifest> {
-    let invalid = || {
-        TrailError::new(
-            TrailErrorCode::ProtocolMismatch,
-            "The Runtime returned an invalid device frame layer.",
-        )
-    };
+    let invalid =
+        || TrailError::new(TrailErrorCode::ProtocolMismatch, "The Runtime returned an invalid device frame layer.");
     let layers = frame
         .layers
         .iter()
@@ -483,13 +466,7 @@ fn safe_device_directory_name(device_id: &DeviceId) -> String {
         .as_str()
         .bytes()
         .take(80)
-        .map(|byte| {
-            if byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_' {
-                char::from(byte)
-            } else {
-                '_'
-            }
-        })
+        .map(|byte| if byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_' { char::from(byte) } else { '_' })
         .collect();
     let digest = digest(device_id.as_str().as_bytes());
     format!("{stem}-{}", &digest[..16])

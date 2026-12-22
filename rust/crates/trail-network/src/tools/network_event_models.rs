@@ -433,7 +433,8 @@ impl NetworkEvent {
         if !is_token(&flow_id, 255) || !is_token(&observed_at, 128) || !valid_headers(raw.headers.as_ref()) {
             return Err(identity_error());
         }
-        let token = |value: &Option<String>, maximum: usize| value.as_deref().is_some_and(|value| is_token(value, maximum));
+        let token =
+            |value: &Option<String>, maximum: usize| value.as_deref().is_some_and(|value| is_token(value, maximum));
         let shape_is_valid = match kind {
             NetworkEventKind::Request => {
                 token(&raw.method, 64)
@@ -551,7 +552,10 @@ mod tests {
     use super::*;
 
     fn headers(pairs: &[(&str, &[&str])]) -> NetworkHeaders {
-        pairs.iter().map(|(name, values)| ((*name).to_owned(), values.iter().map(|v| (*v).to_owned()).collect())).collect()
+        pairs
+            .iter()
+            .map(|(name, values)| ((*name).to_owned(), values.iter().map(|v| (*v).to_owned()).collect()))
+            .collect()
     }
 
     #[test]

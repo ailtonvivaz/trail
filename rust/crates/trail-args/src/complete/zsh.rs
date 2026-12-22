@@ -14,9 +14,7 @@ pub(super) fn script(root: &Info) -> String {
 }
 
 fn option_spec(text: &str) -> String {
-    single_quoted(
-        &text.replace('\\', "\\\\").replace(':', "\\:").replace('[', "\\[").replace(']', "\\]"),
-    )
+    single_quoted(&text.replace('\\', "\\\\").replace(':', "\\:").replace('[', "\\[").replace(']', "\\]"))
 }
 
 fn variable(argument: &Argument) -> String {
@@ -37,16 +35,11 @@ fn functions(command: &Info) -> String {
     let mut repeating_positional = "";
 
     for argument in command.arguments.iter().filter(|a| a.display) {
-        let repeating_option =
-            argument.kind != Kind::Positional && argument.repeating && argument.single_value;
+        let repeating_option = argument.kind != Kind::Positional && argument.repeating && argument.single_value;
         let star = if repeating_option { "*" } else { "" };
-        let about = if argument.about.is_empty() {
-            String::new()
-        } else {
-            format!("[{}]", option_spec(&argument.about))
-        };
-        let synopses: Vec<String> =
-            argument.names.iter().map(|n| option_spec(&n.synopsis())).collect();
+        let about =
+            if argument.about.is_empty() { String::new() } else { format!("[{}]", option_spec(&argument.about)) };
+        let synopses: Vec<String> = argument.names.iter().map(|n| option_spec(&n.synopsis())).collect();
         let line = match synopses.as_slice() {
             [] => {
                 if !repeating_positional.is_empty() {
@@ -59,8 +52,7 @@ fn functions(command: &Info) -> String {
             }
             [one] => format!("{star}{one}{about}"),
             many => {
-                let exclusion =
-                    if repeating_option { "*".to_owned() } else { format!("({})", many.join(" ")) };
+                let exclusion = if repeating_option { "*".to_owned() } else { format!("({})", many.join(" ")) };
                 format!("{exclusion}'{{{}}}'{about}", many.join(","))
             }
         };
@@ -72,8 +64,7 @@ fn functions(command: &Info) -> String {
             String::new()
         } else {
             let name = variable(argument);
-            let values: Vec<String> =
-                argument.list.iter().map(|v| format!("'{}'", single_quoted(v))).collect();
+            let values: Vec<String> = argument.list.iter().map(|v| format!("'{}'", single_quoted(v))).collect();
             setup.push_str(&format!("local -ar {name}=({})\n", values.join(" ")));
             format!("{{{prefix}_complete \"${{{name}[@]}}\"}}")
         };

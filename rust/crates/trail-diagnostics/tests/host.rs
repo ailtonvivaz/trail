@@ -170,9 +170,7 @@ async fn a_write_in_the_folder_signals() {
 #[tokio::test]
 async fn a_folder_that_is_gone_ends_the_stream() {
     let watcher = FileTreeWatcher::new(ContinuousRuntimeClock::shared());
-    let mut changes = watcher
-        .changes(Path::new("/no-such-trail-folder"), FileTreeDepth::Entries, "test.gone")
-        .unwrap();
+    let mut changes = watcher.changes(Path::new("/no-such-trail-folder"), FileTreeDepth::Entries, "test.gone").unwrap();
     assert_eq!(timeout(Duration::from_secs(5), changes.next()).await.unwrap(), None);
 }
 

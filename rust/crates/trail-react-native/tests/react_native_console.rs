@@ -4,12 +4,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tokio::sync::{Mutex, mpsc};
 use trail_diagnostics::{
-    JavaScriptLogDetail, JavaScriptStackFrame, LogEntry, LogFollowProviderEvent, LogSeverity, LogSource,
-    LogSourceMerge,
+    JavaScriptLogDetail, JavaScriptStackFrame, LogEntry, LogFollowProviderEvent, LogSeverity, LogSource, LogSourceMerge,
 };
 use trail_react_native::{
-    CdpConnection, CdpTransport, CdpTransportError, MetroEndpoint, MetroHttpError, MetroHttpPosting,
-    MetroSymbolicator, ReactNativeConsoleMapper, ReactNativeConsoleReader,
+    CdpConnection, CdpTransport, CdpTransportError, MetroEndpoint, MetroHttpError, MetroHttpPosting, MetroSymbolicator,
+    ReactNativeConsoleMapper, ReactNativeConsoleReader,
 };
 
 /// Payloads as RN 0.86 on iOS sent them (sample app, Hermes).

@@ -33,8 +33,7 @@ impl AndroidCrashLogReader {
     pub const LIBC_TAG: &'static str = "libc";
     pub const ACTIVITY_MANAGER_TAG: &'static str = "ActivityManager";
     /// `-s` filter for logcat: only these tags at these levels leave the device.
-    pub const LOGCAT_FILTER: [&'static str; 4] =
-        ["AndroidRuntime:E", "libc:F", "DEBUG:F", "ActivityManager:I"];
+    pub const LOGCAT_FILTER: [&'static str; 4] = ["AndroidRuntime:E", "libc:F", "DEBUG:F", "ActivityManager:I"];
     /// Trail's own Android helper (Runner, accessibility/camera helpers): the Runtime force-stops
     /// and restarts it by itself, so its deaths are never the user's crashes.
     pub const TRAIL_HELPER_PREFIX: &'static str = "app.vivaz.trail.";
@@ -45,9 +44,7 @@ impl AndroidCrashLogReader {
 
     pub fn is_trail_helper(evidence: &CrashEvidence) -> bool {
         let name = match evidence {
-            CrashEvidence::ProcessStarted(start) => {
-                Some(start.application_id.as_ref().unwrap_or(&start.process_name))
-            }
+            CrashEvidence::ProcessStarted(start) => Some(start.application_id.as_ref().unwrap_or(&start.process_name)),
             CrashEvidence::ProcessEnded(exit) | CrashEvidence::ProcessExited(exit) => {
                 Some(exit.application_id.as_ref().unwrap_or(&exit.process_name))
             }
@@ -75,8 +72,7 @@ impl AndroidCrashLogReader {
         let opens_block = (tag == Self::RUNTIME_TAG && entry.message.starts_with("FATAL EXCEPTION"))
             || (tag == Self::DEBUGGERD_TAG && entry.message.contains("*** *** ***"));
         if opens_block {
-            self.open =
-                Some(Block { tag: tag.to_owned(), logger_pid: entry.process_id, entries: vec![entry.clone()] });
+            self.open = Some(Block { tag: tag.to_owned(), logger_pid: entry.process_id, entries: vec![entry.clone()] });
         } else if tag == Self::LIBC_TAG && entry.message.starts_with("Fatal signal") {
             evidence.extend(Self::fatal_signal(entry, date).map(CrashEvidence::LogSignal));
         } else if tag == Self::ACTIVITY_MANAGER_TAG {
@@ -97,11 +93,7 @@ impl AndroidCrashLogReader {
             Self::DEBUGGERD_TAG => Self::debuggerd_report(&block.entries, date),
             _ => None,
         };
-        signal
-            .map(CrashEvidence::LogSignal)
-            .into_iter()
-            .filter(|evidence| !Self::is_trail_helper(evidence))
-            .collect()
+        signal.map(CrashEvidence::LogSignal).into_iter().filter(|evidence| !Self::is_trail_helper(evidence)).collect()
     }
 
     fn continues(block: &Block, entry: &LogEntry) -> bool {

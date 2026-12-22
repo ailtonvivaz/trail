@@ -56,16 +56,13 @@ impl TryFrom<trail_api::DeviceFrameDescriptor> for DeviceFrameReference {
         // A live frame names its Session and generation together; a Session-less shell names
         // neither.
         let generation = match (&source.session_id, source.generation) {
-            (Some(session_id), Some(raw)) => Some(
-                positive(raw)
-                    .filter(|_| is_canonical_identifier(session_id))
-                    .ok_or_else(provenance)?,
-            ),
+            (Some(session_id), Some(raw)) => {
+                Some(positive(raw).filter(|_| is_canonical_identifier(session_id)).ok_or_else(provenance)?)
+            }
             (None, None) => None,
             _ => return Err(provenance()),
         };
-        let resolved_at = u64::try_from(source.resolved_at_monotonic_nanoseconds)
-            .map_err(|_| provenance())?;
+        let resolved_at = u64::try_from(source.resolved_at_monotonic_nanoseconds).map_err(|_| provenance())?;
         if !is_canonical_identifier(&source.device_id)
             || !is_canonical_identifier(&source.source_revision)
             || source.source_revision.len() > 256
@@ -86,10 +83,7 @@ impl TryFrom<trail_api::DeviceFrameDescriptor> for DeviceFrameReference {
             .into_iter()
             .map(|layer| layer_reference(layer, frame_size, &mut total))
             .collect::<Result<Vec<_>, _>>()?;
-        if layers
-            .iter()
-            .all(|layer| layer.role == DeviceFrameLayerRole::DisplayMask)
-        {
+        if layers.iter().all(|layer| layer.role == DeviceFrameLayerRole::DisplayMask) {
             return Err(invalid("descriptor.layers.shell"));
         }
         let buttons = source
@@ -102,10 +96,7 @@ impl TryFrom<trail_api::DeviceFrameDescriptor> for DeviceFrameReference {
                 Ok::<_, TrailClientError>(DeviceFrameButton {
                     button: mapped,
                     rect: rect(button.rect, "descriptor.buttons.rect", frame_size)?,
-                    artwork: button
-                        .artwork
-                        .map(|source| artwork(source, frame_size))
-                        .transpose()?,
+                    artwork: button.artwork.map(|source| artwork(source, frame_size)).transpose()?,
                 })
             })
             .collect::<Result<_, _>>()?;
@@ -139,9 +130,7 @@ impl DeviceFrameReference {
             .into_iter()
             .zip(assets)
             .map(|(layer, data)| {
-                if i64::try_from(data.len()) != Ok(layer.byte_count)
-                    || sha256_hex(&data) != layer.sha256
-                {
+                if i64::try_from(data.len()) != Ok(layer.byte_count) || sha256_hex(&data) != layer.sha256 {
                     return Err(invalid("materialize.asset"));
                 }
                 Ok(DeviceFrameLayer {
@@ -180,8 +169,7 @@ impl DeviceFrameReference {
         header: impl Fn(&str) -> Option<String>,
         data: &[u8],
     ) -> Result<(), TrailClientError> {
-        let required =
-            |name: &str, field: &str| header(name).ok_or_else(|| invalid(field));
+        let required = |name: &str, field: &str| header(name).ok_or_else(|| invalid(field));
         let device_id = required("X-Trail-Device-ID", "asset.deviceId")?;
         let revision = required("X-Trail-Frame-Revision", "asset.revision")?;
         let digest = required("X-Trail-Asset-SHA256", "asset.sha256")?;
@@ -218,19 +206,13 @@ fn layer_reference(
                 && is_canonical_fingerprint(&source.sha256)
         })
         .ok_or_else(|| invalid("descriptor.layer"))?;
-    let mask_polarity = source
-        .mask_polarity
-        .and_then(|polarity| DeviceFrameMaskPolarity::from_raw(polarity.as_str()));
+    let mask_polarity = source.mask_polarity.and_then(|polarity| DeviceFrameMaskPolarity::from_raw(polarity.as_str()));
     if (role == DeviceFrameLayerRole::DisplayMask) != mask_polarity.is_some() {
         return Err(invalid("descriptor.layer.maskPolarity"));
     }
     let size = pixel_size(source.pixel_size, "descriptor.layer.pixelSize")?;
     let source_rect = rect(source.source_rect, "descriptor.layer.sourceRect", size)?;
-    let destination_rect = rect(
-        source.destination_rect,
-        "descriptor.layer.destinationRect",
-        frame_size,
-    )?;
+    let destination_rect = rect(source.destination_rect, "descriptor.layer.destinationRect", frame_size)?;
     *total = total
         .checked_add(source.byte_count)
         .filter(|sum| *sum <= MAXIMUM_TOTAL_ASSET_BYTES)
@@ -252,16 +234,8 @@ fn radii(
     display_rect: ScreenRect,
 ) -> Result<DeviceFrameCornerRadii, TrailClientError> {
     let maximum = display_rect.width.min(display_rect.height) / 2.0;
-    let values = [
-        source.top_left,
-        source.top_right,
-        source.bottom_right,
-        source.bottom_left,
-    ];
-    if !values
-        .iter()
-        .all(|value| value.is_finite() && *value >= 0.0 && *value <= maximum)
-    {
+    let values = [source.top_left, source.top_right, source.bottom_right, source.bottom_left];
+    if !values.iter().all(|value| value.is_finite() && *value >= 0.0 && *value <= maximum) {
         return Err(invalid("descriptor.cornerRadii"));
     }
     Ok(DeviceFrameCornerRadii {
@@ -282,22 +256,11 @@ fn artwork(
             .ok()
             .filter(|png| !png.is_empty())
             .ok_or_else(|| invalid(field))?;
-        Ok::<_, TrailClientError>(DeviceFrameInlineImage {
-            pixel_size: pixel_size(value.pixel_size, field)?,
-            png,
-        })
+        Ok::<_, TrailClientError>(DeviceFrameInlineImage { pixel_size: pixel_size(value.pixel_size, field)?, png })
     };
     Ok(DeviceFrameButtonArtwork {
-        rest_rect: rect(
-            source.rest_rect,
-            "descriptor.buttons.artwork.restRect",
-            frame_size,
-        )?,
-        revealed_rect: rect(
-            source.revealed_rect,
-            "descriptor.buttons.artwork.revealedRect",
-            frame_size,
-        )?,
+        rest_rect: rect(source.rest_rect, "descriptor.buttons.artwork.restRect", frame_size)?,
+        revealed_rect: rect(source.revealed_rect, "descriptor.buttons.artwork.revealedRect", frame_size)?,
         image: image(source.image, "descriptor.buttons.artwork.image")?,
         pressed_image: source
             .pressed_image
@@ -307,11 +270,7 @@ fn artwork(
             .well
             .map(|well| {
                 Ok::<_, TrailClientError>(DeviceFrameButtonWell {
-                    rect: rect(
-                        well.rect,
-                        "descriptor.buttons.artwork.well.rect",
-                        frame_size,
-                    )?,
+                    rect: rect(well.rect, "descriptor.buttons.artwork.well.rect", frame_size)?,
                     image: image(well.image, "descriptor.buttons.artwork.well.image")?,
                 })
             })
@@ -319,28 +278,16 @@ fn artwork(
     })
 }
 
-fn pixel_size(
-    source: trail_api::ScreenPixelSize,
-    field: &str,
-) -> Result<ScreenPixelSize, TrailClientError> {
+fn pixel_size(source: trail_api::ScreenPixelSize, field: &str) -> Result<ScreenPixelSize, TrailClientError> {
     if source.width <= 0 || source.height <= 0 {
         return Err(invalid(field));
     }
-    Ok(ScreenPixelSize {
-        width: source.width,
-        height: source.height,
-    })
+    Ok(ScreenPixelSize { width: source.width, height: source.height })
 }
 
 /// A rectangle with area that lies inside an image of `bounds` pixels.
-fn rect(
-    source: trail_api::ScreenRect,
-    field: &str,
-    bounds: ScreenPixelSize,
-) -> Result<ScreenRect, TrailClientError> {
-    let finite = [source.x, source.y, source.width, source.height]
-        .iter()
-        .all(|value| value.is_finite());
+fn rect(source: trail_api::ScreenRect, field: &str, bounds: ScreenPixelSize) -> Result<ScreenRect, TrailClientError> {
+    let finite = [source.x, source.y, source.width, source.height].iter().all(|value| value.is_finite());
     if !finite
         || source.x < 0.0
         || source.y < 0.0
@@ -351,10 +298,5 @@ fn rect(
     {
         return Err(invalid(field));
     }
-    Ok(ScreenRect {
-        x: source.x,
-        y: source.y,
-        width: source.width,
-        height: source.height,
-    })
+    Ok(ScreenRect { x: source.x, y: source.y, width: source.width, height: source.height })
 }

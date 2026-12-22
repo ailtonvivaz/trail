@@ -34,14 +34,7 @@ crate::wire_enum! {
 
 impl PhysicalDevicePairingState {
     pub fn is_terminal(self) -> bool {
-        matches!(
-            self,
-            Self::Connected
-                | Self::PairedNotConnected
-                | Self::Failed
-                | Self::Cancelled
-                | Self::Expired
-        )
+        matches!(self, Self::Connected | Self::PairedNotConnected | Self::Failed | Self::Cancelled | Self::Expired)
     }
 }
 
@@ -79,11 +72,7 @@ pub struct PhysicalDevicePairingTicket {
 
 impl std::fmt::Display for PhysicalDevicePairingTicket {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "PhysicalDevicePairingTicket(pairing: {}, state: {})",
-            self.pairing.id, self.pairing.state
-        )
+        write!(formatter, "PhysicalDevicePairingTicket(pairing: {}, state: {})", self.pairing.id, self.pairing.state)
     }
 }
 

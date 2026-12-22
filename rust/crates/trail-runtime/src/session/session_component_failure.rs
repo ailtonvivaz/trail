@@ -49,9 +49,7 @@ pub trait SessionComponentFailure: Sized {
     /// Whether this failure leaves the generation intact, for any of the three reasons. The
     /// generation is never retired for such a failure.
     fn spares_session(&self) -> bool {
-        self.is_contained_to_runner()
-            || self.is_abandoned_runner_read()
-            || self.is_generation_intact()
+        self.is_contained_to_runner() || self.is_abandoned_runner_read() || self.is_generation_intact()
     }
     /// Whether a failed screen read says "not readable right now, ask again" and a wait should keep
     /// polling: the error is flagged `retryable`, and is not one that ends the Session itself (the
@@ -60,10 +58,7 @@ pub trait SessionComponentFailure: Sized {
 }
 
 fn marked(error: &TrailError, key: &str) -> bool {
-    error
-        .details
-        .iter()
-        .any(|d| d.key == key && d.value == "true")
+    error.details.iter().any(|d| d.key == key && d.value == "true")
 }
 
 impl SessionComponentFailure for TrailError {
@@ -71,8 +66,7 @@ impl SessionComponentFailure for TrailError {
         if self.is_contained_to_runner() {
             return self;
         }
-        self.retryable(true)
-            .detail(RUNNER_RECYCLED_DETAIL_KEY, "true")
+        self.retryable(true).detail(RUNNER_RECYCLED_DETAIL_KEY, "true")
     }
 
     fn is_contained_to_runner(&self) -> bool {
@@ -83,8 +77,7 @@ impl SessionComponentFailure for TrailError {
         if self.is_abandoned_runner_read() {
             return self;
         }
-        self.retryable(true)
-            .detail(RUNNER_READ_ABANDONED_DETAIL_KEY, "true")
+        self.retryable(true).detail(RUNNER_READ_ABANDONED_DETAIL_KEY, "true")
     }
 
     fn is_abandoned_runner_read(&self) -> bool {
@@ -106,9 +99,7 @@ impl SessionComponentFailure for TrailError {
         self.retryable
             && !matches!(
                 self.code,
-                TrailErrorCode::SessionStale
-                    | TrailErrorCode::DeviceChanged
-                    | TrailErrorCode::DeviceNotFound
+                TrailErrorCode::SessionStale | TrailErrorCode::DeviceChanged | TrailErrorCode::DeviceNotFound
             )
     }
 }

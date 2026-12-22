@@ -14,11 +14,11 @@ mod topics;
 mod tests;
 
 pub(crate) use client_observe::LiveConnectionStore;
-pub use live_connection::{
-    ObservationConnector, ObservationOpening, TrailLiveConnection, TrailObservationStream,
-};
+pub use live_connection::{ObservationConnector, ObservationOpening, TrailLiveConnection, TrailObservationStream};
 pub use location_trip_observation_bridge::{LocationTripFollow, LocationTripObservationBridge, LocationTripOpened};
 pub use observed_reading::TrailObservedReading;
-pub use socket::{ObservationSocket, ObservationSocketFactory, ObservationSocketMessage, SystemObservationSocketFactory};
+pub use socket::{
+    ObservationSocket, ObservationSocketFactory, ObservationSocketMessage, SystemObservationSocketFactory,
+};
 pub use topic::{TrailObservationPayloadKey, TrailObservationTopic, TrailObserved};
 pub use topics::ScreenGate;

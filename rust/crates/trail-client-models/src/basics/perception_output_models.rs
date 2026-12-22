@@ -3,8 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    ApplicationPresence, ObservationReference, ResponseMetadata, ScreenGeometry, ScreenReaderState,
-    ScreenRect,
+    ApplicationPresence, ObservationReference, ResponseMetadata, ScreenGeometry, ScreenReaderState, ScreenRect,
 };
 
 crate::wire_enum! {
@@ -111,10 +110,7 @@ pub struct PerceptionElement {
     pub role: PerceptionRole,
     #[serde(rename = "platformRole")]
     pub platform_role: String,
-    #[serde(
-        rename = "accessibilityIdentifier",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "accessibilityIdentifier", skip_serializing_if = "Option::is_none")]
     pub accessibility_identifier: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,

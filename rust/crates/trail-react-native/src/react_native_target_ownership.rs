@@ -243,9 +243,7 @@ impl ReactNativeTargetOwnership {
         let now = self.clock.now();
         let unknown: Vec<MetroTarget> = {
             let state = self.lock();
-            let owner = |target: &MetroTarget| {
-                Self::owner_key(target, origin).and_then(|key| state.owners.get(&key))
-            };
+            let owner = |target: &MetroTarget| Self::owner_key(target, origin).and_then(|key| state.owners.get(&key));
             let mine: Vec<&MetroTarget> = candidates.iter().filter(|target| owner(target) == Some(device)).collect();
             match mine.as_slice() {
                 [only] => return ReactNativeOwnershipOutcome::Owned((*only).clone()),
@@ -299,10 +297,7 @@ impl ReactNativeTargetOwnership {
             Err(error) => {
                 LOG.debug(
                     "Ownership challenge without a device log",
-                    &[
-                        ("device", LogValue::private(proof.device_id.as_str())),
-                        ("cause", LogValue::error(&error)),
-                    ],
+                    &[("device", LogValue::private(proof.device_id.as_str())), ("cause", LogValue::error(&error))],
                 );
                 return result;
             }
@@ -333,10 +328,7 @@ impl ReactNativeTargetOwnership {
                         Err(error) => {
                             LOG.debug(
                                 "Ownership challenge log ended",
-                                &[
-                                    ("device", LogValue::private(device.as_str())),
-                                    ("cause", LogValue::error(&error)),
-                                ],
+                                &[("device", LogValue::private(device.as_str())), ("cause", LogValue::error(&error))],
                             );
                             break;
                         }

@@ -72,9 +72,7 @@ impl DaemonCrashStore {
     pub const RETENTION: Duration = Duration::from_secs(7 * 24 * 3_600);
 
     pub fn new(directory: impl Into<PathBuf>) -> Self {
-        Self {
-            directory: directory.into(),
-        }
+        Self { directory: directory.into() }
     }
 
     pub fn make_id(date: SystemTime) -> String {
@@ -134,9 +132,7 @@ impl DaemonCrashStore {
             return Ok(None);
         }
         let data = std::fs::read(&file).map_err(|e| io_error("read", &file, &e))?;
-        serde_json::from_slice(&data)
-            .map(Some)
-            .map_err(|e| io_error("decode", &file, &e))
+        serde_json::from_slice(&data).map(Some).map_err(|e| io_error("decode", &file, &e))
     }
 
     /// Every crash the filter admits, newest first; a folder that does not read is skipped.
@@ -160,11 +156,7 @@ impl DaemonCrashStore {
 
     /// System reports that must never become a crash again on `device_id`.
     pub fn forgotten_system_report_ids(&self, device_id: &DeviceId) -> HashSet<String> {
-        self.read_forgotten()
-            .remove(&device_id.to_string())
-            .unwrap_or_default()
-            .into_iter()
-            .collect()
+        self.read_forgotten().remove(&device_id.to_string()).unwrap_or_default().into_iter().collect()
     }
 
     /// Remembers system reports whose crash the user deleted (or that belong to one).
@@ -215,11 +207,8 @@ impl DaemonCrashStore {
         if matches.len() == 1 {
             return Ok(matches.remove(0));
         }
-        let message = if matches.is_empty() {
-            "No crash has this id."
-        } else {
-            "More than one crash starts with this id."
-        };
+        let message =
+            if matches.is_empty() { "No crash has this id." } else { "More than one crash starts with this id." };
         Err(TrailError::new(TrailErrorCode::InvalidArgument, message)
             .detail("crashId", reference)
             .detail("matches", matches.len().to_string()))
@@ -230,9 +219,8 @@ impl DaemonCrashStore {
     /// overwritten (the next free `<id>-2`, `<id>-3`… is used).
     pub fn export(&self, crash_id: &str, directory: &str) -> TrailResult<DaemonCrashExport> {
         require_valid(crash_id)?;
-        let refused = |message: &str| {
-            TrailError::new(TrailErrorCode::InvalidArgument, message).detail("directory", directory)
-        };
+        let refused =
+            |message: &str| TrailError::new(TrailErrorCode::InvalidArgument, message).detail("directory", directory);
         let base = Path::new(directory);
         if !base.is_absolute() {
             return Err(refused("The export folder must be an absolute path."));
@@ -242,8 +230,9 @@ impl DaemonCrashStore {
         }
         let source = self.folder(crash_id);
         if !source.join(Self::REPORT_FILENAME).exists() {
-            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "No crash has this id.")
-                .detail("crashId", crash_id));
+            return Err(
+                TrailError::new(TrailErrorCode::InvalidArgument, "No crash has this id.").detail("crashId", crash_id)
+            );
         }
         let mut target = base.join(crash_id);
         let mut suffix = 2;
@@ -254,11 +243,7 @@ impl DaemonCrashStore {
         let mut files = Vec::new();
         copy_tree(&source, &target, "", &mut files).map_err(|e| io_error("copy", &target, &e))?;
         files.sort();
-        Ok(DaemonCrashExport {
-            crash_id: crash_id.to_owned(),
-            folder: target,
-            files,
-        })
+        Ok(DaemonCrashExport { crash_id: crash_id.to_owned(), folder: target, files })
     }
 
     /// Deletes crashes; their system reports are remembered as forgotten first, so the system's
@@ -352,11 +337,7 @@ impl DaemonCrashStore {
     pub fn safe_name(name: &str) -> String {
         let cleaned = name.replace(['/', ':'], "-");
         let cleaned = cleaned.trim_matches('.');
-        if cleaned.is_empty() {
-            "source".to_owned()
-        } else {
-            cleaned.to_owned()
-        }
+        if cleaned.is_empty() { "source".to_owned() } else { cleaned.to_owned() }
     }
 }
 

@@ -15,11 +15,7 @@ pub(super) fn script(root: &Info) -> String {
 }
 
 fn words(argument: &Argument) -> Vec<String> {
-    if argument.display {
-        argument.names.iter().map(|n| n.synopsis()).collect()
-    } else {
-        Vec::new()
-    }
+    if argument.display { argument.names.iter().map(|n| n.synopsis()).collect() } else { Vec::new() }
 }
 
 fn value_completion(command: &Info, argument: &Argument) -> String {
@@ -70,11 +66,8 @@ fn functions(command: &Info) -> String {
             .join(" ")
     };
     if command.arguments.iter().any(|a| a.kind != Kind::Positional && !words(a).is_empty()) {
-        let count = if positionals.iter().any(|a| a.repeating) {
-            "-1".to_owned()
-        } else {
-            positionals.len().to_string()
-        };
+        let count =
+            if positionals.iter().any(|a| a.repeating) { "-1".to_owned() } else { positionals.len().to_string() };
         result.push_str(&format!(
             "    {declare}repeating_flags=({})\n    {declare}non_repeating_flags=({})\n    {declare}repeating_options=({})\n    {declare}non_repeating_options=({})\n    {}_offer_flags_options {count}\n",
             group(Kind::Flag, true),
@@ -90,13 +83,8 @@ fn functions(command: &Info) -> String {
         .iter()
         .filter(|a| a.kind == Kind::Option && !words(a).is_empty())
         .map(|a| {
-            let cases: Vec<String> =
-                words(a).iter().map(|w| format!("'{}'", single_quoted(w))).collect();
-            format!(
-                "    {})\n{}        return\n        ;;",
-                cases.join("|"),
-                indent(&value_completion(command, a), 8)
-            )
+            let cases: Vec<String> = words(a).iter().map(|w| format!("'{}'", single_quoted(w))).collect();
+            format!("    {})\n{}        return\n        ;;", cases.join("|"), indent(&value_completion(command, a), 8))
         })
         .collect();
     if !handlers.is_empty() {
@@ -110,12 +98,8 @@ fn functions(command: &Info) -> String {
     for (position, argument) in (1..).zip(&positionals) {
         let completion = value_completion(command, argument);
         if !completion.is_empty() {
-            let pattern =
-                if argument.repeating { "*".to_owned() } else { position.to_string() };
-            cases.push_str(&format!(
-                "    {pattern})\n{}        return\n        ;;\n",
-                indent(&completion, 8)
-            ));
+            let pattern = if argument.repeating { "*".to_owned() } else { position.to_string() };
+            cases.push_str(&format!("    {pattern})\n{}        return\n        ;;\n", indent(&completion, 8)));
         }
         if argument.repeating {
             break;

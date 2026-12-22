@@ -50,19 +50,9 @@ fn condition_schema() -> Value {
             ("latencyMs", schema::integer_range(Some(0), None)),
             ("loss", schema::number_range(Some(0.0), Some(1.0))),
             ("offline", schema::boolean()),
-            (
-                "profile",
-                schema::enumeration(&values::<NetworkConditionProfile>()),
-            ),
+            ("profile", schema::enumeration(&values::<NetworkConditionProfile>())),
             ("upKbps", schema::integer_range(Some(0), None)),
         ],
-        &[
-            "profile",
-            "downKbps",
-            "upKbps",
-            "latencyMs",
-            "loss",
-            "offline",
-        ],
+        &["profile", "downKbps", "upKbps", "latencyMs", "loss", "offline"],
     )
 }

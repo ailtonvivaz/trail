@@ -32,31 +32,15 @@ impl SoundActivityMeter {
     }
 
     /// Interleaved samples, full scale ±1, whose first frame is at `start_nanoseconds`.
-    pub fn measure(
-        &mut self,
-        samples: &[f32],
-        channels: usize,
-        sample_rate: u32,
-        start_nanoseconds: u64,
-    ) {
+    pub fn measure(&mut self, samples: &[f32], channels: usize, sample_rate: u32, start_nanoseconds: u64) {
         self.measure_levels(samples, channels, sample_rate, start_nanoseconds, |sample| {
             // A sample that is not a number cannot prove silence.
-            if sample.is_finite() {
-                sample.abs()
-            } else {
-                f32::INFINITY
-            }
+            if sample.is_finite() { sample.abs() } else { f32::INFINITY }
         });
     }
 
     /// Interleaved 16-bit samples whose first frame is at `start_nanoseconds`.
-    pub fn measure_pcm16(
-        &mut self,
-        samples: &[i16],
-        channels: usize,
-        sample_rate: u32,
-        start_nanoseconds: u64,
-    ) {
+    pub fn measure_pcm16(&mut self, samples: &[i16], channels: usize, sample_rate: u32, start_nanoseconds: u64) {
         self.measure_levels(samples, channels, sample_rate, start_nanoseconds, |sample| {
             f32::from(sample.unsigned_abs()) / 32_768.0
         });
@@ -106,8 +90,7 @@ impl SoundActivityMeter {
             && self.peak >= Self::THRESHOLD
         {
             let start = current * Self::WINDOW;
-            self.activity
-                .mark(Self::widened(start..start.saturating_add(Self::WINDOW)));
+            self.activity.mark(Self::widened(start..start.saturating_add(Self::WINDOW)));
         }
         self.current = None;
         self.peak = 0.0;

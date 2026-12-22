@@ -127,13 +127,10 @@ impl MetroSymbolicator {
                     .stack
                     .iter()
                     .map(|frame| {
-                        Key::of(frame)
-                            .and_then(|key| resolved.get(&key).cloned())
-                            .unwrap_or_else(|| unresolved(frame))
+                        Key::of(frame).and_then(|key| resolved.get(&key).cloned()).unwrap_or_else(|| unresolved(frame))
                     })
                     .collect();
-                let symbolicated =
-                    JavaScriptLogDetail::new(detail.console_type.clone(), detail.is_exception, stack);
+                let symbolicated = JavaScriptLogDetail::new(detail.console_type.clone(), detail.is_exception, stack);
                 entry.replacing_javascript(Some(symbolicated))
             })
             .collect()

@@ -289,8 +289,7 @@ impl<'de> Deserialize<'de> for LocationPlacesSnapshot {
             places: Vec<SavedLocationPlace>,
         }
         let raw = Raw::deserialize(deserializer)?;
-        Self::new(raw.places)
-            .map_err(|error| serde::de::Error::custom(format!("Invalid location places. {error}")))
+        Self::new(raw.places).map_err(|error| serde::de::Error::custom(format!("Invalid location places. {error}")))
     }
 }
 
@@ -302,10 +301,7 @@ pub(crate) mod contract {
         if normalized.is_empty() || normalized.len() > LocationPlacesLimits::MAXIMUM_NAME_BYTES {
             return Err(LocationPlacesError::InvalidValue {
                 field: "name",
-                reason: format!(
-                    "must contain between 1 and {} UTF-8 bytes",
-                    LocationPlacesLimits::MAXIMUM_NAME_BYTES
-                ),
+                reason: format!("must contain between 1 and {} UTF-8 bytes", LocationPlacesLimits::MAXIMUM_NAME_BYTES),
             });
         }
         Ok(normalized.to_owned())

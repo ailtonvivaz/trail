@@ -18,10 +18,7 @@ pub struct TrailErrorReportLine {
 
 impl TrailErrorReportLine {
     pub fn new(key: impl Into<String>, value: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            value: value.into(),
-        }
+        Self { key: key.into(), value: value.into() }
     }
 }
 
@@ -92,11 +89,7 @@ impl TrailErrorReport {
 
     /// One `key: value` per line: stable and searchable, the same keys the CLI prints.
     pub fn text(&self) -> String {
-        self.lines
-            .iter()
-            .map(|line| format!("{}: {}", line.key, line.value))
-            .collect::<Vec<_>>()
-            .join("\n")
+        self.lines.iter().map(|line| format!("{}: {}", line.key, line.value)).collect::<Vec<_>>().join("\n")
     }
 
     /// Whether a detail with this key may be shown to a person.
@@ -105,9 +98,7 @@ impl TrailErrorReport {
             return false;
         }
         let lowered = key.to_lowercase();
-        !SENSITIVE_FRAGMENTS
-            .iter()
-            .any(|fragment| lowered.contains(fragment))
+        !SENSITIVE_FRAGMENTS.iter().any(|fragment| lowered.contains(fragment))
     }
 
     /// The printable details, compacted, in the producer's order, at most [`Self::MAXIMUM_DETAILS`].
@@ -137,14 +128,8 @@ impl TrailErrorReport {
     /// One line, trimmed, at most `limit` characters (`None`: whole).
     pub fn compact(value: &str, limit: Option<usize>) -> String {
         let single_line = value
-            .split([
-                '\n', '\r', '\u{B}', '\u{C}', '\u{85}', '\u{2028}', '\u{2029}',
-            ])
-            .map(|line| {
-                line.trim_matches(|c: char| {
-                    c.is_whitespace() && !matches!(c, '\n' | '\r') || c == '\u{200B}'
-                })
-            })
+            .split(['\n', '\r', '\u{B}', '\u{C}', '\u{85}', '\u{2028}', '\u{2029}'])
+            .map(|line| line.trim_matches(|c: char| c.is_whitespace() && !matches!(c, '\n' | '\r') || c == '\u{200B}'))
             .filter(|line| !line.is_empty())
             .collect::<Vec<_>>()
             .join(" ");
@@ -174,10 +159,7 @@ impl From<&TrailClientError> for TrailErrorReport {
             lines.push(TrailErrorReportLine::new("causes", causes.join(", ")));
         }
         if !Self::is_placeholder(&error.correlation_id) {
-            lines.push(TrailErrorReportLine::new(
-                "correlationId",
-                error.correlation_id.clone(),
-            ));
+            lines.push(TrailErrorReportLine::new("correlationId", error.correlation_id.clone()));
         }
         Self { lines }
     }

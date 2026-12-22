@@ -103,8 +103,7 @@ impl AndroidPerformanceParsers {
     }
 
     pub fn memory(output: &str) -> AndroidMemoryMeasurement {
-        const SUMMARY: [&str; 6] =
-            ["Java Heap:", "Native Heap:", "Graphics:", "Code:", "Stack:", "System:"];
+        const SUMMARY: [&str; 6] = ["Java Heap:", "Native Heap:", "Graphics:", "Code:", "Stack:", "System:"];
         let mut total_pss = None;
         let mut fallback = None;
         let mut summary = [None; 6];

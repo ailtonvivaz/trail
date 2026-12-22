@@ -32,10 +32,7 @@ impl Default for FakeClient {
 }
 
 fn unavailable() -> TrailClientError {
-    TrailClientError::new(
-        TrailClientErrorCode::CapabilityUnavailable,
-        "Not part of this test.",
-    )
+    TrailClientError::new(TrailClientErrorCode::CapabilityUnavailable, "Not part of this test.")
 }
 
 fn ended() -> ObservedStream {
@@ -62,11 +59,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn export_diagnostics(
-        &self,
-        _destination: Option<&Path>,
-        _note: Option<&str>,
-    ) -> TrailClientResult<Value> {
+    async fn export_diagnostics(&self, _destination: Option<&Path>, _note: Option<&str>) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -112,11 +105,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn platform_setup_license(
-        &self,
-        _platform: DevicePlatform,
-        _id: &str,
-    ) -> TrailClientResult<Value> {
+    async fn platform_setup_license(&self, _platform: DevicePlatform, _id: &str) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -169,11 +158,7 @@ impl TrailMcpClient for FakeClient {
     }
 
     fn observe_toolsets(&self) -> ObservedStream {
-        self.toolsets_topic
-            .lock()
-            .unwrap()
-            .take()
-            .unwrap_or_else(ended)
+        self.toolsets_topic.lock().unwrap().take().unwrap_or_else(ended)
     }
 
     fn observe_application_context(&self, _device_id: &str) -> ObservedStream {
@@ -244,12 +229,7 @@ impl TrailMcpClient for FakeClient {
         ended()
     }
 
-    fn observe_app_data_content(
-        &self,
-        _device_id: &str,
-        _application_id: &str,
-        _source_id: &str,
-    ) -> ObservedStream {
+    fn observe_app_data_content(&self, _device_id: &str, _application_id: &str, _source_id: &str) -> ObservedStream {
         ended()
     }
 
@@ -300,19 +280,11 @@ impl TrailMcpClient for FakeClient {
         ended()
     }
 
-    fn observe_simulator_services(
-        &self,
-        _device_id: &str,
-        _bundle_id: Option<&str>,
-    ) -> ObservedStream {
+    fn observe_simulator_services(&self, _device_id: &str, _bundle_id: Option<&str>) -> ObservedStream {
         ended()
     }
 
-    fn observe_accessibility_settings(
-        &self,
-        _device_id: &str,
-        _mode: AccessibilitySettingsReadMode,
-    ) -> ObservedStream {
+    fn observe_accessibility_settings(&self, _device_id: &str, _mode: AccessibilitySettingsReadMode) -> ObservedStream {
         ended()
     }
 
@@ -404,10 +376,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn set_physical_device_preferences(
-        &self,
-        _preferences: Value,
-    ) -> TrailClientResult<Value> {
+    async fn set_physical_device_preferences(&self, _preferences: Value) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -460,27 +429,15 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn screen_reader_state(
-        &self,
-        _device_id: &str,
-        _enabled: Option<bool>,
-    ) -> TrailClientResult<Value> {
+    async fn screen_reader_state(&self, _device_id: &str, _enabled: Option<bool>) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
-    async fn set_screen_reader_speech_rate(
-        &self,
-        _device_id: &str,
-        _value: f64,
-    ) -> TrailClientResult<Value> {
+    async fn set_screen_reader_speech_rate(&self, _device_id: &str, _value: f64) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
-    async fn set_screen_reader_caption_panel(
-        &self,
-        _device_id: &str,
-        _shown: bool,
-    ) -> TrailClientResult<Value> {
+    async fn set_screen_reader_caption_panel(&self, _device_id: &str, _shown: bool) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -497,11 +454,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn preview_regional_changes(
-        &self,
-        _device_id: &str,
-        _changes: Value,
-    ) -> TrailClientResult<Value> {
+    async fn preview_regional_changes(&self, _device_id: &str, _changes: Value) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -513,11 +466,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn move_screen_reader_cursor(
-        &self,
-        _device_id: &str,
-        _target: Value,
-    ) -> TrailClientResult<Value> {
+    async fn move_screen_reader_cursor(&self, _device_id: &str, _target: Value) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -567,10 +516,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn open_screen_stream_probe(
-        &self,
-        _device_id: &str,
-    ) -> TrailClientResult<Box<dyn ScreenStreamHandle>> {
+    async fn open_screen_stream_probe(&self, _device_id: &str) -> TrailClientResult<Box<dyn ScreenStreamHandle>> {
         Err(unavailable())
     }
 
@@ -635,11 +581,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn list_app_data_sources(
-        &self,
-        _device_id: &str,
-        _application_id: &str,
-    ) -> TrailClientResult<Value> {
+    async fn list_app_data_sources(&self, _device_id: &str, _application_id: &str) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -675,11 +617,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn accessibility_hit_test(
-        &self,
-        _device_id: &str,
-        _point: Value,
-    ) -> TrailClientResult<Value> {
+    async fn accessibility_hit_test(&self, _device_id: &str, _point: Value) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -700,11 +638,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn restore_accessibility_settings(
-        &self,
-        _device_id: &str,
-        _settings: &[Value],
-    ) -> TrailClientResult<Value> {
+    async fn restore_accessibility_settings(&self, _device_id: &str, _settings: &[Value]) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -746,11 +680,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn set_location_place_pinned(
-        &self,
-        _id: &str,
-        _pinned: bool,
-    ) -> TrailClientResult<Value> {
+    async fn set_location_place_pinned(&self, _id: &str, _pinned: bool) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -815,11 +745,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn set_device_rotation_lock(
-        &self,
-        _device_id: &str,
-        _automatic: bool,
-    ) -> TrailClientResult<Value> {
+    async fn set_device_rotation_lock(&self, _device_id: &str, _automatic: bool) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -841,19 +767,11 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn connect_physical_device(
-        &self,
-        _platform: DevicePlatform,
-        _address: &str,
-    ) -> TrailClientResult<Value> {
+    async fn connect_physical_device(&self, _platform: DevicePlatform, _address: &str) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
-    async fn disconnect_physical_device(
-        &self,
-        _platform: DevicePlatform,
-        _address: &str,
-    ) -> TrailClientResult<Value> {
+    async fn disconnect_physical_device(&self, _platform: DevicePlatform, _address: &str) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -881,11 +799,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn repair_device_frame(
-        &self,
-        _device_id: &str,
-        _confirm: bool,
-    ) -> TrailClientResult<Value> {
+    async fn repair_device_frame(&self, _device_id: &str, _confirm: bool) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -903,19 +817,11 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn list_captures(
-        &self,
-        _device_id: Option<&str>,
-        _kind: Option<Value>,
-    ) -> TrailClientResult<Value> {
+    async fn list_captures(&self, _device_id: Option<&str>, _kind: Option<Value>) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
-    async fn export_capture(
-        &self,
-        _reference: &CaptureReference,
-        _options: Value,
-    ) -> TrailClientResult<Value> {
+    async fn export_capture(&self, _reference: &CaptureReference, _options: Value) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -935,12 +841,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn read_crash(
-        &self,
-        _reference: &str,
-        _detail: Value,
-        _wait: Option<Value>,
-    ) -> TrailClientResult<Value> {
+    async fn read_crash(&self, _reference: &str, _detail: Value, _wait: Option<Value>) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -960,35 +861,19 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn simulator_profile(
-        &self,
-        _device_id: Option<&str>,
-        _bundle_id: Option<&str>,
-    ) -> TrailClientResult<Value> {
+    async fn simulator_profile(&self, _device_id: Option<&str>, _bundle_id: Option<&str>) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
-    async fn change_simulator_profile(
-        &self,
-        _change: Value,
-        _device_id: Option<&str>,
-    ) -> TrailClientResult<Value> {
+    async fn change_simulator_profile(&self, _change: Value, _device_id: Option<&str>) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
-    async fn measure_simulator_profile(
-        &self,
-        _device_id: &str,
-        _top_count: i64,
-    ) -> TrailClientResult<Value> {
+    async fn measure_simulator_profile(&self, _device_id: &str, _top_count: i64) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
-    async fn list_app_permissions(
-        &self,
-        _device_id: &str,
-        _bundle_id: &str,
-    ) -> TrailClientResult<Value> {
+    async fn list_app_permissions(&self, _device_id: &str, _bundle_id: &str) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -1002,11 +887,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn reset_app_permissions(
-        &self,
-        _device_id: &str,
-        _bundle_id: &str,
-    ) -> TrailClientResult<Value> {
+    async fn reset_app_permissions(&self, _device_id: &str, _bundle_id: &str) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -1018,19 +899,11 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn set_biometric_enrollment(
-        &self,
-        _device_id: &str,
-        _enrolled: bool,
-    ) -> TrailClientResult<Value> {
+    async fn set_biometric_enrollment(&self, _device_id: &str, _enrolled: bool) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
-    async fn respond_to_biometric_prompt(
-        &self,
-        _device_id: &str,
-        _outcome: Value,
-    ) -> TrailClientResult<Value> {
+    async fn respond_to_biometric_prompt(&self, _device_id: &str, _outcome: Value) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -1078,11 +951,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn configure_network_proxy(
-        &self,
-        _device_id: &str,
-        _configuration: Value,
-    ) -> TrailClientResult<Value> {
+    async fn configure_network_proxy(&self, _device_id: &str, _configuration: Value) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -1113,19 +982,11 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn react_native_status(
-        &self,
-        _device_id: &str,
-        _application_id: &str,
-    ) -> TrailClientResult<Value> {
+    async fn react_native_status(&self, _device_id: &str, _application_id: &str) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
-    async fn reconnect_react_native(
-        &self,
-        _device_id: &str,
-        _application_id: &str,
-    ) -> TrailClientResult<Value> {
+    async fn reconnect_react_native(&self, _device_id: &str, _application_id: &str) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -1150,11 +1011,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn apply_network_condition(
-        &self,
-        _traffic_id: &str,
-        _condition: Value,
-    ) -> TrailClientResult<Value> {
+    async fn apply_network_condition(&self, _traffic_id: &str, _condition: Value) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -1182,11 +1039,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn set_microphone(
-        &self,
-        _selection: Value,
-        _device_id: &str,
-    ) -> TrailClientResult<Value> {
+    async fn set_microphone(&self, _selection: Value, _device_id: &str) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -1194,11 +1047,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn set_camera_source(
-        &self,
-        _device_id: &str,
-        _selection: Value,
-    ) -> TrailClientResult<Value> {
+    async fn set_camera_source(&self, _device_id: &str, _selection: Value) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -1247,27 +1096,15 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn select_application(
-        &self,
-        _device_id: &str,
-        _application_id: &str,
-    ) -> TrailClientResult<Value> {
+    async fn select_application(&self, _device_id: &str, _application_id: &str) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
-    async fn install_application(
-        &self,
-        _device_id: &str,
-        _bundle_url: &Path,
-    ) -> TrailClientResult<Value> {
+    async fn install_application(&self, _device_id: &str, _bundle_url: &Path) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
-    async fn uninstall_application(
-        &self,
-        _device_id: &str,
-        _application_id: &str,
-    ) -> TrailClientResult<Value> {
+    async fn uninstall_application(&self, _device_id: &str, _application_id: &str) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -1280,27 +1117,15 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn activate_application(
-        &self,
-        _device_id: &str,
-        _application_id: Option<&str>,
-    ) -> TrailClientResult<Value> {
+    async fn activate_application(&self, _device_id: &str, _application_id: Option<&str>) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
-    async fn terminate_application(
-        &self,
-        _device_id: &str,
-        _application_id: Option<&str>,
-    ) -> TrailClientResult<Value> {
+    async fn terminate_application(&self, _device_id: &str, _application_id: Option<&str>) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
-    async fn reset_application(
-        &self,
-        _device_id: &str,
-        _application_id: Option<&str>,
-    ) -> TrailClientResult<Value> {
+    async fn reset_application(&self, _device_id: &str, _application_id: Option<&str>) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -1334,11 +1159,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn application_icon_image(
-        &self,
-        _device_id: &str,
-        _application_id: &str,
-    ) -> TrailClientResult<Value> {
+    async fn application_icon_image(&self, _device_id: &str, _application_id: &str) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -1350,11 +1171,7 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn delete_microphone_preset(
-        &self,
-        _id: &str,
-        _application_id: &str,
-    ) -> TrailClientResult<Value> {
+    async fn delete_microphone_preset(&self, _id: &str, _application_id: &str) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
@@ -1362,20 +1179,11 @@ impl TrailMcpClient for FakeClient {
         Err(unavailable())
     }
 
-    async fn save_deep_link(
-        &self,
-        _application_id: &str,
-        _name: &str,
-        _url: &Path,
-    ) -> TrailClientResult<Value> {
+    async fn save_deep_link(&self, _application_id: &str, _name: &str, _url: &Path) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 
-    async fn delete_saved_deep_link(
-        &self,
-        _application_id: &str,
-        _link_id: &str,
-    ) -> TrailClientResult<Value> {
+    async fn delete_saved_deep_link(&self, _application_id: &str, _link_id: &str) -> TrailClientResult<Value> {
         Err(unavailable())
     }
 }

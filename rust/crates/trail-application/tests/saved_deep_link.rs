@@ -6,13 +6,7 @@ use trail_base::TrailResult;
 const APP: &str = "com.example.app";
 
 fn link(id: &str, application: &str, name: &str, url: &str) -> TrailResult<SavedDeepLink> {
-    SavedDeepLink::new(
-        id,
-        application,
-        name,
-        url,
-        UNIX_EPOCH + Duration::from_secs(1),
-    )
+    SavedDeepLink::new(id, application, name, url, UNIX_EPOCH + Duration::from_secs(1))
 }
 
 #[test]
@@ -29,14 +23,7 @@ fn a_named_absolute_custom_scheme_url_is_accepted() {
 
 #[test]
 fn invalid_identifiers_are_refused() {
-    for id in [
-        "",
-        " leading",
-        "trailing ",
-        "../escape",
-        "id.with.dot",
-        "💥",
-    ] {
+    for id in ["", " leading", "trailing ", "../escape", "id.with.dot", "💥"] {
         assert!(link(id, APP, "Home", "sample://home").is_err(), "{id}");
     }
 }
@@ -67,12 +54,8 @@ fn decoding_cannot_bypass_the_model_invariants() {
         "url":"sample://home","createdAt":0}"#;
     assert!(serde_json::from_str::<SavedDeepLink>(payload).is_err());
 
-    let saved: SavedDeepLink =
-        serde_json::from_str(&payload.replace("../unsafe", "dl_valid")).unwrap();
-    assert_eq!(
-        saved.created_at,
-        UNIX_EPOCH + Duration::from_secs(978_307_200)
-    );
+    let saved: SavedDeepLink = serde_json::from_str(&payload.replace("../unsafe", "dl_valid")).unwrap();
+    assert_eq!(saved.created_at, UNIX_EPOCH + Duration::from_secs(978_307_200));
     assert_eq!(
         serde_json::to_string(&saved).unwrap(),
         r#"{"id":"dl_valid","applicationId":"com.example.app","name":"Home","url":"sample://home","createdAt":0}"#
@@ -82,22 +65,13 @@ fn decoding_cannot_bypass_the_model_invariants() {
 #[test]
 fn a_typed_url_is_encoded_into_its_absolute_string() {
     let cases = [
-        (
-            "sample://h/💥?q=ü#f g",
-            Some("sample://h/%F0%9F%92%A5?q=%C3%BC#f%20g"),
-        ),
+        ("sample://h/💥?q=ü#f g", Some("sample://h/%F0%9F%92%A5?q=%C3%BC#f%20g")),
         ("sample://h/%zz a", Some("sample://h/%25zz%20a")),
         ("sample://h/%20 x", Some("sample://h/%2520%20x")),
         ("sample://h/%20x", Some("sample://h/%20x")),
-        (
-            "sample://h/a\"<>\\^`{|}b",
-            Some("sample://h/a%22%3C%3E%5C%5E%60%7B%7C%7Db"),
-        ),
+        ("sample://h/a\"<>\\^`{|}b", Some("sample://h/a%22%3C%3E%5C%5E%60%7B%7C%7Db")),
         ("sample://[x]/[y]?[z]", Some("sample://[x]/%5By%5D?%5Bz%5D")),
-        (
-            "sample://café.com/é",
-            Some("sample://xn--caf-dma.com/%C3%A9"),
-        ),
+        ("sample://café.com/é", Some("sample://xn--caf-dma.com/%C3%A9")),
         ("sample://h/a#b#c", Some("sample://h/a#b%23c")),
         ("sample://u@h@x/", Some("sample://u%40h@x/")),
         ("sample:\tx", Some("sample:%09x")),

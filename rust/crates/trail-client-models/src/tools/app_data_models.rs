@@ -128,19 +128,11 @@ pub struct AppDataClientContract;
 impl AppDataClientContract {
     pub fn validate_application_id(value: &str) -> Result<(), TrailClientError> {
         let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
-        if canonical(value, 255) && value.chars().all(allowed) {
-            Ok(())
-        } else {
-            Err(invalid("applicationId"))
-        }
+        if canonical(value, 255) && value.chars().all(allowed) { Ok(()) } else { Err(invalid("applicationId")) }
     }
 
     pub fn validate_source_id(value: &str) -> Result<(), TrailClientError> {
-        if canonical(value, 4_096) && !Self::is_unsafe_source_id(value) {
-            Ok(())
-        } else {
-            Err(invalid("sourceId"))
-        }
+        if canonical(value, 4_096) && !Self::is_unsafe_source_id(value) { Ok(()) } else { Err(invalid("sourceId")) }
     }
 
     /// Too long, absolute, or a path that leaves the app's data.
@@ -148,9 +140,7 @@ impl AppDataClientContract {
         value.is_empty()
             || value.len() > 4_096
             || value.starts_with('/')
-            || value
-                .split('/')
-                .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+            || value.split('/').any(|segment| segment.is_empty() || segment == "." || segment == "..")
     }
 
     pub fn validate_table(value: &str, offset: i64, limit: i64) -> Result<(), TrailClientError> {
@@ -172,11 +162,8 @@ fn canonical(value: &str, maximum_bytes: usize) -> bool {
 }
 
 fn invalid(field: &str) -> TrailClientError {
-    TrailClientError::new(
-        TrailClientErrorCode::InvalidArgument,
-        "The App Data request is invalid.",
-    )
-    .with_details(vec![TrailErrorDetail::new("field", field)])
+    TrailClientError::new(TrailClientErrorCode::InvalidArgument, "The App Data request is invalid.")
+        .with_details(vec![TrailErrorDetail::new("field", field)])
 }
 
 // Reading the wire.
@@ -184,15 +171,11 @@ fn invalid(field: &str) -> TrailClientError {
 const MAXIMUM_NOTE_BYTES: usize = 4096;
 
 fn bounded_note(note: &Option<String>) -> bool {
-    note.as_ref()
-        .is_none_or(|note| note.len() <= MAXIMUM_NOTE_BYTES)
+    note.as_ref().is_none_or(|note| note.len() <= MAXIMUM_NOTE_BYTES)
 }
 
 fn generation(source: i64) -> Result<u64, TrailClientError> {
-    u64::try_from(source)
-        .ok()
-        .filter(|&generation| generation > 0)
-        .ok_or_else(|| invalid_output("appData.generation"))
+    u64::try_from(source).ok().filter(|&generation| generation > 0).ok_or_else(|| invalid_output("appData.generation"))
 }
 
 impl TryFrom<trail_api::AppDataSource> for AppDataSource {
@@ -214,11 +197,7 @@ impl TryFrom<trail_api::AppDataSource> for AppDataSource {
         {
             return Err(invalid_output("appData.source"));
         }
-        Ok(Self {
-            kind,
-            name: source.name,
-            source_id: source.source_id,
-        })
+        Ok(Self { kind, name: source.name, source_id: source.source_id })
     }
 }
 
@@ -235,11 +214,7 @@ impl TryFrom<trail_api::AppDataSourcesResponse> for AppDataSourceList {
             session_id: source.session_id,
             generation,
             application_id: source.application_id,
-            sources: source
-                .sources
-                .into_iter()
-                .map(AppDataSource::try_from)
-                .collect::<Result<_, _>>()?,
+            sources: source.sources.into_iter().map(AppDataSource::try_from).collect::<Result<_, _>>()?,
             note: source.note,
             truncated: source.truncated,
             metadata: wire_metadata(source.metadata),
@@ -252,25 +227,15 @@ impl TryFrom<trail_api::AppDataContentResponse> for AppDataContentResult {
 
     fn try_from(source: trail_api::AppDataContentResponse) -> Result<Self, TrailClientError> {
         let (kind, other_is_empty) = match source.kind {
-            trail_api::AppDataContentKind::KeyValue => {
-                (AppDataContentKind::KeyValue, source.tables.is_empty())
-            }
-            trail_api::AppDataContentKind::Tables => {
-                (AppDataContentKind::Tables, source.groups.is_empty())
-            }
+            trail_api::AppDataContentKind::KeyValue => (AppDataContentKind::KeyValue, source.tables.is_empty()),
+            trail_api::AppDataContentKind::Tables => (AppDataContentKind::Tables, source.groups.is_empty()),
         };
         let groups_bounded = source.groups.iter().all(|group| {
             group.name.len() <= 1024
                 && group.entries.len() <= 10_000
-                && group
-                    .entries
-                    .iter()
-                    .all(|entry| entry.key.len() <= 1024 && entry.value.len() <= 4096)
+                && group.entries.iter().all(|entry| entry.key.len() <= 1024 && entry.value.len() <= 4096)
         });
-        let tables_bounded = source
-            .tables
-            .iter()
-            .all(|table| table.name.len() <= 1024 && table.row_count >= 0);
+        let tables_bounded = source.tables.iter().all(|table| table.name.len() <= 1024 && table.row_count >= 0);
         if !(other_is_empty
             && source.groups.len() <= 256
             && source.tables.len() <= 2048
@@ -308,11 +273,7 @@ impl TryFrom<trail_api::AppDataContentResponse> for AppDataContentResult {
             tables: source
                 .tables
                 .into_iter()
-                .map(|table| AppDataTable {
-                    name: table.name,
-                    row_count: table.row_count,
-                    is_internal: table.internal,
-                })
+                .map(|table| AppDataTable { name: table.name, row_count: table.row_count, is_internal: table.internal })
                 .collect(),
             note: source.note,
             truncated: source.truncated,
@@ -330,10 +291,7 @@ impl TryFrom<trail_api::AppDataTableResponse> for AppDataTableResult {
             && source.total_rows >= 0
             && columns <= 512
             && source.rows.len() as i64 <= AppDataClientLimits::MAXIMUM_PAGE_LIMIT
-            && source
-                .rows
-                .iter()
-                .all(|row| row.len() == columns && row.iter().all(|cell| cell.len() <= 4096))
+            && source.rows.iter().all(|row| row.len() == columns && row.iter().all(|cell| cell.len() <= 4096))
             && source.columns.iter().all(|column| column.len() <= 1024)
             && bounded_note(&source.note))
         {
@@ -374,11 +332,7 @@ mod tests {
             session_id: "session-app-data".to_owned(),
             generation: 2,
             application_id: "com.example.app".to_owned(),
-            sources: vec![trail_api::AppDataSource {
-                kind,
-                name: "UserDefaults".to_owned(),
-                source_id: id.to_owned(),
-            }],
+            sources: vec![trail_api::AppDataSource { kind, name: "UserDefaults".to_owned(), source_id: id.to_owned() }],
             note: None,
             truncated: false,
             metadata: metadata(),

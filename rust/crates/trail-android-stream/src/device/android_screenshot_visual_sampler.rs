@@ -79,8 +79,7 @@ fn decode_luma(png: &[u8], expected: &ScreenGeometry) -> TrailResult<Vec<u8>> {
     let (width, height) = (reader.info().width as usize, reader.info().height as usize);
     // Checked before the pixels are allocated.
     let fits = expected.pixel_size.is_some_and(|size| {
-        usize::try_from(size.width).is_ok_and(|w| w == width)
-            && usize::try_from(size.height).is_ok_and(|h| h == height)
+        usize::try_from(size.width).is_ok_and(|w| w == width) && usize::try_from(size.height).is_ok_and(|h| h == height)
     });
     if !fits || width == 0 || height == 0 || width > MAXIMUM_DECODED_PIXEL_COUNT / height {
         return Err(invalid_png("png_decoded_geometry_invalid"));

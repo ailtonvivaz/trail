@@ -123,9 +123,7 @@ impl AndroidDisplaySnapshot {
         let size = first_match(&PANEL_SIZE, line)?;
         let (width, height) = (size.first()?.parse().ok()?, size.get(1)?.parse().ok()?);
         let native = ScreenPixelSize::new(width, height).ok()?;
-        let port = first_match(&PORT, line)
-            .and_then(|port| port.first()?.parse().ok())
-            .unwrap_or((id & 0xFF) as i64);
+        let port = first_match(&PORT, line).and_then(|port| port.first()?.parse().ok()).unwrap_or((id & 0xFF) as i64);
         Some(AndroidBuiltInPanel { physical_id: id, port, native_pixel_size: native })
     }
 
@@ -309,7 +307,10 @@ pub trait AndroidEmulatorOrientation: Sized {
 
 impl AndroidEmulatorOrientation for DevicePhysicalOrientation {
     fn android_emulator(x: f64, y: f64, z: f64) -> Option<Self> {
-        if !(x.is_finite() && y.is_finite() && z.is_finite()) || normalized(x).abs() >= 45.0 || normalized(y).abs() >= 45.0 {
+        if !(x.is_finite() && y.is_finite() && z.is_finite())
+            || normalized(x).abs() >= 45.0
+            || normalized(y).abs() >= 45.0
+        {
             return None;
         }
         let z = normalized(z);

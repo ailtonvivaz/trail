@@ -61,14 +61,8 @@ impl TryFrom<api::NetworkTrafficStateResponse> for NetworkTrafficState {
         let not_empty = |value: &Option<String>| value.as_ref().is_none_or(|v| !v.is_empty());
         let lifecycle = NetworkTrafficLifecycle::from_raw(source.lifecycle.as_str()).filter(|_| {
             is_canonical_identifier(&source.device_id)
-                && source
-                    .traffic_id
-                    .as_deref()
-                    .is_none_or(is_canonical_identifier)
-                && source
-                    .application_id
-                    .as_deref()
-                    .is_none_or(is_canonical_identifier)
+                && source.traffic_id.as_deref().is_none_or(is_canonical_identifier)
+                && source.application_id.as_deref().is_none_or(is_canonical_identifier)
                 && not_empty(&source.session_id)
                 && source.generation.is_none_or(|value| value > 0)
                 && not_empty(&source.proxy)
@@ -81,10 +75,7 @@ impl TryFrom<api::NetworkTrafficStateResponse> for NetworkTrafficState {
         };
         let generation = source
             .generation
-            .map(|value| {
-                u64::try_from(value)
-                    .map_err(|_| invalid_wire_integer("network.captureState.generation"))
-            })
+            .map(|value| u64::try_from(value).map_err(|_| invalid_wire_integer("network.captureState.generation")))
             .transpose()?;
         Ok(Self {
             device_id: source.device_id,
@@ -100,9 +91,7 @@ impl TryFrom<api::NetworkTrafficStateResponse> for NetworkTrafficState {
             verified: source.verified,
             open_connection_count: source.open_connection_count,
             reason: source.reason,
-            source: source
-                .source
-                .and_then(|value| NetworkTrafficSource::from_raw(value.as_str())),
+            source: source.source.and_then(|value| NetworkTrafficSource::from_raw(value.as_str())),
             inspector: source.inspector.map(|inspector| NetworkTrafficInspector {
                 endpoint: inspector.endpoint,
                 target_id: inspector.target_id,

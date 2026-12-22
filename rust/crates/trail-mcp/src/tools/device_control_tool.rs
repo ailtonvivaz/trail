@@ -37,18 +37,11 @@ fn controller_schema() -> Value {
             (
                 "client",
                 schema::object(
-                    &[
-                        ("instanceId", schema::string()),
-                        ("kind", schema::string()),
-                        ("name", schema::string()),
-                    ],
+                    &[("instanceId", schema::string()), ("kind", schema::string()), ("name", schema::string())],
                     &["kind", "instanceId"],
                 ),
             ),
-            (
-                "sinceMonotonicNanoseconds",
-                schema::integer_range(Some(0), None),
-            ),
+            ("sinceMonotonicNanoseconds", schema::integer_range(Some(0), None)),
         ],
         &["client", "active", "sinceMonotonicNanoseconds"],
     )

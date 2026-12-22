@@ -26,10 +26,7 @@ pub fn identities(pairs: &[(&str, AndroidDeviceIdentity)]) -> HashMap<String, An
     pairs.iter().map(|(serial, identity)| ((*serial).to_owned(), identity.clone())).collect()
 }
 
-pub fn observe(
-    text: &str,
-    pairs: &[(&str, AndroidDeviceIdentity)],
-) -> Vec<AndroidPhysicalDeviceObservation> {
+pub fn observe(text: &str, pairs: &[(&str, AndroidDeviceIdentity)]) -> Vec<AndroidPhysicalDeviceObservation> {
     AndroidPhysicalDeviceInventory::observe(&parse_device_list(text), &identities(pairs))
 }
 

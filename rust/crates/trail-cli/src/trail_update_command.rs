@@ -18,4 +18,3 @@ impl UpdateCommand {
             .parses::<Self>()
     }
 }
-

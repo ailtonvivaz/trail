@@ -49,10 +49,7 @@ pub struct QuitSettings {
 
 impl Default for QuitSettings {
     fn default() -> Self {
-        Self {
-            keep_in_menu_bar: true,
-            devices_on_quit: QuitDevicesPolicy::Ask,
-        }
+        Self { keep_in_menu_bar: true, devices_on_quit: QuitDevicesPolicy::Ask }
     }
 }
 
@@ -69,11 +66,7 @@ pub struct DaemonQuitSettingsStore {
 
 impl DaemonQuitSettingsStore {
     pub fn new(data_directory: &Path) -> Self {
-        Self {
-            file: data_directory.join("quit-settings.json"),
-            signal: ChangeSignal::new(),
-            cached: Mutex::new(None),
-        }
+        Self { file: data_directory.join("quit-settings.json"), signal: ChangeSignal::new(), cached: Mutex::new(None) }
     }
 
     fn cached(&self) -> MutexGuard<'_, Option<QuitSettings>> {
@@ -143,10 +136,7 @@ impl DaemonQuitSettingsStore {
             Err(reason) => {
                 LOG.warning(
                     "Quit settings could not be read; using the defaults",
-                    &[
-                        ("path", LogValue::private(self.file.display())),
-                        ("reason", reason),
-                    ],
+                    &[("path", LogValue::private(self.file.display())), ("reason", reason)],
                 );
                 None
             }

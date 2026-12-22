@@ -106,24 +106,12 @@ pub struct DeviceFrameCornerRadii {
 }
 
 impl DeviceFrameCornerRadii {
-    pub fn new(
-        top_left: f64,
-        top_right: f64,
-        bottom_right: f64,
-        bottom_left: f64,
-    ) -> TrailResult<Self> {
+    pub fn new(top_left: f64, top_right: f64, bottom_right: f64, bottom_left: f64) -> TrailResult<Self> {
         let values = [top_left, top_right, bottom_right, bottom_left];
         if !values.iter().all(|v| v.is_finite() && *v >= 0.0) {
-            return Err(invalid(
-                "Device frame corner radii must be finite and non-negative.",
-            ));
+            return Err(invalid("Device frame corner radii must be finite and non-negative."));
         }
-        Ok(Self {
-            top_left,
-            top_right,
-            bottom_right,
-            bottom_left,
-        })
+        Ok(Self { top_left, top_right, bottom_right, bottom_left })
     }
 }
 
@@ -141,9 +129,7 @@ pub struct DeviceFrameLayer {
 }
 
 fn validate_rect(rect: &ScreenRect, name: &str, width: f64, height: f64) -> TrailResult<()> {
-    let finite = [rect.x, rect.y, rect.width, rect.height]
-        .iter()
-        .all(|v| v.is_finite());
+    let finite = [rect.x, rect.y, rect.width, rect.height].iter().all(|v| v.is_finite());
     let fits = finite
         && rect.x >= 0.0
         && rect.y >= 0.0
@@ -152,9 +138,7 @@ fn validate_rect(rect: &ScreenRect, name: &str, width: f64, height: f64) -> Trai
         && rect.x + rect.width <= width
         && rect.y + rect.height <= height;
     if !fits {
-        return Err(invalid(format!(
-            "The device frame {name} rectangle must fit inside its coordinate space."
-        )));
+        return Err(invalid(format!("The device frame {name} rectangle must fit inside its coordinate space.")));
     }
     Ok(())
 }
@@ -173,30 +157,22 @@ impl DeviceFrameLayer {
         match role {
             DeviceFrameLayerRole::DisplayMask => {
                 if mask_polarity.is_none() {
-                    return Err(invalid(
-                        "A device frame display mask must declare its alpha polarity.",
-                    ));
+                    return Err(invalid("A device frame display mask must declare its alpha polarity."));
                 }
             }
             DeviceFrameLayerRole::ShellUnderlay | DeviceFrameLayerRole::ShellOverlay => {
                 if mask_polarity.is_some() {
-                    return Err(invalid(
-                        "Only a device frame display mask may declare alpha polarity.",
-                    ));
+                    return Err(invalid("Only a device frame display mask may declare alpha polarity."));
                 }
             }
         }
         let content_type = trimmed(content_type).to_lowercase();
         if !content_type.starts_with("image/") {
-            return Err(invalid(
-                "A device frame layer must use an image content type.",
-            ));
+            return Err(invalid("A device frame layer must use an image content type."));
         }
         if data.is_empty() || data.len() > device_frame_limits::MAXIMUM_ASSET_BYTES {
-            return Err(invalid("A device frame layer must be non-empty and bounded.").detail(
-                "maximumBytes",
-                device_frame_limits::MAXIMUM_ASSET_BYTES.to_string(),
-            ));
+            return Err(invalid("A device frame layer must be non-empty and bounded.")
+                .detail("maximumBytes", device_frame_limits::MAXIMUM_ASSET_BYTES.to_string()));
         }
         let (width, height) = (pixel_size.width as f64, pixel_size.height as f64);
         let source_rect = match source_rect {
@@ -209,16 +185,7 @@ impl DeviceFrameLayer {
             // Writing to a `String` cannot fail.
             let _ = write!(sha256, "{byte:02x}");
         }
-        Ok(Self {
-            role,
-            mask_polarity,
-            pixel_size,
-            source_rect,
-            destination_rect,
-            content_type,
-            data,
-            sha256,
-        })
+        Ok(Self { role, mask_polarity, pixel_size, source_rect, destination_rect, content_type, data, sha256 })
     }
 }
 
@@ -237,9 +204,7 @@ impl DeviceFrameInlineImage {
 
     pub fn new(pixel_size: ScreenPixelSize, data: Vec<u8>) -> TrailResult<Self> {
         if data.is_empty() || data.len() > Self::MAXIMUM_BYTES {
-            return Err(invalid(
-                "A device frame button image must be a non-empty, bounded PNG.",
-            ));
+            return Err(invalid("A device frame button image must be a non-empty, bounded PNG."));
         }
         Ok(Self { pixel_size, data })
     }
@@ -335,25 +300,14 @@ impl PlatformDeviceFrame {
             buttons,
         } = fields;
         if layers.is_empty() || layers.len() > device_frame_limits::MAXIMUM_LAYERS {
-            return Err(invalid(
-                "A device frame must contain a bounded set of compositing layers.",
-            ));
+            return Err(invalid("A device frame must contain a bounded set of compositing layers."));
         }
-        if layers
-            .iter()
-            .all(|l| l.role == DeviceFrameLayerRole::DisplayMask)
-        {
-            return Err(invalid(
-                "A device frame must contain physical shell artwork.",
-            ));
+        if layers.iter().all(|l| l.role == DeviceFrameLayerRole::DisplayMask) {
+            return Err(invalid("A device frame must contain physical shell artwork."));
         }
         let source_revision = trimmed(&source_revision).to_owned();
-        if source_revision.is_empty()
-            || source_revision.len() > device_frame_limits::MAXIMUM_SOURCE_REVISION_LENGTH
-        {
-            return Err(invalid(
-                "A device frame must declare a bounded source revision.",
-            ));
+        if source_revision.is_empty() || source_revision.len() > device_frame_limits::MAXIMUM_SOURCE_REVISION_LENGTH {
+            return Err(invalid("A device frame must declare a bounded source revision."));
         }
         let (width, height) = (frame_size.width as f64, frame_size.height as f64);
         validate_rect(&display_rect, "display", width, height)?;
@@ -363,43 +317,24 @@ impl PlatformDeviceFrame {
             total_bytes += layer.data.len();
         }
         if total_bytes > device_frame_limits::MAXIMUM_TOTAL_ASSET_BYTES {
-            return Err(invalid(
-                "The combined device frame layers exceed the bounded payload size.",
-            ));
+            return Err(invalid("The combined device frame layers exceed the bounded payload size."));
         }
         let maximum_radius = display_rect.width.min(display_rect.height) / 2.0;
-        let radii = [
-            corner_radii.top_left,
-            corner_radii.top_right,
-            corner_radii.bottom_right,
-            corner_radii.bottom_left,
-        ];
+        let radii =
+            [corner_radii.top_left, corner_radii.top_right, corner_radii.bottom_right, corner_radii.bottom_left];
         if !radii.iter().all(|r| *r <= maximum_radius) {
-            return Err(invalid(
-                "Device frame corner radii must fit inside the display rectangle.",
-            ));
+            return Err(invalid("Device frame corner radii must fit inside the display rectangle."));
         }
         for button in &buttons {
             validate_rect(&button.rect, "button", width, height)?;
             if let Some(artwork) = &button.artwork {
                 let well = artwork.well.as_ref().map(|w| &w.rect);
-                for rect in [&artwork.rest_rect, &artwork.revealed_rect]
-                    .into_iter()
-                    .chain(well)
-                {
+                for rect in [&artwork.rest_rect, &artwork.revealed_rect].into_iter().chain(well) {
                     validate_rect(rect, "button artwork", width, height)?;
                 }
             }
         }
-        Ok(Self {
-            screen_geometry,
-            frame_size,
-            display_rect,
-            corner_radii,
-            source_revision,
-            layers,
-            buttons,
-        })
+        Ok(Self { screen_geometry, frame_size, display_rect, corner_radii, source_revision, layers, buttons })
     }
 }
 
@@ -427,8 +362,5 @@ pub trait DeviceFrameOutputConnection: DeviceSessionConnection {
 /// `DeviceFrameOutputConnection` stays the authority for the live, rotated shell.
 #[async_trait]
 pub trait DeviceShellFrameProvider: Send + Sync {
-    async fn resolve_shell_frame(
-        &self,
-        device_id: &DeviceId,
-    ) -> TrailResult<Option<PlatformDeviceFrame>>;
+    async fn resolve_shell_frame(&self, device_id: &DeviceId) -> TrailResult<Option<PlatformDeviceFrame>>;
 }

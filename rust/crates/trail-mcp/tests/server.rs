@@ -7,17 +7,12 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 use support::FakeClient;
-use tokio::io::{
-    AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, ReadHalf, WriteHalf,
-};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, ReadHalf, WriteHalf};
 use trail_client::{TrailClientError, TrailClientErrorCode};
 use trail_mcp::result::{self, CallToolResult, ToolFailure};
-use trail_mcp::{
-    ServerOptions, ToolDefinition, ToolHandler, TrailMcpServer, TrailMcpToolSelection, catalog,
-};
+use trail_mcp::{ServerOptions, ToolDefinition, ToolHandler, TrailMcpServer, TrailMcpToolSelection, catalog};
 
-type Script =
-    dyn Fn(&str, &Map<String, Value>) -> Result<CallToolResult, ToolFailure> + Send + Sync;
+type Script = dyn Fn(&str, &Map<String, Value>) -> Result<CallToolResult, ToolFailure> + Send + Sync;
 
 /// A handler of the test: records what it was called with and answers as scripted.
 struct Scripted {
@@ -37,18 +32,11 @@ impl ToolHandler for Scripted {
     }
 }
 
-fn definitions(
-    calls: &Arc<Mutex<Vec<Map<String, Value>>>>,
-    script: Arc<Script>,
-) -> Vec<ToolDefinition> {
+fn definitions(calls: &Arc<Mutex<Vec<Map<String, Value>>>>, script: Arc<Script>) -> Vec<ToolDefinition> {
     catalog::current()
         .into_iter()
         .map(|tool| ToolDefinition {
-            handler: Arc::new(Scripted {
-                name: tool.name.clone(),
-                calls: calls.clone(),
-                script: script.clone(),
-            }),
+            handler: Arc::new(Scripted { name: tool.name.clone(), calls: calls.clone(), script: script.clone() }),
             tool,
         })
         .collect()
@@ -69,10 +57,7 @@ impl Connection {
         let (read, write) = tokio::io::split(served);
         tokio::spawn(server.serve(BufReader::new(read), write));
         let (output, input) = tokio::io::split(client);
-        Self {
-            input,
-            output: BufReader::new(output).lines(),
-        }
+        Self { input, output: BufReader::new(output).lines() }
     }
 
     async fn send(&mut self, message: Value) {
@@ -80,25 +65,16 @@ impl Connection {
     }
 
     async fn write(&mut self, line: &str) {
-        self.input
-            .write_all(format!("{line}\n").as_bytes())
-            .await
-            .unwrap();
+        self.input.write_all(format!("{line}\n").as_bytes()).await.unwrap();
     }
 
     async fn receive(&mut self) -> Value {
-        let line = self
-            .output
-            .next_line()
-            .await
-            .unwrap()
-            .expect("the server is writing");
+        let line = self.output.next_line().await.unwrap().expect("the server is writing");
         serde_json::from_str(&line).unwrap()
     }
 
     async fn call(&mut self, id: u64, method: &str, params: Value) -> Value {
-        self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
-            .await;
+        self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })).await;
         self.receive().await
     }
 
@@ -142,18 +118,11 @@ async fn answers_the_handshake_and_listings_as_recorded() {
     let (mut connection, _) = all();
     let initialize = connection.initialize(json!({})).await;
     assert_eq!(initialize, golden[0]);
-    for (index, method) in [
-        (1, "tools/list"),
-        (2, "resources/list"),
-        (3, "resources/templates/list"),
-        (4, "prompts/list"),
-    ] {
+    for (index, method) in
+        [(1, "tools/list"), (2, "resources/list"), (3, "resources/templates/list"), (4, "prompts/list")]
+    {
         let id = golden[index]["id"].as_u64().unwrap();
-        assert_eq!(
-            connection.call(id, method, json!({})).await,
-            golden[index],
-            "{method}"
-        );
+        assert_eq!(connection.call(id, method, json!({})).await, golden[index], "{method}");
     }
 }
 
@@ -169,14 +138,8 @@ async fn lists_the_default_toolsets_as_recorded() {
 async fn refuses_requests_before_initialize_and_keeps_those_after_it_in_a_burst() {
     let (mut connection, _) = all();
     let early = connection.call(7, "tools/list", json!({})).await;
-    assert_eq!(
-        early["error"]["message"],
-        "Invalid Request: Server is not initialized"
-    );
-    assert_eq!(
-        connection.call(8, "ping", json!({})).await["result"],
-        json!({})
-    );
+    assert_eq!(early["error"]["message"], "Invalid Request: Server is not initialized");
+    assert_eq!(connection.call(8, "ping", json!({})).await["result"], json!({}));
 
     // A client may write `initialize` and its next requests at once.
     let burst = [
@@ -187,16 +150,10 @@ async fn refuses_requests_before_initialize_and_keeps_those_after_it_in_a_burst(
     .map(|message| message.to_string())
     .join("\n");
     connection.write(&burst).await;
-    assert_eq!(
-        connection.receive().await["result"]["protocolVersion"],
-        "2025-11-25"
-    );
+    assert_eq!(connection.receive().await["result"]["protocolVersion"], "2025-11-25");
     assert!(connection.receive().await["result"]["resources"].is_array());
     let again = connection.initialize(json!({})).await;
-    assert_eq!(
-        again["error"]["message"],
-        "Invalid Request: Server is already initialized"
-    );
+    assert_eq!(again["error"]["message"], "Invalid Request: Server is already initialized");
 }
 
 #[tokio::test]
@@ -216,70 +173,33 @@ async fn answers_what_is_not_a_message_with_a_parse_error() {
 async fn reads_a_skill_and_rejects_what_is_not_there() {
     let (mut connection, _) = all();
     connection.initialize(json!({})).await;
-    let skill = connection
-        .call(
-            2,
-            "resources/read",
-            json!({ "uri": "skill://trail/SKILL.md" }),
-        )
-        .await;
-    assert!(
-        skill["result"]["contents"][0]["text"]
-            .as_str()
-            .unwrap()
-            .starts_with("---\nname: ")
-    );
-    let missing = connection
-        .call(3, "resources/read", json!({ "uri": "skill://trail/no.md" }))
-        .await;
-    assert_eq!(
-        missing["error"]["message"],
-        "Invalid params: Unknown resource: skill://trail/no.md"
-    );
-    let device = connection
-        .call(
-            4,
-            "resources/read",
-            json!({ "uri": "trail://devices/x%3Ay" }),
-        )
-        .await;
-    assert_eq!(
-        device["error"]["data"]["detail"],
-        "No device x:y. list_devices lists the devices."
-    );
+    let skill = connection.call(2, "resources/read", json!({ "uri": "skill://trail/SKILL.md" })).await;
+    assert!(skill["result"]["contents"][0]["text"].as_str().unwrap().starts_with("---\nname: "));
+    let missing = connection.call(3, "resources/read", json!({ "uri": "skill://trail/no.md" })).await;
+    assert_eq!(missing["error"]["message"], "Invalid params: Unknown resource: skill://trail/no.md");
+    let device = connection.call(4, "resources/read", json!({ "uri": "trail://devices/x%3Ay" })).await;
+    assert_eq!(device["error"]["data"]["detail"], "No device x:y. list_devices lists the devices.");
 }
 
 #[tokio::test]
 async fn names_the_toolset_of_a_tool_that_is_off() {
     let (mut connection, _) = following(&[], FakeClient::default(), succeeding());
     connection.initialize(json!({})).await;
-    let off = connection
-        .call(2, "tools/call", json!({ "name": "get_fold" }))
-        .await;
+    let off = connection.call(2, "tools/call", json!({ "name": "get_fold" })).await;
     assert_eq!(
         off["error"]["data"]["detail"],
         "Tool get_fold is in the toolset 'device', which is off. Ask the user, then call set_toolsets (enable: [ids]); or use the CLI (`trail <area> …`), which always has every command."
     );
-    let unknown = connection
-        .call(3, "tools/call", json!({ "name": "nothing" }))
-        .await;
-    assert_eq!(
-        unknown["error"]["message"],
-        "Invalid params: Unknown tool: nothing"
-    );
+    let unknown = connection.call(3, "tools/call", json!({ "name": "nothing" })).await;
+    assert_eq!(unknown["error"]["message"], "Invalid params: Unknown tool: nothing");
 }
 
 #[tokio::test]
 async fn an_irreversible_call_needs_the_persons_yes() {
     let (mut connection, calls) = all();
     connection.initialize(json!({})).await;
-    let refused = connection
-        .call(
-            2,
-            "tools/call",
-            json!({ "name": "forget_device", "arguments": { "deviceId": "Ada" } }),
-        )
-        .await;
+    let refused =
+        connection.call(2, "tools/call", json!({ "name": "forget_device", "arguments": { "deviceId": "Ada" } })).await;
     assert_eq!(
         refused["result"],
         json!({
@@ -290,18 +210,11 @@ async fn an_irreversible_call_needs_the_persons_yes() {
     assert!(calls.lock().unwrap().is_empty());
 
     let done = connection
-        .call(
-            3,
-            "tools/call",
-            json!({ "name": "forget_device", "arguments": { "deviceId": "Ada", "confirm": true } }),
-        )
+        .call(3, "tools/call", json!({ "name": "forget_device", "arguments": { "deviceId": "Ada", "confirm": true } }))
         .await;
     assert_eq!(done["result"]["isError"], false);
     // `confirm` is the client's word, not an argument of the tool.
-    assert_eq!(
-        calls.lock().unwrap()[0],
-        json!({ "deviceId": "Ada" }).as_object().unwrap().clone()
-    );
+    assert_eq!(calls.lock().unwrap()[0], json!({ "deviceId": "Ada" }).as_object().unwrap().clone());
 }
 
 #[tokio::test]
@@ -339,10 +252,7 @@ async fn asks_which_device_when_the_daemon_finds_several() {
         if arguments.contains_key("deviceId") {
             result::success("Done.", json!({}), Vec::new())
         } else {
-            Err(ToolFailure::Client(TrailClientError::new(
-                TrailClientErrorCode::DeviceAmbiguous,
-                "",
-            )))
+            Err(ToolFailure::Client(TrailClientError::new(TrailClientErrorCode::DeviceAmbiguous, "")))
         }
     });
     let (mut connection, _) = following(&["all"], client, script);
@@ -370,20 +280,13 @@ async fn limits_concurrent_calls_and_drops_a_cancelled_one_without_a_response() 
     let server = TrailMcpServer::new(
         definitions(&calls, succeeding()),
         None,
-        ServerOptions {
-            maximum_concurrent_tool_calls: 1,
-            ..ServerOptions::default()
-        },
+        ServerOptions { maximum_concurrent_tool_calls: 1, ..ServerOptions::default() },
     );
     let mut connection = Connection::open(server);
     connection.initialize(json!({})).await;
     let hang = json!({ "name": "list_devices", "arguments": { "hang": true } });
-    connection
-        .send(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": hang }))
-        .await;
-    let refused = connection
-        .call(3, "tools/call", json!({ "name": "list_devices" }))
-        .await;
+    connection.send(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": hang })).await;
+    let refused = connection.call(3, "tools/call", json!({ "name": "list_devices" })).await;
     assert_eq!(
         refused["error"],
         json!({ "code": -32050, "message": "Server error: Trail MCP is at its concurrent tool-call limit." })
@@ -394,9 +297,7 @@ async fn limits_concurrent_calls_and_drops_a_cancelled_one_without_a_response() 
     // The cancelled call releases its slot once its task is gone.
     let mut id = 4;
     let next = loop {
-        let reply = connection
-            .call(id, "tools/call", json!({ "name": "list_devices" }))
-            .await;
+        let reply = connection.call(id, "tools/call", json!({ "name": "list_devices" })).await;
         assert_eq!(reply["id"], id, "the cancelled call is never answered");
         if reply.get("result").is_some() {
             break reply;
@@ -418,14 +319,9 @@ async fn a_failed_call_answers_with_the_guidance_and_allowed_details_only() {
     });
     let (mut connection, _) = following(&["all"], FakeClient::default(), script);
     connection.initialize(json!({})).await;
-    let reply = connection
-        .call(2, "tools/call", json!({ "name": "list_devices" }))
-        .await;
+    let reply = connection.call(2, "tools/call", json!({ "name": "list_devices" })).await;
     let text = reply["result"]["content"][0]["text"].as_str().unwrap();
-    assert!(
-        !text.contains("secret") && !text.contains("/Users"),
-        "{text}"
-    );
+    assert!(!text.contains("secret") && !text.contains("/Users"), "{text}");
     let payload: Value = serde_json::from_str(text).unwrap();
     assert_eq!(payload["details"], json!({ "reason": "closed" }));
 }

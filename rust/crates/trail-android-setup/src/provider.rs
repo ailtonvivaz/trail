@@ -16,16 +16,16 @@ use trail_device::{
 };
 use trail_logging::{Area, LogValue, Logger};
 
-use crate::avd_writer::{
-    AndroidAVDSpec, AndroidAVDWriteError, AndroidAVDWriter, AndroidSkinFetcher, default_avd_home,
-};
+use crate::avd_writer::{AndroidAVDSpec, AndroidAVDWriteError, AndroidAVDWriter, AndroidSkinFetcher, default_avd_home};
 use crate::detector::{
-    AdbPresenceSource, AndroidAddDevice, AndroidSetupComponent, AndroidSetupDetector, FreeDiskSource,
-    ManifestSource, RunningEmulatorSource, SdkRootSource,
+    AdbPresenceSource, AndroidAddDevice, AndroidSetupComponent, AndroidSetupDetector, FreeDiskSource, ManifestSource,
+    RunningEmulatorSource, SdkRootSource,
 };
 use crate::device_models::{AndroidDeviceModel, AndroidDeviceModels};
 use crate::disk::system_free_disk_bytes;
-use crate::downloader::{AndroidPackageDownloadError, AndroidPackageDownloader, PackageDownload, ReqwestTransport, file_size};
+use crate::downloader::{
+    AndroidPackageDownloadError, AndroidPackageDownloader, PackageDownload, ReqwestTransport, file_size,
+};
 use crate::files;
 use crate::host_adb::{AndroidLooseAdbHealth, host_adb_presence, host_adb_watch_folders};
 use crate::installer::{AndroidPackageInstallError, AndroidPackageInstaller, sanitize};
@@ -185,7 +185,8 @@ impl AndroidPlatformSetupProvider {
     /// manifest cached under `cache_directory` (`TRAIL_HOME/cache/android-repository`).
     /// `running_emulator` answers the id of an emulator running now.
     pub fn production(cache_directory: impl Into<PathBuf>, running_emulator: RunningEmulatorSource) -> Self {
-        let cache = AndroidRepositoryManifestCache::new(cache_directory, Arc::new(ReqwestTransport), system_wall_clock());
+        let cache =
+            AndroidRepositoryManifestCache::new(cache_directory, Arc::new(ReqwestTransport), system_wall_clock());
         let host = AndroidRepositoryHost::current();
         let default_root = known_sdk_root(&HostEnvironment::process(), host);
         let mut parts = AndroidSetupParts::new(
@@ -391,10 +392,8 @@ impl AndroidPlatformSetupProvider {
         input: &PlatformSetupRunInput,
         sdk: &Path,
     ) -> Result<(), PlatformSetupRunFailure> {
-        let id = package
-            .license_id
-            .clone()
-            .unwrap_or_else(|| component.fallback_license_id(self.detector.host).to_owned());
+        let id =
+            package.license_id.clone().unwrap_or_else(|| component.fallback_license_id(self.detector.host).to_owned());
         if self.detector.license_store.is_accepted(&id, sdk) {
             return Ok(());
         }

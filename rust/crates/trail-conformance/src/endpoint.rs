@@ -17,8 +17,10 @@ impl Endpoint {
         let bytes = std::fs::read(runtime.join("registry-v1.json")).map_err(|error| format!("registry: {error}"))?;
         let registry: Value = serde_json::from_slice(&bytes).map_err(|error| format!("registry: {error}"))?;
         let text = |key: &str| registry[key].as_str().ok_or_else(|| format!("registry: no {key}"));
-        let port = text("canonicalHost")?.rsplit(':').next().and_then(|port| port.parse().ok()).ok_or("registry: port")?;
-        let token = std::fs::read_to_string(runtime.join(text("tokenRelativePath")?)).map_err(|error| format!("token: {error}"))?;
+        let port =
+            text("canonicalHost")?.rsplit(':').next().and_then(|port| port.parse().ok()).ok_or("registry: port")?;
+        let token = std::fs::read_to_string(runtime.join(text("tokenRelativePath")?))
+            .map_err(|error| format!("token: {error}"))?;
         let process_id = registry["pid"].as_u64().and_then(|pid| u32::try_from(pid).ok()).ok_or("registry: pid")?;
         Ok(Self { port, token, process_id })
     }

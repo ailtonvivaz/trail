@@ -11,14 +11,8 @@ pub fn screen_reader_state() -> Value {
         &[
             ("enabled", schema::boolean()),
             ("reader", schema::enumeration(&values::<ScreenReaderKind>())),
-            (
-                "variant",
-                schema::enumeration(&values::<ScreenReaderVariant>()),
-            ),
-            (
-                "installedVariants",
-                schema::array(schema::enumeration(&values::<ScreenReaderVariant>())),
-            ),
+            ("variant", schema::enumeration(&values::<ScreenReaderVariant>())),
+            ("installedVariants", schema::array(schema::enumeration(&values::<ScreenReaderVariant>()))),
         ],
         &["enabled", "reader"],
     )
@@ -30,10 +24,7 @@ pub fn response_metadata() -> Value {
             (
                 "protocolVersion",
                 schema::object(
-                    &[
-                        ("major", schema::integer_range(Some(0), None)),
-                        ("minor", schema::integer_range(Some(0), None)),
-                    ],
+                    &[("major", schema::integer_range(Some(0), None)), ("minor", schema::integer_range(Some(0), None))],
                     &["major", "minor"],
                 ),
             ),
@@ -62,12 +53,7 @@ pub fn screen_display() -> Value {
             ),
             ("contentRotation", schema::integer_range(Some(0), None)),
         ],
-        &[
-            "identifier",
-            "panelCount",
-            "nativePixelSize",
-            "contentRotation",
-        ],
+        &["identifier", "panelCount", "nativePixelSize", "contentRotation"],
     )
 }
 
@@ -85,19 +71,12 @@ pub fn screen_corner_radii() -> Value {
 }
 
 pub fn error_detail() -> Value {
-    schema::object(
-        &[("key", schema::string()), ("value", schema::string())],
-        &["key", "value"],
-    )
+    schema::object(&[("key", schema::string()), ("value", schema::string())], &["key", "value"])
 }
 
 pub fn safe_diagnostic() -> Value {
     schema::object(
-        &[
-            ("code", schema::string()),
-            ("message", schema::string()),
-            ("fields", schema::array(error_detail())),
-        ],
+        &[("code", schema::string()), ("message", schema::string()), ("fields", schema::array(error_detail()))],
         &["code", "message", "fields"],
     )
 }
@@ -133,14 +112,8 @@ pub fn screen_geometry() -> Value {
                 ),
             ),
             ("scale", schema::number_range(Some(0.0), None)),
-            (
-                "orientation",
-                schema::enumeration(&values::<ScreenOrientation>()),
-            ),
-            (
-                "devicePhysicalOrientation",
-                schema::enumeration(&values::<DevicePhysicalOrientation>()),
-            ),
+            ("orientation", schema::enumeration(&values::<ScreenOrientation>())),
+            ("devicePhysicalOrientation", schema::enumeration(&values::<DevicePhysicalOrientation>())),
             ("display", screen_display()),
             ("cornerRadii", screen_corner_radii()),
         ],
@@ -182,19 +155,9 @@ pub fn agent_perception_element() -> Value {
                 ),
             ),
             // Whether a tap reaches it now: past the screen (scroll first) or under something.
-            (
-                "offscreen",
-                schema::enumeration(&values::<PerceptionOffscreenSide>()),
-            ),
+            ("offscreen", schema::enumeration(&values::<PerceptionOffscreenSide>())),
             ("coveredBy", schema::string()),
         ],
-        &[
-            "elementId",
-            "stableId",
-            "role",
-            "platformRole",
-            "frameInScreenPoints",
-            "enabled",
-        ],
+        &["elementId", "stableId", "role", "platformRole", "frameInScreenPoints", "enabled"],
     )
 }

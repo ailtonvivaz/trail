@@ -15,11 +15,7 @@ pub struct ScrollMovement {
 
 impl From<&ScrollOutcome> for ScrollMovement {
     fn from(outcome: &ScrollOutcome) -> Self {
-        Self {
-            swipes: outcome.swipes,
-            direction: outcome.direction,
-            reached_end: outcome.reached_end,
-        }
+        Self { swipes: outcome.swipes, direction: outcome.direction, reached_end: outcome.reached_end }
     }
 }
 
@@ -44,18 +40,11 @@ impl ScrollBrief {
             direction: result.scroll.direction,
             reached_end: result.scroll.reached_end,
             element: result.element.as_ref().map(ElementStateBrief::from),
-            screen: result
-                .terminal_snapshot
-                .as_ref()
-                .map(|snapshot| ScreenBrief::new(snapshot, format)),
+            screen: result.terminal_snapshot.as_ref().map(|snapshot| ScreenBrief::new(snapshot, format)),
         }
     }
 
     pub fn movement(&self) -> ScrollMovement {
-        ScrollMovement {
-            swipes: self.swipes,
-            direction: self.direction,
-            reached_end: self.reached_end,
-        }
+        ScrollMovement { swipes: self.swipes, direction: self.direction, reached_end: self.reached_end }
     }
 }

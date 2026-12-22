@@ -58,12 +58,7 @@ impl Default for TrailToolsetSettings {
 /// An id this client does not know (a newer daemon) is skipped.
 impl From<api::ToolsetsResponse> for TrailToolsetSettings {
     fn from(source: api::ToolsetsResponse) -> Self {
-        Self::new(
-            source
-                .enabled
-                .iter()
-                .filter_map(|id| TrailToolset::from_raw(id)),
-        )
+        Self::new(source.enabled.iter().filter_map(|id| TrailToolset::from_raw(id)))
     }
 }
 
@@ -79,9 +74,7 @@ impl TrailToolsetSettings {
 
     /// The request that replaces the enabled toolsets.
     pub fn set_request(enabled: &BTreeSet<TrailToolset>) -> api::ToolsetsRequest {
-        api::ToolsetsRequest {
-            enabled: Self::ids(enabled),
-        }
+        api::ToolsetsRequest { enabled: Self::ids(enabled) }
     }
 }
 
@@ -114,19 +107,13 @@ mod tests {
             TrailToolsetSettings::new([TrailToolset::Logs]).enabled,
             BTreeSet::from([TrailToolset::Basic, TrailToolset::Logs])
         );
-        assert_eq!(
-            TrailToolsetSettings::default().enabled,
-            BTreeSet::from([TrailToolset::Basic])
-        );
+        assert_eq!(TrailToolsetSettings::default().enabled, BTreeSet::from([TrailToolset::Basic]));
     }
 
     #[test]
     fn ids_go_out_in_catalog_order_with_basic_forced_in() {
         let enabled = BTreeSet::from([TrailToolset::Advanced, TrailToolset::Device]);
-        assert_eq!(
-            TrailToolsetSettings::ids(&enabled),
-            ["basic", "device", "advanced"]
-        );
+        assert_eq!(TrailToolsetSettings::ids(&enabled), ["basic", "device", "advanced"]);
     }
 
     #[test]
@@ -138,11 +125,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             TrailToolsetSettings::from(response).enabled,
-            BTreeSet::from([
-                TrailToolset::Basic,
-                TrailToolset::Device,
-                TrailToolset::ScreenReader
-            ])
+            BTreeSet::from([TrailToolset::Basic, TrailToolset::Device, TrailToolset::ScreenReader])
         );
     }
 }

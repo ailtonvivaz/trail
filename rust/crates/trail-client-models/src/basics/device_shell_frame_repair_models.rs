@@ -59,8 +59,7 @@ pub struct DeviceShellFrameDiagnosis {
 impl DeviceShellFrameDiagnosis {
     /// The frame is missing and the person did not choose that.
     pub fn needs_attention(&self) -> bool {
-        self.state != DeviceShellFrameState::Available
-            && self.state != DeviceShellFrameState::FrameDisabled
+        self.state != DeviceShellFrameState::Available && self.state != DeviceShellFrameState::FrameDisabled
     }
 
     /// Trail shows the frame: the declared shell is there, or the hardware profile's shell is on

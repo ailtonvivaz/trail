@@ -52,8 +52,7 @@ pub struct ProtectedScreen {
 impl ProtectedScreen {
     /// Lock screen without a credential (swipe up): shown by the capture, not hidden.
     pub fn is_swipe_lock(&self) -> bool {
-        self.kind == ProtectedScreenKind::LockScreen
-            && self.credential == Some(ProtectedScreenCredential::Swipe)
+        self.kind == ProtectedScreenKind::LockScreen && self.credential == Some(ProtectedScreenCredential::Swipe)
     }
 }
 

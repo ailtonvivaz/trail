@@ -54,23 +54,18 @@ impl ScreenReaderTouch {
             return None;
         };
         match action {
-            PlatformElementInputAction::DoubleTap {
-                application_id,
-                target,
+            PlatformElementInputAction::DoubleTap { application_id, target }
+            | PlatformElementInputAction::LongPress { application_id, target, .. } => {
+                Some(PlatformInputActionRequest {
+                    action_id: request.action_id.clone(),
+                    action: PlatformInputAction::Element(PlatformElementInputAction::Tap {
+                        application_id: application_id.clone(),
+                        target: target.clone(),
+                    }),
+                    grounding: request.grounding.clone(),
+                    scrolls_past_screen_reader: false,
+                })
             }
-            | PlatformElementInputAction::LongPress {
-                application_id,
-                target,
-                ..
-            } => Some(PlatformInputActionRequest {
-                action_id: request.action_id.clone(),
-                action: PlatformInputAction::Element(PlatformElementInputAction::Tap {
-                    application_id: application_id.clone(),
-                    target: target.clone(),
-                }),
-                grounding: request.grounding.clone(),
-                scrolls_past_screen_reader: false,
-            }),
             PlatformElementInputAction::Tap { .. }
             | PlatformElementInputAction::Type { .. }
             | PlatformElementInputAction::Fill { .. } => None,
@@ -87,9 +82,7 @@ impl ScreenReaderTouch {
         if !Self::reaches_reader(reader) || request.scrolls_past_screen_reader {
             return Ok(request);
         }
-        let InputAction::Physical(PhysicalInputAction::Swipe { from, to, duration }) =
-            &request.action
-        else {
+        let InputAction::Physical(PhysicalInputAction::Swipe { from, to, duration }) = &request.action else {
             return Ok(request);
         };
         if !(duration.milliseconds > Self::SWIPE_MILLISECONDS
@@ -137,7 +130,9 @@ enum Gesture {
     },
     Held(Box<Held>),
     /// Down on the device and following live; frames are renumbered from `next`.
-    Live { next: u64 },
+    Live {
+        next: u64,
+    },
 }
 
 /// A live one-finger pointer (a mirror) with the reader on, held back until it shows what it is, so
@@ -184,43 +179,24 @@ impl ScreenReaderPointerShaper {
     }
 
     /// The frames to send now for `event`: none while its gesture waits.
-    pub fn receive(
-        &mut self,
-        event: InteractivePointerEvent,
-        now: u64,
-    ) -> Result<Vec<TimedPointerEvent>, TrailError> {
+    pub fn receive(&mut self, event: InteractivePointerEvent, now: u64) -> Result<Vec<TimedPointerEvent>, TrailError> {
         let gesture_id = event.gesture_id.clone();
         match self.gestures.remove(&gesture_id) {
             None => {
                 if !(event.phase() == InteractivePointerPhase::Began && event.finger_count() == 1) {
                     return Ok(vec![at_once(event)]);
                 }
-                self.gestures.insert(
-                    gesture_id,
-                    Gesture::Deciding {
-                        began_at: now,
-                        frames: vec![(event, now)],
-                    },
-                );
+                self.gestures.insert(gesture_id, Gesture::Deciding { began_at: now, frames: vec![(event, now)] });
                 Ok(Vec::new())
             }
-            Some(Gesture::Deciding {
-                began_at,
-                mut frames,
-            }) => {
+            Some(Gesture::Deciding { began_at, mut frames }) => {
                 frames.push((event, now));
-                self.gestures
-                    .insert(gesture_id, Gesture::Deciding { began_at, frames });
+                self.gestures.insert(gesture_id, Gesture::Deciding { began_at, frames });
                 Ok(Vec::new())
             }
             Some(Gesture::Live { next }) => {
                 if !event.is_final() {
-                    self.gestures.insert(
-                        gesture_id,
-                        Gesture::Live {
-                            next: next.wrapping_add(1),
-                        },
-                    );
+                    self.gestures.insert(gesture_id, Gesture::Live { next: next.wrapping_add(1) });
                 }
                 Ok(vec![at_once(renumbered(&event, next)?)])
             }
@@ -229,11 +205,7 @@ impl ScreenReaderPointerShaper {
     }
 
     /// The reader state is known: the waiting frames go as they came (reader off) or are shaped.
-    pub fn decide(
-        &mut self,
-        gesture_id: &str,
-        reader_reaches: bool,
-    ) -> Result<Vec<TimedPointerEvent>, TrailError> {
+    pub fn decide(&mut self, gesture_id: &str, reader_reaches: bool) -> Result<Vec<TimedPointerEvent>, TrailError> {
         if !self.is_deciding(gesture_id) {
             return Ok(Vec::new());
         }
@@ -249,12 +221,7 @@ impl ScreenReaderPointerShaper {
         };
         self.gestures.insert(
             gesture_id.to_owned(),
-            Gesture::Held(Box::new(Held {
-                began: first.clone(),
-                began_at,
-                last: first,
-                farthest: 0.0,
-            })),
+            Gesture::Held(Box::new(Held { began: first.clone(), began_at, last: first, farthest: 0.0 })),
         );
         let mut sends = Vec::new();
         for (frame, at) in frames {
@@ -269,11 +236,7 @@ impl ScreenReaderPointerShaper {
     }
 
     /// The window ran out with the finger still down: it goes down where it is now.
-    pub fn expire(
-        &mut self,
-        gesture_id: &str,
-        now: u64,
-    ) -> Result<Vec<TimedPointerEvent>, TrailError> {
+    pub fn expire(&mut self, gesture_id: &str, now: u64) -> Result<Vec<TimedPointerEvent>, TrailError> {
         let Some(Gesture::Held(held)) = self.gestures.get(gesture_id) else {
             return Ok(Vec::new());
         };
@@ -281,8 +244,7 @@ impl ScreenReaderPointerShaper {
             return Ok(Vec::new());
         }
         let down = began(&held.last)?;
-        self.gestures
-            .insert(gesture_id.to_owned(), Gesture::Live { next: 2 });
+        self.gestures.insert(gesture_id.to_owned(), Gesture::Live { next: 2 });
         Ok(vec![at_once(down)])
     }
 
@@ -299,28 +261,20 @@ impl ScreenReaderPointerShaper {
             // A second finger: no longer the reader's one-finger swipe or tap; it goes live as it
             // is.
             if !event.is_final() {
-                self.gestures
-                    .insert(gesture_id, Gesture::Live { next: 3 });
+                self.gestures.insert(gesture_id, Gesture::Live { next: 3 });
             }
-            return Ok(vec![
-                at_once(renumbered(&held.began, 1)?),
-                at_once(renumbered(&event, 2)?),
-            ]);
+            return Ok(vec![at_once(renumbered(&held.began, 1)?), at_once(renumbered(&event, 2)?)]);
         }
-        held.farthest = held
-            .farthest
-            .max(distance(held.began.point(), event.point()));
+        held.farthest = held.farthest.max(distance(held.began.point(), event.point()));
         held.last = event.clone();
         let elapsed = now.wrapping_sub(held.began_at);
         match event.phase() {
             InteractivePointerPhase::Began | InteractivePointerPhase::Moved => {
                 if elapsed < window {
-                    self.gestures
-                        .insert(gesture_id, Gesture::Held(Box::new(held)));
+                    self.gestures.insert(gesture_id, Gesture::Held(Box::new(held)));
                     return Ok(Vec::new());
                 }
-                self.gestures
-                    .insert(gesture_id, Gesture::Live { next: 2 });
+                self.gestures.insert(gesture_id, Gesture::Live { next: 2 });
                 Ok(vec![at_once(began(&event)?)])
             }
             // Nothing reached the device: nothing to lift.
@@ -331,19 +285,13 @@ impl ScreenReaderPointerShaper {
                     // lifted.
                     return Ok(vec![
                         at_once(began(&event)?),
-                        TimedPointerEvent {
-                            event: renumbered(&event, 2)?,
-                            offset_nanoseconds: elapsed - window,
-                        },
+                        TimedPointerEvent { event: renumbered(&event, 2)?, offset_nanoseconds: elapsed - window },
                     ]);
                 }
                 if held.farthest < Self::TAP_DISTANCE {
                     return Ok(vec![
                         at_once(renumbered(&held.began, 1)?),
-                        TimedPointerEvent {
-                            event: renumbered(&event, 2)?,
-                            offset_nanoseconds: elapsed,
-                        },
+                        TimedPointerEvent { event: renumbered(&event, 2)?, offset_nanoseconds: elapsed },
                     ]);
                 }
                 swipe(&held.began, &event)
@@ -353,43 +301,26 @@ impl ScreenReaderPointerShaper {
 }
 
 fn at_once(event: InteractivePointerEvent) -> TimedPointerEvent {
-    TimedPointerEvent {
-        event,
-        offset_nanoseconds: 0,
-    }
+    TimedPointerEvent { event, offset_nanoseconds: 0 }
 }
 
 fn began(event: &InteractivePointerEvent) -> Result<InteractivePointerEvent, TrailError> {
-    InteractivePointerEvent::together(
-        event.gesture_id.clone(),
-        1,
-        InteractivePointerPhase::Began,
-        &[event.point()],
-    )
+    InteractivePointerEvent::together(event.gesture_id.clone(), 1, InteractivePointerPhase::Began, &[event.point()])
 }
 
-fn renumbered(
-    event: &InteractivePointerEvent,
-    sequence: u64,
-) -> Result<InteractivePointerEvent, TrailError> {
+fn renumbered(event: &InteractivePointerEvent, sequence: u64) -> Result<InteractivePointerEvent, TrailError> {
     InteractivePointerEvent::new(event.gesture_id.clone(), sequence, event.contacts.clone())
 }
 
 /// From where the finger went down to where it lifted, in a straight line at a person's speed.
-fn swipe(
-    start: &InteractivePointerEvent,
-    end: &InteractivePointerEvent,
-) -> Result<Vec<TimedPointerEvent>, TrailError> {
+fn swipe(start: &InteractivePointerEvent, end: &InteractivePointerEvent) -> Result<Vec<TimedPointerEvent>, TrailError> {
     let steps = ScreenReaderPointerShaper::SWIPE_STEPS;
     let step = ScreenReaderTouch::SWIPE_MILLISECONDS * 1_000_000 / steps;
     let (from, to) = (start.point(), end.point());
     let mut timed = vec![at_once(renumbered(start, 1)?)];
     for index in 1..steps {
         let share = index as f64 / steps as f64;
-        let point = NormalizedPoint::new(
-            from.x + (to.x - from.x) * share,
-            from.y + (to.y - from.y) * share,
-        )?;
+        let point = NormalizedPoint::new(from.x + (to.x - from.x) * share, from.y + (to.y - from.y) * share)?;
         timed.push(TimedPointerEvent {
             event: InteractivePointerEvent::together(
                 start.gesture_id.clone(),
@@ -400,10 +331,7 @@ fn swipe(
             offset_nanoseconds: step * index,
         });
     }
-    timed.push(TimedPointerEvent {
-        event: renumbered(end, 1 + steps)?,
-        offset_nanoseconds: step * steps,
-    });
+    timed.push(TimedPointerEvent { event: renumbered(end, 1 + steps)?, offset_nanoseconds: step * steps });
     Ok(timed)
 }
 

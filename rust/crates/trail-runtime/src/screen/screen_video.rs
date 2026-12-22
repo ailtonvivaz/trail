@@ -54,11 +54,7 @@ impl ScreenVideoRequest {
     pub const TIMELINE_FILENAME: &'static str = "timeline.jsonl";
 
     pub fn new(directory: impl Into<PathBuf>, sound: bool) -> Self {
-        Self {
-            directory: directory.into(),
-            sound,
-            continuing: None,
-        }
+        Self { directory: directory.into(), sound, continuing: None }
     }
 }
 
@@ -78,8 +74,7 @@ pub trait ScreenVideoContinuation: Send + Sync {
 }
 
 /// Why a recording's stream or writer ended on its own.
-pub type ScreenVideoUnexpectedTermination =
-    Pin<Box<dyn Future<Output = Option<TrailError>> + Send>>;
+pub type ScreenVideoUnexpectedTermination = Pin<Box<dyn Future<Output = Option<TrailError>> + Send>>;
 
 #[async_trait]
 pub trait PlatformScreenVideoRecording: Send + Sync {
@@ -194,20 +189,14 @@ pub struct ScreenVideoStretch {
 
 impl From<Range<u64>> for ScreenVideoStretch {
     fn from(range: Range<u64>) -> Self {
-        Self {
-            start_nanoseconds: range.start,
-            duration_nanoseconds: range.end - range.start,
-        }
+        Self { start_nanoseconds: range.start, duration_nanoseconds: range.end - range.start }
     }
 }
 
 impl ScreenVideoStretch {
     /// Saturates instead of trapping: a manifest from elsewhere may hold any numbers.
     pub fn range(&self) -> Range<u64> {
-        self.start_nanoseconds
-            ..self
-                .start_nanoseconds
-                .saturating_add(self.duration_nanoseconds)
+        self.start_nanoseconds..self.start_nanoseconds.saturating_add(self.duration_nanoseconds)
     }
 }
 
@@ -228,13 +217,9 @@ pub enum ScreenVideoSound {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
 enum SoundFields {
-    Recorded {
-        track: ScreenAudioTrack,
-    },
+    Recorded { track: ScreenAudioTrack },
     Off,
-    Unavailable {
-        reason: ScreenVideoSoundUnavailableReason,
-    },
+    Unavailable { reason: ScreenVideoSoundUnavailableReason },
 }
 
 impl From<SoundFields> for ScreenVideoSound {
@@ -388,15 +373,8 @@ pub enum ScreenVideoEventKind {
 }
 
 impl ScreenVideoEventKind {
-    pub const ALL: [Self; 7] = [
-        Self::Segment,
-        Self::Geometry,
-        Self::Action,
-        Self::Microphone,
-        Self::Fold,
-        Self::View,
-        Self::Speech,
-    ];
+    pub const ALL: [Self; 7] =
+        [Self::Segment, Self::Geometry, Self::Action, Self::Microphone, Self::Fold, Self::View, Self::Speech];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -422,10 +400,7 @@ fn optional_number<S: Serializer>(value: &Option<f64>, serializer: S) -> Result<
     }
 }
 
-fn optional_numbers<S: Serializer>(
-    values: &Option<Vec<f64>>,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
+fn optional_numbers<S: Serializer>(values: &Option<Vec<f64>>, serializer: S) -> Result<S::Ok, S::Error> {
     #[derive(Serialize)]
     struct Number(#[serde(serialize_with = "number")] f64);
     match values {
@@ -456,23 +431,11 @@ pub struct ScreenVideoEvent {
     pub action: Option<ScreenVideoAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub microphone: Option<MicrophoneEvent>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "optional_number"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "optional_number")]
     pub hinge_angle_degrees: Option<f64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "optional_numbers"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "optional_numbers")]
     pub rotation: Option<Vec<f64>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "optional_number"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "optional_number")]
     pub fold_turn_share: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speech: Option<ScreenVideoSpeech>,
@@ -555,11 +518,7 @@ pub struct MicrophoneEvent {
     pub kind: String,
     #[serde(serialize_with = "number")]
     pub timestamp: f64,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "optional_number"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "optional_number")]
     pub duration: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -605,11 +564,7 @@ impl ScreenVideoPoint {
     /// `x` and `y` keep six decimals: a millionth of the screen, far under a pixel.
     pub fn new(x: f64, y: f64, ms: u64) -> Self {
         let rounded = |v: f64| (v * 1_000_000.0).round() / 1_000_000.0;
-        Self {
-            x: rounded(x),
-            y: rounded(y),
-            ms,
-        }
+        Self { x: rounded(x), y: rounded(y), ms }
     }
 }
 
@@ -651,24 +606,14 @@ pub struct ScreenVideoTimeline {
 }
 
 impl ScreenVideoTimeline {
-    pub fn new(
-        path: impl Into<PathBuf>,
-        started_at_monotonic_nanoseconds: u64,
-    ) -> TrailResult<Self> {
+    pub fn new(path: impl Into<PathBuf>, started_at_monotonic_nanoseconds: u64) -> TrailResult<Self> {
         let path = path.into();
         let file = File::create(&path).map_err(|_| {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            TrailError::new(
-                TrailErrorCode::HostTransportUnavailable,
-                "The video timeline could not be created.",
-            )
-            .detail("file", name.into_owned())
+            TrailError::new(TrailErrorCode::HostTransportUnavailable, "The video timeline could not be created.")
+                .detail("file", name.into_owned())
         })?;
-        Ok(Self {
-            path,
-            started_at_monotonic_nanoseconds,
-            file: Mutex::new(Some(file)),
-        })
+        Ok(Self { path, started_at_monotonic_nanoseconds, file: Mutex::new(Some(file)) })
     }
 
     pub fn path(&self) -> &Path {
@@ -694,10 +639,7 @@ impl ScreenVideoTimeline {
         let mut line = match line {
             Ok(line) => line,
             Err(error) => {
-                LOG.debug(
-                    "Video event could not be encoded",
-                    &[("cause", LogValue::error(&error))],
-                );
+                LOG.debug("Video event could not be encoded", &[("cause", LogValue::error(&error))]);
                 return;
             }
         };
@@ -705,10 +647,7 @@ impl ScreenVideoTimeline {
         if let Some(file) = self.file().as_mut()
             && let Err(error) = file.write_all(&line)
         {
-            LOG.debug(
-                "Video event could not be written",
-                &[("cause", LogValue::error(&error))],
-            );
+            LOG.debug("Video event could not be written", &[("cause", LogValue::error(&error))]);
         }
     }
 
@@ -724,8 +663,7 @@ impl ScreenVideoTimeline {
 }
 
 /// Stops one recording.
-pub type ScreenVideoStop =
-    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ScreenVideoMedia> + Send>> + Send + Sync>;
+pub type ScreenVideoStop = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ScreenVideoMedia> + Send>> + Send + Sync>;
 
 /// A video being recorded on a Session: stopping it closes its files and releases its hold on the
 /// Session's screen.

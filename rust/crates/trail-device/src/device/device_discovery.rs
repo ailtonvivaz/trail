@@ -9,8 +9,8 @@ use trail_base::{Capabilities, DeviceId, TrailErrorCode, TrailResult};
 use trail_logging::{Area, LogValue, Logger};
 
 use crate::{
-    DeviceDescriptor, DeviceDiscoverySnapshot, DiagnosticField, HostPlatformConfiguration,
-    HostPlatformSetup, SafeDiagnostic,
+    DeviceDescriptor, DeviceDiscoverySnapshot, DiagnosticField, HostPlatformConfiguration, HostPlatformSetup,
+    SafeDiagnostic,
 };
 
 static LOG: Logger = Logger::new(Area::Runtime, "device-discovery");
@@ -55,17 +55,9 @@ impl ProviderOutcome {
         let diagnostic = SafeDiagnostic::new(
             "adapter_discovery_failed",
             "A device adapter could not complete discovery.",
-            vec![
-                DiagnosticField::new("adapterId", &adapter_id),
-                DiagnosticField::new("cause", cause),
-            ],
+            vec![DiagnosticField::new("adapterId", &adapter_id), DiagnosticField::new("cause", cause)],
         );
-        Self {
-            adapter_id,
-            devices: Vec::new(),
-            diagnostic: Some(diagnostic),
-            not_configured: None,
-        }
+        Self { adapter_id, devices: Vec::new(), diagnostic: Some(diagnostic), not_configured: None }
     }
 }
 
@@ -87,9 +79,7 @@ impl DeviceDiscovery {
             let adapter_id = provider.adapter_id();
             let name = adapter_id.clone();
             let handle = group.spawn(async move {
-                if let HostPlatformConfiguration::NotConfigured(setup) =
-                    provider.host_platform_configuration().await
-                {
+                if let HostPlatformConfiguration::NotConfigured(setup) = provider.host_platform_configuration().await {
                     return ProviderOutcome {
                         adapter_id,
                         devices: Vec::new(),
@@ -98,12 +88,7 @@ impl DeviceDiscovery {
                     };
                 }
                 match provider.discover_devices().await {
-                    Ok(devices) => ProviderOutcome {
-                        adapter_id,
-                        devices,
-                        diagnostic: None,
-                        not_configured: None,
-                    },
+                    Ok(devices) => ProviderOutcome { adapter_id, devices, diagnostic: None, not_configured: None },
                     Err(error) => ProviderOutcome::failed(adapter_id, error.code.as_str()),
                 }
             });
@@ -116,15 +101,9 @@ impl DeviceDiscovery {
                 Ok((_, outcome)) => outcomes.push(outcome),
                 Err(error) => {
                     // A provider that panicked is reported like any other failure.
-                    LOG.error(
-                        "device_discovery_task_failed",
-                        &[("error", LogValue::error(&error))],
-                    );
+                    LOG.error("device_discovery_task_failed", &[("error", LogValue::error(&error))]);
                     if let Some(name) = names.get(&error.id()) {
-                        outcomes.push(ProviderOutcome::failed(
-                            name.clone(),
-                            TrailErrorCode::Internal.as_str(),
-                        ));
+                        outcomes.push(ProviderOutcome::failed(name.clone(), TrailErrorCode::Internal.as_str()));
                     }
                 }
             }
@@ -134,16 +113,12 @@ impl DeviceDiscovery {
     }
 
     fn merge(outcomes: Vec<ProviderOutcome>) -> DeviceDiscoverySnapshot {
-        let configuration_required = !outcomes.is_empty()
-            && outcomes
-                .iter()
-                .all(|outcome| outcome.not_configured.is_some());
+        let configuration_required =
+            !outcomes.is_empty() && outcomes.iter().all(|outcome| outcome.not_configured.is_some());
         let mut devices_by_id: BTreeMap<DeviceId, DeviceDescriptor> = BTreeMap::new();
         let mut conflicted = HashSet::new();
-        let mut diagnostics: Vec<SafeDiagnostic> = outcomes
-            .iter()
-            .filter_map(|outcome| outcome.diagnostic.clone())
-            .collect();
+        let mut diagnostics: Vec<SafeDiagnostic> =
+            outcomes.iter().filter_map(|outcome| outcome.diagnostic.clone()).collect();
         let mut not_configured = Vec::new();
 
         for outcome in outcomes {
@@ -159,9 +134,7 @@ impl DeviceDiscovery {
                     continue;
                 };
                 if existing.has_same_observation(&candidate) {
-                    if candidate.observed_monotonic_nanoseconds
-                        > existing.observed_monotonic_nanoseconds
-                    {
+                    if candidate.observed_monotonic_nanoseconds > existing.observed_monotonic_nanoseconds {
                         devices_by_id.insert(candidate.device_id.clone(), candidate);
                     }
                 } else {
@@ -180,24 +153,11 @@ impl DeviceDiscovery {
         let mut devices: Vec<DeviceDescriptor> = devices_by_id.into_values().collect();
         devices.sort_by(DeviceDescriptor::deterministic_cmp);
         diagnostics.sort_by_cached_key(diagnostic_key);
-        DeviceDiscoverySnapshot {
-            devices,
-            diagnostics,
-            not_configured,
-            configuration_required,
-        }
+        DeviceDiscoverySnapshot { devices, diagnostics, not_configured, configuration_required }
     }
 }
 
 fn diagnostic_key(diagnostic: &SafeDiagnostic) -> (String, String, String) {
-    let fields: Vec<String> = diagnostic
-        .fields
-        .iter()
-        .map(|field| format!("{}={}", field.key, field.value))
-        .collect();
-    (
-        diagnostic.code.clone(),
-        diagnostic.message.clone(),
-        fields.join("\u{0}"),
-    )
+    let fields: Vec<String> = diagnostic.fields.iter().map(|field| format!("{}={}", field.key, field.value)).collect();
+    (diagnostic.code.clone(), diagnostic.message.clone(), fields.join("\u{0}"))
 }

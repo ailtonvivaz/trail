@@ -23,9 +23,6 @@ arguments! {
 
 impl PerformanceSampleCommand {
     pub fn command() -> Command {
-        Command::new("sample")
-            .about("Capture one CPU and resident-memory sample.")
-            .parses::<Self>()
+        Command::new("sample").about("Capture one CPU and resident-memory sample.").parses::<Self>()
     }
 }
-

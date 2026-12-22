@@ -38,19 +38,10 @@ pub(crate) fn set_biometric_enrollment() -> Tool {
                 ("enrolled", schema::boolean()),
                 ("generation", schema::integer_range(Some(0), None)),
                 ("metadata", common::response_metadata()),
-                (
-                    "sensor",
-                    schema::enumeration(&values::<BiometricModality>()),
-                ),
+                ("sensor", schema::enumeration(&values::<BiometricModality>())),
                 ("sessionID", schema::string()),
             ],
-            &[
-                "deviceID",
-                "sessionID",
-                "generation",
-                "metadata",
-                "enrolled",
-            ],
+            &["deviceID", "sessionID", "generation", "metadata", "enrolled"],
         )),
         meta: None,
     }

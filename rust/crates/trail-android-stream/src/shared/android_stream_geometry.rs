@@ -40,7 +40,10 @@ impl AndroidStreamGeometry {
                 "android_stream_declared_geometry_other_shape; deriving the viewport",
                 &[
                     ("video", LogValue::private(format!("{width}x{height}"))),
-                    ("declared", LogValue::private(format!("{}x{}", declared_viewport.width, declared_viewport.height))),
+                    (
+                        "declared",
+                        LogValue::private(format!("{}x{}", declared_viewport.width, declared_viewport.height)),
+                    ),
                     ("rounded", LogValue::public(rounded_off)),
                 ],
             );

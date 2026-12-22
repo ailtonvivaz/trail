@@ -11,9 +11,7 @@ pub struct TrailMcpArgumentError {
 
 impl TrailMcpArgumentError {
     pub fn new(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-        }
+        Self { message: message.into() }
     }
 
     pub fn invalid() -> Self {
@@ -36,14 +34,10 @@ pub fn object<'a>(
     allowed_keys: &[&str],
 ) -> Result<&'a Map<String, Value>, TrailMcpArgumentError> {
     let Some(value) = value else {
-        return Err(TrailMcpArgumentError::new(format!(
-            "Missing required argument: {field}."
-        )));
+        return Err(TrailMcpArgumentError::new(format!("Missing required argument: {field}.")));
     };
     let Value::Object(object) = value else {
-        return Err(TrailMcpArgumentError::new(format!(
-            "Argument {field} must be an object."
-        )));
+        return Err(TrailMcpArgumentError::new(format!("Argument {field} must be an object.")));
     };
     reject_unknown_keys(object, allowed_keys, Some(field))?;
     Ok(object)
@@ -55,11 +49,7 @@ pub fn reject_unknown_keys(
     allowed_keys: &[&str],
     path: Option<&str>,
 ) -> Result<(), TrailMcpArgumentError> {
-    let unknown: BTreeSet<&str> = object
-        .keys()
-        .map(String::as_str)
-        .filter(|key| !allowed_keys.contains(key))
-        .collect();
+    let unknown: BTreeSet<&str> = object.keys().map(String::as_str).filter(|key| !allowed_keys.contains(key)).collect();
     match unknown.first() {
         None => Ok(()),
         Some(key) => Err(TrailMcpArgumentError::new(match path {

@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use trail_api as api;
 
 use super::network_event_models::{
-    NetworkBodySummary, NetworkEventKind, NetworkFailureKind, NetworkFailureStage, NetworkTiming,
-    NetworkTimingPhase, NetworkTimingPhaseKind,
+    NetworkBodySummary, NetworkEventKind, NetworkFailureKind, NetworkFailureStage, NetworkTiming, NetworkTimingPhase,
+    NetworkTimingPhaseKind,
 };
 use crate::{ResponseMetadata, TrailClientError, TrailClientErrorCode, TrailErrorDetail};
 use crate::{invalid_output, wire_metadata};
@@ -48,16 +48,9 @@ impl NetworkFlowQueryFilter {
             TrailClientError::new(TrailClientErrorCode::InvalidArgument, message)
                 .with_details(vec![TrailErrorDetail::new("field", field)])
         };
-        for (field, value) in [
-            ("host", &self.host),
-            ("method", &self.method),
-            ("route", &self.route),
-        ] {
+        for (field, value) in [("host", &self.host), ("method", &self.method), ("route", &self.route)] {
             if value.as_deref() == Some("") {
-                return Err(invalid(
-                    field,
-                    format!("The Network {field} filter must not be empty."),
-                ));
+                return Err(invalid(field, format!("The Network {field} filter must not be empty.")));
             }
         }
         if let Some(status) = &self.status {
@@ -69,15 +62,11 @@ impl NetworkFlowQueryFilter {
                     .next()
                     .and_then(|first| first.to_digit(10))
                     .is_some_and(|digit| (1..=5).contains(&digit));
-            let is_code = status.len() == 3
-                && status
-                    .parse::<i64>()
-                    .is_ok_and(|code| (100..=599).contains(&code));
+            let is_code = status.len() == 3 && status.parse::<i64>().is_ok_and(|code| (100..=599).contains(&code));
             if !is_class && !is_code {
                 return Err(invalid(
                     "status",
-                    "The Network status filter must be a code such as 404 or a class such as 4xx."
-                        .to_owned(),
+                    "The Network status filter must be a code such as 404 or a class such as 4xx.".to_owned(),
                 ));
             }
         }
@@ -149,12 +138,7 @@ pub struct NetworkBodySchemaSummary {
 impl NetworkBodySchemaSummary {
     /// Bodies are not kept for schema inference, so none is available.
     pub fn new(direction: NetworkBodyDirection, content_type: Option<String>) -> Self {
-        Self {
-            direction,
-            content_type,
-            schema_available: false,
-            reason: "body_not_retained".to_owned(),
-        }
+        Self { direction, content_type, schema_available: false, reason: "body_not_retained".to_owned() }
     }
 }
 
@@ -191,8 +175,7 @@ fn flow_summary(source: api::NetworkFlowSummary) -> Result<NetworkFlowSummary, T
         .event_kinds
         .iter()
         .map(|kind| {
-            NetworkEventKind::from_raw(kind.as_str())
-                .ok_or_else(|| invalid_output("networkFlowQuery.eventKind"))
+            NetworkEventKind::from_raw(kind.as_str()).ok_or_else(|| invalid_output("networkFlowQuery.eventKind"))
         })
         .collect::<Result<_, _>>()?;
     Ok(NetworkFlowSummary {
@@ -218,9 +201,7 @@ fn timing(source: api::NetworkTiming) -> Result<NetworkTiming, TrailClientError>
     NetworkTiming::new(source.total_milliseconds, phases)
 }
 
-fn flow_event(
-    source: api::NetworkFlowEventDetail,
-) -> Result<NetworkFlowEventDetail, TrailClientError> {
+fn flow_event(source: api::NetworkFlowEventDetail) -> Result<NetworkFlowEventDetail, TrailClientError> {
     let kind = NetworkEventKind::from_raw(source.kind.as_str())
         .ok_or_else(|| invalid_output("networkFlowQuery.event.kind"))?;
     let monotonic_nanoseconds = source
@@ -248,29 +229,18 @@ fn flow_event(
             })
             .transpose()?,
         timing: source.timing.map(timing).transpose()?,
-        failure_stage: source
-            .failure_stage
-            .and_then(|stage| NetworkFailureStage::from_raw(stage.as_str())),
-        failure_kind: source
-            .failure_kind
-            .and_then(|kind| NetworkFailureKind::from_raw(kind.as_str())),
+        failure_stage: source.failure_stage.and_then(|stage| NetworkFailureStage::from_raw(stage.as_str())),
+        failure_kind: source.failure_kind.and_then(|kind| NetworkFailureKind::from_raw(kind.as_str())),
         error_code: source.error_code,
         error_message: source.error_message,
     })
 }
 
-fn schema_summary(
-    source: api::NetworkBodySchemaSummary,
-) -> Result<NetworkBodySchemaSummary, TrailClientError> {
+fn schema_summary(source: api::NetworkBodySchemaSummary) -> Result<NetworkBodySchemaSummary, TrailClientError> {
     let direction = NetworkBodyDirection::from_raw(source.direction.as_str());
     match direction {
-        Some(direction)
-            if !source.schema_available && source.reason.as_str() == "body_not_retained" =>
-        {
-            Ok(NetworkBodySchemaSummary::new(
-                direction,
-                source.content_type,
-            ))
+        Some(direction) if !source.schema_available && source.reason.as_str() == "body_not_retained" => {
+            Ok(NetworkBodySchemaSummary::new(direction, source.content_type))
         }
         _ => Err(invalid_output("networkFlowQuery.schema")),
     }
@@ -289,21 +259,9 @@ impl TryFrom<api::NetworkFlowQueryResponse> for NetworkFlowQueryResult {
         }) else {
             return Err(invalid_output("networkFlowQuery"));
         };
-        let flows = source
-            .flows
-            .into_iter()
-            .map(flow_summary)
-            .collect::<Result<_, _>>()?;
-        let events = source
-            .events
-            .into_iter()
-            .map(flow_event)
-            .collect::<Result<_, _>>()?;
-        let schemas = source
-            .schemas
-            .into_iter()
-            .map(schema_summary)
-            .collect::<Result<_, _>>()?;
+        let flows = source.flows.into_iter().map(flow_summary).collect::<Result<_, _>>()?;
+        let events = source.events.into_iter().map(flow_event).collect::<Result<_, _>>()?;
+        let schemas = source.schemas.into_iter().map(schema_summary).collect::<Result<_, _>>()?;
         Ok(Self {
             device_id: source.device_id,
             traffic_id: source.traffic_id,
@@ -325,22 +283,13 @@ mod tests {
 
     #[test]
     fn filter_validation_rejects_a_malformed_status_and_empty_criteria() {
-        let status = |value: &str| NetworkFlowQueryFilter {
-            status: Some(value.into()),
-            ..Default::default()
-        };
+        let status = |value: &str| NetworkFlowQueryFilter { status: Some(value.into()), ..Default::default() };
         assert!(status("404").validate().is_ok());
         assert!(status("4XX").validate().is_ok());
         assert!(status("6xx").validate().is_err());
         assert!(status("40").validate().is_err());
-        let empty_host = NetworkFlowQueryFilter {
-            host: Some(String::new()),
-            ..Default::default()
-        };
-        assert_eq!(
-            empty_host.validate().unwrap_err().detail("field"),
-            Some("host")
-        );
+        let empty_host = NetworkFlowQueryFilter { host: Some(String::new()), ..Default::default() };
+        assert_eq!(empty_host.validate().unwrap_err().detail("field"), Some("host"));
         assert!(NetworkFlowQueryFilter::default().is_empty());
     }
 
@@ -358,10 +307,7 @@ mod tests {
         .unwrap();
         let result = NetworkFlowQueryResult::try_from(wire.clone()).unwrap();
         assert_eq!(result.operation, NetworkFlowQueryOperation::Detail);
-        assert_eq!(
-            result.flows[0].event_kinds,
-            [NetworkEventKind::Request, NetworkEventKind::Response]
-        );
+        assert_eq!(result.flows[0].event_kinds, [NetworkEventKind::Request, NetworkEventKind::Response]);
 
         let mut negative = wire;
         negative.dropped_event_count = -1;

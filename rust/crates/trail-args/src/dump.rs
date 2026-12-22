@@ -94,11 +94,7 @@ fn help_entry<T>(stack: &[&Command<T>]) -> Value {
     subcommands.optional = true;
     subcommands.repeating = true;
     let mut help = Arg::flag().hidden();
-    help.names = vec![
-        Name::Short('h'),
-        Name::Long("help".into()),
-        Name::LongSingleDash("help".into()),
-    ];
+    help.names = vec![Name::Short('h'), Name::Long("help".into()), Name::LongSingleDash("help".into())];
     help.value_name = "help".into();
     help.optional = true;
     let mut arguments = vec![argument(&subcommands), argument(&help)];

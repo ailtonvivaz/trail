@@ -66,12 +66,7 @@ pub struct PlatformToolchainFact {
 
 impl PlatformToolchainFact {
     pub fn new(name: impl Into<String>, version: impl Into<String>, path: Option<String>) -> Self {
-        Self {
-            name: name.into(),
-            version: version.into(),
-            path,
-            minimum_version: None,
-        }
+        Self { name: name.into(), version: version.into(), path, minimum_version: None }
     }
 }
 
@@ -160,13 +155,7 @@ pub struct PlatformSetupStep {
 
 impl PlatformSetupStep {
     pub fn new(kind: PlatformSetupStepKind) -> Self {
-        Self {
-            kind,
-            download_bytes: None,
-            peak_disk_bytes: None,
-            blocked_by: None,
-            component: None,
-        }
+        Self { kind, download_bytes: None, peak_disk_bytes: None, blocked_by: None, component: None }
     }
 }
 
@@ -372,12 +361,7 @@ pub struct PlatformSetupProgress {
 
 impl PlatformSetupProgress {
     pub fn new(phase: PlatformSetupPhase) -> Self {
-        Self {
-            phase,
-            bytes_done: None,
-            bytes_total: None,
-            resumed_from_bytes: None,
-        }
+        Self { phase, bytes_done: None, bytes_total: None, resumed_from_bytes: None }
     }
 }
 
@@ -437,12 +421,9 @@ pub trait PlatformSetupProvider: Send + Sync {
     /// The text of a license `PlatformSetupEntry.licenses` lists. Providers without licenses keep the
     /// default, which answers `target_not_found`.
     async fn license_text(&self, id: &str) -> TrailResult<String> {
-        Err(TrailError::new(
-            TrailErrorCode::TargetNotFound,
-            "This platform has no license with that id.",
-        )
-        .detail("platform", self.platform().as_str())
-        .detail("id", id))
+        Err(TrailError::new(TrailErrorCode::TargetNotFound, "This platform has no license with that id.")
+            .detail("platform", self.platform().as_str())
+            .detail("id", id))
     }
 
     /// Called once after a run the person cancelled (never after a quit, a restart or a failure,

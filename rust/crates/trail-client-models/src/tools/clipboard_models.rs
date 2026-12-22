@@ -61,10 +61,9 @@ impl TryFrom<api::ClipboardReadResponse> for ClipboardReadResult {
     type Error = TrailClientError;
 
     fn try_from(source: api::ClipboardReadResponse) -> Result<Self, Self::Error> {
-        let generation =
-            response_generation(&source.device_id, &source.session_id, source.generation)
-                .filter(|_| source.text.len() <= ClipboardContract::MAXIMUM_UTF8_BYTES)
-                .ok_or_else(|| invalid_output("clipboardRead"))?;
+        let generation = response_generation(&source.device_id, &source.session_id, source.generation)
+            .filter(|_| source.text.len() <= ClipboardContract::MAXIMUM_UTF8_BYTES)
+            .ok_or_else(|| invalid_output("clipboardRead"))?;
         Ok(Self {
             device_id: source.device_id,
             session_id: source.session_id,
@@ -79,13 +78,11 @@ impl TryFrom<api::ClipboardWriteResponse> for ClipboardWriteResult {
     type Error = TrailClientError;
 
     fn try_from(source: api::ClipboardWriteResponse) -> Result<Self, Self::Error> {
-        let generation =
-            response_generation(&source.device_id, &source.session_id, source.generation)
-                .filter(|_| {
-                    usize::try_from(source.byte_count)
-                        .is_ok_and(|count| count <= ClipboardContract::MAXIMUM_UTF8_BYTES)
-                })
-                .ok_or_else(|| invalid_output("clipboardWrite"))?;
+        let generation = response_generation(&source.device_id, &source.session_id, source.generation)
+            .filter(|_| {
+                usize::try_from(source.byte_count).is_ok_and(|count| count <= ClipboardContract::MAXIMUM_UTF8_BYTES)
+            })
+            .ok_or_else(|| invalid_output("clipboardWrite"))?;
         Ok(Self {
             device_id: source.device_id,
             session_id: source.session_id,
@@ -131,9 +128,6 @@ mod tests {
                 "metadata": {"protocolVersion": {"major": 0, "minor": 1}, "correlationId": "c"},
             })
         );
-        assert_eq!(
-            ClipboardReadResult::try_from(response(0)),
-            Err(invalid_output("clipboardRead"))
-        );
+        assert_eq!(ClipboardReadResult::try_from(response(0)), Err(invalid_output("clipboardRead")));
     }
 }

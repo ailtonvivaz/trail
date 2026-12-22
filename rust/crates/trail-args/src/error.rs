@@ -67,45 +67,34 @@ pub(crate) fn describe(error: &ParseError, args: &[Arg]) -> (String, String) {
             (message, String::new())
         }
         ParseError::UnexpectedValue(name, value) => (
-            format!(
-                "The option '{}' does not take any value, but '{value}' was specified.",
-                name.synopsis()
-            ),
+            format!("The option '{}' does not take any value, but '{value}' was specified.", name.synopsis()),
             String::new(),
         ),
         ParseError::UnexpectedValues(values) => match values.as_slice() {
             [] => (String::new(), String::new()),
             [one] => (format!("Unexpected argument '{one}'"), String::new()),
-            many => (
-                format!("{} unexpected arguments: '{}'", many.len(), many.join("', '")),
-                String::new(),
-            ),
+            many => (format!("{} unexpected arguments: '{}'", many.len(), many.join("', '")), String::new()),
         },
         ParseError::InvalidOption(option) => (format!("Invalid option: {option}"), String::new()),
-        ParseError::InvalidState => (
-            "Internal error. Invalid state while parsing command-line arguments.".to_owned(),
-            String::new(),
-        ),
+        ParseError::InvalidState => {
+            ("Internal error. Invalid state while parsing command-line arguments.".to_owned(), String::new())
+        }
         ParseError::UnsupportedShell(shell) => {
             let first = match shell {
                 Some(shell) => format!("Can't generate completion scripts for '{shell}'."),
                 None => "Can't autodetect a supported shell.".to_owned(),
             };
-            let message = format!(
-                "{first}\nPlease use --generate-completion-script=<shell> with one of:\n    zsh bash fish"
-            );
+            let message =
+                format!("{first}\nPlease use --generate-completion-script=<shell> with one of:\n    zsh bash fish");
             (message, String::new())
         }
         ParseError::Decoding(Failure::Missing { key }) => {
-            let possibilities: Vec<String> = visible
-                .iter()
-                .filter(|a| a.key == key)
-                .map(|a| a.required_synopsis())
-                .collect();
+            let possibilities: Vec<String> =
+                visible.iter().filter(|a| a.key == key).map(|a| a.required_synopsis()).collect();
             let message = match possibilities.as_slice() {
-                [] => format!(
-                    "No value set for non-argument var {key}. Replace with a static variable, or let constant."
-                ),
+                [] => {
+                    format!("No value set for non-argument var {key}. Replace with a static variable, or let constant.")
+                }
                 [one] => format!("Missing expected argument '{one}'"),
                 many => format!("Missing one of: '{}'", many.join("', '")),
             };
@@ -201,8 +190,7 @@ fn edit_distance(source: &str, target: &str) -> usize {
         row[0] = i + 1;
         for (j, t) in target.iter().enumerate() {
             let above = row[j + 1];
-            row[j + 1] =
-                if s == *t { diagonal } else { 1 + diagonal.min(above).min(row[j]) };
+            row[j + 1] = if s == *t { diagonal } else { 1 + diagonal.min(above).min(row[j]) };
             diagonal = above;
         }
     }

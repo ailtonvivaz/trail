@@ -135,11 +135,8 @@ impl HostCameraDevice {
     ) -> TrailResult<Self> {
         let (id, name) = (id.into(), name.into());
         let invalid = |field: &str| {
-            TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "Host Camera device metadata is invalid.",
-            )
-            .detail("field", field)
+            TrailError::new(TrailErrorCode::InvalidArgument, "Host Camera device metadata is invalid.")
+                .detail("field", field)
         };
         if !is_canonical(&id, camera_tool_limits::MAXIMUM_IDENTIFIER_BYTES) {
             return Err(invalid("id"));
@@ -147,15 +144,7 @@ impl HostCameraDevice {
         if !is_canonical(&name, camera_tool_limits::MAXIMUM_HOST_CAMERA_NAME_BYTES) {
             return Err(invalid("name"));
         }
-        Ok(Self {
-            id,
-            name,
-            kind,
-            supported,
-            selected,
-            is_default,
-            diagnostics,
-        })
+        Ok(Self { id, name, kind, supported, selected, is_default, diagnostics })
     }
 }
 
@@ -181,11 +170,7 @@ impl TryFrom<HostCameraCatalogSource> for HostCameraCatalog {
     type Error = TrailError;
 
     fn try_from(source: HostCameraCatalogSource) -> TrailResult<Self> {
-        Self::new(
-            source.authorization,
-            source.devices,
-            source.diagnostics.unwrap_or_default(),
-        )
+        Self::new(source.authorization, source.devices, source.diagnostics.unwrap_or_default())
     }
 }
 
@@ -201,17 +186,10 @@ impl HostCameraCatalog {
             || devices.iter().filter(|d| d.selected == Some(true)).count() > 1
             || devices.iter().filter(|d| d.is_default == Some(true)).count() > 1
         {
-            return Err(TrailError::new(
-                TrailErrorCode::ProtocolMismatch,
-                "Host Camera catalog is invalid.",
-            )
-            .detail("field", "devices"));
+            return Err(TrailError::new(TrailErrorCode::ProtocolMismatch, "Host Camera catalog is invalid.")
+                .detail("field", "devices"));
         }
-        Ok(Self {
-            authorization,
-            devices,
-            diagnostics,
-        })
+        Ok(Self { authorization, devices, diagnostics })
     }
 }
 
@@ -242,23 +220,15 @@ impl TryFrom<PreviewRequestSource> for CameraPreviewRequest {
     type Error = TrailError;
 
     fn try_from(source: PreviewRequestSource) -> TrailResult<Self> {
-        Self::new(
-            source.max_width,
-            source.format.unwrap_or(CameraPreviewFormat::Png),
-        )
+        Self::new(source.max_width, source.format.unwrap_or(CameraPreviewFormat::Png))
     }
 }
 
 impl CameraPreviewRequest {
     pub fn new(max_width: Option<i64>, format: CameraPreviewFormat) -> TrailResult<Self> {
-        if max_width
-            .is_some_and(|width| !(1..=camera_tool_limits::MAXIMUM_PREVIEW_WIDTH).contains(&width))
-        {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "Camera preview width is invalid.",
-            )
-            .detail("field", "maxWidth"));
+        if max_width.is_some_and(|width| !(1..=camera_tool_limits::MAXIMUM_PREVIEW_WIDTH).contains(&width)) {
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Camera preview width is invalid.")
+                .detail("field", "maxWidth"));
         }
         Ok(Self { max_width, format })
     }
@@ -360,11 +330,8 @@ impl CameraFrameCode {
     pub fn new(payload: impl Into<String>, symbology: CameraCodeSymbology) -> TrailResult<Self> {
         let payload = payload.into();
         if payload.is_empty() || payload.len() > camera_tool_limits::MAXIMUM_CODE_PAYLOAD_BYTES {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "Camera code payload is invalid.",
-            )
-            .detail("field", "payload"));
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Camera code payload is invalid.")
+                .detail("field", "payload"));
         }
         Ok(Self { payload, symbology })
     }
@@ -441,14 +408,10 @@ impl CameraSource {
         mirror: Option<bool>,
     ) -> TrailResult<Self> {
         let invalid = |field: &str| {
-            TrailError::new(TrailErrorCode::InvalidArgument, "Camera source is invalid.")
-                .detail("field", field)
+            TrailError::new(TrailErrorCode::InvalidArgument, "Camera source is invalid.").detail("field", field)
         };
-        let bounded = |value: &Option<String>, maximum| {
-            value
-                .as_deref()
-                .is_some_and(|value| is_canonical(value, maximum))
-        };
+        let bounded =
+            |value: &Option<String>, maximum| value.as_deref().is_some_and(|value| is_canonical(value, maximum));
         match kind {
             CameraSourceKind::Image | CameraSourceKind::Video => {
                 if !bounded(&path, camera_tool_limits::MAXIMUM_PATH_BYTES) {
@@ -462,20 +425,12 @@ impl CameraSource {
                 if path.is_some() {
                     return Err(invalid("path"));
                 }
-                if webcam_id.is_some()
-                    && !bounded(&webcam_id, camera_tool_limits::MAXIMUM_IDENTIFIER_BYTES)
-                {
+                if webcam_id.is_some() && !bounded(&webcam_id, camera_tool_limits::MAXIMUM_IDENTIFIER_BYTES) {
                     return Err(invalid("webcamId"));
                 }
             }
         }
-        Ok(Self {
-            kind,
-            path,
-            webcam_id,
-            fit,
-            mirror: mirror.unwrap_or_else(|| Self::default_mirror(kind)),
-        })
+        Ok(Self { kind, path, webcam_id, fit, mirror: mirror.unwrap_or_else(|| Self::default_mirror(kind)) })
     }
 }
 
@@ -509,16 +464,10 @@ impl CameraSourceSelection {
     pub fn new(source: CameraSource, application_id: impl Into<String>) -> TrailResult<Self> {
         let application_id = application_id.into();
         if !is_canonical(&application_id, camera_tool_limits::MAXIMUM_IDENTIFIER_BYTES) {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "Camera application ID is invalid.",
-            )
-            .detail("field", "applicationId"));
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Camera application ID is invalid.")
+                .detail("field", "applicationId"));
         }
-        Ok(Self {
-            source,
-            application_id,
-        })
+        Ok(Self { source, application_id })
     }
 }
 
@@ -710,10 +659,7 @@ pub struct CameraTransactionReport {
 
 impl CameraTransactionReport {
     pub fn committed(&self) -> bool {
-        matches!(
-            self.disposition,
-            CameraTransactionDisposition::Committed | CameraTransactionDisposition::Unchanged
-        )
+        matches!(self.disposition, CameraTransactionDisposition::Committed | CameraTransactionDisposition::Unchanged)
     }
 }
 
@@ -748,18 +694,15 @@ pub struct CameraCodesPayload {
 impl CameraCodesPayload {
     pub fn new(codes: Option<Vec<CameraFrameCode>>) -> TrailResult<Self> {
         if codes.as_ref().map_or(0, Vec::len) > camera_tool_limits::MAXIMUM_DETECTED_CODES {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "Camera code result exceeds its bound.",
-            )
-            .detail("field", "codes"));
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Camera code result exceeds its bound.")
+                .detail("field", "codes"));
         }
         Ok(Self { codes })
     }
 }
 
 macro_rules! session_result {
-    ($name:ident { $($(#[$field_meta:meta])* $field:ident: $type:ty,)+ }) => {
+    ($name:ident { $($(#[$field_meta:meta])* $field:ident: $type:ty),+ $(,)? }) => {
         #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
         pub struct $name {
             #[serde(rename = "deviceId")]
@@ -772,20 +715,10 @@ macro_rules! session_result {
     };
 }
 
-session_result!(CameraDescriptionResult {
-    description: CameraCapabilityDescription,
-});
-session_result!(CameraMutationResult {
-    report: CameraTransactionReport,
-});
-session_result!(CameraRuntimeHealthResult {
-    healthy: bool,
-    runtime: CameraRuntimeSnapshot,
-});
-session_result!(CameraActivationConfirmationResult {
-    confirmed: bool,
-    runtime: CameraRuntimeSnapshot,
-});
+session_result!(CameraDescriptionResult { description: CameraCapabilityDescription });
+session_result!(CameraMutationResult { report: CameraTransactionReport });
+session_result!(CameraRuntimeHealthResult { healthy: bool, runtime: CameraRuntimeSnapshot });
+session_result!(CameraActivationConfirmationResult { confirmed: bool, runtime: CameraRuntimeSnapshot });
 session_result!(CameraPreviewResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     frame: Option<CameraPreviewFrame>,

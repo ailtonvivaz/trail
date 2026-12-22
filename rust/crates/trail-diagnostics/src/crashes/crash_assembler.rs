@@ -301,7 +301,8 @@ impl CrashAssembler {
             self.pending_exits.push(exit);
             return Vec::new();
         }
-        let (belonging, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.recent_signals).into_iter().partition(belongs);
+        let (belonging, others): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.recent_signals).into_iter().partition(belongs);
         self.recent_signals = others;
         let mut report = Self::report_for(&exit, (self.make_id)(exit.at), &self.device_id);
         for signal in &belonging {
@@ -338,9 +339,9 @@ impl CrashAssembler {
 
     /// Takes the recent signals of `report`'s process between `earliest` and `latest` into it.
     fn absorb_recent_signals(&mut self, report: &mut CrashReport, earliest: SystemTime, latest: SystemTime) {
-        let (belonging, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.recent_signals).into_iter().partition(
-            |signal| signal.at >= earliest && signal.at <= latest && Self::signal_belongs(signal, report),
-        );
+        let (belonging, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.recent_signals)
+            .into_iter()
+            .partition(|signal| signal.at >= earliest && signal.at <= latest && Self::signal_belongs(signal, report));
         self.recent_signals = others;
         for signal in &belonging {
             Self::apply_signal(signal, report);
@@ -522,8 +523,9 @@ impl CrashAssembler {
             report.message.clone_from(&signal.message);
         }
         if let Some(exception) = &signal.exception {
-            report.exception =
-                Some(report.exception.as_ref().map_or_else(|| exception.clone(), |known| known.merged(Some(exception))));
+            report.exception = Some(
+                report.exception.as_ref().map_or_else(|| exception.clone(), |known| known.merged(Some(exception))),
+            );
         }
         if report.crashed_thread.is_none()
             && let Some(frames) = &signal.frames
@@ -546,8 +548,9 @@ impl CrashAssembler {
             report.message.clone_from(&system_report.message);
         }
         if let Some(exception) = &system_report.exception {
-            report.exception =
-                Some(report.exception.as_ref().map_or_else(|| exception.clone(), |known| known.merged(Some(exception))));
+            report.exception = Some(
+                report.exception.as_ref().map_or_else(|| exception.clone(), |known| known.merged(Some(exception))),
+            );
         }
     }
 

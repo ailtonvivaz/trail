@@ -158,9 +158,7 @@ fn decode_event(state: &FollowState, text: &str, expected_sequence: u64) -> Trai
             require(event.version, event.sequence, &event.correlation_id)?;
             let reason = LogFollowDropReason::from_raw(event.reason.as_str());
             match reason {
-                Some(reason) if event.count > 0 => {
-                    Ok(LogFollowEvent::Dropped { sequence, count: event.count, reason })
-                }
+                Some(reason) if event.count > 0 => Ok(LogFollowEvent::Dropped { sequence, count: event.count, reason }),
                 _ => Err(protocol_error("drop")),
             }
         }

@@ -9,18 +9,11 @@ use trail_mcp::{TrailToolset, catalog, instructions, toolsets};
 #[test]
 fn every_tool_is_in_exactly_one_toolset_and_has_its_command() {
     let tools = catalog::current();
-    let listed: Vec<&str> = TrailToolset::ALL
-        .iter()
-        .flat_map(|toolset| toolset.tool_names())
-        .collect();
+    let listed: Vec<&str> = TrailToolset::ALL.iter().flat_map(|toolset| toolset.tool_names()).collect();
     assert_eq!(listed.len(), tools.len());
     assert_eq!(listed.iter().collect::<HashSet<_>>().len(), listed.len());
     for tool in &tools {
-        assert!(
-            toolsets::toolset_containing(&tool.name).is_some(),
-            "{}",
-            tool.name
-        );
+        assert!(toolsets::toolset_containing(&tool.name).is_some(), "{}", tool.name);
         assert!(skill::cli_command(&tool.name).is_some(), "{}", tool.name);
     }
     assert_eq!(skill::CLI_COMMANDS.len(), tools.len());
@@ -29,35 +22,17 @@ fn every_tool_is_in_exactly_one_toolset_and_has_its_command() {
 #[test]
 fn the_skill_is_the_guides_and_one_command_map() {
     let files = skill::files();
-    assert!(
-        files
-            .iter()
-            .any(|file| file.uri() == "skill://trail/SKILL.md")
-    );
-    assert_eq!(
-        files.last().map(|file| file.path.as_str()),
-        Some("references/commands.md")
-    );
+    assert!(files.iter().any(|file| file.uri() == "skill://trail/SKILL.md"));
+    assert_eq!(files.last().map(|file| file.path.as_str()), Some("references/commands.md"));
     let topics: Vec<&str> = files.iter().filter_map(|file| file.topic()).collect();
     assert_eq!(topics, skill::topics());
     assert_eq!(topics.last(), Some(&"commands"));
-    assert!(
-        files[0]
-            .markdown
-            .starts_with("---\nname: trail\ndescription: ")
-    );
+    assert!(files[0].markdown.starts_with("---\nname: trail\ndescription: "));
     assert_eq!(skill::markdown(None).as_ref(), Some(&files[0].markdown));
     assert_eq!(skill::markdown(Some("unknown")), None);
     let commands = skill::markdown(Some("commands")).unwrap();
-    assert!(
-        commands.contains("\n## basic\n\n- `list_devices` (read) → `trail devices list`\n"),
-        "{commands}"
-    );
-    assert!(
-        commands.contains(
-            "- `erase_app` (erases) → `trail app uninstall|reset|clear-data [--confirm]`"
-        )
-    );
+    assert!(commands.contains("\n## basic\n\n- `list_devices` (read) → `trail devices list`\n"), "{commands}");
+    assert!(commands.contains("- `erase_app` (erases) → `trail app uninstall|reset|clear-data [--confirm]`"));
     assert!(instructions::INSTRUCTIONS.starts_with("Trail drives iOS and Android apps."));
 }
 
@@ -69,8 +44,7 @@ fn installs_updates_and_removes_the_skill_without_touching_foreign_folders() {
     let state = || installation::state(TrailAgent::Codex, home.path(), &environment, &files);
     assert_eq!(state(), installation::State::NotInstalled);
 
-    let installed =
-        installation::install(TrailAgent::Codex, home.path(), &environment, false, &files);
+    let installed = installation::install(TrailAgent::Codex, home.path(), &environment, false, &files);
     assert_eq!(installed, Ok(installation::State::Installed));
     assert_eq!(state(), installation::State::Installed);
 
@@ -79,27 +53,16 @@ fn installs_updates_and_removes_the_skill_without_touching_foreign_folders() {
     assert_eq!(state(), installation::State::Outdated);
 
     std::fs::remove_file(directory.join(installation::MARKER_NAME)).unwrap();
-    assert_eq!(
-        state(),
-        installation::State::Foreign("trail is a folder Trail didn't create".to_owned())
-    );
-    assert!(
-        installation::install(TrailAgent::Codex, home.path(), &environment, false, &files).is_err()
-    );
+    assert_eq!(state(), installation::State::Foreign("trail is a folder Trail didn't create".to_owned()));
+    assert!(installation::install(TrailAgent::Codex, home.path(), &environment, false, &files).is_err());
 
-    let replaced =
-        installation::install(TrailAgent::Codex, home.path(), &environment, true, &files);
+    let replaced = installation::install(TrailAgent::Codex, home.path(), &environment, true, &files);
     assert_eq!(replaced, Ok(installation::State::Installed));
     let removed = installation::remove(TrailAgent::Codex, home.path(), &environment);
     assert_eq!(removed, Ok(installation::State::NotInstalled));
     assert!(!directory.exists());
     // No staging folder is left behind.
-    assert_eq!(
-        std::fs::read_dir(home.path().join(".codex"))
-            .unwrap()
-            .count(),
-        1
-    );
+    assert_eq!(std::fs::read_dir(home.path().join(".codex")).unwrap().count(), 1);
 }
 
 #[test]
@@ -121,11 +84,7 @@ fn registers_through_the_agents_own_command() {
     let environment = Environment::new();
     let configuration = TrailAgent::ClaudeCode.mcp_configuration(home.path(), &environment);
     let write = |command: &str| {
-        std::fs::write(
-            &configuration,
-            format!(r#"{{"mcpServers":{{"trail":{{"command":"{command}"}}}}}}"#),
-        )
-        .unwrap();
+        std::fs::write(&configuration, format!(r#"{{"mcpServers":{{"trail":{{"command":"{command}"}}}}}}"#)).unwrap();
     };
     write("/Users/dev/other/trail");
 
@@ -136,9 +95,7 @@ fn registers_through_the_agents_own_command() {
         &environment,
         "/Users/dev/bin/trail",
         &|program, arguments| {
-            calls
-                .borrow_mut()
-                .push(format!("{program} {}", arguments.join(" ")));
+            calls.borrow_mut().push(format!("{program} {}", arguments.join(" ")));
             if arguments[1] == "add" {
                 write("/Users/dev/bin/trail");
             }
@@ -148,10 +105,7 @@ fn registers_through_the_agents_own_command() {
     assert_eq!(state, Ok(RegistrationState::Registered));
     assert_eq!(
         *calls.borrow(),
-        [
-            "claude mcp remove --scope user trail",
-            "claude mcp add --scope user trail -- /Users/dev/bin/trail mcp",
-        ]
+        ["claude mcp remove --scope user trail", "claude mcp add --scope user trail -- /Users/dev/bin/trail mcp",]
     );
 
     let failed = agent_integration::unregister(
@@ -161,19 +115,13 @@ fn registers_through_the_agents_own_command() {
         "/Users/dev/bin/trail",
         &|_, _| Ok((1, "no such server\n".to_owned())),
     );
-    assert_eq!(
-        failed.unwrap_err().description,
-        "claude mcp remove --scope user trail failed (1): no such server"
-    );
+    assert_eq!(failed.unwrap_err().description, "claude mcp remove --scope user trail failed (1): no such server");
 }
 
 #[test]
 fn reads_the_command_of_the_codex_table_only() {
     let text = "[mcp_servers.other]\ncommand = \"no\"\n\n[mcp_servers.trail]\nargs = [\"mcp\"]\ncommand = '/Users/dev/bin/trail'\n";
-    assert_eq!(
-        agent_integration::codex_command(text).as_deref(),
-        Some("/Users/dev/bin/trail")
-    );
+    assert_eq!(agent_integration::codex_command(text).as_deref(), Some("/Users/dev/bin/trail"));
     assert_eq!(
         agent_integration::manual_command(TrailAgent::Codex, "/Users/dev/My Tools/trail"),
         "codex mcp add trail -- '/Users/dev/My Tools/trail' mcp"

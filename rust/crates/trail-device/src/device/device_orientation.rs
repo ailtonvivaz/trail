@@ -11,10 +11,7 @@ use trail_runtime::{DevicePhysicalOrientation, DeviceSessionConnection};
 pub trait DeviceOrientationConnection: DeviceSessionConnection {
     /// Holds the device in `orientation` and returns once the platform took it, without waiting for
     /// the guest to redraw; the screen geometry reports the turn.
-    async fn set_device_orientation(
-        &self,
-        orientation: DevicePhysicalOrientation,
-    ) -> TrailResult<()>;
+    async fn set_device_orientation(&self, orientation: DevicePhysicalOrientation) -> TrailResult<()>;
 }
 
 pub trait HeldOrientation: Sized {

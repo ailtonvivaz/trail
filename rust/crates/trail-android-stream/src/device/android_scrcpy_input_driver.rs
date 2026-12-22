@@ -95,13 +95,8 @@ impl AndroidScrcpyInputDriver {
                 self.stroke(*from, 0, *to, duration.milliseconds * 1_000_000).await
             }
             PhysicalInputAction::Drag { from, to, hold_duration, move_duration } => {
-                self.stroke(
-                    *from,
-                    hold_duration.milliseconds * 1_000_000,
-                    *to,
-                    move_duration.milliseconds * 1_000_000,
-                )
-                .await
+                self.stroke(*from, hold_duration.milliseconds * 1_000_000, *to, move_duration.milliseconds * 1_000_000)
+                    .await
             }
             PhysicalInputAction::TypeFocused { text } => {
                 let messages = AndroidScrcpyControlMessage::text_messages(text);
@@ -386,11 +381,9 @@ impl AndroidScrcpyInputDriver {
         let reported: Vec<_> = fingers
             .iter()
             .map(|finger| {
-                let (x, y) = touch_screen
-                    .display
-                    .map_or((finger.point.x, finger.point.y), |display| {
-                        display.native_normalized(finger.point.x, finger.point.y)
-                    });
+                let (x, y) = touch_screen.display.map_or((finger.point.x, finger.point.y), |display| {
+                    display.native_normalized(finger.point.x, finger.point.y)
+                });
                 AndroidScrcpyUhidFinger {
                     id: u8::try_from(finger.pointer_id).unwrap_or(0),
                     is_down: matches!(finger.action, AndroidScrcpyTouchAction::Down | AndroidScrcpyTouchAction::Move),
@@ -421,8 +414,7 @@ impl AndroidScrcpyInputDriver {
         for step in 1..=steps {
             self.sleep(step_nanoseconds).await?;
             let progress = step as f64 / steps as f64;
-            let point =
-                NormalizedPoint::new(from.x + (to.x - from.x) * progress, from.y + (to.y - from.y) * progress)?;
+            let point = NormalizedPoint::new(from.x + (to.x - from.x) * progress, from.y + (to.y - from.y) * progress)?;
             *lock(last) = point;
             self.touch(AndroidScrcpyTouchAction::Move, point).await?;
         }
@@ -507,8 +499,7 @@ impl AndroidScrcpyInputDriver {
         &self,
         keyboards: &AndroidScrcpyUhidChannels,
     ) -> TrailResult<AndroidStreamControlTarget> {
-        self.plug(AndroidScrcpyUhidKeyboard::create(), AndroidScrcpyUhidKeyboard::SETTLE_NANOSECONDS, keyboards)
-            .await
+        self.plug(AndroidScrcpyUhidKeyboard::create(), AndroidScrcpyUhidKeyboard::SETTLE_NANOSECONDS, keyboards).await
     }
 
     /// Plugs one of Trail's UHID devices into the current control connection if it has none, and
@@ -555,10 +546,7 @@ impl AndroidScrcpyInputDriver {
         let fingers = |action, point: NormalizedPoint| -> TrailResult<Vec<Bytes>> {
             let left = NormalizedPoint::new((point.x - gap / 2.0).max(0.0), point.y)?;
             let right = NormalizedPoint::new((point.x + gap / 2.0).min(1.0), point.y)?;
-            Self::encoded(&[
-                Self::touch_message(action, 0, left, size)?,
-                Self::touch_message(action, 1, right, size)?,
-            ])
+            Self::encoded(&[Self::touch_message(action, 0, left, size)?, Self::touch_message(action, 1, right, size)?])
         };
         (target.send)(fingers(AndroidScrcpyTouchAction::Down, from)?).await?;
         let steps = (nanoseconds / Self::MOVE_STEP_NANOSECONDS).max(1);
@@ -566,8 +554,7 @@ impl AndroidScrcpyInputDriver {
         for step in 1..=steps {
             self.sleep(step_nanoseconds).await?;
             let progress = step as f64 / steps as f64;
-            let point =
-                NormalizedPoint::new(from.x + (to.x - from.x) * progress, from.y + (to.y - from.y) * progress)?;
+            let point = NormalizedPoint::new(from.x + (to.x - from.x) * progress, from.y + (to.y - from.y) * progress)?;
             (target.send)(fingers(AndroidScrcpyTouchAction::Move, point)?).await?;
         }
         (target.send)(fingers(AndroidScrcpyTouchAction::Up, to)?).await

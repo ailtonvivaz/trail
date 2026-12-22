@@ -188,7 +188,8 @@ impl NetworkProxyConfiguration {
     }
 
     fn invalid(field: &str) -> TrailError {
-        TrailError::new(TrailErrorCode::InvalidArgument, "Network proxy configuration is invalid.").detail("field", field)
+        TrailError::new(TrailErrorCode::InvalidArgument, "Network proxy configuration is invalid.")
+            .detail("field", field)
     }
 }
 
@@ -298,7 +299,13 @@ mod tests {
     use super::*;
     use serde_json::{Value, json};
 
-    fn configuration(host: &str, port: i64, path: Option<&str>, traffic: &str, app: &str) -> TrailResult<NetworkProxyConfiguration> {
+    fn configuration(
+        host: &str,
+        port: i64,
+        path: Option<&str>,
+        traffic: &str,
+        app: &str,
+    ) -> TrailResult<NetworkProxyConfiguration> {
         NetworkProxyConfiguration::new(host, port, path.map(str::to_owned), traffic, app)
     }
 
@@ -326,7 +333,8 @@ mod tests {
     #[test]
     fn a_missing_encoded_host_receives_the_loopback_default() {
         let decoded: NetworkProxyConfiguration =
-            serde_json::from_value(json!({"port": 8080, "trafficId": "traffic-1", "applicationId": "com.example.App"})).unwrap();
+            serde_json::from_value(json!({"port": 8080, "trafficId": "traffic-1", "applicationId": "com.example.App"}))
+                .unwrap();
         assert_eq!(decoded.host, "127.0.0.1");
         assert_eq!(decoded.port, 8080);
     }
@@ -349,12 +357,24 @@ mod tests {
             ("oversizedHost", configuration(&host_overflow, 8080, None, "traffic", "com.example.App"), "host"),
             (
                 "whitespaceInjectionHost",
-                configuration("proxy.test settings put global http_proxy attacker:1", 8080, None, "traffic", "com.example.App"),
+                configuration(
+                    "proxy.test settings put global http_proxy attacker:1",
+                    8080,
+                    None,
+                    "traffic",
+                    "com.example.App",
+                ),
                 "host",
             ),
             (
                 "semicolonInjectionHost",
-                configuration("proxy.test;settings put global http_proxy attacker:1", 8080, None, "traffic", "com.example.App"),
+                configuration(
+                    "proxy.test;settings put global http_proxy attacker:1",
+                    8080,
+                    None,
+                    "traffic",
+                    "com.example.App",
+                ),
                 "host",
             ),
             (
@@ -362,14 +382,30 @@ mod tests {
                 configuration("$(settings get secure android_id)", 8080, None, "traffic", "com.example.App"),
                 "host",
             ),
-            ("quoteInjectionHost", configuration("proxy.test' || id || '", 8080, None, "traffic", "com.example.App"), "host"),
+            (
+                "quoteInjectionHost",
+                configuration("proxy.test' || id || '", 8080, None, "traffic", "com.example.App"),
+                "host",
+            ),
             ("invalidIPv4Host", configuration("256.0.0.1", 8080, None, "traffic", "com.example.App"), "host"),
             ("unbracketedIPv6Host", configuration("2001:db8::1", 8080, None, "traffic", "com.example.App"), "host"),
             ("zeroPort", NetworkProxyConfiguration::on_loopback(0, None, "traffic", "com.example.App"), "port"),
-            ("oversizedPort", NetworkProxyConfiguration::on_loopback(65536, None, "traffic", "com.example.App"), "port"),
+            (
+                "oversizedPort",
+                NetworkProxyConfiguration::on_loopback(65536, None, "traffic", "com.example.App"),
+                "port",
+            ),
             ("emptyTrafficID", NetworkProxyConfiguration::on_loopback(8080, None, "", "com.example.App"), "trafficId"),
-            ("controlTrafficID", NetworkProxyConfiguration::on_loopback(8080, None, "traffic\n", "com.example.App"), "trafficId"),
-            ("invalidApplicationID", NetworkProxyConfiguration::on_loopback(8080, None, "traffic", "com.example._App"), "applicationId"),
+            (
+                "controlTrafficID",
+                NetworkProxyConfiguration::on_loopback(8080, None, "traffic\n", "com.example.App"),
+                "trafficId",
+            ),
+            (
+                "invalidApplicationID",
+                NetworkProxyConfiguration::on_loopback(8080, None, "traffic", "com.example._App"),
+                "applicationId",
+            ),
             (
                 "emptyCAPath",
                 NetworkProxyConfiguration::on_loopback(8080, Some(String::new()), "traffic", "com.example.App"),

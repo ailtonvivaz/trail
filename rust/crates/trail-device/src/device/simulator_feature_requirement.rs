@@ -24,9 +24,7 @@ impl SimulatorAction {
     pub const ADD_MEDIA: &'static str = "add-media";
 
     pub fn new(raw_value: impl Into<String>) -> Self {
-        Self {
-            raw_value: raw_value.into(),
-        }
+        Self { raw_value: raw_value.into() }
     }
 
     pub fn open_universal_link() -> Self {
@@ -92,10 +90,7 @@ impl SimulatorFeatureRequirementMap {
             (permission("speech-recognition"), "siri-intelligence"),
         ];
         Self::new(
-            entries
-                .into_iter()
-                .map(|(action, feature)| (action, vec![SimulatorFeatureId::new(feature)]))
-                .collect(),
+            entries.into_iter().map(|(action, feature)| (action, vec![SimulatorFeatureId::new(feature)])).collect(),
         )
     }
 }

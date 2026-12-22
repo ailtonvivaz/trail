@@ -199,10 +199,8 @@ async fn usb_and_wifi_of_one_phone_are_one_device_and_unplugging_usb_leaves_it_o
     assert_eq!(both.devices[0].active_route().map(|route| route.transport), Some(DeviceTransport::Usb));
 
     tracker.send("192.0.2.116:43007 device transport_id:56");
-    let wifi = wait_for(&presence, |snapshot| {
-        snapshot.devices.first().is_some_and(|device| device.routes.len() == 1)
-    })
-    .await;
+    let wifi =
+        wait_for(&presence, |snapshot| snapshot.devices.first().is_some_and(|device| device.routes.len() == 1)).await;
     assert_eq!(wifi.devices[0].device_id.as_str(), "android-device:TESTSERIAL01");
     assert_eq!(wifi.devices[0].active_route().map(|route| route.transport), Some(DeviceTransport::Network));
     presence.stop();

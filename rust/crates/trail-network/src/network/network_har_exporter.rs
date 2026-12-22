@@ -246,8 +246,10 @@ impl NetworkHARExporter {
     }
 
     fn validate(flow: &NetworkHARFlow) -> Result<(), NetworkHARExporterError> {
-        let invalid =
-            |field: &str| NetworkHARExporterError::InvalidFlow { flow_id: flow.flow_id.clone(), field: field.to_owned() };
+        let invalid = |field: &str| NetworkHARExporterError::InvalidFlow {
+            flow_id: flow.flow_id.clone(),
+            field: field.to_owned(),
+        };
         if flow.flow_id.is_empty() {
             return Err(invalid("flowID"));
         }
@@ -541,11 +543,16 @@ mod tests {
     fn preserves_ordered_repeated_headers_complete_bodies_and_every_timing_phase() {
         let request_body = vec![0x00, 0x01, 0xfe, 0xff];
         let response_body = br#"{"ok":true}"#.to_vec();
-        let mut request = NetworkHARRequest::new("POST", "https://example.test/v1/items?a=1&a=2", "HTTP/2", vec![
-            NetworkHARHeader::new("X-Trace", "one"),
-            NetworkHARHeader::new("X-Trace", "two"),
-            NetworkHARHeader::new("Content-Type", "application/octet-stream"),
-        ]);
+        let mut request = NetworkHARRequest::new(
+            "POST",
+            "https://example.test/v1/items?a=1&a=2",
+            "HTTP/2",
+            vec![
+                NetworkHARHeader::new("X-Trace", "one"),
+                NetworkHARHeader::new("X-Trace", "two"),
+                NetworkHARHeader::new("Content-Type", "application/octet-stream"),
+            ],
+        );
         request.query_string = vec![NetworkHARQueryItem::new("a", "1"), NetworkHARQueryItem::new("a", "2")];
         let mut posted = NetworkHARBody::new(request_body.clone(), "application/octet-stream");
         posted.content_encoding = Some("identity".into());
@@ -565,15 +572,22 @@ mod tests {
         );
         response.headers_size = 82;
         response.compression = Some(12);
-        let mut flow = NetworkHARFlow::new("flow-01", "2026-08-04T12:34:56.789Z", 30.5, request, response, NetworkHARTimings {
-            blocked: Some(1.25),
-            dns: Some(2.5),
-            connect: Some(3.75),
-            send: 4.0,
-            wait: 11.0,
-            receive: 8.0,
-            ssl: Some(2.75),
-        });
+        let mut flow = NetworkHARFlow::new(
+            "flow-01",
+            "2026-08-04T12:34:56.789Z",
+            30.5,
+            request,
+            response,
+            NetworkHARTimings {
+                blocked: Some(1.25),
+                dns: Some(2.5),
+                connect: Some(3.75),
+                send: 4.0,
+                wait: 11.0,
+                receive: 8.0,
+                ssl: Some(2.75),
+            },
+        );
         flow.server_ip_address = Some("203.0.113.42".into());
         flow.connection = Some("7".into());
         flow.comment = Some("complete".into());
@@ -589,11 +603,14 @@ mod tests {
         assert_eq!(entry["time"], 30.5);
 
         let request = &entry["request"];
-        let names: Vec<&str> = request["headers"].as_array().unwrap().iter().map(|h| h["name"].as_str().unwrap()).collect();
+        let names: Vec<&str> =
+            request["headers"].as_array().unwrap().iter().map(|h| h["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["X-Trace", "X-Trace", "Content-Type"]);
-        let values: Vec<&str> = request["headers"].as_array().unwrap().iter().map(|h| h["value"].as_str().unwrap()).collect();
+        let values: Vec<&str> =
+            request["headers"].as_array().unwrap().iter().map(|h| h["value"].as_str().unwrap()).collect();
         assert_eq!(values, ["one", "two", "application/octet-stream"]);
-        let query: Vec<&str> = request["queryString"].as_array().unwrap().iter().map(|q| q["value"].as_str().unwrap()).collect();
+        let query: Vec<&str> =
+            request["queryString"].as_array().unwrap().iter().map(|q| q["value"].as_str().unwrap()).collect();
         assert_eq!(query, ["1", "2"]);
         let post_data = &request["postData"];
         assert_eq!(post_data["_encoding"], "base64");
@@ -603,7 +620,8 @@ mod tests {
 
         let response = &entry["response"];
         assert_eq!(response["bodySize"], 24);
-        let values: Vec<&str> = response["headers"].as_array().unwrap().iter().map(|h| h["value"].as_str().unwrap()).collect();
+        let values: Vec<&str> =
+            response["headers"].as_array().unwrap().iter().map(|h| h["value"].as_str().unwrap()).collect();
         assert_eq!(values, ["a=1", "b=2"]);
         let content = &response["content"];
         assert_eq!(content["encoding"], "base64");

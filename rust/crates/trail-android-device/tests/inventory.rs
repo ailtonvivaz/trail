@@ -30,10 +30,7 @@ fn usb_and_wifi_transports_of_one_serial_are_one_device_with_usb_active() {
 
 #[test]
 fn after_unplugging_usb_the_same_device_stays_on_wifi() {
-    let device = first(
-        "192.0.2.116:43007 device model:moto_g54_5G transport_id:56",
-        &[("192.0.2.116:43007", moto())],
-    );
+    let device = first("192.0.2.116:43007 device model:moto_g54_5G transport_id:56", &[("192.0.2.116:43007", moto())]);
     assert_eq!(device.device_id.as_str(), "android-device:TESTSERIAL01");
     assert_eq!(device.active_route().map(|route| route.transport), Some(DeviceTransport::Network));
 }

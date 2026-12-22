@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use trail_api as api;
 
 use crate::{
-    ResponseMetadata, Timestamp, TrailClientError, TrailClientErrorCode, TrailClientKind,
-    TrailErrorDetail, invalid_output, wire_metadata,
+    ResponseMetadata, Timestamp, TrailClientError, TrailClientErrorCode, TrailClientKind, TrailErrorDetail,
+    invalid_output, wire_metadata,
 };
 
 crate::wire_enum! {
@@ -49,10 +49,7 @@ pub struct RegionalClock {
 }
 
 impl RegionalClock {
-    pub const AUTOMATIC: Self = Self {
-        mode: RegionalTimeMode::Automatic,
-        custom_time: None,
-    };
+    pub const AUTOMATIC: Self = Self { mode: RegionalTimeMode::Automatic, custom_time: None };
 }
 
 /// `{"automatic": true}` or `{"identifier": "America/Sao_Paulo"}`, as on the wire.
@@ -178,10 +175,7 @@ pub struct RegionalChanges {
 
 impl RegionalChanges {
     pub fn is_empty(&self) -> bool {
-        self.languages.is_none()
-            && self.region.is_none()
-            && self.time_zone.is_none()
-            && self.clock.is_none()
+        self.languages.is_none() && self.region.is_none() && self.time_zone.is_none() && self.clock.is_none()
     }
 }
 
@@ -204,10 +198,7 @@ impl RegionalEffect {
 pub struct RegionalApplyReceipt {
     #[serde(rename = "restartedHomeScreen")]
     pub restarted_home_screen: bool,
-    #[serde(
-        rename = "relaunchedApplicationID",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "relaunchedApplicationID", skip_serializing_if = "Option::is_none")]
     pub relaunched_application_id: Option<String>,
 }
 
@@ -319,14 +310,8 @@ impl TryFrom<api::RegionalTimeZone> for RegionalTimeZone {
 impl From<&RegionalTimeZone> for api::RegionalTimeZone {
     fn from(source: &RegionalTimeZone) -> Self {
         match source {
-            RegionalTimeZone::Automatic => Self {
-                automatic: Some(true),
-                identifier: None,
-            },
-            RegionalTimeZone::Identifier(identifier) => Self {
-                automatic: None,
-                identifier: Some(identifier.clone()),
-            },
+            RegionalTimeZone::Automatic => Self { automatic: Some(true), identifier: None },
+            RegionalTimeZone::Identifier(identifier) => Self { automatic: None, identifier: Some(identifier.clone()) },
         }
     }
 }
@@ -337,10 +322,7 @@ impl TryFrom<api::RegionalClock> for RegionalClock {
     fn try_from(source: api::RegionalClock) -> Result<Self, Self::Error> {
         Ok(Self {
             mode: source.mode.into(),
-            custom_time: source
-                .custom_time
-                .map(|time| instant(&time, "regional.customTime"))
-                .transpose()?,
+            custom_time: source.custom_time.map(|time| instant(&time, "regional.customTime")).transpose()?,
         })
     }
 }
@@ -353,10 +335,7 @@ impl From<api::RegionalSupport> for RegionalSupport {
             language_regions: source.language_regions.map(|pairs| {
                 pairs
                     .into_iter()
-                    .map(|pair| RegionalLanguageRegions {
-                        language: pair.language,
-                        regions: pair.regions,
-                    })
+                    .map(|pair| RegionalLanguageRegions { language: pair.language, regions: pair.regions })
                     .collect()
             }),
             time_zones: source.time_zones,
@@ -380,11 +359,7 @@ impl TryFrom<api::RegionalSettings> for RegionalSettings {
             capabilities: RegionalCapabilities {
                 platform: capabilities.platform.try_into()?,
                 region_is_independent: capabilities.region_is_independent,
-                time_modes: capabilities
-                    .time_modes
-                    .into_iter()
-                    .map(Into::into)
-                    .collect(),
+                time_modes: capabilities.time_modes.into_iter().map(Into::into).collect(),
                 home_screen_restart_fields: fields(capabilities.home_screen_restart_fields),
                 application_relaunch_fields: fields(capabilities.application_relaunch_fields),
                 supported: capabilities.supported.map(Into::into),
@@ -436,8 +411,7 @@ impl RegionalChanges {
             client_kind: super::desktop_parity::wire_client_kind(client_kind),
             client_instance_id: client_instance_id.to_owned(),
             changes: self.into(),
-            relaunch_arguments: (!relaunch_arguments.is_empty())
-                .then(|| relaunch_arguments.to_vec()),
+            relaunch_arguments: (!relaunch_arguments.is_empty()).then(|| relaunch_arguments.to_vec()),
             dry_run: dry_run.then_some(true),
         }
     }
@@ -461,14 +435,9 @@ impl TryFrom<api::RegionalSettingsResponse> for RegionalSettingsResult {
 impl RegionalChangeResult {
     /// The answer to a change request made with `dry_run`: it carries a receipt exactly when the
     /// changes were applied.
-    pub fn from_wire(
-        source: api::RegionalChangeResponse,
-        dry_run: bool,
-    ) -> Result<Self, TrailClientError> {
+    pub fn from_wire(source: api::RegionalChangeResponse, dry_run: bool) -> Result<Self, TrailClientError> {
         if dry_run != source.receipt.is_none() {
-            return Err(mismatch(
-                "The daemon answered a different regional request (dry run or apply).",
-            ));
+            return Err(mismatch("The daemon answered a different regional request (dry run or apply)."));
         }
         Ok(Self {
             device_id: source.device_id,
@@ -519,26 +488,11 @@ mod tests {
         assert_eq!(json["deviceID"], "d");
         assert_eq!(json["sessionID"], "s");
         assert!(json.get("receipt").is_none());
-        assert_eq!(
-            json["settings"]["timeZone"],
-            serde_json::json!({"automatic": true})
-        );
-        assert_eq!(
-            json["pending"],
-            serde_json::json!({"timeZone": {"identifier": "America/Sao_Paulo"}})
-        );
-        assert_eq!(
-            json["settings"]["clock"]["customTime"],
-            "2026-01-02T03:04:05Z"
-        );
-        assert_eq!(
-            json["settings"]["capabilities"]["readOnlyFields"],
-            serde_json::json!([])
-        );
-        assert_eq!(
-            serde_json::from_value::<RegionalChangeResult>(json).unwrap(),
-            result
-        );
+        assert_eq!(json["settings"]["timeZone"], serde_json::json!({"automatic": true}));
+        assert_eq!(json["pending"], serde_json::json!({"timeZone": {"identifier": "America/Sao_Paulo"}}));
+        assert_eq!(json["settings"]["clock"]["customTime"], "2026-01-02T03:04:05Z");
+        assert_eq!(json["settings"]["capabilities"]["readOnlyFields"], serde_json::json!([]));
+        assert_eq!(serde_json::from_value::<RegionalChangeResult>(json).unwrap(), result);
     }
 
     #[test]
@@ -553,21 +507,12 @@ mod tests {
     #[test]
     fn a_time_zone_is_automatic_or_an_identifier() {
         assert!(serde_json::from_str::<RegionalTimeZone>(r#"{"automatic":false}"#).is_err());
-        assert!(
-            RegionalTimeZone::try_from(api::RegionalTimeZone {
-                automatic: None,
-                identifier: None,
-            })
-            .is_err()
-        );
+        assert!(RegionalTimeZone::try_from(api::RegionalTimeZone { automatic: None, identifier: None }).is_err());
     }
 
     #[test]
     fn a_request_omits_what_is_not_asked() {
-        let changes = RegionalChanges {
-            region: Some("BR".to_owned()),
-            ..RegionalChanges::default()
-        };
+        let changes = RegionalChanges { region: Some("BR".to_owned()), ..RegionalChanges::default() };
         assert!(!changes.is_empty());
         let request = changes.request("d", TrailClientKind::Cli, "c", &[], false);
         assert_eq!(

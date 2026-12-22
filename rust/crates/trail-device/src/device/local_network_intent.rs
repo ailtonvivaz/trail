@@ -33,12 +33,7 @@ impl Default for LocalNetworkIntent {
 
 impl LocalNetworkIntent {
     pub fn new(is_granted: bool) -> Self {
-        Self {
-            state: Mutex::new(State {
-                is_granted,
-                subscribers: ValueSubscribers::default(),
-            }),
-        }
+        Self { state: Mutex::new(State { is_granted, subscribers: ValueSubscribers::default() }) }
     }
 
     pub fn is_granted(&self) -> bool {

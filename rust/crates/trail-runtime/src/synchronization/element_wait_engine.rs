@@ -25,9 +25,7 @@ impl ElementRead {
     /// that were seen are offscreen.
     pub fn inconclusive_miss(&self) -> bool {
         let partial = self.snapshot.as_ref().is_some_and(|s| {
-            s.truncated
-                || s.omitted_element_count > 0
-                || s.projection != PerceptionProjection::Canonical
+            s.truncated || s.omitted_element_count > 0 || s.projection != PerceptionProjection::Canonical
         });
         partial
             && (self.sighting.selection == ElementSightingSelection::NotFound
@@ -148,10 +146,7 @@ impl SynchronizationEngine {
                     previous_frame = None;
                     LOG.debug(
                         "element_wait_read_abandoned",
-                        &[
-                            ("until", LogValue::public(until)),
-                            ("code", LogValue::public(error.code)),
-                        ],
+                        &[("until", LogValue::public(until)), ("code", LogValue::public(error.code))],
                     );
                     continue;
                 }
@@ -161,10 +156,7 @@ impl SynchronizationEngine {
                 Err(error) if error.is_transient_read_failure() => {
                     LOG.debug(
                         "element_wait_read_transient",
-                        &[
-                            ("until", LogValue::public(until)),
-                            ("code", LogValue::public(error.code)),
-                        ],
+                        &[("until", LogValue::public(until)), ("code", LogValue::public(error.code))],
                     );
                     run.last_read_error = Some(error.code);
                     previous_frame = None;
@@ -181,12 +173,7 @@ impl SynchronizationEngine {
                         "element_wait_read_stale",
                         &[
                             ("until", LogValue::public(until)),
-                            (
-                                "reason",
-                                LogValue::private(
-                                    error.detail_value("reason").unwrap_or("unknown"),
-                                ),
-                            ),
+                            ("reason", LogValue::private(error.detail_value("reason").unwrap_or("unknown"))),
                         ],
                     );
                     sleep_until_next_poll(clock, poll, deadline, clock.now()).await;
@@ -207,26 +194,20 @@ impl SynchronizationEngine {
             }
 
             let sighting = current.sighting;
-            let mut verdict =
-                ElementWaitEvaluator::evaluate(&sighting, condition, previous_frame.as_ref());
+            let mut verdict = ElementWaitEvaluator::evaluate(&sighting, condition, previous_frame.as_ref());
             if verdict.state == ElementWaitState::Moving && previous_frame.is_none() {
                 // One sighting has nothing to be compared with: the element is there, not yet proven
                 // steady, and nothing says it moves.
                 verdict.state = ElementWaitState::Present;
             }
-            previous_frame = sighting
-                .element()
-                .filter(|e| e.on_screen)
-                .and_then(|e| e.frame_in_screen_points);
+            previous_frame = sighting.element().filter(|e| e.on_screen).and_then(|e| e.frame_in_screen_points);
 
             let mut covered_by = None;
             if verdict.needs_coverage
                 && let Some(cause) = &sighting.tree_covered_by
             {
                 // The tap's own tree rule already refuses: something that acts is drawn on top.
-                let covered = ElementCoverage::Covered {
-                    cause: cause.clone(),
-                };
+                let covered = ElementCoverage::Covered { cause: cause.clone() };
                 (verdict, covered_by) = ElementWaitEvaluator::applying(Some(&covered), verdict);
             } else if verdict.needs_coverage
                 && let Some(grounding) = &sighting.grounding
@@ -242,17 +223,13 @@ impl SynchronizationEngine {
                                 ],
                             );
                         }
-                        (verdict, covered_by) =
-                            ElementWaitEvaluator::applying(coverage.as_ref(), verdict);
+                        (verdict, covered_by) = ElementWaitEvaluator::applying(coverage.as_ref(), verdict);
                     }
                     // Best effort: an unanswered probe is not proof that something covers the
                     // element. Logged so a wrong `actionable` is traceable.
                     Err(error) => LOG.debug(
                         "element_wait_coverage_failed",
-                        &[
-                            ("until", LogValue::public(until)),
-                            ("error", LogValue::public(error.code)),
-                        ],
+                        &[("until", LogValue::public(until)), ("error", LogValue::public(error.code))],
                     ),
                 }
             }

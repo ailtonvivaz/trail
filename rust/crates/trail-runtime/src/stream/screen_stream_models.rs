@@ -8,10 +8,7 @@ pub struct ScreenStreamEpoch(u64);
 impl ScreenStreamEpoch {
     pub fn new(raw_value: u64) -> Result<Self, TrailError> {
         if raw_value == 0 {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "A screen stream epoch must be positive.",
-            ));
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "A screen stream epoch must be positive."));
         }
         Ok(Self(raw_value))
     }

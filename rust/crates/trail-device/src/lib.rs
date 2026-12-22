@@ -42,9 +42,7 @@ pub(crate) struct ValueSubscribers<T> {
 
 impl<T> Default for ValueSubscribers<T> {
     fn default() -> Self {
-        Self {
-            senders: Vec::new(),
-        }
+        Self { senders: Vec::new() }
     }
 }
 

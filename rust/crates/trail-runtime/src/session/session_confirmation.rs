@@ -13,15 +13,11 @@ pub struct ConfirmableEffect {
 
 impl ConfirmableEffect {
     const fn known(raw_value: &'static str) -> Self {
-        Self {
-            raw_value: std::borrow::Cow::Borrowed(raw_value),
-        }
+        Self { raw_value: std::borrow::Cow::Borrowed(raw_value) }
     }
 
     pub fn new(raw_value: impl Into<String>) -> Self {
-        Self {
-            raw_value: std::borrow::Cow::Owned(raw_value.into()),
-        }
+        Self { raw_value: std::borrow::Cow::Owned(raw_value.into()) }
     }
 
     pub const DEVICE_RESTART: Self = Self::known("device.restart");
@@ -78,21 +74,14 @@ pub struct ConfirmationRequest {
 impl ConfirmationRequest {
     /// Asked once per Session; set `scope` for one asked on every call.
     pub fn new(effect: ConfirmableEffect, summary: impl Into<String>) -> Self {
-        Self {
-            effect,
-            scope: ConfirmationScope::Session,
-            summary: summary.into(),
-        }
+        Self { effect, scope: ConfirmationScope::Session, summary: summary.into() }
     }
 
     /// `confirmation_required` with details `effect`, `scope`, `summary`. Nothing ran.
     pub fn required_error(&self) -> TrailError {
-        TrailError::new(
-            TrailErrorCode::ConfirmationRequired,
-            format!("Confirmation is required: {}", self.summary),
-        )
-        .detail("effect", &*self.effect.raw_value)
-        .detail("scope", self.scope.as_str())
-        .detail("summary", self.summary.as_str())
+        TrailError::new(TrailErrorCode::ConfirmationRequired, format!("Confirmation is required: {}", self.summary))
+            .detail("effect", &*self.effect.raw_value)
+            .detail("scope", self.scope.as_str())
+            .detail("summary", self.summary.as_str())
     }
 }

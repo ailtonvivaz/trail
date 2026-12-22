@@ -105,9 +105,7 @@ arguments! {
 
 impl CaptureVideoStartCommand {
     pub fn command() -> Command {
-        Command::new("start")
-            .about("Start recording the device's screen (one video per device).")
-            .parses::<Self>()
+        Command::new("start").about("Start recording the device's screen (one video per device).").parses::<Self>()
     }
 }
 
@@ -120,9 +118,7 @@ arguments! {
 
 impl CaptureVideoStopCommand {
     pub fn command() -> Command {
-        Command::new("stop")
-            .about("Stop a video and close its files.")
-            .parses::<Self>()
+        Command::new("stop").about("Stop a video and close its files.").parses::<Self>()
     }
 }
 
@@ -136,9 +132,7 @@ arguments! {
 
 impl CaptureListCommand {
     pub fn command() -> Command {
-        Command::new("list")
-            .about("List the gallery, newest first.")
-            .parses::<Self>()
+        Command::new("list").about("List the gallery, newest first.").parses::<Self>()
     }
 }
 
@@ -201,9 +195,6 @@ arguments! {
 
 impl CaptureDeleteCommand {
     pub fn command() -> Command {
-        Command::new("delete")
-            .about("Delete Captures and their files.")
-            .parses::<Self>()
+        Command::new("delete").about("Delete Captures and their files.").parses::<Self>()
     }
 }
-

@@ -30,14 +30,32 @@ static LOG: Logger = Logger::new(Area::Daemon, "network-artifacts");
 #[derive(Debug, Clone, PartialEq)]
 pub enum NetworkTrafficArtifactError {
     InvalidTrafficID,
-    TrafficNotFound { traffic_id: String },
-    CorruptManifest { reason: String },
-    CorruptEventLog { line: usize, reason: String },
+    TrafficNotFound {
+        traffic_id: String,
+    },
+    CorruptManifest {
+        reason: String,
+    },
+    CorruptEventLog {
+        line: usize,
+        reason: String,
+    },
     InvalidBackfillLimit(i64),
-    EventTooLarge { byte_count: usize },
-    TooManyEvents { count: usize },
-    IncompleteHAR { flow_id: String, field: String },
-    Io { operation: String, path: String, description: String },
+    EventTooLarge {
+        byte_count: usize,
+    },
+    TooManyEvents {
+        count: usize,
+    },
+    IncompleteHAR {
+        flow_id: String,
+        field: String,
+    },
+    Io {
+        operation: String,
+        path: String,
+        description: String,
+    },
     /// A failure of the traffic's body store.
     BodyStore(NetworkBodyStoreError),
     /// A failure of the HAR encoder.
@@ -221,7 +239,9 @@ impl NetworkTrafficArtifactStore {
             if !create_if_missing {
                 return Err(self.not_found());
             }
-            host_io("create-event-log", &event_log_path, || trail_host::secure_fs::write_private_file(&event_log_path, &[]))?;
+            host_io("create-event-log", &event_log_path, || {
+                trail_host::secure_fs::write_private_file(&event_log_path, &[])
+            })?;
         }
         self.recover_trailing_event_if_needed(&event_log_path)?;
         // A restart may repair only an interrupted final append. Corruption in any durable line
@@ -237,7 +257,9 @@ impl NetworkTrafficArtifactStore {
         let mut missing: Vec<&Path> = self.directory.ancestors().take_while(|ancestor| !ancestor.exists()).collect();
         missing.reverse();
         for directory in missing {
-            host_io("create-traffic-directory", &self.directory, || trail_host::secure_fs::create_private_directory(directory))?;
+            host_io("create-traffic-directory", &self.directory, || {
+                trail_host::secure_fs::create_private_directory(directory)
+            })?;
         }
         Ok(())
     }
@@ -350,7 +372,10 @@ impl NetworkTrafficArtifactStore {
                 consumed += offset + 1;
                 line_number += 1;
                 if line.is_empty() {
-                    return Err(NetworkTrafficArtifactError::CorruptEventLog { line: line_number, reason: "empty-line".into() });
+                    return Err(NetworkTrafficArtifactError::CorruptEventLog {
+                        line: line_number,
+                        reason: "empty-line".into(),
+                    });
                 }
                 let event: NetworkEvent = serde_json::from_slice(line).map_err(|error| {
                     NetworkTrafficArtifactError::CorruptEventLog { line: line_number, reason: error.to_string() }
@@ -389,8 +414,9 @@ impl NetworkTrafficArtifactStore {
         if file_size == 0 {
             return Ok(());
         }
-        let mut file =
-            perform_io("open-event-log-recovery", path, || std::fs::OpenOptions::new().read(true).write(true).open(path))?;
+        let mut file = perform_io("open-event-log-recovery", path, || {
+            std::fs::OpenOptions::new().read(true).write(true).open(path)
+        })?;
         let recovered_size = perform_io("recover-event-log", path, || {
             file.seek(SeekFrom::Start(file_size - 1))?;
             let mut last = [0u8; 1];
@@ -415,10 +441,13 @@ impl NetworkTrafficArtifactStore {
             Ok(Some(recovered_size))
         })?;
         if let Some(recovered_size) = recovered_size {
-            LOG.debug("Recovered an interrupted Network event-log append", &[
-                ("traffic", LogValue::id(&self.traffic_id)),
-                ("discarded.bytes", LogValue::public(file_size - recovered_size)),
-            ]);
+            LOG.debug(
+                "Recovered an interrupted Network event-log append",
+                &[
+                    ("traffic", LogValue::id(&self.traffic_id)),
+                    ("discarded.bytes", LogValue::public(file_size - recovered_size)),
+                ],
+            );
         }
         Ok(())
     }
@@ -448,12 +477,16 @@ impl NetworkTrafficArtifactStore {
         let measured_total = match timing.and_then(|timing| timing.total_milliseconds) {
             Some(total) => total,
             None => match (request.monotonic_nanoseconds, response.monotonic_nanoseconds) {
-                (Some(requested), Some(responded)) if responded >= requested => (responded - requested) as f64 / 1_000_000.0,
+                (Some(requested), Some(responded)) if responded >= requested => {
+                    (responded - requested) as f64 / 1_000_000.0
+                }
                 _ => 0.0,
             },
         };
         let phase = |kind: NetworkTimingPhaseKind| {
-            timing.and_then(|timing| timing.phases.iter().find(|phase| phase.kind == kind)).map(|phase| phase.duration_milliseconds)
+            timing
+                .and_then(|timing| timing.phases.iter().find(|phase| phase.kind == kind))
+                .map(|phase| phase.duration_milliseconds)
         };
         let upload = phase(NetworkTimingPhaseKind::Upload).unwrap_or(0.0);
         let download = phase(NetworkTimingPhaseKind::Download).unwrap_or(0.0);
@@ -469,8 +502,9 @@ impl NetworkTrafficArtifactStore {
         .flatten()
         .collect();
 
-        let mut har_request = NetworkHARRequest::new(method.clone(), url.clone(), "HTTP/1.1", har_headers(request_headers))
-            .with_body(request_body, Some(request.body.as_ref().map_or(0, |body| body.byte_count)));
+        let mut har_request =
+            NetworkHARRequest::new(method.clone(), url.clone(), "HTTP/1.1", har_headers(request_headers))
+                .with_body(request_body, Some(request.body.as_ref().map_or(0, |body| body.byte_count)));
         har_request.query_string = har_query_items(url);
         let mut har_response = NetworkHARResponse::new(
             status,
@@ -480,7 +514,8 @@ impl NetworkTrafficArtifactStore {
             response_body,
             Some(response.body.as_ref().map_or(0, |body| body.byte_count)),
         );
-        har_response.redirect_url = response_headers.get("location").and_then(|values| values.first()).cloned().unwrap_or_default();
+        har_response.redirect_url =
+            response_headers.get("location").and_then(|values| values.first()).cloned().unwrap_or_default();
         let mut flow = NetworkHARFlow::new(
             flow_id,
             request.observed_at.clone(),
@@ -495,7 +530,12 @@ impl NetworkTrafficArtifactStore {
         Ok(flow)
     }
 
-    fn har_body(&self, summary: Option<&NetworkBodySummary>, flow_id: &str, side: &str) -> ArtifactResult<Option<NetworkHARBody>> {
+    fn har_body(
+        &self,
+        summary: Option<&NetworkBodySummary>,
+        flow_id: &str,
+        side: &str,
+    ) -> ArtifactResult<Option<NetworkHARBody>> {
         let Some(summary) = summary else { return Ok(None) };
         let Some(reference) = &summary.reference else {
             return Err(NetworkTrafficArtifactError::IncompleteHAR {
@@ -515,13 +555,18 @@ impl NetworkTrafficArtifactStore {
 }
 
 fn har_headers(headers: &NetworkHeaders) -> Vec<NetworkHARHeader> {
-    headers.iter().flat_map(|(name, values)| values.iter().map(|value| NetworkHARHeader::new(name.clone(), value.clone()))).collect()
+    headers
+        .iter()
+        .flat_map(|(name, values)| values.iter().map(|value| NetworkHARHeader::new(name.clone(), value.clone())))
+        .collect()
 }
 
 fn har_query_items(url: &str) -> Vec<NetworkHARQueryItem> {
     UrlComponents::parse(url)
         .and_then(|components| components.query_items())
-        .map(|items| items.into_iter().map(|item| NetworkHARQueryItem::new(item.name, item.value.unwrap_or_default())).collect())
+        .map(|items| {
+            items.into_iter().map(|item| NetworkHARQueryItem::new(item.name, item.value.unwrap_or_default())).collect()
+        })
         .unwrap_or_default()
 }
 
@@ -529,7 +574,10 @@ fn replacing_body(event: &NetworkEvent, body: NetworkBodySummary) -> ArtifactRes
     match event.kind {
         NetworkEventKind::Request => {
             let (Some(method), Some(url), Some(headers)) = (&event.method, &event.url, &event.headers) else {
-                return Err(NetworkTrafficArtifactError::CorruptEventLog { line: 0, reason: "malformed-request".into() });
+                return Err(NetworkTrafficArtifactError::CorruptEventLog {
+                    line: 0,
+                    reason: "malformed-request".into(),
+                });
             };
             Ok(NetworkEvent::request(
                 event.flow_id.clone(),
@@ -543,7 +591,10 @@ fn replacing_body(event: &NetworkEvent, body: NetworkBodySummary) -> ArtifactRes
         }
         NetworkEventKind::Response => {
             let (Some(status), Some(headers)) = (event.status, &event.headers) else {
-                return Err(NetworkTrafficArtifactError::CorruptEventLog { line: 0, reason: "malformed-response".into() });
+                return Err(NetworkTrafficArtifactError::CorruptEventLog {
+                    line: 0,
+                    reason: "malformed-response".into(),
+                });
             };
             Ok(NetworkEvent::response(
                 event.flow_id.clone(),
@@ -587,7 +638,13 @@ mod tests {
         pairs.iter().map(|(name, value)| ((*name).to_owned(), vec![(*value).to_owned()])).collect()
     }
 
-    fn captured(data: &[u8], byte_count: i64, content_type: &str, media_type: &str, charset: Option<&str>) -> NetworkTrafficdBody {
+    fn captured(
+        data: &[u8],
+        byte_count: i64,
+        content_type: &str,
+        media_type: &str,
+        charset: Option<&str>,
+    ) -> NetworkTrafficdBody {
         NetworkTrafficdBody {
             data: data.to_vec(),
             byte_count,
@@ -703,13 +760,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let registry = NetworkTrafficArtifactRegistry::new(root.path());
         let store = registry.open_traffic("traffic-har").unwrap();
-        let request_body = captured(
-            b"name=trail",
-            10,
-            "application/x-www-form-urlencoded",
-            "application/x-www-form-urlencoded",
-            None,
-        );
+        let request_body =
+            captured(b"name=trail", 10, "application/x-www-form-urlencoded", "application/x-www-form-urlencoded", None);
         let response_body =
             captured(br#"{"ok":true}"#, 11, "application/json; charset=utf-8", "application/json", Some("utf-8"));
         store
@@ -742,14 +794,19 @@ mod tests {
                 Some(response_body),
             ))
             .unwrap();
-        let timing = NetworkTiming::new(Some(9.0), vec![
-            NetworkTimingPhase::new(NetworkTimingPhaseKind::Upload, 0.0, 2.0).unwrap(),
-            NetworkTimingPhase::new(NetworkTimingPhaseKind::Wait, 2.0, 4.0).unwrap(),
-            NetworkTimingPhase::new(NetworkTimingPhaseKind::Download, 6.0, 3.0).unwrap(),
-        ])
+        let timing = NetworkTiming::new(
+            Some(9.0),
+            vec![
+                NetworkTimingPhase::new(NetworkTimingPhaseKind::Upload, 0.0, 2.0).unwrap(),
+                NetworkTimingPhase::new(NetworkTimingPhaseKind::Wait, 2.0, 4.0).unwrap(),
+                NetworkTimingPhase::new(NetworkTimingPhaseKind::Download, 6.0, 3.0).unwrap(),
+            ],
+        )
         .unwrap();
         store
-            .persist(&NetworkEvent::timing("flow-har", "2026-08-04T12:00:00.009Z", Some(10_000_000), timing).unwrap().into())
+            .persist(
+                &NetworkEvent::timing("flow-har", "2026-08-04T12:00:00.009Z", Some(10_000_000), timing).unwrap().into(),
+            )
             .unwrap();
 
         let har: serde_json::Value = serde_json::from_slice(&store.export_har().unwrap()).unwrap();
@@ -757,8 +814,12 @@ mod tests {
         assert_eq!(entry["_trailFlowId"], "flow-har");
         assert_eq!(entry["time"], 9);
         assert_eq!(entry["request"]["bodySize"], 10);
-        let query: Vec<&str> =
-            entry["request"]["queryString"].as_array().unwrap().iter().map(|item| item["value"].as_str().unwrap()).collect();
+        let query: Vec<&str> = entry["request"]["queryString"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["value"].as_str().unwrap())
+            .collect();
         assert_eq!(query, ["1", "2"]);
         assert_eq!(entry["response"]["bodySize"], 11);
     }

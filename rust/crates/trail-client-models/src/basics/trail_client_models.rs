@@ -118,10 +118,7 @@ pub struct TrailErrorDetail {
 
 impl TrailErrorDetail {
     pub fn new(key: impl Into<String>, value: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            value: value.into(),
-        }
+        Self { key: key.into(), value: value.into() }
     }
 }
 
@@ -170,10 +167,7 @@ impl TrailClientError {
 
     /// The value of the first detail with this key.
     pub fn detail(&self, key: &str) -> Option<&str> {
-        self.details
-            .iter()
-            .find(|detail| detail.key == key)
-            .map(|detail| detail.value.as_str())
+        self.details.iter().find(|detail| detail.key == key).map(|detail| detail.value.as_str())
     }
 }
 
@@ -345,9 +339,7 @@ impl From<ProbeSource> for HostReadinessProbe {
             setup_reason: source.setup_reason,
             toolchain: source.toolchain,
             shell_frame_advisories: source.shell_frame_advisories.unwrap_or_default(),
-            environment: source
-                .environment
-                .unwrap_or_else(|| default_probe_environment(source.platform)),
+            environment: source.environment.unwrap_or_else(|| default_probe_environment(source.platform)),
             host_checks: source.host_checks.unwrap_or_default(),
             physical_devices: source.physical_devices.unwrap_or_default(),
         }
@@ -542,9 +534,7 @@ impl DeviceUsage {
     /// An agent (MCP) or a CLI with an operation in progress also uses the device: stopping use
     /// interrupts what it is doing.
     pub fn has_agent_or_cli_client(&self) -> bool {
-        self.clients
-            .iter()
-            .any(DeviceUsageClient::interrupts_when_use_stops)
+        self.clients.iter().any(DeviceUsageClient::interrupts_when_use_stops)
     }
 }
 
@@ -644,10 +634,7 @@ pub struct DeviceDescriptor {
     pub is_known: bool,
     /// Unix milliseconds the daemon last saw the physical device connected; only for a remembered
     /// device that is not connected.
-    #[serde(
-        rename = "lastSeenMilliseconds",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "lastSeenMilliseconds", skip_serializing_if = "Option::is_none")]
     pub last_seen_milliseconds: Option<i64>,
     /// The transport the physical device was last reached through.
     #[serde(rename = "lastTransport", skip_serializing_if = "Option::is_none")]
@@ -665,9 +652,7 @@ impl DeviceDescriptor {
     /// identifier (`iPhone16,1`, `pixel_8`); absent when neither is known. Never the device's
     /// `name`, which is the user's own label.
     pub fn shown_model(&self) -> Option<&str> {
-        self.model_name
-            .as_deref()
-            .or(self.hardware_model.as_deref())
+        self.model_name.as_deref().or(self.hardware_model.as_deref())
     }
 }
 
@@ -716,17 +701,11 @@ impl TrailDeviceHolder {
             return None;
         }
         Some(Self {
-            process_id: error
-                .detail("holderProcessId")
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(0),
+            process_id: error.detail("holderProcessId").and_then(|value| value.parse().ok()).unwrap_or(0),
             data_home: error.detail("holderDataHome").unwrap_or("").to_owned(),
             executable: error.detail("holderExecutable").map(str::to_owned),
             build_identity: error.detail("holderBuild").map(str::to_owned),
-            since_milliseconds: error
-                .detail("holderSince")
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(0),
+            since_milliseconds: error.detail("holderSince").and_then(|value| value.parse().ok()).unwrap_or(0),
         })
     }
 }
@@ -837,10 +816,7 @@ pub struct SessionSnapshot {
     pub health: SessionHealth,
     #[serde(rename = "createdMonotonicNanoseconds")]
     pub created_monotonic_nanoseconds: u64,
-    #[serde(
-        rename = "idleSinceMonotonicNanoseconds",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "idleSinceMonotonicNanoseconds", skip_serializing_if = "Option::is_none")]
     pub idle_since_monotonic_nanoseconds: Option<u64>,
     #[serde(rename = "lastFailure", skip_serializing_if = "Option::is_none")]
     pub last_failure: Option<TrailClientErrorCode>,

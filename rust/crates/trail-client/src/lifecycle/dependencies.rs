@@ -10,7 +10,9 @@ use trail_api::ProtocolVersion;
 use trail_host::identity::{self, IdentityEvidence};
 use trail_logging::{Area, LogValue, Logger};
 
-use crate::installation::{Side, TrailProduct, TrailProductVersion, build_identity_of, current_executable, resolve_daemon_executable};
+use crate::installation::{
+    Side, TrailProduct, TrailProductVersion, build_identity_of, current_executable, resolve_daemon_executable,
+};
 use crate::{DaemonEndpoint, DaemonWire, TrailClientError, TrailClientErrorCode, TrailClientResult};
 
 static LOG: Logger = Logger::new(Area::Client, "daemon-launcher");

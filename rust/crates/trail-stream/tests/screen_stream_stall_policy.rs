@@ -45,10 +45,7 @@ fn an_unanswered_probe_restarts_the_stream_when_the_timeout_elapses() {
     let mut policy = policy(false);
     assert_eq!(policy.evaluate(SILENCE), Action::Probe);
     assert_eq!(policy.evaluate(SILENCE + PROBE_TIMEOUT - 1), Action::None);
-    assert_eq!(
-        policy.evaluate(SILENCE + PROBE_TIMEOUT),
-        Action::Restart(Reason::ProbeUnanswered)
-    );
+    assert_eq!(policy.evaluate(SILENCE + PROBE_TIMEOUT), Action::Restart(Reason::ProbeUnanswered));
 }
 
 #[test]
@@ -68,10 +65,7 @@ fn a_differs_verdict_restarts_and_a_second_one_inside_the_cooldown_does_not_loop
     assert_eq!(policy.evaluate(SILENCE), Action::Probe);
     policy.note_probe_verdict(ProbeVerdict::Differs, SILENCE);
     assert_eq!(policy.next_evaluation(SILENCE), SILENCE);
-    assert_eq!(
-        policy.evaluate(SILENCE),
-        Action::Restart(Reason::ScreenDiffers)
-    );
+    assert_eq!(policy.evaluate(SILENCE), Action::Restart(Reason::ScreenDiffers));
 
     // Next generation inside the cooldown: differs is swallowed.
     let second = 2 * SILENCE;
@@ -83,10 +77,7 @@ fn a_differs_verdict_restarts_and_a_second_one_inside_the_cooldown_does_not_loop
     let third = SILENCE + COOLDOWN + SILENCE;
     assert_eq!(policy.evaluate(third), Action::Probe);
     policy.note_probe_verdict(ProbeVerdict::Differs, third);
-    assert_eq!(
-        policy.evaluate(third),
-        Action::Restart(Reason::ScreenDiffers)
-    );
+    assert_eq!(policy.evaluate(third), Action::Restart(Reason::ScreenDiffers));
 }
 
 #[test]
@@ -94,10 +85,7 @@ fn a_picture_after_a_differs_restart_makes_the_next_stop_a_real_one() {
     let mut policy = policy(false);
     assert_eq!(policy.evaluate(SILENCE), Action::Probe);
     policy.note_probe_verdict(ProbeVerdict::Differs, SILENCE);
-    assert_eq!(
-        policy.evaluate(SILENCE),
-        Action::Restart(Reason::ScreenDiffers)
-    );
+    assert_eq!(policy.evaluate(SILENCE), Action::Restart(Reason::ScreenDiffers));
 
     // A new image arrives, then the stream stops again inside the cooldown.
     policy.note_frame(FrameEvidence::Picture, SILENCE + 1);
@@ -105,10 +93,7 @@ fn a_picture_after_a_differs_restart_makes_the_next_stop_a_real_one() {
     assert!(second - SILENCE < COOLDOWN);
     assert_eq!(policy.evaluate(second), Action::Probe);
     policy.note_probe_verdict(ProbeVerdict::Differs, second);
-    assert_eq!(
-        policy.evaluate(second),
-        Action::Restart(Reason::ScreenDiffers)
-    );
+    assert_eq!(policy.evaluate(second), Action::Restart(Reason::ScreenDiffers));
 }
 
 #[test]
@@ -123,10 +108,7 @@ fn a_picture_frame_inside_the_answer_window_after_a_probe_is_a_stall() {
     let mut policy = policy(true);
     assert_eq!(policy.evaluate(SILENCE), Action::Probe);
     policy.note_frame(FrameEvidence::Picture, SILENCE + 3);
-    assert_eq!(
-        policy.evaluate(SILENCE + 3),
-        Action::Restart(Reason::ScreenDiffers)
-    );
+    assert_eq!(policy.evaluate(SILENCE + 3), Action::Restart(Reason::ScreenDiffers));
 }
 
 #[test]
@@ -147,10 +129,7 @@ fn a_picture_after_a_liveness_answer_inside_the_window_is_still_a_stall() {
     assert_eq!(policy.evaluate(SILENCE), Action::Probe);
     policy.note_frame(FrameEvidence::Liveness, SILENCE + 2);
     policy.note_frame(FrameEvidence::Picture, SILENCE + 4);
-    assert_eq!(
-        policy.evaluate(SILENCE + 4),
-        Action::Restart(Reason::ScreenDiffers)
-    );
+    assert_eq!(policy.evaluate(SILENCE + 4), Action::Restart(Reason::ScreenDiffers));
 }
 
 #[test]

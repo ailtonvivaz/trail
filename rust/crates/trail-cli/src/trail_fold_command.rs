@@ -93,4 +93,3 @@ impl RotateCommand {
             .parses::<Self>()
     }
 }
-

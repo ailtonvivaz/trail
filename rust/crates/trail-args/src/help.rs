@@ -64,10 +64,7 @@ pub(crate) fn listed_arguments<T>(stack: &[&Command<T>]) -> Vec<Arg> {
     if stack.iter().any(|c| !c.version.is_empty()) {
         args.push(builtin_flag(vec![Name::Long("version".into())], "Show the version."));
     }
-    args.push(builtin_flag(
-        vec![Name::Short('h'), Name::Long("help".into())],
-        "Show help information.",
-    ));
+    args.push(builtin_flag(vec![Name::Short('h'), Name::Long("help".into())], "Show help information."));
     args
 }
 
@@ -84,11 +81,8 @@ fn usage_line<T>(stack: &[&Command<T>], hidden: bool) -> String {
         0 => tool,
         1..=12 => format!("{tool} {}", joined(&all)),
         _ => {
-            let required: Vec<&Arg> = all
-                .iter()
-                .copied()
-                .filter(|a| a.kind == ArgKind::Positional || !a.optional)
-                .collect();
+            let required: Vec<&Arg> =
+                all.iter().copied().filter(|a| a.kind == ArgKind::Positional || !a.optional).collect();
             if !required.is_empty() && required.len() <= 12 {
                 format!("{tool} [<options>] {}", joined(&required))
             } else {
@@ -108,10 +102,8 @@ fn usage_line<T>(stack: &[&Command<T>], hidden: bool) -> String {
 fn hanging(text: &str) -> String {
     match text.split_once('\n') {
         Some((first, rest)) => {
-            let rest: Vec<String> = rest
-                .split('\n')
-                .map(|l| if l.is_empty() { l.to_owned() } else { format!("       {l}") })
-                .collect();
+            let rest: Vec<String> =
+                rest.split('\n').map(|l| if l.is_empty() { l.to_owned() } else { format!("       {l}") }).collect();
             format!("{first}\n{}", rest.join("\n"))
         }
         None => text.to_owned(),
@@ -182,12 +174,7 @@ fn entries(args: &[Arg]) -> Listing {
             }
         }
         let label = args[index..end].iter().map(Arg::help_label).collect::<Vec<_>>().join("/");
-        let text = [arg.help, notes.as_str()]
-            .iter()
-            .filter(|s| !s.is_empty())
-            .copied()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let text = [arg.help, notes.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" ");
         let entry = Entry { label, text };
         if !arg.section.is_empty() {
             match titled.iter_mut().find(|(title, _)| *title == arg.section) {
@@ -207,8 +194,7 @@ fn entries(args: &[Arg]) -> Listing {
 /// The full help of the last command of a path.
 pub(crate) fn render<T>(stack: &[&Command<T>], columns: usize, hidden: bool) -> String {
     let Some(command) = stack.last() else { return String::new() };
-    let args: Vec<Arg> =
-        listed_arguments(stack).into_iter().filter(|a| a.visible || hidden).collect();
+    let args: Vec<Arg> = listed_arguments(stack).into_iter().filter(|a| a.visible || hidden).collect();
     let (positionals, titled, options) = entries(&args);
 
     let subcommands: Vec<Entry> = command

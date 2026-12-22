@@ -8,10 +8,7 @@ const SECOND: u64 = 1_000_000_000;
 
 fn said(text: &str, t: u64) -> ScreenVideoEvent {
     let mut event = ScreenVideoEvent::new(t, ScreenVideoEventKind::Speech);
-    event.speech = Some(ScreenVideoSpeech {
-        text: text.to_owned(),
-        ..ScreenVideoSpeech::default()
-    });
+    event.speech = Some(ScreenVideoSpeech { text: text.to_owned(), ..ScreenVideoSpeech::default() });
     event
 }
 
@@ -25,12 +22,7 @@ fn told(text: &str, t: u64, end: u64, cut: Option<bool>, group: Option<&str>) ->
 }
 
 fn caption(text: &str, start: u64, end: u64, whole_end: Option<u64>) -> ScreenVideoCaption {
-    ScreenVideoCaption {
-        text: text.to_owned(),
-        start,
-        end,
-        whole_end,
-    }
+    ScreenVideoCaption { text: text.to_owned(), start, end, whole_end }
 }
 
 fn captions(events: &[ScreenVideoEvent]) -> Vec<ScreenVideoCaption> {
@@ -54,10 +46,7 @@ fn the_phrases_of_one_piece_of_feedback_are_one_caption() {
     ];
     assert_eq!(
         captions(&events),
-        [
-            caption("OK, Button", SECOND, 2 * SECOND, None),
-            caption("Cancel", 3 * SECOND, 4 * SECOND, None),
-        ]
+        [caption("OK, Button", SECOND, 2 * SECOND, None), caption("Cancel", 3 * SECOND, 4 * SECOND, None),]
     );
 }
 
@@ -94,10 +83,8 @@ fn captions_never_overlap_and_never_run_past_the_end() {
 
 #[test]
 fn a_phrase_that_ends_in_a_pause_is_followed_by_a_space() {
-    let events = [
-        told("Sign in to see more.", 0, SECOND, None, Some("r1")),
-        told("Button", 0, SECOND, None, Some("r1")),
-    ];
+    let events =
+        [told("Sign in to see more.", 0, SECOND, None, Some("r1")), told("Button", 0, SECOND, None, Some("r1"))];
     assert_eq!(captions(&events)[0].text, "Sign in to see more. Button");
 }
 
@@ -129,10 +116,7 @@ fn a_cut_in_the_last_of_several_phrases_measures_only_that_one() {
         told("1234567890", 0, SECOND, Some(false), Some("r1")),
         told("1234567890", 2 * SECOND, end, Some(true), Some("r1")),
     ];
-    assert_eq!(
-        captions(&events),
-        [caption("1234567890, 1234567890", 0, end, Some(3 * SECOND))]
-    );
+    assert_eq!(captions(&events), [caption("1234567890, 1234567890", 0, end, Some(3 * SECOND))]);
 }
 
 #[test]
@@ -140,27 +124,18 @@ fn a_last_phrase_whose_end_nobody_told_keeps_the_caption_on() {
     let mut last = said("4 of 26", 2 * SECOND);
     last.speech.as_mut().unwrap().group = Some("r1".to_owned());
     let events = [told("Network", 0, SECOND, Some(false), Some("r1")), last];
-    assert_eq!(
-        captions(&events),
-        [caption("Network, 4 of 26", 0, 3 * SECOND, None)]
-    );
+    assert_eq!(captions(&events), [caption("Network, 4 of 26", 0, 3 * SECOND, None)]);
 }
 
 #[test]
 fn with_nothing_said_to_its_end_a_cut_phrase_takes_the_estimated_pace() {
     let events = [told("12345678901234567890", 0, SECOND, Some(true), None)];
-    assert_eq!(
-        captions(&events)[0].whole_end,
-        Some(20 * ScreenVideoCaptions::ESTIMATED_NANOSECONDS_PER_CHARACTER)
-    );
+    assert_eq!(captions(&events)[0].whole_end, Some(20 * ScreenVideoCaptions::ESTIMATED_NANOSECONDS_PER_CHARACTER));
 }
 
 #[test]
 fn blank_phrases_and_events_that_are_not_speech_make_no_caption() {
-    let events = [
-        told("  ", 0, SECOND, None, None),
-        ScreenVideoEvent::new(0, ScreenVideoEventKind::Action),
-    ];
+    let events = [told("  ", 0, SECOND, None, None), ScreenVideoEvent::new(0, ScreenVideoEventKind::Action)];
     assert!(captions(&events).is_empty());
 }
 
@@ -178,14 +153,8 @@ fn the_timeline_writes_one_sorted_line_per_event() {
     assert!(timeline.is_closed());
     let written = std::fs::read_to_string(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
-    assert_eq!(
-        written,
-        "{\"file\":\"a/b.mp4\",\"hingeAngleDegrees\":180,\"kind\":\"fold\",\"t\":7}\n"
-    );
-    assert_eq!(
-        serde_json::from_str::<ScreenVideoEvent>(&written).unwrap(),
-        event
-    );
+    assert_eq!(written, "{\"file\":\"a/b.mp4\",\"hingeAngleDegrees\":180,\"kind\":\"fold\",\"t\":7}\n");
+    assert_eq!(serde_json::from_str::<ScreenVideoEvent>(&written).unwrap(), event);
 }
 
 #[test]
@@ -201,8 +170,7 @@ fn the_sound_of_a_video_keeps_its_wire_shape() {
         assert_eq!(serde_json::to_string(&sound).unwrap(), wire);
         assert_eq!(serde_json::from_str::<ScreenVideoSound>(wire).unwrap(), sound);
     }
-    let media: ScreenVideoMedia =
-        serde_json::from_str(r#"{"segments":[],"durationNanoseconds":1}"#).unwrap();
+    let media: ScreenVideoMedia = serde_json::from_str(r#"{"segments":[],"durationNanoseconds":1}"#).unwrap();
     assert_eq!(media.sound, ScreenVideoSound::Off);
 }
 

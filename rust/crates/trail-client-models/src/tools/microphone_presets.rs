@@ -13,11 +13,7 @@ pub struct MicrophonePreset {
     pub selection: MicrophoneSelection,
     pub pinned: bool,
     /// When the app last heard it, in seconds since the Unix epoch.
-    #[serde(
-        rename = "usedAt",
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(rename = "usedAt", skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub used_at: Option<f64>,
 }
 
@@ -34,8 +30,7 @@ impl TryFrom<&MicrophonePreset> for trail_api::MicrophonePreset {
     /// The body that saves the preset. A preset belongs to an app.
     fn try_from(preset: &MicrophonePreset) -> Result<Self, TrailClientError> {
         let selection = &preset.selection;
-        let Some(application_id) = selection.application_id.clone().filter(|id| !id.is_empty())
-        else {
+        let Some(application_id) = selection.application_id.clone().filter(|id| !id.is_empty()) else {
             return Err(TrailClientError::new(
                 TrailClientErrorCode::InvalidArgument,
                 "Choose an app for the microphone preset.",
@@ -68,10 +63,7 @@ impl MicrophonePresetCollection {
         application_id: &str,
     ) -> Result<Self, TrailClientError> {
         if source.application_id != application_id
-            || source
-                .presets
-                .iter()
-                .any(|preset| preset.selection.application_id != application_id)
+            || source.presets.iter().any(|preset| preset.selection.application_id != application_id)
         {
             return Err(TrailClientError::new(
                 TrailClientErrorCode::ProtocolMismatch,
@@ -132,21 +124,12 @@ mod tests {
         let collection = MicrophonePresetCollection::from_wire(
             trail_api::MicrophonePresetCollection {
                 application_id: "com.example.app".to_owned(),
-                presets: vec![trail_api::MicrophonePreset {
-                    id: "preset-1".to_owned(),
-                    ..request
-                }],
+                presets: vec![trail_api::MicrophonePreset { id: "preset-1".to_owned(), ..request }],
             },
             "com.example.app",
         )
         .unwrap();
-        assert_eq!(
-            collection.presets,
-            vec![MicrophonePreset {
-                id: "preset-1".to_owned(),
-                ..preset
-            }]
-        );
+        assert_eq!(collection.presets, vec![MicrophonePreset { id: "preset-1".to_owned(), ..preset }]);
     }
 
     #[test]
@@ -185,9 +168,6 @@ mod tests {
             }],
         };
         let error = MicrophonePresetCollection::from_wire(source, "com.example.app").unwrap_err();
-        assert_eq!(
-            error.message,
-            "The daemon returned microphone presets for another app."
-        );
+        assert_eq!(error.message, "The daemon returned microphone presets for another app.");
     }
 }

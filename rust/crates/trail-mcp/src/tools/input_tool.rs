@@ -37,25 +37,15 @@ pub(crate) fn double_tap() -> Tool {
                 (
                     "field",
                     schema::object(
-                        &[
-                            ("clipped", schema::boolean()),
-                            ("secure", schema::boolean()),
-                            ("value", schema::string()),
-                        ],
+                        &[("clipped", schema::boolean()), ("secure", schema::boolean()), ("value", schema::string())],
                         &[],
                     ),
                 ),
-                (
-                    "matchedBy",
-                    schema::enumeration(&values::<ElementMatchKind>()),
-                ),
+                ("matchedBy", schema::enumeration(&values::<ElementMatchKind>())),
                 ("outcome", schema::enumeration(&values::<InputOutcome>())),
                 ("screen", screen_schema()),
                 ("scrolled", scrolled_schema()),
-                (
-                    "terminal",
-                    schema::enumeration(&values::<SynchronizationTerminal>()),
-                ),
+                ("terminal", schema::enumeration(&values::<SynchronizationTerminal>())),
             ],
             &["outcome"],
         )),
@@ -80,25 +70,15 @@ pub(crate) fn long_press() -> Tool {
                 (
                     "field",
                     schema::object(
-                        &[
-                            ("clipped", schema::boolean()),
-                            ("secure", schema::boolean()),
-                            ("value", schema::string()),
-                        ],
+                        &[("clipped", schema::boolean()), ("secure", schema::boolean()), ("value", schema::string())],
                         &[],
                     ),
                 ),
-                (
-                    "matchedBy",
-                    schema::enumeration(&values::<ElementMatchKind>()),
-                ),
+                ("matchedBy", schema::enumeration(&values::<ElementMatchKind>())),
                 ("outcome", schema::enumeration(&values::<InputOutcome>())),
                 ("screen", screen_schema()),
                 ("scrolled", scrolled_schema()),
-                (
-                    "terminal",
-                    schema::enumeration(&values::<SynchronizationTerminal>()),
-                ),
+                ("terminal", schema::enumeration(&values::<SynchronizationTerminal>())),
             ],
             &["outcome"],
         )),
@@ -122,16 +102,10 @@ pub(crate) fn drag() -> Tool {
     Tool {
         name: "drag".into(),
         title: "Drag".into(),
-        description:
-            "Presses at one screen point, holds, and drags to another (reordering, sliders).".into(),
+        description: "Presses at one screen point, holds, and drags to another (reordering, sliders).".into(),
         input_schema: schema::root_object(
             &[
-                (
-                    "actionId",
-                    schema::described_string(
-                        "Optional canonical lowercase UUID used for action identity.",
-                    ),
-                ),
+                ("actionId", schema::described_string("Optional canonical lowercase UUID used for action identity.")),
                 ("completion", completion_schema()),
                 ("deviceId", device_id_schema()),
                 (
@@ -143,14 +117,8 @@ pub(crate) fn drag() -> Tool {
                 ),
                 ("format", format_schema()),
                 ("from", point_schema()),
-                (
-                    "holdDurationMilliseconds",
-                    schema::integer_range(Some(0), Some(10000)),
-                ),
-                (
-                    "moveDurationMilliseconds",
-                    schema::integer_range(Some(50), Some(10000)),
-                ),
+                ("holdDurationMilliseconds", schema::integer_range(Some(0), Some(10000))),
+                ("moveDurationMilliseconds", schema::integer_range(Some(50), Some(10000))),
                 ("to", point_schema()),
             ],
             &["from", "to"],
@@ -164,25 +132,15 @@ pub(crate) fn drag() -> Tool {
                 (
                     "field",
                     schema::object(
-                        &[
-                            ("clipped", schema::boolean()),
-                            ("secure", schema::boolean()),
-                            ("value", schema::string()),
-                        ],
+                        &[("clipped", schema::boolean()), ("secure", schema::boolean()), ("value", schema::string())],
                         &[],
                     ),
                 ),
-                (
-                    "matchedBy",
-                    schema::enumeration(&values::<ElementMatchKind>()),
-                ),
+                ("matchedBy", schema::enumeration(&values::<ElementMatchKind>())),
                 ("outcome", schema::enumeration(&values::<InputOutcome>())),
                 ("screen", screen_schema()),
                 ("scrolled", scrolled_schema()),
-                (
-                    "terminal",
-                    schema::enumeration(&values::<SynchronizationTerminal>()),
-                ),
+                ("terminal", schema::enumeration(&values::<SynchronizationTerminal>())),
             ],
             &["outcome"],
         )),
@@ -233,12 +191,7 @@ pub(crate) fn clear_text() -> Tool {
         description: "Empties a field (a fill with no text).".into(),
         input_schema: schema::root_object(
             &[
-                (
-                    "actionId",
-                    schema::described_string(
-                        "Optional canonical lowercase UUID used for action identity.",
-                    ),
-                ),
+                ("actionId", schema::described_string("Optional canonical lowercase UUID used for action identity.")),
                 ("application", application_schema()),
                 ("completion", completion_schema()),
                 ("deviceId", device_id_schema()),
@@ -269,25 +222,15 @@ pub(crate) fn clear_text() -> Tool {
                 (
                     "field",
                     schema::object(
-                        &[
-                            ("clipped", schema::boolean()),
-                            ("secure", schema::boolean()),
-                            ("value", schema::string()),
-                        ],
+                        &[("clipped", schema::boolean()), ("secure", schema::boolean()), ("value", schema::string())],
                         &[],
                     ),
                 ),
-                (
-                    "matchedBy",
-                    schema::enumeration(&values::<ElementMatchKind>()),
-                ),
+                ("matchedBy", schema::enumeration(&values::<ElementMatchKind>())),
                 ("outcome", schema::enumeration(&values::<InputOutcome>())),
                 ("screen", screen_schema()),
                 ("scrolled", scrolled_schema()),
-                (
-                    "terminal",
-                    schema::enumeration(&values::<SynchronizationTerminal>()),
-                ),
+                ("terminal", schema::enumeration(&values::<SynchronizationTerminal>())),
             ],
             &["outcome"],
         )),
@@ -314,12 +257,7 @@ pub(crate) fn press_button() -> Tool {
         description: "Presses a hardware button the device has, optionally holding it.".into(),
         input_schema: schema::root_object(
             &[
-                (
-                    "actionId",
-                    schema::described_string(
-                        "Optional canonical lowercase UUID used for action identity.",
-                    ),
-                ),
+                ("actionId", schema::described_string("Optional canonical lowercase UUID used for action identity.")),
                 ("button", schema::enumeration(&values::<HardwareButton>())),
                 ("completion", completion_schema()),
                 ("deviceId", device_id_schema()),
@@ -331,10 +269,7 @@ pub(crate) fn press_button() -> Tool {
                     ),
                 ),
                 ("format", format_schema()),
-                (
-                    "holdMilliseconds",
-                    schema::integer_range(Some(0), Some(10000)),
-                ),
+                ("holdMilliseconds", schema::integer_range(Some(0), Some(10000))),
             ],
             &["button"],
         ),
@@ -347,25 +282,15 @@ pub(crate) fn press_button() -> Tool {
                 (
                     "field",
                     schema::object(
-                        &[
-                            ("clipped", schema::boolean()),
-                            ("secure", schema::boolean()),
-                            ("value", schema::string()),
-                        ],
+                        &[("clipped", schema::boolean()), ("secure", schema::boolean()), ("value", schema::string())],
                         &[],
                     ),
                 ),
-                (
-                    "matchedBy",
-                    schema::enumeration(&values::<ElementMatchKind>()),
-                ),
+                ("matchedBy", schema::enumeration(&values::<ElementMatchKind>())),
                 ("outcome", schema::enumeration(&values::<InputOutcome>())),
                 ("screen", screen_schema()),
                 ("scrolled", scrolled_schema()),
-                (
-                    "terminal",
-                    schema::enumeration(&values::<SynchronizationTerminal>()),
-                ),
+                ("terminal", schema::enumeration(&values::<SynchronizationTerminal>())),
             ],
             &["outcome"],
         )),
@@ -380,12 +305,7 @@ pub(crate) fn go_home() -> Tool {
         description: "Goes to the home screen.".into(),
         input_schema: schema::root_object(
             &[
-                (
-                    "actionId",
-                    schema::described_string(
-                        "Optional canonical lowercase UUID used for action identity.",
-                    ),
-                ),
+                ("actionId", schema::described_string("Optional canonical lowercase UUID used for action identity.")),
                 ("completion", completion_schema()),
                 ("deviceId", device_id_schema()),
                 (
@@ -408,25 +328,15 @@ pub(crate) fn go_home() -> Tool {
                 (
                     "field",
                     schema::object(
-                        &[
-                            ("clipped", schema::boolean()),
-                            ("secure", schema::boolean()),
-                            ("value", schema::string()),
-                        ],
+                        &[("clipped", schema::boolean()), ("secure", schema::boolean()), ("value", schema::string())],
                         &[],
                     ),
                 ),
-                (
-                    "matchedBy",
-                    schema::enumeration(&values::<ElementMatchKind>()),
-                ),
+                ("matchedBy", schema::enumeration(&values::<ElementMatchKind>())),
                 ("outcome", schema::enumeration(&values::<InputOutcome>())),
                 ("screen", screen_schema()),
                 ("scrolled", scrolled_schema()),
-                (
-                    "terminal",
-                    schema::enumeration(&values::<SynchronizationTerminal>()),
-                ),
+                ("terminal", schema::enumeration(&values::<SynchronizationTerminal>())),
             ],
             &["outcome"],
         )),
@@ -453,12 +363,7 @@ pub(crate) fn open_app_switcher() -> Tool {
         description: "Opens the app switcher.".into(),
         input_schema: schema::root_object(
             &[
-                (
-                    "actionId",
-                    schema::described_string(
-                        "Optional canonical lowercase UUID used for action identity.",
-                    ),
-                ),
+                ("actionId", schema::described_string("Optional canonical lowercase UUID used for action identity.")),
                 ("completion", completion_schema()),
                 ("deviceId", device_id_schema()),
                 (
@@ -481,25 +386,15 @@ pub(crate) fn open_app_switcher() -> Tool {
                 (
                     "field",
                     schema::object(
-                        &[
-                            ("clipped", schema::boolean()),
-                            ("secure", schema::boolean()),
-                            ("value", schema::string()),
-                        ],
+                        &[("clipped", schema::boolean()), ("secure", schema::boolean()), ("value", schema::string())],
                         &[],
                     ),
                 ),
-                (
-                    "matchedBy",
-                    schema::enumeration(&values::<ElementMatchKind>()),
-                ),
+                ("matchedBy", schema::enumeration(&values::<ElementMatchKind>())),
                 ("outcome", schema::enumeration(&values::<InputOutcome>())),
                 ("screen", screen_schema()),
                 ("scrolled", scrolled_schema()),
-                (
-                    "terminal",
-                    schema::enumeration(&values::<SynchronizationTerminal>()),
-                ),
+                ("terminal", schema::enumeration(&values::<SynchronizationTerminal>())),
             ],
             &["outcome"],
         )),
@@ -514,12 +409,7 @@ pub(crate) fn shake() -> Tool {
         description: "Shakes the device.".into(),
         input_schema: schema::root_object(
             &[
-                (
-                    "actionId",
-                    schema::described_string(
-                        "Optional canonical lowercase UUID used for action identity.",
-                    ),
-                ),
+                ("actionId", schema::described_string("Optional canonical lowercase UUID used for action identity.")),
                 ("completion", completion_schema()),
                 ("deviceId", device_id_schema()),
                 (
@@ -542,25 +432,15 @@ pub(crate) fn shake() -> Tool {
                 (
                     "field",
                     schema::object(
-                        &[
-                            ("clipped", schema::boolean()),
-                            ("secure", schema::boolean()),
-                            ("value", schema::string()),
-                        ],
+                        &[("clipped", schema::boolean()), ("secure", schema::boolean()), ("value", schema::string())],
                         &[],
                     ),
                 ),
-                (
-                    "matchedBy",
-                    schema::enumeration(&values::<ElementMatchKind>()),
-                ),
+                ("matchedBy", schema::enumeration(&values::<ElementMatchKind>())),
                 ("outcome", schema::enumeration(&values::<InputOutcome>())),
                 ("screen", screen_schema()),
                 ("scrolled", scrolled_schema()),
-                (
-                    "terminal",
-                    schema::enumeration(&values::<SynchronizationTerminal>()),
-                ),
+                ("terminal", schema::enumeration(&values::<SynchronizationTerminal>())),
             ],
             &["outcome"],
         )),
@@ -576,30 +456,12 @@ fn completion_schema() -> Value {
     schema::object(
         &[
             ("applicationId", schema::string()),
-            (
-                "mode",
-                schema::enumeration(&["dispatch", "change", "settled"]),
-            ),
-            (
-                "pollIntervalMilliseconds",
-                schema::integer_range(Some(10), Some(5000)),
-            ),
-            (
-                "quietWindowMilliseconds",
-                schema::integer_range(Some(1), Some(10000)),
-            ),
-            (
-                "signal",
-                schema::enumeration(&values::<SynchronizationSignal>()),
-            ),
-            (
-                "timeoutMilliseconds",
-                schema::integer_range(Some(1), Some(60000)),
-            ),
-            (
-                "visualDifferenceThresholdPermille",
-                schema::integer_range(Some(1), Some(1000)),
-            ),
+            ("mode", schema::enumeration(&["dispatch", "change", "settled"])),
+            ("pollIntervalMilliseconds", schema::integer_range(Some(10), Some(5000))),
+            ("quietWindowMilliseconds", schema::integer_range(Some(1), Some(10000))),
+            ("signal", schema::enumeration(&values::<SynchronizationSignal>())),
+            ("timeoutMilliseconds", schema::integer_range(Some(1), Some(60000))),
+            ("visualDifferenceThresholdPermille", schema::integer_range(Some(1), Some(1000))),
         ],
         &["mode"],
     )
@@ -620,10 +482,7 @@ fn format_schema() -> Value {
 
 fn point_schema() -> Value {
     schema::object(
-        &[
-            ("x", schema::number_range(Some(0.0), Some(1.0))),
-            ("y", schema::number_range(Some(0.0), Some(1.0))),
-        ],
+        &[("x", schema::number_range(Some(0.0), Some(1.0))), ("y", schema::number_range(Some(0.0), Some(1.0)))],
         &["x", "y"],
     )
 }
@@ -637,35 +496,20 @@ fn role_schema() -> Value {
 }
 
 fn element_schema() -> Value {
-    schema::object(
-        &[("state", schema::enumeration(&values::<ElementWaitState>()))],
-        &["state"],
-    )
+    schema::object(&[("state", schema::enumeration(&values::<ElementWaitState>()))], &["state"])
 }
 
 fn screen_schema() -> Value {
     schema::object(
         &[
             ("app", schema::string()),
-            (
-                "elements",
-                schema::bounded_array(common::agent_perception_element(), 128),
-            ),
+            ("elements", schema::bounded_array(common::agent_perception_element(), 128)),
             ("keyboard", schema::boolean()),
             ("lines", schema::array(schema::string())),
             ("omitted", schema::integer_range(Some(1), None)),
-            (
-                "presence",
-                schema::enumeration(&values::<ApplicationPresence>()),
-            ),
-            (
-                "readiness",
-                schema::enumeration(&values::<PerceptionReadiness>()),
-            ),
-            (
-                "screenReader",
-                schema::enumeration(&values::<ScreenReaderKind>()),
-            ),
+            ("presence", schema::enumeration(&values::<ApplicationPresence>())),
+            ("readiness", schema::enumeration(&values::<PerceptionReadiness>())),
+            ("screenReader", schema::enumeration(&values::<ScreenReaderKind>())),
             ("truncated", schema::boolean()),
         ],
         &["app"],
@@ -675,10 +519,7 @@ fn screen_schema() -> Value {
 fn scrolled_schema() -> Value {
     schema::object(
         &[
-            (
-                "direction",
-                schema::enumeration(&values::<ScrollDirection>()),
-            ),
+            ("direction", schema::enumeration(&values::<ScrollDirection>())),
             ("reachedEnd", schema::boolean()),
             ("swipes", schema::integer_range(Some(0), None)),
         ],

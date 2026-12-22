@@ -19,9 +19,7 @@ use std::collections::{HashMap, HashSet};
 use trail_base::{TrailError, TrailErrorCode};
 
 use super::*;
-use crate::perception::{
-    AgentPerceptionProjector, PerceptionElement, PerceptionRole, PerceptionSnapshot, Placement,
-};
+use crate::perception::{AgentPerceptionProjector, PerceptionElement, PerceptionRole, PerceptionSnapshot, Placement};
 use crate::screen::{ScreenGeometry, ScreenPoint, ScreenRect};
 use crate::synchronization::ObservationReference;
 use crate::text::{is_blank_scalar, is_control_scalar, non_blank, same, trimmed};
@@ -39,9 +37,7 @@ impl ApplicationTarget {
         let valid = trimmed(&identifier) == identifier
             && !identifier.is_empty()
             && identifier.len() <= input_limits::MAXIMUM_APPLICATION_ID_BYTES
-            && !identifier
-                .chars()
-                .any(|c| is_blank_scalar(c) || is_control_scalar(c));
+            && !identifier.chars().any(|c| is_blank_scalar(c) || is_control_scalar(c));
         if !valid {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,
@@ -126,25 +122,14 @@ impl ElementQuery {
                 || text.len() > input_limits::MAXIMUM_SELECTOR_BYTES
                 || text.chars().any(is_control_scalar)
             {
-                return Err(invalid(
-                    "Element query is empty, oversized, or contains control characters.",
-                )
-                .detail("field", field));
+                return Err(invalid("Element query is empty, oversized, or contains control characters.")
+                    .detail("field", field));
             }
         }
         if index.is_some_and(|i| i < 0) {
             return Err(invalid("Element query index must be zero or greater."));
         }
-        Ok(Self {
-            value,
-            label,
-            accessibility_identifier,
-            role,
-            index,
-            stable_id,
-            element_reference,
-            reference_screen,
-        })
+        Ok(Self { value, label, accessibility_identifier, role, index, stable_id, element_reference, reference_screen })
     }
 
     /// The query as the caller wrote it, for messages: `value "Sa"`, `id "btn_x" role button`.
@@ -199,7 +184,9 @@ pub struct ResolvedElementQuery {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Selection {
     /// `candidate_count` is non-zero when an index asked for more matches than there are.
-    NotFound { candidate_count: usize },
+    NotFound {
+        candidate_count: usize,
+    },
     /// More than one element survives the narrowing. `matched_by` says which search left them.
     Ambiguous {
         candidate_count: usize,
@@ -226,9 +213,7 @@ pub struct TreeCoverage {
 pub(crate) fn positions_by_id(elements: &[PerceptionElement]) -> HashMap<&str, usize> {
     let mut positions = HashMap::with_capacity(elements.len());
     for (position, element) in elements.iter().enumerate() {
-        positions
-            .entry(element.element_id.as_str())
-            .or_insert(position);
+        positions.entry(element.element_id.as_str()).or_insert(position);
     }
     positions
 }
@@ -269,17 +254,10 @@ impl ElementQueryResolver {
         if candidates.is_empty() {
             return not_found;
         }
-        let found = |position| Selection::Found {
-            position,
-            candidate_count,
-            matched_by,
-        };
+        let found = |position| Selection::Found { position, candidate_count, matched_by };
         if let Some(index) = query.index {
             if matched_by == ElementMatchKind::Exact {
-                return usize::try_from(index)
-                    .ok()
-                    .and_then(|i| candidates.get(i))
-                    .map_or(not_found, |&p| found(p));
+                return usize::try_from(index).ok().and_then(|i| candidates.get(i)).map_or(not_found, |&p| found(p));
             }
             if index != 0 {
                 return not_found;
@@ -292,42 +270,26 @@ impl ElementQueryResolver {
             .iter()
             .copied()
             .filter(|&p| {
-                Self::is_on_screen(&snapshot.elements[p], &snapshot.geometry)
-                    && !has_empty_ancestor(p, snapshot)
+                Self::is_on_screen(&snapshot.elements[p], &snapshot.geometry) && !has_empty_ancestor(p, snapshot)
             })
             .collect();
-        let pool = if on_screen.is_empty() {
-            candidates
-        } else {
-            on_screen
-        };
+        let pool = if on_screen.is_empty() { candidates } else { on_screen };
         if pool.len() == 1 {
             return found(pool[0]);
         }
-        let acting: Vec<usize> = pool
-            .iter()
-            .copied()
-            .filter(|&p| acts(&snapshot.elements[p]))
-            .collect();
+        let acting: Vec<usize> = pool.iter().copied().filter(|&p| acts(&snapshot.elements[p])).collect();
         let acting = same_drawing(outermost(acting, snapshot), snapshot);
         if acting.len() == 1 {
             return found(acting[0]);
         }
         if acting.len() > 1 {
-            let uncovered: Vec<usize> = acting
-                .iter()
-                .copied()
-                .filter(|&p| uncovered_target(p, snapshot).is_ok())
-                .collect();
+            let uncovered: Vec<usize> =
+                acting.iter().copied().filter(|&p| uncovered_target(p, snapshot).is_ok()).collect();
             if uncovered.len() == 1 {
                 return found(uncovered[0]);
             }
             return Selection::Ambiguous {
-                candidate_count: if uncovered.is_empty() {
-                    acting.len()
-                } else {
-                    uncovered.len()
-                },
+                candidate_count: if uncovered.is_empty() { acting.len() } else { uncovered.len() },
                 matched_by,
             };
         }
@@ -338,10 +300,7 @@ impl ElementQueryResolver {
         if outer.len() == 1 {
             return found(outer[0]);
         }
-        Selection::Ambiguous {
-            candidate_count: pool_count,
-            matched_by,
-        }
+        Selection::Ambiguous { candidate_count: pool_count, matched_by }
     }
 
     /// Who draws the system surface over the app, when the snapshot has one: the `system_owner` of
@@ -357,10 +316,7 @@ impl ElementQueryResolver {
     }
 
     /// Resolves `query` to the one element input would act on, or says why there is none.
-    pub fn resolve(
-        query: &ElementQuery,
-        snapshot: &PerceptionSnapshot,
-    ) -> Result<ResolvedElementQuery, TrailError> {
+    pub fn resolve(query: &ElementQuery, snapshot: &PerceptionSnapshot) -> Result<ResolvedElementQuery, TrailError> {
         let (selected, matched_by) = match Self::select(query, snapshot) {
             Selection::NotFound { candidate_count } => {
                 // A system surface over the app (its window carries `system_owner`) hides the app:
@@ -382,18 +338,10 @@ impl ElementQueryResolver {
                 }
                 return Err(Self::not_found(query, snapshot, candidate_count));
             }
-            Selection::Ambiguous {
-                candidate_count,
-                matched_by: ElementMatchKind::Tolerant,
-            } => {
-                return Err(ambiguous_tolerant_match(
-                    candidate_count,
-                    &[("snapshotId", &snapshot.snapshot_id)],
-                ));
+            Selection::Ambiguous { candidate_count, matched_by: ElementMatchKind::Tolerant } => {
+                return Err(ambiguous_tolerant_match(candidate_count, &[("snapshotId", &snapshot.snapshot_id)]));
             }
-            Selection::Ambiguous {
-                candidate_count, ..
-            } => {
+            Selection::Ambiguous { candidate_count, .. } => {
                 return Err(TrailError::new(
                     TrailErrorCode::TargetAmbiguous,
                     "The element query matched more than one element that can act. Add an index, a \
@@ -403,11 +351,7 @@ impl ElementQueryResolver {
                 .detail("candidateCount", candidate_count.to_string())
                 .detail("matchedBy", ElementMatchKind::Exact.as_str()));
             }
-            Selection::Found {
-                position,
-                matched_by,
-                ..
-            } => (position, matched_by),
+            Selection::Found { position, matched_by, .. } => (position, matched_by),
         };
         require_actionable(selected, snapshot)?;
         let (target, forwarded_point) = uncovered_target(selected, snapshot)?;
@@ -431,19 +375,10 @@ impl ElementQueryResolver {
 
     pub fn tree_coverage(position: usize, snapshot: &PerceptionSnapshot) -> TreeCoverage {
         match uncovered_target(position, snapshot) {
-            Ok((target, forwarded_point)) => TreeCoverage {
-                target,
-                covered_by: None,
-                forwarded_point,
-            },
+            Ok((target, forwarded_point)) => TreeCoverage { target, covered_by: None, forwarded_point },
             Err(error) => TreeCoverage {
                 target: position,
-                covered_by: Some(
-                    error
-                        .detail_value("cause")
-                        .unwrap_or_else(|| error.code.as_str())
-                        .to_owned(),
-                ),
+                covered_by: Some(error.detail_value("cause").unwrap_or_else(|| error.code.as_str()).to_owned()),
                 forwarded_point: None,
             },
         }
@@ -452,20 +387,14 @@ impl ElementQueryResolver {
     /// Candidates (positions) in document order, and which search found them. Each present field
     /// narrows the set. The tolerant search runs only when the exact one found nothing and the
     /// query names text (`label` or `value`); identifiers always compare exactly.
-    pub fn candidates(
-        query: &ElementQuery,
-        snapshot: &PerceptionSnapshot,
-    ) -> (Vec<usize>, ElementMatchKind) {
+    pub fn candidates(query: &ElementQuery, snapshot: &PerceptionSnapshot) -> (Vec<usize>, ElementMatchKind) {
         // Exact text matches whole, or as the cut form the agent projection showed
         // (`AgentTextClip`): a long label copied from a snapshot must still find its element.
         let exact = narrow(query, snapshot, exact_match, AgentTextClip::matches);
         if !exact.is_empty() || (query.label.is_none() && query.value.is_none()) {
             return (exact, ElementMatchKind::Exact);
         }
-        (
-            narrow(query, snapshot, tolerant_match, tolerant_match),
-            ElementMatchKind::Tolerant,
-        )
+        (narrow(query, snapshot, tolerant_match, tolerant_match), ElementMatchKind::Tolerant)
     }
 
     /// The projection's rule (`placement`), on the point the tap touches: the activation point when
@@ -473,14 +402,10 @@ impl ElementQueryResolver {
     /// screen.
     pub fn is_on_screen(element: &PerceptionElement, geometry: &ScreenGeometry) -> bool {
         let viewport = &geometry.viewport_in_screen_points;
-        AgentPerceptionProjector::placement(&element.frame_in_screen_points, viewport)
-            == Placement::OnScreen
+        AgentPerceptionProjector::placement(&element.frame_in_screen_points, viewport) == Placement::OnScreen
             && element
                 .activation_point_in_screen_points
-                .is_none_or(|point| {
-                    AgentPerceptionProjector::point_placement(point, viewport)
-                        == Placement::OnScreen
-                })
+                .is_none_or(|point| AgentPerceptionProjector::point_placement(point, viewport) == Placement::OnScreen)
     }
 
     /// The coverage items of a snapshot: the system keyboard (every element of it, by identity: the
@@ -491,30 +416,16 @@ impl ElementQueryResolver {
         let elements = &snapshot.elements;
         let positions = positions_by_id(elements);
         let parent_of = |element: &PerceptionElement| {
-            element
-                .parent_element_id
-                .as_deref()
-                .and_then(|id| positions.get(id).copied())
+            element.parent_element_id.as_deref().and_then(|id| positions.get(id).copied())
         };
         let items = elements
             .iter()
             .map(|e| {
-                CoverageItem::new(
-                    Some(e.frame_in_screen_points),
-                    e.activation_point_in_screen_points,
-                    e.depth,
-                    acts(e),
-                )
+                CoverageItem::new(Some(e.frame_in_screen_points), e.activation_point_in_screen_points, e.depth, acts(e))
             })
             .collect();
-        let tab_parent: Vec<Option<usize>> = elements
-            .iter()
-            .map(|e| {
-                (e.role == PerceptionRole::Tab)
-                    .then(|| parent_of(e))
-                    .flatten()
-            })
-            .collect();
+        let tab_parent: Vec<Option<usize>> =
+            elements.iter().map(|e| (e.role == PerceptionRole::Tab).then(|| parent_of(e)).flatten()).collect();
         let parents: Vec<Option<usize>> = elements.iter().map(parent_of).collect();
         CoverageRule::joining_keyboard(
             CoverageRule::marking_bars(
@@ -528,10 +439,7 @@ impl ElementQueryResolver {
     /// What is drawn over each control's activation point, by element id: "keyboard", "tab bar", or
     /// the cover's name. The tap's `covered` refusal reads the same rule; a covered control is not
     /// tappable until the cover moves.
-    pub fn covers(
-        snapshot: &PerceptionSnapshot,
-        element_ids: &HashSet<&str>,
-    ) -> HashMap<String, String> {
+    pub fn covers(snapshot: &PerceptionSnapshot, element_ids: &HashSet<&str>) -> HashMap<String, String> {
         let items = Self::coverage_items(snapshot);
         let structure = CoverageStructure::new(&items);
         let mut result = HashMap::new();
@@ -541,10 +449,7 @@ impl ElementQueryResolver {
             }
             if let Some(cover) = CoverageRule::covering_index(position, &items, &structure, None) {
                 let surface = cover_surface(&items, cover, &structure);
-                result.insert(
-                    element.element_id.clone(),
-                    cover_name(surface, &snapshot.elements[cover]),
-                );
+                result.insert(element.element_id.clone(), cover_name(surface, &snapshot.elements[cover]));
             }
         }
         result
@@ -569,10 +474,7 @@ impl ElementQueryResolver {
                 continue;
             }
             current_depth = candidate.depth;
-            if !matches!(
-                candidate.role,
-                PerceptionRole::Application | PerceptionRole::Window
-            ) {
+            if !matches!(candidate.role, PerceptionRole::Application | PerceptionRole::Window) {
                 ancestors.push(ElementSignature::from(candidate));
             }
         }
@@ -580,10 +482,8 @@ impl ElementQueryResolver {
             .iter()
             .position(|e| e.depth <= element.depth)
             .map_or(elements.len(), |offset| position + 1 + offset);
-        let mut descendants: Vec<ElementSignature> = elements[position + 1..end]
-            .iter()
-            .map(ElementSignature::from)
-            .collect();
+        let mut descendants: Vec<ElementSignature> =
+            elements[position + 1..end].iter().map(ElementSignature::from).collect();
         if let Some(hint) = &accessibility_hint {
             // If the tree already reports the text independently at this location, it is ambiguous
             // with the hit. Do not attribute it to the button's folded content.
@@ -603,8 +503,7 @@ impl ElementQueryResolver {
         GroundedElement {
             element_id: element.element_id.clone(),
             signature,
-            activation_point_in_screen_points: forwarded_point
-                .or(element.activation_point_in_screen_points),
+            activation_point_in_screen_points: forwarded_point.or(element.activation_point_in_screen_points),
             enabled: element.enabled,
             focused: element.focused,
             placeholder: element.placeholder.clone(),
@@ -617,11 +516,7 @@ impl ElementQueryResolver {
 
     /// See [`GroundedElement::keyboard_shown`].
     pub fn keyboard_shown(snapshot: &PerceptionSnapshot) -> Option<bool> {
-        if snapshot
-            .elements
-            .iter()
-            .any(|e| matches!(e.role, PerceptionRole::Key | PerceptionRole::Keyboard))
-        {
+        if snapshot.elements.iter().any(|e| matches!(e.role, PerceptionRole::Key | PerceptionRole::Keyboard)) {
             return Some(true);
         }
         (!snapshot.truncated && snapshot.omitted_element_count == 0).then_some(false)
@@ -629,11 +524,7 @@ impl ElementQueryResolver {
 
     /// The refusal names the query it looked for: a caller who swapped two arguments (`fill`
     /// takes the text before the element) sees which one was taken for the element.
-    fn not_found(
-        query: &ElementQuery,
-        snapshot: &PerceptionSnapshot,
-        candidate_count: usize,
-    ) -> TrailError {
+    fn not_found(query: &ElementQuery, snapshot: &PerceptionSnapshot, candidate_count: usize) -> TrailError {
         if query.stable_id.is_some() && candidate_count == 0 {
             // An element reference names one element of one screen: the element is not on this one.
             return TrailError::new(
@@ -645,15 +536,9 @@ impl ElementQueryResolver {
             .detail("reason", "stale_ref");
         }
         let mut message = if candidate_count == 0 {
-            format!(
-                "No element matches {} in the fresh perception snapshot.",
-                query.summary()
-            )
+            format!("No element matches {} in the fresh perception snapshot.", query.summary())
         } else {
-            format!(
-                "{} matched {candidate_count} element(s), fewer than the requested index.",
-                query.summary()
-            )
+            format!("{} matched {candidate_count} element(s), fewer than the requested index.", query.summary())
         };
         // iOS leaves out of the accessibility tree what the keyboard hides (measured: the fields
         // and buttons behind it are gone, not reported as covered), so with the keyboard up a
@@ -669,11 +554,7 @@ impl ElementQueryResolver {
             .detail("snapshotId", snapshot.snapshot_id.as_str())
             .detail("candidateCount", candidate_count.to_string())
             .detail("query", query.summary());
-        if keyboard_up {
-            error.detail("keyboardVisible", "true")
-        } else {
-            error
-        }
+        if keyboard_up { error.detail("keyboardVisible", "true") } else { error }
     }
 }
 
@@ -712,14 +593,9 @@ fn narrow(
         }
         pool.retain(|&p| {
             let element = &elements[p];
-            [
-                &element.label,
-                &element.title,
-                &element.value,
-                &element.placeholder,
-            ]
-            .iter()
-            .any(|field| text_matches(field.as_deref(), value))
+            [&element.label, &element.title, &element.value, &element.placeholder]
+                .iter()
+                .any(|field| text_matches(field.as_deref(), value))
         });
     }
     pool
@@ -740,20 +616,10 @@ fn same_drawing(candidates: Vec<usize>, snapshot: &PerceptionSnapshot) -> Vec<us
     let all_same = candidates.iter().all(|&p| {
         let candidate = &snapshot.elements[p];
         candidate.role == first.role
-            && candidate
-                .label
-                .as_deref()
-                .is_some_and(|l| same(trimmed(l), name))
-            && overlap_ratio(
-                &candidate.frame_in_screen_points,
-                &first.frame_in_screen_points,
-            ) >= 0.9
+            && candidate.label.as_deref().is_some_and(|l| same(trimmed(l), name))
+            && overlap_ratio(&candidate.frame_in_screen_points, &first.frame_in_screen_points) >= 0.9
     });
-    if all_same {
-        vec![candidates[0]]
-    } else {
-        candidates
-    }
+    if all_same { vec![candidates[0]] } else { candidates }
 }
 
 /// Intersection area over the smaller frame's area; 0 when either is empty.
@@ -778,16 +644,9 @@ fn outermost(candidates: Vec<usize>, snapshot: &PerceptionSnapshot) -> Vec<usize
     }
     let elements = &snapshot.elements;
     let inside = |inner: usize, outer: usize| {
-        outer < inner
-            && !elements[outer + 1..=inner]
-                .iter()
-                .any(|e| e.depth <= elements[outer].depth)
+        outer < inner && !elements[outer + 1..=inner].iter().any(|e| e.depth <= elements[outer].depth)
     };
-    candidates
-        .iter()
-        .copied()
-        .filter(|&c| !candidates.iter().any(|&o| o != c && inside(c, o)))
-        .collect()
+    candidates.iter().copied().filter(|&c| !candidates.iter().any(|&o| o != c && inside(c, o))).collect()
 }
 
 /// Whether any non-root ancestor has a zero-width or zero-height frame (for example a collapsed
@@ -799,10 +658,7 @@ fn has_empty_ancestor(position: usize, snapshot: &PerceptionSnapshot) -> bool {
             continue;
         }
         current_depth = candidate.depth;
-        if matches!(
-            candidate.role,
-            PerceptionRole::Application | PerceptionRole::Window
-        ) {
+        if matches!(candidate.role, PerceptionRole::Application | PerceptionRole::Window) {
             continue;
         }
         if candidate.frame_in_screen_points.is_empty() {
@@ -822,19 +678,12 @@ fn require_actionable(position: usize, snapshot: &PerceptionSnapshot) -> Result<
             .detail("cause", cause)
     };
     if !element.enabled {
-        return Err(refuse(
-            "The element is disabled, so a tap would do nothing.".to_owned(),
-            "disabled",
-        ));
+        return Err(refuse("The element is disabled, so a tap would do nothing.".to_owned(), "disabled"));
     }
     let frame = element.frame_in_screen_points;
     let viewport = snapshot.geometry.viewport_in_screen_points;
     if frame.is_empty() || !(viewport.width > 0.0 && viewport.height > 0.0) {
-        let cause = if frame.is_empty() {
-            "zero_size"
-        } else {
-            "no_activation_point"
-        };
+        let cause = if frame.is_empty() { "zero_size" } else { "no_activation_point" };
         return Err(refuse(
             "The element has no frame on screen, so there is no point to activate it.".to_owned(),
             cause,
@@ -847,9 +696,7 @@ fn require_actionable(position: usize, snapshot: &PerceptionSnapshot) -> Result<
     let x = (center.x - viewport.x) / viewport.width;
     let y = (center.y - viewport.y) / viewport.height;
     Err(refuse(
-        format!(
-            "The element is off screen (centre at x={x:.3}, y={y:.3}); scroll it into view first."
-        ),
+        format!("The element is off screen (centre at x={x:.3}, y={y:.3}); scroll it into view first."),
         "offscreen",
     )
     .detail("x", format!("{x:.3}"))
@@ -893,30 +740,17 @@ fn is_nameless_wrapper(element: &PerceptionElement) -> bool {
     // suggestion) is not the control it stands for.
     use PerceptionRole::{SearchField, SecureTextField, TextField};
     !matches!(element.role, TextField | SecureTextField | SearchField)
-        && [&element.label, &element.title, &element.value]
-            .iter()
-            .all(|t| t.as_deref().and_then(non_blank).is_none())
+        && [&element.label, &element.title, &element.value].iter().all(|t| t.as_deref().and_then(non_blank).is_none())
 }
 
 /// A single hit area can span several regions of a control. If its point falls outside the region
 /// the query named, tap through the hit area at the named region's point instead.
-fn forwarded_touch_point(
-    element: &PerceptionElement,
-    hit_area: &PerceptionElement,
-) -> Option<ScreenPoint> {
+fn forwarded_touch_point(element: &PerceptionElement, hit_area: &PerceptionElement) -> Option<ScreenPoint> {
     let frame = element.frame_in_screen_points;
-    let point = hit_area
-        .activation_point_in_screen_points
-        .unwrap_or_else(|| hit_area.frame_in_screen_points.center());
-    let outside = point.x < frame.x
-        || point.x >= frame.x + frame.width
-        || point.y < frame.y
-        || point.y >= frame.y + frame.height;
-    outside.then(|| {
-        element
-            .activation_point_in_screen_points
-            .unwrap_or_else(|| frame.center())
-    })
+    let point = hit_area.activation_point_in_screen_points.unwrap_or_else(|| hit_area.frame_in_screen_points.center());
+    let outside =
+        point.x < frame.x || point.x >= frame.x + frame.width || point.y < frame.y || point.y >= frame.y + frame.height;
+    outside.then(|| element.activation_point_in_screen_points.unwrap_or_else(|| frame.center()))
 }
 
 /// `cover` holds all of the element and lives in the subtree of the element's container: it is that
@@ -929,11 +763,7 @@ fn is_hit_area(cover: usize, position: usize, snapshot: &PerceptionSnapshot) -> 
         return false;
     };
     let parent_depth = elements[parent].depth;
-    if cover <= parent
-        || elements[parent + 1..=cover]
-            .iter()
-            .any(|e| e.depth <= parent_depth)
-    {
+    if cover <= parent || elements[parent + 1..=cover].iter().any(|e| e.depth <= parent_depth) {
         return false;
     }
     let inner = elements[position].frame_in_screen_points;
@@ -946,18 +776,13 @@ fn is_hit_area(cover: usize, position: usize, snapshot: &PerceptionSnapshot) -> 
 
 /// "keyboard" or "tab bar" when the cover is one of those surfaces, or the bar that holds a tab
 /// bar's tabs.
-fn cover_surface(
-    items: &[CoverageItem],
-    index: usize,
-    structure: &CoverageStructure,
-) -> Option<&'static str> {
+fn cover_surface(items: &[CoverageItem], index: usize, structure: &CoverageStructure) -> Option<&'static str> {
     match items[index].surface {
         Some(KEYBOARD_SURFACE) => Some("keyboard"),
         // Only tab bars number surfaces from zero; a member may report `button`.
         Some(_) => Some("tab bar"),
-        None => (items[index].bar
-            && CoverageRule::surface_in_subtree(index, items, structure).is_some())
-        .then_some("tab bar"),
+        None => (items[index].bar && CoverageRule::surface_in_subtree(index, items, structure).is_some())
+            .then_some("tab bar"),
     }
 }
 
@@ -1009,29 +834,20 @@ fn find_cover(
     Some((index, error))
 }
 
-fn query_native_target(
-    position: usize,
-    snapshot: &PerceptionSnapshot,
-) -> Result<ElementTarget, TrailError> {
+fn query_native_target(position: usize, snapshot: &PerceptionSnapshot) -> Result<ElementTarget, TrailError> {
     let elements = &snapshot.elements;
     let element = &elements[position];
     let role = element.role;
     let peers = |matches: &dyn Fn(&PerceptionElement) -> bool| {
-        let peers: Vec<usize> = (0..elements.len())
-            .filter(|&p| elements[p].role == role && matches(&elements[p]))
-            .collect();
-        let offset = peers.iter().position(|&p| p == position).ok_or_else(|| {
-            TrailError::new(
-                TrailErrorCode::Internal,
-                "The resolved element left its snapshot.",
-            )
-        })?;
+        let peers: Vec<usize> =
+            (0..elements.len()).filter(|&p| elements[p].role == role && matches(&elements[p])).collect();
+        let offset = peers
+            .iter()
+            .position(|&p| p == position)
+            .ok_or_else(|| TrailError::new(TrailErrorCode::Internal, "The resolved element left its snapshot."))?;
         Ok::<_, TrailError>((offset, peers.len()))
     };
-    let mut target = ElementTargetSelectors {
-        role: Some(role),
-        ..ElementTargetSelectors::default()
-    };
+    let mut target = ElementTargetSelectors { role: Some(role), ..ElementTargetSelectors::default() };
     let (offset, count) = if let Some(identifier) = &element.accessibility_identifier {
         target.accessibility_identifier = Some(identifier.clone());
         peers(&|e| exact_match(e.accessibility_identifier.as_deref(), identifier))?
@@ -1043,9 +859,7 @@ fn query_native_target(
         peers(&|e| exact_match(e.title.as_deref(), title))?
     } else if let Some(value) = element.value.as_ref().or(element.placeholder.as_ref()) {
         target.text = Some(value.clone());
-        peers(&|e| {
-            exact_match(e.value.as_deref(), value) || exact_match(e.placeholder.as_deref(), value)
-        })?
+        peers(&|e| exact_match(e.value.as_deref(), value) || exact_match(e.placeholder.as_deref(), value))?
     } else {
         let (offset, _) = peers(&|_| true)?;
         target.ordinal = Some(offset as i64);

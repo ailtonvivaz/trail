@@ -69,10 +69,7 @@ impl FakeEmulator {
 }
 
 pub fn endpoint(port: u16, token: Option<&str>) -> AndroidEmulatorControlEndpoint {
-    let text = format!(
-        "avd.id=Example_AVD\ngrpc.port={port}\ngrpc.token={}\n",
-        token.unwrap_or_default()
-    );
+    let text = format!("avd.id=Example_AVD\ngrpc.port={port}\ngrpc.token={}\n", token.unwrap_or_default());
     trail_android::emulator::endpoint::parse_discovery_file(&text, "pid_1.ini").expect("a complete discovery file")
 }
 

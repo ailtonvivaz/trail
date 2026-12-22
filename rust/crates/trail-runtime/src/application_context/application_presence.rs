@@ -12,29 +12,13 @@ use crate::input::ApplicationTarget;
 /// application is alive, backgrounded, or obscured.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ApplicationContextEvidence {
-    Foreground {
-        application_id: String,
-        instance_id: Option<String>,
-    },
-    Obscured {
-        application_id: String,
-        instance_id: Option<String>,
-    },
-    Background {
-        application_id: String,
-        instance_id: Option<String>,
-    },
-    NotRunning {
-        application_id: String,
-        instance_id: Option<String>,
-    },
+    Foreground { application_id: String, instance_id: Option<String> },
+    Obscured { application_id: String, instance_id: Option<String> },
+    Background { application_id: String, instance_id: Option<String> },
+    NotRunning { application_id: String, instance_id: Option<String> },
     Home,
-    SystemUi {
-        owner: Option<String>,
-    },
-    Unknown {
-        reason: Option<String>,
-    },
+    SystemUi { owner: Option<String> },
+    Unknown { reason: Option<String> },
 }
 
 impl ApplicationContextEvidence {
@@ -49,16 +33,13 @@ impl ApplicationContextEvidence {
             ApplicationTarget::identifier(application_id.as_str())?;
         }
         let matches_surface = match (self, surface) {
-            (Evidence::Foreground { application_id, .. }, Surface::Application(shown)) => {
-                application_id == shown
-            }
+            (Evidence::Foreground { application_id, .. }, Surface::Application(shown)) => application_id == shown,
             (Evidence::Obscured { .. }, Surface::SystemUi { .. })
             | (Evidence::Home, Surface::Home)
             | (Evidence::SystemUi { .. }, Surface::SystemUi { .. })
             | (Evidence::Unknown { .. }, Surface::Unknown) => true,
             (
-                Evidence::Background { application_id, .. }
-                | Evidence::NotRunning { application_id, .. },
+                Evidence::Background { application_id, .. } | Evidence::NotRunning { application_id, .. },
                 Surface::Application(shown),
             ) => application_id != shown,
             (Evidence::Background { .. } | Evidence::NotRunning { .. }, _) => true,
@@ -140,8 +121,7 @@ impl ApplicationPresenceReducer {
         use ApplicationPresenceOrigin as Origin;
 
         let revision = observation.revision();
-        let previous_for_target =
-            previous.filter(|p| p.target_application_id.as_deref() == selected_application_id);
+        let previous_for_target = previous.filter(|p| p.target_application_id.as_deref() == selected_application_id);
 
         if let Some(previous) = previous
             && revision < previous.revision
@@ -157,8 +137,7 @@ impl ApplicationPresenceReducer {
             return kept.clone();
         }
 
-        let prior_instance =
-            previous_for_target.and_then(|p| p.target_application_instance_id.as_deref());
+        let prior_instance = previous_for_target.and_then(|p| p.target_application_instance_id.as_deref());
 
         // The Home screen's own application (reading the Home to open an app from it) always
         // runs: in front while Home shows, behind anything else.
@@ -170,14 +149,7 @@ impl ApplicationPresenceReducer {
             } else {
                 Presence::Background
             };
-            return snapshot(
-                selected,
-                prior_instance,
-                (presence, Origin::Observed),
-                None,
-                prior_instance,
-                observation,
-            );
+            return snapshot(selected, prior_instance, (presence, Origin::Observed), None, prior_instance, observation);
         }
 
         let Some(selected) = selected_application_id else {
@@ -206,51 +178,29 @@ impl ApplicationPresenceReducer {
             )
         };
         match &observation.evidence {
-            Evidence::Foreground {
-                application_id,
-                instance_id,
-            } => {
+            Evidence::Foreground { application_id, instance_id } => {
                 if application_id == selected {
                     return observed(Presence::Foreground, instance_id);
                 }
-                if observation
-                    .visible_application_ids
-                    .iter()
-                    .any(|v| v == selected)
-                {
+                if observation.visible_application_ids.iter().any(|v| v == selected) {
                     return observed(Presence::Visible, &None);
                 }
-                other_application(
-                    application_id,
-                    instance_id.as_deref(),
-                    selected,
-                    previous_for_target,
-                    observation,
-                )
+                other_application(application_id, instance_id.as_deref(), selected, previous_for_target, observation)
             }
-            Evidence::Obscured {
-                application_id,
-                instance_id,
-            } if application_id == selected => observed(Presence::Obscured, instance_id),
-            Evidence::Background {
-                application_id,
-                instance_id,
-            } if application_id == selected => observed(Presence::Background, instance_id),
-            Evidence::NotRunning {
-                application_id,
-                instance_id,
-            } if application_id == selected => observed(Presence::NotRunning, instance_id),
-            Evidence::Obscured { .. }
-            | Evidence::Background { .. }
-            | Evidence::NotRunning { .. } => {
+            Evidence::Obscured { application_id, instance_id } if application_id == selected => {
+                observed(Presence::Obscured, instance_id)
+            }
+            Evidence::Background { application_id, instance_id } if application_id == selected => {
+                observed(Presence::Background, instance_id)
+            }
+            Evidence::NotRunning { application_id, instance_id } if application_id == selected => {
+                observed(Presence::NotRunning, instance_id)
+            }
+            Evidence::Obscured { .. } | Evidence::Background { .. } | Evidence::NotRunning { .. } => {
                 preserving(selected, previous_for_target, observation)
             }
-            Evidence::Home => {
-                surface_without_application(selected, previous_for_target, observation, true)
-            }
-            Evidence::SystemUi { .. } => {
-                surface_without_application(selected, previous_for_target, observation, false)
-            }
+            Evidence::Home => surface_without_application(selected, previous_for_target, observation, true),
+            Evidence::SystemUi { .. } => surface_without_application(selected, previous_for_target, observation, false),
             Evidence::Unknown { .. } => unknown(selected, previous_for_target, observation),
         }
     }
@@ -295,47 +245,29 @@ fn running(selected: &str, observation: &ApplicationContextObservation) -> Optio
 }
 
 fn run_presence(running: bool) -> Judged {
-    let presence = if running {
-        ApplicationPresence::Background
-    } else {
-        ApplicationPresence::NotRunning
-    };
+    let presence = if running { ApplicationPresence::Background } else { ApplicationPresence::NotRunning };
     (presence, ApplicationPresenceOrigin::Observed)
 }
 
 fn was_shown(previous: Previous<'_>) -> bool {
-    previous.is_some_and(|p| {
-        matches!(
-            p.presence,
-            ApplicationPresence::Foreground | ApplicationPresence::Visible
-        )
-    })
+    previous.is_some_and(|p| matches!(p.presence, ApplicationPresence::Foreground | ApplicationPresence::Visible))
 }
 
 /// A background or not-running fact, which a later observation that cannot disprove it keeps.
 fn left(previous: Previous<'_>) -> Option<ApplicationPresence> {
-    previous.map(|p| p.presence).filter(|p| {
-        matches!(
-            p,
-            ApplicationPresence::Background | ApplicationPresence::NotRunning
-        )
-    })
+    previous
+        .map(|p| p.presence)
+        .filter(|p| matches!(p, ApplicationPresence::Background | ApplicationPresence::NotRunning))
 }
 
 fn preserved_or_unresolved(previous: Previous<'_>) -> Judged {
     match left(previous) {
         Some(presence) => (presence, ApplicationPresenceOrigin::Preserved),
-        None => (
-            ApplicationPresence::Unknown,
-            ApplicationPresenceOrigin::Unresolved,
-        ),
+        None => (ApplicationPresence::Unknown, ApplicationPresenceOrigin::Unresolved),
     }
 }
 
-const INFERRED_BACKGROUND: Judged = (
-    ApplicationPresence::Background,
-    ApplicationPresenceOrigin::Inferred,
-);
+const INFERRED_BACKGROUND: Judged = (ApplicationPresence::Background, ApplicationPresenceOrigin::Inferred);
 
 fn instance_of(previous: Previous<'_>) -> Option<&str> {
     previous.and_then(|p| p.target_application_instance_id.as_deref())
@@ -359,14 +291,7 @@ fn other_application(
         revision: observation.revision(),
         observed_at_monotonic_nanoseconds: observation.observed_at_monotonic_nanoseconds,
     };
-    snapshot(
-        selected,
-        instance_of(previous),
-        judged,
-        Some(hint),
-        instance_of(previous),
-        observation,
-    )
+    snapshot(selected, instance_of(previous), judged, Some(hint), instance_of(previous), observation)
 }
 
 fn surface_without_application(
@@ -381,14 +306,7 @@ fn surface_without_application(
         _ if can_infer_background && was_shown(previous) => INFERRED_BACKGROUND,
         _ => preserved_or_unresolved(previous),
     };
-    snapshot(
-        selected,
-        instance_of(previous),
-        judged,
-        None,
-        instance_of(previous),
-        observation,
-    )
+    snapshot(selected, instance_of(previous), judged, None, instance_of(previous), observation)
 }
 
 fn unknown(
@@ -401,14 +319,7 @@ fn unknown(
     } else {
         preserved_or_unresolved(previous)
     };
-    snapshot(
-        selected,
-        instance_of(previous),
-        judged,
-        None,
-        instance_of(previous),
-        observation,
-    )
+    snapshot(selected, instance_of(previous), judged, None, instance_of(previous), observation)
 }
 
 fn preserving(
@@ -418,10 +329,7 @@ fn preserving(
 ) -> ApplicationPresenceSnapshot {
     let judged = match previous {
         Some(p) => (p.presence, ApplicationPresenceOrigin::Preserved),
-        None => (
-            ApplicationPresence::Unknown,
-            ApplicationPresenceOrigin::Unresolved,
-        ),
+        None => (ApplicationPresence::Unknown, ApplicationPresenceOrigin::Unresolved),
     };
     snapshot(
         selected,
@@ -443,9 +351,7 @@ fn snapshot(
 ) -> ApplicationPresenceSnapshot {
     let shows = matches!(
         presence,
-        ApplicationPresence::Foreground
-            | ApplicationPresence::Visible
-            | ApplicationPresence::Obscured
+        ApplicationPresence::Foreground | ApplicationPresence::Visible | ApplicationPresence::Obscured
     );
     ApplicationPresenceSnapshot {
         target_application_id: Some(target_application_id.to_owned()),
@@ -464,11 +370,7 @@ fn snapshot(
 }
 
 fn hint_from(observation: &ApplicationContextObservation) -> Option<ApplicationPresenceHint> {
-    let ApplicationContextEvidence::Foreground {
-        application_id,
-        instance_id,
-    } = &observation.evidence
-    else {
+    let ApplicationContextEvidence::Foreground { application_id, instance_id } = &observation.evidence else {
         return None;
     };
     Some(ApplicationPresenceHint {

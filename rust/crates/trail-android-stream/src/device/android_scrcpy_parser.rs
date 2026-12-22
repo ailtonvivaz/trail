@@ -117,7 +117,8 @@ impl AndroidScrcpyParser {
                         header.advance(4);
                         let width = i64::from(header.get_u32());
                         let height = i64::from(header.get_u32());
-                        events.push(AndroidScrcpyParserEvent::Session(AndroidScrcpySessionGeometry::new(width, height)?));
+                        events
+                            .push(AndroidScrcpyParserEvent::Session(AndroidScrcpySessionGeometry::new(width, height)?));
                         continue;
                     }
                     let flagged_timestamp = header.get_u64();

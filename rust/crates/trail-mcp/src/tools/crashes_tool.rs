@@ -34,18 +34,9 @@ pub(crate) fn get_crash() -> Tool {
 fn crash_schema() -> Value {
     schema::object(
         &[
-            (
-                "application",
-                schema::object(
-                    &[("build", schema::string()), ("version", schema::string())],
-                    &[],
-                ),
-            ),
+            ("application", schema::object(&[("build", schema::string()), ("version", schema::string())], &[])),
             ("applicationId", schema::string()),
-            (
-                "completeness",
-                schema::enumeration(&["provisional", "complete"]),
-            ),
+            ("completeness", schema::enumeration(&["provisional", "complete"])),
             ("deviceId", schema::string()),
             ("discovery", schema::enumeration(&["live", "history"])),
             ("exception", exception_schema()),
@@ -66,28 +57,12 @@ fn crash_schema() -> Value {
             ),
             ("message", schema::string()),
             ("occurredAt", schema::string()),
-            (
-                "pendingReason",
-                schema::enumeration(&["awaiting_system_report", "system_report_not_found"]),
-            ),
+            ("pendingReason", schema::enumeration(&["awaiting_system_report", "system_report_not_found"])),
             ("pid", schema::integer()),
             ("processName", schema::string()),
-            (
-                "processRole",
-                schema::enumeration(&["application", "system"]),
-            ),
+            ("processRole", schema::enumeration(&["application", "system"])),
         ],
-        &[
-            "id",
-            "deviceId",
-            "processName",
-            "processRole",
-            "discovery",
-            "kind",
-            "completeness",
-            "occurredAt",
-            "frames",
-        ],
+        &["id", "deviceId", "processName", "processRole", "discovery", "kind", "completeness", "occurredAt", "frames"],
     )
 }
 
@@ -127,18 +102,9 @@ fn crashes_schema() -> Value {
 fn report_schema() -> Value {
     schema::object(
         &[
-            (
-                "application",
-                schema::object(
-                    &[("build", schema::string()), ("version", schema::string())],
-                    &[],
-                ),
-            ),
+            ("application", schema::object(&[("build", schema::string()), ("version", schema::string())], &[])),
             ("applicationId", schema::string()),
-            (
-                "completeness",
-                schema::enumeration(&["provisional", "complete"]),
-            ),
+            ("completeness", schema::enumeration(&["provisional", "complete"])),
             (
                 "crashedThread",
                 schema::object(
@@ -185,16 +151,10 @@ fn report_schema() -> Value {
             ("message", schema::string()),
             ("occurredAt", schema::string()),
             ("osVersion", schema::string()),
-            (
-                "pendingReason",
-                schema::enumeration(&["awaiting_system_report", "system_report_not_found"]),
-            ),
+            ("pendingReason", schema::enumeration(&["awaiting_system_report", "system_report_not_found"])),
             ("pid", schema::integer()),
             ("processName", schema::string()),
-            (
-                "processRole",
-                schema::enumeration(&["application", "system"]),
-            ),
+            ("processRole", schema::enumeration(&["application", "system"])),
             (
                 "sources",
                 schema::array(schema::object(
@@ -221,16 +181,6 @@ fn report_schema() -> Value {
             ),
             ("systemReportId", schema::string()),
         ],
-        &[
-            "id",
-            "deviceId",
-            "processName",
-            "processRole",
-            "discovery",
-            "kind",
-            "completeness",
-            "occurredAt",
-            "sources",
-        ],
+        &["id", "deviceId", "processName", "processRole", "discovery", "kind", "completeness", "occurredAt", "sources"],
     )
 }

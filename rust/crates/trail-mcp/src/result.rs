@@ -123,11 +123,7 @@ pub struct TrailMcpErrorPayload {
     pub message: String,
     pub retryable: bool,
     /// What the user decided in the client before the call failed.
-    #[serde(
-        rename = "userDecision",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "userDecision", default, skip_serializing_if = "Option::is_none")]
     pub user_decision: Option<String>,
 }
 
@@ -186,11 +182,7 @@ impl From<TrailClientError> for ToolFailure {
     }
 }
 
-pub fn success(
-    text: &str,
-    output: Value,
-    additional_content: Vec<Content>,
-) -> Result<CallToolResult, ToolFailure> {
+pub fn success(text: &str, output: Value, additional_content: Vec<Content>) -> Result<CallToolResult, ToolFailure> {
     let structured_bytes = output.to_string().len();
     if structured_bytes > MAXIMUM_STRUCTURED_CONTENT_BYTES {
         return Err(ToolFailure::ResponseLimit {
@@ -199,16 +191,9 @@ pub fn success(
             maximum_bytes: MAXIMUM_STRUCTURED_CONTENT_BYTES,
         });
     }
-    let mut content = vec![Content::Text {
-        text: summary_line(text),
-    }];
+    let mut content = vec![Content::Text { text: summary_line(text) }];
     content.extend(additional_content);
-    Ok(CallToolResult {
-        content,
-        structured_content: Some(output),
-        is_error: Some(false),
-        meta: None,
-    })
+    Ok(CallToolResult { content, structured_content: Some(output), is_error: Some(false), meta: None })
 }
 
 pub fn image(
@@ -236,11 +221,7 @@ pub fn image(
 pub fn failure(error: &ToolFailure, tool_name: &str) -> CallToolResult {
     let tool = ("tool", LogValue::private(tool_name));
     let payload = match error {
-        ToolFailure::ResponseLimit {
-            kind,
-            actual_bytes,
-            maximum_bytes,
-        } => {
+        ToolFailure::ResponseLimit { kind, actual_bytes, maximum_bytes } => {
             LOG.debug(
                 "Trail MCP response exceeded its protocol budget",
                 &[
@@ -267,44 +248,24 @@ pub fn failure(error: &ToolFailure, tool_name: &str) -> CallToolResult {
             );
             let mut payload = TrailMcpErrorPayload::new(
                 error.code.as_str(),
-                agent_guidance(error)
-                    .unwrap_or_else(|| PUBLIC_OPERATION_FAILURE_MESSAGE.to_owned()),
+                agent_guidance(error).unwrap_or_else(|| PUBLIC_OPERATION_FAILURE_MESSAGE.to_owned()),
                 error.retryable,
             );
-            payload.causes = error
-                .causes
-                .iter()
-                .map(|code| code.as_str().to_owned())
-                .collect();
+            payload.causes = error.causes.iter().map(|code| code.as_str().to_owned()).collect();
             payload.details = agent_details(error);
             payload
         }
         ToolFailure::Arguments(error) => {
             LOG.debug("Trail MCP rejected tool arguments", &[tool]);
-            TrailMcpErrorPayload::new(
-                TrailClientErrorCode::InvalidArgument.as_str(),
-                error.message.clone(),
-                false,
-            )
+            TrailMcpErrorPayload::new(TrailClientErrorCode::InvalidArgument.as_str(), error.message.clone(), false)
         }
         ToolFailure::Cancelled => {
             LOG.debug("Trail MCP tool call was cancelled", &[tool]);
-            TrailMcpErrorPayload::new(
-                TrailClientErrorCode::Cancelled.as_str(),
-                "Trail tool call was cancelled.",
-                false,
-            )
+            TrailMcpErrorPayload::new(TrailClientErrorCode::Cancelled.as_str(), "Trail tool call was cancelled.", false)
         }
         ToolFailure::Unexpected(error_type) => {
-            LOG.debug(
-                "Unexpected Trail MCP tool failure",
-                &[tool, ("error.type", LogValue::public(*error_type))],
-            );
-            TrailMcpErrorPayload::new(
-                TrailClientErrorCode::Internal.as_str(),
-                PUBLIC_OPERATION_FAILURE_MESSAGE,
-                false,
-            )
+            LOG.debug("Unexpected Trail MCP tool failure", &[tool, ("error.type", LogValue::public(*error_type))]);
+            TrailMcpErrorPayload::new(TrailClientErrorCode::Internal.as_str(), PUBLIC_OPERATION_FAILURE_MESSAGE, false)
         }
     };
     error_result(&payload)
@@ -330,12 +291,8 @@ pub fn agent_details(error: &TrailClientError) -> Option<BTreeMap<String, String
             values.push(&detail.value);
         }
     }
-    (!allowed.is_empty()).then(|| {
-        allowed
-            .into_iter()
-            .map(|(key, values)| (key.to_owned(), values.join(", ")))
-            .collect()
-    })
+    (!allowed.is_empty())
+        .then(|| allowed.into_iter().map(|(key, values)| (key.to_owned(), values.join(", "))).collect())
 }
 
 /// The 8-4-4-4-12 hexadecimal form of a UUID.
@@ -350,9 +307,7 @@ fn is_uuid(text: &str) -> bool {
 /// The summary as one line within [`MAXIMUM_SUMMARY_BYTES`].
 pub fn summary_line(text: &str) -> String {
     let line = text
-        .split([
-            '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
-        ])
+        .split(['\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'])
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" ");
@@ -371,9 +326,7 @@ pub fn summary_line(text: &str) -> String {
 
 pub fn error_result(payload: &TrailMcpErrorPayload) -> CallToolResult {
     CallToolResult {
-        content: vec![Content::Text {
-            text: error_text(payload),
-        }],
+        content: vec![Content::Text { text: error_text(payload) }],
         structured_content: None,
         is_error: Some(true),
         meta: None,
@@ -384,10 +337,7 @@ pub fn error_text(payload: &TrailMcpErrorPayload) -> String {
     match serde_json::to_string(payload) {
         Ok(text) => text,
         Err(error) => {
-            LOG.debug(
-                "Could not encode a tool failure",
-                &[("error", LogValue::error(&error))],
-            );
+            LOG.debug("Could not encode a tool failure", &[("error", LogValue::error(&error))]);
             r#"{"code":"internal","message":"Trail could not complete the tool call.","retryable":false}"#.to_owned()
         }
     }
@@ -404,10 +354,7 @@ pub fn noting_user_decision(note: &str, result: CallToolResult) -> CallToolResul
             error_result(&payload)
         }
         Err(error) => {
-            LOG.debug(
-                "Result text is not a Trail failure",
-                &[("error", LogValue::error(&error))],
-            );
+            LOG.debug("Result text is not a Trail failure", &[("error", LogValue::error(&error))]);
             result
         }
     }

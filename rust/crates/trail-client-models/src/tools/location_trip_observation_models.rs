@@ -35,11 +35,7 @@ impl LocationTripFollow {
         F: Fn() -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<(), TrailClientError>> + Send + 'static,
     {
-        Self {
-            opened,
-            events,
-            close: Box::new(move || Box::pin(close())),
-        }
+        Self { opened, events, close: Box::new(move || Box::pin(close())) }
     }
 
     pub async fn close(&self) -> Result<(), TrailClientError> {
@@ -49,9 +45,6 @@ impl LocationTripFollow {
 
 impl std::fmt::Debug for LocationTripFollow {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("LocationTripFollow")
-            .field("opened", &self.opened)
-            .finish_non_exhaustive()
+        formatter.debug_struct("LocationTripFollow").field("opened", &self.opened).finish_non_exhaustive()
     }
 }

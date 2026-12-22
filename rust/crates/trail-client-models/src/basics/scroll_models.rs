@@ -3,9 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    ElementQuery, ElementWaitCondition, ElementWaitOutcome, ElementWaitUntil, PerceptionSnapshot,
-    ResponseMetadata, ScreenReaderExpectation, ScreenReaderState, SynchronizationLimits,
-    TrailClientError, TrailClientErrorCode, TrailErrorDetail,
+    ElementQuery, ElementWaitCondition, ElementWaitOutcome, ElementWaitUntil, PerceptionSnapshot, ResponseMetadata,
+    ScreenReaderExpectation, ScreenReaderState, SynchronizationLimits, TrailClientError, TrailClientErrorCode,
+    TrailErrorDetail,
 };
 
 crate::wire_enum! {
@@ -93,26 +93,18 @@ impl Default for ScrollOptions {
 
 impl ScrollRequest {
     pub fn new(options: ScrollOptions) -> Result<Self, TrailClientError> {
-        let invalid =
-            |message: String| TrailClientError::new(TrailClientErrorCode::InvalidArgument, message);
-        if options.until.as_ref().map(|condition| condition.until)
-            == Some(ElementWaitUntil::Disappears)
-        {
+        let invalid = |message: String| TrailClientError::new(TrailClientErrorCode::InvalidArgument, message);
+        if options.until.as_ref().map(|condition| condition.until) == Some(ElementWaitUntil::Disappears) {
             return Err(invalid(
                 "A scroll brings an element in: use appears, actionable or hasText (wait for disappears instead)."
                     .to_owned(),
             ));
         }
         if !(1..=ScrollLimits::MAXIMUM_SWIPES).contains(&options.max_swipes) {
-            return Err(invalid(format!(
-                "maxSwipes must be in 1...{}.",
-                ScrollLimits::MAXIMUM_SWIPES
-            ))
-            .with_details(vec![TrailErrorDetail::new("field", "maxSwipes")]));
+            return Err(invalid(format!("maxSwipes must be in 1...{}.", ScrollLimits::MAXIMUM_SWIPES))
+                .with_details(vec![TrailErrorDetail::new("field", "maxSwipes")]));
         }
-        if !(1..=SynchronizationLimits::MAXIMUM_TIMEOUT_MILLISECONDS)
-            .contains(&options.timeout_milliseconds)
-        {
+        if !(1..=SynchronizationLimits::MAXIMUM_TIMEOUT_MILLISECONDS).contains(&options.timeout_milliseconds) {
             return Err(invalid(format!(
                 "The scroll timeout must be in 1...{} milliseconds.",
                 SynchronizationLimits::MAXIMUM_TIMEOUT_MILLISECONDS

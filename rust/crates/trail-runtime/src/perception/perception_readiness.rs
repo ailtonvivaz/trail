@@ -23,10 +23,7 @@ pub struct PerceptionReadinessClassifier;
 impl PerceptionReadinessClassifier {
     /// Precedence: `transitioning` > `loading` > `blank` > `ready` (a lone spinner is loading,
     /// though it carries no text).
-    pub fn readiness(
-        elements: &[PerceptionElement],
-        geometry: &ScreenGeometry,
-    ) -> PerceptionReadiness {
+    pub fn readiness(elements: &[PerceptionElement], geometry: &ScreenGeometry) -> PerceptionReadiness {
         let viewport = &geometry.viewport_in_screen_points;
         if is_transitioning(elements, viewport) {
             PerceptionReadiness::Transitioning
@@ -51,9 +48,7 @@ fn carries_content(element: &PerceptionElement) -> bool {
     if is_structural(element.role) {
         return labelled;
     }
-    labelled
-        || has_text(element.accessibility_identifier.as_deref())
-        || has_text(element.placeholder.as_deref())
+    labelled || has_text(element.accessibility_identifier.as_deref()) || has_text(element.placeholder.as_deref())
 }
 
 fn is_loading(element: &PerceptionElement, viewport: &ScreenRect) -> bool {
@@ -66,9 +61,7 @@ fn is_loading(element: &PerceptionElement, viewport: &ScreenRect) -> bool {
 }
 
 fn shows_progress(value: Option<&str>) -> bool {
-    value
-        .map(trimmed)
-        .is_some_and(|v| !v.is_empty() && v != "0" && v != "1")
+    value.map(trimmed).is_some_and(|v| !v.is_empty() && v != "0" && v != "1")
 }
 
 /// A node whose left edge is past the screen's left edge while part of it shows, laid over a node
@@ -125,10 +118,7 @@ fn parent_indices(elements: &[PerceptionElement]) -> Vec<Option<usize>> {
     let mut stack: Vec<usize> = Vec::new();
     let mut parents = Vec::with_capacity(elements.len());
     for (index, element) in elements.iter().enumerate() {
-        while stack
-            .last()
-            .is_some_and(|&last| elements[last].depth >= element.depth)
-        {
+        while stack.last().is_some_and(|&last| elements[last].depth >= element.depth) {
             stack.pop();
         }
         parents.push(stack.last().copied());

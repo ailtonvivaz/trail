@@ -85,19 +85,14 @@ impl AccessibilityTreeOptions {
         layers: HashSet<AccessibilityTreeLayer>,
     ) -> TrailResult<Self> {
         if let Some(application_id) = &application_id
-            && (application_id.is_empty()
-                || application_id.len() > perception_limits::MAXIMUM_APPLICATION_ID_BYTES)
+            && (application_id.is_empty() || application_id.len() > perception_limits::MAXIMUM_APPLICATION_ID_BYTES)
         {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,
                 "Accessibility tree application filter must be a non-empty identifier.",
             ));
         }
-        Ok(Self {
-            detail,
-            application_id,
-            layers,
-        })
+        Ok(Self { detail, application_id, layers })
     }
 
     /// `detail=standard`, the lean default: no keyboard, nothing off screen, no system chrome.
@@ -312,11 +307,7 @@ pub struct AccessibilityTreeDocument {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub truncation: Option<String>,
     /// Trail screen geometry, `detail=full` only (Desktop overlays need origin and orientation).
-    #[serde(
-        default,
-        deserialize_with = "wire::optional_geometry",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "wire::optional_geometry", skip_serializing_if = "Option::is_none")]
     pub geometry: Option<ScreenGeometry>,
     pub elements: Vec<AccessibilityTreeElement>,
 }

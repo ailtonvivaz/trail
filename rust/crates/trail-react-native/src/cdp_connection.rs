@@ -11,12 +11,12 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
+use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::http::header::ORIGIN;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
-use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use trail_base::{
     Buffering, ContinuousRuntimeClock, EventSender, EventStream, OnDrop, OwnedTask, SharedClock, event_stream,
@@ -59,10 +59,15 @@ pub trait CdpTransport: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum CdpError {
     /// The target answered with a CDP error (e.g. `Unsupported method`).
-    Remote { code: i64, message: String },
+    Remote {
+        code: i64,
+        message: String,
+    },
     /// The socket closed before an answer arrived (app killed, Metro restarted, origin rejected).
     Closed(String),
-    TimedOut { method: String },
+    TimedOut {
+        method: String,
+    },
     Malformed(String),
 }
 
@@ -256,7 +261,8 @@ impl CdpConnection {
     fn start_receiving(&self) {
         let mut state = self.0.lock();
         if state.receive_task.is_none() {
-            state.receive_task = Some(OwnedTask::spawn(receive_loop(Arc::downgrade(&self.0), self.0.transport.clone())));
+            state.receive_task =
+                Some(OwnedTask::spawn(receive_loop(Arc::downgrade(&self.0), self.0.transport.clone())));
         }
     }
 }

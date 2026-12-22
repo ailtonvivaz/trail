@@ -4,6 +4,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
+use trail_android::AndroidRunningInstance;
 use trail_android::command::*;
 use trail_android::emulator::avd::*;
 use trail_android::emulator::discovery::*;
@@ -11,7 +12,6 @@ use trail_android::emulator::endpoint::*;
 use trail_android::emulator::profiles::*;
 use trail_android::emulator::resolver::*;
 use trail_android::tooling::*;
-use trail_android::AndroidRunningInstance;
 use trail_base::{DeviceEnvironment, DeviceId, DeviceNamespace, DevicePlatform, TrailError, TrailErrorCode};
 use trail_device::{DeviceDescriptor, DeviceObservedState, SessionReadiness};
 
@@ -118,10 +118,7 @@ fn device_ids_keep_the_unreserved_set_and_escape_everything_else() {
     let id = DeviceId::new(DeviceNamespace::AndroidEmulator, "Pixel 9 (é)~_.-").unwrap();
     assert_eq!(id.as_str(), "android-emulator:Pixel%209%20%28%C3%A9%29~_.-");
     let parsed = DeviceId::parse(id.as_str()).unwrap();
-    assert_eq!(
-        (parsed.namespace(), parsed.native_identifier()),
-        (DeviceNamespace::AndroidEmulator, "Pixel 9 (é)~_.-")
-    );
+    assert_eq!((parsed.namespace(), parsed.native_identifier()), (DeviceNamespace::AndroidEmulator, "Pixel 9 (é)~_.-"));
     for invalid in ["android-emulator:a%2f", "android-emulator:a%41", "android-emulator:a b", "nope:a", "plain"] {
         assert_eq!(DeviceId::parse(invalid).unwrap_err().code, TrailErrorCode::InvalidArgument, "{invalid}");
     }
@@ -369,9 +366,8 @@ fn avd_installation_reads_the_ini_path_and_falls_back_to_the_avd_folder() {
     let ini = |path: &Path| {
         path.ends_with("Moved.ini").then(|| "avd.ini.encoding=UTF-8\npath=/elsewhere/Moved.avd\n".to_owned())
     };
-    let installed = |name: &str, existing: &str| {
-        is_installed_with(name, directory, &|path| path == Path::new(existing), &ini)
-    };
+    let installed =
+        |name: &str, existing: &str| is_installed_with(name, directory, &|path| path == Path::new(existing), &ini);
     assert!(installed("Moved", "/elsewhere/Moved.avd/config.ini"));
     assert!(installed("Plain", "/avd/Plain.avd/config.ini"));
     assert!(!is_installed_with("Gone", directory, &|_| false, &ini));
@@ -511,8 +507,7 @@ async fn two_live_serials_for_the_same_avd_are_device_ambiguous() {
 
 #[tokio::test]
 async fn a_changed_kernel_boot_identity_rejects_a_stale_expected_fence() {
-    let error =
-        resolver(ready()).resolve(&device(), Some("11111111-2222-4333-8444-555555555555")).await.unwrap_err();
+    let error = resolver(ready()).resolve(&device(), Some("11111111-2222-4333-8444-555555555555")).await.unwrap_err();
     assert_eq!(error.code, TrailErrorCode::DeviceChanged);
 }
 

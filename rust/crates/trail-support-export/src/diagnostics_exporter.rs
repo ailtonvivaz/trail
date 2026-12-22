@@ -475,13 +475,19 @@ impl DiagnosticsExporter {
     async fn collect_unified_log(&self, staging: &Path) -> DiagnosticsSection {
         let file = staging.join("oslog.txt");
         let predicate = format!("subsystem == \"{SUBSYSTEM}\"");
-        let arguments =
-            ["show", "--last", UNIFIED_LOG_WINDOW, "--style", "compact", "--info", "--debug", "--predicate", &predicate];
-        let outcome = self
-            .environment
-            .commands
-            .run_to_file("/usr/bin/log", &arguments, Duration::from_secs(45), &file)
-            .await;
+        let arguments = [
+            "show",
+            "--last",
+            UNIFIED_LOG_WINDOW,
+            "--style",
+            "compact",
+            "--info",
+            "--debug",
+            "--predicate",
+            &predicate,
+        ];
+        let outcome =
+            self.environment.commands.run_to_file("/usr/bin/log", &arguments, Duration::from_secs(45), &file).await;
         let size = match fs::metadata(&file) {
             Ok(metadata) => metadata.len(),
             // `log show` could not even start: there is no file.
@@ -703,7 +709,7 @@ pub(crate) fn not_running_sections() -> impl Iterator<Item = DiagnosticsSection>
 
 /// The Trail process a crash report's file name starts with.
 pub(crate) fn crash_process(name: &str) -> Option<&'static str> {
-    CRASH_PROCESSES.into_iter().find(|process| {
-        name.strip_prefix(process).is_some_and(|rest| rest.starts_with('-') || rest.starts_with('_'))
-    })
+    CRASH_PROCESSES
+        .into_iter()
+        .find(|process| name.strip_prefix(process).is_some_and(|rest| rest.starts_with('-') || rest.starts_with('_')))
 }

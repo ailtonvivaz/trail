@@ -37,11 +37,7 @@ impl Default for WirelessOnPlugPolicy {
 impl WirelessOnPlugPolicy {
     pub fn new(is_enabled: bool) -> Self {
         Self {
-            state: Mutex::new(State {
-                is_enabled,
-                owned: HashSet::new(),
-                subscribers: ValueSubscribers::default(),
-            }),
+            state: Mutex::new(State { is_enabled, owned: HashSet::new(), subscribers: ValueSubscribers::default() }),
             ownership: ChangeSignal::new(),
         }
     }

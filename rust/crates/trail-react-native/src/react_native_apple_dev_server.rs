@@ -60,9 +60,7 @@ fn newest_port(recently_opened: &Dictionary) -> Option<u16> {
         let port = parts.port.unwrap_or(if parts.scheme == "https" { 443 } else { 80 });
         let timestamp = entry
             .and_then(|entry| entry.get("timestamp"))
-            .and_then(|value| {
-                value.as_real().or_else(|| value.as_signed_integer().map(|number| number as f64))
-            })
+            .and_then(|value| value.as_real().or_else(|| value.as_signed_integer().map(|number| number as f64)))
             .unwrap_or(0.0);
         if newest.is_none_or(|(latest, _)| timestamp > latest) {
             newest = Some((timestamp, port));

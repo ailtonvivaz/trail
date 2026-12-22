@@ -33,11 +33,7 @@ impl DigitizerContactIdentifiers {
     /// The contact identifier of `finger` in the frame sent at `now`. One that lifts keeps its
     /// identifier for this frame and frees it after.
     pub fn identifier(&mut self, finger: u8, touching: bool, now: u64) -> u8 {
-        let identifier = self
-            .assigned
-            .get(&finger)
-            .copied()
-            .unwrap_or_else(|| self.available(now));
+        let identifier = self.assigned.get(&finger).copied().unwrap_or_else(|| self.available(now));
         if touching {
             self.assigned.insert(finger, identifier);
         } else {
@@ -58,13 +54,11 @@ impl DigitizerContactIdentifiers {
     /// The lowest identifier free and rested at `now`; when every free one lifted too recently, the
     /// one that lifted longest ago.
     fn available(&self, now: u64) -> u8 {
-        let free = || {
-            DIGITIZER_CONTACT_RANGE.filter(|id| !self.assigned.values().any(|used| used == id))
-        };
+        let free = || DIGITIZER_CONTACT_RANGE.filter(|id| !self.assigned.values().any(|used| used == id));
         let rested = free().find(|id| {
-            self.lifted_at.get(id).is_none_or(|&lifted| {
-                now.saturating_sub(lifted) >= DIGITIZER_CONTACT_REST_NANOSECONDS
-            })
+            self.lifted_at
+                .get(id)
+                .is_none_or(|&lifted| now.saturating_sub(lifted) >= DIGITIZER_CONTACT_REST_NANOSECONDS)
         });
         // A report carries at most five contacts, so some identifier is always free.
         rested

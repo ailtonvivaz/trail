@@ -40,31 +40,13 @@ impl ScreenVideoStillness {
     }
 
     /// Interleaved samples, full scale ±1, whose first frame is at `start_nanoseconds`.
-    pub fn measure_sound(
-        &self,
-        samples: &[f32],
-        channels: usize,
-        sample_rate: u32,
-        start_nanoseconds: u64,
-    ) {
-        self.with(|s| {
-            s.sound
-                .measure(samples, channels, sample_rate, start_nanoseconds)
-        });
+    pub fn measure_sound(&self, samples: &[f32], channels: usize, sample_rate: u32, start_nanoseconds: u64) {
+        self.with(|s| s.sound.measure(samples, channels, sample_rate, start_nanoseconds));
     }
 
     /// Interleaved 16-bit samples whose first frame is at `start_nanoseconds`.
-    pub fn measure_sound_pcm16(
-        &self,
-        samples: &[i16],
-        channels: usize,
-        sample_rate: u32,
-        start_nanoseconds: u64,
-    ) {
-        self.with(|s| {
-            s.sound
-                .measure_pcm16(samples, channels, sample_rate, start_nanoseconds)
-        });
+    pub fn measure_sound_pcm16(&self, samples: &[i16], channels: usize, sample_rate: u32, start_nanoseconds: u64) {
+        self.with(|s| s.sound.measure_pcm16(samples, channels, sample_rate, start_nanoseconds));
     }
 
     /// Sound that was recorded but could not be measured.
@@ -74,11 +56,7 @@ impl ScreenVideoStillness {
 
     /// The still stretches of the stopped video. `sound` is what the writer reported: time it lost
     /// counts as sound, and a loss list it had to cut short leaves no stretch to trust.
-    pub fn stretches(
-        &self,
-        duration_nanoseconds: u64,
-        sound: &ScreenVideoSound,
-    ) -> Vec<ScreenVideoStretch> {
+    pub fn stretches(&self, duration_nanoseconds: u64, sound: &ScreenVideoSound) -> Vec<ScreenVideoStretch> {
         self.with(|state| {
             let mut meter = state.sound.clone();
             if let ScreenVideoSound::Recorded(track) = sound {
@@ -86,9 +64,7 @@ impl ScreenVideoStillness {
                     return Vec::new();
                 }
                 for gap in track.gaps.iter().flatten() {
-                    let end = gap
-                        .start_nanoseconds
-                        .saturating_add(gap.duration_nanoseconds);
+                    let end = gap.start_nanoseconds.saturating_add(gap.duration_nanoseconds);
                     meter.mark_unknown(gap.start_nanoseconds..end);
                 }
             }

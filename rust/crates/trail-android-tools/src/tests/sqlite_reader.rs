@@ -88,8 +88,7 @@ fn rk_storage_is_read_as_key_value_data() {
         panic!("expected key-value App Data");
     };
     assert!(!truncated);
-    let entries: Vec<String> =
-        groups[0].entries.iter().map(|entry| format!("{}={}", entry.key, entry.value)).collect();
+    let entries: Vec<String> = groups[0].entries.iter().map(|entry| format!("{}={}", entry.key, entry.value)).collect();
     assert_eq!(entries, ["flag=true", "user={\"id\":1}"]);
 }
 

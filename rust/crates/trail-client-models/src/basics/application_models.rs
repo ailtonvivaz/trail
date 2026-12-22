@@ -24,10 +24,7 @@ pub struct InstalledApplication {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ApplicationList {
     pub applications: Vec<InstalledApplication>,
-    #[serde(
-        rename = "selectedApplicationID",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "selectedApplicationID", skip_serializing_if = "Option::is_none")]
     pub selected_application_id: Option<String>,
     pub metadata: ResponseMetadata,
 }
@@ -59,10 +56,7 @@ pub struct ApplicationOperationReceipt {
     pub device_id: String,
     #[serde(rename = "applicationID", skip_serializing_if = "Option::is_none")]
     pub application_id: Option<String>,
-    #[serde(
-        rename = "selectedApplicationID",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "selectedApplicationID", skip_serializing_if = "Option::is_none")]
     pub selected_application_id: Option<String>,
     #[serde(rename = "sessionID")]
     pub session_id: String,

@@ -103,7 +103,8 @@ impl AndroidLogBackfillParser {
             return entry(log);
         }
         if let Some((level, tag, message)) = Self::parse_brief(line) {
-            if message.len() > LogBackfillLimits::MAXIMUM_MESSAGE_BYTES || tag.len() > LogBackfillLimits::MAXIMUM_TAG_BYTES
+            if message.len() > LogBackfillLimits::MAXIMUM_MESSAGE_BYTES
+                || tag.len() > LogBackfillLimits::MAXIMUM_TAG_BYTES
             {
                 return AndroidLogFollowLine::Oversized;
             }
@@ -201,8 +202,7 @@ impl AndroidLogBackfillParser {
 
     fn severity_of_message(message: &str) -> LogSeverity {
         let lower = message.to_lowercase();
-        let words: Vec<&str> =
-            lower.split(|c: char| !c.is_alphabetic()).filter(|word| !word.is_empty()).collect();
+        let words: Vec<&str> = lower.split(|c: char| !c.is_alphabetic()).filter(|word| !word.is_empty()).collect();
         let has = |any: &[&str]| words.iter().any(|word| any.contains(word));
         if has(&["error", "fault", "fatal", "exception"]) {
             LogSeverity::Error

@@ -51,4 +51,3 @@ impl DeviceDisconnectCommand {
             .parses::<Self>()
     }
 }
-

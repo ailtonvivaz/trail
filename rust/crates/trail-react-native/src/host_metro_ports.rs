@@ -76,9 +76,7 @@ impl HostMetroPorts {
     pub fn candidates(&self) -> Vec<MetroEndpoint> {
         let default = crate::ReactNativeDefaults::metro().port;
         let mut ports = vec![default];
-        ports.extend(
-            self.listening_ports(&Self::SERVER_PROCESS_NAMES).into_iter().filter(|port| *port != default),
-        );
+        ports.extend(self.listening_ports(&Self::SERVER_PROCESS_NAMES).into_iter().filter(|port| *port != default));
         ports.into_iter().map(MetroEndpoint::new).collect()
     }
 

@@ -77,10 +77,7 @@ pub trait DeviceDisconnection: Sized {
     /// Why a physical device whose generation's transport is gone cannot be used now, from the
     /// adapter's diagnostic: disconnected, or still connected but not usable (no longer trusted, OS
     /// unsupported), which reconnecting does not fix.
-    fn physical_device_unavailable(
-        device_id: &DeviceId,
-        diagnostic: Option<&SafeDiagnostic>,
-    ) -> Self;
+    fn physical_device_unavailable(device_id: &DeviceId, diagnostic: Option<&SafeDiagnostic>) -> Self;
 }
 
 impl DeviceLockErrors for TrailError {
@@ -114,17 +111,13 @@ impl DeviceDisconnection for TrailError {
             "The device was disconnected. Reconnect it (cable or Wi‑Fi), then retry.",
         )
         .retryable(true)
-        .detail(
-            "reason",
-            PhysicalDeviceDiagnostic::DeviceDisconnected.as_str(),
-        )
+        .detail("reason", PhysicalDeviceDiagnostic::DeviceDisconnected.as_str())
         .detail("deviceId", device_id.as_str())
     }
 
     fn is_device_disconnection(&self) -> bool {
         self.details.iter().any(|detail| {
-            detail.key == "reason"
-                && detail.value == PhysicalDeviceDiagnostic::DeviceDisconnected.as_str()
+            detail.key == "reason" && detail.value == PhysicalDeviceDiagnostic::DeviceDisconnected.as_str()
         })
     }
 
@@ -136,25 +129,15 @@ impl DeviceDisconnection for TrailError {
             TrailErrorCode::ActionOutcomeUnknown,
             "The device was disconnected while the action ran; whether it took effect is unknown. Reconnect it and read the screen before repeating the action.",
         );
-        error.details = self
-            .details
-            .iter()
-            .filter(|detail| detail.key != "reason" && detail.key != "deviceId")
-            .cloned()
-            .collect();
+        error.details =
+            self.details.iter().filter(|detail| detail.key != "reason" && detail.key != "deviceId").cloned().collect();
         error.causes = self.causes.clone();
         error
-            .detail(
-                "reason",
-                PhysicalDeviceDiagnostic::DeviceDisconnected.as_str(),
-            )
+            .detail("reason", PhysicalDeviceDiagnostic::DeviceDisconnected.as_str())
             .detail("deviceId", device_id.as_str())
     }
 
-    fn physical_device_unavailable(
-        device_id: &DeviceId,
-        diagnostic: Option<&SafeDiagnostic>,
-    ) -> Self {
+    fn physical_device_unavailable(device_id: &DeviceId, diagnostic: Option<&SafeDiagnostic>) -> Self {
         let Some(diagnostic) = diagnostic.filter(|diagnostic| {
             diagnostic.code != PhysicalDeviceDiagnostic::DeviceDisconnected.as_str()
                 && diagnostic.code != PhysicalDeviceDiagnostic::LocalNetworkDenied.as_str()
@@ -165,9 +148,6 @@ impl DeviceDisconnection for TrailError {
             .retryable(true)
             .detail("reason", &diagnostic.code)
             .detail("deviceId", device_id.as_str());
-        diagnostic
-            .fields
-            .iter()
-            .fold(error, |error, field| error.detail(&field.key, &field.value))
+        diagnostic.fields.iter().fold(error, |error, field| error.detail(&field.key, &field.value))
     }
 }

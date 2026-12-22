@@ -38,16 +38,8 @@ pub struct HostPlatformSetup {
 }
 
 impl HostPlatformSetup {
-    pub fn new(
-        adapter_id: impl Into<String>,
-        platform: DevicePlatform,
-        reason: HostPlatformSetupReason,
-    ) -> Self {
-        Self {
-            adapter_id: adapter_id.into(),
-            platform,
-            reason,
-        }
+    pub fn new(adapter_id: impl Into<String>, platform: DevicePlatform, reason: HostPlatformSetupReason) -> Self {
+        Self { adapter_id: adapter_id.into(), platform, reason }
     }
 
     pub fn diagnostic(&self) -> SafeDiagnostic {

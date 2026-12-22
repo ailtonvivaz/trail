@@ -17,10 +17,7 @@ pub struct Sha256DeviceReferenceDigest;
 
 impl DeviceReferenceDigest for Sha256DeviceReferenceDigest {
     fn digest(&self, canonical_device_id: &str) -> String {
-        Sha256::digest(canonical_device_id.as_bytes())
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect()
+        Sha256::digest(canonical_device_id.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
     }
 }
 
@@ -46,11 +43,7 @@ pub struct DeviceReferenceCatalog<D = Sha256DeviceReferenceDigest> {
 
 impl Default for DeviceReferenceCatalog {
     fn default() -> Self {
-        Self::new(
-            Self::DEFAULT_DISPLAY_LENGTH,
-            Self::MINIMUM_ACCEPTED_LENGTH,
-            Sha256DeviceReferenceDigest,
-        )
+        Self::new(Self::DEFAULT_DISPLAY_LENGTH, Self::MINIMUM_ACCEPTED_LENGTH, Sha256DeviceReferenceDigest)
     }
 }
 
@@ -67,11 +60,7 @@ impl<D: DeviceReferenceDigest> DeviceReferenceCatalog<D> {
     pub fn new(default_display_length: usize, minimum_accepted_length: usize, digester: D) -> Self {
         assert!(default_display_length >= minimum_accepted_length);
         assert!(minimum_accepted_length > 0);
-        Self {
-            default_display_length,
-            minimum_accepted_length,
-            digester,
-        }
+        Self { default_display_length, minimum_accepted_length, digester }
     }
 
     /// The display reference of every device in the inventory.
@@ -79,22 +68,14 @@ impl<D: DeviceReferenceDigest> DeviceReferenceCatalog<D> {
         &self,
         devices: impl IntoIterator<Item = &'a DeviceDescriptor>,
     ) -> TrailResult<BTreeMap<DeviceId, String>> {
-        let ids: BTreeSet<&DeviceId> = devices
-            .into_iter()
-            .map(|device| &device.device_id)
-            .collect();
+        let ids: BTreeSet<&DeviceId> = devices.into_iter().map(|device| &device.device_id).collect();
         let mut digests = BTreeMap::new();
         for id in ids {
             let raw = id.as_str();
             let digest = self.digester.digest(raw).to_lowercase();
-            if digest.len() < self.default_display_length
-                || !digest.bytes().all(is_lowercase_hexadecimal)
-            {
-                return Err(TrailError::new(
-                    TrailErrorCode::Internal,
-                    "The device reference digest is invalid.",
-                )
-                .detail("deviceId", raw));
+            if digest.len() < self.default_display_length || !digest.bytes().all(is_lowercase_hexadecimal) {
+                return Err(TrailError::new(TrailErrorCode::Internal, "The device reference digest is invalid.")
+                    .detail("deviceId", raw));
             }
             digests.insert(id.clone(), digest);
         }
@@ -102,9 +83,10 @@ impl<D: DeviceReferenceDigest> DeviceReferenceCatalog<D> {
         let mut references = BTreeMap::new();
         for (id, digest) in &digests {
             let mut length = self.default_display_length;
-            while digests.iter().any(|(other_id, other)| {
-                other_id != id && prefix(other, length) == prefix(digest, length)
-            }) {
+            while digests
+                .iter()
+                .any(|(other_id, other)| other_id != id && prefix(other, length) == prefix(digest, length))
+            {
                 length += 1;
                 if length > digest.len() {
                     return Err(TrailError::new(
@@ -130,16 +112,12 @@ impl<D: DeviceReferenceDigest> DeviceReferenceCatalog<D> {
             // A selector that names a known device that is not started (an unplugged phone, a
             // stopped simulator) says so, whatever form it takes, as a canonical ID already does.
             Err(missing)
-                if scope == DeviceSelectionScope::Started
-                    && missing.code == TrailErrorCode::DeviceNotFound =>
+                if scope == DeviceSelectionScope::Started && missing.code == TrailErrorCode::DeviceNotFound =>
             {
                 match self.find(selector, devices, DeviceSelectionScope::Discovered) {
                     Ok(known) => require_started(known, selector),
                     Err(other)
-                        if matches!(
-                            other.code,
-                            TrailErrorCode::DeviceNotFound | TrailErrorCode::DeviceAmbiguous
-                        ) =>
+                        if matches!(other.code, TrailErrorCode::DeviceNotFound | TrailErrorCode::DeviceAmbiguous) =>
                     {
                         Err(missing)
                     }
@@ -157,12 +135,9 @@ impl<D: DeviceReferenceDigest> DeviceReferenceCatalog<D> {
         scope: DeviceSelectionScope,
     ) -> TrailResult<&'a DeviceDescriptor> {
         if selector.is_empty() {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "The device selector is invalid.",
-            )
-            .detail("selector", selector)
-            .detail("reason", "empty"));
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "The device selector is invalid.")
+                .detail("selector", selector)
+                .detail("reason", "empty"));
         }
 
         // A resolved ID can outlive the device's presence, including while awaiting confirmation.
@@ -179,27 +154,19 @@ impl<D: DeviceReferenceDigest> DeviceReferenceCatalog<D> {
         let mut eligible: Vec<&DeviceDescriptor> = devices
             .iter()
             .filter(|device| {
-                scope == DeviceSelectionScope::Discovered
-                    || device.observed_state == DeviceObservedState::Started
+                scope == DeviceSelectionScope::Discovered || device.observed_state == DeviceObservedState::Started
             })
             .collect();
         sort_deterministically(&mut eligible);
         // Computed for every form, so an inventory with conflicting identities never resolves.
         self.references(eligible.iter().copied())?;
 
-        if selector.len() >= self.minimum_accepted_length
-            && selector.bytes().all(is_lowercase_hexadecimal)
-        {
+        if selector.len() >= self.minimum_accepted_length && selector.bytes().all(is_lowercase_hexadecimal) {
             // A display reference is a prefix of the digest, so the digest covers both.
             let matches: Vec<_> = eligible
                 .iter()
                 .copied()
-                .filter(|device| {
-                    self.digester
-                        .digest(device.device_id.as_str())
-                        .to_lowercase()
-                        .starts_with(selector)
-                })
+                .filter(|device| self.digester.digest(device.device_id.as_str()).to_lowercase().starts_with(selector))
                 .collect();
             if !matches.is_empty() {
                 return require_unique(matches, selector, "reference");
@@ -209,31 +176,22 @@ impl<D: DeviceReferenceDigest> DeviceReferenceCatalog<D> {
         let name_matches: Vec<_> = eligible
             .iter()
             .copied()
-            .filter(|device| {
-                crate::canonical_name(&device.name).eq(crate::canonical_name(selector))
-            })
+            .filter(|device| crate::canonical_name(&device.name).eq(crate::canonical_name(selector)))
             .collect();
         if !name_matches.is_empty() {
             return require_unique(name_matches, selector, "name");
         }
 
-        if let Some(platform) = [DevicePlatform::Ios, DevicePlatform::Android]
-            .into_iter()
-            .find(|platform| platform.as_str() == selector)
+        if let Some(platform) =
+            [DevicePlatform::Ios, DevicePlatform::Android].into_iter().find(|platform| platform.as_str() == selector)
         {
-            let matches = eligible
-                .into_iter()
-                .filter(|device| device.platform == platform)
-                .collect();
+            let matches = eligible.into_iter().filter(|device| device.platform == platform).collect();
             return require_unique(matches, selector, "platform");
         }
 
-        Err(TrailError::new(
-            TrailErrorCode::DeviceNotFound,
-            "The device selector did not match a started device.",
-        )
-        .detail("selector", selector)
-        .detail("candidateCount", "0"))
+        Err(TrailError::new(TrailErrorCode::DeviceNotFound, "The device selector did not match a started device.")
+            .detail("selector", selector)
+            .detail("candidateCount", "0"))
     }
 }
 
@@ -248,13 +206,12 @@ fn require_unique<'a>(
     kind: &str,
 ) -> TrailResult<&'a DeviceDescriptor> {
     match matches.as_slice() {
-        [] => Err(TrailError::new(
-            TrailErrorCode::DeviceNotFound,
-            "The device selector did not match a started device.",
-        )
-        .detail("selector", selector)
-        .detail("selectorKind", kind)
-        .detail("candidateCount", "0")),
+        [] => {
+            Err(TrailError::new(TrailErrorCode::DeviceNotFound, "The device selector did not match a started device.")
+                .detail("selector", selector)
+                .detail("selectorKind", kind)
+                .detail("candidateCount", "0"))
+        }
         [only] => Ok(only),
         several => {
             let error = TrailError::new(
@@ -264,27 +221,19 @@ fn require_unique<'a>(
             .detail("selector", selector)
             .detail("selectorKind", kind)
             .detail("candidateCount", several.len().to_string());
-            Err(several.iter().fold(error, |error, device| {
-                error.detail("candidate", device.device_id.as_str())
-            }))
+            Err(several.iter().fold(error, |error, device| error.detail("candidate", device.device_id.as_str())))
         }
     }
 }
 
-fn require_started<'a>(
-    device: &'a DeviceDescriptor,
-    selector: &str,
-) -> TrailResult<&'a DeviceDescriptor> {
+fn require_started<'a>(device: &'a DeviceDescriptor, selector: &str) -> TrailResult<&'a DeviceDescriptor> {
     if device.observed_state == DeviceObservedState::Started {
         return Ok(device);
     }
-    let error = TrailError::new(
-        TrailErrorCode::DeviceNotReady,
-        "The selected device is not started.",
-    )
-    .detail("selector", selector)
-    .detail("deviceId", device.device_id.as_str())
-    .detail("observedState", device.observed_state.as_str());
+    let error = TrailError::new(TrailErrorCode::DeviceNotReady, "The selected device is not started.")
+        .detail("selector", selector)
+        .detail("deviceId", device.device_id.as_str())
+        .detail("observedState", device.observed_state.as_str());
     Err(if device.presence == Some(DevicePresence::Disconnected) {
         error.detail("reason", "disconnected")
     } else {
@@ -348,22 +297,14 @@ mod tests {
 
     #[test]
     fn a_forced_collision_extends_display_references() {
-        let devices = [
-            device(IosSimulator, "one", "iPhone One", Started),
-            device(IosSimulator, "two", "iPhone Two", Started),
-        ];
+        let devices =
+            [device(IosSimulator, "one", "iPhone One", Started), device(IosSimulator, "two", "iPhone Two", Started)];
         let catalog = DeviceReferenceCatalog::new(
             8,
             4,
             FakeDigest(vec![
-                (
-                    devices[0].device_id.to_string(),
-                    format!("12345678a{}", "0".repeat(55)),
-                ),
-                (
-                    devices[1].device_id.to_string(),
-                    format!("12345678b{}", "0".repeat(55)),
-                ),
+                (devices[0].device_id.to_string(), format!("12345678a{}", "0".repeat(55))),
+                (devices[1].device_id.to_string(), format!("12345678b{}", "0".repeat(55))),
             ]),
         );
 
@@ -371,22 +312,15 @@ mod tests {
 
         assert_eq!(references[&id(IosSimulator, "one")], "12345678a");
         assert_eq!(references[&id(IosSimulator, "two")], "12345678b");
-        assert_eq!(
-            catalog.resolve("12345678a", &devices, DeviceSelectionScope::Started),
-            Ok(&devices[0])
-        );
-        let error = catalog
-            .resolve("1234", &devices, DeviceSelectionScope::Started)
-            .unwrap_err();
+        assert_eq!(catalog.resolve("12345678a", &devices, DeviceSelectionScope::Started), Ok(&devices[0]));
+        let error = catalog.resolve("1234", &devices, DeviceSelectionScope::Started).unwrap_err();
         assert_eq!(error.code, TrailErrorCode::DeviceAmbiguous);
     }
 
     #[test]
     fn identical_digests_are_an_identity_conflict() {
-        let devices = [
-            device(IosSimulator, "one", "iPhone One", Started),
-            device(IosSimulator, "two", "iPhone Two", Started),
-        ];
+        let devices =
+            [device(IosSimulator, "one", "iPhone One", Started), device(IosSimulator, "two", "iPhone Two", Started)];
         let catalog = DeviceReferenceCatalog::new(8, 4, FakeDigest(Vec::new()));
 
         let error = catalog.references(&devices).unwrap_err();
@@ -396,18 +330,12 @@ mod tests {
 
     #[test]
     fn selectors_accept_canonical_id_unique_name_and_unique_platform() {
-        let devices = [
-            device(IosSimulator, "ios", "iPhone 17", Started),
-            device(AndroidEmulator, "android", "Pixel 9", Started),
-        ];
+        let devices =
+            [device(IosSimulator, "ios", "iPhone 17", Started), device(AndroidEmulator, "android", "Pixel 9", Started)];
 
         for selector in [devices[0].device_id.as_str(), "iPhone 17", "ios"] {
             assert_eq!(
-                DeviceReferenceCatalog::default().resolve(
-                    selector,
-                    &devices,
-                    DeviceSelectionScope::Started
-                ),
+                DeviceReferenceCatalog::default().resolve(selector, &devices, DeviceSelectionScope::Started),
                 Ok(&devices[0])
             );
         }
@@ -418,11 +346,7 @@ mod tests {
         let devices = [device(IosSimulator, "one", "Jose\u{301}", Started)];
 
         assert_eq!(
-            DeviceReferenceCatalog::default().resolve(
-                "Jos\u{e9}",
-                &devices,
-                DeviceSelectionScope::Started
-            ),
+            DeviceReferenceCatalog::default().resolve("Jos\u{e9}", &devices, DeviceSelectionScope::Started),
             Ok(&devices[0])
         );
     }
@@ -438,22 +362,13 @@ mod tests {
         let canonical = devices[0].device_id.to_string();
 
         for selector in [&canonical, &reference, "iPhone 17 Pro", "ios"] {
-            assert_eq!(
-                catalog.resolve(selector, &devices, Discovered),
-                Ok(&devices[0])
-            );
+            assert_eq!(catalog.resolve(selector, &devices, Discovered), Ok(&devices[0]));
             // Any form of the selector says the device is there but not started, never unknown.
-            let error = catalog
-                .resolve(selector, &devices, DeviceSelectionScope::Started)
-                .unwrap_err();
+            let error = catalog.resolve(selector, &devices, DeviceSelectionScope::Started).unwrap_err();
             assert_eq!(error.code, TrailErrorCode::DeviceNotReady);
             assert_eq!(
                 details(&error),
-                [
-                    ("selector", selector),
-                    ("deviceId", canonical.as_str()),
-                    ("observedState", "stopped"),
-                ]
+                [("selector", selector), ("deviceId", canonical.as_str()), ("observedState", "stopped"),]
             );
         }
     }
@@ -476,10 +391,7 @@ mod tests {
 
     #[test]
     fn platform_and_name_ambiguity_never_select_the_first_device() {
-        let devices = [
-            device(IosSimulator, "two", "iPhone", Started),
-            device(IosSimulator, "one", "iPhone", Started),
-        ];
+        let devices = [device(IosSimulator, "two", "iPhone", Started), device(IosSimulator, "one", "iPhone", Started)];
 
         for (selector, kind) in [("ios", "platform"), ("iPhone", "name")] {
             let error = DeviceReferenceCatalog::default()
@@ -504,19 +416,12 @@ mod tests {
         let devices = [device(IosSimulator, "one", "iPhone", Started)];
         let catalog = DeviceReferenceCatalog::default();
 
-        let empty = catalog
-            .resolve("", &devices, DeviceSelectionScope::Started)
-            .unwrap_err();
+        let empty = catalog.resolve("", &devices, DeviceSelectionScope::Started).unwrap_err();
         assert_eq!(empty.code, TrailErrorCode::InvalidArgument);
         assert_eq!(details(&empty), [("selector", ""), ("reason", "empty")]);
 
-        let unknown = catalog
-            .resolve("Nothing", &devices, DeviceSelectionScope::Started)
-            .unwrap_err();
+        let unknown = catalog.resolve("Nothing", &devices, DeviceSelectionScope::Started).unwrap_err();
         assert_eq!(unknown.code, TrailErrorCode::DeviceNotFound);
-        assert_eq!(
-            details(&unknown),
-            [("selector", "Nothing"), ("candidateCount", "0")]
-        );
+        assert_eq!(details(&unknown), [("selector", "Nothing"), ("candidateCount", "0")]);
     }
 }

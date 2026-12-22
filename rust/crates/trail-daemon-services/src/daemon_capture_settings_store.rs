@@ -59,12 +59,7 @@ impl DaemonCaptureSettingsStore {
         // read.
         let loaded = load(&file).unwrap_or_default();
         system_audio.restore(loaded.records_device_sound);
-        Self {
-            file,
-            system_audio,
-            signal: ChangeSignal::new(),
-            cached: Mutex::new(loaded),
-        }
+        Self { file, system_audio, signal: ChangeSignal::new(), cached: Mutex::new(loaded) }
     }
 
     fn cached(&self) -> MutexGuard<'_, CaptureSettings> {
@@ -76,10 +71,7 @@ impl DaemonCaptureSettingsStore {
     }
 
     pub fn state(&self) -> CaptureSettingsState {
-        CaptureSettingsState {
-            settings: self.settings(),
-            system_audio_permission: self.system_audio.permission(),
-        }
+        CaptureSettingsState { settings: self.settings(), system_audio_permission: self.system_audio.permission() }
     }
 
     /// The sound a recording gets: the per-recording override, else the setting.

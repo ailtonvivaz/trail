@@ -59,11 +59,7 @@ impl PackageHttpTransport for FakeTransport {
             pieces.push(Err(AndroidPackageDownloadError::Network { detail: "lost".to_owned() }));
         }
         let body = stream::iter(pieces);
-        let body = if behavior.stall_after.is_some() {
-            body.chain(stream::pending()).boxed()
-        } else {
-            body.boxed()
-        };
+        let body = if behavior.stall_after.is_some() { body.chain(stream::pending()).boxed() } else { body.boxed() };
         Ok(PackageResponse { status_code, body })
     }
 }
@@ -115,10 +111,7 @@ async fn downloads_verifies_and_moves_the_file() {
     let transport = FakeTransport::new(&fixture.data, &[Behavior::default()]);
     let done = Mutex::new(Vec::new());
     let downloader = AndroidPackageDownloader::new(transport.clone(), 4_000);
-    let path = downloader
-        .download(&fixture.request(), &|bytes, _| done.lock().unwrap().push(bytes))
-        .await
-        .unwrap();
+    let path = downloader.download(&fixture.request(), &|bytes, _| done.lock().unwrap().push(bytes)).await.unwrap();
     assert_eq!(std::fs::read(path).unwrap(), fixture.data);
     assert_eq!(fixture.partial_size(), None);
     let done = done.into_inner().unwrap();
@@ -238,8 +231,7 @@ async fn only_https_google_repository_urls_are_accepted() {
 #[tokio::test]
 async fn cancellation_keeps_every_byte_received() {
     let fixture = Fixture::new();
-    let transport =
-        FakeTransport::new(&fixture.data, &[Behavior { stall_after: Some(21_000), ..Behavior::default() }]);
+    let transport = FakeTransport::new(&fixture.data, &[Behavior { stall_after: Some(21_000), ..Behavior::default() }]);
     let received = Arc::new(AtomicI64::new(0));
     let reached = Arc::new(tokio::sync::Notify::new());
     let (counter, signal) = (received.clone(), reached.clone());

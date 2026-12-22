@@ -25,11 +25,7 @@ fn refusal<T>(root: &Command<T>, error: &ParseError) -> Exit {
 }
 
 /// Answers a request for a script, or for a completion from inside one.
-pub(crate) fn requested<T>(
-    root: &Command<T>,
-    arguments: &[String],
-    context: &Context,
-) -> Option<Exit> {
+pub(crate) fn requested<T>(root: &Command<T>, arguments: &[String], context: &Context) -> Option<Exit> {
     // No argument of this tree has a computed completion, so there is never one to answer.
     if arguments.first().is_some_and(|a| a == "---completion") {
         return Some(refusal(root, &ParseError::InvalidState));
@@ -41,10 +37,7 @@ pub(crate) fn requested<T>(
         .find(|(_, a)| *a == FLAG || a.starts_with(&format!("{FLAG}=")))?;
     let named = match argument.split_once('=') {
         Some((_, shell)) => Some(shell.to_owned()),
-        None => arguments[..before_terminator]
-            .get(at + 1)
-            .filter(|next| !next.starts_with('-'))
-            .cloned(),
+        None => arguments[..before_terminator].get(at + 1).filter(|next| !next.starts_with('-')).cloned(),
     };
     let shell = named.clone().or_else(|| {
         let path = context.shell.as_deref()?;

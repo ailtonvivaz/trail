@@ -28,13 +28,12 @@ use trail_android::adb::{
 };
 use trail_base::{
     Buffering, ContinuousRuntimeClock, DeviceId, DeviceNamespace, DevicePlatform, EventSender, EventStream, OnDrop,
-    OwnedTask, SharedClock, TrailError, TrailErrorCode, TrailResult,
-    event_stream, monotonic_deadline,
+    OwnedTask, SharedClock, TrailError, TrailErrorCode, TrailResult, event_stream, monotonic_deadline,
 };
 use trail_device::{
     DeviceTransport, DiagnosticField, LocalNetworkIntent, PhysicalDevicePairing, PhysicalDevicePairingDiagnostic,
-    PhysicalDevicePairingMethod, PhysicalDevicePairingRequest, PhysicalDevicePairingState,
-    PhysicalDevicePairingTicket, SafeDiagnostic, WirelessOnPlugPolicy,
+    PhysicalDevicePairingMethod, PhysicalDevicePairingRequest, PhysicalDevicePairingState, PhysicalDevicePairingTicket,
+    SafeDiagnostic, WirelessOnPlugPolicy,
 };
 use trail_logging::{Area, LogValue, Logger};
 
@@ -244,8 +243,7 @@ impl AndroidWirelessPairing {
     /// Attempts that may be waiting at once; a client that loops cannot pile up polling tasks.
     pub(crate) const MAXIMUM_ACTIVE_ATTEMPTS: usize = 8;
 
-    pub(crate) const LOCAL_NETWORK_MESSAGE: &'static str =
-        "macOS refused the connection (No route to host): the running adb server has no Local Network access, \
+    pub(crate) const LOCAL_NETWORK_MESSAGE: &'static str = "macOS refused the connection (No route to host): the running adb server has no Local Network access, \
          because another program started it without that permission or because the app that started it quit \
          (relaunched or updated). Allow Local Network for Trail in System Settings, then run \
          `adb kill-server` and Trail starts it again (Trail never stops it itself; other tools use it too). \
@@ -263,9 +261,8 @@ impl AndroidWirelessPairing {
     /// `trail-<8 hex>` and 12 hex digits from the system's secure generator.
     pub fn random_qr_credentials() -> TrailResult<AndroidQRCredentials> {
         let mut bytes = [0u8; 10];
-        getrandom::fill(&mut bytes).map_err(|_| {
-            TrailError::new(TrailErrorCode::Internal, "The pairing credentials are not valid.")
-        })?;
+        getrandom::fill(&mut bytes)
+            .map_err(|_| TrailError::new(TrailErrorCode::Internal, "The pairing credentials are not valid."))?;
         let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
         Ok((format!("trail-{}", &hex[..8]), hex[8..].to_owned()))
     }
@@ -382,9 +379,11 @@ impl AndroidWirelessPairing {
     }
 
     pub fn ticket(&self, id: &str) -> Option<PhysicalDevicePairingTicket> {
-        self.inner.state().attempts.get(id).map(|attempt| {
-            PhysicalDevicePairingTicket::new(attempt.pairing.clone(), attempt.qr_payload.clone())
-        })
+        self.inner
+            .state()
+            .attempts
+            .get(id)
+            .map(|attempt| PhysicalDevicePairingTicket::new(attempt.pairing.clone(), attempt.qr_payload.clone()))
     }
 
     pub fn pairings(&self) -> Vec<PhysicalDevicePairing> {
@@ -508,10 +507,7 @@ impl AndroidWirelessPairing {
             })
             .await;
         if gone.is_none() {
-            LOG.debug(
-                "wireless route still present after disconnect",
-                &[("device", LogValue::id(device_id.as_str()))],
-            );
+            LOG.debug("wireless route still present after disconnect", &[("device", LogValue::id(device_id.as_str()))]);
         }
         Ok(())
     }
@@ -615,8 +611,7 @@ impl Inner {
             PhysicalDevicePairingState::Cancelled,
             None,
             Some(
-                PhysicalDevicePairingDiagnostic::PairingCancelled
-                    .diagnostic("The pairing was cancelled.", Vec::new()),
+                PhysicalDevicePairingDiagnostic::PairingCancelled.diagnostic("The pairing was cancelled.", Vec::new()),
             ),
         );
     }
@@ -723,9 +718,10 @@ impl Inner {
     }
 
     async fn require_mdns(&self) -> Result<(), Failure> {
-        let running = self.dependencies.adb.is_mdns_running().await.map_err(|error| {
-            adb_failure(&error, PhysicalDevicePairingDiagnostic::AdbMdnsUnavailable, "mdns check")
-        })?;
+        let running =
+            self.dependencies.adb.is_mdns_running().await.map_err(|error| {
+                adb_failure(&error, PhysicalDevicePairingDiagnostic::AdbMdnsUnavailable, "mdns check")
+            })?;
         if running {
             return Ok(());
         }
@@ -741,10 +737,7 @@ impl Inner {
     /// attempt is cancelled or the scan wait passes.
     async fn await_pairing_service(&self, wait: ServiceWait<'_>) -> Result<AdbMdnsService, Failure> {
         let clock = &self.dependencies.clock;
-        let deadline = monotonic_deadline(
-            Duration::from_nanos(self.dependencies.timing.scan_nanoseconds),
-            clock.now(),
-        );
+        let deadline = monotonic_deadline(Duration::from_nanos(self.dependencies.timing.scan_nanoseconds), clock.now());
         loop {
             match self.dependencies.adb.mdns_services().await {
                 Ok(services) => match wait {
@@ -782,10 +775,9 @@ impl Inner {
                         "mdns services",
                     ));
                 }
-                Err(error) => LOG.debug(
-                    "wireless pairing could not list mDNS services",
-                    &[("error", LogValue::error(&error))],
-                ),
+                Err(error) => {
+                    LOG.debug("wireless pairing could not list mDNS services", &[("error", LogValue::error(&error))])
+                }
             }
             if clock.now() >= deadline {
                 return Err(match wait {
@@ -845,10 +837,7 @@ impl Inner {
                 self.record_local_network_denial(&outcome);
                 LOG.debug(
                     "wireless connect after pairing",
-                    &[
-                        ("address", LogValue::private(address)),
-                        ("outcome", LogValue::public(describe(&outcome))),
-                    ],
+                    &[("address", LogValue::private(address)), ("outcome", LogValue::public(describe(&outcome)))],
                 );
             }
             Ok(None) => {}
@@ -1050,9 +1039,11 @@ impl Inner {
         let mut state = self.state();
         let mut networked = HashSet::new();
         for device in &snapshot.devices {
-            let Some(route) = device.routes.iter().find(|route| {
-                route.transport == DeviceTransport::Network && route.state == AdbConnectionState::Device
-            }) else {
+            let Some(route) = device
+                .routes
+                .iter()
+                .find(|route| route.transport == DeviceTransport::Network && route.state == AdbConnectionState::Device)
+            else {
                 continue;
             };
             networked.insert(device.serial_number.clone());
@@ -1106,9 +1097,11 @@ impl Inner {
     ) {
         let mut plugs = HashSet::new();
         for device in &snapshot.devices {
-            let Some(usb) = device.routes.iter().find(|route| {
-                route.transport == DeviceTransport::Usb && route.state == AdbConnectionState::Device
-            }) else {
+            let Some(usb) = device
+                .routes
+                .iter()
+                .find(|route| route.transport == DeviceTransport::Usb && route.state == AdbConnectionState::Device)
+            else {
                 continue;
             };
             let plug = format!("{}|{}", device.serial_number, usb.transport_id.as_deref().unwrap_or(&usb.adb_serial));
@@ -1210,9 +1203,8 @@ impl Inner {
     }
 
     async fn complete_mismatch_check(&self, serial: &str) {
-        let waiting = |state: &State| {
-            state.announced_serials.contains(serial) && !state.wireless_switches.contains_key(serial)
-        };
+        let waiting =
+            |state: &State| state.announced_serials.contains(serial) && !state.wireless_switches.contains_key(serial);
         let unrouted = || network_route(serial, &self.dependencies.presence.current()).is_none();
         {
             let mut state = self.state();
@@ -1259,9 +1251,10 @@ impl Inner {
 
     fn local_network_evidence(&self) -> AndroidLocalNetworkEvidence {
         let routed = self.dependencies.presence.current().devices.iter().any(|device| {
-            device.routes.iter().any(|route| {
-                route.transport == DeviceTransport::Network && route.state == AdbConnectionState::Device
-            })
+            device
+                .routes
+                .iter()
+                .any(|route| route.transport == DeviceTransport::Network && route.state == AdbConnectionState::Device)
         });
         if routed {
             return AndroidLocalNetworkEvidence::Reachable;
@@ -1284,9 +1277,10 @@ async fn run(inner: Arc<Inner>, id: String, plan: Plan) {
 /// announced serial gets one check after the grace period (a sleep, not a poll), and a serial is
 /// checked again only when announcements change or its network route is lost.
 async fn browse(weak: Weak<Inner>) {
-    let Some((local_network, browser)) = weak.upgrade().map(|inner| {
-        (Arc::clone(&inner.dependencies.local_network), Arc::clone(&inner.dependencies.service_browser))
-    }) else {
+    let Some((local_network, browser)) = weak
+        .upgrade()
+        .map(|inner| (Arc::clone(&inner.dependencies.local_network), Arc::clone(&inner.dependencies.service_browser)))
+    else {
         return;
     };
     // No browse (no macOS prompt) until the user asked for Wi-Fi.
@@ -1361,9 +1355,9 @@ fn network_route(serial_number: &str, snapshot: &AndroidPhysicalPresenceSnapshot
 }
 
 fn announced_connect_service(services: Vec<AdbMdnsService>, serial_number: &str) -> Option<AdbMdnsService> {
-    services.into_iter().find(|service| {
-        service.is_connect() && mdns_serial_number(&service.instance).as_deref() == Some(serial_number)
-    })
+    services
+        .into_iter()
+        .find(|service| service.is_connect() && mdns_serial_number(&service.instance).as_deref() == Some(serial_number))
 }
 
 fn describe(outcome: &AdbConnectOutcome) -> &'static str {

@@ -8,8 +8,8 @@ use std::time::SystemTime;
 use futures_util::future::BoxFuture;
 use trail_base::{DeviceId, TrailResult};
 use trail_device::{
-    DeviceDiscoverySnapshot, DevicePresence, KnownDevice, KnownDeviceMerge, KnownDeviceMergeInput,
-    KnownDeviceStore, SafeDiagnostic,
+    DeviceDiscoverySnapshot, DevicePresence, KnownDevice, KnownDeviceMerge, KnownDeviceMergeInput, KnownDeviceStore,
+    SafeDiagnostic,
 };
 use trail_logging::{Area, LogValue, Logger};
 

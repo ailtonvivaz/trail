@@ -27,11 +27,8 @@ impl SemanticTransitionShape {
         let mut structural = old.elements.len() != new.elements.len()
             || old.application_id != new.application_id
             || old.geometry != new.geometry;
-        let old_by_id: HashMap<&str, &PerceptionElement> = old
-            .elements
-            .iter()
-            .map(|e| (e.stable_id.as_str(), e))
-            .collect();
+        let old_by_id: HashMap<&str, &PerceptionElement> =
+            old.elements.iter().map(|e| (e.stable_id.as_str(), e)).collect();
         let mut maximum: f64 = 0.0;
         let mut moved_count = 0;
         for element in &new.elements {
@@ -54,11 +51,7 @@ impl SemanticTransitionShape {
                 maximum = maximum.max(movement);
             }
         }
-        Self {
-            structural,
-            maximum_displacement: maximum,
-            moved_count,
-        }
+        Self { structural, maximum_displacement: maximum, moved_count }
     }
 }
 

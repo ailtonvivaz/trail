@@ -22,7 +22,11 @@ pub struct LogFollowRequest {
 }
 
 impl LogFollowRequest {
-    pub fn new(scope: LogBackfillScope, application_id: Option<String>, source: Option<LogSource>) -> TrailResult<Self> {
+    pub fn new(
+        scope: LogBackfillScope,
+        application_id: Option<String>,
+        source: Option<LogSource>,
+    ) -> TrailResult<Self> {
         // The scope and application rules are the backfill's, so there is one bundle-ID grammar.
         // The finite-only bounds are fixed valid sentinels here.
         let validated = LogBackfillRequest::new(scope, application_id, 1, 1, source)?;

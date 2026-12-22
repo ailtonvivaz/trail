@@ -38,7 +38,8 @@ impl StartupLock {
         if std::fs::symlink_metadata(path).is_ok_and(|metadata| !metadata.is_file()) {
             return Err(unavailable("The daemon startup lock is not a user-owned regular file."));
         }
-        let held = lock::try_lock(path).map_err(|error| refused("The daemon startup lock could not be acquired.", &error))?;
+        let held =
+            lock::try_lock(path).map_err(|error| refused("The daemon startup lock could not be acquired.", &error))?;
         Ok(held.map(|lock| Self { lock }))
     }
 }

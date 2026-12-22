@@ -6,8 +6,7 @@ use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, 
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use trail_react_native::{
-    CdpTransport, CdpTransportClosed, CdpTransportError, MetroHttpFetching, ReqwestMetroHttp,
-    WebSocketCdpTransport,
+    CdpTransport, CdpTransportClosed, CdpTransportError, MetroHttpFetching, ReqwestMetroHttp, WebSocketCdpTransport,
 };
 
 #[tokio::test]

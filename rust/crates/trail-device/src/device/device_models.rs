@@ -4,9 +4,7 @@
 use std::cmp::Ordering;
 
 use serde::{Deserialize, Serialize};
-use trail_base::{
-    DeviceEnvironment, DeviceId, DevicePlatform, TrailError, TrailErrorCode, TrailResult,
-};
+use trail_base::{DeviceEnvironment, DeviceId, DevicePlatform, TrailError, TrailErrorCode, TrailResult};
 
 use crate::HostPlatformSetup;
 
@@ -129,13 +127,7 @@ impl PhysicalDeviceConnection {
             )
             .detail("field", "hardwareModel"));
         }
-        Ok(Self {
-            transports: canonical,
-            active_transport,
-            hardware_model,
-            wireless_set_up,
-            network_address,
-        })
+        Ok(Self { transports: canonical, active_transport, hardware_model, wireless_set_up, network_address })
     }
 }
 
@@ -202,11 +194,7 @@ impl PhysicalDeviceDiagnostic {
 
     /// Same code with a message that tells the person what to do, for platforms whose fix differs
     /// from the generic text (Android's USB debugging prompt, for example).
-    pub fn diagnostic_with_message(
-        self,
-        message: impl Into<String>,
-        fields: Vec<DiagnosticField>,
-    ) -> SafeDiagnostic {
+    pub fn diagnostic_with_message(self, message: impl Into<String>, fields: Vec<DiagnosticField>) -> SafeDiagnostic {
         SafeDiagnostic::new(self.as_str(), message, fields)
     }
 
@@ -225,24 +213,18 @@ impl PhysicalDeviceDiagnostic {
             Self::PhysicalUnsupported => "This capability is not available on a physical device.",
             Self::MediaSessionBusy => "Another mirror is using the device's media session.",
             Self::MediaSessionTaken => "Another app took over the device's screen.",
-            Self::AccessibilityServiceUnresponsive => {
-                "The device's accessibility service stopped answering."
-            }
+            Self::AccessibilityServiceUnresponsive => "The device's accessibility service stopped answering.",
             Self::ScreenOff => "The device's screen is off.",
             Self::RequiresDevSignedApp => "The app must be signed for development to allow this.",
             Self::SignatureInvalidForUdid => "The app's signature does not cover this device.",
             Self::ProfileExpiring => "The app's provisioning profile is about to expire.",
             Self::ProfileExpired => "The app's provisioning profile has expired.",
-            Self::SimulatorBuild => {
-                "This build is for the iOS Simulator and cannot run on a physical device."
-            }
+            Self::SimulatorBuild => "This build is for the iOS Simulator and cannot run on a physical device.",
             Self::StoreBuild => {
                 "This build is signed for the App Store; only the App Store or TestFlight installs it. Use a \
                  development or ad hoc build."
             }
-            Self::RequiresLocalArtifact => {
-                "Trail has no installed artifact of this app to work from."
-            }
+            Self::RequiresLocalArtifact => "Trail has no installed artifact of this app to work from.",
         }
     }
 }
@@ -274,10 +256,7 @@ pub struct DiagnosticField {
 
 impl DiagnosticField {
     pub fn new(key: impl Into<String>, value: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            value: value.into(),
-        }
+        Self { key: key.into(), value: value.into() }
     }
 }
 
@@ -289,16 +268,8 @@ pub struct SafeDiagnostic {
 }
 
 impl SafeDiagnostic {
-    pub fn new(
-        code: impl Into<String>,
-        message: impl Into<String>,
-        fields: Vec<DiagnosticField>,
-    ) -> Self {
-        Self {
-            code: code.into(),
-            message: message.into(),
-            fields,
-        }
+    pub fn new(code: impl Into<String>, message: impl Into<String>, fields: Vec<DiagnosticField>) -> Self {
+        Self { code: code.into(), message: message.into(), fields }
     }
 }
 
@@ -424,18 +395,12 @@ pub struct DeviceDescriptor {
 impl DeviceDescriptor {
     pub fn new(init: DeviceDescriptorInit) -> TrailResult<Self> {
         if init.name.is_empty() {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "Device name must not be empty.",
-            )
-            .detail("field", "name"));
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Device name must not be empty.")
+                .detail("field", "name"));
         }
         if init.runtime.is_empty() {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "Device runtime must not be empty.",
-            )
-            .detail("field", "runtime"));
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Device runtime must not be empty.")
+                .detail("field", "runtime"));
         }
         let namespace = init.device_id.namespace();
         if init.platform != namespace.platform() || init.environment != namespace.environment() {
@@ -469,8 +434,7 @@ impl DeviceDescriptor {
             last_seen_milliseconds: init.last_seen_milliseconds.filter(|_| physical),
             last_transport: init.last_transport.filter(|_| physical),
             last_had_wireless_route: physical
-                && (init.last_had_wireless_route
-                    || init.last_transport == Some(DeviceTransport::Network)),
+                && (init.last_had_wireless_route || init.last_transport == Some(DeviceTransport::Network)),
             observed_monotonic_nanoseconds: init.observed_monotonic_nanoseconds,
         })
     }
@@ -562,10 +526,7 @@ impl DeviceDescriptor {
     /// The same descriptor naming its model `model_name` (discovery resolves the name after it
     /// parsed the device).
     pub fn with_model_name(&self, model_name: Option<String>) -> TrailResult<Self> {
-        Self::new(DeviceDescriptorInit {
-            model_name,
-            ..self.to_init()
-        })
+        Self::new(DeviceDescriptorInit { model_name, ..self.to_init() })
     }
 
     /// Whether both say the same about the device, whenever each was observed.
@@ -579,9 +540,7 @@ impl DeviceDescriptor {
     pub fn deterministic_cmp(&self, other: &Self) -> Ordering {
         platform_order(self.platform)
             .cmp(&platform_order(other.platform))
-            .then_with(|| {
-                environment_order(self.environment).cmp(&environment_order(other.environment))
-            })
+            .then_with(|| environment_order(self.environment).cmp(&environment_order(other.environment)))
             .then_with(|| crate::canonical_name(&self.name).cmp(crate::canonical_name(&other.name)))
             .then_with(|| self.device_id.cmp(&other.device_id))
     }
@@ -600,11 +559,6 @@ pub struct DeviceDiscoverySnapshot {
 
 impl DeviceDiscoverySnapshot {
     pub fn new(devices: Vec<DeviceDescriptor>, diagnostics: Vec<SafeDiagnostic>) -> Self {
-        Self {
-            devices,
-            diagnostics,
-            not_configured: Vec::new(),
-            configuration_required: false,
-        }
+        Self { devices, diagnostics, not_configured: Vec::new(), configuration_required: false }
     }
 }

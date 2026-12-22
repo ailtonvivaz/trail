@@ -23,9 +23,7 @@ pub fn default_avd_directory(environment: &dyn Fn(&str) -> Option<String>, home:
 }
 
 fn read_text(path: &Path) -> Option<String> {
-    std::fs::read_to_string(path)
-        .inspect_err(|error| LOG.debug("AVD ini unreadable", &[error_field(&error)]))
-        .ok()
+    std::fs::read_to_string(path).inspect_err(|error| LOG.debug("AVD ini unreadable", &[error_field(&error)])).ok()
 }
 
 fn lines(text: &str) -> impl Iterator<Item = &str> {
@@ -124,10 +122,7 @@ fn config(name: &str, directory: &Path) -> Option<String> {
 /// The system an AVD runs, named like an iOS runtime so every surface shows its version:
 /// "Android 16 (API 36)". An AVD whose config cannot be read is just "Android".
 pub fn runtime_label(name: &str, directory: &Path) -> String {
-    config(name, directory)
-        .as_deref()
-        .and_then(api_level)
-        .map_or_else(|| PLATFORM_NAME.to_owned(), api_label)
+    config(name, directory).as_deref().and_then(api_level).map_or_else(|| PLATFORM_NAME.to_owned(), api_label)
 }
 
 /// The AVD's hardware profile (`hw.device.name=pixel_9_pro_fold`), `None` without one.

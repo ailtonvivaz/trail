@@ -114,7 +114,11 @@ pub struct NetworkTrafficInspector {
 }
 
 impl NetworkTrafficInspector {
-    pub fn new(endpoint: impl Into<String>, target_id: impl Into<String>, react_native_version: Option<String>) -> Self {
+    pub fn new(
+        endpoint: impl Into<String>,
+        target_id: impl Into<String>,
+        react_native_version: Option<String>,
+    ) -> Self {
         Self { endpoint: endpoint.into(), target_id: target_id.into(), react_native_version }
     }
 }
@@ -187,7 +191,9 @@ mod tests {
         assert_eq!(request.traffic_id, None);
         assert_eq!(serde_json::to_string(&request).unwrap(), r#"{"applicationId":"com.example.app"}"#);
         assert!(NetworkTrafficStartRequest::new("com.example._app", None).is_err());
-        assert!(serde_json::from_str::<NetworkTrafficStartRequest>(r#"{"applicationId":"x","trafficId":" t"}"#).is_err());
+        assert!(
+            serde_json::from_str::<NetworkTrafficStartRequest>(r#"{"applicationId":"x","trafficId":" t"}"#).is_err()
+        );
     }
 
     #[test]

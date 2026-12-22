@@ -8,9 +8,7 @@ pub(crate) fn probe_stream() -> Tool {
     Tool {
         name: "probe_stream".into(),
         title: "Probe Stream".into(),
-        description:
-            "Open and immediately close a Trail screen stream to verify Runtime R5 availability."
-                .into(),
+        description: "Open and immediately close a Trail screen stream to verify Runtime R5 availability.".into(),
         input_schema: schema::root_object(
             &[(
                 "deviceId",
@@ -35,13 +33,7 @@ pub(crate) fn probe_stream() -> Tool {
                 ("sessionId", schema::string()),
                 ("streamId", schema::string()),
             ],
-            &[
-                "streamId",
-                "deviceId",
-                "sessionId",
-                "generation",
-                "reconnected",
-            ],
+            &["streamId", "deviceId", "sessionId", "generation", "reconnected"],
         )),
         meta: None,
     }

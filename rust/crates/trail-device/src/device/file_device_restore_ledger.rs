@@ -26,20 +26,14 @@ pub struct FileDeviceRestoreLedger {
 }
 
 fn storage_error(operation: &str) -> TrailError {
-    TrailError::new(
-        TrailErrorCode::Internal,
-        "The device restore ledger could not be read or written.",
-    )
-    .detail("operation", operation)
+    TrailError::new(TrailErrorCode::Internal, "The device restore ledger could not be read or written.")
+        .detail("operation", operation)
 }
 
 fn host_error(operation: &str, error: &HostError) -> TrailError {
     LOG.debug(
         "ledger_storage_failed",
-        &[
-            ("operation", LogValue::private(operation)),
-            ("error", LogValue::error(error)),
-        ],
+        &[("operation", LogValue::private(operation)), ("error", LogValue::error(error))],
     );
     storage_error(operation)
 }
@@ -47,20 +41,14 @@ fn host_error(operation: &str, error: &HostError) -> TrailError {
 fn io_error(operation: &str, error: &std::io::Error) -> TrailError {
     LOG.debug(
         "ledger_storage_failed",
-        &[
-            ("operation", LogValue::private(operation)),
-            ("error", LogValue::error(error)),
-        ],
+        &[("operation", LogValue::private(operation)), ("error", LogValue::error(error))],
     );
     storage_error(operation)
 }
 
 impl FileDeviceRestoreLedger {
     pub fn new(directory: impl Into<PathBuf>) -> Self {
-        Self {
-            directory: directory.into(),
-            lock: Mutex::new(()),
-        }
+        Self { directory: directory.into(), lock: Mutex::new(()) }
     }
 
     /// A missing file is an empty ledger. Any other read error fails: treating it as empty would let
@@ -80,10 +68,7 @@ impl FileDeviceRestoreLedger {
             Err(error) => {
                 LOG.debug(
                     "ledger_read_failed",
-                    &[
-                        ("device", LogValue::public(device_id.clone())),
-                        ("error", LogValue::error(&error)),
-                    ],
+                    &[("device", LogValue::public(device_id.clone())), ("error", LogValue::error(&error))],
                 );
                 return Err(storage_error("read"));
             }
@@ -91,9 +76,8 @@ impl FileDeviceRestoreLedger {
         match serde_json::from_slice(&data) {
             Ok(entries) => Ok(entries),
             Err(error) => {
-                let milliseconds = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map_or(0, |elapsed| elapsed.as_millis());
+                let milliseconds =
+                    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_millis());
                 let mut quarantine = path.clone().into_os_string();
                 quarantine.push(format!(".corrupt-{milliseconds}"));
                 let quarantine = PathBuf::from(quarantine);
@@ -105,40 +89,30 @@ impl FileDeviceRestoreLedger {
                         ("error", LogValue::error(&error)),
                     ],
                 );
-                std::fs::rename(&path, &quarantine)
-                    .map_err(|error| io_error("quarantine", &error))?;
+                std::fs::rename(&path, &quarantine).map_err(|error| io_error("quarantine", &error))?;
                 Ok(Vec::new())
             }
         }
     }
 
     fn write(&self, entries: &[DeviceRestoreEntry], device_id: &DeviceId) -> TrailResult<()> {
-        secure_fs::create_private_directory(&self.directory)
-            .map_err(|error| host_error("directory", &error))?;
+        secure_fs::create_private_directory(&self.directory).map_err(|error| host_error("directory", &error))?;
         let data = serde_json::to_vec(entries).map_err(|error| {
-            LOG.debug(
-                "ledger_encode_failed",
-                &[("error", LogValue::error(&error))],
-            );
+            LOG.debug("ledger_encode_failed", &[("error", LogValue::error(&error))]);
             storage_error("encode")
         })?;
-        secure_fs::write_private_file(&self.file_path(device_id), &data)
-            .map_err(|error| host_error("write", &error))
+        secure_fs::write_private_file(&self.file_path(device_id), &data).map_err(|error| host_error("write", &error))
     }
 
     fn file_path(&self, device_id: &DeviceId) -> PathBuf {
-        let digest: String = Sha256::digest(device_id.as_str().as_bytes())
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let digest: String =
+            Sha256::digest(device_id.as_str().as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
         self.directory.join(format!("{digest}.json"))
     }
 }
 
 fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 impl DeviceRestoreLedger for FileDeviceRestoreLedger {
@@ -166,8 +140,7 @@ impl DeviceRestoreLedger for FileDeviceRestoreLedger {
             return Ok(());
         }
         if entries.is_empty() {
-            std::fs::remove_file(self.file_path(device_id))
-                .map_err(|error| io_error("remove", &error))
+            std::fs::remove_file(self.file_path(device_id)).map_err(|error| io_error("remove", &error))
         } else {
             self.write(&entries, device_id)
         }

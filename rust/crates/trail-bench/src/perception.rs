@@ -7,8 +7,9 @@ use std::time::Duration;
 use trail_android_runner::AndroidRunnerPrivateProtocol;
 use trail_base::{DeviceId, DeviceNamespace};
 use trail_runtime::{
-    ElementQuery, ElementQueryFields, ElementQueryResolver, PerceptionProvenance, PerceptionRequest, PerceptionSnapshot,
-    PerceptionSnapshotBuilder, PlatformPerceptionObservation, Selection, SemanticFingerprint, SemanticTransitionShape,
+    ElementQuery, ElementQueryFields, ElementQueryResolver, PerceptionProvenance, PerceptionRequest,
+    PerceptionSnapshot, PerceptionSnapshotBuilder, PlatformPerceptionObservation, Selection, SemanticFingerprint,
+    SemanticTransitionShape,
 };
 
 pub fn run(fixtures: &Path, budget: Duration) -> Result<(), String> {
@@ -41,7 +42,8 @@ pub fn run(fixtures: &Path, budget: Duration) -> Result<(), String> {
         let observation = decode(&body)?;
         let snapshot = build(observation.clone())?;
         let next = build(decode(&read("-next")?)?)?;
-        let last = snapshot.elements.iter().rev().find_map(|element| element.label.clone()).ok_or("no labelled element")?;
+        let last =
+            snapshot.elements.iter().rev().find_map(|element| element.label.clone()).ok_or("no labelled element")?;
         let query = ElementQuery::new(ElementQueryFields { label: Some(last), ..Default::default() })
             .map_err(|error| error.to_string())?;
         let found = match ElementQueryResolver::select(&query, &snapshot) {

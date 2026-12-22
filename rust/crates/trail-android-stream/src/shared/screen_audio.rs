@@ -44,10 +44,9 @@ impl ScreenAudioDeviceClockAnchor {
         block_nanoseconds: u64,
     ) -> u64 {
         // Arrival is the end of the first block's samples: its first sample is one duration earlier.
-        let (origin_host, origin_device) = *self.anchor.get_or_insert((
-            arrived_host_nanoseconds.saturating_sub(block_nanoseconds),
-            device_microseconds,
-        ));
+        let (origin_host, origin_device) = *self
+            .anchor
+            .get_or_insert((arrived_host_nanoseconds.saturating_sub(block_nanoseconds), device_microseconds));
         let elapsed = device_microseconds.saturating_sub(origin_device).wrapping_mul(1_000);
         let host = origin_host.wrapping_add(elapsed).max(self.last_host);
         self.last_host = host;

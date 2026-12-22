@@ -5,19 +5,14 @@
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_runtime::{NormalizedPoint, ScreenRect};
 
-use crate::{
-    AccessibilityNode, AccessibilityTreePayload, NormalizedRect, ScreenReaderCursor,
-};
+use crate::{AccessibilityNode, AccessibilityTreePayload, NormalizedRect, ScreenReaderCursor};
 
 pub struct ScreenReaderCursorMatch;
 
 impl ScreenReaderCursorMatch {
     /// The tree node under the cursor: the same frame (within 1 point), else the node whose frame
     /// overlaps the cursor's most (VoiceOver pads the frame of some elements), at least 80%.
-    pub fn node<'a>(
-        rect: &ScreenRect,
-        nodes: &'a [AccessibilityNode],
-    ) -> Option<&'a AccessibilityNode> {
+    pub fn node<'a>(rect: &ScreenRect, nodes: &'a [AccessibilityNode]) -> Option<&'a AccessibilityNode> {
         let exact = nodes.iter().rfind(|node| {
             node.frame_in_screen_points.is_some_and(|frame| {
                 (frame.x - rect.x).abs() <= 1.0
@@ -40,11 +35,7 @@ impl ScreenReaderCursorMatch {
                 continue;
             }
             let union = frame.width * frame.height + rect.width * rect.height - width * height;
-            let overlap = if union > 0.0 {
-                width * height / union
-            } else {
-                0.0
-            };
+            let overlap = if union > 0.0 { width * height / union } else { 0.0 };
             if overlap >= 0.8 && overlap >= best.map_or(0.0, |(_, score)| score) {
                 best = Some((node, overlap));
             }
@@ -54,10 +45,7 @@ impl ScreenReaderCursorMatch {
 
     /// `rect` (screen points) as a fraction of the viewport, clamped to it. `None` when the
     /// viewport has no size. Fails when the clamped values are not a valid `NormalizedRect`.
-    pub fn normalized_frame(
-        rect: &ScreenRect,
-        viewport: &ScreenRect,
-    ) -> TrailResult<Option<NormalizedRect>> {
+    pub fn normalized_frame(rect: &ScreenRect, viewport: &ScreenRect) -> TrailResult<Option<NormalizedRect>> {
         if !(viewport.width > 0.0 && viewport.height > 0.0) {
             return Ok(None);
         }
@@ -77,19 +65,12 @@ impl ScreenReaderCursorMatch {
     /// centre, normalized by the tree's own viewport. The element is found by the tree's id
     /// (`e<index>`) or its accessibility identifier. One rule for every provider, so the CLI, the
     /// MCP and the Desktop move the cursor to the same place.
-    pub fn activation_point(
-        id: &str,
-        tree: &AccessibilityTreePayload,
-    ) -> TrailResult<NormalizedPoint> {
+    pub fn activation_point(id: &str, tree: &AccessibilityTreePayload) -> TrailResult<NormalizedPoint> {
         let node = tree
             .nodes
             .iter()
             .find(|node| format!("e{}", node.index) == id)
-            .or_else(|| {
-                tree.nodes
-                    .iter()
-                    .find(|node| node.identifier.as_deref() == Some(id))
-            });
+            .or_else(|| tree.nodes.iter().find(|node| node.identifier.as_deref() == Some(id)));
         let Some(node) = node else {
             return Err(TrailError::new(
                 TrailErrorCode::TargetNotFound,
@@ -98,24 +79,18 @@ impl ScreenReaderCursorMatch {
             .detail("elementId", id));
         };
         let viewport = tree.geometry.viewport_in_screen_points;
-        let point = node
-            .activation_point_in_screen_points
-            .map(|point| (point.x, point.y))
-            .or_else(|| {
-                node.frame_in_screen_points.map(|frame| {
-                    (frame.x + frame.width / 2.0, frame.y + frame.height / 2.0)
-                })
-            });
+        let point = node.activation_point_in_screen_points.map(|point| (point.x, point.y)).or_else(|| {
+            node.frame_in_screen_points.map(|frame| (frame.x + frame.width / 2.0, frame.y + frame.height / 2.0))
+        });
         match point {
             Some((x, y)) if viewport.width > 0.0 && viewport.height > 0.0 => NormalizedPoint::new(
                 ((x - viewport.x) / viewport.width).clamp(0.0, 1.0),
                 ((y - viewport.y) / viewport.height).clamp(0.0, 1.0),
             ),
-            _ => Err(TrailError::new(
-                TrailErrorCode::TargetNotActionable,
-                "The element has no position on the screen.",
-            )
-            .detail("elementId", id)),
+            _ => {
+                Err(TrailError::new(TrailErrorCode::TargetNotActionable, "The element has no position on the screen.")
+                    .detail("elementId", id))
+            }
         }
     }
 
@@ -132,17 +107,15 @@ impl ScreenReaderCursorMatch {
         on_unnormalizable: impl FnOnce(&TrailError),
     ) -> ScreenReaderCursor {
         let node = Self::node(rect, &tree.nodes);
-        let frame = Self::normalized_frame(rect, &tree.geometry.viewport_in_screen_points)
-            .unwrap_or_else(|error| {
-                on_unnormalizable(&error);
-                None
-            });
+        let frame = Self::normalized_frame(rect, &tree.geometry.viewport_in_screen_points).unwrap_or_else(|error| {
+            on_unnormalizable(&error);
+            None
+        });
         ScreenReaderCursor {
             element_id: node.map(|node| format!("e{}", node.index)),
             frame,
             label: label.or_else(|| node.and_then(|node| node.label.clone())),
-            application_id: application_id
-                .or_else(|| node.and_then(|node| node.application_id.clone())),
+            application_id: application_id.or_else(|| node.and_then(|node| node.application_id.clone())),
             rotor,
         }
     }

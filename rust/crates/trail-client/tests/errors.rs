@@ -5,9 +5,7 @@ use std::collections::HashSet;
 use trail_client::{Line, Surface, TrailClientError, TrailClientErrorCode as Code, TrailErrorReport};
 
 fn error(code: Code, details: &[(&str, &str)]) -> TrailClientError {
-    details
-        .iter()
-        .fold(TrailClientError::new(code, "Daemon text."), |error, (key, value)| error.detail(*key, *value))
+    details.iter().fold(TrailClientError::new(code, "Daemon text."), |error, (key, value)| error.detail(*key, *value))
 }
 
 fn cli(error: &TrailClientError) -> Option<String> {
@@ -236,13 +234,14 @@ fn daemon_error_codes_cross_the_wire_boundary_unchanged() {
 
 #[test]
 fn a_report_reads_code_message_safe_details_causes_and_correlation_id() {
-    let failure = TrailClientError::new(Code::InvalidArgument, "The application does not register\n  the route of this URL.")
-        .correlation_id("01KB7Q2M9X4T8VZ3N6HCRWAE5D")
-        .detail("reason", "route_not_registered")
-        .detail("selector", "SECRET")
-        .detail("typedText", "SECRET")
-        .detail("operation", "applications.open_url")
-        .cause(Code::ApplicationNotRunning);
+    let failure =
+        TrailClientError::new(Code::InvalidArgument, "The application does not register\n  the route of this URL.")
+            .correlation_id("01KB7Q2M9X4T8VZ3N6HCRWAE5D")
+            .detail("reason", "route_not_registered")
+            .detail("selector", "SECRET")
+            .detail("typedText", "SECRET")
+            .detail("operation", "applications.open_url")
+            .cause(Code::ApplicationNotRunning);
     let report = TrailErrorReport::new(&failure);
     assert_eq!(
         report.text(),

@@ -165,11 +165,27 @@ impl AndroidScrcpyMetaState {
 /// - UHID_DESTROY (14): id u16.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AndroidScrcpyControlMessage {
-    Keycode { action: AndroidScrcpyKeyAction, keycode: AndroidScrcpyKeycode, repeat: i32, meta_state: i32 },
+    Keycode {
+        action: AndroidScrcpyKeyAction,
+        keycode: AndroidScrcpyKeycode,
+        repeat: i32,
+        meta_state: i32,
+    },
     Text(String),
-    UhidCreate { id: u16, vendor_id: u16, product_id: u16, name: String, report_descriptor: Bytes },
-    UhidInput { id: u16, report: Bytes },
-    UhidDestroy { id: u16 },
+    UhidCreate {
+        id: u16,
+        vendor_id: u16,
+        product_id: u16,
+        name: String,
+        report_descriptor: Bytes,
+    },
+    UhidInput {
+        id: u16,
+        report: Bytes,
+    },
+    UhidDestroy {
+        id: u16,
+    },
     Touch {
         action: AndroidScrcpyTouchAction,
         pointer_id: u64,
@@ -240,7 +256,9 @@ impl AndroidScrcpyControlMessage {
                     || report_descriptor.is_empty()
                     || report_descriptor.len() > usize::from(u16::MAX)
                 {
-                    return Err(invalid("A scrcpy UHID device needs a name of at most 255 bytes and a report descriptor."));
+                    return Err(invalid(
+                        "A scrcpy UHID device needs a name of at most 255 bytes and a report descriptor.",
+                    ));
                 }
                 data.put_u8(12);
                 data.put_u16(*id);

@@ -11,8 +11,8 @@ use trail_android_setup::*;
 use trail_base::testing::FakeRuntimeClock;
 use trail_base::{TrailErrorCode, TrailResult};
 use trail_device::{
-    PlatformSetupFailureClass, PlatformSetupPhase, PlatformSetupProgress, PlatformSetupProvider,
-    PlatformSetupReason, PlatformSetupRunFailure, PlatformSetupRunInput, PlatformSetupStatus, PlatformSetupStepKind,
+    PlatformSetupFailureClass, PlatformSetupPhase, PlatformSetupProgress, PlatformSetupProvider, PlatformSetupReason,
+    PlatformSetupRunFailure, PlatformSetupRunInput, PlatformSetupStatus, PlatformSetupStepKind,
 };
 
 /// Serves the zips by file name with Range support, over a fake network.
@@ -49,11 +49,7 @@ struct Repository {
 
 #[async_trait]
 impl RepositoryFetch for Repository {
-    async fn fetch(
-        &self,
-        url: &str,
-        _: Option<SystemTime>,
-    ) -> Result<RepositoryResponse, AndroidPackageDownloadError> {
+    async fn fetch(&self, url: &str, _: Option<SystemTime>) -> Result<RepositoryResponse, AndroidPackageDownloadError> {
         let data = if url.ends_with("repository2-3.xml") { &self.repository } else { &self.images };
         Ok(RepositoryResponse { data: Some(data.clone()), last_modified: None })
     }
@@ -80,8 +76,7 @@ struct Package {
 fn package(path: &'static str, zip: &'static str, top: &str, size: usize, license: &'static str) -> Package {
     let payload: Vec<u8> = (0..size).map(|i| (i * 7 + i / 251) as u8).collect();
     let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let options =
-        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     for (name, content) in [("source.properties", b"Pkg.Revision=37.0.1\n".as_slice()), ("payload", &payload)] {
         writer.start_file(format!("{top}/{name}"), options).unwrap();
         std::io::Write::write_all(&mut writer, content).unwrap();
@@ -116,8 +111,11 @@ fn xml(packages: &[Package], license: (&str, &str)) -> Vec<u8> {
             )
         })
         .collect();
-    format!("<?xml version='1.0'?><root><license id=\"{}\" type=\"text\">{}</license>{body}</root>", license.0, license.1)
-        .into_bytes()
+    format!(
+        "<?xml version='1.0'?><root><license id=\"{}\" type=\"text\">{}</license>{body}</root>",
+        license.0, license.1
+    )
+    .into_bytes()
 }
 
 struct Rig {
@@ -162,8 +160,7 @@ fn rig(corrupted: Option<&str>, drop_after: Option<usize>) -> Rig {
         cache,
     );
     parts.downloader = AndroidPackageDownloader::new(wire.clone(), 4_000);
-    parts.installer =
-        AndroidPackageInstaller::new(Arc::new(ZipExtractor), Arc::new(FakeCommands::default()), HOST);
+    parts.installer = AndroidPackageInstaller::new(Arc::new(ZipExtractor), Arc::new(FakeCommands::default()), HOST);
     parts.skin_fetcher = AndroidSkinFetcher::new(Arc::new(Offline));
     parts.free_disk_bytes = Arc::new(|_| Some(100 * GIGABYTE));
     parts.host = HOST;
@@ -258,10 +255,7 @@ async fn a_partial_download_resumes_with_a_range_request_and_reports_it() {
     let rig = rig(None, None);
     let temp = rig.fixture.sdk.join(".temp");
     let image = &packages()[2];
-    write(
-        &temp.join("trail-system-images_android-36_google_apis_arm64-v8a-37.0.1.zip.part"),
-        &image.data[..50_000],
-    );
+    write(&temp.join("trail-system-images_android-36_google_apis_arm64-v8a-37.0.1.zip.part"), &image.data[..50_000]);
     let log = Log::default();
     run(&rig, PlatformSetupStepKind::Download, input(Some(IMAGE_PACKAGE)), &log).await.unwrap();
 
@@ -346,10 +340,8 @@ async fn license_text_comes_from_the_manifest_and_an_unknown_id_is_target_not_fo
 #[tokio::test]
 async fn a_requested_model_trail_does_not_create_has_no_plan() {
     let rig = rig(None, None);
-    let requested = PlatformSetupRunInput {
-        device_type_id: Some("nexus_one".to_owned()),
-        ..PlatformSetupRunInput::default()
-    };
+    let requested =
+        PlatformSetupRunInput { device_type_id: Some("nexus_one".to_owned()), ..PlatformSetupRunInput::default() };
     let entry = rig.provider.detect_requested(&requested).await;
     assert!(entry.plan.is_empty() && entry.licenses.is_empty());
     assert_eq!(entry.reason, Some(PlatformSetupReason::DeviceMissing));

@@ -43,21 +43,13 @@ fn command_operations_round_trip_through_their_identifiers() {
         assert_eq!(id, format!("command.{}", command.as_str()));
         assert_eq!(ScreenReaderOperation::command_named(&id), Some(command));
     }
-    assert_eq!(
-        ScreenReaderOperation::command_named("command.readFromTop"),
-        None
-    );
-    assert_eq!(
-        ScreenReaderOperation::command_named(ScreenReaderOperation::CURSOR_MOVE),
-        None
-    );
+    assert_eq!(ScreenReaderOperation::command_named("command.readFromTop"), None);
+    assert_eq!(ScreenReaderOperation::command_named(ScreenReaderOperation::CURSOR_MOVE), None);
 }
 
 #[test]
 fn cursor_targets_encode_with_an_explicit_kind() {
-    let element = ScreenReaderCursorTarget::Element {
-        id: "accessibility.announce.now".to_owned(),
-    };
+    let element = ScreenReaderCursorTarget::Element { id: "accessibility.announce.now".to_owned() };
     let point = ScreenReaderCursorTarget::Point(NormalizedPoint::new(0.25, 0.75).unwrap());
     for target in [&element, &point] {
         let data = serde_json::to_string(target).unwrap();
@@ -77,11 +69,7 @@ fn speech_marks_encode_as_plain_numbers_and_unknown_fields_are_omitted() {
     let said = UNIX_EPOCH + Duration::from_secs(1_000);
     let utterance = ScreenReaderUtterance {
         group: text("talkback_3"),
-        ..ScreenReaderUtterance::new(
-            "Trail announcement: saved",
-            said,
-            ScreenReaderSpeechMark::new(7),
-        )
+        ..ScreenReaderUtterance::new("Trail announcement: saved", said, ScreenReaderSpeechMark::new(7))
     };
     let object = serde_json::to_value(&utterance).unwrap();
     assert_eq!(object["mark"], 7);

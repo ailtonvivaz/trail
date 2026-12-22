@@ -71,9 +71,8 @@ impl DaemonStateStore {
             return Ok(None);
         }
         let data = self.secure_read(&path)?;
-        let registry: DaemonRegistry = serde_json::from_slice(&data).map_err(|_| {
-            unavailable("The daemon registry is invalid.").detail("reason", "registry_decode_failed")
-        })?;
+        let registry: DaemonRegistry = serde_json::from_slice(&data)
+            .map_err(|_| unavailable("The daemon registry is invalid.").detail("reason", "registry_decode_failed"))?;
         self.validate(&registry)?;
         Ok(Some(registry))
     }
@@ -82,8 +81,9 @@ impl DaemonStateStore {
         let registry = match self.load_registry()? {
             Some(registry) if registry == *expected => registry,
             _ => {
-                return Err(unavailable("The daemon registry changed while its credential was being loaded.")
-                    .retryable(true));
+                return Err(
+                    unavailable("The daemon registry changed while its credential was being loaded.").retryable(true)
+                );
             }
         };
         let token_path = self.validate(&registry)?;
@@ -153,9 +153,7 @@ impl DaemonStateStore {
             .base_url
             .strip_prefix("http://127.0.0.1:")
             .map(|rest| rest.strip_suffix('/').unwrap_or(rest))
-            .filter(|port| {
-                !port.starts_with('0') && port.bytes().all(|byte| byte.is_ascii_digit())
-            })
+            .filter(|port| !port.starts_with('0') && port.bytes().all(|byte| byte.is_ascii_digit()))
             .and_then(|port| port.parse::<u16>().ok());
         match port {
             Some(port) if registry.canonical_host == format!("127.0.0.1:{port}") => {}
@@ -219,4 +217,3 @@ fn process_identity_pid(identity: &str) -> Option<i32> {
 fn is_safe_path_component(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-._".contains(&byte))
 }
-

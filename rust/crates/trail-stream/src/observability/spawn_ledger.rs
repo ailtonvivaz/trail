@@ -50,27 +50,19 @@ const PAYLOAD_VERBS: [&str; 17] = [
 ];
 const MORE_PAYLOAD_VERBS: [&str; 3] = ["set-pattern", "verify", "clear"];
 
-const OPTIONS_WITH_VALUE: [&str; 14] = [
-    "-s", "--udid", "--device", "-P", "-H", "-p", "--set", "-avd", "-grpc", "-port", "-v", "-b",
-    "-t", "-n",
-];
+const OPTIONS_WITH_VALUE: [&str; 14] =
+    ["-s", "--udid", "--device", "-P", "-H", "-p", "--set", "-avd", "-grpc", "-port", "-v", "-b", "-t", "-n"];
 const MORE_OPTIONS_WITH_VALUE: [&str; 2] = ["--user", "--pid"];
 
 impl SpawnSignature {
     pub const MAXIMUM_WORDS: usize = 4;
 
     pub fn new(executable: impl Into<String>, subcommand: impl Into<String>) -> Self {
-        Self {
-            executable: executable.into(),
-            subcommand: subcommand.into(),
-        }
+        Self { executable: executable.into(), subcommand: subcommand.into() }
     }
 
     pub fn make(executable: &str, arguments: &[impl AsRef<str>]) -> Self {
-        let name = Path::new(executable)
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or(executable);
+        let name = Path::new(executable).file_name().and_then(|name| name.to_str()).unwrap_or(executable);
         let mut words: Vec<&str> = Vec::new();
         let mut skip_next = false;
         let mut saw_payload_verb = false;
@@ -86,19 +78,14 @@ impl SpawnSignature {
             if argument.starts_with('-') {
                 // An option that takes the device (`adb -s <serial>`, `--udid <udid>`) carries its
                 // value in the next argument.
-                if OPTIONS_WITH_VALUE.contains(&argument)
-                    || MORE_OPTIONS_WITH_VALUE.contains(&argument)
-                {
+                if OPTIONS_WITH_VALUE.contains(&argument) || MORE_OPTIONS_WITH_VALUE.contains(&argument) {
                     skip_next = true;
                 }
                 continue;
             }
             // A whole shell line in one argument (`adb shell "dumpsys activity; ps -A"`): its
             // first words are the work.
-            for token in argument
-                .split([' ', ';', '|'])
-                .filter(|word| !word.is_empty())
-            {
+            for token in argument.split([' ', ';', '|']).filter(|word| !word.is_empty()) {
                 if words.len() >= Self::MAXIMUM_WORDS {
                     break;
                 }
@@ -129,13 +116,8 @@ impl SpawnSignature {
 
     fn is_uuid(token: &str) -> bool {
         let groups: Vec<&str> = token.split('-').collect();
-        groups
-            .iter()
-            .map(|g| g.chars().count())
-            .eq([8, 4, 4, 4, 12])
-            && groups
-                .iter()
-                .all(|group| group.chars().all(|c| c.is_ascii_hexdigit()))
+        groups.iter().map(|g| g.chars().count()).eq([8, 4, 4, 4, 12])
+            && groups.iter().all(|group| group.chars().all(|c| c.is_ascii_hexdigit()))
     }
 }
 
@@ -166,14 +148,7 @@ pub struct SpawnLedgerEntry {
 
 impl SpawnLedgerEntry {
     pub fn new(signature: SpawnSignature) -> Self {
-        Self {
-            count: 0,
-            failures: 0,
-            long_running: 0,
-            maximum_nanoseconds: 0,
-            signature,
-            total_nanoseconds: 0,
-        }
+        Self { count: 0, failures: 0, long_running: 0, maximum_nanoseconds: 0, signature, total_nanoseconds: 0 }
     }
 
     /// Mean of the timed spawns, or `None` when every spawn in the window was long-running.
@@ -196,20 +171,13 @@ pub struct SpawnLedger {
 
 impl SpawnLedger {
     pub fn new(is_enabled: bool) -> Self {
-        Self {
-            is_enabled,
-            entries: Mutex::default(),
-        }
+        Self { is_enabled, entries: Mutex::default() }
     }
 
     /// The process-wide ledger every executor reports to.
     pub fn shared() -> &'static Arc<SpawnLedger> {
         static SHARED: OnceLock<Arc<SpawnLedger>> = OnceLock::new();
-        SHARED.get_or_init(|| {
-            Arc::new(Self::new(
-                std::env::var("TRAIL_SPAWN_LEDGER").is_ok_and(|value| value == "1"),
-            ))
-        })
+        SHARED.get_or_init(|| Arc::new(Self::new(std::env::var("TRAIL_SPAWN_LEDGER").is_ok_and(|value| value == "1"))))
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<SpawnSignature, SpawnLedgerEntry>> {
@@ -229,9 +197,7 @@ impl SpawnLedger {
         }
         let signature = SpawnSignature::make(executable, arguments);
         let mut entries = self.lock();
-        let entry = entries
-            .entry(signature.clone())
-            .or_insert_with(|| SpawnLedgerEntry::new(signature));
+        let entry = entries.entry(signature.clone()).or_insert_with(|| SpawnLedgerEntry::new(signature));
         entry.count += 1;
         match outcome {
             SpawnOutcome::Finished => {}
@@ -258,21 +224,12 @@ impl SpawnLedger {
         let clock = ContinuousRuntimeClock;
         let start = clock.now();
         let record = |outcome| {
-            self.record(
-                executable,
-                arguments,
-                clock.now().saturating_sub(start),
-                outcome,
-            );
+            self.record(executable, arguments, clock.now().saturating_sub(start), outcome);
         };
         let cancelled = OnDrop::new(|| record(SpawnOutcome::Failed));
         let result = body.await;
         cancelled.disarm();
-        record(if result.is_ok() {
-            SpawnOutcome::Finished
-        } else {
-            SpawnOutcome::Failed
-        });
+        record(if result.is_ok() { SpawnOutcome::Finished } else { SpawnOutcome::Failed });
         result
     }
 
@@ -320,9 +277,7 @@ mod iso8601_seconds {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<SystemTime, D::Error> {
         let text = String::deserialize(deserializer)?;
-        OffsetDateTime::parse(&text, &Rfc3339)
-            .map(SystemTime::from)
-            .map_err(serde::de::Error::custom)
+        OffsetDateTime::parse(&text, &Rfc3339).map(SystemTime::from).map_err(serde::de::Error::custom)
     }
 }
 
@@ -349,12 +304,7 @@ pub struct SpawnLedgerWindow {
 
 impl SpawnLedgerWindow {
     pub fn new(ended_at: SystemTime, window_seconds: f64, entries: Vec<SpawnLedgerEntry>) -> Self {
-        Self {
-            ended_at,
-            total_spawns: entries.iter().map(|entry| entry.count).sum(),
-            entries,
-            window_seconds,
-        }
+        Self { ended_at, total_spawns: entries.iter().map(|entry| entry.count).sum(), entries, window_seconds }
     }
 
     /// `"<count> <executable> <subcommand>"` for the busiest signatures, for one log line.
@@ -362,12 +312,7 @@ impl SpawnLedgerWindow {
         self.entries
             .iter()
             .take(limit)
-            .map(|entry| {
-                format!(
-                    "{} {} {}",
-                    entry.count, entry.signature.executable, entry.signature.subcommand
-                )
-            })
+            .map(|entry| format!("{} {} {}", entry.count, entry.signature.executable, entry.signature.subcommand))
             .collect::<Vec<_>>()
             .join(", ")
     }
@@ -387,12 +332,7 @@ impl SpawnLedgerReporter {
     const SUMMARY_LIMIT: usize = 8;
 
     pub fn new(ledger: Arc<SpawnLedger>, directory: &Path, window_seconds: f64) -> Self {
-        Self {
-            ledger,
-            file: directory.join(Self::FILE_NAME),
-            window_seconds,
-            clock: ContinuousRuntimeClock::shared(),
-        }
+        Self { ledger, file: directory.join(Self::FILE_NAME), window_seconds, clock: ContinuousRuntimeClock::shared() }
     }
 
     pub fn with_clock(mut self, clock: SharedClock) -> Self {
@@ -406,10 +346,7 @@ impl SpawnLedgerReporter {
         if !self.ledger.is_enabled {
             return;
         }
-        LOG.notice(
-            "Spawn ledger on",
-            &[("file", LogValue::private(self.file.display()))],
-        );
+        LOG.notice("Spawn ledger on", &[("file", LogValue::private(self.file.display()))]);
         let _last_window = OnDrop::new(|| self.flush(SystemTime::now()));
         let window = Duration::try_from_secs_f64(self.window_seconds).unwrap_or(Duration::MAX);
         loop {
@@ -426,24 +363,15 @@ impl SpawnLedgerReporter {
             &[
                 ("spawns", LogValue::public(window.total_spawns)),
                 ("seconds", LogValue::public(self.window_seconds as i64)),
-                (
-                    "busiest",
-                    LogValue::private(window.summary(Self::SUMMARY_LIMIT)),
-                ),
+                ("busiest", LogValue::private(window.summary(Self::SUMMARY_LIMIT))),
             ],
         );
         if let Err(error) = Self::append(&window, &self.file) {
-            LOG.debug(
-                "Spawn ledger write failed",
-                &[("error", LogValue::private(error))],
-            );
+            LOG.debug("Spawn ledger write failed", &[("error", LogValue::private(error))]);
         }
     }
 
-    fn append(
-        window: &SpawnLedgerWindow,
-        file: &Path,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    fn append(window: &SpawnLedgerWindow, file: &Path) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let mut line = serde_json::to_vec(window)?;
         line.push(b'\n');
         if !file.try_exists()? {

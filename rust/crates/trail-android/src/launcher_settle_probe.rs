@@ -51,8 +51,7 @@ impl AndroidLauncherSettleProbe {
     pub async fn observe(&self) -> Result<Observation, CommandError> {
         let user = self.user_resolver.current(&self.adb_path, &self.serial, &self.runner).await;
         let home = self.run(Self::home_arguments(user)).await?;
-        let Some(home_package) =
-            home.termination.succeeded().then(|| home_package(&home.standard_output)).flatten()
+        let Some(home_package) = home.termination.succeeded().then(|| home_package(&home.standard_output)).flatten()
         else {
             return Ok(Observation::Unobservable);
         };

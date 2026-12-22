@@ -32,9 +32,7 @@ impl TolerantElementRegrounding {
         // acquire a new destination when the original one disappears.
         if matches!(
             **action,
-            ElementInputAction::MultiTouch { .. }
-                | ElementInputAction::Fill { .. }
-                | ElementInputAction::Type { .. }
+            ElementInputAction::MultiTouch { .. } | ElementInputAction::Fill { .. } | ElementInputAction::Type { .. }
         ) {
             return Ok(None);
         }
@@ -46,23 +44,18 @@ impl TolerantElementRegrounding {
         if resolved.matched_by != ElementMatchKind::Tolerant {
             return Ok(None);
         }
-        Ok(
-            Self::platform_action(action, application_id, resolved.native_target).map(|action| {
-                PlatformInputActionRequest {
-                    action_id: request.action_id.clone(),
-                    action: PlatformInputAction::Element(action),
-                    grounding: None,
-                    scrolls_past_screen_reader: false,
-                }
-            }),
-        )
+        Ok(Self::platform_action(action, application_id, resolved.native_target).map(|action| {
+            PlatformInputActionRequest {
+                action_id: request.action_id.clone(),
+                action: PlatformInputAction::Element(action),
+                grounding: None,
+                scrolls_past_screen_reader: false,
+            }
+        }))
     }
 
     /// How a grounded query matched in `snapshot`, for the receipt of a path that grounded on it.
-    pub fn match_kind(
-        query: &ElementQuery,
-        snapshot: &PerceptionSnapshot,
-    ) -> Option<ElementMatchKind> {
+    pub fn match_kind(query: &ElementQuery, snapshot: &PerceptionSnapshot) -> Option<ElementMatchKind> {
         match ElementQueryResolver::select(query, snapshot) {
             Selection::Found { matched_by, .. } => Some(matched_by),
             _ => None,
@@ -77,31 +70,17 @@ impl TolerantElementRegrounding {
     ) -> Option<PlatformElementInputAction> {
         let application_id = application_id.to_owned();
         Some(match action {
-            ElementInputAction::Tap { .. } => PlatformElementInputAction::Tap {
-                application_id,
-                target,
-            },
-            ElementInputAction::DoubleTap { .. } => PlatformElementInputAction::DoubleTap {
-                application_id,
-                target,
-            },
+            ElementInputAction::Tap { .. } => PlatformElementInputAction::Tap { application_id, target },
+            ElementInputAction::DoubleTap { .. } => PlatformElementInputAction::DoubleTap { application_id, target },
             ElementInputAction::LongPress { duration, .. } => {
-                PlatformElementInputAction::LongPress {
-                    application_id,
-                    target,
-                    duration: *duration,
-                }
+                PlatformElementInputAction::LongPress { application_id, target, duration: *duration }
             }
-            ElementInputAction::Type { text, .. } => PlatformElementInputAction::Type {
-                application_id,
-                target,
-                text: text.clone(),
-            },
-            ElementInputAction::Fill { text, .. } => PlatformElementInputAction::Fill {
-                application_id,
-                target,
-                text: text.clone(),
-            },
+            ElementInputAction::Type { text, .. } => {
+                PlatformElementInputAction::Type { application_id, target, text: text.clone() }
+            }
+            ElementInputAction::Fill { text, .. } => {
+                PlatformElementInputAction::Fill { application_id, target, text: text.clone() }
+            }
             ElementInputAction::MultiTouch { .. } => return None,
         })
     }

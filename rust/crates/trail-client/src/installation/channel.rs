@@ -52,9 +52,9 @@ impl TrailInstallationChannel {
         let resolved = resolve_links(executable?);
         let parts: Vec<_> = resolved.components().collect();
         for directory in ["Cellar", "Caskroom"] {
-            let found = parts.windows(2).position(|pair| {
-                pair[0].as_os_str() == directory && pair[1].as_os_str() == TrailProduct::FORMULA_NAME
-            });
+            let found = parts
+                .windows(2)
+                .position(|pair| pair[0].as_os_str() == directory && pair[1].as_os_str() == TrailProduct::FORMULA_NAME);
             if let Some(index) = found {
                 let prefix: PathBuf = parts[..index].iter().collect();
                 return Some(prefix.join("bin").join(TrailProduct::COMMAND_NAME));

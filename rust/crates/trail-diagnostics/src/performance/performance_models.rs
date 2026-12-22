@@ -105,11 +105,8 @@ impl PerformanceSampleRequest {
             LogFollowRequest::new(LogBackfillScope::Application, Some(application_id.clone()), None)?;
         }
         if process_id.is_some_and(|process| process <= 0) {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "A performance process ID must be positive.",
-            )
-            .detail("field", "processId"));
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "A performance process ID must be positive.")
+                .detail("field", "processId"));
         }
         Ok(Self { application_id, process_id })
     }
@@ -226,9 +223,8 @@ pub struct PerformanceProcessMetrics {
 
 impl PerformanceProcessMetrics {
     pub fn validated(self) -> TrailResult<Self> {
-        let observed = self.thread_count.is_some()
-            || self.running_thread_count.is_some()
-            || self.file_descriptor_count.is_some();
+        let observed =
+            self.thread_count.is_some() || self.running_thread_count.is_some() || self.file_descriptor_count.is_some();
         let running_fits =
             self.running_thread_count.zip(self.thread_count).is_none_or(|(running, threads)| running <= threads);
         if !observed
@@ -263,8 +259,7 @@ pub struct PerformanceDiskIOMetrics {
 impl PerformanceDiskIOMetrics {
     pub fn validated(self) -> TrailResult<Self> {
         let rates = [self.read_bytes_per_second, self.written_bytes_per_second];
-        let observed =
-            self.read_bytes.is_some() || self.written_bytes.is_some() || rates.iter().any(Option::is_some);
+        let observed = self.read_bytes.is_some() || self.written_bytes.is_some() || rates.iter().any(Option::is_some);
         if !observed || !rates.into_iter().flatten().all(is_rate) {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,

@@ -33,4 +33,3 @@ impl ScrollCommand {
             .parses::<Self>()
     }
 }
-

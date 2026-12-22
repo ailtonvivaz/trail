@@ -45,7 +45,8 @@ struct HighProfileFields {
     bit_depth_chroma_minus_eight: u8,
 }
 
-const PROFILES_WITH_CONFIGURATION_EXTENSION: [u8; 14] = [44, 83, 86, 100, 110, 118, 122, 128, 134, 135, 138, 139, 144, 244];
+const PROFILES_WITH_CONFIGURATION_EXTENSION: [u8; 14] =
+    [44, 83, 86, 100, 110, 118, 122, 128, 134, 135, 138, 139, 144, 244];
 
 #[derive(Debug, Clone, Copy)]
 pub struct AndroidH264AnnexBConverter {

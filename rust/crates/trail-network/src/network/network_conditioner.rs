@@ -107,7 +107,8 @@ impl NetworkConditionTimingRecorder {
                 current.duration_nanoseconds = current.duration_nanoseconds.saturating_add(delay_nanoseconds);
             }
             None => {
-                measurements.insert(kind, Measurement { start_nanoseconds: start, duration_nanoseconds: delay_nanoseconds });
+                measurements
+                    .insert(kind, Measurement { start_nanoseconds: start, duration_nanoseconds: delay_nanoseconds });
             }
         }
     }
@@ -308,7 +309,8 @@ mod tests {
         let coordinator = NetworkConditionCoordinator::new(clock(10_000));
         let edge_state = coordinator.apply(NetworkCondition::preset(NetworkConditionProfile::Edge).unwrap()).unwrap();
         let edge_flow = coordinator.admit_flow();
-        let four_g_state = coordinator.apply(NetworkCondition::preset(NetworkConditionProfile::FourG).unwrap()).unwrap();
+        let four_g_state =
+            coordinator.apply(NetworkCondition::preset(NetworkConditionProfile::FourG).unwrap()).unwrap();
         let four_g_flow = coordinator.admit_flow();
         assert_eq!(edge_state.generation, 1);
         assert_eq!(four_g_state.generation, 2);
@@ -340,10 +342,10 @@ mod tests {
         recorder.record(NetworkTimingPhaseKind::Upload, 1_000_000, 3_000_000);
         recorder.record(NetworkTimingPhaseKind::Upload, 1_000_000, 2_000_000);
         let phases = recorder.phases().unwrap();
-        assert_eq!(phases.iter().map(|phase| phase.kind).collect::<Vec<_>>(), [
-            NetworkTimingPhaseKind::Upload,
-            NetworkTimingPhaseKind::Download
-        ]);
+        assert_eq!(
+            phases.iter().map(|phase| phase.kind).collect::<Vec<_>>(),
+            [NetworkTimingPhaseKind::Upload, NetworkTimingPhaseKind::Download]
+        );
         assert_eq!(phases[0].duration_milliseconds, 2.0);
         assert_eq!(phases[0].start_milliseconds, 1.999);
     }

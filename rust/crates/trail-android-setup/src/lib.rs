@@ -12,8 +12,8 @@ mod api_level;
 mod archive;
 mod avd_writer;
 mod commands;
-mod device_models;
 mod detector;
+mod device_models;
 mod disk;
 mod downloader;
 mod files;
@@ -31,12 +31,17 @@ pub use avd_writer::{
     default_avd_home,
 };
 pub use commands::HostCommands;
+pub use detector::{
+    AdbPresenceSource, AndroidAdbPresence, AndroidAddDevice, AndroidSetupComponent, AndroidSetupDetector,
+    FreeDiskSource, ManifestSource, RunningEmulatorSource, SdkRootSource,
+};
 pub use device_models::{AndroidDeviceModel, AndroidDeviceModels};
 pub use disk::system_free_disk_bytes;
 pub use downloader::{
     AndroidPackageDownloadError, AndroidPackageDownloader, DownloadProgress, PackageBody, PackageDownload,
     PackageHttpTransport, PackageRequest, PackageResponse, ReqwestTransport,
 };
+pub use host_adb::{AndroidLooseAdbHealth, host_adb_presence, host_adb_watch_folders};
 pub use installer::{
     AndroidPackageInstallError, AndroidPackageInstaller, AndroidSourceDependency, AndroidSourceProperties,
 };
@@ -47,10 +52,5 @@ pub use manifest::{
     AndroidRepositoryRevision, AndroidRepositorySource, RepositoryFetch, RepositoryResponse, WallClock,
     system_wall_clock,
 };
-pub use detector::{
-    AdbPresenceSource, AndroidAddDevice, AndroidAdbPresence, AndroidSetupComponent, AndroidSetupDetector,
-    FreeDiskSource, ManifestSource, RunningEmulatorSource, SdkRootSource,
-};
-pub use host_adb::{AndroidLooseAdbHealth, host_adb_presence, host_adb_watch_folders};
 pub use provider::{AndroidPlatformSetupProvider, AndroidSetupParts, WatchFoldersSource};
 pub use watcher::WATCH_INTERVAL;

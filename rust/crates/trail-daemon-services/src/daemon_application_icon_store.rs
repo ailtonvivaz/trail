@@ -62,12 +62,9 @@ impl DaemonApplicationIconStore {
     ) -> DaemonApplicationIconDescriptorResult {
         let descriptor = result.icon.descriptor.clone();
         let unchanged = descriptor.revision.is_some() && descriptor.revision.as_deref() == revision_hint;
-        if let (Some(data), Some(revision), Some(sha256), Some(media_type)) = (
-            &result.icon.data,
-            &descriptor.revision,
-            &descriptor.sha256,
-            &descriptor.media_type,
-        ) {
+        if let (Some(data), Some(revision), Some(sha256), Some(media_type)) =
+            (&result.icon.data, &descriptor.revision, &descriptor.sha256, &descriptor.media_type)
+        {
             let identity = (result.device_id.clone(), descriptor.application_id.clone());
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             state.entries.insert(

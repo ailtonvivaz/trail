@@ -3,9 +3,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use trail_android::adb::{AdbConnectionState, AdbDeviceEntry, AdbServerClient, AdbServerError, AdbTransportKind, mdns_serial_number};
+use trail_android::adb::{
+    AdbConnectionState, AdbDeviceEntry, AdbServerClient, AdbServerError, AdbTransportKind, mdns_serial_number,
+};
 use trail_base::{DeviceId, DeviceNamespace};
-use trail_device::{DeviceTransport, DiagnosticField, PhysicalDeviceConnection, PhysicalDeviceDiagnostic, SafeDiagnostic};
+use trail_device::{
+    DeviceTransport, DiagnosticField, PhysicalDeviceConnection, PhysicalDeviceDiagnostic, SafeDiagnostic,
+};
 
 /// What the device itself says about one adb transport, read with `getprop` once the transport is
 /// usable. `ro.serialno` is the identity; the adb serial of a network transport is an address.
@@ -144,8 +148,7 @@ impl AndroidPhysicalDeviceInventory {
                 AdbTransportKind::Usb => DeviceTransport::Usb,
                 AdbTransportKind::NetworkMdns | AdbTransportKind::NetworkAddress => DeviceTransport::Network,
             };
-            let identity =
-                (entry.state == AdbConnectionState::Device).then(|| identities.get(&entry.serial)).flatten();
+            let identity = (entry.state == AdbConnectionState::Device).then(|| identities.get(&entry.serial)).flatten();
             if identity.is_some_and(|identity| identity.is_emulator) {
                 continue;
             }
@@ -216,9 +219,15 @@ impl AndroidDeviceIdentityReader {
 
     pub async fn read(&self, adb_serial: &str) -> Result<AndroidDeviceIdentity, AdbServerError> {
         const KEYS: [&str; 9] = [
-            "ro.serialno", "ro.product.manufacturer", "ro.product.model",
-            "ro.build.version.release", "ro.build.version.sdk", "ro.kernel.qemu", "ro.boot.qemu",
-            "ro.product.marketname", "ro.product.vendor.marketname",
+            "ro.serialno",
+            "ro.product.manufacturer",
+            "ro.product.model",
+            "ro.build.version.release",
+            "ro.build.version.sdk",
+            "ro.kernel.qemu",
+            "ro.boot.qemu",
+            "ro.product.marketname",
+            "ro.product.vendor.marketname",
         ];
         // One shell, one line per property, in order; empty lines keep their slot.
         let command = KEYS.map(|key| format!("getprop {key}")).join(";") + ";cat /proc/sys/kernel/random/boot_id";

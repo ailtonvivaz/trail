@@ -23,7 +23,10 @@ pub enum TrailCommandLinkState {
     Absent,
     PointsHere,
     /// A Trail link to another installation; `exists` says whether that installation is still there.
-    PointsToAnotherTrail { target: String, exists: bool },
+    PointsToAnotherTrail {
+        target: String,
+        exists: bool,
+    },
     /// A regular file, a folder or a link to another program: Trail never touches it.
     NotTrails(String),
 }
@@ -59,11 +62,9 @@ impl fmt::Display for TrailCommandLinkError {
                 f,
                 "The command link location holds something that is not Trail's ({what}); Trail leaves it alone."
             ),
-            Self::ManagedByHomebrew => write!(
-                f,
-                "Homebrew links {} itself; run `trail cli status` to see it.",
-                TrailProduct::COMMAND_NAME
-            ),
+            Self::ManagedByHomebrew => {
+                write!(f, "Homebrew links {} itself; run `trail cli status` to see it.", TrailProduct::COMMAND_NAME)
+            }
             Self::Failed(reason) => write!(f, "The command link could not be changed: {reason}"),
         }
     }

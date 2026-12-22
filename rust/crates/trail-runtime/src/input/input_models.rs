@@ -5,9 +5,8 @@ use std::collections::HashSet;
 use trail_base::{DeviceId, TrailError, TrailErrorCode};
 
 pub use trail_api::{
-    ActionReceiptOutcome as InputOutcome, HardwareButton, HardwareButtonPhase, InputActionKind,
-    InputKey, InputKeyModifier, InputResolutionMethod, InputScope,
-    ScreenStreamPointerPhase as InteractivePointerPhase,
+    ActionReceiptOutcome as InputOutcome, HardwareButton, HardwareButtonPhase, InputActionKind, InputKey,
+    InputKeyModifier, InputResolutionMethod, InputScope, ScreenStreamPointerPhase as InteractivePointerPhase,
 };
 
 use super::*;
@@ -15,9 +14,7 @@ use crate::perception::PerceptionRole;
 use crate::screen::{ScreenGeometry, ScreenRect};
 use crate::session::ScrollOutcome;
 use crate::stream::{ScreenTouchKind, gesture_path};
-use crate::synchronization::{
-    InputCompletionPolicy, SynchronizationMode, SynchronizationResult, includes_semantic,
-};
+use crate::synchronization::{InputCompletionPolicy, SynchronizationMode, SynchronizationResult, includes_semantic};
 use crate::text::is_control_scalar;
 
 pub mod input_limits {
@@ -41,9 +38,7 @@ pub struct NormalizedPoint {
 impl NormalizedPoint {
     pub fn new(x: f64, y: f64) -> Result<Self, TrailError> {
         if !((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)) {
-            return Err(invalid(
-                "Normalized input coordinates must be finite values in 0...1.",
-            ));
+            return Err(invalid("Normalized input coordinates must be finite values in 0...1."));
         }
         Ok(Self { x, y })
     }
@@ -63,11 +58,7 @@ impl InteractivePointerContact {
     /// Highest finger identifier (Android's slot limit is 10; the touch reports take 0...9).
     pub const MAXIMUM_IDENTIFIER: u8 = 9;
 
-    pub fn new(
-        id: u8,
-        phase: InteractivePointerPhase,
-        point: NormalizedPoint,
-    ) -> Result<Self, TrailError> {
+    pub fn new(id: u8, phase: InteractivePointerPhase, point: NormalizedPoint) -> Result<Self, TrailError> {
         if id > Self::MAXIMUM_IDENTIFIER {
             return Err(invalid(format!(
                 "An interactive pointer contact ID must be 0 through {}.",
@@ -98,10 +89,7 @@ impl InteractivePointerEvent {
     pub const MAXIMUM_FINGER_COUNT: usize = 5;
 
     fn finger_count_error() -> TrailError {
-        invalid(format!(
-            "An interactive pointer frame carries 1 through {} fingers.",
-            Self::MAXIMUM_FINGER_COUNT
-        ))
+        invalid(format!("An interactive pointer frame carries 1 through {} fingers.", Self::MAXIMUM_FINGER_COUNT))
     }
 
     pub fn new(
@@ -111,9 +99,7 @@ impl InteractivePointerEvent {
     ) -> Result<Self, TrailError> {
         let gesture_id = gesture_id.into();
         if gesture_id.is_empty() || gesture_id.len() > 256 {
-            return Err(invalid(
-                "The interactive pointer gesture ID must contain 1 through 256 UTF-8 bytes.",
-            ));
+            return Err(invalid("The interactive pointer gesture ID must contain 1 through 256 UTF-8 bytes."));
         }
         if sequence == 0 {
             return Err(invalid("The interactive pointer sequence must be positive."));
@@ -125,11 +111,7 @@ impl InteractivePointerEvent {
         if ids.len() != contacts.len() {
             return Err(invalid("An interactive pointer frame repeats a contact ID."));
         }
-        Ok(Self {
-            gesture_id,
-            sequence,
-            contacts,
-        })
+        Ok(Self { gesture_id, sequence, contacts })
     }
 
     /// Fingers that come down and lift together (ids 0...N-1, all in `phase`): the fixed-count
@@ -173,11 +155,7 @@ impl InteractivePointerEvent {
         if self.contacts.iter().all(|c| c.phase == Began) {
             Began
         } else if self.is_final() {
-            if self.contacts.iter().any(|c| c.phase == Cancelled) {
-                Cancelled
-            } else {
-                Ended
-            }
+            if self.contacts.iter().any(|c| c.phase == Cancelled) { Cancelled } else { Ended }
         } else {
             Moved
         }
@@ -186,9 +164,7 @@ impl InteractivePointerEvent {
     /// The frame lifts every finger: the gesture's last frame.
     pub fn is_final(&self) -> bool {
         use InteractivePointerPhase::*;
-        self.contacts
-            .iter()
-            .all(|c| matches!(c.phase, Ended | Cancelled))
+        self.contacts.iter().all(|c| matches!(c.phase, Ended | Cancelled))
     }
 }
 
@@ -233,15 +209,8 @@ pub struct ElementTarget {
 
 impl ElementTarget {
     pub fn new(selectors: ElementTargetSelectors) -> Result<Self, TrailError> {
-        let ElementTargetSelectors {
-            stable_id,
-            accessibility_identifier,
-            label,
-            title,
-            text,
-            role,
-            ordinal,
-        } = selectors;
+        let ElementTargetSelectors { stable_id, accessibility_identifier, label, title, text, role, ordinal } =
+            selectors;
         let fields = [
             ("accessibilityIdentifier", &accessibility_identifier),
             ("label", &label),
@@ -249,18 +218,14 @@ impl ElementTarget {
             ("text", &text),
         ];
         if stable_id.is_none() && role.is_none() && fields.iter().all(|(_, v)| v.is_none()) {
-            return Err(invalid(
-                "An element target requires at least one semantic selector.",
-            ));
+            return Err(invalid("An element target requires at least one semantic selector."));
         }
         if let Some(stable_id) = &stable_id {
-            let canonical = stable_id.strip_prefix("stable-").is_some_and(|hex| {
-                hex.len() == 64 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-            });
+            let canonical = stable_id
+                .strip_prefix("stable-")
+                .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
             if !canonical {
-                return Err(invalid(
-                    "Element stable ID must be a canonical SHA-256 identity.",
-                ));
+                return Err(invalid("Element stable ID must be a canonical SHA-256 identity."));
             }
         }
         for (name, value) in fields {
@@ -269,34 +234,20 @@ impl ElementTarget {
                 || value.len() > input_limits::MAXIMUM_SELECTOR_BYTES
                 || value.chars().any(is_control_scalar)
             {
-                return Err(invalid(
-                    "Element selector is empty, oversized, or contains control characters.",
-                )
-                .detail("field", name));
+                return Err(invalid("Element selector is empty, oversized, or contains control characters.")
+                    .detail("field", name));
             }
         }
         if ordinal.is_some_and(|o| o < 0) {
             return Err(invalid("Element target ordinal must be zero or greater."));
         }
-        Ok(Self {
-            stable_id,
-            accessibility_identifier,
-            label,
-            title,
-            text,
-            role,
-            ordinal,
-        })
+        Ok(Self { stable_id, accessibility_identifier, label, title, text, role, ordinal })
     }
 }
 
 /// The wire and the CLI order of the modifiers.
-const MODIFIER_ORDER: [InputKeyModifier; 4] = [
-    InputKeyModifier::Shift,
-    InputKeyModifier::Control,
-    InputKeyModifier::Option,
-    InputKeyModifier::Command,
-];
+const MODIFIER_ORDER: [InputKeyModifier; 4] =
+    [InputKeyModifier::Shift, InputKeyModifier::Control, InputKeyModifier::Option, InputKeyModifier::Command];
 
 /// A modifier held around a key (`press_key`). The names are Trail's own; each platform maps them
 /// to its left-hand modifier key.
@@ -318,10 +269,7 @@ impl InputKeyModifierExt for InputKeyModifier {
     }
 
     fn ordered(modifiers: &HashSet<Self>) -> Vec<Self> {
-        MODIFIER_ORDER
-            .into_iter()
-            .filter(|m| modifiers.contains(m))
-            .collect()
+        MODIFIER_ORDER.into_iter().filter(|m| modifiers.contains(m)).collect()
     }
 }
 
@@ -565,38 +513,19 @@ impl InputActionRequest {
         }
         validate_action(&action)?;
         validate_completion(&completion, &action)?;
-        if scrolls_past_screen_reader
-            && !matches!(
-                action,
-                InputAction::Physical(PhysicalInputAction::Swipe { .. })
-            )
-        {
-            return Err(invalid(
-                "`scrollsPastScreenReader` only applies to a physical swipe.",
-            ));
+        if scrolls_past_screen_reader && !matches!(action, InputAction::Physical(PhysicalInputAction::Swipe { .. })) {
+            return Err(invalid("`scrollsPastScreenReader` only applies to a physical swipe."));
         }
         if scroll_into_view && matches!(action, InputAction::Physical(_)) {
             return Err(invalid("`scrollIntoView` only applies to an element action."));
         }
-        Ok(Self {
-            action_id,
-            action,
-            completion,
-            scroll_into_view,
-            expect_screen_reader,
-            scrolls_past_screen_reader,
-        })
+        Ok(Self { action_id, action, completion, scroll_into_view, expect_screen_reader, scrolls_past_screen_reader })
     }
 }
 
-fn validate_completion(
-    completion: &InputCompletionPolicy,
-    action: &InputAction,
-) -> Result<(), TrailError> {
+fn validate_completion(completion: &InputCompletionPolicy, action: &InputAction) -> Result<(), TrailError> {
     if completion.mode == SynchronizationMode::Element {
-        return Err(invalid(
-            "Element mode is for explicit waits; an input completes by dispatch, change or settled.",
-        ));
+        return Err(invalid("Element mode is for explicit waits; an input completes by dispatch, change or settled."));
     }
     if completion.mode == SynchronizationMode::Dispatch {
         return Ok(());
@@ -604,21 +533,14 @@ fn validate_completion(
     match action {
         InputAction::Element(action) => {
             if let ApplicationTarget::Identifier(application_id) = action.application()
-                && completion
-                    .application_id
-                    .as_ref()
-                    .is_some_and(|requested| requested != application_id)
+                && completion.application_id.as_ref().is_some_and(|requested| requested != application_id)
             {
-                return Err(invalid(
-                    "Input and synchronization application identifiers must agree.",
-                ));
+                return Err(invalid("Input and synchronization application identifiers must agree."));
             }
         }
         InputAction::Physical(_) => {
             if includes_semantic(completion.signal) && completion.application_id.is_none() {
-                return Err(invalid(
-                    "Semantically synchronized physical input requires an application identifier.",
-                ));
+                return Err(invalid("Semantically synchronized physical input requires an application identifier."));
             }
         }
     }
@@ -643,12 +565,7 @@ fn validate_action(action: &InputAction) -> Result<(), TrailError> {
                 require_distinct(from, to)?;
                 require_at_least(*duration, 50, "duration")
             }
-            Physical::Drag {
-                from,
-                to,
-                move_duration,
-                ..
-            } => {
+            Physical::Drag { from, to, move_duration, .. } => {
                 require_distinct(from, to)?;
                 require_at_least(*move_duration, 50, "moveDuration")
             }
@@ -661,9 +578,7 @@ fn validate_action(action: &InputAction) -> Result<(), TrailError> {
             }
             match &**action {
                 Element::Tap { .. } | Element::DoubleTap { .. } => Ok(()),
-                Element::LongPress { duration, .. } => {
-                    require_at_least(*duration, 250, "duration")
-                }
+                Element::LongPress { duration, .. } => require_at_least(*duration, 250, "duration"),
                 Element::Type { text, .. } => validate_text(text),
                 Element::Fill { text, .. } => validate_fill_text(text),
                 Element::MultiTouch { gesture, .. } => gesture.validate(),
@@ -687,11 +602,7 @@ fn validate_fill_text(text: &str) -> Result<(), TrailError> {
     Ok(())
 }
 
-fn require_at_least(
-    duration: InputDuration,
-    minimum: u64,
-    field: &str,
-) -> Result<(), TrailError> {
+fn require_at_least(duration: InputDuration, minimum: u64, field: &str) -> Result<(), TrailError> {
     if duration.milliseconds < minimum {
         return Err(invalid("Input duration is below the supported minimum.").detail("field", field));
     }
@@ -700,9 +611,7 @@ fn require_at_least(
 
 fn require_distinct(from: &NormalizedPoint, to: &NormalizedPoint) -> Result<(), TrailError> {
     if from == to {
-        return Err(invalid(
-            "Swipe and drag require distinct start and end points.",
-        ));
+        return Err(invalid("Swipe and drag require distinct start and end points."));
     }
     Ok(())
 }
@@ -781,14 +690,8 @@ fn physical_summary(action: &PhysicalInputAction) -> InputActionSummary {
     use PhysicalInputAction as Action;
     let summary = |kind| InputActionSummary::new(kind, InputScope::Physical);
     match action {
-        Action::Tap { point } => InputActionSummary {
-            point: Some(*point),
-            ..summary(Kind::Tap)
-        },
-        Action::DoubleTap { point } => InputActionSummary {
-            point: Some(*point),
-            ..summary(Kind::DoubleTap)
-        },
+        Action::Tap { point } => InputActionSummary { point: Some(*point), ..summary(Kind::Tap) },
+        Action::DoubleTap { point } => InputActionSummary { point: Some(*point), ..summary(Kind::DoubleTap) },
         Action::LongPress { point, duration } => InputActionSummary {
             point: Some(*point),
             duration_milliseconds: Some(duration.milliseconds),
@@ -800,22 +703,16 @@ fn physical_summary(action: &PhysicalInputAction) -> InputActionSummary {
             duration_milliseconds: Some(duration.milliseconds),
             ..summary(Kind::Swipe)
         },
-        Action::Drag {
-            from,
-            to,
-            hold_duration,
-            move_duration,
-        } => InputActionSummary {
+        Action::Drag { from, to, hold_duration, move_duration } => InputActionSummary {
             point: Some(*from),
             end_point: Some(*to),
             duration_milliseconds: Some(move_duration.milliseconds),
             hold_duration_milliseconds: Some(hold_duration.milliseconds),
             ..summary(Kind::Drag)
         },
-        Action::TypeFocused { text } => InputActionSummary {
-            text_utf8_byte_count: Some(text.len()),
-            ..summary(Kind::Type)
-        },
+        Action::TypeFocused { text } => {
+            InputActionSummary { text_utf8_byte_count: Some(text.len()), ..summary(Kind::Type) }
+        }
         Action::PressKey { key, modifiers } => InputActionSummary {
             key: Some(*key),
             modifiers: (!modifiers.is_empty()).then(|| InputKeyModifier::ordered(modifiers)),
@@ -845,27 +742,21 @@ fn element_summary(action: &ElementInputAction) -> InputActionSummary {
     match action {
         Action::Tap { .. } => summary(Kind::Tap),
         Action::DoubleTap { .. } => summary(Kind::DoubleTap),
-        Action::LongPress { duration, .. } => InputActionSummary {
-            duration_milliseconds: Some(duration.milliseconds),
-            ..summary(Kind::LongPress)
-        },
-        Action::Type { text, .. } => InputActionSummary {
-            text_utf8_byte_count: Some(text.len()),
-            ..summary(Kind::Type)
-        },
+        Action::LongPress { duration, .. } => {
+            InputActionSummary { duration_milliseconds: Some(duration.milliseconds), ..summary(Kind::LongPress) }
+        }
+        Action::Type { text, .. } => {
+            InputActionSummary { text_utf8_byte_count: Some(text.len()), ..summary(Kind::Type) }
+        }
         // Zero bytes is the clear, said explicitly rather than by omission.
-        Action::Fill { text, .. } => InputActionSummary {
-            text_utf8_byte_count: Some(text.len()),
-            ..summary(Kind::Fill)
-        },
+        Action::Fill { text, .. } => {
+            InputActionSummary { text_utf8_byte_count: Some(text.len()), ..summary(Kind::Fill) }
+        }
         Action::MultiTouch { gesture, .. } => match gesture {
-            ElementMultiTouch::Tap { fingers } => InputActionSummary {
-                finger_count: Some(*fingers),
-                ..summary(Kind::Tap)
-            },
-            ElementMultiTouch::Pinch {
-                fingers, duration, ..
-            } => InputActionSummary {
+            ElementMultiTouch::Tap { fingers } => {
+                InputActionSummary { finger_count: Some(*fingers), ..summary(Kind::Tap) }
+            }
+            ElementMultiTouch::Pinch { fingers, duration, .. } => InputActionSummary {
                 duration_milliseconds: Some(duration.milliseconds),
                 finger_count: Some(*fingers),
                 ..summary(Kind::Pinch)
@@ -918,11 +809,7 @@ pub struct PerformedTouchPoint {
 
 impl PerformedTouchPoint {
     pub fn at(point: NormalizedPoint, ms: u64) -> Self {
-        Self {
-            x: point.x,
-            y: point.y,
-            ms,
-        }
+        Self { x: point.x, y: point.y, ms }
     }
 }
 
@@ -947,12 +834,7 @@ impl PerformedTouch {
         duration_milliseconds: u64,
         start_milliseconds: u64,
     ) -> Self {
-        Self {
-            kind,
-            points,
-            duration_milliseconds,
-            start_milliseconds,
-        }
+        Self { kind, points, duration_milliseconds, start_milliseconds }
     }
 
     pub fn tap(point: NormalizedPoint, start_milliseconds: u64) -> Self {
@@ -966,34 +848,13 @@ impl PerformedTouch {
     }
 
     pub fn long_press(point: NormalizedPoint, milliseconds: u64, start_milliseconds: u64) -> Self {
-        let points = vec![
-            PerformedTouchPoint::at(point, 0),
-            PerformedTouchPoint::at(point, milliseconds),
-        ];
-        Self::of(
-            ScreenTouchKind::LongPress,
-            points,
-            milliseconds,
-            start_milliseconds,
-        )
+        let points = vec![PerformedTouchPoint::at(point, 0), PerformedTouchPoint::at(point, milliseconds)];
+        Self::of(ScreenTouchKind::LongPress, points, milliseconds, start_milliseconds)
     }
 
-    pub fn swipe(
-        from: NormalizedPoint,
-        to: NormalizedPoint,
-        milliseconds: u64,
-        start_milliseconds: u64,
-    ) -> Self {
-        let points = vec![
-            PerformedTouchPoint::at(from, 0),
-            PerformedTouchPoint::at(to, milliseconds),
-        ];
-        Self::of(
-            ScreenTouchKind::Swipe,
-            points,
-            milliseconds,
-            start_milliseconds,
-        )
+    pub fn swipe(from: NormalizedPoint, to: NormalizedPoint, milliseconds: u64, start_milliseconds: u64) -> Self {
+        let points = vec![PerformedTouchPoint::at(from, 0), PerformedTouchPoint::at(to, milliseconds)];
+        Self::of(ScreenTouchKind::Swipe, points, milliseconds, start_milliseconds)
     }
 
     /// The touch a physical action makes, or `None` for one that puts no finger on the screen.
@@ -1001,14 +862,7 @@ impl PerformedTouch {
         let path = gesture_path(action)?;
         Some(Self::of(
             path.kind,
-            path.points
-                .iter()
-                .map(|p| PerformedTouchPoint {
-                    x: p.x,
-                    y: p.y,
-                    ms: p.ms,
-                })
-                .collect(),
+            path.points.iter().map(|p| PerformedTouchPoint { x: p.x, y: p.y, ms: p.ms }).collect(),
             path.duration_milliseconds,
             start_milliseconds,
         ))
@@ -1033,17 +887,12 @@ pub struct PerformedTouchLog {
 impl PerformedTouchLog {
     /// `now` is a monotonic nanosecond reading, the same clock each `add` passes.
     pub fn new(now: u64) -> Self {
-        Self {
-            started_at_nanoseconds: now,
-            touches: Vec::new(),
-        }
+        Self { started_at_nanoseconds: now, touches: Vec::new() }
     }
 
     pub fn add(&mut self, step_touches: Vec<PerformedTouch>, step_started_at_nanoseconds: u64) {
-        let offset = step_started_at_nanoseconds.saturating_sub(self.started_at_nanoseconds)
-            / 1_000_000;
-        self.touches
-            .extend(step_touches.into_iter().map(|t| t.delayed(offset)));
+        let offset = step_started_at_nanoseconds.saturating_sub(self.started_at_nanoseconds) / 1_000_000;
+        self.touches.extend(step_touches.into_iter().map(|t| t.delayed(offset)));
     }
 }
 

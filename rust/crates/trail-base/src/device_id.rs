@@ -5,8 +5,8 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::str::FromStr;
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::error::{TrailError, TrailErrorCode};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -65,12 +65,7 @@ pub enum DeviceNamespace {
 }
 
 impl DeviceNamespace {
-    pub const ALL: [Self; 4] = [
-        Self::IosSimulator,
-        Self::AndroidEmulator,
-        Self::IosDevice,
-        Self::AndroidDevice,
-    ];
+    pub const ALL: [Self; 4] = [Self::IosSimulator, Self::AndroidEmulator, Self::IosDevice, Self::AndroidDevice];
 
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -113,10 +108,7 @@ pub struct DeviceId {
 }
 
 impl DeviceId {
-    pub fn new(
-        namespace: DeviceNamespace,
-        native_identifier: impl Into<String>,
-    ) -> Result<Self, TrailError> {
+    pub fn new(namespace: DeviceNamespace, native_identifier: impl Into<String>) -> Result<Self, TrailError> {
         let native_identifier = native_identifier.into();
         if native_identifier.is_empty() {
             return Err(TrailError::new(
@@ -125,16 +117,8 @@ impl DeviceId {
             )
             .detail("field", "nativeIdentifier"));
         }
-        let raw = format!(
-            "{}:{}",
-            namespace.as_str(),
-            percent_encode(&native_identifier)
-        );
-        Ok(Self {
-            namespace,
-            native_identifier,
-            raw,
-        })
+        let raw = format!("{}:{}", namespace.as_str(), percent_encode(&native_identifier));
+        Ok(Self { namespace, native_identifier, raw })
     }
 
     /// Parses the canonical spelling, and only it.
@@ -142,10 +126,7 @@ impl DeviceId {
         let Some((namespace, encoded)) = raw.split_once(':') else {
             return Err(invalid(raw, "missing namespace separator"));
         };
-        let Some(namespace) = DeviceNamespace::ALL
-            .into_iter()
-            .find(|candidate| candidate.as_str() == namespace)
-        else {
+        let Some(namespace) = DeviceNamespace::ALL.into_iter().find(|candidate| candidate.as_str() == namespace) else {
             return Err(invalid(raw, "unknown namespace"));
         };
         if encoded.is_empty() {
@@ -276,19 +257,14 @@ fn percent_decode(value: &str, original: &str) -> Result<String, TrailError> {
     let mut output = Vec::with_capacity(value.len());
     while let Some(byte) = input.next() {
         if byte == b'%' {
-            let (Some(high), Some(low)) =
-                (input.next().and_then(digit), input.next().and_then(digit))
-            else {
+            let (Some(high), Some(low)) = (input.next().and_then(digit), input.next().and_then(digit)) else {
                 return Err(invalid(original, "malformed percent escape"));
             };
             output.push((high << 4) | low);
         } else if is_unreserved(byte) {
             output.push(byte);
         } else {
-            return Err(invalid(
-                original,
-                "native identifier is not percent encoded",
-            ));
+            return Err(invalid(original, "native identifier is not percent encoded"));
         }
     }
     String::from_utf8(output).map_err(|_| invalid(original, "native identifier is not valid UTF-8"))
@@ -297,7 +273,7 @@ fn percent_decode(value: &str, original: &str) -> Result<String, TrailError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     fn details(error: &TrailError) -> Vec<(&str, &str)> {
         error.details.iter().map(|detail| (detail.key.as_str(), detail.value.as_str())).collect()
     }
@@ -332,10 +308,7 @@ mod tests {
             ("missing-separator", "missing namespace separator"),
             ("unknown:value", "unknown namespace"),
             ("ios-simulator:", "empty native identifier"),
-            (
-                "ios-simulator:raw space",
-                "native identifier is not percent encoded",
-            ),
+            ("ios-simulator:raw space", "native identifier is not percent encoded"),
             ("ios-simulator:%zz", "malformed percent escape"),
             ("ios-simulator:%2f", "malformed percent escape"),
             ("ios-simulator:%FF", "native identifier is not valid UTF-8"),
@@ -343,10 +316,7 @@ mod tests {
         ] {
             let error = DeviceId::parse(value).unwrap_err();
             assert_eq!(error.code, TrailErrorCode::InvalidArgument, "{value}");
-            assert_eq!(
-                details(&error),
-                [("field", "deviceId"), ("value", value), ("reason", reason)]
-            );
+            assert_eq!(details(&error), [("field", "deviceId"), ("value", value), ("reason", reason)]);
         }
     }
 

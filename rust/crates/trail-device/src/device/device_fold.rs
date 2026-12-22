@@ -44,8 +44,7 @@ impl DevicePosePreset {
     /// lights panels with hysteresis, so coming down from open keeps the inner panel lit until well
     /// below the angle.
     pub fn is_reached_from_closed(&self) -> bool {
-        self.lit_panel == DevicePosture::Folded
-            && self.hinge_angle_degrees > DeviceFoldTarget::FOLDED_ANGLE_DEGREES
+        self.lit_panel == DevicePosture::Folded && self.hinge_angle_degrees > DeviceFoldTarget::FOLDED_ANGLE_DEGREES
     }
 }
 
@@ -53,24 +52,12 @@ impl DevicePose {
     pub fn preset(self) -> DevicePosePreset {
         let (hinge_angle_degrees, orientation, lit_panel) = match self {
             Self::Closed => (0.0, None, DevicePosture::Folded),
-            Self::Tent => (
-                50.0,
-                Some(DevicePhysicalOrientation::LandscapeLeft),
-                DevicePosture::Folded,
-            ),
-            Self::Laptop => (
-                110.0,
-                Some(DevicePhysicalOrientation::LandscapeLeft),
-                DevicePosture::Unfolded,
-            ),
+            Self::Tent => (50.0, Some(DevicePhysicalOrientation::LandscapeLeft), DevicePosture::Folded),
+            Self::Laptop => (110.0, Some(DevicePhysicalOrientation::LandscapeLeft), DevicePosture::Unfolded),
             Self::Book => (130.0, None, DevicePosture::Unfolded),
             Self::Open => (180.0, None, DevicePosture::Unfolded),
         };
-        DevicePosePreset {
-            hinge_angle_degrees,
-            orientation,
-            lit_panel,
-        }
+        DevicePosePreset { hinge_angle_degrees, orientation, lit_panel }
     }
 
     /// The pose whose preset the reading rests in: the hinge within
@@ -81,8 +68,7 @@ impl DevicePose {
         Self::ALL.iter().copied().find(|pose| {
             let preset = pose.preset();
             preset.lit_panel == posture
-                && (preset.hinge_angle_degrees - angle).abs()
-                    <= DevicePosePreset::MATCH_TOLERANCE_DEGREES
+                && (preset.hinge_angle_degrees - angle).abs() <= DevicePosePreset::MATCH_TOLERANCE_DEGREES
         })
     }
 }
@@ -126,10 +112,7 @@ impl DeviceFoldState {
         if let Some(angle) = hinge_angle_degrees
             && !(angle.is_finite() && (-1.0..=181.0).contains(&angle))
         {
-            return Err(TrailError::new(
-                TrailErrorCode::ProtocolMismatch,
-                "The reported hinge angle is out of range.",
-            ));
+            return Err(TrailError::new(TrailErrorCode::ProtocolMismatch, "The reported hinge angle is out of range."));
         }
         Ok(Self {
             posture,
@@ -137,11 +120,7 @@ impl DeviceFoldState {
             display_identifier,
             panel_count,
             orientation,
-            supported_poses: DevicePose::ALL
-                .iter()
-                .copied()
-                .filter(|pose| supported_poses.contains(pose))
-                .collect(),
+            supported_poses: DevicePose::ALL.iter().copied().filter(|pose| supported_poses.contains(pose)).collect(),
         })
     }
 
@@ -247,16 +226,9 @@ impl DeviceFoldChangeRequest {
                 TrailErrorCode::InvalidArgument,
                 "The hinge sweep duration is longer than the supported bound.",
             )
-            .detail(
-                "maximumMilliseconds",
-                Self::MAXIMUM_SWEEP_MILLISECONDS.to_string(),
-            ));
+            .detail("maximumMilliseconds", Self::MAXIMUM_SWEEP_MILLISECONDS.to_string()));
         }
-        Ok(Self {
-            target,
-            sweep_milliseconds,
-            orientation: orientation.or_else(|| target.orientation()),
-        })
+        Ok(Self { target, sweep_milliseconds, orientation: orientation.or_else(|| target.orientation()) })
     }
 }
 
@@ -264,18 +236,8 @@ fn validate_hinge_angle(degrees: f64) -> TrailResult<()> {
     if degrees.is_finite() && (0.0..=180.0).contains(&degrees) {
         return Ok(());
     }
-    Err(TrailError::new(
-        TrailErrorCode::InvalidArgument,
-        "The hinge angle must be within 0...180 degrees.",
-    )
-    .detail(
-        "angleDegrees",
-        if degrees.is_nan() {
-            "nan".to_owned()
-        } else {
-            format!("{degrees:?}")
-        },
-    ))
+    Err(TrailError::new(TrailErrorCode::InvalidArgument, "The hinge angle must be within 0...180 degrees.")
+        .detail("angleDegrees", if degrees.is_nan() { "nan".to_owned() } else { format!("{degrees:?}") }))
 }
 
 /// A continuous drive of a foldable: the value is applied at once, with no sweep and no wait for a

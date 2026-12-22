@@ -131,8 +131,11 @@ fn an_iphone_entry_ends_with_its_session() {
     let phone = device(DeviceNamespace::IosDevice, "phone");
     let persistence = Arc::new(LocationPersistedStateStore::new(&path));
     persistence.save(entry("Office"), &phone);
-    LocationAppliedStateStore::new(Some(persistence.clone()))
-        .record(event(&phone, RuntimeSessionLifecyclePhase::Closed, None));
+    LocationAppliedStateStore::new(Some(persistence.clone())).record(event(
+        &phone,
+        RuntimeSessionLifecyclePhase::Closed,
+        None,
+    ));
     assert_eq!(persistence.entry(&phone), None);
 }
 

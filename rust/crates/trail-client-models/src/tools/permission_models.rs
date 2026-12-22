@@ -211,15 +211,7 @@ impl AppPermission {
         impacts: BTreeMap<PermissionStatus, PermissionChangeImpact>,
         note: Option<String>,
     ) -> Self {
-        Self {
-            kind,
-            label: kind.label().to_owned(),
-            status,
-            settable_statuses,
-            native_identifiers,
-            impacts,
-            note,
-        }
+        Self { kind, label: kind.label().to_owned(), status, settable_statuses, native_identifiers, impacts, note }
     }
 }
 
@@ -234,10 +226,8 @@ fn encode_impacts<S: Serializer>(
     impacts: &BTreeMap<PermissionStatus, PermissionChangeImpact>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
-    let mut list: Vec<EncodedImpact> = impacts
-        .iter()
-        .map(|(&status, &impact)| EncodedImpact { status, impact })
-        .collect();
+    let mut list: Vec<EncodedImpact> =
+        impacts.iter().map(|(&status, &impact)| EncodedImpact { status, impact }).collect();
     list.sort_by_key(|impact| impact.status.as_str());
     list.serialize(serializer)
 }
@@ -248,9 +238,7 @@ fn decode_impacts<'de, D: Deserializer<'de>>(
     let mut impacts = BTreeMap::new();
     for impact in Vec::<EncodedImpact>::deserialize(deserializer)? {
         if impacts.insert(impact.status, impact.impact).is_some() {
-            return Err(serde::de::Error::custom(
-                "Permission impacts must have unique statuses.",
-            ));
+            return Err(serde::de::Error::custom("Permission impacts must have unique statuses."));
         }
     }
     Ok(impacts)
@@ -393,8 +381,7 @@ impl From<trail_api::PermissionChangeImpact> for PermissionChangeImpact {
 }
 
 fn precedes(left: &AppPermission, right: &AppPermission) -> bool {
-    (&left.label, left.kind, &left.native_identifiers)
-        < (&right.label, right.kind, &right.native_identifiers)
+    (&left.label, left.kind, &left.native_identifiers) < (&right.label, right.kind, &right.native_identifiers)
 }
 
 impl TryFrom<trail_api::AppPermissionsResponse> for AppPermissionsResult {
@@ -416,37 +403,27 @@ impl TryFrom<trail_api::AppPermissionsResponse> for AppPermissionsResult {
         let mut permissions = Vec::with_capacity(source.permissions.len());
         for wire in source.permissions {
             let kind = PermissionKind::from(wire.kind);
-            if wire.label != kind.label()
-                || !(kind == PermissionKind::Unknown || seen_kinds.insert(kind))
-            {
+            if wire.label != kind.label() || !(kind == PermissionKind::Unknown || seen_kinds.insert(kind)) {
                 return Err(invalid_output("appPermissions.permission"));
             }
-            let settable: Vec<PermissionStatus> = wire
-                .settable_statuses
-                .into_iter()
-                .map(PermissionStatus::from)
-                .collect();
+            let settable: Vec<PermissionStatus> =
+                wire.settable_statuses.into_iter().map(PermissionStatus::from).collect();
             let identifiers = &wire.native_identifiers;
             if settable.iter().collect::<BTreeSet<_>>().len() != settable.len()
                 || !identifiers.is_sorted()
                 || identifiers.iter().collect::<BTreeSet<_>>().len() != identifiers.len()
-                || !identifiers
-                    .iter()
-                    .all(|identifier| seen_identifiers.insert(identifier.clone()))
+                || !identifiers.iter().all(|identifier| seen_identifiers.insert(identifier.clone()))
             {
                 return Err(invalid_output("appPermissions.permissionCatalog"));
             }
             let mut impacts = BTreeMap::new();
             for impact in wire.impacts {
                 let target = PermissionStatus::from(impact.status);
-                if !settable.contains(&target)
-                    || impacts.insert(target, impact.impact.into()).is_some()
-                {
+                if !settable.contains(&target) || impacts.insert(target, impact.impact.into()).is_some() {
                     return Err(invalid_output("appPermissions.impacts"));
                 }
             }
-            if kind == PermissionKind::Unknown
-                && !(identifiers.len() == 1 && settable.is_empty() && impacts.is_empty())
+            if kind == PermissionKind::Unknown && !(identifiers.len() == 1 && settable.is_empty() && impacts.is_empty())
             {
                 return Err(invalid_output("appPermissions.unknownPermission"));
             }
@@ -459,10 +436,7 @@ impl TryFrom<trail_api::AppPermissionsResponse> for AppPermissionsResult {
                 wire.note,
             ));
         }
-        if permissions
-            .windows(2)
-            .any(|pair| precedes(&pair[1], &pair[0]))
-        {
+        if permissions.windows(2).any(|pair| precedes(&pair[1], &pair[0])) {
             return Err(invalid_output("appPermissions.order"));
         }
         Ok(Self {
@@ -518,39 +492,14 @@ mod tests {
         use trail_api::PermissionKind as Kind;
         use trail_api::PermissionStatus as Status;
         let result = AppPermissionsResult::try_from(response(vec![
-            permission(
-                Kind::Camera,
-                "Camera",
-                Status::Granted,
-                "android.permission.CAMERA",
-            ),
-            permission(
-                Kind::Unknown,
-                "Unknown",
-                Status::Denied,
-                "android.permission.ALPHA",
-            ),
-            permission(
-                Kind::Unknown,
-                "Unknown",
-                Status::Granted,
-                "android.permission.ZETA",
-            ),
+            permission(Kind::Camera, "Camera", Status::Granted, "android.permission.CAMERA"),
+            permission(Kind::Unknown, "Unknown", Status::Denied, "android.permission.ALPHA"),
+            permission(Kind::Unknown, "Unknown", Status::Granted, "android.permission.ZETA"),
         ]))
         .unwrap();
         let kinds: Vec<_> = result.permissions.iter().map(|p| p.kind).collect();
-        assert_eq!(
-            kinds,
-            [
-                PermissionKind::Camera,
-                PermissionKind::Unknown,
-                PermissionKind::Unknown
-            ]
-        );
-        assert_eq!(
-            result.permissions[1].native_identifiers,
-            ["android.permission.ALPHA"]
-        );
+        assert_eq!(kinds, [PermissionKind::Camera, PermissionKind::Unknown, PermissionKind::Unknown]);
+        assert_eq!(result.permissions[1].native_identifiers, ["android.permission.ALPHA"]);
         assert_eq!(result.permissions[1].status, PermissionStatus::Denied);
         assert_eq!(result.permissions[2].status, PermissionStatus::Granted);
     }
@@ -560,32 +509,12 @@ mod tests {
         use trail_api::PermissionKind as Kind;
         use trail_api::PermissionStatus as Status;
         let twice_camera = response(vec![
-            permission(
-                Kind::Camera,
-                "Camera",
-                Status::Granted,
-                "android.permission.CAMERA",
-            ),
-            permission(
-                Kind::Camera,
-                "Camera",
-                Status::Granted,
-                "android.permission.CAMERA_2",
-            ),
+            permission(Kind::Camera, "Camera", Status::Granted, "android.permission.CAMERA"),
+            permission(Kind::Camera, "Camera", Status::Granted, "android.permission.CAMERA_2"),
         ]);
         let aliased = response(vec![
-            permission(
-                Kind::Unknown,
-                "Unknown",
-                Status::Granted,
-                "android.permission.CUSTOM",
-            ),
-            permission(
-                Kind::Unknown,
-                "Unknown",
-                Status::Granted,
-                "android.permission.CUSTOM",
-            ),
+            permission(Kind::Unknown, "Unknown", Status::Granted, "android.permission.CUSTOM"),
+            permission(Kind::Unknown, "Unknown", Status::Granted, "android.permission.CUSTOM"),
         ]);
         assert!(AppPermissionsResult::try_from(twice_camera).is_err());
         assert!(AppPermissionsResult::try_from(aliased).is_err());
@@ -613,10 +542,7 @@ mod tests {
             ])
         );
         assert!(printed.get("note").is_none());
-        assert_eq!(
-            serde_json::from_value::<AppPermission>(printed.clone()).unwrap(),
-            permission
-        );
+        assert_eq!(serde_json::from_value::<AppPermission>(printed.clone()).unwrap(), permission);
         let mut repeated = printed;
         repeated["impacts"][1]["status"] = "denied".into();
         assert!(serde_json::from_value::<AppPermission>(repeated).is_err());

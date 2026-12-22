@@ -28,10 +28,7 @@ pub struct FakeRuntimeClock {
 
 impl FakeRuntimeClock {
     pub fn new(now: u64) -> Self {
-        Self {
-            state: Mutex::new(State { now, next_waiter: 0, waiters: HashMap::new() }),
-            parked: Notify::new(),
-        }
+        Self { state: Mutex::new(State { now, next_waiter: 0, waiters: HashMap::new() }), parked: Notify::new() }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {

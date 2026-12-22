@@ -29,7 +29,13 @@ pub struct NetworkTrafficdBody {
 impl NetworkTrafficdBody {
     pub fn summary(&self, reference: Option<NetworkBodyReference>) -> TrailResult<NetworkBodySummary> {
         let captured = self.data.len() as i64;
-        NetworkBodySummary::new(self.byte_count, captured, captured < self.byte_count, self.content_type.clone(), reference)
+        NetworkBodySummary::new(
+            self.byte_count,
+            captured,
+            captured < self.byte_count,
+            self.content_type.clone(),
+            reference,
+        )
     }
 }
 
@@ -68,7 +74,11 @@ impl Default for NetworkBodyCapture {
 
 impl NetworkBodyCapture {
     pub fn new(maximum_captured_bytes: usize) -> Self {
-        Self { byte_count: 0, prefix: Vec::with_capacity(maximum_captured_bytes.min(64 * 1_024)), maximum_captured_bytes }
+        Self {
+            byte_count: 0,
+            prefix: Vec::with_capacity(maximum_captured_bytes.min(64 * 1_024)),
+            maximum_captured_bytes,
+        }
     }
 
     pub fn byte_count(&self) -> i64 {

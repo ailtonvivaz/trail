@@ -12,8 +12,7 @@ impl TryFrom<trail_api::DeviceShellFrameDiagnosis> for DeviceShellFrameDiagnosis
 
     fn try_from(source: trail_api::DeviceShellFrameDiagnosis) -> Result<Self, Self::Error> {
         let invalid = || invalid_output("deviceShellFrame.diagnosis");
-        let state =
-            DeviceShellFrameState::from_raw(source.state.as_str()).ok_or_else(invalid)?;
+        let state = DeviceShellFrameState::from_raw(source.state.as_str()).ok_or_else(invalid)?;
         if source.device_id.is_empty() {
             return Err(invalid());
         }
@@ -55,18 +54,13 @@ impl TryFrom<trail_api::DeviceShellFrameDiagnosis> for DeviceShellFrameDiagnosis
 
 /// Advisories are warnings only: one this client can't read is dropped (and logged), never a
 /// reason for the Doctor's verdict to fail.
-fn shell_frame_advisories(
-    source: Vec<trail_api::DeviceShellFrameDiagnosis>,
-) -> Vec<DeviceShellFrameDiagnosis> {
+fn shell_frame_advisories(source: Vec<trail_api::DeviceShellFrameDiagnosis>) -> Vec<DeviceShellFrameDiagnosis> {
     source
         .into_iter()
         .filter_map(|wire| match DeviceShellFrameDiagnosis::try_from(wire) {
             Ok(diagnosis) => Some(diagnosis),
             Err(error) => {
-                DOCTOR_LOG.debug(
-                    "Shell frame advisory dropped",
-                    &[("error", LogValue::error(&error))],
-                );
+                DOCTOR_LOG.debug("Shell frame advisory dropped", &[("error", LogValue::error(&error))]);
                 None
             }
         })
@@ -76,13 +70,8 @@ fn shell_frame_advisories(
 impl TryFrom<trail_api::DeviceShellFrameDiagnosisResponse> for DeviceShellFrameDiagnosisReport {
     type Error = TrailClientError;
 
-    fn try_from(
-        source: trail_api::DeviceShellFrameDiagnosisResponse,
-    ) -> Result<Self, Self::Error> {
-        Ok(Self {
-            diagnosis: source.diagnosis.try_into()?,
-            metadata: wire_metadata(source.metadata),
-        })
+    fn try_from(source: trail_api::DeviceShellFrameDiagnosisResponse) -> Result<Self, Self::Error> {
+        Ok(Self { diagnosis: source.diagnosis.try_into()?, metadata: wire_metadata(source.metadata) })
     }
 }
 
@@ -108,28 +97,18 @@ impl TryFrom<trail_api::ReadinessCheck> for ReadinessCheck {
     fn try_from(source: trail_api::ReadinessCheck) -> Result<Self, Self::Error> {
         let invalid = || invalid_output("hostReadiness.check");
         let status = ReadinessCheckStatus::from_raw(source.status.as_str()).ok_or_else(invalid)?;
-        if source.code.is_empty()
-            || (status != ReadinessCheckStatus::Passed && source.diagnostic.is_none())
-        {
+        if source.code.is_empty() || (status != ReadinessCheckStatus::Passed && source.diagnostic.is_none()) {
             return Err(invalid());
         }
-        Ok(Self {
-            code: source.code,
-            status,
-            diagnostic: source.diagnostic.map(safe_diagnostic),
-        })
+        Ok(Self { code: source.code, status, diagnostic: source.diagnostic.map(safe_diagnostic) })
     }
 }
 
-fn readiness_checks(
-    source: Vec<trail_api::ReadinessCheck>,
-) -> Result<Vec<ReadinessCheck>, TrailClientError> {
+fn readiness_checks(source: Vec<trail_api::ReadinessCheck>) -> Result<Vec<ReadinessCheck>, TrailClientError> {
     source.into_iter().map(ReadinessCheck::try_from).collect()
 }
 
-fn host_toolchain(
-    source: trail_api::HostToolchainEvidence,
-) -> Result<HostToolchainEvidence, TrailClientError> {
+fn host_toolchain(source: trail_api::HostToolchainEvidence) -> Result<HostToolchainEvidence, TrailClientError> {
     if source.selection.is_empty() || source.path.is_empty() || source.version.is_empty() {
         return Err(invalid_output("hostReadiness.toolchain"));
     }
@@ -156,9 +135,7 @@ fn host_toolchain(
     })
 }
 
-fn host_probe(
-    probe: trail_api::HostReadinessProbe,
-) -> Result<HostReadinessProbe, TrailClientError> {
+fn host_probe(probe: trail_api::HostReadinessProbe) -> Result<HostReadinessProbe, TrailClientError> {
     let invalid = || invalid_output("hostReadiness.probe");
     let platform = DevicePlatform::ALL
         .into_iter()
@@ -171,13 +148,7 @@ fn host_probe(
     let diagnostic = probe.diagnostic.map(safe_diagnostic);
     let setup_reason = probe
         .setup_reason
-        .map(|reason| {
-            mapped(
-                reason.as_str(),
-                HostPlatformSetupReason::from_raw,
-                "hostReadiness.setupReason",
-            )
-        })
+        .map(|reason| mapped(reason.as_str(), HostPlatformSetupReason::from_raw, "hostReadiness.setupReason"))
         .transpose()?;
     if (status == HostReadinessStatus::NotConfigured) != setup_reason.is_some() {
         return Err(invalid_output("hostReadiness.setupReason"));
@@ -188,9 +159,7 @@ fn host_probe(
                 return Err(invalid_output("hostReadiness.ready"));
             }
         }
-        HostReadinessStatus::Blocked
-        | HostReadinessStatus::Unavailable
-        | HostReadinessStatus::NotConfigured => {
+        HostReadinessStatus::Blocked | HostReadinessStatus::Unavailable | HostReadinessStatus::NotConfigured => {
             if probe.available_device_count != 0 || diagnostic.is_none() {
                 return Err(invalid_output("hostReadiness.unavailable"));
             }
@@ -230,9 +199,7 @@ fn host_probe(
         diagnostic,
         setup_reason,
         toolchain,
-        shell_frame_advisories: shell_frame_advisories(
-            probe.shell_frame_advisories.unwrap_or_default(),
-        ),
+        shell_frame_advisories: shell_frame_advisories(probe.shell_frame_advisories.unwrap_or_default()),
         environment: environment.unwrap_or_else(|| default_probe_environment(platform)),
         host_checks,
         physical_devices,
@@ -243,24 +210,13 @@ impl TryFrom<trail_api::HostReadinessResponse> for HostReadinessReport {
     type Error = TrailClientError;
 
     fn try_from(source: trail_api::HostReadinessResponse) -> Result<Self, Self::Error> {
-        let probes: Vec<HostReadinessProbe> = source
-            .probes
-            .into_iter()
-            .map(host_probe)
-            .collect::<Result<_, _>>()?;
-        let order = |probe: &HostReadinessProbe| {
-            (probe.platform != DevicePlatform::Ios, probe.adapter_id.clone())
-        };
+        let probes: Vec<HostReadinessProbe> = source.probes.into_iter().map(host_probe).collect::<Result<_, _>>()?;
+        let order = |probe: &HostReadinessProbe| (probe.platform != DevicePlatform::Ios, probe.adapter_id.clone());
         let ordered = probes.windows(2).all(|pair| order(&pair[0]) <= order(&pair[1]));
-        let distinct: std::collections::BTreeSet<_> =
-            probes.iter().map(|probe| &probe.adapter_id).collect();
-        let any_ready = probes
-            .iter()
-            .any(|probe| probe.status == HostReadinessStatus::Ready);
-        let none_configured = !probes.is_empty()
-            && probes
-                .iter()
-                .all(|probe| probe.status == HostReadinessStatus::NotConfigured);
+        let distinct: std::collections::BTreeSet<_> = probes.iter().map(|probe| &probe.adapter_id).collect();
+        let any_ready = probes.iter().any(|probe| probe.status == HostReadinessStatus::Ready);
+        let none_configured =
+            !probes.is_empty() && probes.iter().all(|probe| probe.status == HostReadinessStatus::NotConfigured);
         if distinct.len() != probes.len()
             || !ordered
             || source.can_use_trail != any_ready
@@ -298,19 +254,13 @@ impl TryFrom<trail_api::HostReadinessResponse> for HostReadinessReport {
 
 impl From<trail_api::DeviceForgetResponse> for DeviceForgetReceipt {
     fn from(source: trail_api::DeviceForgetResponse) -> Self {
-        Self {
-            device_id: source.device_id,
-            metadata: wire_metadata(source.metadata),
-        }
+        Self { device_id: source.device_id, metadata: wire_metadata(source.metadata) }
     }
 }
 
 impl From<trail_api::DeviceDeleteResponse> for DeviceDeleteReceipt {
     fn from(source: trail_api::DeviceDeleteResponse) -> Self {
-        Self {
-            device_id: source.device_id,
-            metadata: wire_metadata(source.metadata),
-        }
+        Self { device_id: source.device_id, metadata: wire_metadata(source.metadata) }
     }
 }
 
@@ -319,11 +269,7 @@ impl TryFrom<trail_api::SessionListResponse> for SessionList {
 
     fn try_from(source: trail_api::SessionListResponse) -> Result<Self, Self::Error> {
         Ok(Self {
-            sessions: source
-                .sessions
-                .into_iter()
-                .map(SessionSnapshot::try_from)
-                .collect::<Result<_, _>>()?,
+            sessions: source.sessions.into_iter().map(SessionSnapshot::try_from).collect::<Result<_, _>>()?,
             metadata: wire_metadata(source.metadata),
         })
     }
@@ -360,16 +306,11 @@ impl TryFrom<trail_api::DevicePresentationResponse> for DevicePresentationResult
         if !is_canonical_identifier(&source.device_id) {
             return Err(invalid_output("devicePresentation.deviceId"));
         }
-        Ok(Self {
-            device_id: source.device_id,
-            metadata: wire_metadata(source.metadata),
-        })
+        Ok(Self { device_id: source.device_id, metadata: wire_metadata(source.metadata) })
     }
 }
 
-fn tool_operation(
-    source: trail_api::ToolOperationAvailability,
-) -> Result<ToolOperationAvailability, TrailClientError> {
+fn tool_operation(source: trail_api::ToolOperationAvailability) -> Result<ToolOperationAvailability, TrailClientError> {
     let invalid = || invalid_output("toolCapabilities.operation");
     let status = ToolCapabilityStatus::from_raw(source.status.as_str()).ok_or_else(invalid)?;
     if !is_canonical_identifier(&source.operation_id)
@@ -390,17 +331,10 @@ fn tool_capability(
     let invalid = || invalid_output("toolCapabilities.capabilities");
     let id = ToolCapabilityId::from_raw(source.capability_id.as_str()).ok_or_else(invalid)?;
     let status = ToolCapabilityStatus::from_raw(source.status.as_str()).ok_or_else(invalid)?;
-    let operations: Vec<ToolOperationAvailability> = source
-        .operations
-        .into_iter()
-        .map(tool_operation)
-        .collect::<Result<_, _>>()?;
+    let operations: Vec<ToolOperationAvailability> =
+        source.operations.into_iter().map(tool_operation).collect::<Result<_, _>>()?;
     // Sorted by id, each once.
-    if operations.is_empty()
-        || !operations
-            .windows(2)
-            .all(|pair| pair[0].operation_id < pair[1].operation_id)
-    {
+    if operations.is_empty() || !operations.windows(2).all(|pair| pair[0].operation_id < pair[1].operation_id) {
         return Err(invalid_output("toolCapabilities.operations"));
     }
     let all = |status| operations.iter().all(|operation| operation.status == status);
@@ -411,9 +345,7 @@ fn tool_capability(
     } else {
         ToolCapabilityStatus::Degraded
     };
-    if status != aggregate
-        || (status != ToolCapabilityStatus::Ready && source.diagnostic.is_none())
-    {
+    if status != aggregate || (status != ToolCapabilityStatus::Ready && source.diagnostic.is_none()) {
         return Err(invalid_output("toolCapabilities.status"));
     }
     Ok(ToolCapabilityAvailability {
@@ -436,8 +368,7 @@ impl TryFrom<trail_api::ToolCapabilitiesResponse> for ToolCapabilityReport {
         {
             return Err(invalid());
         }
-        let mut capabilities: Vec<ToolCapabilityAvailability> =
-            Vec::with_capacity(source.capabilities.len());
+        let mut capabilities: Vec<ToolCapabilityAvailability> = Vec::with_capacity(source.capabilities.len());
         let mut seen = std::collections::BTreeSet::new();
         for capability in source.capabilities {
             if !seen.insert(capability.capability_id.as_str()) {
@@ -445,10 +376,7 @@ impl TryFrom<trail_api::ToolCapabilitiesResponse> for ToolCapabilityReport {
             }
             capabilities.push(tool_capability(capability)?);
         }
-        if !capabilities
-            .windows(2)
-            .all(|pair| pair[0].capability_id.as_str() < pair[1].capability_id.as_str())
-        {
+        if !capabilities.windows(2).all(|pair| pair[0].capability_id.as_str() < pair[1].capability_id.as_str()) {
             return Err(invalid_output("toolCapabilities.order"));
         }
         Ok(Self {
@@ -466,30 +394,18 @@ impl TryFrom<trail_api::ProtectedScreen> for ProtectedScreen {
     type Error = TrailClientError;
 
     fn try_from(source: trail_api::ProtectedScreen) -> Result<Self, Self::Error> {
-        let kind = mapped(
-            source.kind.as_str(),
-            ProtectedScreenKind::from_raw,
-            "protectedScreen.kind",
-        )?;
+        let kind = mapped(source.kind.as_str(), ProtectedScreenKind::from_raw, "protectedScreen.kind")?;
         let credential = source
             .credential
             .map(|credential| {
-                mapped(
-                    credential.as_str(),
-                    ProtectedScreenCredential::from_raw,
-                    "protectedScreen.credential",
-                )
+                mapped(credential.as_str(), ProtectedScreenCredential::from_raw, "protectedScreen.credential")
             })
             .transpose()?;
         // `credential` belongs to the kinds that ask for it and `packageName` to the others.
         if credential.is_some() && !kind.asks_for_credential() {
             return Err(invalid_output("protectedScreen.credential"));
         }
-        if source
-            .package_name
-            .as_ref()
-            .is_some_and(|name| kind.asks_for_credential() || name.is_empty())
-        {
+        if source.package_name.as_ref().is_some_and(|name| kind.asks_for_credential() || name.is_empty()) {
             return Err(invalid_output("protectedScreen.packageName"));
         }
         Ok(Self {
@@ -505,23 +421,14 @@ impl TryFrom<trail_api::ProtectedScreenResponse> for ProtectedScreenResult {
     type Error = TrailClientError;
 
     fn try_from(source: trail_api::ProtectedScreenResponse) -> Result<Self, Self::Error> {
-        let generation = session_identity(
-            &source.device_id,
-            &source.session_id,
-            source.generation,
-            "protectedScreen.identity",
-        )?;
+        let generation =
+            session_identity(&source.device_id, &source.session_id, source.generation, "protectedScreen.identity")?;
         Ok(Self {
             device_id: source.device_id,
             session_id: source.session_id,
             generation,
-            protected_screen: source
-                .protected_screen
-                .map(ProtectedScreen::try_from)
-                .transpose()?,
-            capture_shows_protected_screens: source
-                .capture_shows_protected_screens
-                .unwrap_or(false),
+            protected_screen: source.protected_screen.map(ProtectedScreen::try_from).transpose()?,
+            capture_shows_protected_screens: source.capture_shows_protected_screens.unwrap_or(false),
             metadata: wire_metadata(source.metadata),
         })
     }
@@ -532,20 +439,11 @@ impl TryFrom<trail_api::DeviceOrientationChangeResponse> for DeviceOrientationCh
 
     fn try_from(source: trail_api::DeviceOrientationChangeResponse) -> Result<Self, Self::Error> {
         let field = "deviceOrientationChange.identity";
-        let generation = session_identity(
-            &source.device_id,
-            &source.session_id,
-            source.generation,
-            field,
-        )?;
+        let generation = session_identity(&source.device_id, &source.session_id, source.generation, field)?;
         let sequence = positive(source.sequence)
             .filter(|_| source.duration_milliseconds >= 0)
             .ok_or_else(|| invalid_output(field))?;
-        let orientation = mapped(
-            source.orientation.as_str(),
-            DevicePhysicalOrientation::from_raw,
-            field,
-        )?;
+        let orientation = mapped(source.orientation.as_str(), DevicePhysicalOrientation::from_raw, field)?;
         Ok(Self {
             device_id: source.device_id,
             session_id: source.session_id,

@@ -16,9 +16,9 @@ use trail_runtime::{
     SessionTeardownReport,
 };
 use trail_stream::{
-    EncodedScreenChunk, PlatformScreenStreamSubscription, ScreenStreamChunkKind, ScreenStreamCodec,
-    ScreenStreamEvent, ScreenStreamFormat, ScreenStreamLimits, ScreenStreamProducerStatistics,
-    ScreenStreamStatistics, ScreenStreamTerminal,
+    EncodedScreenChunk, PlatformScreenStreamSubscription, ScreenStreamChunkKind, ScreenStreamCodec, ScreenStreamEvent,
+    ScreenStreamFormat, ScreenStreamLimits, ScreenStreamProducerStatistics, ScreenStreamStatistics,
+    ScreenStreamTerminal,
 };
 
 use super::android_bounded_screen_stream_mailbox::AndroidBoundedScreenStreamMailbox;
@@ -127,9 +127,10 @@ impl State {
         if !self.stopped {
             return Ok(());
         }
-        Err(self.terminal_error.clone().unwrap_or_else(|| {
-            TrailError::new(TrailErrorCode::Cancelled, "The Android screen stream hub is closed.")
-        }))
+        Err(self
+            .terminal_error
+            .clone()
+            .unwrap_or_else(|| TrailError::new(TrailErrorCode::Cancelled, "The Android screen stream hub is closed.")))
     }
 
     fn mailboxes(&self) -> Mailboxes {
@@ -376,12 +377,7 @@ impl AndroidScreenStreamHub {
                     return EncodedPacketAdmission::Failure(encoded_sequence_exhausted());
                 }
                 state.encoded_sequence += 1;
-                EncodedPacketAdmission::Delta {
-                    epoch,
-                    sequence: state.encoded_sequence,
-                    mailboxes,
-                    geometry_changed,
-                }
+                EncodedPacketAdmission::Delta { epoch, sequence: state.encoded_sequence, mailboxes, geometry_changed }
             }
         }
     }
@@ -614,7 +610,10 @@ impl AndroidScreenStreamHubbing for AndroidScreenStreamHub {
         }))
     }
 
-    async fn control_target(&self, declared_geometry: AndroidGeometryResolver) -> TrailResult<AndroidStreamControlTarget> {
+    async fn control_target(
+        &self,
+        declared_geometry: AndroidGeometryResolver,
+    ) -> TrailResult<AndroidStreamControlTarget> {
         let needs_geometry = {
             let state = self.lock();
             state.require_open()?;

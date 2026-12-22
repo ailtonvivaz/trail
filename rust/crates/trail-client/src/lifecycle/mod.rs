@@ -5,8 +5,8 @@ mod dependencies;
 mod registry;
 mod startup_lock;
 
-use serde::ser::{SerializeMap, Serializer};
 use serde::Serialize;
+use serde::ser::{SerializeMap, Serializer};
 use trail_api::ProtocolVersion;
 
 pub(crate) use daemon_lifecycle::public_identity;
@@ -60,4 +60,3 @@ impl Serialize for DaemonStatus {
         map.end()
     }
 }
-

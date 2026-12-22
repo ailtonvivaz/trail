@@ -29,10 +29,7 @@ impl TrailError {
     /// Appends a detail; details keep the order they are added in.
     #[must_use]
     pub fn detail(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
-        self.details.push(ErrorDetail {
-            key: key.into(),
-            value: value.into(),
-        });
+        self.details.push(ErrorDetail { key: key.into(), value: value.into() });
         self
     }
 

@@ -43,10 +43,7 @@ impl Sandbox {
 
     fn environment(&self, path: Option<&str>) -> HashMap<String, String> {
         let default = format!("{}:/usr/bin", self.link_directory.display());
-        environment(&[
-            (DIRECTORY, &self.link_directory.to_string_lossy()),
-            ("PATH", path.unwrap_or(&default)),
-        ])
+        environment(&[(DIRECTORY, &self.link_directory.to_string_lossy()), ("PATH", path.unwrap_or(&default))])
     }
 
     fn link(&self) -> TrailCommandLink {
@@ -247,10 +244,7 @@ fn a_translocated_app_is_refused() {
     let sandbox = Sandbox::new();
     let translocated = sandbox.root.join("AppTranslocation/ABC/d/Trail.app/Contents/MacOS/trail");
     make_executable(&translocated);
-    assert_eq!(
-        sandbox.link_from(&translocated, false, None).install(false),
-        Err(TrailCommandLinkError::Translocated)
-    );
+    assert_eq!(sandbox.link_from(&translocated, false, None).install(false), Err(TrailCommandLinkError::Translocated));
     assert_eq!(sandbox.link().state(), TrailCommandLinkState::Absent);
 }
 

@@ -49,21 +49,11 @@ fn speech_rate_schema() -> Value {
             ("defaultValue", schema::number()),
             ("maximum", schema::number()),
             ("minimum", schema::number()),
-            (
-                "scale",
-                schema::enumeration(&values::<ScreenReaderSpeechRateScale>()),
-            ),
+            ("scale", schema::enumeration(&values::<ScreenReaderSpeechRateScale>())),
             ("step", schema::number()),
             ("value", schema::number()),
         ],
-        &[
-            "value",
-            "scale",
-            "minimum",
-            "maximum",
-            "step",
-            "defaultValue",
-        ],
+        &["value", "scale", "minimum", "maximum", "step", "defaultValue"],
     )
 }
 
@@ -98,10 +88,7 @@ fn utterances_schema() -> Value {
             ("group", schema::string()),
             ("interrupted", schema::boolean()),
             ("mark", schema::integer_range(Some(0), None)),
-            (
-                "origin",
-                schema::enumeration(&values::<ScreenReaderUtteranceOrigin>()),
-            ),
+            ("origin", schema::enumeration(&values::<ScreenReaderUtteranceOrigin>())),
             ("startedAt", schema::string()),
             ("text", schema::string()),
             ("timestamp", schema::string()),

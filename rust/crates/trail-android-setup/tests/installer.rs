@@ -61,10 +61,7 @@ async fn a_package_without_source_properties_is_an_integrity_failure_and_leaves_
 #[tokio::test]
 async fn two_top_folders_are_an_integrity_failure() {
     let sdk = temp_directory();
-    let zip = write_zip(
-        sdk.path(),
-        &zip_of(&[ZipEntry::File("a/x", b"1", 0o644), ZipEntry::File("b/x", b"1", 0o644)]),
-    );
+    let zip = write_zip(sdk.path(), &zip_of(&[ZipEntry::File("a/x", b"1", 0o644), ZipEntry::File("b/x", b"1", 0o644)]));
     let error = installer().install(&zip, "platform-tools", sdk.path()).await.unwrap_err();
     assert_eq!(error.failure_class_name(), "integrity");
 }

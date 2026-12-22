@@ -116,10 +116,9 @@ impl AndroidDropboxParser {
             }
             match base64::engine::general_purpose::STANDARD.decode(line) {
                 Ok(dump) => result.push((tag.to_owned(), dump)),
-                Err(_) => LOG.debug(
-                    "Dropbox dump did not decode (cut at the limit?)",
-                    &[("tag", LogValue::private(tag))],
-                ),
+                Err(_) => {
+                    LOG.debug("Dropbox dump did not decode (cut at the limit?)", &[("tag", LogValue::private(tag))])
+                }
             }
         }
         result
@@ -141,10 +140,7 @@ impl AndroidDropboxParser {
         time_zone: Tz,
         captured_at: SystemTime,
     ) -> Vec<CrashSystemReport> {
-        Self::entries(output, tag)
-            .iter()
-            .filter_map(|entry| Self::parse_entry(entry, time_zone, captured_at))
-            .collect()
+        Self::entries(output, tag).iter().filter_map(|entry| Self::parse_entry(entry, time_zone, captured_at)).collect()
     }
 
     /// Splits the dump into entries. A body is untrusted text and may itself contain the separator
@@ -281,9 +277,8 @@ impl AndroidDropboxParser {
         let mut exception = None;
         let thread;
         let mut native_process = None;
-        let thread_of = |frames: Vec<CrashFrame>| {
-            (!frames.is_empty()).then(|| CrashThread::new(None, None, None, frames))
-        };
+        let thread_of =
+            |frames: Vec<CrashFrame>| (!frames.is_empty()).then(|| CrashThread::new(None, None, None, frames));
 
         match tag_kind {
             CrashKind::NativeSignal => {
@@ -296,7 +291,8 @@ impl AndroidDropboxParser {
                 thread = thread_of(native.frames);
             }
             CrashKind::Anr => {
-                message = fields.get("Subject").map(|subject| (*subject).to_owned()).or_else(|| Self::anr_subject(&body));
+                message =
+                    fields.get("Subject").map(|subject| (*subject).to_owned()).or_else(|| Self::anr_subject(&body));
                 thread = Self::anr_main_thread(&body);
             }
             _ => {
@@ -336,8 +332,7 @@ impl AndroidDropboxParser {
         report.exception = exception;
         report.message = message.filter(|message| !message.is_empty());
         report.crashed_thread = thread;
-        report.application =
-            package_info.map(|info| CrashApplicationInfo::new(info.version, info.build));
+        report.application = package_info.map(|info| CrashApplicationInfo::new(info.version, info.build));
         report.attachment = Some(CrashAttachment::Contents {
             name: format!("dropbox-{}-{milliseconds}.txt", header.tag),
             data: text.clone().into_bytes(),
@@ -353,7 +348,8 @@ impl AndroidDropboxParser {
         }
         let day: Vec<i32> = tokens[0].split('-').filter_map(|part| part.parse().ok()).collect();
         let clock: Vec<&str> = tokens[1].split(':').filter(|part| !part.is_empty()).collect();
-        let ([year, month, day_of_month], [hour, minute, seconds]) = (day[..].try_into().ok()?, clock[..].try_into().ok()?);
+        let ([year, month, day_of_month], [hour, minute, seconds]) =
+            (day[..].try_into().ok()?, clock[..].try_into().ok()?);
         // Device output is untrusted: every number is checked.
         let (second, fraction) = match seconds.split_once('.') {
             Some((second, digits)) => {
@@ -403,9 +399,9 @@ impl AndroidDropboxParser {
     /// `<tag>@<epoch-ms>#<hash>`: the same entry gets the same id in every dump (full or by day,
     /// proven or not), so dedup never makes it twice. FNV-1a 64 of the entry's text.
     pub fn system_report_id(tag: &str, milliseconds: i64, text: &str) -> String {
-        let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
-        });
+        let hash = text
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3));
         format!("{tag}@{milliseconds}#{hash:x}")
     }
 
@@ -425,10 +421,7 @@ impl AndroidDropboxParser {
         DropboxPackage {
             id: tokens.first().copied().unwrap_or(value).to_owned(),
             build: tokens.get(1).and_then(|token| token.strip_prefix('v')).map(str::to_owned),
-            version: tokens
-                .get(2)
-                .and_then(|token| token.strip_prefix('(')?.strip_suffix(')'))
-                .map(str::to_owned),
+            version: tokens.get(2).and_then(|token| token.strip_prefix('(')?.strip_suffix(')')).map(str::to_owned),
         }
     }
 

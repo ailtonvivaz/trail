@@ -85,13 +85,7 @@ fn captures_schema() -> Value {
                         ("exportId", schema::string()),
                         (
                             "phase",
-                            schema::enumeration(&[
-                                "rendering",
-                                "completed",
-                                "failed",
-                                "interrupted",
-                                "unavailable",
-                            ]),
+                            schema::enumeration(&["rendering", "completed", "failed", "interrupted", "unavailable"]),
                         ),
                         ("progress", schema::integer_range(Some(0), Some(100))),
                         ("result", result_schema()),
@@ -107,10 +101,7 @@ fn captures_schema() -> Value {
                 schema::object(
                     &[
                         ("contentRotation", schema::integer_range(Some(0), None)),
-                        (
-                            "cornerRadii",
-                            schema::array(schema::number_range(Some(0.0), None)),
-                        ),
+                        ("cornerRadii", schema::array(schema::number_range(Some(0.0), None))),
                         (
                             "layers",
                             schema::array(schema::object(
@@ -136,13 +127,7 @@ fn captures_schema() -> Value {
                             ),
                         ),
                     ],
-                    &[
-                        "size",
-                        "screenRect",
-                        "cornerRadii",
-                        "contentRotation",
-                        "layers",
-                    ],
+                    &["size", "screenRect", "cornerRadii", "contentRotation", "layers"],
                 ),
             ),
             ("hardwareModel", schema::string()),
@@ -160,10 +145,7 @@ fn captures_schema() -> Value {
                                 &[
                                     ("ageMilliseconds", schema::integer_range(Some(0), None)),
                                     ("foldTurnShare", schema::number_range(Some(0.0), Some(1.0))),
-                                    (
-                                        "hingeAngleDegrees",
-                                        schema::number_range(Some(0.0), Some(180.0)),
-                                    ),
+                                    ("hingeAngleDegrees", schema::number_range(Some(0.0), Some(180.0))),
                                     ("rotation", schema::array(schema::number())),
                                 ],
                                 &["hingeAngleDegrees", "rotation", "foldTurnShare"],
@@ -177,10 +159,7 @@ fn captures_schema() -> Value {
             ("kind", schema::enumeration(&["image", "video"])),
             ("name", schema::string()),
             ("path", schema::string()),
-            (
-                "phase",
-                schema::enumeration(&["recording", "ready", "interrupted"]),
-            ),
+            ("phase", schema::enumeration(&["recording", "ready", "interrupted"])),
             ("preview", schema::string()),
             ("previewLook", schema::string()),
             ("thumbnail", schema::string()),
@@ -255,10 +234,7 @@ fn captures_schema() -> Value {
                                             "capture_failed",
                                         ]),
                                     ),
-                                    (
-                                        "state",
-                                        schema::enumeration(&["recorded", "off", "unavailable"]),
-                                    ),
+                                    ("state", schema::enumeration(&["recorded", "off", "unavailable"])),
                                     (
                                         "track",
                                         schema::object(
@@ -266,10 +242,7 @@ fn captures_schema() -> Value {
                                                 ("byteCount", schema::integer_range(Some(0), None)),
                                                 ("channels", schema::integer_range(Some(1), None)),
                                                 ("codec", schema::string()),
-                                                (
-                                                    "durationMilliseconds",
-                                                    schema::integer_range(Some(0), None),
-                                                ),
+                                                ("durationMilliseconds", schema::integer_range(Some(0), None)),
                                                 ("file", schema::string()),
                                                 (
                                                     "gaps",
@@ -277,34 +250,16 @@ fn captures_schema() -> Value {
                                                         &[
                                                             (
                                                                 "durationMilliseconds",
-                                                                schema::integer_range(
-                                                                    Some(1),
-                                                                    None,
-                                                                ),
+                                                                schema::integer_range(Some(1), None),
                                                             ),
-                                                            (
-                                                                "startMilliseconds",
-                                                                schema::integer_range(
-                                                                    Some(0),
-                                                                    None,
-                                                                ),
-                                                            ),
+                                                            ("startMilliseconds", schema::integer_range(Some(0), None)),
                                                         ],
-                                                        &[
-                                                            "startMilliseconds",
-                                                            "durationMilliseconds",
-                                                        ],
+                                                        &["startMilliseconds", "durationMilliseconds"],
                                                     )),
                                                 ),
                                                 ("gapsTruncated", schema::boolean()),
-                                                (
-                                                    "sampleRate",
-                                                    schema::integer_range(Some(1), None),
-                                                ),
-                                                (
-                                                    "startMilliseconds",
-                                                    schema::integer_range(Some(0), None),
-                                                ),
+                                                ("sampleRate", schema::integer_range(Some(1), None)),
+                                                ("startMilliseconds", schema::integer_range(Some(0), None)),
                                             ],
                                             &[
                                                 "file",
@@ -338,16 +293,7 @@ fn captures_schema() -> Value {
             ),
             ("writerVersion", schema::string()),
         ],
-        &[
-            "captureId",
-            "kind",
-            "name",
-            "formatVersion",
-            "phase",
-            "createdAt",
-            "path",
-            "foldable",
-        ],
+        &["captureId", "kind", "name", "formatVersion", "phase", "createdAt", "path", "foldable"],
     ))
 }
 

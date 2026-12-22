@@ -24,9 +24,7 @@ arguments! {
 
 impl RegionalCommandGet {
     pub fn command() -> Command {
-        Command::new("get")
-            .about("Read the settings.")
-            .parses::<Self>()
+        Command::new("get").about("Read the settings.").parses::<Self>()
     }
 }
 
@@ -46,9 +44,7 @@ arguments! {
 
 impl RegionalCommandChange {
     pub fn command() -> Command {
-        Command::new("set")
-            .about("Change language, region, time zone or time together.")
-            .parses::<Self>()
+        Command::new("set").about("Change language, region, time zone or time together.").parses::<Self>()
     }
 }
 
@@ -69,4 +65,3 @@ impl RegionalCommandAuto {
             .parses::<Self>()
     }
 }
-

@@ -58,9 +58,7 @@ arguments! {
 
 impl RemoteDisableCommand {
     pub fn command() -> Command {
-        Command::new("disable")
-            .about("Turn remote access off and close every remote connection.")
-            .parses::<Self>()
+        Command::new("disable").about("Turn remote access off and close every remote connection.").parses::<Self>()
     }
 }
 
@@ -118,9 +116,7 @@ arguments! {
 
 impl RemoteRefuseCommand {
     pub fn command() -> Command {
-        Command::new("refuse")
-            .about("Refuse a device waiting to pair.")
-            .parses::<Self>()
+        Command::new("refuse").about("Refuse a device waiting to pair.").parses::<Self>()
     }
 }
 
@@ -138,4 +134,3 @@ impl RemoteRevokeCommand {
             .parses::<Self>()
     }
 }
-

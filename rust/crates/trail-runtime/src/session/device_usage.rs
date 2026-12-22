@@ -22,13 +22,7 @@ pub enum DeviceUsageState {
 }
 
 impl DeviceUsageState {
-    pub const ALL: [Self; 5] = [
-        Self::Free,
-        Self::Opening,
-        Self::InUse,
-        Self::Reconnecting,
-        Self::Failed,
-    ];
+    pub const ALL: [Self; 5] = [Self::Free, Self::Opening, Self::InUse, Self::Reconnecting, Self::Failed];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -67,13 +61,7 @@ pub struct DeviceUsage {
 
 impl DeviceUsage {
     pub fn new(state: DeviceUsageState, requested: bool) -> Self {
-        Self {
-            state,
-            requested,
-            active_operations: 0,
-            failure_code: None,
-            failure_reason: None,
-        }
+        Self { state, requested, active_operations: 0, failure_code: None, failure_reason: None }
     }
 
     /// No request, no Session activity.
@@ -103,9 +91,5 @@ pub struct SessionUsageFacts {
 }
 
 impl SessionUsageFacts {
-    pub const VACANT: Self = Self {
-        phase: SessionUsagePhase::Vacant,
-        finite_operations: 0,
-        has_client_lease: false,
-    };
+    pub const VACANT: Self = Self { phase: SessionUsagePhase::Vacant, finite_operations: 0, has_client_lease: false };
 }

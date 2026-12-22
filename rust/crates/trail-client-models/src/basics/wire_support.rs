@@ -1,25 +1,19 @@
 //! What every mapping from the generated wire types shares.
 
 use super::{
-    ResponseMetadata, SafeDiagnostic, TrailClientError, TrailClientErrorCode, TrailErrorDetail,
-    TrailProtocolVersion, trimmed,
+    ResponseMetadata, SafeDiagnostic, TrailClientError, TrailClientErrorCode, TrailErrorDetail, TrailProtocolVersion,
+    trimmed,
 };
 
 /// The protocol's error for output that breaks its own contract.
 pub(crate) fn invalid_output(field: &str) -> TrailClientError {
-    TrailClientError::new(
-        TrailClientErrorCode::ProtocolMismatch,
-        "The daemon returned invalid output data.",
-    )
-    .with_details(vec![TrailErrorDetail::new("field", field)])
+    TrailClientError::new(TrailClientErrorCode::ProtocolMismatch, "The daemon returned invalid output data.")
+        .with_details(vec![TrailErrorDetail::new("field", field)])
 }
 
 pub(crate) fn invalid_wire_integer(field: &str) -> TrailClientError {
-    TrailClientError::new(
-        TrailClientErrorCode::Internal,
-        "The daemon returned an invalid numeric value.",
-    )
-    .with_details(vec![TrailErrorDetail::new("field", field)])
+    TrailClientError::new(TrailClientErrorCode::Internal, "The daemon returned an invalid numeric value.")
+        .with_details(vec![TrailErrorDetail::new("field", field)])
 }
 
 pub(crate) fn is_canonical_identifier(value: &str) -> bool {
@@ -27,10 +21,7 @@ pub(crate) fn is_canonical_identifier(value: &str) -> bool {
 }
 
 pub(crate) fn wire_protocol_version(source: trail_api::ProtocolVersion) -> TrailProtocolVersion {
-    TrailProtocolVersion {
-        major: source.major,
-        minor: source.minor,
-    }
+    TrailProtocolVersion { major: source.major, minor: source.minor }
 }
 
 pub(crate) fn wire_metadata(source: trail_api::ResponseMetadata) -> ResponseMetadata {
@@ -41,10 +32,7 @@ pub(crate) fn wire_metadata(source: trail_api::ResponseMetadata) -> ResponseMeta
 }
 
 pub(crate) fn error_detail(source: trail_api::ErrorDetail) -> TrailErrorDetail {
-    TrailErrorDetail {
-        key: source.key,
-        value: source.value,
-    }
+    TrailErrorDetail { key: source.key, value: source.value }
 }
 
 pub fn error_code(source: trail_api::ErrorCode) -> TrailClientErrorCode {
@@ -66,12 +54,7 @@ pub(crate) fn safe_diagnostic(source: trail_api::SafeDiagnostic) -> SafeDiagnost
     SafeDiagnostic {
         code: source.code,
         message: source.message,
-        fields: source
-            .fields
-            .unwrap_or_default()
-            .into_iter()
-            .map(error_detail)
-            .collect(),
+        fields: source.fields.unwrap_or_default().into_iter().map(error_detail).collect(),
     }
 }
 

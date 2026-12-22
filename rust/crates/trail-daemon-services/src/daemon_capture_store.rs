@@ -180,10 +180,7 @@ impl DaemonCaptureStore {
                     let name = package.file_name().unwrap_or_default().to_string_lossy().into_owned();
                     LOG.debug(
                         "Skipping a package this reader cannot open",
-                        &[
-                            ("capture.package", LogValue::private(name)),
-                            ("error.type", LogValue::error(&error)),
-                        ],
+                        &[("capture.package", LogValue::private(name)), ("error.type", LogValue::error(&error))],
                     );
                     None
                 }
@@ -235,14 +232,15 @@ impl DaemonCaptureStore {
             };
             return Err(TrailError::new(
                 code,
-                format!("The Capture was made by {writer}, in a format this Trail cannot read. Update Trail to open it."),
+                format!(
+                    "The Capture was made by {writer}, in a format this Trail cannot read. Update Trail to open it."
+                ),
             )
             .detail("formatVersion", header.format_version.to_string())
             .detail("readableFormatVersions", format!("{oldest}-{newest}")));
         }
         // Only version 1 exists: it decodes straight into the current model.
-        let manifest: DaemonCaptureManifest =
-            serde_json::from_slice(&data).map_err(|error| failed(&file, &error))?;
+        let manifest: DaemonCaptureManifest = serde_json::from_slice(&data).map_err(|error| failed(&file, &error))?;
         // The id names folders (gallery, exports): a package from elsewhere never reaches outside them.
         if !DaemonCaptureId::is_valid(&manifest.id) {
             return Err(invalid("The Capture's id is not valid.").detail("captureId", manifest.id));
@@ -304,10 +302,8 @@ fn validate_files(manifest: &DaemonCaptureManifest, package: &Path) -> TrailResu
     }
     let base = package.canonicalize().map_err(|error| failed(package, &error))?;
     for file in files {
-        let outside = file.is_empty()
-            || Path::new(file).has_root()
-            || file.split('/').any(|component| component == "..")
-            || {
+        let outside =
+            file.is_empty() || Path::new(file).has_root() || file.split('/').any(|component| component == "..") || {
                 // A file not written yet (a preview still drawing) resolves to itself, under the
                 // package.
                 let joined = base.join(file);

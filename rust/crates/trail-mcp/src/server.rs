@@ -14,19 +14,15 @@ use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::{AbortHandle, JoinSet};
-use trail_base::{
-    ContinuousRuntimeClock, OwnedTask, RuntimeDeadlineOutcome, SharedClock, with_runtime_deadline,
-};
-use trail_client::{
-    TrailCallConfirmation, TrailClientErrorCode, TrailProgress, TrailProgressReporter,
-};
+use trail_base::{ContinuousRuntimeClock, OwnedTask, RuntimeDeadlineOutcome, SharedClock, with_runtime_deadline};
+use trail_client::{TrailCallConfirmation, TrailClientErrorCode, TrailProgress, TrailProgressReporter};
 use trail_logging::{Area, LogValue, Logger};
 
 use crate::client::TrailMcpClient;
 use crate::confirmation::{CONFIRM_ARGUMENT, USER_DECISION_KEY};
 use crate::human_input::{
-    ClientSupport, DaemonConfirmation, ElicitationAnswer, Elicitor, Gate, TrailMcpHumanInput,
-    is_canonical_device_id, requires_confirmation,
+    ClientSupport, DaemonConfirmation, ElicitationAnswer, Elicitor, Gate, TrailMcpHumanInput, is_canonical_device_id,
+    requires_confirmation,
 };
 use crate::instructions;
 use crate::protocol::{self, Incoming, RequestId, RpcError};
@@ -87,12 +83,7 @@ impl TrailMcpServer {
         state_client: Option<Arc<dyn TrailMcpClient>>,
         options: ServerOptions,
     ) -> Self {
-        Self {
-            publication: Publication::fixed(definitions),
-            toolsets_client: None,
-            state_client,
-            options,
-        }
+        Self { publication: Publication::fixed(definitions), toolsets_client: None, state_client, options }
     }
 
     /// Publishes the toolsets of `selection`: pinned by the command line, or else the daemon's, read
@@ -143,20 +134,13 @@ impl TrailMcpServer {
             running: Mutex::new(HashMap::new()),
             support: Arc::new(ClientSupport::default()),
             active_tool_calls: AtomicUsize::new(0),
-            resources: self
-                .state_client
-                .as_ref()
-                .map(|client| TrailMcpStateResources {
-                    client: client.clone(),
-                }),
+            resources: self.state_client.as_ref().map(|client| TrailMcpStateResources { client: client.clone() }),
             client: self.state_client,
             instructions,
             skill_files: skill::files(),
             options: self.options,
         });
-        let follower = self
-            .toolsets_client
-            .map(|client| OwnedTask::spawn(follow_toolsets(shared.clone(), client)));
+        let follower = self.toolsets_client.map(|client| OwnedTask::spawn(follow_toolsets(shared.clone(), client)));
 
         let mut tasks = JoinSet::new();
         let mut initialized = false;
@@ -195,17 +179,14 @@ impl TrailMcpServer {
         // hold the session, so the read gets a short deadline and the topic catches up.
         let clock = self.options.clock.clone();
         let deadline = trail_base::monotonic_deadline(INITIAL_TOOLSETS_DEADLINE, clock.now());
-        let failure =
-            match with_runtime_deadline(deadline, clock, async move { client.toolsets().await })
-                .await
-            {
-                RuntimeDeadlineOutcome::Completed(Ok(settings)) => {
-                    self.publication.update(enabled_toolsets(&settings));
-                    return true;
-                }
-                RuntimeDeadlineOutcome::Completed(Err(error)) => error.code.as_str(),
-                RuntimeDeadlineOutcome::TimedOut => "timeout",
-            };
+        let failure = match with_runtime_deadline(deadline, clock, async move { client.toolsets().await }).await {
+            RuntimeDeadlineOutcome::Completed(Ok(settings)) => {
+                self.publication.update(enabled_toolsets(&settings));
+                return true;
+            }
+            RuntimeDeadlineOutcome::Completed(Err(error)) => error.code.as_str(),
+            RuntimeDeadlineOutcome::TimedOut => "timeout",
+        };
         LOG.debug(
             "Trail MCP could not read the toolsets; publishing the default",
             &[("error", LogValue::public(failure))],
@@ -236,14 +217,10 @@ async fn follow_toolsets(shared: Arc<Shared>, client: Arc<dyn TrailMcpClient>) {
             Ok(observed) => {
                 let notify = {
                     let mut publication = lock(&shared.publication);
-                    publication.update(enabled_toolsets(&observed.value))
-                        && publication.client_initialized
+                    publication.update(enabled_toolsets(&observed.value)) && publication.client_initialized
                 };
                 if notify {
-                    shared.send(protocol::notification(
-                        "notifications/tools/list_changed",
-                        None,
-                    ));
+                    shared.send(protocol::notification("notifications/tools/list_changed", None));
                 }
             }
             Err(error) => {
@@ -292,11 +269,7 @@ struct ClientElicitor(Arc<Shared>);
 
 #[async_trait]
 impl Elicitor for ClientElicitor {
-    async fn elicit(
-        &self,
-        message: String,
-        requested_schema: Value,
-    ) -> Result<ElicitationAnswer, ToolFailure> {
+    async fn elicit(&self, message: String, requested_schema: Value) -> Result<ElicitationAnswer, ToolFailure> {
         let id = RequestId::random();
         let (sender, receiver) = oneshot::channel();
         lock(&self.0.pending).insert(id.clone(), sender);
@@ -314,17 +287,11 @@ impl Elicitor for ClientElicitor {
         let answer = match receiver.await {
             Ok(Ok(answer)) => answer,
             Ok(Err(message)) => {
-                LOG.debug(
-                    "The client refused a question",
-                    &[("error", LogValue::private(&message))],
-                );
+                LOG.debug("The client refused a question", &[("error", LogValue::private(&message))]);
                 return Err(ToolFailure::Unexpected("ElicitationError"));
             }
             Err(error) => {
-                LOG.debug(
-                    "No answer to a question",
-                    &[("error", LogValue::error(&error))],
-                );
+                LOG.debug("No answer to a question", &[("error", LogValue::error(&error))]);
                 return Err(ToolFailure::Cancelled);
             }
         };
@@ -356,21 +323,13 @@ impl Shared {
             Ok(Value::Array(items)) => self.receive_batch(items, initialized, tasks),
             Ok(value) => self.dispatch(protocol::classify(value), initialized, tasks),
             Err(error) => {
-                LOG.debug(
-                    "Trail MCP received a line that is not JSON",
-                    &[("error", LogValue::error(&error))],
-                );
+                LOG.debug("Trail MCP received a line that is not JSON", &[("error", LogValue::error(&error))]);
                 self.dispatch(Incoming::Invalid { id: None }, initialized, tasks);
             }
         }
     }
 
-    fn dispatch(
-        self: &Arc<Self>,
-        message: Incoming,
-        initialized: &mut bool,
-        tasks: &mut JoinSet<()>,
-    ) {
+    fn dispatch(self: &Arc<Self>, message: Incoming, initialized: &mut bool, tasks: &mut JoinSet<()>) {
         match message {
             Incoming::Request { id, method, params } => {
                 if let Err(error) = check_initialized(&method, *initialized) {
@@ -393,10 +352,7 @@ impl Shared {
             }
             Incoming::Notification { method, params } => {
                 if method != "notifications/initialized" && !*initialized {
-                    self.reply(
-                        &RequestId::random(),
-                        Err(RpcError::invalid_request("Server is not initialized")),
-                    );
+                    self.reply(&RequestId::random(), Err(RpcError::invalid_request("Server is not initialized")));
                 } else if method == "notifications/cancelled" {
                     let cancelled = params
                         .get("requestId")
@@ -426,31 +382,18 @@ impl Shared {
     }
 
     /// A batch: its requests are answered in order, in one array.
-    fn receive_batch(
-        self: &Arc<Self>,
-        items: Vec<Value>,
-        initialized: &mut bool,
-        tasks: &mut JoinSet<()>,
-    ) {
+    fn receive_batch(self: &Arc<Self>, items: Vec<Value>, initialized: &mut bool, tasks: &mut JoinSet<()>) {
         if items.is_empty() {
-            self.reply(
-                &RequestId::random(),
-                Err(RpcError::invalid_request("Batch array must not be empty")),
-            );
+            self.reply(&RequestId::random(), Err(RpcError::invalid_request("Batch array must not be empty")));
             return;
         }
         let mut requests = Vec::new();
         for item in items {
             match protocol::classify(item) {
                 Incoming::Request { id, method, params } => requests.push((id, method, params)),
-                message @ Incoming::Notification { .. } => {
-                    self.dispatch(message, initialized, tasks)
-                }
+                message @ Incoming::Notification { .. } => self.dispatch(message, initialized, tasks),
                 _ => {
-                    self.reply(
-                        &RequestId::random(),
-                        Err(RpcError::parse("Invalid message format")),
-                    );
+                    self.reply(&RequestId::random(), Err(RpcError::parse("Invalid message format")));
                     return;
                 }
             }
@@ -480,12 +423,7 @@ impl Shared {
     }
 
     /// The methods answered from what the server already holds.
-    fn answer(
-        &self,
-        method: &str,
-        params: &Map<String, Value>,
-        initialized: &mut bool,
-    ) -> Result<Value, RpcError> {
+    fn answer(&self, method: &str, params: &Map<String, Value>, initialized: &mut bool) -> Result<Value, RpcError> {
         let paginated = params.get("cursor").is_some_and(|cursor| !cursor.is_null());
         match method {
             "initialize" => {
@@ -497,35 +435,26 @@ impl Shared {
                 Ok(result)
             }
             "ping" => Ok(json!({})),
-            "tools/list" if paginated => Err(RpcError::invalid_params(
-                "Trail MCP does not paginate tools/list.",
-            )),
+            "tools/list" if paginated => Err(RpcError::invalid_params("Trail MCP does not paginate tools/list.")),
             "tools/list" => Ok(json!({ "tools": lock(&self.publication).tools() })),
-            "resources/list" if paginated => Err(RpcError::invalid_params(
-                "Trail MCP does not paginate resources/list.",
-            )),
+            "resources/list" if paginated => {
+                Err(RpcError::invalid_params("Trail MCP does not paginate resources/list."))
+            }
             "resources/list" => Ok(json!({
                 "resources": self.skill_files.iter().map(resource).collect::<Vec<_>>(),
             })),
             "resources/templates/list" => Ok(json!({
                 "resourceTemplates": if self.resources.is_some() { state_resources::templates() } else { json!([]) },
             })),
-            _ => Err(RpcError::method_not_found(format!(
-                "Unknown method: {method}"
-            ))),
+            _ => Err(RpcError::method_not_found(format!("Unknown method: {method}"))),
         }
     }
 
     fn initialize(&self, params: &Map<String, Value>) -> Value {
-        let requested = params
-            .get("protocolVersion")
-            .and_then(Value::as_str)
-            .unwrap_or(protocol::LATEST_PROTOCOL_VERSION);
-        let name = params
-            .get("clientInfo")
-            .and_then(|info| info.get("name"))
-            .and_then(Value::as_str)
-            .unwrap_or("unknown");
+        let requested =
+            params.get("protocolVersion").and_then(Value::as_str).unwrap_or(protocol::LATEST_PROTOCOL_VERSION);
+        let name =
+            params.get("clientInfo").and_then(|info| info.get("name")).and_then(Value::as_str).unwrap_or("unknown");
         (self.options.client_named)(name);
         self.support.record(
             params
@@ -548,11 +477,7 @@ impl Shared {
         })
     }
 
-    async fn perform(
-        self: Arc<Self>,
-        method: &str,
-        params: Map<String, Value>,
-    ) -> Result<Value, RpcError> {
+    async fn perform(self: Arc<Self>, method: &str, params: Map<String, Value>) -> Result<Value, RpcError> {
         if method == "resources/read" {
             return self.read_resource(&params).await;
         }
@@ -562,9 +487,7 @@ impl Shared {
 
     async fn read_resource(&self, params: &Map<String, Value>) -> Result<Value, RpcError> {
         let Some(uri) = params.get("uri").and_then(Value::as_str) else {
-            return Err(RpcError::internal(
-                "The data couldn’t be read because it is missing.",
-            ));
+            return Err(RpcError::internal("The data couldn’t be read because it is missing."));
         };
         if let Some(resources) = &self.resources
             && let Some(contents) = resources.read(uri).await?
@@ -574,31 +497,18 @@ impl Shared {
         let Some(file) = self.skill_files.iter().find(|file| file.matches(uri)) else {
             return Err(RpcError::invalid_params(format!("Unknown resource: {uri}")));
         };
-        Ok(
-            json!({ "contents": [{ "uri": uri, "mimeType": "text/markdown", "text": file.markdown }] }),
-        )
+        Ok(json!({ "contents": [{ "uri": uri, "mimeType": "text/markdown", "text": file.markdown }] }))
     }
 
-    async fn call_tool(
-        self: Arc<Self>,
-        mut params: Map<String, Value>,
-    ) -> Result<CallToolResult, RpcError> {
-        let Some(name) = params
-            .get("name")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-        else {
-            return Err(RpcError::internal(
-                "The data couldn’t be read because it is missing.",
-            ));
+    async fn call_tool(self: Arc<Self>, mut params: Map<String, Value>) -> Result<CallToolResult, RpcError> {
+        let Some(name) = params.get("name").and_then(Value::as_str).map(str::to_owned) else {
+            return Err(RpcError::internal("The data couldn’t be read because it is missing."));
         };
         let arguments = match params.remove("arguments") {
             Some(Value::Object(arguments)) => arguments,
             None | Some(Value::Null) => Map::new(),
             Some(_) => {
-                return Err(RpcError::internal(
-                    "The data couldn’t be read because it isn’t in the correct format.",
-                ));
+                return Err(RpcError::internal("The data couldn’t be read because it isn’t in the correct format."));
             }
         };
         let token = params
@@ -610,9 +520,7 @@ impl Shared {
         let limit = self.options.maximum_concurrent_tool_calls;
         if self
             .active_tool_calls
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
-                (count < limit).then_some(count + 1)
-            })
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| (count < limit).then_some(count + 1))
             .is_err()
         {
             return Err(RpcError::server(
@@ -626,15 +534,12 @@ impl Shared {
             let publication = lock(&self.publication);
             let Some(definition) = publication.definition(&name) else {
                 LOG.debug("Trail MCP rejected an unknown tool", &[]);
-                return Err(RpcError::invalid_params(
-                    match publication.disabled_toolset(&name) {
-                        Some(toolset) => format!(
-                            "Tool {name} is in the toolset '{}', which is off. {HOW_TO_ENABLE}",
-                            toolset.as_str()
-                        ),
-                        None => format!("Unknown tool: {name}"),
-                    },
-                ));
+                return Err(RpcError::invalid_params(match publication.disabled_toolset(&name) {
+                    Some(toolset) => {
+                        format!("Tool {name} is in the toolset '{}', which is off. {HOW_TO_ENABLE}", toolset.as_str())
+                    }
+                    None => format!("Unknown tool: {name}"),
+                }));
             };
             (definition.clone(), publication.session())
         };
@@ -645,19 +550,14 @@ impl Shared {
                 match token {
                     Some(token) => {
                         let reporter = self.clone().progress_reporter(token);
-                        TrailProgress::reporting(reporter, definition.tool.display_title(), run)
-                            .await
+                        TrailProgress::reporting(reporter, definition.tool.display_title(), run).await
                     }
                     None => run.await,
                 }
             })
             .await;
         let mut result = outcome.unwrap_or_else(|error| result::failure(&error, &name));
-        if let Some(notice) = self
-            .client
-            .as_ref()
-            .and_then(|client| client.take_daemon_notice())
-        {
+        if let Some(notice) = self.client.as_ref().and_then(|client| client.take_daemon_notice()) {
             result.meta.get_or_insert_default().insert(
                 DAEMON_NOTICE_METADATA_KEY.into(),
                 json!({ "code": notice.as_str(), "message": notice.message() }),
@@ -679,10 +579,7 @@ impl Shared {
             {
                 fields.insert("total".into(), total.into());
             }
-            self.send(protocol::notification(
-                "notifications/progress",
-                Some(params),
-            ));
+            self.send(protocol::notification("notifications/progress", Some(params)));
             std::future::ready(())
         })
     }
@@ -702,15 +599,11 @@ impl Shared {
         let explicitly_confirmed = arguments.get(CONFIRM_ARGUMENT) == Some(&Value::Bool(true));
         match human.confirm(&definition.tool, arguments).await? {
             Gate::Answer(result) => Ok(result),
-            Gate::Proceed {
-                mut arguments,
-                note,
-            } => {
+            Gate::Proceed { mut arguments, note } => {
                 // The person already said yes to an irreversible tool's own gate (or the agent
                 // passed `confirm: true`): the daemon's confirmation question is the same yes, so it
                 // is not asked again.
-                if explicitly_confirmed || requires_confirmation(&definition.tool.name, &arguments)
-                {
+                if explicitly_confirmed || requires_confirmation(&definition.tool.name, &arguments) {
                     arguments.insert(CONFIRM_ARGUMENT.into(), Value::Bool(true));
                 }
                 perform_asking_person(definition, arguments, note, &human).await
@@ -763,9 +656,7 @@ async fn perform_asking_person(
     let mut arguments = definition.handler.pin_arguments(arguments)?;
     let mut asked_device = false;
     let mut asked_confirmation = false;
-    let confirmed = |arguments: &Map<String, Value>| {
-        arguments.get(CONFIRM_ARGUMENT) == Some(&Value::Bool(true))
-    };
+    let confirmed = |arguments: &Map<String, Value>| arguments.get(CONFIRM_ARGUMENT) == Some(&Value::Bool(true));
     loop {
         let failure = match perform(definition, arguments.clone(), note.as_deref()).await {
             Ok(result) => return Ok(result),
@@ -791,10 +682,7 @@ async fn perform_asking_person(
                     return Err(failure);
                 }
                 // The confirmation is for the device the daemon named, and only for it.
-                let mut named = error
-                    .details
-                    .iter()
-                    .filter(|detail| detail.key == "deviceId");
+                let mut named = error.details.iter().filter(|detail| detail.key == "deviceId");
                 match (named.next(), named.next()) {
                     (Some(id), None) if is_canonical_device_id(&id.value) => {
                         arguments.insert("deviceId".into(), id.value.clone().into());
@@ -802,17 +690,11 @@ async fn perform_asking_person(
                     _ => return Err(failure),
                 }
             }
-            let Some(decision) = human
-                .confirm_daemon_refusal(&definition.tool, error, &arguments)
-                .await?
-            else {
+            let Some(decision) = human.confirm_daemon_refusal(&definition.tool, error, &arguments).await? else {
                 return Err(failure);
             };
             match decision {
-                DaemonConfirmation::Confirmed {
-                    arguments: confirmed_arguments,
-                    note: confirmed_note,
-                } => {
+                DaemonConfirmation::Confirmed { arguments: confirmed_arguments, note: confirmed_note } => {
                     arguments = confirmed_arguments;
                     note = Some(joined(note, confirmed_note));
                 }
@@ -853,10 +735,7 @@ async fn perform(
             if note.is_none() || asks_again || failure == ToolFailure::Cancelled {
                 return Err(failure);
             }
-            Ok(noting(
-                note,
-                result::failure(&failure, &definition.tool.name),
-            ))
+            Ok(noting(note, result::failure(&failure, &definition.tool.name)))
         }
     }
 }

@@ -170,10 +170,7 @@ pub struct TrailPlatformSetupJob {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bytes_total: Option<i64>,
     /// Only after a steady window of progress.
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "crate::numbers"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "crate::numbers")]
     pub bytes_per_second: Option<f64>,
     pub consecutive_failures: i64,
     pub started_at: Timestamp,
@@ -297,15 +294,10 @@ impl From<&TrailClientError> for TrailPlatformSetupUnavailable {
     fn from(error: &TrailClientError) -> Self {
         let line = error
             .message
-            .split([
-                '\n', '\u{B}', '\u{C}', '\r', '\u{85}', '\u{2028}', '\u{2029}',
-            ])
+            .split(['\n', '\u{B}', '\u{C}', '\r', '\u{85}', '\u{2028}', '\u{2029}'])
             .find(|line| !line.is_empty())
             .unwrap_or_default();
-        Self {
-            code: error.code.as_str().to_owned(),
-            message: line.chars().take(200).collect(),
-        }
+        Self { code: error.code.as_str().to_owned(), message: line.chars().take(200).collect() }
     }
 }
 
@@ -340,15 +332,8 @@ impl TryFrom<api::PlatformSetupResponse> for TrailPlatformSetupSnapshot {
 
     fn try_from(source: api::PlatformSetupResponse) -> Result<Self, Self::Error> {
         Ok(Self {
-            platforms: source
-                .platforms
-                .into_iter()
-                .map(TryInto::try_into)
-                .collect::<Result<_, _>>()?,
-            disk: TrailPlatformSetupDisk {
-                free_bytes: source.disk.free_bytes,
-                volume: source.disk.volume,
-            },
+            platforms: source.platforms.into_iter().map(TryInto::try_into).collect::<Result<_, _>>()?,
+            disk: TrailPlatformSetupDisk { free_bytes: source.disk.free_bytes, volume: source.disk.volume },
         })
     }
 }
@@ -358,18 +343,10 @@ impl TryFrom<api::PlatformSetupEntry> for TrailPlatformSetupEntry {
 
     fn try_from(source: api::PlatformSetupEntry) -> Result<Self, Self::Error> {
         let platform = device_platform(source.platform);
-        let status = known(
-            TrailPlatformSetupStatus::from_raw(source.status.as_str()),
-            "platformSetup.platform",
-        )?;
+        let status = known(TrailPlatformSetupStatus::from_raw(source.status.as_str()), "platformSetup.platform")?;
         let reason = source
             .reason
-            .map(|reason| {
-                known(
-                    TrailPlatformSetupReason::from_raw(reason.as_str()),
-                    "platformSetup.reason",
-                )
-            })
+            .map(|reason| known(TrailPlatformSetupReason::from_raw(reason.as_str()), "platformSetup.reason"))
             .transpose()?;
         Ok(Self {
             platform,
@@ -392,20 +369,13 @@ impl TryFrom<api::PlatformSetupEntry> for TrailPlatformSetupEntry {
                 model_id: device.model_id,
                 exists: device.exists,
             }),
-            plan: source
-                .plan
-                .into_iter()
-                .map(TryInto::try_into)
-                .collect::<Result<_, _>>()?,
+            plan: source.plan.into_iter().map(TryInto::try_into).collect::<Result<_, _>>()?,
             job: source.job.map(TryInto::try_into).transpose()?,
             licenses: source
                 .licenses
                 .unwrap_or_default()
                 .into_iter()
-                .map(|license| TrailPlatformSetupLicense {
-                    id: license.id,
-                    accepted: license.accepted,
-                })
+                .map(|license| TrailPlatformSetupLicense { id: license.id, accepted: license.accepted })
                 .collect(),
             catalog: source.catalog.map(TryInto::try_into).transpose()?,
             components: source
@@ -431,10 +401,7 @@ impl TryFrom<api::PlatformSetupCatalog> for TrailPlatformSetupCatalog {
             models: source
                 .models
                 .into_iter()
-                .map(|model| TrailPlatformSetupModel {
-                    id: model.id,
-                    name: model.name,
-                })
+                .map(|model| TrailPlatformSetupModel { id: model.id, name: model.name })
                 .collect(),
             systems: source
                 .systems
@@ -467,10 +434,7 @@ impl TryFrom<api::PlatformSetupStep> for TrailPlatformSetupStep {
     type Error = TrailClientError;
 
     fn try_from(source: api::PlatformSetupStep) -> Result<Self, Self::Error> {
-        let kind = known(
-            TrailPlatformSetupStepKind::from_raw(source.kind.as_str()),
-            "platformSetup.step.kind",
-        )?;
+        let kind = known(TrailPlatformSetupStepKind::from_raw(source.kind.as_str()), "platformSetup.step.kind")?;
         Ok(Self {
             kind,
             download_bytes: source.download_bytes,
@@ -487,20 +451,14 @@ impl TryFrom<api::PlatformSetupBlock> for TrailPlatformSetupBlock {
     fn try_from(source: api::PlatformSetupBlock) -> Result<Self, Self::Error> {
         match source.kind.as_str() {
             "insufficient_disk" => {
-                let (Some(need_bytes), Some(free_bytes)) = (source.need_bytes, source.free_bytes)
-                else {
+                let (Some(need_bytes), Some(free_bytes)) = (source.need_bytes, source.free_bytes) else {
                     return Err(invalid_output("platformSetup.blockedBy"));
                 };
-                Ok(Self::InsufficientDisk {
-                    need_bytes,
-                    free_bytes,
-                })
+                Ok(Self::InsufficientDisk { need_bytes, free_bytes })
             }
             "toolchain" => {
                 let reason = known(
-                    source
-                        .reason
-                        .and_then(|reason| TrailPlatformSetupReason::from_raw(reason.as_str())),
+                    source.reason.and_then(|reason| TrailPlatformSetupReason::from_raw(reason.as_str())),
                     "platformSetup.blockedBy.reason",
                 )?;
                 Ok(Self::Toolchain { reason })
@@ -519,19 +477,11 @@ impl TryFrom<api::PlatformSetupJob> for TrailPlatformSetupJob {
 
     fn try_from(source: api::PlatformSetupJob) -> Result<Self, Self::Error> {
         let platform = device_platform(source.platform);
-        let phase = known(
-            TrailPlatformSetupPhase::from_raw(source.phase.as_str()),
-            "platformSetup.job",
-        )?;
+        let phase = known(TrailPlatformSetupPhase::from_raw(source.phase.as_str()), "platformSetup.job")?;
         let steps = source
             .steps
             .iter()
-            .map(|step| {
-                known(
-                    TrailPlatformSetupStepKind::from_raw(step.as_str()),
-                    "platformSetup.job.steps",
-                )
-            })
+            .map(|step| known(TrailPlatformSetupStepKind::from_raw(step.as_str()), "platformSetup.job.steps"))
             .collect::<Result<_, _>>()?;
         let outcome = job_outcome(source.outcome, source.failure_class)?;
         Ok(Self {
@@ -566,8 +516,7 @@ fn job_outcome(
         "interrupted" => TrailPlatformSetupOutcome::Interrupted {},
         "failed" => {
             let class = known(
-                failure_class
-                    .and_then(|class| TrailPlatformSetupFailureClass::from_raw(class.as_str())),
+                failure_class.and_then(|class| TrailPlatformSetupFailureClass::from_raw(class.as_str())),
                 "platformSetup.job.failureClass",
             )?;
             TrailPlatformSetupOutcome::Failed { class }
@@ -578,10 +527,7 @@ fn job_outcome(
 
 impl From<api::PlatformSetupLicenseResponse> for TrailPlatformSetupLicenseText {
     fn from(source: api::PlatformSetupLicenseResponse) -> Self {
-        Self {
-            id: source.id,
-            text: source.text,
-        }
+        Self { id: source.id, text: source.text }
     }
 }
 
@@ -634,9 +580,7 @@ impl From<TrailPlatformSetupStart> for api::PlatformSetupStartRequest {
 
 /// The request that cancels the platform's running job.
 pub fn platform_setup_cancel_request(platform: DevicePlatform) -> api::PlatformSetupCancelRequest {
-    api::PlatformSetupCancelRequest {
-        platform: wire_platform(platform),
-    }
+    api::PlatformSetupCancelRequest { platform: wire_platform(platform) }
 }
 
 #[cfg(test)]
@@ -666,14 +610,7 @@ mod tests {
     }
 
     fn map(document: Document) -> Result<TrailPlatformSetupSnapshot, TrailClientError> {
-        let Document {
-            reason,
-            outcome,
-            failure_class,
-            phase,
-            block_kind,
-            extras,
-        } = document;
+        let Document { reason, outcome, failure_class, phase, block_kind, extras } = document;
         let mut job = format!(
             r#""id":"job-1","platform":"ios","steps":["download","install","create_device"],
             "phase":"{phase}","bytesDone":5,"bytesTotal":10,"bytesPerSecond":2.5,
@@ -707,9 +644,7 @@ mod tests {
               "disk":{{"freeBytes":9,"volume":"/"}},
               "metadata":{{"protocolVersion":{{"major":0,"minor":1}},"correlationId":"c"}}}}"#
         );
-        serde_json::from_str::<api::PlatformSetupResponse>(&data)
-            .expect("a contract document")
-            .try_into()
+        serde_json::from_str::<api::PlatformSetupResponse>(&data).expect("a contract document").try_into()
     }
 
     fn first(document: Document) -> TrailPlatformSetupEntry {
@@ -719,95 +654,54 @@ mod tests {
     #[test]
     fn a_running_job_and_its_plan_map_to_the_public_model() {
         let snapshot = map(Document::default()).unwrap();
-        assert_eq!(
-            snapshot.disk,
-            TrailPlatformSetupDisk {
-                free_bytes: 9,
-                volume: "/".to_owned()
-            }
-        );
+        assert_eq!(snapshot.disk, TrailPlatformSetupDisk { free_bytes: 9, volume: "/".to_owned() });
         let entry = &snapshot.platforms[0];
         assert_eq!(entry.platform, DevicePlatform::Ios);
         assert_eq!(entry.status, TrailPlatformSetupStatus::NeedsAction);
         assert_eq!(entry.reason, Some(TrailPlatformSetupReason::RuntimeMissing));
         assert_eq!(entry.toolchain.as_ref().unwrap().version, "27.2");
         assert!(!entry.system.as_ref().unwrap().installed);
-        assert_eq!(
-            entry.device.as_ref().unwrap().model_id.as_deref(),
-            Some("type")
-        );
+        assert_eq!(entry.device.as_ref().unwrap().model_id.as_deref(), Some("type"));
         let kinds: Vec<_> = entry.plan.iter().map(|step| step.kind).collect();
-        assert_eq!(
-            kinds,
-            [
-                TrailPlatformSetupStepKind::Download,
-                TrailPlatformSetupStepKind::CreateDevice
-            ]
-        );
+        assert_eq!(kinds, [TrailPlatformSetupStepKind::Download, TrailPlatformSetupStepKind::CreateDevice]);
         assert_eq!(
             entry.plan[0].blocked_by,
-            Some(TrailPlatformSetupBlock::InsufficientDisk {
-                need_bytes: 12,
-                free_bytes: 9
-            })
+            Some(TrailPlatformSetupBlock::InsufficientDisk { need_bytes: 12, free_bytes: 9 })
         );
         let job = entry.job.as_ref().unwrap();
         assert_eq!(job.phase, TrailPlatformSetupPhase::Downloading);
         assert_eq!(job.outcome, None);
         assert_eq!(job.bytes_per_second, Some(2.5));
-        assert_eq!(
-            job.started_at.0.unix_timestamp_nanos(),
-            1_800_000_000_250_000_000
-        );
+        assert_eq!(job.started_at.0.unix_timestamp_nanos(), 1_800_000_000_250_000_000);
     }
 
     #[test]
     fn every_reason_phase_and_failure_class_is_in_the_contract() {
         for reason in TrailPlatformSetupReason::ALL {
-            let entry = first(Document {
-                reason: reason.as_str(),
-                ..Document::default()
-            });
+            let entry = first(Document { reason: reason.as_str(), ..Document::default() });
             assert_eq!(entry.reason, Some(*reason));
         }
         for phase in TrailPlatformSetupPhase::ALL {
-            let entry = first(Document {
-                phase: phase.as_str(),
-                ..Document::default()
-            });
+            let entry = first(Document { phase: phase.as_str(), ..Document::default() });
             assert_eq!(entry.job.unwrap().phase, *phase);
         }
         for class in TrailPlatformSetupFailureClass::ALL {
-            let entry = first(Document {
-                outcome: Some("failed"),
-                failure_class: Some(class.as_str()),
-                ..Document::default()
-            });
-            assert_eq!(
-                entry.job.unwrap().outcome,
-                Some(TrailPlatformSetupOutcome::Failed { class: *class })
-            );
+            let entry =
+                first(Document { outcome: Some("failed"), failure_class: Some(class.as_str()), ..Document::default() });
+            assert_eq!(entry.job.unwrap().outcome, Some(TrailPlatformSetupOutcome::Failed { class: *class }));
         }
         for (wire, expected) in [
             ("succeeded", TrailPlatformSetupOutcome::Succeeded {}),
             ("cancelled", TrailPlatformSetupOutcome::Cancelled {}),
             ("interrupted", TrailPlatformSetupOutcome::Interrupted {}),
         ] {
-            let entry = first(Document {
-                outcome: Some(wire),
-                ..Document::default()
-            });
+            let entry = first(Document { outcome: Some(wire), ..Document::default() });
             assert_eq!(entry.job.unwrap().outcome, Some(expected));
         }
-        let entry = first(Document {
-            block_kind: "toolchain",
-            ..Document::default()
-        });
+        let entry = first(Document { block_kind: "toolchain", ..Document::default() });
         assert_eq!(
             entry.plan[0].blocked_by,
-            Some(TrailPlatformSetupBlock::Toolchain {
-                reason: TrailPlatformSetupReason::XcodeUnsupported
-            })
+            Some(TrailPlatformSetupBlock::Toolchain { reason: TrailPlatformSetupReason::XcodeUnsupported })
         );
     }
 
@@ -818,21 +712,12 @@ mod tests {
         assert!(plain.components.is_empty());
         assert_eq!(plain.plan[0].component, None);
         let job = plain.job.unwrap();
-        assert_eq!(
-            (job.step_index, job.resumable, job.bytes_resumed_from),
-            (None, false, None)
-        );
+        assert_eq!((job.step_index, job.resumable, job.bytes_resumed_from), (None, false, None));
 
-        let entry = first(Document {
-            extras: true,
-            ..Document::default()
-        });
+        let entry = first(Document { extras: true, ..Document::default() });
         assert_eq!(
             entry.licenses,
-            [TrailPlatformSetupLicense {
-                id: "android-sdk-license".to_owned(),
-                accepted: false
-            }]
+            [TrailPlatformSetupLicense { id: "android-sdk-license".to_owned(), accepted: false }]
         );
         assert_eq!(entry.plan[0].component.as_deref(), Some("platform-tools"));
         assert_eq!(
@@ -844,44 +729,24 @@ mod tests {
                     version: Some("37.0.1".to_owned()),
                     path: Some("/opt/homebrew/bin/adb".to_owned()),
                 },
-                TrailPlatformComponent {
-                    id: "emulator".to_owned(),
-                    installed: false,
-                    version: None,
-                    path: None,
-                },
+                TrailPlatformComponent { id: "emulator".to_owned(), installed: false, version: None, path: None },
             ]
         );
         let job = entry.job.unwrap();
-        assert_eq!(
-            (job.step_index, job.resumable, job.bytes_resumed_from),
-            (Some(1), true, Some(4))
-        );
+        assert_eq!((job.step_index, job.resumable, job.bytes_resumed_from), (Some(1), true, Some(4)));
 
-        let entry = first(Document {
-            block_kind: "device_in_use",
-            ..Document::default()
-        });
+        let entry = first(Document { block_kind: "device_in_use", ..Document::default() });
         assert_eq!(
             entry.plan[0].blocked_by,
-            Some(TrailPlatformSetupBlock::DeviceInUse {
-                device_id: "emulator-5554".to_owned()
-            })
+            Some(TrailPlatformSetupBlock::DeviceInUse { device_id: "emulator-5554".to_owned() })
         );
     }
 
     #[test]
     fn a_failed_outcome_without_its_class_is_a_protocol_mismatch() {
-        let error = map(Document {
-            outcome: Some("failed"),
-            ..Document::default()
-        })
-        .unwrap_err();
+        let error = map(Document { outcome: Some("failed"), ..Document::default() }).unwrap_err();
         assert_eq!(error.code, TrailClientErrorCode::ProtocolMismatch);
-        assert_eq!(
-            error.detail("field"),
-            Some("platformSetup.job.failureClass")
-        );
+        assert_eq!(error.detail("field"), Some("platformSetup.job.failureClass"));
     }
 
     #[test]
@@ -889,28 +754,20 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&[
                 TrailPlatformSetupOutcome::Succeeded {},
-                TrailPlatformSetupOutcome::Failed {
-                    class: TrailPlatformSetupFailureClass::Disk
-                },
+                TrailPlatformSetupOutcome::Failed { class: TrailPlatformSetupFailureClass::Disk },
             ])
             .unwrap(),
             r#"[{"succeeded":{}},{"failed":{"_0":"disk"}}]"#
         );
         assert_eq!(
-            serde_json::to_string(&TrailPlatformSetupBlock::DeviceInUse {
-                device_id: "d".to_owned()
-            })
-            .unwrap(),
+            serde_json::to_string(&TrailPlatformSetupBlock::DeviceInUse { device_id: "d".to_owned() }).unwrap(),
             r#"{"deviceInUse":{"deviceID":"d"}}"#
         );
     }
 
     #[test]
     fn an_unavailable_state_keeps_the_first_line_of_the_error() {
-        let error = TrailClientError::new(
-            TrailClientErrorCode::Timeout,
-            format!("\n{}\nsecond", "a".repeat(250)),
-        );
+        let error = TrailClientError::new(TrailClientErrorCode::Timeout, format!("\n{}\nsecond", "a".repeat(250)));
         let unavailable = TrailPlatformSetupUnavailable::from(&error);
         assert_eq!(unavailable.code, "timeout");
         assert_eq!(unavailable.message, "a".repeat(200));
@@ -918,10 +775,7 @@ mod tests {
 
     #[test]
     fn a_start_request_omits_empty_lists() {
-        let request = api::PlatformSetupStartRequest::from(TrailPlatformSetupStart::new(
-            DevicePlatform::Android,
-            true,
-        ));
+        let request = api::PlatformSetupStartRequest::from(TrailPlatformSetupStart::new(DevicePlatform::Android, true));
         assert_eq!(
             serde_json::to_value(&request).unwrap(),
             serde_json::json!({"platform": "android", "confirm": true})

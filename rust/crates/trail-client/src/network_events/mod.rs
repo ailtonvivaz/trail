@@ -3,9 +3,9 @@
 mod network_event_socket;
 mod network_event_stream;
 
-pub use network_event_stream::{NetworkEventStream, NetworkEventStreamCloser};
 #[cfg(test)]
 use network_event_stream::open_with;
+pub use network_event_stream::{NetworkEventStream, NetworkEventStreamCloser};
 
 #[cfg(test)]
 mod tests;

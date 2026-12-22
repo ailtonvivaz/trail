@@ -42,22 +42,14 @@ pub struct ScreenReaderState {
 
 impl ScreenReaderState {
     pub fn new(enabled: bool, reader: ScreenReaderKind) -> Self {
-        Self {
-            enabled,
-            reader,
-            variant: None,
-            installed_variants: None,
-            touch_reaches_reader: None,
-        }
+        Self { enabled, reader, variant: None, installed_variants: None, touch_reaches_reader: None }
     }
 
     /// The reader's name for a person: "VoiceOver", "TalkBack", "TalkBack (Samsung)".
     pub fn display_name(&self) -> &'static str {
         match (self.reader, self.variant) {
             (ScreenReaderKind::VoiceOver, _) => "VoiceOver",
-            (ScreenReaderKind::TalkBack, Some(ScreenReaderVariant::Samsung)) => {
-                "TalkBack (Samsung)"
-            }
+            (ScreenReaderKind::TalkBack, Some(ScreenReaderVariant::Samsung)) => "TalkBack (Samsung)",
             (ScreenReaderKind::TalkBack, _) => "TalkBack",
         }
     }
@@ -78,11 +70,7 @@ impl ScreenReaderState {
     /// One line for the CLI and the MCP: "TalkBack (Samsung) on", plus every installed build when
     /// the device has more than one.
     pub fn summary(&self) -> String {
-        let mut line = format!(
-            "{} {}",
-            self.display_name(),
-            if self.enabled { "on" } else { "off" }
-        );
+        let mut line = format!("{} {}", self.display_name(), if self.enabled { "on" } else { "off" });
         if let Some(installed) = &self.installed_variants
             && installed.len() > 1
         {
@@ -259,10 +247,7 @@ pub struct ScreenReaderSpeechRate {
 impl ScreenReaderSpeechRate {
     /// The same description holding another value (for the range's ends).
     pub fn with(&self, value: f64) -> Self {
-        Self {
-            value,
-            ..self.clone()
-        }
+        Self { value, ..self.clone() }
     }
 
     /// The value as the reader shows it: "50%" on VoiceOver, "1.00×" on TalkBack. Locale-free:

@@ -220,9 +220,7 @@ pub(super) fn validate_active_identity(
     Ok(())
 }
 
-pub(super) fn screen_stream_statistics(
-    source: ScreenStreamStatistics,
-) -> TrailClientResult<ScreenStreamStatistics> {
+pub(super) fn screen_stream_statistics(source: ScreenStreamStatistics) -> TrailClientResult<ScreenStreamStatistics> {
     if source.epoch == 0 {
         return Err(invalid_output("screenStream.statistics.epoch"));
     }
@@ -378,9 +376,8 @@ pub(super) fn screen_stream_error(
     details: Option<Vec<trail_api::ErrorDetail>>,
 ) -> TrailClientResult<TrailClientError> {
     require_string(&message, "errorMessage", ERROR_MESSAGE_MAXIMUM_BYTES)?;
-    let mut error = TrailClientError::new(code_from_wire(code), message)
-        .retryable(retryable)
-        .correlation_id(correlation_id);
+    let mut error =
+        TrailClientError::new(code_from_wire(code), message).retryable(retryable).correlation_id(correlation_id);
     for detail in details.unwrap_or_default() {
         error = error.detail(detail.key, detail.value);
     }

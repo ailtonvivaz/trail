@@ -31,25 +31,15 @@ impl NetworkProxyConfiguration {
         traffic_id: impl Into<String>,
         application_id: impl Into<String>,
     ) -> Result<Self, TrailClientError> {
-        let (host, traffic_id, application_id) =
-            (host.into(), traffic_id.into(), application_id.into());
+        let (host, traffic_id, application_id) = (host.into(), traffic_id.into(), application_id.into());
         if !is_canonical_identifier(&host)
             || !(1..=65_535).contains(&port)
             || !is_canonical_identifier(&traffic_id)
             || !is_canonical_identifier(&application_id)
         {
-            return Err(TrailClientError::new(
-                TrailClientErrorCode::InvalidArgument,
-                "Invalid Network configuration.",
-            ));
+            return Err(TrailClientError::new(TrailClientErrorCode::InvalidArgument, "Invalid Network configuration."));
         }
-        Ok(Self {
-            host,
-            port,
-            ca_certificate_path,
-            traffic_id,
-            application_id,
-        })
+        Ok(Self { host, port, ca_certificate_path, traffic_id, application_id })
     }
 }
 
@@ -108,10 +98,9 @@ impl TryFrom<api::NetworkProxyConfigurationResponse> for NetworkProxyConfigurati
     type Error = TrailClientError;
 
     fn try_from(source: api::NetworkProxyConfigurationResponse) -> Result<Self, TrailClientError> {
-        let generation =
-            session_generation(&source.device_id, &source.session_id, source.generation)
-                .filter(|_| !source.proxy.is_empty() && !source.mechanism.is_empty())
-                .ok_or_else(|| invalid_output("network.configuration"))?;
+        let generation = session_generation(&source.device_id, &source.session_id, source.generation)
+            .filter(|_| !source.proxy.is_empty() && !source.mechanism.is_empty())
+            .ok_or_else(|| invalid_output("network.configuration"))?;
         Ok(Self {
             device_id: source.device_id,
             session_id: source.session_id,
@@ -129,10 +118,9 @@ impl TryFrom<api::NetworkProxyClearResponse> for NetworkProxyClearResult {
     type Error = TrailClientError;
 
     fn try_from(source: api::NetworkProxyClearResponse) -> Result<Self, TrailClientError> {
-        let generation =
-            session_generation(&source.device_id, &source.session_id, source.generation)
-                .filter(|_| source.cleared)
-                .ok_or_else(|| invalid_output("network.clear"))?;
+        let generation = session_generation(&source.device_id, &source.session_id, source.generation)
+            .filter(|_| source.cleared)
+            .ok_or_else(|| invalid_output("network.clear"))?;
         Ok(Self {
             device_id: source.device_id,
             session_id: source.session_id,
@@ -148,16 +136,12 @@ impl TryFrom<api::NetworkProxyProbeResponse> for NetworkProxyProbeResult {
 
     fn try_from(source: api::NetworkProxyProbeResponse) -> Result<Self, TrailClientError> {
         let consistent = source.process_id.is_none_or(|value| value > 0)
-            && source
-                .traffic_id
-                .as_deref()
-                .is_none_or(is_canonical_identifier)
+            && source.traffic_id.as_deref().is_none_or(is_canonical_identifier)
             && source.reason.as_ref().is_none_or(|value| !value.is_empty())
             && source.verified == source.reason.is_none();
-        let generation =
-            session_generation(&source.device_id, &source.session_id, source.generation)
-                .filter(|_| consistent)
-                .ok_or_else(|| invalid_output("network.probe"))?;
+        let generation = session_generation(&source.device_id, &source.session_id, source.generation)
+            .filter(|_| consistent)
+            .ok_or_else(|| invalid_output("network.probe"))?;
         Ok(Self {
             device_id: source.device_id,
             session_id: source.session_id,
@@ -188,9 +172,8 @@ mod tests {
 
     #[test]
     fn a_configuration_is_checked_before_it_is_sent() {
-        let new = |port, traffic: &str| {
-            NetworkProxyConfiguration::new("127.0.0.1", port, None, traffic, "com.example.app")
-        };
+        let new =
+            |port, traffic: &str| NetworkProxyConfiguration::new("127.0.0.1", port, None, traffic, "com.example.app");
         assert!(new(8_888, "capture").is_ok());
         assert!(new(0, "capture").is_err());
         assert!(new(65_536, "capture").is_err());
@@ -199,23 +182,18 @@ mod tests {
 
     #[test]
     fn configure_clear_and_probe_keep_their_identity() {
-        let configured = NetworkProxyConfigurationResult::try_from(wire::<
-            api::NetworkProxyConfigurationResponse,
-        >(json!({
-            "proxy": "127.0.0.1:8888", "mechanism": "system",
-            "caInstalled": true, "requiresRelaunch": false
-        })))
-        .unwrap();
+        let configured =
+            NetworkProxyConfigurationResult::try_from(wire::<api::NetworkProxyConfigurationResponse>(json!({
+                "proxy": "127.0.0.1:8888", "mechanism": "system",
+                "caInstalled": true, "requiresRelaunch": false
+            })))
+            .unwrap();
         assert_eq!(configured.generation, 3);
 
-        let kept = NetworkProxyClearResult::try_from(wire::<api::NetworkProxyClearResponse>(
-            json!({"cleared": false}),
-        ));
+        let kept = NetworkProxyClearResult::try_from(wire::<api::NetworkProxyClearResponse>(json!({"cleared": false})));
         assert_eq!(kept.unwrap_err().detail("field"), Some("network.clear"));
 
-        let probe = |extra| {
-            NetworkProxyProbeResult::try_from(wire::<api::NetworkProxyProbeResponse>(extra))
-        };
+        let probe = |extra| NetworkProxyProbeResult::try_from(wire::<api::NetworkProxyProbeResponse>(extra));
         let verified = probe(json!({"verified": true, "processId": 7})).unwrap();
         assert!(!serde_json::to_string(&verified).unwrap().contains("reason"));
         assert!(probe(json!({"verified": false})).is_err());

@@ -47,4 +47,3 @@ impl DeviceControlReleaseCommand {
             .parses::<Self>()
     }
 }
-

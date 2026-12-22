@@ -40,11 +40,7 @@ impl FromStr for ProtocolVersion {
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         // `u16::from_str` also takes a leading `+`, which the wire form does not.
         let part = |part: &str| {
-            if part.bytes().all(|byte| byte.is_ascii_digit()) {
-                part.parse::<u16>().ok()
-            } else {
-                None
-            }
+            if part.bytes().all(|byte| byte.is_ascii_digit()) { part.parse::<u16>().ok() } else { None }
         };
         let (major, minor) = text.split_once('.').ok_or(ParseProtocolVersionError)?;
         match (part(major), part(minor)) {

@@ -34,11 +34,7 @@ pub(crate) fn set_network_traffic() -> Tool {
 
 fn inspector_schema() -> Value {
     schema::object(
-        &[
-            ("endpoint", schema::string()),
-            ("reactNativeVersion", schema::string()),
-            ("targetId", schema::string()),
-        ],
+        &[("endpoint", schema::string()), ("reactNativeVersion", schema::string()), ("targetId", schema::string())],
         &["endpoint", "targetId"],
     )
 }

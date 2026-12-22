@@ -121,30 +121,21 @@ pub struct ApplicationIconDescriptor {
 #[non_exhaustive]
 pub struct ApplicationIcon {
     pub descriptor: ApplicationIconDescriptor,
-    #[serde(
-        default,
-        with = "base64_bytes",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, with = "base64_bytes", skip_serializing_if = "Option::is_none")]
     pub data: Option<Vec<u8>>,
 }
 
 mod base64_bytes {
     use super::*;
 
-    pub fn serialize<S: Serializer>(
-        data: &Option<Vec<u8>>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
+    pub fn serialize<S: Serializer>(data: &Option<Vec<u8>>, serializer: S) -> Result<S::Ok, S::Error> {
         match data {
             Some(data) => serializer.serialize_str(&STANDARD.encode(data)),
             None => serializer.serialize_none(),
         }
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Option<Vec<u8>>, D::Error> {
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error> {
         Option::<String>::deserialize(deserializer)?
             .map(|text| STANDARD.decode(text).map_err(serde::de::Error::custom))
             .transpose()
@@ -152,11 +143,7 @@ mod base64_bytes {
 }
 
 impl ApplicationIcon {
-    pub fn new(
-        application_id: impl Into<String>,
-        media_type: &str,
-        data: Vec<u8>,
-    ) -> TrailResult<Self> {
+    pub fn new(application_id: impl Into<String>, media_type: &str, data: Vec<u8>) -> TrailResult<Self> {
         let application_id = application_id.into();
         Self::validate_application_id(&application_id)?;
         if data.is_empty() || data.len() > ApplicationIconLimits::MAXIMUM_PAYLOAD_BYTES {
@@ -164,10 +151,7 @@ impl ApplicationIcon {
                 TrailErrorCode::InvalidArgument,
                 "An application icon payload must be non-empty and bounded.",
             )
-            .detail(
-                "maximumBytes",
-                ApplicationIconLimits::MAXIMUM_PAYLOAD_BYTES.to_string(),
-            ));
+            .detail("maximumBytes", ApplicationIconLimits::MAXIMUM_PAYLOAD_BYTES.to_string()));
         }
         let normalized = trimmed(media_type).to_lowercase();
         if Self::detected_media_type(&data) != Some(normalized.as_str()) {
@@ -226,20 +210,14 @@ impl ApplicationIcon {
 
     fn validate_application_id(application_id: &str) -> TrailResult<()> {
         if trimmed(application_id).is_empty() {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "Application identifier must not be empty.",
-            )
-            .detail("field", "applicationId"));
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Application identifier must not be empty.")
+                .detail("field", "applicationId"));
         }
         Ok(())
     }
 
     fn sha256(data: &[u8]) -> String {
-        Sha256::digest(data)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect()
+        Sha256::digest(data).iter().map(|byte| format!("{byte:02x}")).collect()
     }
 }
 
@@ -268,23 +246,14 @@ impl ApplicationIconCacheKey {
                 "Application icon cache identity requires an application identifier.",
             ));
         }
-        if source_revision.is_empty()
-            || source_revision.len() > ApplicationIconLimits::MAXIMUM_SOURCE_REVISION_BYTES
-        {
+        if source_revision.is_empty() || source_revision.len() > ApplicationIconLimits::MAXIMUM_SOURCE_REVISION_BYTES {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,
                 "Application icon source revision must be non-empty and bounded.",
             )
-            .detail(
-                "maximumBytes",
-                ApplicationIconLimits::MAXIMUM_SOURCE_REVISION_BYTES.to_string(),
-            ));
+            .detail("maximumBytes", ApplicationIconLimits::MAXIMUM_SOURCE_REVISION_BYTES.to_string()));
         }
-        Ok(Self {
-            device_id,
-            application_id,
-            source_revision,
-        })
+        Ok(Self { device_id, application_id, source_revision })
     }
 }
 
@@ -305,10 +274,7 @@ pub struct ApplicationIconCache {
 
 impl Default for ApplicationIconCache {
     fn default() -> Self {
-        Self::new(
-            ApplicationIconLimits::MAXIMUM_CACHE_ENTRIES,
-            ApplicationIconLimits::MAXIMUM_CACHE_PAYLOAD_BYTES,
-        )
+        Self::new(ApplicationIconLimits::MAXIMUM_CACHE_ENTRIES, ApplicationIconLimits::MAXIMUM_CACHE_PAYLOAD_BYTES)
     }
 }
 
@@ -316,10 +282,7 @@ impl ApplicationIconCache {
     /// # Panics
     /// When the bounds cannot hold one icon.
     pub fn new(maximum_entries: usize, maximum_payload_bytes: usize) -> Self {
-        assert!(
-            maximum_entries > 0,
-            "an icon cache holds at least one entry"
-        );
+        assert!(maximum_entries > 0, "an icon cache holds at least one entry");
         assert!(
             maximum_payload_bytes >= ApplicationIconLimits::MAXIMUM_PAYLOAD_BYTES,
             "an icon cache holds at least one icon of the largest size"
@@ -346,11 +309,7 @@ impl ApplicationIconCache {
         self.entries.get(key)
     }
 
-    pub fn insert(
-        &mut self,
-        icon: ApplicationIcon,
-        key: ApplicationIconCacheKey,
-    ) -> TrailResult<()> {
+    pub fn insert(&mut self, icon: ApplicationIcon, key: ApplicationIconCacheKey) -> TrailResult<()> {
         if icon.descriptor.application_id != key.application_id {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,
@@ -389,9 +348,7 @@ impl ApplicationIconCache {
     }
 
     fn evict_to_bounds(&mut self) {
-        while self.entries.len() > self.maximum_entries
-            || self.stored_payload_bytes > self.maximum_payload_bytes
-        {
+        while self.entries.len() > self.maximum_entries || self.stored_payload_bytes > self.maximum_payload_bytes {
             let Some(oldest) = self.insertion_order.first().cloned() else {
                 break;
             };

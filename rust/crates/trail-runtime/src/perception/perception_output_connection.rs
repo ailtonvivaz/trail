@@ -14,10 +14,7 @@ pub trait PerceptionOutputConnection: DeviceSessionConnection {
         PerceptionScope::Application
     }
 
-    async fn capture_perception(
-        &self,
-        request: &PerceptionRequest,
-    ) -> TrailResult<PlatformPerceptionObservation>;
+    async fn capture_perception(&self, request: &PerceptionRequest) -> TrailResult<PlatformPerceptionObservation>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -16,14 +16,7 @@ use crate::values::TrailToolset;
 pub const ALWAYS_LOAD_METADATA_KEY: &str = "anthropic/alwaysLoad";
 
 /// The six tools Claude Code loads upfront.
-pub const ALWAYS_LOAD_TOOL_NAMES: [&str; 6] = [
-    "snapshot",
-    "tap",
-    "type_text",
-    "swipe",
-    "scroll",
-    "list_devices",
-];
+pub const ALWAYS_LOAD_TOOL_NAMES: [&str; 6] = ["snapshot", "tap", "type_text", "swipe", "scroll", "list_devices"];
 
 /// Every tool, as published when every toolset is on.
 pub fn current() -> Vec<Tool> {
@@ -37,9 +30,7 @@ pub fn current() -> Vec<Tool> {
 
 fn loading_drive_tools_upfront(mut tool: Tool) -> Tool {
     if ALWAYS_LOAD_TOOL_NAMES.contains(&tool.name.as_str()) {
-        tool.meta
-            .get_or_insert_default()
-            .insert(ALWAYS_LOAD_METADATA_KEY.into(), Value::Bool(true));
+        tool.meta.get_or_insert_default().insert(ALWAYS_LOAD_METADATA_KEY.into(), Value::Bool(true));
     }
     tool
 }
@@ -47,14 +38,11 @@ fn loading_drive_tools_upfront(mut tool: Tool) -> Tool {
 /// An irreversible tool takes `confirm: true` from an agent whose client cannot ask the user.
 fn accepting_confirmation(mut tool: Tool) -> Tool {
     let name = tool.name.as_str();
-    if !confirmation::takes_confirm_argument(name)
-        || confirmation::SELF_CONFIRMED_TOOLS.contains(&name)
-    {
+    if !confirmation::takes_confirm_argument(name) || confirmation::SELF_CONFIRMED_TOOLS.contains(&name) {
         return tool;
     }
     if name != "run_scenario" && confirmation::DAEMON_CONFIRMED_TOOLS.contains(&name) {
-        tool.description
-            .push_str(confirmation::DAEMON_CONFIRMATION_GUIDANCE);
+        tool.description.push_str(confirmation::DAEMON_CONFIRMATION_GUIDANCE);
     }
     tool.input_schema = confirmation::adding_confirm(tool.input_schema);
     tool
@@ -66,16 +54,9 @@ fn reporting_user_decision(mut tool: Tool) -> Tool {
 }
 
 /// Fails for an explicit tool name the catalog does not have.
-pub fn validate(
-    selection: &TrailMcpToolSelection,
-    definitions: &[Tool],
-) -> Result<(), TrailMcpToolSelectionError> {
+pub fn validate(selection: &TrailMcpToolSelection, definitions: &[Tool]) -> Result<(), TrailMcpToolSelectionError> {
     let known: HashSet<&str> = definitions.iter().map(|tool| tool.name.as_str()).collect();
-    match selection
-        .tool_names
-        .iter()
-        .find(|name| !known.contains(name.as_str()))
-    {
+    match selection.tool_names.iter().find(|name| !known.contains(name.as_str())) {
         Some(name) => Err(TrailMcpToolSelectionError::UnknownTool(name.clone())),
         None => Ok(()),
     }
@@ -83,10 +64,7 @@ pub fn validate(
 
 /// The names published for `enabled` toolsets (`basic` always) plus the selection's explicit tools;
 /// `None` for every tool.
-pub fn published_names(
-    selection: &TrailMcpToolSelection,
-    enabled: &Toolsets,
-) -> Option<HashSet<String>> {
+pub fn published_names(selection: &TrailMcpToolSelection, enabled: &Toolsets) -> Option<HashSet<String>> {
     if selection.includes_all {
         return None;
     }
@@ -99,17 +77,12 @@ pub fn published_names(
 
 /// The catalog filtered by the selection, in catalog order. A selection that follows the daemon is
 /// read here as `basic` only: the server reads the daemon at startup.
-pub fn selected(
-    selection: &TrailMcpToolSelection,
-) -> Result<Vec<Tool>, TrailMcpToolSelectionError> {
+pub fn selected(selection: &TrailMcpToolSelection) -> Result<Vec<Tool>, TrailMcpToolSelectionError> {
     let definitions = current();
     validate(selection, &definitions)?;
     let names = published_names(selection, &selection.starting_toolsets());
     Ok(match names {
         None => definitions,
-        Some(names) => definitions
-            .into_iter()
-            .filter(|tool| names.contains(&tool.name))
-            .collect(),
+        Some(names) => definitions.into_iter().filter(|tool| names.contains(&tool.name)).collect(),
     })
 }

@@ -14,7 +14,11 @@ impl LocationPathSimplifier {
 
     /// [`Self::simplified_with`] at the defaults: 2 m and the most points a trip path holds.
     pub fn simplified(points: &[LocationCoordinates]) -> Vec<LocationCoordinates> {
-        Self::simplified_with(points, Self::DEFAULT_TOLERANCE_METERS, LocationPlacesLimits::MAXIMUM_POINTS_PER_TRIP_PATH)
+        Self::simplified_with(
+            points,
+            Self::DEFAULT_TOLERANCE_METERS,
+            LocationPlacesLimits::MAXIMUM_POINTS_PER_TRIP_PATH,
+        )
     }
 
     /// Endpoints are always kept. Starts at `tolerance_meters` and doubles it until the result has
@@ -43,9 +47,7 @@ impl LocationPathSimplifier {
             &[("points", LogValue::public(points.len())), ("limit", LogValue::public(limit))],
         );
         let step = (points.len() - 1) as f64 / (limit - 1) as f64;
-        (0..limit)
-            .map(|index| points[(points.len() - 1).min((index as f64 * step).round() as usize)])
-            .collect()
+        (0..limit).map(|index| points[(points.len() - 1).min((index as f64 * step).round() as usize)]).collect()
     }
 }
 

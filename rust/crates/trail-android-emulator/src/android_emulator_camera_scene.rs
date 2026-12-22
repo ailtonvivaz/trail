@@ -19,12 +19,20 @@ use crate::text::{is_newline, trim_horizontal};
 pub enum AndroidEmulatorCameraScene {
     /// Black frames: the camera is "off" for apps, which still see a camera device.
     Off,
-    Image { path: String },
-    Video { path: String },
+    Image {
+        path: String,
+    },
+    Video {
+        path: String,
+    },
     /// A Mac camera by its AVFoundation unique ID.
-    Webcam { id: String },
+    Webcam {
+        id: String,
+    },
     /// A scene Trail did not set (the Emulator's default 3D room, a 360 image…).
-    Other { scene_mode: String },
+    Other {
+        scene_mode: String,
+    },
 }
 
 impl AndroidEmulatorCameraScene {
@@ -143,10 +151,10 @@ impl AndroidEmulatorEnvironmentFile {
     pub fn prepare_for_boot(&self) -> TrailResult<AndroidEmulatorCameraScene> {
         let current = self.scene();
         let usable = match &current {
-            Some(scene @ (AndroidEmulatorCameraScene::Off | AndroidEmulatorCameraScene::Webcam { .. })) => scene.clone(),
-            Some(
-                scene @ (AndroidEmulatorCameraScene::Image { path } | AndroidEmulatorCameraScene::Video { path }),
-            ) => {
+            Some(scene @ (AndroidEmulatorCameraScene::Off | AndroidEmulatorCameraScene::Webcam { .. })) => {
+                scene.clone()
+            }
+            Some(scene @ (AndroidEmulatorCameraScene::Image { path } | AndroidEmulatorCameraScene::Video { path })) => {
                 if is_readable_file(Path::new(path)) {
                     scene.clone()
                 } else {
@@ -206,7 +214,10 @@ mod tests {
         assert_eq!(AndroidEmulatorCameraScene::Webcam { id: "X".into() }.scene_mode(), "webcam:X");
         assert_eq!(
             AndroidEmulatorCameraScene::Off.environment(),
-            BTreeMap::from([("version".to_owned(), "1".to_owned()), ("scene.mode".to_owned(), "color:#000000".to_owned())])
+            BTreeMap::from([
+                ("version".to_owned(), "1".to_owned()),
+                ("scene.mode".to_owned(), "color:#000000".to_owned())
+            ])
         );
     }
 

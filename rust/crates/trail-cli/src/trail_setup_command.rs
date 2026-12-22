@@ -67,9 +67,7 @@ arguments! {
 
 impl SetupCancelCommand {
     pub fn command() -> Command {
-        Command::new("cancel")
-            .about("Cancel the platform's running setup job.")
-            .parses::<Self>()
+        Command::new("cancel").about("Cancel the platform's running setup job.").parses::<Self>()
     }
 }
 
@@ -143,4 +141,3 @@ impl SetupStartCommand {
             .parses::<Self>()
     }
 }
-

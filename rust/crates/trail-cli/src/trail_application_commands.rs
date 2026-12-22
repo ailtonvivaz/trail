@@ -43,8 +43,7 @@ arguments! {
 
 impl ApplicationListCommand {
     pub fn command() -> Command {
-        Command::new("list")
-            .parses::<Self>()
+        Command::new("list").parses::<Self>()
     }
 }
 
@@ -73,8 +72,7 @@ arguments! {
 
 impl ApplicationSelectCommand {
     pub fn command() -> Command {
-        Command::new("select")
-            .parses::<Self>()
+        Command::new("select").parses::<Self>()
     }
 }
 
@@ -88,8 +86,7 @@ arguments! {
 
 impl ApplicationInstallCommand {
     pub fn command() -> Command {
-        Command::new("install")
-            .parses::<Self>()
+        Command::new("install").parses::<Self>()
     }
 }
 
@@ -103,8 +100,7 @@ arguments! {
 
 impl ApplicationUninstallCommand {
     pub fn command() -> Command {
-        Command::new("uninstall")
-            .parses::<Self>()
+        Command::new("uninstall").parses::<Self>()
     }
 }
 
@@ -119,8 +115,7 @@ arguments! {
 
 impl ApplicationLaunchCommand {
     pub fn command() -> Command {
-        Command::new("launch")
-            .parses::<Self>()
+        Command::new("launch").parses::<Self>()
     }
 }
 
@@ -133,8 +128,7 @@ arguments! {
 
 impl ApplicationActivateCommand {
     pub fn command() -> Command {
-        Command::new("activate")
-            .parses::<Self>()
+        Command::new("activate").parses::<Self>()
     }
 }
 
@@ -147,8 +141,7 @@ arguments! {
 
 impl ApplicationTerminateCommand {
     pub fn command() -> Command {
-        Command::new("terminate")
-            .parses::<Self>()
+        Command::new("terminate").parses::<Self>()
     }
 }
 
@@ -162,8 +155,7 @@ arguments! {
 
 impl ApplicationResetCommand {
     pub fn command() -> Command {
-        Command::new("reset")
-            .parses::<Self>()
+        Command::new("reset").parses::<Self>()
     }
 }
 
@@ -176,8 +168,7 @@ arguments! {
 
 impl ApplicationOpenURLCommand {
     pub fn command() -> Command {
-        Command::new("open-url")
-            .parses::<Self>()
+        Command::new("open-url").parses::<Self>()
     }
 }
 
@@ -193,9 +184,7 @@ arguments! {
 
 impl ApplicationIconCommand {
     pub fn command() -> Command {
-        Command::new("icon")
-            .about("Read an application's icon; with --output, save the image.")
-            .parses::<Self>()
+        Command::new("icon").about("Read an application's icon; with --output, save the image.").parses::<Self>()
     }
 }
 
@@ -221,8 +210,7 @@ arguments! {
 
 impl ApplicationLinksCommandList {
     pub fn command() -> Command {
-        Command::new("list")
-            .parses::<Self>()
+        Command::new("list").parses::<Self>()
     }
 }
 
@@ -237,8 +225,7 @@ arguments! {
 
 impl ApplicationLinksCommandSave {
     pub fn command() -> Command {
-        Command::new("save")
-            .parses::<Self>()
+        Command::new("save").parses::<Self>()
     }
 }
 
@@ -252,8 +239,7 @@ arguments! {
 
 impl ApplicationLinksCommandDelete {
     pub fn command() -> Command {
-        Command::new("delete")
-            .parses::<Self>()
+        Command::new("delete").parses::<Self>()
     }
 }
 
@@ -320,4 +306,3 @@ impl ApplicationOpenDataCommand {
             .parses::<Self>()
     }
 }
-

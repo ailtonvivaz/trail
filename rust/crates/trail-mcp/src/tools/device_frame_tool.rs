@@ -50,14 +50,8 @@ fn diagnosis_schema() -> Value {
                     &["configPath", "lines", "skinPath"],
                 ),
             ),
-            (
-                "state",
-                schema::enumeration(&values::<DeviceShellFrameState>()),
-            ),
-            (
-                "unrepairableReason",
-                schema::enumeration(&values::<DeviceShellFrameUnrepairableReason>()),
-            ),
+            ("state", schema::enumeration(&values::<DeviceShellFrameState>())),
+            ("unrepairableReason", schema::enumeration(&values::<DeviceShellFrameUnrepairableReason>())),
         ],
         &["deviceId", "state"],
     )

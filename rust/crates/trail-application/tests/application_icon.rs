@@ -1,6 +1,6 @@
 use trail_application::{
-    ApplicationIcon, ApplicationIconAvailability, ApplicationIconCache, ApplicationIconCacheKey,
-    ApplicationIconLimits, ApplicationIconUnavailableReason,
+    ApplicationIcon, ApplicationIconAvailability, ApplicationIconCache, ApplicationIconCacheKey, ApplicationIconLimits,
+    ApplicationIconUnavailableReason,
 };
 use trail_base::DeviceId;
 
@@ -21,15 +21,9 @@ fn available_bytes_produce_a_stable_content_revision() {
     let changed = ApplicationIcon::new(APP, "image/png", png(2)).unwrap();
 
     let descriptor = &first.descriptor;
-    assert_eq!(
-        descriptor.availability,
-        ApplicationIconAvailability::Available
-    );
+    assert_eq!(descriptor.availability, ApplicationIconAvailability::Available);
     assert_eq!(descriptor.media_type.as_deref(), Some("image/png"));
-    assert_eq!(
-        Some(descriptor.byte_count),
-        first.data.as_ref().map(Vec::len)
-    );
+    assert_eq!(Some(descriptor.byte_count), first.data.as_ref().map(Vec::len));
     assert_eq!(descriptor.sha256, descriptor.revision);
     assert_eq!(descriptor.revision, same.descriptor.revision);
     assert_ne!(descriptor.revision, changed.descriptor.revision);
@@ -40,10 +34,7 @@ fn unavailable_icons_carry_a_typed_reason_and_no_asset_metadata() {
     let reason = ApplicationIconUnavailableReason::IconNotDeclared;
     let icon = ApplicationIcon::unavailable(APP, reason).unwrap();
 
-    assert_eq!(
-        icon.descriptor.availability,
-        ApplicationIconAvailability::Unavailable(reason)
-    );
+    assert_eq!(icon.descriptor.availability, ApplicationIconAvailability::Unavailable(reason));
     assert_eq!(icon.descriptor.media_type, None);
     assert_eq!(icon.descriptor.byte_count, 0);
     assert_eq!(icon.descriptor.sha256, None);
@@ -87,8 +78,7 @@ fn the_entry_bound_evicts_the_oldest_independent_identity() {
     let second_key = key(&device, "com.example.two", "1");
     let first = ApplicationIcon::new("com.example.one", "image/png", png(1)).unwrap();
     let second = ApplicationIcon::new("com.example.two", "image/png", png(2)).unwrap();
-    let mut cache =
-        ApplicationIconCache::new(1, ApplicationIconLimits::MAXIMUM_CACHE_PAYLOAD_BYTES);
+    let mut cache = ApplicationIconCache::new(1, ApplicationIconLimits::MAXIMUM_CACHE_PAYLOAD_BYTES);
 
     cache.insert(first, first_key.clone()).unwrap();
     cache.insert(second.clone(), second_key.clone()).unwrap();

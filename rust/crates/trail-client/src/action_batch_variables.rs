@@ -31,10 +31,8 @@ impl TrailActionBatchVariables {
         let mut values = BTreeMap::new();
         let mut missing: Vec<String> = Vec::new();
         for name in Self::names(steps) {
-            let value = explicit
-                .get(&name)
-                .cloned()
-                .or_else(|| environment(&format!("{}{name}", Self::ENVIRONMENT_PREFIX)));
+            let value =
+                explicit.get(&name).cloned().or_else(|| environment(&format!("{}{name}", Self::ENVIRONMENT_PREFIX)));
             match value {
                 Some(value) => {
                     values.insert(name, value);
@@ -47,8 +45,7 @@ impl TrailActionBatchVariables {
             return Ok(values);
         }
         let used: Vec<String> = missing.iter().map(|name| format!("${{{name}}}")).collect();
-        let wanted: Vec<String> =
-            missing.iter().map(|name| format!("{}{name}", Self::ENVIRONMENT_PREFIX)).collect();
+        let wanted: Vec<String> = missing.iter().map(|name| format!("{}{name}", Self::ENVIRONMENT_PREFIX)).collect();
         let mut error = TrailClientError::new(
             TrailClientErrorCode::InvalidArgument,
             format!("No value for {}. Set {} in the environment.", used.join(", "), wanted.join(", ")),

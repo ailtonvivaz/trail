@@ -2,17 +2,12 @@
 
 use serde_json::{Map, Value, json};
 
-pub const SUPPORTED_PROTOCOL_VERSIONS: [&str; 4] =
-    ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+pub const SUPPORTED_PROTOCOL_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 pub const LATEST_PROTOCOL_VERSION: &str = SUPPORTED_PROTOCOL_VERSIONS[0];
 
 /// The client's version when Trail speaks it, else the newest Trail speaks.
 pub fn negotiate(requested: &str) -> &str {
-    if SUPPORTED_PROTOCOL_VERSIONS.contains(&requested) {
-        requested
-    } else {
-        LATEST_PROTOCOL_VERSION
-    }
+    if SUPPORTED_PROTOCOL_VERSIONS.contains(&requested) { requested } else { LATEST_PROTOCOL_VERSION }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -53,11 +48,7 @@ pub struct RpcError {
 impl RpcError {
     fn detailed(code: i32, title: &str, detail: impl Into<String>) -> Self {
         let detail = detail.into();
-        Self {
-            code,
-            message: format!("{title}: {detail}"),
-            detail: Some(detail),
-        }
+        Self { code, message: format!("{title}: {detail}"), detail: Some(detail) }
     }
 
     pub fn parse(detail: impl Into<String>) -> Self {
@@ -81,11 +72,7 @@ impl RpcError {
     }
 
     pub fn server(code: i32, message: &str) -> Self {
-        Self {
-            code,
-            message: format!("Server error: {message}"),
-            detail: None,
-        }
+        Self { code, message: format!("Server error: {message}"), detail: None }
     }
 
     fn to_value(&self) -> Value {
@@ -115,7 +102,9 @@ pub enum Incoming {
         outcome: Result<Value, String>,
     },
     /// Not a message: answered with a parse error.
-    Invalid { id: Option<RequestId> },
+    Invalid {
+        id: Option<RequestId>,
+    },
 }
 
 /// Reads one JSON value as a message.
@@ -127,10 +116,7 @@ pub fn classify(value: Value) -> Incoming {
     if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
         return Incoming::Invalid { id };
     }
-    let method = object
-        .get("method")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
+    let method = object.get("method").and_then(Value::as_str).map(str::to_owned);
     let params = match object.remove("params") {
         Some(Value::Object(params)) => params,
         None | Some(Value::Null) => Map::new(),
@@ -138,25 +124,13 @@ pub fn classify(value: Value) -> Incoming {
     };
     match (method, id) {
         (Some(method), Some(id)) => Incoming::Request { id, method, params },
-        (Some(method), None) if !object.contains_key("id") => {
-            Incoming::Notification { method, params }
-        }
+        (Some(method), None) if !object.contains_key("id") => Incoming::Notification { method, params },
         (None, Some(id)) => {
             if let Some(error) = object.get("error") {
-                let message = error
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                Incoming::Response {
-                    id,
-                    outcome: Err(message),
-                }
+                let message = error.get("message").and_then(Value::as_str).unwrap_or("").to_owned();
+                Incoming::Response { id, outcome: Err(message) }
             } else if let Some(result) = object.remove("result") {
-                Incoming::Response {
-                    id,
-                    outcome: Ok(result),
-                }
+                Incoming::Response { id, outcome: Ok(result) }
             } else {
                 Incoming::Invalid { id: Some(id) }
             }

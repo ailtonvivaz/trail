@@ -26,9 +26,7 @@ arguments! {
 
 impl BiometricsCommandPrompt {
     pub fn command() -> Command {
-        Command::new("prompt")
-            .about("Detect the active biometric prompt.")
-            .parses::<Self>()
+        Command::new("prompt").about("Detect the active biometric prompt.").parses::<Self>()
     }
 }
 
@@ -41,9 +39,7 @@ arguments! {
 
 impl BiometricsCommandEnrollment {
     pub fn command() -> Command {
-        Command::new("enrollment")
-            .about("Read biometric enrollment.")
-            .parses::<Self>()
+        Command::new("enrollment").about("Read biometric enrollment.").parses::<Self>()
     }
 }
 
@@ -56,9 +52,7 @@ arguments! {
 
 impl BiometricsCommandEnroll {
     pub fn command() -> Command {
-        Command::new("enroll")
-            .about("Enable biometric enrollment and confirm it.")
-            .parses::<Self>()
+        Command::new("enroll").about("Enable biometric enrollment and confirm it.").parses::<Self>()
     }
 }
 
@@ -71,9 +65,7 @@ arguments! {
 
 impl BiometricsCommandUnenroll {
     pub fn command() -> Command {
-        Command::new("unenroll")
-            .about("Disable biometric enrollment and confirm it.")
-            .parses::<Self>()
+        Command::new("unenroll").about("Disable biometric enrollment and confirm it.").parses::<Self>()
     }
 }
 
@@ -86,9 +78,7 @@ arguments! {
 
 impl BiometricsCommandMatch {
     pub fn command() -> Command {
-        Command::new("match")
-            .about("Publish a matching biometric response.")
-            .parses::<Self>()
+        Command::new("match").about("Publish a matching biometric response.").parses::<Self>()
     }
 }
 
@@ -101,9 +91,6 @@ arguments! {
 
 impl BiometricsCommandNonMatch {
     pub fn command() -> Command {
-        Command::new("non-match")
-            .about("Publish a non-matching biometric response.")
-            .parses::<Self>()
+        Command::new("non-match").about("Publish a non-matching biometric response.").parses::<Self>()
     }
 }
-

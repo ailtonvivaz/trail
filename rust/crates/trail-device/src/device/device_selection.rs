@@ -15,8 +15,8 @@ use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult};
 
 use crate::device::device_reference::sort_deterministically;
 use crate::{
-    DeviceDescriptor, DeviceObservedState, DevicePresence, DeviceReferenceCatalog,
-    DeviceReferenceDigest, DeviceSelectionScope,
+    DeviceDescriptor, DeviceObservedState, DevicePresence, DeviceReferenceCatalog, DeviceReferenceDigest,
+    DeviceSelectionScope,
 };
 
 pub const AUTOMATIC_SELECTOR: &str = "@started";
@@ -51,18 +51,12 @@ impl DeviceSelector {
         let references = DeviceReferenceCatalog::default();
         let chosen = command_option
             .map(|selector| (selector, DeviceSelectionSource::CommandOption))
-            .or_else(|| {
-                process_environment
-                    .map(|selector| (selector, DeviceSelectionSource::ProcessEnvironment))
-            });
+            .or_else(|| process_environment.map(|selector| (selector, DeviceSelectionSource::ProcessEnvironment)));
         let Some((selector, source)) = chosen else {
             return sole_started_selection(devices);
         };
         let device = references.resolve(selector, devices, DeviceSelectionScope::Started)?;
-        Ok(DeviceSelection {
-            device_id: device.device_id.clone(),
-            source,
-        })
+        Ok(DeviceSelection { device_id: device.device_id.clone(), source })
     }
 
     /// Selection from canonical IDs, which are taken as given: the inventory is only read to infer
@@ -73,16 +67,10 @@ impl DeviceSelector {
         devices: &[DeviceDescriptor],
     ) -> TrailResult<DeviceSelection> {
         if let Some(device_id) = command_option {
-            return Ok(DeviceSelection {
-                device_id,
-                source: DeviceSelectionSource::CommandOption,
-            });
+            return Ok(DeviceSelection { device_id, source: DeviceSelectionSource::CommandOption });
         }
         if let Some(device_id) = process_environment {
-            return Ok(DeviceSelection {
-                device_id,
-                source: DeviceSelectionSource::ProcessEnvironment,
-            });
+            return Ok(DeviceSelection { device_id, source: DeviceSelectionSource::ProcessEnvironment });
         }
         sole_started_selection(devices)
     }
@@ -99,10 +87,9 @@ fn sole_started_selection(devices: &[DeviceDescriptor]) -> TrailResult<DeviceSel
             "No started device is eligible; select a device explicitly.",
         )
         .detail("candidateCount", "0")),
-        [only] => Ok(DeviceSelection {
-            device_id: only.device_id.clone(),
-            source: DeviceSelectionSource::SoleStartedDevice,
-        }),
+        [only] => {
+            Ok(DeviceSelection { device_id: only.device_id.clone(), source: DeviceSelectionSource::SoleStartedDevice })
+        }
         several => Err(several.iter().fold(
             TrailError::new(
                 TrailErrorCode::DeviceAmbiguous,
@@ -114,10 +101,7 @@ fn sole_started_selection(devices: &[DeviceDescriptor]) -> TrailResult<DeviceSel
 }
 
 fn started(devices: &[DeviceDescriptor]) -> Vec<&DeviceDescriptor> {
-    devices
-        .iter()
-        .filter(|device| device.observed_state == DeviceObservedState::Started)
-        .collect()
+    devices.iter().filter(|device| device.observed_state == DeviceObservedState::Started).collect()
 }
 
 /// The daemon's memory of each client instance's default device, keyed by the whole
@@ -146,16 +130,11 @@ pub fn session_default(selector: &str) -> TrailResult<Option<&str>> {
     };
     match rest.split_once(':') {
         Some((instance, default))
-            if !instance.is_empty()
-                && !default.is_empty()
-                && !default.starts_with(SESSION_SELECTOR_PREFIX) =>
+            if !instance.is_empty() && !default.is_empty() && !default.starts_with(SESSION_SELECTOR_PREFIX) =>
         {
             Ok(Some(default))
         }
-        _ => Err(TrailError::new(
-            TrailErrorCode::InvalidArgument,
-            "Invalid session device selector.",
-        )),
+        _ => Err(TrailError::new(TrailErrorCode::InvalidArgument, "Invalid session device selector.")),
     }
 }
 
@@ -191,18 +170,14 @@ pub fn resolve_device_selector<'a, D: DeviceReferenceDigest>(
         // Started in every scope: a lifecycle operation does not guess among stopped devices.
         let candidates = started(devices);
         return match candidates.as_slice() {
-            [] => Err(TrailError::new(
-                TrailErrorCode::DeviceNotFound,
-                "No started device is available.",
-            )
-            .detail("selectionSource", "sole_started")),
+            [] => Err(TrailError::new(TrailErrorCode::DeviceNotFound, "No started device is available.")
+                .detail("selectionSource", "sole_started")),
             [only] => Ok(only),
-            several => Err(TrailError::new(
-                TrailErrorCode::DeviceAmbiguous,
-                "More than one started device is available.",
-            )
-            .detail("selectionSource", "sole_started")
-            .detail("candidateCount", several.len().to_string())),
+            several => {
+                Err(TrailError::new(TrailErrorCode::DeviceAmbiguous, "More than one started device is available.")
+                    .detail("selectionSource", "sole_started")
+                    .detail("candidateCount", several.len().to_string()))
+            }
         };
     }
 
@@ -213,10 +188,7 @@ pub fn resolve_device_selector<'a, D: DeviceReferenceDigest>(
 /// never pay for discovery; only a miss does.
 #[must_use]
 pub fn should_refresh_inventory(error: &TrailError) -> bool {
-    matches!(
-        error.code,
-        TrailErrorCode::DeviceNotFound | TrailErrorCode::DeviceAmbiguous
-    )
+    matches!(error.code, TrailErrorCode::DeviceNotFound | TrailErrorCode::DeviceAmbiguous)
 }
 
 /// The device a selector names, ready to be operated on. A remembered physical device that is not
@@ -231,12 +203,9 @@ pub fn resolve_operable_device<D: DeviceReferenceDigest>(
 ) -> TrailResult<DeviceId> {
     let device = resolve_device_selector(selector, scope, devices, references, bindings)?;
     if device.presence == Some(DevicePresence::Disconnected) {
-        return Err(TrailError::new(
-            TrailErrorCode::DeviceNotReady,
-            "The device is not connected.",
-        )
-        .detail("deviceId", device.device_id.as_str())
-        .detail("reason", "disconnected"));
+        return Err(TrailError::new(TrailErrorCode::DeviceNotReady, "The device is not connected.")
+            .detail("deviceId", device.device_id.as_str())
+            .detail("reason", "disconnected"));
     }
     Ok(device.device_id.clone())
 }
@@ -248,13 +217,7 @@ pub fn resolve_known_device<D: DeviceReferenceDigest>(
     references: &DeviceReferenceCatalog<D>,
     bindings: &mut dyn SessionBindings,
 ) -> TrailResult<DeviceId> {
-    let device = resolve_device_selector(
-        selector,
-        DeviceSelectionScope::Discovered,
-        devices,
-        references,
-        bindings,
-    )?;
+    let device = resolve_device_selector(selector, DeviceSelectionScope::Discovered, devices, references, bindings)?;
     Ok(device.device_id.clone())
 }
 
@@ -271,26 +234,9 @@ pub fn resolve_crash_device<D: DeviceReferenceDigest>(
     if let Ok(canonical) = DeviceId::parse(filter) {
         return Ok(canonical);
     }
-    match resolve_operable_device(
-        selector,
-        DeviceSelectionScope::Started,
-        devices,
-        references,
-        bindings,
-    ) {
-        Err(error)
-            if matches!(
-                error.code,
-                TrailErrorCode::DeviceNotFound | TrailErrorCode::DeviceNotReady
-            ) =>
-        {
-            resolve_operable_device(
-                selector,
-                DeviceSelectionScope::Discovered,
-                devices,
-                references,
-                bindings,
-            )
+    match resolve_operable_device(selector, DeviceSelectionScope::Started, devices, references, bindings) {
+        Err(error) if matches!(error.code, TrailErrorCode::DeviceNotFound | TrailErrorCode::DeviceNotReady) => {
+            resolve_operable_device(selector, DeviceSelectionScope::Discovered, devices, references, bindings)
         }
         result => result,
     }
@@ -330,12 +276,8 @@ mod tests {
     fn command_option_has_precedence_over_environment_and_discovery() {
         let option = id(IosSimulator, "option");
 
-        let selection = DeviceSelector::select_ids(
-            Some(option.clone()),
-            Some(id(IosSimulator, "environment")),
-            &[],
-        )
-        .unwrap();
+        let selection =
+            DeviceSelector::select_ids(Some(option.clone()), Some(id(IosSimulator, "environment")), &[]).unwrap();
 
         assert_eq!(selection.device_id, option);
         assert_eq!(selection.source, DeviceSelectionSource::CommandOption);
@@ -353,10 +295,7 @@ mod tests {
 
     #[test]
     fn the_sole_started_device_is_inferred() {
-        let devices = [
-            device(IosSimulator, "stopped", "stopped", Stopped),
-            simulator("started", "started"),
-        ];
+        let devices = [device(IosSimulator, "stopped", "stopped", Stopped), simulator("started", "started")];
 
         let selection = DeviceSelector::select_ids(None, None, &devices).unwrap();
 
@@ -381,21 +320,12 @@ mod tests {
         let error = DeviceSelector::select_ids(None, None, &devices).unwrap_err();
 
         assert_eq!(error.code, TrailErrorCode::DeviceAmbiguous);
-        assert_eq!(
-            details(&error),
-            [
-                ("candidate", "ios-simulator:A"),
-                ("candidate", "ios-simulator:B")
-            ]
-        );
+        assert_eq!(details(&error), [("candidate", "ios-simulator:A"), ("candidate", "ios-simulator:B")]);
     }
 
     #[test]
     fn selection_precedence_is_option_environment_sole_started() {
-        let devices = [
-            simulator("ios", "iPhone 17"),
-            device(AndroidEmulator, "android", "Pixel 9", Started),
-        ];
+        let devices = [simulator("ios", "iPhone 17"), device(AndroidEmulator, "android", "Pixel 9", Started)];
 
         let option = DeviceSelector::select(Some("ios"), Some("android"), &devices).unwrap();
         assert_eq!(option.device_id, id(IosSimulator, "ios"));
@@ -403,10 +333,7 @@ mod tests {
 
         let environment = DeviceSelector::select(None, Some("android"), &devices).unwrap();
         assert_eq!(environment.device_id, id(AndroidEmulator, "android"));
-        assert_eq!(
-            environment.source,
-            DeviceSelectionSource::ProcessEnvironment
-        );
+        assert_eq!(environment.source, DeviceSelectionSource::ProcessEnvironment);
 
         let sole = DeviceSelector::select(None, None, &devices[..1]).unwrap();
         assert_eq!(sole.device_id, id(IosSimulator, "ios"));
@@ -416,22 +343,11 @@ mod tests {
     #[test]
     fn canonical_short_name_platform_and_automatic_selectors_resolve() {
         let only = simulator("only", "iPhone 17");
-        let mut catalog = Catalog {
-            devices: vec![only.clone()],
-            ..Catalog::default()
-        };
-        let reference = DeviceReferenceCatalog::default()
-            .references(&catalog.devices)
-            .unwrap()[&id(IosSimulator, "only")]
-            .clone();
+        let mut catalog = Catalog { devices: vec![only.clone()], ..Catalog::default() };
+        let reference =
+            DeviceReferenceCatalog::default().references(&catalog.devices).unwrap()[&id(IosSimulator, "only")].clone();
 
-        for selector in [
-            only.device_id.as_str(),
-            &reference[..4],
-            &only.name,
-            "ios",
-            AUTOMATIC_SELECTOR,
-        ] {
+        for selector in [only.device_id.as_str(), &reference[..4], &only.name, "ios", AUTOMATIC_SELECTOR] {
             assert_eq!(catalog.resolve(selector).as_ref(), Ok(&only), "{selector}");
         }
     }
@@ -446,26 +362,16 @@ mod tests {
         catalog.devices = vec![simulator("a", "A"), simulator("b", "B")];
         let several = catalog.resolve(AUTOMATIC_SELECTOR).unwrap_err();
         assert_eq!(several.code, TrailErrorCode::DeviceAmbiguous);
-        assert_eq!(
-            details(&several),
-            [("selectionSource", "sole_started"), ("candidateCount", "2")]
-        );
+        assert_eq!(details(&several), [("selectionSource", "sole_started"), ("candidateCount", "2")]);
     }
 
     #[test]
     fn session_selectors_are_parsed_strictly() {
         assert_eq!(session_default("@started"), Ok(None));
-        assert_eq!(
-            session_default("@session:one:ios-simulator:a"),
-            Ok(Some("ios-simulator:a"))
-        );
-        for selector in [
-            "@session:",
-            "@session:one",
-            "@session:one:",
-            "@session::@started",
-            "@session:one:@session:two:ios",
-        ] {
+        assert_eq!(session_default("@session:one:ios-simulator:a"), Ok(Some("ios-simulator:a")));
+        for selector in
+            ["@session:", "@session:one", "@session:one:", "@session::@started", "@session:one:@session:two:ios"]
+        {
             let error = session_default(selector).unwrap_err();
             assert_eq!(error.code, TrailErrorCode::InvalidArgument, "{selector}");
             assert!(error.details.is_empty());
@@ -476,10 +382,7 @@ mod tests {
     fn two_clients_keep_independent_defaults_through_overrides_and_disconnection() {
         let a = simulator("a", "First");
         let b = simulator("b", "Second");
-        let mut catalog = Catalog {
-            devices: vec![a.clone()],
-            ..Catalog::default()
-        };
+        let mut catalog = Catalog { devices: vec![a.clone()], ..Catalog::default() };
         let first = "@session:cli-first:@started";
         let second = "@session:mcp-second:Second";
 
@@ -509,11 +412,7 @@ mod tests {
         let mut catalog = Catalog::default();
         assert!(catalog.resolve("@session:one:@started").is_err());
 
-        let defaults = [
-            "@session:one:@started",
-            "@session:two:Phone",
-            "@session:three:ios",
-        ];
+        let defaults = ["@session:one:@started", "@session:two:Phone", "@session:three:ios"];
         catalog.devices = vec![original.clone()];
         for selector in defaults {
             assert_eq!(catalog.resolve(selector).as_ref(), Ok(&original));
@@ -528,51 +427,26 @@ mod tests {
 
     #[test]
     fn a_disconnected_device_is_only_found_to_be_forgotten() {
-        let mut phone = device(
-            IosDevice,
-            "00008130-001A2B3C4D5E6F78",
-            "Test iPhone",
-            Unavailable,
-        );
+        let mut phone = device(IosDevice, "00008130-001A2B3C4D5E6F78", "Test iPhone", Unavailable);
         phone.presence = Some(DevicePresence::Disconnected);
         let devices = [phone.clone()];
         let references = DeviceReferenceCatalog::default();
         let mut bindings = HashMap::new();
 
-        for scope in [
-            DeviceSelectionScope::Started,
-            DeviceSelectionScope::Discovered,
-        ] {
-            let error = resolve_operable_device(
-                phone.device_id.as_str(),
-                scope,
-                &devices,
-                &references,
-                &mut bindings,
-            )
-            .unwrap_err();
+        for scope in [DeviceSelectionScope::Started, DeviceSelectionScope::Discovered] {
+            let error = resolve_operable_device(phone.device_id.as_str(), scope, &devices, &references, &mut bindings)
+                .unwrap_err();
             assert_eq!(error.code, TrailErrorCode::DeviceNotReady);
             assert!(details(&error).contains(&("reason", "disconnected")));
         }
         assert_eq!(
-            resolve_known_device(
-                phone.device_id.as_str(),
-                &devices,
-                &references,
-                &mut bindings
-            )
-            .unwrap(),
+            resolve_known_device(phone.device_id.as_str(), &devices, &references, &mut bindings).unwrap(),
             phone.device_id
         );
         // A name matches no started device, and says the device is there but disconnected.
-        let error = resolve_operable_device(
-            "Test iPhone",
-            DeviceSelectionScope::Started,
-            &devices,
-            &references,
-            &mut bindings,
-        )
-        .unwrap_err();
+        let error =
+            resolve_operable_device("Test iPhone", DeviceSelectionScope::Started, &devices, &references, &mut bindings)
+                .unwrap_err();
         assert_eq!(error.code, TrailErrorCode::DeviceNotReady);
         assert!(details(&error).contains(&("reason", "disconnected")));
     }
@@ -587,14 +461,10 @@ mod tests {
         let references = DeviceReferenceCatalog::default();
         let mut bindings = HashMap::new();
         let mut resolve = |selector: &str| {
-            resolve_crash_device(selector, &devices, &references, &mut bindings)
-                .map(|found| found.to_string())
+            resolve_crash_device(selector, &devices, &references, &mut bindings).map(|found| found.to_string())
         };
 
-        assert_eq!(
-            resolve("@session:one:ios-simulator:deleted"),
-            Ok("ios-simulator:deleted".to_owned())
-        );
+        assert_eq!(resolve("@session:one:ios-simulator:deleted"), Ok("ios-simulator:deleted".to_owned()));
         assert_eq!(resolve("Phone"), Ok("ios-simulator:on".to_owned()));
         assert_eq!(resolve("Other"), Ok("ios-simulator:other".to_owned()));
     }

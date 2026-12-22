@@ -44,13 +44,8 @@ impl CrashLogSignalReader {
             // React Native's fatal rethrown as an exception carries the JS stack in its reason.
             let frames = Self::javascript_frames(&message);
             let mut objc = signal(CrashKind::ObjcException, message);
-            objc.exception = Some(CrashException::new(
-                Self::quoted("uncaught exception '", text),
-                None,
-                None,
-                None,
-                None,
-            ));
+            objc.exception =
+                Some(CrashException::new(Self::quoted("uncaught exception '", text), None, None, None, None));
             objc.javascript_frames = frames;
             return Some(objc);
         }

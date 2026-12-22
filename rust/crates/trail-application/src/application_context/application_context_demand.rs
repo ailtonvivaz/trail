@@ -75,11 +75,7 @@ impl ApplicationContextDemand {
         let subscribers: Vec<_> = {
             let mut state = lock(&self.state);
             state.finished = true;
-            state
-                .subscribers
-                .drain()
-                .map(|(_, sender)| sender)
-                .collect()
+            state.subscribers.drain().map(|(_, sender)| sender).collect()
         };
         for subscriber in subscribers {
             subscriber.finish();

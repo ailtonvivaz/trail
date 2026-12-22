@@ -88,30 +88,20 @@ impl ApplicationContextSnapshotHub {
         stream
     }
 
-    pub fn publish(
-        &self,
-        snapshot: impl Fn(&ApplicationSelectionKey) -> ApplicationContextSnapshot,
-    ) {
+    pub fn publish(&self, snapshot: impl Fn(&ApplicationSelectionKey) -> ApplicationContextSnapshot) {
         let subscribers: Vec<_> = {
             let state = self.shared.lock();
             if state.finished {
                 return;
             }
-            state
-                .subscribers
-                .values()
-                .map(|s| (s.key.clone(), s.sender.clone()))
-                .collect()
+            state.subscribers.values().map(|s| (s.key.clone(), s.sender.clone())).collect()
         };
         for (key, sender) in subscribers {
             sender.send(snapshot(&key));
         }
     }
 
-    pub fn finish(
-        &self,
-        snapshot: impl Fn(&ApplicationSelectionKey) -> ApplicationContextSnapshot,
-    ) {
+    pub fn finish(&self, snapshot: impl Fn(&ApplicationSelectionKey) -> ApplicationContextSnapshot) {
         let subscribers: Vec<_> = {
             let mut state = self.shared.lock();
             if state.finished {

@@ -10,11 +10,7 @@ use AccessibilitySettingKey as Key;
 
 #[test]
 fn secure_nodes_cannot_expose_values() {
-    let secure = AccessibilityNodeInit {
-        value: text("secret"),
-        secure: true,
-        ..init(0, None, 0, "AXSecureTextField")
-    };
+    let secure = AccessibilityNodeInit { value: text("secret"), secure: true, ..init(0, None, 0, "AXSecureTextField") };
     assert!(AccessibilityNode::new(secure).is_err());
 }
 
@@ -40,13 +36,8 @@ fn hierarchy_is_bounded_and_pre_order() {
 
 #[test]
 fn only_a_checkable_node_carries_a_check_state() {
-    let with = |checkable, checked| {
-        AccessibilityNode::new(AccessibilityNodeInit {
-            checkable,
-            checked,
-            ..Default::default()
-        })
-    };
+    let with =
+        |checkable, checked| AccessibilityNode::new(AccessibilityNodeInit { checkable, checked, ..Default::default() });
     assert!(with(None, Some(true)).is_err());
     assert!(with(Some(false), Some(false)).is_err());
     assert_eq!(with(Some(true), Some(false)).unwrap().checked, Some(false));
@@ -54,20 +45,14 @@ fn only_a_checkable_node_carries_a_check_state() {
 
 #[test]
 fn unobserved_semantic_flags_are_omitted_from_json() {
-    let plain = node(AccessibilityNodeInit {
-        label: text("Hi"),
-        ..init(0, None, 0, "AXStaticText")
-    });
+    let plain = node(AccessibilityNodeInit { label: text("Hi"), ..init(0, None, 0, "AXStaticText") });
     let json = serde_json::to_string(&plain).unwrap();
     assert!(!json.contains("heading"));
     assert!(!json.contains("checkable"));
     assert!(!json.contains("checked"));
 
-    let observed = node(AccessibilityNodeInit {
-        heading: Some(true),
-        checkable: Some(false),
-        ..init(0, None, 0, "AXHeading")
-    });
+    let observed =
+        node(AccessibilityNodeInit { heading: Some(true), checkable: Some(false), ..init(0, None, 0, "AXHeading") });
     let object = serde_json::to_value(&observed).unwrap();
     assert_eq!(object["heading"], true);
     assert_eq!(object["checkable"], false);
@@ -86,8 +71,7 @@ fn ios_settings_catalog_is_canonical_and_validates_values() {
     assert_eq!(text_size.accepted_values[0], "XS");
     AccessibilitySettingsCatalog::validate(Key::TextSize, "AX2", &catalog).unwrap();
     assert!(AccessibilitySettingsCatalog::validate(Key::ReduceMotion, "maybe", &catalog).is_err());
-    let error =
-        AccessibilitySettingsCatalog::validate(Key::DisplaySize, "420", &catalog).unwrap_err();
+    let error = AccessibilitySettingsCatalog::validate(Key::DisplaySize, "420", &catalog).unwrap_err();
     assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
 }
 
@@ -101,35 +85,19 @@ fn a_payload_follows_its_own_catalog_in_canonical_order() {
         AccessibilitySettingsPayload::new(
             AccessibilitySettingsReadMode::Fast,
             AccessibilitySettingsCatalog::ios(),
-            vec![
-                state(Key::Appearance, "dark"),
-                state(Key::TextSize, size),
-                state(Key::IncreaseContrast, "off"),
-            ],
+            vec![state(Key::Appearance, "dark"), state(Key::TextSize, size), state(Key::IncreaseContrast, "off")],
         )
     };
     assert_eq!(payload("L").unwrap().settings.len(), 3);
     assert!(payload("large").is_err());
-    assert!(!AccessibilitySettingsCatalog::is_canonical(&[
-        Key::TextSize,
-        Key::Appearance
-    ]));
-    assert!(!AccessibilitySettingsCatalog::is_canonical(&[
-        Key::Appearance,
-        Key::Appearance
-    ]));
-    assert!(AccessibilitySettingsCatalog::is_canonical(&[
-        Key::Appearance,
-        Key::DisplaySize,
-        Key::ColorFilter
-    ]));
+    assert!(!AccessibilitySettingsCatalog::is_canonical(&[Key::TextSize, Key::Appearance]));
+    assert!(!AccessibilitySettingsCatalog::is_canonical(&[Key::Appearance, Key::Appearance]));
+    assert!(AccessibilitySettingsCatalog::is_canonical(&[Key::Appearance, Key::DisplaySize, Key::ColorFilter]));
 }
 
 #[test]
 fn unsupported_settings_retain_their_reason() {
-    let state =
-        AccessibilitySettingState::new(Key::BoldText, None, false, text("symbol unavailable"))
-            .unwrap();
+    let state = AccessibilitySettingState::new(Key::BoldText, None, false, text("symbol unavailable")).unwrap();
     assert_eq!(state.value, None);
     assert_eq!(state.reason.as_deref(), Some("symbol unavailable"));
 }

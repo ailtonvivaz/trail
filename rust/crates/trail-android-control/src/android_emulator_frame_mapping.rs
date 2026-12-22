@@ -109,9 +109,12 @@ impl AndroidEmulatorFrameBuffer for AndroidEmulatorFrameFile {
 }
 
 fn failure(call: &str, path: &Path, cause: &std::io::Error) -> TrailError {
-    TrailError::new(TrailErrorCode::HostTransportUnavailable, "The Android Emulator frame mapping could not be created.")
-        .retryable(true)
-        .detail("operation", call)
-        .detail("errno", cause.raw_os_error().unwrap_or_default().to_string())
-        .detail("path", path.display().to_string())
+    TrailError::new(
+        TrailErrorCode::HostTransportUnavailable,
+        "The Android Emulator frame mapping could not be created.",
+    )
+    .retryable(true)
+    .detail("operation", call)
+    .detail("errno", cause.raw_os_error().unwrap_or_default().to_string())
+    .detail("path", path.display().to_string())
 }

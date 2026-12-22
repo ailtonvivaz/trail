@@ -335,10 +335,7 @@ impl ScreenStreamConnectionState {
         }
     }
 
-    async fn receive_one(
-        self: &Arc<Self>,
-        receive: Receive,
-    ) -> TrailClientResult<Option<ScreenStreamEvent>> {
+    async fn receive_one(self: &Arc<Self>, receive: Receive) -> TrailClientResult<Option<ScreenStreamEvent>> {
         let Receive { socket, token } = receive;
         let message = socket.receive().await;
         let (received, ended) = {
@@ -439,8 +436,7 @@ impl ScreenStreamConnectionState {
                 };
                 mapping::validate_active_identity(identity!(source), version, &inner.opened)?;
                 if source.client_sent_at_monotonic_nanoseconds != client_sent_at_monotonic_nanoseconds
-                    || source.server_received_at_monotonic_nanoseconds
-                        > source.server_sent_at_monotonic_nanoseconds
+                    || source.server_received_at_monotonic_nanoseconds > source.server_sent_at_monotonic_nanoseconds
                 {
                     return Err(mapping::invalid_output("screenStream.pong.timestamps"));
                 }
@@ -569,11 +565,7 @@ impl ScreenStreamConnectionState {
         }
     }
 
-    async fn attempt_reconnect(
-        &self,
-        plan: &ReconnectPlan,
-        token: u64,
-    ) -> TrailClientResult<ScreenStreamOpened> {
+    async fn attempt_reconnect(&self, plan: &ReconnectPlan, token: u64) -> TrailClientResult<ScreenStreamOpened> {
         self.clock.sleep_for(Duration::from_nanos(plan.delay_nanoseconds)).await;
         self.require_current_reconnect(plan, token)?;
         let now = self.clock.now();
@@ -640,10 +632,7 @@ impl ScreenStreamConnectionState {
         !self.request.watch && ScreenStreamProtocol::can_reconnect(error)
     }
 
-    async fn begin_reconnect(
-        self: &Arc<Self>,
-        error: TrailClientError,
-    ) -> TrailClientResult<ScreenStreamEvent> {
+    async fn begin_reconnect(self: &Arc<Self>, error: TrailClientError) -> TrailClientResult<ScreenStreamEvent> {
         let (socket, event) = {
             let mut inner = self.lock();
             if !(matches!(inner.phase, Phase::Active) && self.can_reconnect(&error)) {
@@ -826,8 +815,7 @@ fn is_current(inner: &Inner, token: u64) -> bool {
 }
 
 fn is_current_reconnect(inner: &Inner, plan: &ReconnectPlan, token: u64) -> bool {
-    token == inner.connection_token
-        && matches!(&inner.phase, Phase::Reconnecting(current) if current.is_same(plan))
+    token == inner.connection_token && matches!(&inner.phase, Phase::Reconnecting(current) if current.is_same(plan))
 }
 
 fn claim_receive(inner: &mut Inner) -> Option<Receive> {
@@ -869,10 +857,7 @@ fn pending_pointer<'a>(inner: &'a Inner, request_id: &str) -> TrailClientResult<
     }
 }
 
-fn pending_command_kind(
-    inner: &Inner,
-    request_id: &str,
-) -> TrailClientResult<trail_api::ScreenStreamCommandKind> {
+fn pending_command_kind(inner: &Inner, request_id: &str) -> TrailClientResult<trail_api::ScreenStreamCommandKind> {
     match inner.pending_controls.get(request_id) {
         Some(PendingControl::Command(command)) if inner.control_results.contains_key(request_id) => {
             Ok(mapping::wire_command_kind(command))

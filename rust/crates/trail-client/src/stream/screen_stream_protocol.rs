@@ -202,11 +202,8 @@ impl ScreenStreamProtocol {
     }
 
     pub(super) fn protocol_error(field: &str) -> TrailClientError {
-        TrailClientError::new(
-            TrailClientErrorCode::ProtocolMismatch,
-            "The daemon sent an invalid screen stream event.",
-        )
-        .detail("field", field)
+        TrailClientError::new(TrailClientErrorCode::ProtocolMismatch, "The daemon sent an invalid screen stream event.")
+            .detail("field", field)
     }
 
     pub(super) fn encode<T: serde::Serialize>(value: &T) -> TrailClientResult<String> {

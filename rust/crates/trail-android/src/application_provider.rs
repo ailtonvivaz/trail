@@ -10,9 +10,9 @@ use jiff::tz::TimeZone;
 use regex::Regex;
 use serde::Deserialize;
 use trail_application::{
-    ApplicationBuildType, ApplicationDetails, ApplicationExportDestination, ApplicationIcon,
-    ApplicationIconCache, ApplicationIconCacheKey, ApplicationIconLimits, ApplicationIconUnavailableReason,
-    ApplicationLaunchOptions, InstalledApplication,
+    ApplicationBuildType, ApplicationDetails, ApplicationExportDestination, ApplicationIcon, ApplicationIconCache,
+    ApplicationIconCacheKey, ApplicationIconLimits, ApplicationIconUnavailableReason, ApplicationLaunchOptions,
+    InstalledApplication,
 };
 use trail_base::{DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailResult};
 use trail_logging::LogValue;
@@ -113,10 +113,8 @@ impl AndroidApplicationProvider {
             return;
         }
         let user = self.current_user().await;
-        let physical = self
-            .device_id
-            .as_ref()
-            .is_some_and(|device_id| device_id.namespace() == DeviceNamespace::AndroidDevice);
+        let physical =
+            self.device_id.as_ref().is_some_and(|device_id| device_id.namespace() == DeviceNamespace::AndroidDevice);
         let Some(server) = dev_server_reverse::application_dev_server(
             application_id,
             &self.adb_path,
@@ -190,12 +188,10 @@ impl AndroidApplicationProvider {
             self.successful_adb(shell(third), "list", COMMAND_TIMEOUT, INVENTORY_OUTPUT_LIMIT_BYTES).await?;
 
         let launchable = AndroidApplicationParser::launchable_application_ids(&launchable_result.standard_output)?;
-        let third_party =
-            AndroidApplicationParser::third_party_application_ids(&third_party_result.standard_output)?;
+        let third_party = AndroidApplicationParser::third_party_application_ids(&third_party_result.standard_output)?;
 
         let labels = self.application_labels().await;
-        let mut listed: Vec<String> =
-            launchable.into_iter().filter(|id| !is_private_runner_application(id)).collect();
+        let mut listed: Vec<String> = launchable.into_iter().filter(|id| !is_private_runner_application(id)).collect();
         listed.sort();
         let user_apps: Vec<&String> = listed.iter().filter(|id| third_party.contains(*id)).collect();
         let versions = self.application_versions(&user_apps).await?;
@@ -272,11 +268,7 @@ impl AndroidApplicationProvider {
         match AndroidApplicationParser::application_labels(&result.standard_output) {
             Ok(labels) => labels,
             Err(_) => {
-                debug_log(
-                    "android_application_labels_malformed",
-                    "*",
-                    &diagnostic_of(&[], &result.standard_output),
-                );
+                debug_log("android_application_labels_malformed", "*", &diagnostic_of(&[], &result.standard_output));
                 HashMap::new()
             }
         }
@@ -311,8 +303,7 @@ impl AndroidApplicationProvider {
         arguments.extend(user.arguments());
         arguments.extend(["-r".to_owned(), bundle_path]);
         let outcome = async {
-            let result =
-                self.successful_adb(arguments, "install", INSTALL_TIMEOUT, COMMAND_OUTPUT_LIMIT_BYTES).await?;
+            let result = self.successful_adb(arguments, "install", INSTALL_TIMEOUT, COMMAND_OUTPUT_LIMIT_BYTES).await?;
             require_confirmed_success(&result, "install")
         }
         .await;
@@ -358,8 +349,7 @@ impl AndroidApplicationProvider {
                 ICON_METADATA_OUTPUT_LIMIT_BYTES,
             )
             .await?;
-        let Some(source_revision) = AndroidApplicationParser::icon_source_revision(&metadata.standard_output)?
-        else {
+        let Some(source_revision) = AndroidApplicationParser::icon_source_revision(&metadata.standard_output)? else {
             return unavailable(ApplicationIconUnavailableReason::ProviderUnavailable);
         };
         let cache_key = ApplicationIconCacheKey::new(self.cache_device_id()?, application_id, source_revision)?;
@@ -373,15 +363,12 @@ impl AndroidApplicationProvider {
             Err(error) => {
                 use AndroidScreenshotCommandExecutionError as Failure;
                 return match error {
-                    Failure::OutputLimitExceeded => {
-                        unavailable(ApplicationIconUnavailableReason::PayloadTooLarge)
+                    Failure::OutputLimitExceeded => unavailable(ApplicationIconUnavailableReason::PayloadTooLarge),
+                    Failure::TimedOut => {
+                        Err(TrailError::new(TrailErrorCode::Timeout, "Android application icon extraction timed out.")
+                            .retryable(true)
+                            .detail("applicationId", application_id))
                     }
-                    Failure::TimedOut => Err(TrailError::new(
-                        TrailErrorCode::Timeout,
-                        "Android application icon extraction timed out.",
-                    )
-                    .retryable(true)
-                    .detail("applicationId", application_id)),
                     Failure::SubprocessFailed => Err(TrailError::new(
                         TrailErrorCode::HostTransportUnavailable,
                         "The ADB application icon command could not be executed.",
@@ -479,11 +466,9 @@ impl AndroidApplicationProvider {
 
         let mut dumpsys = literals(["dumpsys", "activity", "activities"]);
         dumpsys.push(AndroidShellWord::value(application_id));
-        let tasks_result = self
-            .successful_adb(shell(dumpsys), "activate", COMMAND_TIMEOUT, INVENTORY_OUTPUT_LIMIT_BYTES)
-            .await?;
-        let Some(task_id) = AndroidApplicationParser::task_id(application_id, &tasks_result.standard_output)?
-        else {
+        let tasks_result =
+            self.successful_adb(shell(dumpsys), "activate", COMMAND_TIMEOUT, INVENTORY_OUTPUT_LIMIT_BYTES).await?;
+        let Some(task_id) = AndroidApplicationParser::task_id(application_id, &tasks_result.standard_output)? else {
             // The process is alive but the activity manager's dump names no task for this exact
             // package (a relaunch can leave the task under another affinity, and the dump format
             // varies by release). The launcher intent is what the system itself uses to bring an
@@ -534,9 +519,7 @@ impl AndroidApplicationProvider {
         // it, the name from the launcher labels.
         let mut words = literals(["dumpsys", "package"]);
         words.push(AndroidShellWord::value(application_id));
-        let dump = self
-            .successful_adb(shell(words), "info", COMMAND_TIMEOUT, INVENTORY_OUTPUT_LIMIT_BYTES)
-            .await?;
+        let dump = self.successful_adb(shell(words), "info", COMMAND_TIMEOUT, INVENTORY_OUTPUT_LIMIT_BYTES).await?;
         let zone = self.device_time_zone().await;
         let package = AndroidApplicationParser::package_details(&dump.standard_output, &zone);
         let labels = self.application_labels().await;
@@ -559,11 +542,7 @@ impl AndroidApplicationProvider {
         let build_type = match package.debuggable {
             Some(true) => Some(ApplicationBuildType::Debug),
             Some(false) => manifest.map(|facts| {
-                if facts.profileable_by_shell {
-                    ApplicationBuildType::Profile
-                } else {
-                    ApplicationBuildType::Release
-                }
+                if facts.profileable_by_shell { ApplicationBuildType::Profile } else { ApplicationBuildType::Release }
             }),
             None => None,
         };
@@ -591,20 +570,15 @@ impl AndroidApplicationProvider {
     pub async fn export_application(&self, application_id: &str, directory: &Path) -> TrailResult<Vec<PathBuf>> {
         let installed = self.list_installed_applications().await?;
         if installed.iter().any(|app| app.application_id == application_id && app.is_system) {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "System applications cannot be exported.",
-            )
-            .detail("applicationId", application_id));
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "System applications cannot be exported.")
+                .detail("applicationId", application_id));
         }
         let apks = self.apk_paths(application_id, "export").await?;
         let folder = directory.join(application_id);
-        let files: Vec<PathBuf> =
-            apks.iter().map(|apk| folder.join(apk.rsplit('/').next().unwrap_or(apk))).collect();
+        let files: Vec<PathBuf> = apks.iter().map(|apk| folder.join(apk.rsplit('/').next().unwrap_or(apk))).collect();
         ApplicationExportDestination::prepare(&folder, &files)?;
         for (remote, local) in apks.iter().zip(&files) {
-            let arguments =
-                vec!["pull".to_owned(), remote.clone(), local.to_string_lossy().into_owned()];
+            let arguments = vec!["pull".to_owned(), remote.clone(), local.to_string_lossy().into_owned()];
             if let Err(error) =
                 self.successful_adb(arguments, "export", INSTALL_TIMEOUT, COMMAND_OUTPUT_LIMIT_BYTES).await
             {
@@ -629,11 +603,8 @@ impl AndroidApplicationProvider {
         let result = self.successful(pm_path(&user, application_id), operation).await?;
         let paths = AndroidApplicationParser::apk_paths(&result.standard_output);
         if paths.is_empty() {
-            return Err(TrailError::new(
-                TrailErrorCode::ApplicationNotInstalled,
-                "The application is not installed.",
-            )
-            .detail("applicationId", application_id));
+            return Err(TrailError::new(TrailErrorCode::ApplicationNotInstalled, "The application is not installed.")
+                .detail("applicationId", application_id));
         }
         Ok(paths)
     }
@@ -644,9 +615,8 @@ impl AndroidApplicationProvider {
         words.extend(apks.iter().map(|apk| AndroidShellWord::value(apk.as_str())));
         match self.successful(shell(words), "info").await {
             Ok(result) => {
-                let sizes: Vec<i64> = split_lines(&result.standard_output)
-                    .filter_map(|line| line.trim().parse().ok())
-                    .collect();
+                let sizes: Vec<i64> =
+                    split_lines(&result.standard_output).filter_map(|line| line.trim().parse().ok()).collect();
                 (sizes.len() == apks.len()).then(|| sizes.iter().sum())
             }
             Err(error) => {
@@ -849,13 +819,8 @@ impl AndroidApplicationProvider {
         Ok(result)
     }
 
-    async fn successful_activity_start(
-        &self,
-        arguments: Vec<String>,
-        operation: &'static str,
-    ) -> TrailResult<()> {
-        let result =
-            self.execute_adb(arguments, operation, COMMAND_TIMEOUT, COMMAND_OUTPUT_LIMIT_BYTES).await?;
+    async fn successful_activity_start(&self, arguments: Vec<String>, operation: &'static str) -> TrailResult<()> {
+        let result = self.execute_adb(arguments, operation, COMMAND_TIMEOUT, COMMAND_OUTPUT_LIMIT_BYTES).await?;
         let output = native_output(&result);
         if ACTIVITY_START_TIMEOUT.is_match(&output) {
             return Err(TrailError::new(
@@ -893,21 +858,17 @@ impl AndroidApplicationProvider {
         command.output_limit_bytes = output_limit_bytes;
         self.runner.run(command, timeout).await.map_err(|error| {
             let mapped = match error.kind {
-                CommandErrorKind::TimedOut => TrailError::new(
-                    TrailErrorCode::Timeout,
-                    "The Android application operation timed out.",
-                )
-                .retryable(true),
+                CommandErrorKind::TimedOut => {
+                    TrailError::new(TrailErrorCode::Timeout, "The Android application operation timed out.")
+                        .retryable(true)
+                }
                 CommandErrorKind::SubprocessFailed => TrailError::new(
                     TrailErrorCode::HostTransportUnavailable,
                     "The ADB application command could not be executed.",
                 )
                 .retryable(true),
                 CommandErrorKind::InvalidOutputLimit | CommandErrorKind::InvalidEnvironmentKey => {
-                    TrailError::new(
-                        TrailErrorCode::Internal,
-                        "The ADB application command was configured incorrectly.",
-                    )
+                    TrailError::new(TrailErrorCode::Internal, "The ADB application command was configured incorrectly.")
                 }
             };
             mapped.detail("operation", operation).detail("executorCode", error.code())
@@ -982,9 +943,8 @@ fn require_running_pid(result: &CommandResult, application_id: &str, operation: 
     if output.is_empty() {
         return Err(application_not_running(application_id));
     }
-    let all_pids = output
-        .split_whitespace()
-        .all(|token| token.chars().all(char::is_numeric) && token.parse::<i64>().is_ok());
+    let all_pids =
+        output.split_whitespace().all(|token| token.chars().all(char::is_numeric) && token.parse::<i64>().is_ok());
     if !all_pids {
         return Err(TrailError::new(
             TrailErrorCode::ProtocolMismatch,
@@ -1091,9 +1051,7 @@ fn application_not_running(application_id: &str) -> TrailError {
 }
 
 fn is_private_runner_application(application_id: &str) -> bool {
-    application_id
-        .strip_prefix(RUNNER_APPLICATION_ID)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    application_id.strip_prefix(RUNNER_APPLICATION_ID).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
 /// A pattern written in this file, so it always compiles.
@@ -1120,17 +1078,15 @@ static MISSING_APPLICATION: LazyLock<Regex> = LazyLock::new(|| {
         r"(?i)not installed|unknown package|no such package|unable to find package|package[^\r\n]*(?:not found|does not exist)",
     )
 });
-static MISSING_TASK: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(r"(?i)(?:no|unknown|missing) task|task[^\r\n]*(?:not found|does not exist)")
-});
+static MISSING_TASK: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?i)(?:no|unknown|missing) task|task[^\r\n]*(?:not found|does not exist)"));
 
 fn contains_native_failure(result: &CommandResult) -> bool {
     NATIVE_FAILURE.is_match(&native_output(result))
 }
 
 fn is_adb_transport_result(result: &CommandResult) -> bool {
-    matches!(result.termination, CommandTermination::Signaled(_))
-        || is_adb_transport_failure(&native_output(result))
+    matches!(result.termination, CommandTermination::Signaled(_)) || is_adb_transport_failure(&native_output(result))
 }
 
 fn is_adb_transport_failure(output: &str) -> bool {
@@ -1167,8 +1123,7 @@ fn limited_native_output(output: &str) -> String {
 
 /// The first bytes of stderr followed by stdout, as text.
 fn diagnostic_of(standard_error: &[u8], standard_output: &[u8]) -> String {
-    let bytes: Vec<u8> =
-        standard_error.iter().chain(standard_output).take(NATIVE_ERROR_LIMIT).copied().collect();
+    let bytes: Vec<u8> = standard_error.iter().chain(standard_output).take(NATIVE_ERROR_LIMIT).copied().collect();
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
@@ -1406,10 +1361,7 @@ impl AndroidApplicationParser {
                     .filter(|id| Self::is_valid_application_id(id))
                     .map(str::to_owned)
                     .ok_or_else(|| {
-                        protocol_mismatch(
-                            "Android package manager returned an invalid third-party package.",
-                            output,
-                        )
+                        protocol_mismatch("Android package manager returned an invalid third-party package.", output)
                     })
             })
             .collect()
@@ -1446,10 +1398,7 @@ impl AndroidApplicationParser {
         let lines = nonempty_lines(output);
         for line in &lines {
             if line.strip_prefix("package:").is_none_or(str::is_empty) {
-                return Err(protocol_mismatch(
-                    "Android package manager returned an invalid package path.",
-                    output,
-                ));
+                return Err(protocol_mismatch("Android package manager returned an invalid package path.", output));
             }
         }
         Ok(!lines.is_empty())
@@ -1481,18 +1430,12 @@ impl AndroidApplicationParser {
             }
             parsed.insert(key, value);
         }
-        let number = |key: &str| {
-            parsed.get(key).copied().filter(|value| value.parse::<u64>().is_ok()).ok_or_else(invalid)
-        };
+        let number =
+            |key: &str| parsed.get(key).copied().filter(|value| value.parse::<u64>().is_ok()).ok_or_else(invalid);
         if parsed.len() != 3 {
             return Err(invalid());
         }
-        Ok(Some(format!(
-            "{}:{}:{}",
-            number("versionCode")?,
-            number("lastUpdateTime")?,
-            number("iconResourceID")?
-        )))
+        Ok(Some(format!("{}:{}:{}", number("versionCode")?, number("lastUpdateTime")?, number("iconResourceID")?)))
     }
 }
 
@@ -1531,6 +1474,5 @@ fn canonical_component(line: &str) -> Option<&str> {
     let valid_activity = !activity.is_empty()
         && activity != "."
         && activity.chars().all(|c| c.is_alphabetic() || c.is_numeric() || "_.$".contains(c));
-    (AndroidApplicationParser::is_valid_application_id(application_id) && valid_activity)
-        .then_some(application_id)
+    (AndroidApplicationParser::is_valid_application_id(application_id) && valid_activity).then_some(application_id)
 }

@@ -10,25 +10,13 @@ use trail_tools::*;
 use CameraSourceKind as Kind;
 
 fn source(kind: Kind, path: Option<&str>, webcam: Option<&str>) -> TrailResult<CameraSource> {
-    CameraSource::new(
-        kind,
-        path.map(str::to_owned),
-        webcam.map(str::to_owned),
-        CameraSourceFit::Contain,
-        None,
-    )
+    CameraSource::new(kind, path.map(str::to_owned), webcam.map(str::to_owned), CameraSourceFit::Contain, None)
 }
 
 #[test]
 fn a_selection_round_trips_with_its_canonical_keys() {
-    let image = CameraSource::new(
-        Kind::Image,
-        text("/tmp/trail-camera.png"),
-        None,
-        CameraSourceFit::Cover,
-        None,
-    )
-    .unwrap();
+    let image =
+        CameraSource::new(Kind::Image, text("/tmp/trail-camera.png"), None, CameraSourceFit::Cover, None).unwrap();
     let selection = CameraSourceSelection::new(image.clone(), "com.example.CameraApp").unwrap();
     let object = serde_json::to_value(&selection).unwrap();
     assert_eq!(object["applicationId"], "com.example.CameraApp");
@@ -44,20 +32,13 @@ fn invalid_sources_and_applications_are_rejected() {
     let long = "p".repeat(camera_tool_limits::MAXIMUM_PATH_BYTES + 1);
     let cases: [(TrailResult<()>, &str); 7] = [
         (source(Kind::Image, None, None).map(drop), "path"),
-        (
-            source(Kind::Image, Some("/tmp/image.png"), Some("camera-1")).map(drop),
-            "webcamId",
-        ),
+        (source(Kind::Image, Some("/tmp/image.png"), Some("camera-1")).map(drop), "webcamId"),
         (source(Kind::Video, Some(" /tmp/video.mov"), None).map(drop), "path"),
         (source(Kind::Webcam, Some("/tmp/image.png"), None).map(drop), "path"),
         (source(Kind::Webcam, None, Some("")).map(drop), "webcamId"),
         (source(Kind::Image, Some(&long), None).map(drop), "path"),
         (
-            CameraSourceSelection::new(
-                source(Kind::Webcam, None, None).unwrap(),
-                " com.example.CameraApp",
-            )
-            .map(drop),
+            CameraSourceSelection::new(source(Kind::Webcam, None, None).unwrap(), " com.example.CameraApp").map(drop),
             "applicationId",
         ),
     ];
@@ -70,10 +51,8 @@ fn invalid_sources_and_applications_are_rejected() {
 
 #[test]
 fn there_is_no_cold_boot_unless_a_provider_says_so() {
-    let description = CameraCapabilityDescription::new(
-        Kind::ALL.to_vec(),
-        CameraRuntimeSnapshot::new(CameraRuntimeState::Off),
-    );
+    let description =
+        CameraCapabilityDescription::new(Kind::ALL.to_vec(), CameraRuntimeSnapshot::new(CameraRuntimeState::Off));
     assert!(description.requires_cold_boot.is_empty());
     assert_eq!(description.cold_boot_policy, CameraColdBootPolicy::Unsupported);
     assert_eq!(description.applies_on, CameraApplyTiming::Immediate);
@@ -90,18 +69,10 @@ fn a_caller_approved_cold_boot_is_described_without_running_it() {
         frame: Some(CameraFrameGeometry {
             width: 640,
             height: 480,
-            safe_area: Some(CameraFrameRect {
-                x: 0,
-                y: 0,
-                width: 360,
-                height: 480,
-            }),
+            safe_area: Some(CameraFrameRect { x: 0, y: 0, width: 360, height: 480 }),
             source: CameraFrameGeometrySource::PlatformDictated,
         }),
-        ..CameraCapabilityDescription::new(
-            Kind::ALL.to_vec(),
-            CameraRuntimeSnapshot::new(CameraRuntimeState::Pending),
-        )
+        ..CameraCapabilityDescription::new(Kind::ALL.to_vec(), CameraRuntimeSnapshot::new(CameraRuntimeState::Pending))
     };
     let encoded = serde_json::to_string(&description).unwrap();
     let decoded: CameraCapabilityDescription = serde_json::from_str(&encoded).unwrap();
@@ -111,15 +82,7 @@ fn a_caller_approved_cold_boot_is_described_without_running_it() {
 }
 
 fn device(id: &str, diagnostics: Vec<SafeDiagnostic>) -> TrailResult<HostCameraDevice> {
-    HostCameraDevice::new(
-        id,
-        "Host Camera",
-        HostCameraKind::External,
-        true,
-        Some(true),
-        None,
-        diagnostics,
-    )
+    HostCameraDevice::new(id, "Host Camera", HostCameraKind::External, true, Some(true), None, diagnostics)
 }
 
 #[test]
@@ -167,8 +130,5 @@ fn preview_and_code_contracts_are_bounded() {
     let long = "x".repeat(camera_tool_limits::MAXIMUM_CODE_PAYLOAD_BYTES + 1);
     assert!(CameraFrameCode::new(long, CameraCodeSymbology::Qr).is_err());
     assert_eq!(CameraCodesPayload::new(None).unwrap().codes, None);
-    assert_eq!(
-        CameraCodesPayload::new(Some(Vec::new())).unwrap().codes,
-        Some(Vec::new())
-    );
+    assert_eq!(CameraCodesPayload::new(Some(Vec::new())).unwrap().codes, Some(Vec::new()));
 }

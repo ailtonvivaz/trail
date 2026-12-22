@@ -25,8 +25,8 @@ use tokio::sync::{mpsc, oneshot};
 use trail_android::log::STREAM;
 use trail_android::single_display;
 use trail_android_control::{
-    AndroidEmulatorFrameBuffer, AndroidEmulatorFrameFile, AndroidEmulatorScreenCapturing,
-    AndroidEmulatorScreenFrame, AndroidEmulatorScreenPixelFormat, AndroidEmulatorScreenRotation,
+    AndroidEmulatorFrameBuffer, AndroidEmulatorFrameFile, AndroidEmulatorScreenCapturing, AndroidEmulatorScreenFrame,
+    AndroidEmulatorScreenPixelFormat, AndroidEmulatorScreenRotation,
 };
 use trail_base::{Buffering, OwnedTask, SharedClock, TrailError, TrailErrorCode, TrailResult};
 use trail_logging::LogValue;
@@ -44,9 +44,10 @@ use super::h264_encoder::{
     H264CompressionOutcome, H264Encoder, H264EncoderConfiguration, H264EncoderFactory, H264Frame,
 };
 use crate::shared::{
-    AndroidGeometryResolver, AndroidScreenStreamEventHandler, AndroidScreenStreamPacket, AndroidScreenStreamSourceEvent,
-    AndroidScreenStreamSourcing, AndroidScreenStreamTerminalHandler, AndroidScreenStreamVisualFrame,
-    AndroidStreamGeometry, AndroidStreamSourceCallbacks, ScreenStreamWatchdog, stall_reason_name,
+    AndroidGeometryResolver, AndroidScreenStreamEventHandler, AndroidScreenStreamPacket,
+    AndroidScreenStreamSourceEvent, AndroidScreenStreamSourcing, AndroidScreenStreamTerminalHandler,
+    AndroidScreenStreamVisualFrame, AndroidStreamGeometry, AndroidStreamSourceCallbacks, ScreenStreamWatchdog,
+    stall_reason_name,
 };
 
 #[derive(Debug, Clone)]
@@ -65,7 +66,11 @@ impl Default for AndroidEmulatorScreenStreamConfiguration {
     fn default() -> Self {
         Self {
             maximum_size: 1_600,
-            encoder: H264EncoderConfiguration { target_frame_rate: 60, average_bit_rate: 8_000_000, ..Default::default() },
+            encoder: H264EncoderConfiguration {
+                target_frame_rate: 60,
+                average_bit_rate: 8_000_000,
+                ..Default::default()
+            },
             live_geometry_retry_delays: [0, 100, 200, 300, 400, 500].map(Duration::from_millis).to_vec(),
         }
     }
@@ -196,7 +201,8 @@ impl AndroidScreenStreamSourcing for AndroidEmulatorScreenStreamSource {
                     Some(task)
                 }
                 Phase::Idle => {
-                    *phase = Phase::Stopped(futures_util::future::ready(SessionTeardownReport::clean()).boxed().shared());
+                    *phase =
+                        Phase::Stopped(futures_util::future::ready(SessionTeardownReport::clean()).boxed().shared());
                     None
                 }
             }
@@ -240,12 +246,11 @@ async fn run(
     };
     if let Some(result) = failure {
         let error = match result {
-            Ok(()) => TrailError::new(
-                TrailErrorCode::HostTransportUnavailable,
-                "The Android Emulator screen stream ended.",
-            )
-            .retryable(true)
-            .detail("serial", pipeline.dependencies.serial.clone()),
+            Ok(()) => {
+                TrailError::new(TrailErrorCode::HostTransportUnavailable, "The Android Emulator screen stream ended.")
+                    .retryable(true)
+                    .detail("serial", pipeline.dependencies.serial.clone())
+            }
             Err(error) => error,
         };
         STREAM.debug(
@@ -376,10 +381,7 @@ impl Pipeline {
         // Both stop with this call: a late tick or log line has nobody to tell.
         let watchdog = self.watchdog();
         watchdog.start();
-        let _rotation_watch = OwnedTask::spawn(watch_rotation(
-            self.dependencies.clone(),
-            self.commands.clone(),
-        ));
+        let _rotation_watch = OwnedTask::spawn(watch_rotation(self.dependencies.clone(), self.commands.clone()));
         loop {
             tokio::select! {
                 frame = frames.next() => {
@@ -598,11 +600,8 @@ impl Pipeline {
         surface_rotation: i64,
         turns: i64,
     ) -> TrailResult<()> {
-        let (width, height) = AndroidEmulatorFrameConverter::upright_size(
-            i64::from(frame.width),
-            i64::from(frame.height),
-            turns,
-        );
+        let (width, height) =
+            AndroidEmulatorFrameConverter::upright_size(i64::from(frame.width), i64::from(frame.height), turns);
         let geometry_start = self.dependencies.clock.now();
         let declared = self.current_declared_geometry(width, height).await;
         let geometry = if self.dependencies.live_geometry.is_none() {
@@ -614,7 +613,11 @@ impl Pipeline {
                 single_display::native_pixel_size(&declared, surface_rotation),
             )?
         } else {
-            AndroidStreamGeometry::encoded(width, height, &AndroidStreamGeometry::declared(&declared, surface_rotation)?)?
+            AndroidStreamGeometry::encoded(
+                width,
+                height,
+                &AndroidStreamGeometry::declared(&declared, surface_rotation)?,
+            )?
         };
         let session_start = self.dependencies.clock.now();
         self.layout = Some(Layout {
@@ -631,11 +634,8 @@ impl Pipeline {
         self.epoch_count = self.epoch_count.wrapping_add(1);
         let epoch = ScreenStreamEpoch::new(self.epoch_count)?;
         self.metrics.begin_epoch(epoch);
-        let session = self.dependencies.encoder_factory.make_encoder(
-            width,
-            height,
-            &self.dependencies.configuration.encoder,
-        )?;
+        let session =
+            self.dependencies.encoder_factory.make_encoder(width, height, &self.dependencies.configuration.encoder)?;
         self.encoder = Some(Encoder { epoch, session, frame_index: 0 });
         let session_end = self.dependencies.clock.now();
         let milliseconds = |from: u64, to: u64| to.saturating_sub(from) / 1_000_000;
@@ -733,15 +733,15 @@ impl Pipeline {
         self.metrics.set_encode_in_flight(true);
         let outcome = encoder.session.encode(frame, force).await;
         self.metrics.set_encode_in_flight(false);
-        self.metrics
-            .record_encode(epoch.raw_value(), self.dependencies.clock.now().saturating_sub(encode_start));
+        self.metrics.record_encode(epoch.raw_value(), self.dependencies.clock.now().saturating_sub(encode_start));
         match outcome? {
             H264CompressionOutcome::Encoded(output) => {
                 self.metrics.record_encoded_frame(epoch, output.payload.len(), output.is_keyframe);
                 if let Some(configuration) = output.decoder_configuration {
                     self.emit_packet(ScreenStreamChunkKind::Configuration, captured_at, layout.geometry, configuration);
                 }
-                let kind = if output.is_keyframe { ScreenStreamChunkKind::Keyframe } else { ScreenStreamChunkKind::Delta };
+                let kind =
+                    if output.is_keyframe { ScreenStreamChunkKind::Keyframe } else { ScreenStreamChunkKind::Delta };
                 self.emit_packet(kind, captured_at, layout.geometry, output.payload);
                 self.publish_statistics_if_due(output.is_keyframe, epoch);
                 if force && !output.is_keyframe {
@@ -782,8 +782,7 @@ impl Pipeline {
             return;
         }
         self.last_statistics = Some((self.statistics_encoded_frame_count, now));
-        self.callbacks
-            .emit(AndroidScreenStreamSourceEvent::Statistics(Box::new(self.metrics.snapshot(epoch))));
+        self.callbacks.emit(AndroidScreenStreamSourceEvent::Statistics(Box::new(self.metrics.snapshot(epoch))));
     }
 
     fn emit_visual(&self, geometry: ScreenGeometry) {
@@ -889,10 +888,7 @@ async fn follow_rotation(
             }
             Err(error) => STREAM.debug(
                 "android_emulator_rotation_read_failed",
-                &[
-                    ("serial", LogValue::private(&dependencies.serial)),
-                    ("cause", LogValue::private(error)),
-                ],
+                &[("serial", LogValue::private(&dependencies.serial)), ("cause", LogValue::private(error))],
             ),
         }
     }

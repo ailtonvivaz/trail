@@ -73,10 +73,7 @@ impl Info {
                     },
                     display: a["shouldDisplay"].as_bool().unwrap_or(true),
                     repeating: a["isRepeating"].as_bool().unwrap_or(false),
-                    single_value: matches!(
-                        a["parsingStrategy"].as_str(),
-                        Some("default" | "unconditional")
-                    ),
+                    single_value: matches!(a["parsingStrategy"].as_str(), Some("default" | "unconditional")),
                     names: items(&a["names"]).map(name).collect(),
                     preferred: a.get("preferredName").map(name),
                     value_name: text(&a["valueName"]),

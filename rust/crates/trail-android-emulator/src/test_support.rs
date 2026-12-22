@@ -22,7 +22,10 @@ impl LockedADBExecutor {
     }
 
     pub(crate) fn count(&self, containing: &str) -> usize {
-        locked(&self.commands).iter().filter(|command| command.arguments.iter().any(|argument| argument == containing)).count()
+        locked(&self.commands)
+            .iter()
+            .filter(|command| command.arguments.iter().any(|argument| argument == containing))
+            .count()
     }
 }
 
@@ -44,6 +47,10 @@ impl CommandRunner for LockedADBExecutor {
         } else {
             String::new()
         };
-        Ok(CommandResult { termination: CommandTermination::Exited(0), standard_output: output, standard_error: String::new() })
+        Ok(CommandResult {
+            termination: CommandTermination::Exited(0),
+            standard_output: output,
+            standard_error: String::new(),
+        })
     }
 }

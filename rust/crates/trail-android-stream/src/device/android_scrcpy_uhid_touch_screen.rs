@@ -66,8 +66,21 @@ impl AndroidScrcpyUhidTouchScreen {
             descriptor.put_slice(FINGER);
         }
         descriptor.put_slice(&[
-            0x05, 0x0D, 0x09, 0x54, 0x15, 0x00, 0x25, Self::MAXIMUM_FINGERS as u8, // Contact Count
-            0x75, 0x08, 0x95, 0x01, 0x81, 0x02, 0xC0,
+            0x05,
+            0x0D,
+            0x09,
+            0x54,
+            0x15,
+            0x00,
+            0x25,
+            Self::MAXIMUM_FINGERS as u8, // Contact Count
+            0x75,
+            0x08,
+            0x95,
+            0x01,
+            0x81,
+            0x02,
+            0xC0,
         ]);
         descriptor.freeze()
     }

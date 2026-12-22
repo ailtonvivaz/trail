@@ -42,7 +42,8 @@ pub trait DiagnosticsCommands: Send + Sync {
 
     /// Like `run`, with standard output going straight into `file`: for output with no useful upper
     /// bound (the unified log), so a long hour keeps everything it printed.
-    async fn run_to_file(&self, executable: &str, arguments: &[&str], timeout: Duration, file: &Path) -> CommandOutcome;
+    async fn run_to_file(&self, executable: &str, arguments: &[&str], timeout: Duration, file: &Path)
+    -> CommandOutcome;
 }
 
 /// The tools of this machine.
@@ -92,7 +93,13 @@ impl DiagnosticsCommands for HostCommands {
         }
     }
 
-    async fn run_to_file(&self, executable: &str, arguments: &[&str], timeout: Duration, file: &Path) -> CommandOutcome {
+    async fn run_to_file(
+        &self,
+        executable: &str,
+        arguments: &[&str],
+        timeout: Duration,
+        file: &Path,
+    ) -> CommandOutcome {
         if !Path::new(executable).is_file() {
             return not_on_this_host(executable);
         }

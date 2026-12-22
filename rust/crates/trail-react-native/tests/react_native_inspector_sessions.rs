@@ -120,10 +120,7 @@ fn target(id: &str) -> MetroTarget {
         device_name: Some("iPhone 17 Pro".into()),
         logical_device_id: Some("d25db2ae".into()),
         web_socket_debugger_url: "ws://127.0.0.1:8082/inspector/debug?device=d25db2ae&page=1".into(),
-        capabilities: ReactNativeTargetCapabilities {
-            supports_multiple_debuggers: false,
-            native_page_reloads: true,
-        },
+        capabilities: ReactNativeTargetCapabilities { supports_multiple_debuggers: false, native_page_reloads: true },
     }
 }
 

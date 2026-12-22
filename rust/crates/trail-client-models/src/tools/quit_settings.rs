@@ -26,10 +26,7 @@ pub struct TrailQuitSettings {
 impl Default for TrailQuitSettings {
     /// The daemon's defaults, also what a client assumes before its first reading.
     fn default() -> Self {
-        Self {
-            keep_in_menu_bar: true,
-            devices_on_quit: TrailQuitDevicesPolicy::Ask,
-        }
+        Self { keep_in_menu_bar: true, devices_on_quit: TrailQuitDevicesPolicy::Ask }
     }
 }
 
@@ -55,10 +52,7 @@ impl From<TrailQuitDevicesPolicy> for api::QuitDevicesPolicy {
 
 impl From<api::QuitSettingsResponse> for TrailQuitSettings {
     fn from(source: api::QuitSettingsResponse) -> Self {
-        Self {
-            keep_in_menu_bar: source.keep_in_menu_bar,
-            devices_on_quit: source.devices_on_quit.into(),
-        }
+        Self { keep_in_menu_bar: source.keep_in_menu_bar, devices_on_quit: source.devices_on_quit.into() }
     }
 }
 
@@ -68,10 +62,7 @@ impl TrailQuitSettings {
         keep_in_menu_bar: Option<bool>,
         devices_on_quit: Option<TrailQuitDevicesPolicy>,
     ) -> api::QuitSettingsChangeRequest {
-        api::QuitSettingsChangeRequest {
-            keep_in_menu_bar,
-            devices_on_quit: devices_on_quit.map(Into::into),
-        }
+        api::QuitSettingsChangeRequest { keep_in_menu_bar, devices_on_quit: devices_on_quit.map(Into::into) }
     }
 }
 
@@ -87,14 +78,8 @@ mod tests {
         )
         .unwrap();
         let settings = TrailQuitSettings::from(response);
-        assert_eq!(
-            serde_json::to_string(&settings).unwrap(),
-            r#"{"keepInMenuBar":false,"devicesOnQuit":"shutDown"}"#
-        );
+        assert_eq!(serde_json::to_string(&settings).unwrap(), r#"{"keepInMenuBar":false,"devicesOnQuit":"shutDown"}"#);
         let request = TrailQuitSettings::change_request(None, Some(settings.devices_on_quit));
-        assert_eq!(
-            serde_json::to_string(&request).unwrap(),
-            r#"{"devicesOnQuit":"shutDown"}"#
-        );
+        assert_eq!(serde_json::to_string(&request).unwrap(), r#"{"devicesOnQuit":"shutDown"}"#);
     }
 }

@@ -4,24 +4,19 @@ use super::*;
 
 impl From<NormalizedPoint> for trail_api::NormalizedPoint {
     fn from(source: NormalizedPoint) -> Self {
-        Self {
-            x: source.x,
-            y: source.y,
-        }
+        Self { x: source.x, y: source.y }
     }
 }
 
 impl From<&ApplicationTarget> for trail_api::ApplicationTarget {
     fn from(source: &ApplicationTarget) -> Self {
         match source {
-            ApplicationTarget::Foreground => Self {
-                kind: trail_api::ApplicationTargetKind::Foreground,
-                identifier: None,
-            },
-            ApplicationTarget::Identifier(identifier) => Self {
-                kind: trail_api::ApplicationTargetKind::Identifier,
-                identifier: Some(identifier.clone()),
-            },
+            ApplicationTarget::Foreground => {
+                Self { kind: trail_api::ApplicationTargetKind::Foreground, identifier: None }
+            }
+            ApplicationTarget::Identifier(identifier) => {
+                Self { kind: trail_api::ApplicationTargetKind::Identifier, identifier: Some(identifier.clone()) }
+            }
         }
     }
 }
@@ -42,16 +37,13 @@ impl From<&ElementQuery> for trail_api::ElementQuery {
 impl From<&InputCompletionPolicy> for trail_api::InputCompletionPolicy {
     fn from(source: &InputCompletionPolicy) -> Self {
         Self {
-            mode: wire_value(source.mode.as_str())
-                .unwrap_or(trail_api::SynchronizationMode::Dispatch),
+            mode: wire_value(source.mode.as_str()).unwrap_or(trail_api::SynchronizationMode::Dispatch),
             signal: wire_value(source.signal.as_str()),
             application_id: source.application_id.clone(),
             timeout_milliseconds: wire_integer(source.timeout_milliseconds),
             poll_interval_milliseconds: wire_integer(source.poll_interval_milliseconds),
             quiet_window_milliseconds: wire_integer(source.quiet_window_milliseconds),
-            visual_difference_threshold_permille: Some(i64::from(
-                source.visual_difference_threshold_permille,
-            )),
+            visual_difference_threshold_permille: Some(i64::from(source.visual_difference_threshold_permille)),
         }
     }
 }
@@ -60,8 +52,7 @@ impl From<&ElementWaitCondition> for trail_api::ElementWaitCondition {
     fn from(source: &ElementWaitCondition) -> Self {
         Self {
             query: (&source.query).into(),
-            until: wire_value(source.until.as_str())
-                .unwrap_or(trail_api::ElementWaitUntil::Appears),
+            until: wire_value(source.until.as_str()).unwrap_or(trail_api::ElementWaitUntil::Appears),
             text: source.text.clone(),
         }
     }
@@ -149,42 +140,33 @@ fn wire_duration(duration: InputDuration) -> i64 {
 fn wire_multi_touch(gesture: &MultiTouchGesture) -> trail_api::InputAction {
     use trail_api::InputAction as Wire;
     match gesture {
-        MultiTouchGesture::Tap { point, fingers } => {
-            Wire::PhysicalTapAction(trail_api::PhysicalTapAction {
+        MultiTouchGesture::Tap { point, fingers } => Wire::PhysicalTapAction(trail_api::PhysicalTapAction {
+            scope: physical(),
+            kind: kind(InputActionKind::Tap),
+            point: (*point).into(),
+            fingers: Some(*fingers),
+        }),
+        MultiTouchGesture::Swipe { from, to, fingers, duration } => {
+            Wire::PhysicalSwipeAction(trail_api::PhysicalSwipeAction {
                 scope: physical(),
-                kind: kind(InputActionKind::Tap),
-                point: (*point).into(),
+                kind: kind(InputActionKind::Swipe),
+                from: (*from).into(),
+                to: (*to).into(),
+                duration_milliseconds: wire_duration(*duration),
                 fingers: Some(*fingers),
             })
         }
-        MultiTouchGesture::Swipe {
-            from,
-            to,
-            fingers,
-            duration,
-        } => Wire::PhysicalSwipeAction(trail_api::PhysicalSwipeAction {
-            scope: physical(),
-            kind: kind(InputActionKind::Swipe),
-            from: (*from).into(),
-            to: (*to).into(),
-            duration_milliseconds: wire_duration(*duration),
-            fingers: Some(*fingers),
-        }),
-        MultiTouchGesture::Pinch {
-            center,
-            scale,
-            degrees,
-            fingers,
-            duration,
-        } => Wire::PhysicalPinchAction(trail_api::PhysicalPinchAction {
-            scope: physical(),
-            kind: kind(InputActionKind::Pinch),
-            center: (*center).into(),
-            scale: Some(*scale),
-            degrees: Some(*degrees),
-            fingers: Some(*fingers),
-            duration_milliseconds: wire_duration(*duration),
-        }),
+        MultiTouchGesture::Pinch { center, scale, degrees, fingers, duration } => {
+            Wire::PhysicalPinchAction(trail_api::PhysicalPinchAction {
+                scope: physical(),
+                kind: kind(InputActionKind::Pinch),
+                center: (*center).into(),
+                scale: Some(*scale),
+                degrees: Some(*degrees),
+                fingers: Some(*fingers),
+                duration_milliseconds: wire_duration(*duration),
+            })
+        }
         MultiTouchGesture::Paths { from, to, duration } => {
             Wire::PhysicalMultiTouchAction(trail_api::PhysicalMultiTouchAction {
                 scope: physical(),
@@ -200,21 +182,17 @@ fn wire_multi_touch(gesture: &MultiTouchGesture) -> trail_api::InputAction {
 fn wire_physical(action: &PhysicalInputAction) -> trail_api::InputAction {
     use trail_api::InputAction as Wire;
     match action {
-        PhysicalInputAction::Tap { point } => {
-            Wire::PhysicalTapAction(trail_api::PhysicalTapAction {
-                scope: physical(),
-                kind: kind(InputActionKind::Tap),
-                point: (*point).into(),
-                fingers: None,
-            })
-        }
-        PhysicalInputAction::DoubleTap { point } => {
-            Wire::PhysicalDoubleTapAction(trail_api::PhysicalDoubleTapAction {
-                scope: physical(),
-                kind: kind(InputActionKind::DoubleTap),
-                point: (*point).into(),
-            })
-        }
+        PhysicalInputAction::Tap { point } => Wire::PhysicalTapAction(trail_api::PhysicalTapAction {
+            scope: physical(),
+            kind: kind(InputActionKind::Tap),
+            point: (*point).into(),
+            fingers: None,
+        }),
+        PhysicalInputAction::DoubleTap { point } => Wire::PhysicalDoubleTapAction(trail_api::PhysicalDoubleTapAction {
+            scope: physical(),
+            kind: kind(InputActionKind::DoubleTap),
+            point: (*point).into(),
+        }),
         PhysicalInputAction::LongPress { point, duration } => {
             Wire::PhysicalLongPressAction(trail_api::PhysicalLongPressAction {
                 scope: physical(),
@@ -233,26 +211,21 @@ fn wire_physical(action: &PhysicalInputAction) -> trail_api::InputAction {
                 fingers: None,
             })
         }
-        PhysicalInputAction::Drag {
-            from,
-            to,
-            hold_duration,
-            move_duration,
-        } => Wire::PhysicalDragAction(trail_api::PhysicalDragAction {
-            scope: physical(),
-            kind: kind(InputActionKind::Drag),
-            from: (*from).into(),
-            to: (*to).into(),
-            hold_duration_milliseconds: wire_duration(*hold_duration),
-            duration_milliseconds: wire_duration(*move_duration),
-        }),
-        PhysicalInputAction::TypeFocused { text } => {
-            Wire::PhysicalTypeAction(trail_api::PhysicalTypeAction {
+        PhysicalInputAction::Drag { from, to, hold_duration, move_duration } => {
+            Wire::PhysicalDragAction(trail_api::PhysicalDragAction {
                 scope: physical(),
-                kind: kind(InputActionKind::Type),
-                text: text.clone(),
+                kind: kind(InputActionKind::Drag),
+                from: (*from).into(),
+                to: (*to).into(),
+                hold_duration_milliseconds: wire_duration(*hold_duration),
+                duration_milliseconds: wire_duration(*move_duration),
             })
         }
+        PhysicalInputAction::TypeFocused { text } => Wire::PhysicalTypeAction(trail_api::PhysicalTypeAction {
+            scope: physical(),
+            kind: kind(InputActionKind::Type),
+            text: text.clone(),
+        }),
         PhysicalInputAction::PressKey { key, modifiers } => {
             Wire::PhysicalPressKeyAction(trail_api::PhysicalPressKeyAction {
                 scope: physical(),
@@ -271,19 +244,15 @@ fn wire_physical(action: &PhysicalInputAction) -> trail_api::InputAction {
             scope: physical(),
             kind: kind(InputActionKind::Home),
         }),
-        PhysicalInputAction::Back { best_effort } => {
-            Wire::PhysicalBackAction(trail_api::PhysicalBackAction {
-                scope: physical(),
-                kind: kind(InputActionKind::Back),
-                best_effort: *best_effort,
-            })
-        }
-        PhysicalInputAction::AppSwitcher => {
-            Wire::PhysicalAppSwitcherAction(trail_api::PhysicalAppSwitcherAction {
-                scope: physical(),
-                kind: kind(InputActionKind::AppSwitcher),
-            })
-        }
+        PhysicalInputAction::Back { best_effort } => Wire::PhysicalBackAction(trail_api::PhysicalBackAction {
+            scope: physical(),
+            kind: kind(InputActionKind::Back),
+            best_effort: *best_effort,
+        }),
+        PhysicalInputAction::AppSwitcher => Wire::PhysicalAppSwitcherAction(trail_api::PhysicalAppSwitcherAction {
+            scope: physical(),
+            kind: kind(InputActionKind::AppSwitcher),
+        }),
         PhysicalInputAction::Shake => Wire::PhysicalShakeAction(trail_api::PhysicalShakeAction {
             scope: physical(),
             kind: kind(InputActionKind::Shake),
@@ -313,21 +282,13 @@ fn wire_element_action(action: &ElementInputAction) -> trail_api::InputAction {
     };
     match action {
         ElementInputAction::Tap { application, query } => tap(application, query, None),
+        ElementInputAction::MultiTouch { application, query, gesture: ElementMultiTouch::Tap { fingers } } => {
+            tap(application, query, Some(*fingers))
+        }
         ElementInputAction::MultiTouch {
             application,
             query,
-            gesture: ElementMultiTouch::Tap { fingers },
-        } => tap(application, query, Some(*fingers)),
-        ElementInputAction::MultiTouch {
-            application,
-            query,
-            gesture:
-                ElementMultiTouch::Pinch {
-                    scale,
-                    degrees,
-                    fingers,
-                    duration,
-                },
+            gesture: ElementMultiTouch::Pinch { scale, degrees, fingers, duration },
         } => Wire::ElementPinchAction(trail_api::ElementPinchAction {
             scope: element(),
             kind: kind(InputActionKind::Pinch),
@@ -346,39 +307,33 @@ fn wire_element_action(action: &ElementInputAction) -> trail_api::InputAction {
                 query: query.into(),
             })
         }
-        ElementInputAction::LongPress {
-            application,
-            query,
-            duration,
-        } => Wire::ElementLongPressAction(trail_api::ElementLongPressAction {
-            scope: element(),
-            kind: kind(InputActionKind::LongPress),
-            application: application.into(),
-            query: query.into(),
-            duration_milliseconds: wire_duration(*duration),
-        }),
-        ElementInputAction::Type {
-            application,
-            query,
-            text,
-        } => Wire::ElementTypeAction(trail_api::ElementTypeAction {
-            scope: element(),
-            kind: kind(InputActionKind::Type),
-            application: application.into(),
-            query: query.into(),
-            text: text.clone(),
-        }),
-        ElementInputAction::Fill {
-            application,
-            query,
-            text,
-        } => Wire::ElementFillAction(trail_api::ElementFillAction {
-            scope: element(),
-            kind: kind(InputActionKind::Fill),
-            application: application.into(),
-            query: query.into(),
-            text: text.clone(),
-        }),
+        ElementInputAction::LongPress { application, query, duration } => {
+            Wire::ElementLongPressAction(trail_api::ElementLongPressAction {
+                scope: element(),
+                kind: kind(InputActionKind::LongPress),
+                application: application.into(),
+                query: query.into(),
+                duration_milliseconds: wire_duration(*duration),
+            })
+        }
+        ElementInputAction::Type { application, query, text } => {
+            Wire::ElementTypeAction(trail_api::ElementTypeAction {
+                scope: element(),
+                kind: kind(InputActionKind::Type),
+                application: application.into(),
+                query: query.into(),
+                text: text.clone(),
+            })
+        }
+        ElementInputAction::Fill { application, query, text } => {
+            Wire::ElementFillAction(trail_api::ElementFillAction {
+                scope: element(),
+                kind: kind(InputActionKind::Fill),
+                application: application.into(),
+                query: query.into(),
+                text: text.clone(),
+            })
+        }
     }
 }
 
@@ -392,34 +347,24 @@ impl From<&InputAction> for trail_api::InputAction {
 }
 
 fn optional_unsigned(value: Option<i64>) -> Result<Option<u64>, TrailClientError> {
-    value
-        .map(|value| u64::try_from(value).map_err(|_| invalid_output("actionReceipt.duration")))
-        .transpose()
+    value.map(|value| u64::try_from(value).map_err(|_| invalid_output("actionReceipt.duration"))).transpose()
 }
 
-fn normalized_point(
-    source: trail_api::NormalizedPoint,
-) -> Result<NormalizedPoint, TrailClientError> {
+fn normalized_point(source: trail_api::NormalizedPoint) -> Result<NormalizedPoint, TrailClientError> {
     NormalizedPoint::new(source.x, source.y)
 }
 
-fn application_target(
-    source: trail_api::ApplicationTarget,
-) -> Result<ApplicationTarget, TrailClientError> {
+fn application_target(source: trail_api::ApplicationTarget) -> Result<ApplicationTarget, TrailClientError> {
     match (source.kind, source.identifier) {
         (trail_api::ApplicationTargetKind::Foreground, None) => Ok(ApplicationTarget::Foreground),
-        (trail_api::ApplicationTargetKind::Identifier, Some(identifier)) => {
-            ApplicationTarget::identifier(identifier)
-        }
+        (trail_api::ApplicationTargetKind::Identifier, Some(identifier)) => ApplicationTarget::identifier(identifier),
         _ => Err(invalid_output("applicationTarget.identifier")),
     }
 }
 
 fn element_query(source: trail_api::ElementQuery) -> Result<ElementQuery, TrailClientError> {
-    let role = source
-        .role
-        .map(|role| mapped(role.as_str(), PerceptionRole::from_raw, "elementQuery.role"))
-        .transpose()?;
+    let role =
+        source.role.map(|role| mapped(role.as_str(), PerceptionRole::from_raw, "elementQuery.role")).transpose()?;
     ElementQuery::new(ElementQuerySource {
         value: source.value,
         label: source.label,
@@ -443,19 +388,11 @@ impl TryFrom<trail_api::InputActionSummary> for InputActionSummary {
         let scope = mapped(source.scope.as_str(), InputScope::from_raw, field)?;
         let duration = optional_unsigned(source.duration_milliseconds)?;
         let hold_duration = optional_unsigned(source.hold_duration_milliseconds)?;
-        let key = source
-            .key
-            .map(|key| mapped(key.as_str(), InputKey::from_raw, "actionReceipt.action.key"))
-            .transpose()?;
+        let key =
+            source.key.map(|key| mapped(key.as_str(), InputKey::from_raw, "actionReceipt.action.key")).transpose()?;
         let button = source
             .button
-            .map(|button| {
-                mapped(
-                    button.as_str(),
-                    HardwareButton::from_raw,
-                    "actionReceipt.action.button",
-                )
-            })
+            .map(|button| mapped(button.as_str(), HardwareButton::from_raw, "actionReceipt.action.button"))
             .transpose()?;
         let mut summary = Self::new(kind, scope);
         summary.application = source.application.map(application_target).transpose()?;
@@ -466,15 +403,9 @@ impl TryFrom<trail_api::InputActionSummary> for InputActionSummary {
         summary.hold_duration_milliseconds = hold_duration;
         summary.key = key;
         summary.button = button;
-        summary.modifiers = source
-            .modifiers
-            .filter(|modifiers| !modifiers.is_empty())
-            .map(|modifiers| {
-                modifiers
-                    .iter()
-                    .filter_map(|modifier| InputKeyModifier::from_raw(modifier.as_str()))
-                    .collect()
-            });
+        summary.modifiers = source.modifiers.filter(|modifiers| !modifiers.is_empty()).map(|modifiers| {
+            modifiers.iter().filter_map(|modifier| InputKeyModifier::from_raw(modifier.as_str())).collect()
+        });
         summary.text_utf8_byte_count = source.text_utf8_byte_count;
         summary.finger_count = source.finger_count;
         Ok(summary)
@@ -486,17 +417,10 @@ impl TryFrom<trail_api::InputResolution> for InputResolution {
 
     fn try_from(source: trail_api::InputResolution) -> Result<Self, Self::Error> {
         Ok(Self {
-            method: mapped(
-                source.method.as_str(),
-                InputResolutionMethod::from_raw,
-                "actionReceipt.resolution.method",
-            )?,
+            method: mapped(source.method.as_str(), InputResolutionMethod::from_raw, "actionReceipt.resolution.method")?,
             point: source.point.map(normalized_point).transpose()?,
             end_point: source.end_point.map(normalized_point).transpose()?,
-            frame_in_screen_points: source
-                .frame_in_screen_points
-                .map(|frame| screen_rect(frame, false))
-                .transpose()?,
+            frame_in_screen_points: source.frame_in_screen_points.map(|frame| screen_rect(frame, false)).transpose()?,
             geometry: source.geometry.map(ScreenGeometry::try_from).transpose()?,
             matched_by: element_match(source.matched_by),
         })
@@ -539,10 +463,7 @@ impl TryFrom<trail_api::InputActionResponse> for ActionReceipt {
         if action.kind != kind || action.scope != scope {
             return Err(invalid_output("actionReceipt.action"));
         }
-        let resolution = receipt
-            .resolution
-            .map(InputResolution::try_from)
-            .transpose()?;
+        let resolution = receipt.resolution.map(InputResolution::try_from).transpose()?;
         let timing = ActionTiming::try_from(receipt.timing)?;
         let target = match &action.application {
             Some(ApplicationTarget::Identifier(identifier))
@@ -552,10 +473,8 @@ impl TryFrom<trail_api::InputActionResponse> for ActionReceipt {
             }
             _ => None,
         };
-        let synchronization = receipt
-            .synchronization
-            .map(|result| synchronization_result(result, target))
-            .transpose()?;
+        let synchronization =
+            receipt.synchronization.map(|result| synchronization_result(result, target)).transpose()?;
         Ok(Self {
             action_id: receipt.action_id,
             device_id: receipt.device_id,
@@ -568,10 +487,7 @@ impl TryFrom<trail_api::InputActionResponse> for ActionReceipt {
             resolution,
             timing,
             synchronization,
-            typed_field: receipt
-                .typed_field
-                .map(TypedFieldReading::try_from)
-                .transpose()?,
+            typed_field: receipt.typed_field.map(TypedFieldReading::try_from).transpose()?,
             scroll: receipt.scroll.map(ScrollOutcome::try_from).transpose()?,
             screen_reader: receipt.screen_reader.map(ScreenReaderState::from),
             action,
@@ -585,10 +501,7 @@ impl TryFrom<trail_api::ScrollOutcome> for ScrollOutcome {
 
     fn try_from(source: trail_api::ScrollOutcome) -> Result<Self, Self::Error> {
         let direction = ScrollDirection::from_raw(source.direction.as_str());
-        let container_holds = source
-            .container_id
-            .as_ref()
-            .is_none_or(|id| id.starts_with("node-"));
+        let container_holds = source.container_id.as_ref().is_none_or(|id| id.starts_with("node-"));
         match direction {
             Some(direction) if source.swipes >= 0 && container_holds => Ok(Self {
                 swipes: source.swipes,
@@ -612,14 +525,8 @@ impl TryFrom<trail_api::ScrollResponse> for ScrollResult {
             device_id: source.device_id,
             application_id: source.application_id,
             scroll: source.scroll.try_into()?,
-            element: source
-                .element
-                .map(ElementWaitOutcome::try_from)
-                .transpose()?,
-            terminal_snapshot: source
-                .terminal_snapshot
-                .map(PerceptionSnapshot::try_from)
-                .transpose()?,
+            element: source.element.map(ElementWaitOutcome::try_from).transpose()?,
+            terminal_snapshot: source.terminal_snapshot.map(PerceptionSnapshot::try_from).transpose()?,
             screen_reader: source.screen_reader.map(ScreenReaderState::from),
             metadata: wire_metadata(source.metadata),
         })
@@ -645,8 +552,7 @@ impl ScrollRequest {
             within: self.within.as_ref().map(Into::into),
             max_swipes: Some(self.max_swipes),
             timeout_ms: Some(wire_integer(self.timeout_milliseconds)),
-            perception_projection: perception_projection
-                .and_then(|projection| wire_value(projection.as_str())),
+            perception_projection: perception_projection.and_then(|projection| wire_value(projection.as_str())),
             expect_screen_reader: self.expect_screen_reader.map(Into::into),
         }
     }
@@ -688,9 +594,7 @@ impl TryFrom<trail_api::VisualObservationReference> for VisualObservationReferen
         let mutation_sequence = u64::try_from(source.mutation_sequence).map_err(|_| invalid())?;
         let epoch = positive(source.epoch).ok_or_else(invalid)?;
         let sequence = positive(source.sequence).ok_or_else(invalid)?;
-        if source.device_id.is_empty()
-            || source.session_id.is_empty()
-            || !is_canonical_fingerprint(&source.fingerprint)
+        if source.device_id.is_empty() || source.session_id.is_empty() || !is_canonical_fingerprint(&source.fingerprint)
         {
             return Err(invalid());
         }
@@ -718,39 +622,19 @@ pub fn synchronization_result(
     let mode = SynchronizationMode::from_raw(source.mode.as_str())
         .filter(|mode| *mode != SynchronizationMode::Dispatch)
         .ok_or_else(invalid)?;
-    let signal = SynchronizationSignal::from_raw(
-        source
-            .signal
-            .unwrap_or(trail_api::SynchronizationSignal::Semantic)
-            .as_str(),
-    )
-    .ok_or_else(invalid)?;
-    let terminal =
-        SynchronizationTerminal::from_raw(source.terminal.as_str()).ok_or_else(invalid)?;
+    let signal =
+        SynchronizationSignal::from_raw(source.signal.unwrap_or(trail_api::SynchronizationSignal::Semantic).as_str())
+            .ok_or_else(invalid)?;
+    let terminal = SynchronizationTerminal::from_raw(source.terminal.as_str()).ok_or_else(invalid)?;
     let total = u64::try_from(source.timing.total_nanoseconds).map_err(|_| invalid())?;
     if source.observation_count < 0 {
         return Err(invalid());
     }
-    let baseline = source
-        .baseline
-        .map(ObservationReference::try_from)
-        .transpose()?;
-    let terminal_snapshot = source
-        .terminal_snapshot
-        .map(PerceptionSnapshot::try_from)
-        .transpose()?;
-    let visual_baseline = source
-        .visual_baseline
-        .map(VisualObservationReference::try_from)
-        .transpose()?;
-    let terminal_visual = source
-        .terminal_visual_observation
-        .map(VisualObservationReference::try_from)
-        .transpose()?;
-    let element = source
-        .element
-        .map(ElementWaitOutcome::try_from)
-        .transpose()?;
+    let baseline = source.baseline.map(ObservationReference::try_from).transpose()?;
+    let terminal_snapshot = source.terminal_snapshot.map(PerceptionSnapshot::try_from).transpose()?;
+    let visual_baseline = source.visual_baseline.map(VisualObservationReference::try_from).transpose()?;
+    let terminal_visual = source.terminal_visual_observation.map(VisualObservationReference::try_from).transpose()?;
+    let element = source.element.map(ElementWaitOutcome::try_from).transpose()?;
 
     // An element wait reads the element itself (no baseline; its snapshot is best effort) and is
     // the only mode that ends `satisfied`.
@@ -816,8 +700,8 @@ pub fn synchronization_result(
     };
     // `settled` may end with no change: a wait with no baseline settles on a screen that was
     // already still.
-    let terminal_holds = (terminal != SynchronizationTerminal::Changed || source.changed)
-        && (!failed || source.failure_code.is_some());
+    let terminal_holds =
+        (terminal != SynchronizationTerminal::Changed || source.changed) && (!failed || source.failure_code.is_some());
     if !(element_holds
         && evidence_holds
         && semantic_pair_holds
@@ -845,9 +729,7 @@ pub fn synchronization_result(
             settle_nanoseconds: settle,
             total_nanoseconds: total,
         },
-        failure_code: source
-            .failure_code
-            .and_then(|code| TrailClientErrorCode::from_raw(code.as_str())),
+        failure_code: source.failure_code.and_then(|code| TrailClientErrorCode::from_raw(code.as_str())),
         element,
     })
 }
@@ -864,10 +746,7 @@ impl TryFrom<trail_api::SynchronizationWaitResponse> for SynchronizationWaitResu
     type Error = TrailClientError;
 
     fn try_from(source: trail_api::SynchronizationWaitResponse) -> Result<Self, Self::Error> {
-        Ok(Self {
-            synchronization: source.result.try_into()?,
-            metadata: wire_metadata(source.metadata),
-        })
+        Ok(Self { synchronization: source.result.try_into()?, metadata: wire_metadata(source.metadata) })
     }
 }
 
@@ -891,13 +770,7 @@ impl TryFrom<trail_api::ElementWaitOutcome> for ElementWaitOutcome {
                     value: element.value,
                     role: element
                         .role
-                        .map(|role| {
-                            mapped(
-                                role.as_str(),
-                                PerceptionRole::from_raw,
-                                "synchronization.element.role",
-                            )
-                        })
+                        .map(|role| mapped(role.as_str(), PerceptionRole::from_raw, "synchronization.element.role"))
                         .transpose()?,
                     frame_in_screen_points: element
                         .frame_in_screen_points

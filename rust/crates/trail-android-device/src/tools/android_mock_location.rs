@@ -39,7 +39,9 @@ impl AndroidMockLocation {
     pub fn enable_script(latitude: f64, longitude: f64) -> String {
         let mut lines = vec![format!("appops set {} {} allow", Self::APP_OP_PACKAGE, Self::APP_OP)];
         for provider in Self::PROVIDERS {
-            lines.push(format!("cmd location providers add-test-provider {provider}; echo @@trail-rc-add-{provider}=$?"));
+            lines.push(format!(
+                "cmd location providers add-test-provider {provider}; echo @@trail-rc-add-{provider}=$?"
+            ));
             lines.push(format!("cmd location providers set-test-provider-enabled {provider} true"));
             lines.push(Self::set_location_line(provider, latitude, longitude));
         }

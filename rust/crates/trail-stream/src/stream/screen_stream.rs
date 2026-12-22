@@ -11,11 +11,8 @@ use trail_runtime::ScreenTouchEvent;
 
 use super::screen_stream_models::{ScreenStreamCodec, ScreenStreamEvent, ScreenStreamTerminal};
 
-type NextOperation = Box<
-    dyn Fn() -> BoxFuture<'static, Result<Option<ScreenStreamEvent>, ScreenStreamTerminal>>
-        + Send
-        + Sync,
->;
+type NextOperation =
+    Box<dyn Fn() -> BoxFuture<'static, Result<Option<ScreenStreamEvent>, ScreenStreamTerminal>> + Send + Sync>;
 type KeyframeOperation = Box<dyn Fn() + Send + Sync>;
 type CloseOperation = Box<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
 
@@ -49,9 +46,7 @@ impl ScreenStream {
     ) -> Self
     where
         N: Fn() -> NF + Send + Sync + 'static,
-        NF: Future<Output = Result<Option<ScreenStreamEvent>, ScreenStreamTerminal>>
-            + Send
-            + 'static,
+        NF: Future<Output = Result<Option<ScreenStreamEvent>, ScreenStreamTerminal>> + Send + 'static,
         K: Fn() + Send + Sync + 'static,
         C: Fn() -> CF + Send + Sync + 'static,
         CF: Future<Output = ()> + Send + 'static,
@@ -85,10 +80,7 @@ impl ScreenStream {
     /// dropped first when the reader lags (`ScreenTouchHub`). Ends when the stream closes. One
     /// reader: `None` after the first call.
     pub fn take_touches(&self) -> Option<EventStream<ScreenTouchEvent>> {
-        self.touches
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
+        self.touches.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
     pub async fn next(&self) -> Result<Option<ScreenStreamEvent>, ScreenStreamTerminal> {
@@ -117,9 +109,7 @@ impl ScreenStream {
 
 impl fmt::Debug for ScreenStream {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ScreenStream")
-            .field("stream_id", &self.stream_id)
-            .finish_non_exhaustive()
+        f.debug_struct("ScreenStream").field("stream_id", &self.stream_id).finish_non_exhaustive()
     }
 }
 

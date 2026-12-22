@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use tokio::sync::oneshot;
 use trail_base::{TrailError, TrailErrorCode};
 use trail_stream::{
-    EncodedScreenChunk, PlatformScreenStreamSubscription, ScreenStreamChunkKind, ScreenStreamEvent,
-    ScreenStreamLimits, ScreenStreamSubscriberStatistics, ScreenStreamTerminal,
+    EncodedScreenChunk, PlatformScreenStreamSubscription, ScreenStreamChunkKind, ScreenStreamEvent, ScreenStreamLimits,
+    ScreenStreamSubscriberStatistics, ScreenStreamTerminal,
 };
 
 type Delivery = Result<Option<ScreenStreamEvent>, ScreenStreamTerminal>;
@@ -47,11 +47,7 @@ pub struct AndroidBoundedScreenStreamMailbox {
 }
 
 impl AndroidBoundedScreenStreamMailbox {
-    pub fn new(
-        maximum_chunks: usize,
-        maximum_bytes: usize,
-        on_keyframe_request: Arc<dyn Fn() + Send + Sync>,
-    ) -> Self {
+    pub fn new(maximum_chunks: usize, maximum_bytes: usize, on_keyframe_request: Arc<dyn Fn() + Send + Sync>) -> Self {
         Self::with_configuration(None, maximum_chunks, maximum_bytes, on_keyframe_request)
     }
 

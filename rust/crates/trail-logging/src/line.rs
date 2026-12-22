@@ -17,7 +17,12 @@ pub fn format_line(entry: &LogEntry, process: &str, process_id: u32) -> String {
     } else {
         entry.message.clone()
     };
-    format!("{} {:<7} {process}[{process_id}] {}: {message}\n", timestamp(entry.date), entry.level.name(), entry.category)
+    format!(
+        "{} {:<7} {process}[{process_id}] {}: {message}\n",
+        timestamp(entry.date),
+        entry.level.name(),
+        entry.category
+    )
 }
 
 /// The level of a line this module wrote, or `None` for a continuation or foreign line.

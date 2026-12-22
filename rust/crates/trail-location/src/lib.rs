@@ -22,15 +22,15 @@ pub use location_applied_state_store::{
 };
 pub use location_geo_service::{LocationGeoError, LocationGeoService, LocationRoadPath, LocationRoadTransport};
 pub use location_models::{
-    LocationAppliedProvenance, LocationAppliedState, LocationCoordinates, LocationMutation,
-    LocationMutationResult, LocationReadbackResult,
+    LocationAppliedProvenance, LocationAppliedState, LocationCoordinates, LocationMutation, LocationMutationResult,
+    LocationReadbackResult,
 };
 pub use location_path_simplifier::LocationPathSimplifier;
 pub use location_persisted_state_store::{LocationPersistedEntry, LocationPersistedStateStore};
 pub use location_place::LocationPlace;
 pub use location_places_models::{
-    LocationGeometry, LocationPlacesError, LocationPlacesLimits, LocationPlacesSnapshot,
-    LocationTravelMode, SavedLocationPlace,
+    LocationGeometry, LocationPlacesError, LocationPlacesLimits, LocationPlacesSnapshot, LocationTravelMode,
+    SavedLocationPlace,
 };
 pub use location_places_store::LocationPlacesStore;
 pub use location_tool_provider::{

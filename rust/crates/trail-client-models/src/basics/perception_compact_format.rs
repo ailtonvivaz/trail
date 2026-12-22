@@ -27,13 +27,7 @@ impl PerceptionCompactRenderer {
             .elements
             .iter()
             .map(Self::element_line)
-            .chain(
-                snapshot
-                    .offscreen
-                    .iter()
-                    .flatten()
-                    .map(Self::offscreen_line),
-            )
+            .chain(snapshot.offscreen.iter().flatten().map(Self::offscreen_line))
             .collect()
     }
 
@@ -78,11 +72,7 @@ impl PerceptionCompactRenderer {
     /// client that shows the model both never pays for the screen twice.
     pub fn summary(snapshot: &PerceptionSnapshot) -> String {
         let count = snapshot.elements.len();
-        format!(
-            "{} · {count} element{}",
-            Self::header(snapshot),
-            if count == 1 { "" } else { "s" }
-        )
+        format!("{} · {count} element{}", Self::header(snapshot), if count == 1 { "" } else { "s" })
     }
 
     /// The header and the lines, for a person reading a terminal.
@@ -93,20 +83,9 @@ impl PerceptionCompactRenderer {
     }
 
     pub fn element_line(element: &PerceptionElement) -> String {
-        let mut line = format!(
-            "{} {}",
-            Self::handle(&element.element_id),
-            element.role.as_str()
-        );
-        let candidates = [
-            &element.label,
-            &element.title,
-            &element.value,
-            &element.placeholder,
-        ];
-        let shown = candidates
-            .iter()
-            .position(|candidate| non_blank(candidate).is_some());
+        let mut line = format!("{} {}", Self::handle(&element.element_id), element.role.as_str());
+        let candidates = [&element.label, &element.title, &element.value, &element.placeholder];
+        let shown = candidates.iter().position(|candidate| non_blank(candidate).is_some());
         if let Some(text) = shown.and_then(|index| non_blank(candidates[index])) {
             line.push_str(&format!(" {}", Self::quoted(text)));
         }
@@ -175,22 +154,13 @@ impl PerceptionCompactRenderer {
     }
 
     pub fn offscreen_line(hint: &PerceptionOffscreenHint) -> String {
-        let shown = hint
-            .labels
-            .iter()
-            .map(|label| Self::quoted(label))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let shown = hint.labels.iter().map(|label| Self::quoted(label)).collect::<Vec<_>>().join(", ");
         let side = hint.side.as_str();
         if shown.is_empty() {
             return format!("[off-screen {side}] {}", hint.count);
         }
         let labels = hint.labels.len() as i64;
-        let more = if hint.count > labels {
-            format!(", +{}", hint.count - labels)
-        } else {
-            String::new()
-        };
+        let more = if hint.count > labels { format!(", +{}", hint.count - labels) } else { String::new() };
         format!("[off-screen {side}] {}: {shown}{more}", hint.count)
     }
 
@@ -207,24 +177,15 @@ impl PerceptionCompactRenderer {
     /// quoted and escaped, so text an app controls can never forge another line or flag.
     pub fn bare(text: &str) -> String {
         let plain = !text.is_empty()
-            && text
-                .chars()
-                .all(|c| !is_blank_scalar(c) && !is_control_scalar(c) && !"\"\\[]()#=".contains(c));
-        if plain {
-            text.to_owned()
-        } else {
-            Self::quoted(text)
-        }
+            && text.chars().all(|c| !is_blank_scalar(c) && !is_control_scalar(c) && !"\"\\[]()#=".contains(c));
+        if plain { text.to_owned() } else { Self::quoted(text) }
     }
 
     /// One line per element: quotes and line breaks are escaped, never cut here (the agent
     /// projection already cut long text with `…`).
     pub fn quoted(text: &str) -> String {
-        let escaped = text
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace("\r\n", "\\n")
-            .replace(['\n', '\r'], "\\n");
+        let escaped =
+            text.replace('\\', "\\\\").replace('"', "\\\"").replace("\r\n", "\\n").replace(['\n', '\r'], "\\n");
         // Any other control character (a tab, U+2028…) is spelled out, never passed through.
         let mut quoted = String::with_capacity(escaped.len() + 2);
         quoted.push('"');
@@ -242,6 +203,5 @@ impl PerceptionCompactRenderer {
 
 /// The text as the element has it (a query matches it whole), or `None` when it is blank.
 fn non_blank(text: &Option<String>) -> Option<&str> {
-    text.as_deref()
-        .filter(|text| !text.chars().all(is_blank_scalar))
+    text.as_deref().filter(|text| !text.chars().all(is_blank_scalar))
 }

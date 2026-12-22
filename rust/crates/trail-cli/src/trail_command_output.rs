@@ -145,9 +145,8 @@ fn add_notice(envelope: &mut Value, notice: Option<Notice>) {
 }
 
 pub(crate) fn encoded<T: Serialize + ?Sized>(value: &T) -> Result<Value, TrailClientError> {
-    serde_json::to_value(value).map_err(|_| {
-        TrailClientError::new(TrailClientErrorCode::Internal, "The CLI JSON output could not be encoded.")
-    })
+    serde_json::to_value(value)
+        .map_err(|_| TrailClientError::new(TrailClientErrorCode::Internal, "The CLI JSON output could not be encoded."))
 }
 
 /// One line of JSON with every object's keys in order.

@@ -44,9 +44,7 @@ fn main() {
 
 fn resolve<'a>(root: &'a Yaml, node: &'a Yaml) -> &'a Yaml {
     match node["$ref"].as_str() {
-        Some(target) => {
-            target.trim_start_matches("#/").split('/').fold(root, |current, key| &current[key])
-        }
+        Some(target) => target.trim_start_matches("#/").split('/').fold(root, |current, key| &current[key]),
         None => node,
     }
 }
@@ -129,7 +127,11 @@ fn write_operation(
                 path_values.push((name.to_owned(), rust));
             }
             Some("query") => {
-                arguments.push(if required { format!("{rust}: &str") } else { format!("{rust}: ::std::option::Option<&str>") });
+                arguments.push(if required {
+                    format!("{rust}: &str")
+                } else {
+                    format!("{rust}: ::std::option::Option<&str>")
+                });
                 query_values.push(if required {
                     format!("({name:?}, ::std::option::Option::Some({rust}))")
                 } else {

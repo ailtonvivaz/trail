@@ -41,9 +41,7 @@ impl AndroidScrcpyProcessLeasing for AndroidScrcpyProcessLease {
 }
 
 pub type AndroidScrcpyArtifactProvider = Arc<
-    dyn Fn() -> BoxFuture<'static, Result<AndroidScrcpyServerArtifact, AndroidScrcpyServerArtifactError>>
-        + Send
-        + Sync,
+    dyn Fn() -> BoxFuture<'static, Result<AndroidScrcpyServerArtifact, AndroidScrcpyServerArtifactError>> + Send + Sync,
 >;
 pub type AndroidScrcpyProcessFactory = Arc<
     dyn Fn(

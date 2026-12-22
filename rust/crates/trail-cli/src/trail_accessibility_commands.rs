@@ -55,9 +55,7 @@ arguments! {
 
 impl AccessibilitySettingSetCommand {
     pub fn command() -> Command {
-        Command::new("set")
-            .about("Apply and confirm one accessibility setting of the device.")
-            .parses::<Self>()
+        Command::new("set").about("Apply and confirm one accessibility setting of the device.").parses::<Self>()
     }
 }
 
@@ -72,9 +70,7 @@ arguments! {
 
 impl AccessibilitySettingsRestoreCommand {
     pub fn command() -> Command {
-        Command::new("restore")
-            .about("Restore and confirm a previously saved full settings snapshot.")
-            .parses::<Self>()
+        Command::new("restore").about("Restore and confirm a previously saved full settings snapshot.").parses::<Self>()
     }
 }
 
@@ -132,4 +128,3 @@ impl AccessibilityHitTestCommand {
             .parses::<Self>()
     }
 }
-

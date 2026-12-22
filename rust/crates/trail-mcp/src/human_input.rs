@@ -16,8 +16,8 @@ use trail_logging::{Area, LogValue, Logger};
 
 use crate::client::TrailMcpClient;
 use crate::confirmation::{
-    CONFIRM_ARGUMENT, CONFIRMATION_DECLINED_CODE, CONFIRMATION_REQUIRED_CODE, CONFIRMED_OPERATIONS,
-    CONFIRMED_TOOLS, REVERSIBLE_CONFIRMED_TOOLS,
+    CONFIRM_ARGUMENT, CONFIRMATION_DECLINED_CODE, CONFIRMATION_REQUIRED_CODE, CONFIRMED_OPERATIONS, CONFIRMED_TOOLS,
+    REVERSIBLE_CONFIRMED_TOOLS,
 };
 use crate::result::{self, CallToolResult, ToolFailure, TrailMcpErrorPayload};
 use crate::tool::Tool;
@@ -44,11 +44,7 @@ impl ElicitationAnswer {
 /// Puts a form in front of the person through the connected client.
 #[async_trait]
 pub trait Elicitor: Send + Sync {
-    async fn elicit(
-        &self,
-        message: String,
-        requested_schema: Value,
-    ) -> Result<ElicitationAnswer, ToolFailure>;
+    async fn elicit(&self, message: String, requested_schema: Value) -> Result<ElicitationAnswer, ToolFailure>;
 }
 
 /// Whether the connected client takes elicitation requests; set once from `initialize`.
@@ -96,10 +92,7 @@ pub struct DeviceChoice {
 impl DeviceChoice {
     /// What the agent reads: the device as the user saw it, and the id to pass next time.
     pub fn note(&self) -> String {
-        format!(
-            "The user chose {} in the client; pass deviceId \"{}\" next time.",
-            self.label, self.device_id
-        )
+        format!("The user chose {} in the client; pass deviceId \"{}\" next time.", self.label, self.device_id)
     }
 }
 
@@ -108,31 +101,19 @@ pub fn requires_confirmation(tool_name: &str, arguments: &Map<String, Value>) ->
     if CONFIRMED_TOOLS.contains(&tool_name) {
         return true;
     }
-    let Some((_, operations)) = CONFIRMED_OPERATIONS
-        .iter()
-        .find(|(name, _)| *name == tool_name)
-    else {
+    let Some((_, operations)) = CONFIRMED_OPERATIONS.iter().find(|(name, _)| *name == tool_name) else {
         return false;
     };
-    arguments
-        .get("operation")
-        .and_then(Value::as_str)
-        .is_some_and(|operation| operations.contains(&operation))
+    arguments.get("operation").and_then(Value::as_str).is_some_and(|operation| operations.contains(&operation))
 }
 
 fn is_reversible(tool: &Tool) -> bool {
     REVERSIBLE_CONFIRMED_TOOLS.contains(&tool.name.as_str())
-        || CONFIRMED_OPERATIONS
-            .iter()
-            .any(|(name, _)| *name == tool.name)
+        || CONFIRMED_OPERATIONS.iter().any(|(name, _)| *name == tool.name)
 }
 
 fn irreversible_clause(tool: &Tool) -> &'static str {
-    if is_reversible(tool) {
-        ""
-    } else {
-        " This cannot be undone."
-    }
+    if is_reversible(tool) { "" } else { " This cannot be undone." }
 }
 
 /// What an irreversible call is about to do, in the words the person sees.
@@ -167,10 +148,9 @@ pub fn summary(tool: &Tool, arguments: &Map<String, Value>) -> String {
             "Take {} over from another Trail on this Mac: that Trail's Session on it ends",
             text("deviceId").unwrap_or("the device")
         ),
-        "release_device_control" => format!(
-            "Release the active agent's exclusive control on {}",
-            text("deviceId").unwrap_or("the device")
-        ),
+        "release_device_control" => {
+            format!("Release the active agent's exclusive control on {}", text("deviceId").unwrap_or("the device"))
+        }
         "release_device" => format!(
             "Stop using {}: every other client of it (agents, CLI) is interrupted",
             text("deviceId").unwrap_or("the device")
@@ -186,9 +166,7 @@ pub fn summary(tool: &Tool, arguments: &Map<String, Value>) -> String {
         "restart_adb_server" => format!("Restart the adb server. {ADB_SERVER_RESTART_WARNING}"),
         "set_command_link" => match text("operation") {
             Some("remove") => "Remove the `trail` command link from the terminal folder",
-            Some("replace") => {
-                "Point the terminal `trail` command to this Trail, replacing the link to another Trail"
-            }
+            Some("replace") => "Point the terminal `trail` command to this Trail, replacing the link to another Trail",
             _ => "Link this Trail as the terminal `trail` command",
         }
         .to_owned(),
@@ -216,14 +194,7 @@ pub fn is_canonical_device_id(id: &str) -> bool {
     let Some((namespace, key)) = id.split_once(':') else {
         return false;
     };
-    if ![
-        "ios-simulator",
-        "ios-device",
-        "android-emulator",
-        "android-device",
-    ]
-    .contains(&namespace)
-    {
+    if !["ios-simulator", "ios-device", "android-emulator", "android-device"].contains(&namespace) {
         return false;
     }
     let mut bytes = key.bytes();
@@ -231,11 +202,7 @@ pub fn is_canonical_device_id(id: &str) -> bool {
     while let Some(byte) = bytes.next() {
         let plain = byte.is_ascii_alphanumeric() || b"._~-".contains(&byte);
         let escaped = byte == b'%'
-            && (0..2).all(|_| {
-                bytes
-                    .next()
-                    .is_some_and(|digit| matches!(digit, b'0'..=b'9' | b'A'..=b'F'))
-            });
+            && (0..2).all(|_| bytes.next().is_some_and(|digit| matches!(digit, b'0'..=b'9' | b'A'..=b'F')));
         if !plain && !escaped {
             return false;
         }
@@ -249,17 +216,11 @@ pub fn accepts_device_id(schema: &Value) -> bool {
     let Value::Object(root) = schema else {
         return false;
     };
-    if root
-        .get("properties")
-        .and_then(Value::as_object)
-        .is_some_and(|properties| properties.contains_key("deviceId"))
-    {
+    if root.get("properties").and_then(Value::as_object).is_some_and(|properties| properties.contains_key("deviceId")) {
         return true;
     }
     ["oneOf", "anyOf"].iter().any(|combinator| {
-        root.get(*combinator)
-            .and_then(Value::as_array)
-            .is_some_and(|branches| branches.iter().any(accepts_device_id))
+        root.get(*combinator).and_then(Value::as_array).is_some_and(|branches| branches.iter().any(accepts_device_id))
     })
 }
 
@@ -286,22 +247,12 @@ pub struct TrailMcpHumanInput {
 
 impl TrailMcpHumanInput {
     /// Lets an irreversible call through only once the person confirmed it; strips `confirm`.
-    pub async fn confirm(
-        &self,
-        tool: &Tool,
-        mut arguments: Map<String, Value>,
-    ) -> Result<Gate, ToolFailure> {
+    pub async fn confirm(&self, tool: &Tool, mut arguments: Map<String, Value>) -> Result<Gate, ToolFailure> {
         if !requires_confirmation(&tool.name, &arguments) {
-            return Ok(Gate::Proceed {
-                arguments,
-                note: None,
-            });
+            return Ok(Gate::Proceed { arguments, note: None });
         }
         if arguments.remove(CONFIRM_ARGUMENT) == Some(Value::Bool(true)) {
-            return Ok(Gate::Proceed {
-                arguments,
-                note: None,
-            });
+            return Ok(Gate::Proceed { arguments, note: None });
         }
 
         let summary = summary(tool, &arguments);
@@ -315,25 +266,16 @@ impl TrailMcpHumanInput {
                 ),
             )));
         }
-        let message = if is_reversible(tool) {
-            summary.clone()
-        } else {
-            format!("{summary}.{}", irreversible_clause(tool))
-        };
-        let answer = self
-            .elicitor
-            .elicit(message, yes_no_schema(tool.display_title()))
-            .await?;
+        let message =
+            if is_reversible(tool) { summary.clone() } else { format!("{summary}.{}", irreversible_clause(tool)) };
+        let answer = self.elicitor.elicit(message, yes_no_schema(tool.display_title())).await?;
         if answer.accepted() && answer.content.get(CONFIRM_ARGUMENT) == Some(&Value::Bool(true)) {
             return Ok(Gate::Proceed {
                 arguments,
                 note: Some(format!("The user confirmed this in the client: {summary}.")),
             });
         }
-        LOG.debug(
-            "The user did not confirm an irreversible Trail tool",
-            &[("tool", LogValue::private(&tool.name))],
-        );
+        LOG.debug("The user did not confirm an irreversible Trail tool", &[("tool", LogValue::private(&tool.name))]);
         Ok(Gate::Answer(refusal(
             CONFIRMATION_DECLINED_CODE,
             format!(
@@ -356,32 +298,19 @@ impl TrailMcpHumanInput {
         if !self.support.supports_elicitation() {
             return Ok(None);
         }
-        let summary = error
-            .detail_value("summary")
-            .unwrap_or(&error.message)
-            .to_owned();
+        let summary = error.detail_value("summary").unwrap_or(&error.message).to_owned();
         let every_call = error.detail_value("scope") == Some("everyCall");
-        let answer = self
-            .elicitor
-            .elicit(summary.clone(), yes_no_schema(tool.display_title()))
-            .await?;
+        let answer = self.elicitor.elicit(summary.clone(), yes_no_schema(tool.display_title())).await?;
         if answer.accepted() && answer.content.get(CONFIRM_ARGUMENT) == Some(&Value::Bool(true)) {
             let mut confirmed = arguments.clone();
             confirmed.insert(CONFIRM_ARGUMENT.into(), Value::Bool(true));
-            let scope = if every_call {
-                ""
-            } else {
-                " It holds until this Session ends."
-            };
+            let scope = if every_call { "" } else { " It holds until this Session ends." };
             return Ok(Some(DaemonConfirmation::Confirmed {
                 arguments: confirmed,
                 note: format!("The user confirmed this in the client: {summary}.{scope}"),
             }));
         }
-        LOG.debug(
-            "The user did not confirm a Trail operation",
-            &[("tool", LogValue::private(&tool.name))],
-        );
+        LOG.debug("The user did not confirm a Trail operation", &[("tool", LogValue::private(&tool.name))]);
         Ok(Some(DaemonConfirmation::Declined(refusal(
             CONFIRMATION_DECLINED_CODE,
             format!(
@@ -425,10 +354,7 @@ impl TrailMcpHumanInput {
         let answer = self
             .elicitor
             .elicit(
-                format!(
-                    "More than one device is running. Which one should Trail use for {}?",
-                    tool.display_title()
-                ),
+                format!("More than one device is running. Which one should Trail use for {}?", tool.display_title()),
                 json!({
                     "type": "object",
                     "properties": {
@@ -444,18 +370,11 @@ impl TrailMcpHumanInput {
         let Some(device_id) = answer.content.get("deviceId").and_then(Value::as_str) else {
             return Ok(None);
         };
-        let Some(device) = started
-            .iter()
-            .find(|device| device_text(device, "deviceId") == device_id)
-        else {
+        let Some(device) = started.iter().find(|device| device_text(device, "deviceId") == device_id) else {
             return Ok(None);
         };
         let mut arguments = arguments.clone();
         arguments.insert("deviceId".into(), device_id.into());
-        Ok(Some(DeviceChoice {
-            arguments,
-            device_id: device_id.to_owned(),
-            label: device_label(device),
-        }))
+        Ok(Some(DeviceChoice { arguments, device_id: device_id.to_owned(), label: device_label(device) }))
     }
 }

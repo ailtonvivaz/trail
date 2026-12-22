@@ -4,8 +4,8 @@ use trail_api as api;
 
 use crate::{
     DeviceUsage, DeviceUsageClient, DeviceUsageState, DeviceUseReceipt, DeviceUseReleaseReceipt,
-    PhysicalDevicePreferences, TrailClientError, TrailClientErrorCode, TrailErrorDetail,
-    invalid_wire_integer, wire_metadata,
+    PhysicalDevicePreferences, TrailClientError, TrailClientErrorCode, TrailErrorDetail, invalid_wire_integer,
+    wire_metadata,
 };
 
 /// The error a caller reports when the use settled as `failed`: the daemon's `failure_code` (else
@@ -21,20 +21,15 @@ pub fn device_use_failure(receipt: &DeviceUseReceipt) -> Option<TrailClientError
         .as_deref()
         .and_then(TrailClientErrorCode::from_raw)
         .unwrap_or(TrailClientErrorCode::DeviceNotReady);
-    let mut details = vec![
-        TrailErrorDetail::new("deviceId", &receipt.device_id),
-        TrailErrorDetail::new("reason", "use_failed"),
-    ];
+    let mut details =
+        vec![TrailErrorDetail::new("deviceId", &receipt.device_id), TrailErrorDetail::new("reason", "use_failed")];
     if let Some(reason) = &receipt.usage.failure_reason {
         details.push(TrailErrorDetail::new("failureReason", reason));
     }
     Some(
-        TrailClientError::new(
-            code,
-            "Trail could not open the device; it keeps the request until it is released.",
-        )
-        .with_correlation_id(&receipt.metadata.correlation_id)
-        .with_details(details),
+        TrailClientError::new(code, "Trail could not open the device; it keeps the request until it is released.")
+            .with_correlation_id(&receipt.metadata.correlation_id)
+            .with_details(details),
     )
 }
 
@@ -79,27 +74,19 @@ impl TryFrom<api::DeviceUseResponse> for DeviceUseReceipt {
 
 impl From<api::DeviceUseReleaseResponse> for DeviceUseReleaseReceipt {
     fn from(source: api::DeviceUseReleaseResponse) -> Self {
-        Self {
-            device_id: source.device_id,
-            released: source.released,
-            metadata: wire_metadata(source.metadata),
-        }
+        Self { device_id: source.device_id, released: source.released, metadata: wire_metadata(source.metadata) }
     }
 }
 
 impl From<api::PhysicalDevicePreferencesResponse> for PhysicalDevicePreferences {
     fn from(source: api::PhysicalDevicePreferencesResponse) -> Self {
-        Self {
-            turn_on_wireless_when_plugged: source.turn_on_wireless_when_plugged,
-        }
+        Self { turn_on_wireless_when_plugged: source.turn_on_wireless_when_plugged }
     }
 }
 
 impl From<PhysicalDevicePreferences> for api::PhysicalDevicePreferencesChangeRequest {
     fn from(source: PhysicalDevicePreferences) -> Self {
-        Self {
-            turn_on_wireless_when_plugged: source.turn_on_wireless_when_plugged,
-        }
+        Self { turn_on_wireless_when_plugged: source.turn_on_wireless_when_plugged }
     }
 }
 
@@ -122,10 +109,7 @@ mod tests {
         assert_eq!(receipt.usage.state, DeviceUsageState::Failed);
         assert!(receipt.usage.requested);
         assert_eq!(receipt.usage.active_operations, 2);
-        assert_eq!(
-            receipt.usage.failure_code.as_deref(),
-            Some("device_not_ready")
-        );
+        assert_eq!(receipt.usage.failure_code.as_deref(), Some("device_not_ready"));
         assert_eq!(
             receipt.usage.clients,
             [DeviceUsageClient {

@@ -77,7 +77,11 @@ impl Contract {
             Some("object") => {
                 let mut object = Map::new();
                 for name in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-                    let value = if name == "deviceId" { json!(MISSING_DEVICE) } else { self.minimal(&schema["properties"][name]) };
+                    let value = if name == "deviceId" {
+                        json!(MISSING_DEVICE)
+                    } else {
+                        self.minimal(&schema["properties"][name])
+                    };
                     object.insert(name.into(), value);
                 }
                 Value::Object(object)

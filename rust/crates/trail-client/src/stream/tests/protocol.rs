@@ -333,7 +333,8 @@ async fn close_is_idempotent_waits_for_the_acknowledgement_and_closes_once() {
 #[tokio::test]
 async fn media_still_in_flight_when_the_client_closes_is_dropped() {
     let socket = FakeSocket::with(|socket| {
-        socket.media_before_close = vec![media(frame(Configuration, 1)), media(frame(Keyframe, 2)), media(frame(Delta, 3))];
+        socket.media_before_close =
+            vec![media(frame(Configuration, 1)), media(frame(Keyframe, 2)), media(frame(Delta, 3))];
     });
     let stream = open_socket(&socket).await;
     let mut events = stream.events();
@@ -451,11 +452,9 @@ async fn pre_open_and_admitted_errors_use_their_exact_shapes() {
 #[tokio::test]
 async fn unknown_fields_are_rejected_in_every_opening_shape() {
     let unknown = json!({ "future": true });
-    for response in [
-        ("stream.opened", unknown.clone()),
-        pre_open_error(unknown.clone()),
-        admitted_error(unknown.clone()),
-    ] {
+    for response in
+        [("stream.opened", unknown.clone()), pre_open_error(unknown.clone()), admitted_error(unknown.clone())]
+    {
         assert_eq!(open_failure(response).await.code, TrailClientErrorCode::ProtocolMismatch);
     }
 }
@@ -470,9 +469,7 @@ async fn the_active_phase_rejects_pre_open_errors_and_incoherent_identity_or_rea
     );
     expect_active_protocol_mismatch(FakeSocket::after_open([late_pre_open])).await;
 
-    let changed = |reason: &str| {
-        json!({ "reason": reason, "errorCode": "device_changed", "errorMessage": "changed", "retryable": true })
-    };
+    let changed = |reason: &str| json!({ "reason": reason, "errorCode": "device_changed", "errorMessage": "changed", "retryable": true });
     let drifted = Identity { session_id: "another-session", ..FIRST };
     let drift = event(drifted, OLD_VERSION, 2, "stream.error", "identity-drift", changed("invalidated"));
     expect_active_protocol_mismatch(FakeSocket::after_open([Step::Text(drift)])).await;
@@ -683,12 +680,8 @@ async fn the_stream_surfaces_touches_of_others_and_a_pointer_without_contacts_fa
     );
     stream.close().await.unwrap();
 
-    let phaseless = text(
-        2,
-        "stream.touch",
-        "open",
-        json!({ "touchId": "g2", "kind": "pointer", "driver": "human", "points": [] }),
-    );
+    let phaseless =
+        text(2, "stream.touch", "open", json!({ "touchId": "g2", "kind": "pointer", "driver": "human", "points": [] }));
     let invalid = open_socket(&FakeSocket::after_open([phaseless])).await;
     let mut events = invalid.events();
     next(&mut events).await;

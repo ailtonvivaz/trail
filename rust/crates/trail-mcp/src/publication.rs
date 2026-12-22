@@ -22,10 +22,7 @@ pub trait ToolHandler: Send + Sync {
 
     /// The arguments as every attempt of one call sends them: a tool that reads a file for a call
     /// reads it once, before anybody is asked about it.
-    fn pin_arguments(
-        &self,
-        arguments: Map<String, Value>,
-    ) -> Result<Map<String, Value>, ToolFailure> {
+    fn pin_arguments(&self, arguments: Map<String, Value>) -> Result<Map<String, Value>, ToolFailure> {
         Ok(arguments)
     }
 }
@@ -48,16 +45,9 @@ pub struct Publication {
 }
 
 impl Publication {
-    pub fn new(
-        catalog: Vec<ToolDefinition>,
-        selection: TrailMcpToolSelection,
-        mut enabled: Toolsets,
-    ) -> Self {
+    pub fn new(catalog: Vec<ToolDefinition>, selection: TrailMcpToolSelection, mut enabled: Toolsets) -> Self {
         enabled.insert(TrailToolset::Basic);
-        let catalog_names = catalog
-            .iter()
-            .map(|definition| definition.tool.name.clone())
-            .collect();
+        let catalog_names = catalog.iter().map(|definition| definition.tool.name.clone()).collect();
         let mut publication = Self {
             catalog,
             selection,
@@ -82,10 +72,7 @@ impl Publication {
     }
 
     pub fn tools(&self) -> Vec<&Tool> {
-        self.published
-            .iter()
-            .map(|definition| &definition.tool)
-            .collect()
+        self.published.iter().map(|definition| &definition.tool).collect()
     }
 
     pub fn enabled_toolsets(&self) -> &Toolsets {
@@ -93,16 +80,11 @@ impl Publication {
     }
 
     pub fn session(&self) -> TrailMcpSessionToolsets {
-        TrailMcpSessionToolsets {
-            enabled: self.enabled.clone(),
-            pinned: self.selection.is_pinned(),
-        }
+        TrailMcpSessionToolsets { enabled: self.enabled.clone(), pinned: self.selection.is_pinned() }
     }
 
     pub fn definition(&self, name: &str) -> Option<&ToolDefinition> {
-        self.published_by_name
-            .get(name)
-            .and_then(|index| self.published.get(*index))
+        self.published_by_name.get(name).and_then(|index| self.published.get(*index))
     }
 
     /// The off toolset of a tool that exists but is not published, to tell the caller how to get it.
@@ -129,11 +111,7 @@ impl Publication {
         self.published = self
             .catalog
             .iter()
-            .filter(|definition| {
-                names
-                    .as_ref()
-                    .is_none_or(|names| names.contains(&definition.tool.name))
-            })
+            .filter(|definition| names.as_ref().is_none_or(|names| names.contains(&definition.tool.name)))
             .cloned()
             .collect();
         self.published_by_name = self

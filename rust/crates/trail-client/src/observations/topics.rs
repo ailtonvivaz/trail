@@ -34,7 +34,11 @@ fn reading<V: DeserializeOwned + 'static>(name: &'static str, device_id: &str) -
     Reading::reading(name, device_id, none())
 }
 
-fn application_reading<V: DeserializeOwned + 'static>(name: &'static str, device_id: &str, application_id: &str) -> Reading<V> {
+fn application_reading<V: DeserializeOwned + 'static>(
+    name: &'static str,
+    device_id: &str,
+    application_id: &str,
+) -> Reading<V> {
     Reading::reading(name, device_id, parameters([("applicationId", application_id)]))
 }
 

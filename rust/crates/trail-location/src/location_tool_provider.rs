@@ -1,7 +1,7 @@
 use crate::location_applied_state_store::{LocationAppliedStateStore, LocationSessionKey, TrackedState};
 use crate::location_models::{
-    LocationAppliedProvenance, LocationAppliedState, LocationCoordinates, LocationMutation,
-    LocationMutationResult, LocationReadbackResult,
+    LocationAppliedProvenance, LocationAppliedState, LocationCoordinates, LocationMutation, LocationMutationResult,
+    LocationReadbackResult,
 };
 use crate::location_place::LocationPlace;
 use crate::location_places_models::LOG;
@@ -55,13 +55,10 @@ pub trait LocationToolProvider: Send + Sync {
 
 /// The failure of a device whose Tool provider has no location simulation.
 pub fn location_provider_missing(provider_id: &str, namespace: DeviceNamespace) -> TrailError {
-    TrailError::new(
-        TrailErrorCode::CapabilityUnavailable,
-        "The Tool provider does not implement location simulation.",
-    )
-    .detail("providerId", provider_id)
-    .detail("namespace", namespace.as_str())
-    .detail("capability", "location")
+    TrailError::new(TrailErrorCode::CapabilityUnavailable, "The Tool provider does not implement location simulation.")
+        .detail("providerId", provider_id)
+        .detail("namespace", namespace.as_str())
+        .detail("capability", "location")
 }
 
 fn session_key(access: &Arc<dyn LocationSessionAccess>) -> LocationSessionKey {
@@ -94,10 +91,7 @@ impl LocationTools {
                 // The applied state still answers; the read is best-effort.
                 LOG.debug(
                     "Device location read failed; answering with the applied state",
-                    &[
-                        ("cause", LogValue::error(&error)),
-                        ("device", LogValue::private(access.device_id().as_str())),
-                    ],
+                    &[("cause", LogValue::error(&error)), ("device", LogValue::private(access.device_id().as_str()))],
                 );
                 None
             }

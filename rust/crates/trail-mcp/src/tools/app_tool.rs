@@ -76,10 +76,7 @@ pub(crate) fn open_url() -> Tool {
             &[
                 ("deviceId", support::device_id_schema()),
                 ("operation", schema::constant_string("open_url")),
-                (
-                    "url",
-                    schema::described_string("Absolute URL, including its scheme."),
-                ),
+                ("url", schema::described_string("Absolute URL, including its scheme.")),
             ],
             &["url"],
         ),

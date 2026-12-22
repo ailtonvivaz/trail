@@ -32,13 +32,7 @@ pub struct ScreenReaderState {
 
 impl ScreenReaderState {
     pub fn new(enabled: bool, reader: ScreenReaderKind) -> Self {
-        Self {
-            enabled,
-            reader,
-            variant: None,
-            installed_variants: None,
-            touch_reaches_reader: None,
-        }
+        Self { enabled, reader, variant: None, installed_variants: None, touch_reaches_reader: None }
     }
 }
 

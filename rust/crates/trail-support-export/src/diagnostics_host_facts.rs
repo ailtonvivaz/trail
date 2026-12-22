@@ -124,8 +124,7 @@ impl DiagnosticsHostFacts {
 
         let mut names = contents_of(&applications).unwrap_or_default();
         names.retain(|name| {
-            name.ends_with(".app")
-                && (name == "Xcode.app" || name.starts_with("Xcode-") || name.starts_with("Xcode_"))
+            name.ends_with(".app") && (name == "Xcode.app" || name.starts_with("Xcode-") || name.starts_with("Xcode_"))
         });
         names.sort();
         let xcodes = names
@@ -153,12 +152,7 @@ impl DiagnosticsHostFacts {
         });
 
         let core_simulator = frameworks_folder.join("CoreSimulator.framework");
-        let guest = core_simulator
-            .join("Resources")
-            .join("Platforms")
-            .join("iphoneos")
-            .join("usr")
-            .join("libexec");
+        let guest = core_simulator.join("Resources").join("Platforms").join("iphoneos").join("usr").join("libexec");
         Self {
             xcodes,
             core_simulator: bundle_info(&core_simulator),

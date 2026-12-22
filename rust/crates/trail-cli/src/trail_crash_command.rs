@@ -90,4 +90,3 @@ impl CrashClearCommand {
             .parses::<Self>()
     }
 }
-

@@ -171,9 +171,9 @@ impl ReactNativeDeviceIdentity {
     /// contested, and whether any is physical decides if a lone target still needs proof.
     pub fn excluding(&self, other_devices: &[DeviceDescriptor]) -> Self {
         let mut identity = self.clone();
-        identity.excluded_names.extend(
-            other_devices.iter().map(|device| device.name.clone()).filter(|name| *name != self.name),
-        );
+        identity
+            .excluded_names
+            .extend(other_devices.iter().map(|device| device.name.clone()).filter(|name| *name != self.name));
         for device in other_devices {
             if device.platform == DevicePlatform::Ios && device.environment == DeviceEnvironment::Physical {
                 let generic = Self::apple_generic_names(device.hardware_model.as_deref());

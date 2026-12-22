@@ -61,11 +61,7 @@ impl<V: Clone + PartialEq + Send + 'static> PollingObservationSource<V> {
         F: Fn() -> Fut + Send + Sync + 'static,
         Fut: Future<Output = TrailResult<V>> + Send + 'static,
     {
-        Self {
-            interval,
-            read: Arc::new(move || read().boxed()),
-            clock: ContinuousRuntimeClock::shared(),
-        }
+        Self { interval, read: Arc::new(move || read().boxed()), clock: ContinuousRuntimeClock::shared() }
     }
 
     pub fn with_clock(mut self, clock: SharedClock) -> Self {
@@ -79,10 +75,7 @@ impl<V: Clone + PartialEq + Send + 'static> PollingObservationSource<V> {
         let interval = self.interval;
         let read = self.read.clone();
         let clock = self.clock.clone();
-        let progress = Progress {
-            last: None,
-            failed: false,
-        };
+        let progress = Progress { last: None, failed: false };
         stream::unfold(progress, move |mut progress| {
             let read = read.clone();
             let clock = clock.clone();
@@ -93,18 +86,12 @@ impl<V: Clone + PartialEq + Send + 'static> PollingObservationSource<V> {
                 loop {
                     if progress.last.is_some() {
                         let cancelled = OnDrop::new(|| {
-                            LOG.debug(
-                                "Polling observation stopped: its consumer was cancelled",
-                                &[],
-                            );
+                            LOG.debug("Polling observation stopped: its consumer was cancelled", &[]);
                         });
                         clock.sleep_for(interval).await;
                         cancelled.disarm();
                     } else {
-                        LOG.debug(
-                            "Polling observation started",
-                            &[("every", LogValue::public(interval))],
-                        );
+                        LOG.debug("Polling observation started", &[("every", LogValue::public(interval))]);
                     }
                     match read().await {
                         Ok(value) => {

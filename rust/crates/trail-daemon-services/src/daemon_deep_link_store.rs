@@ -13,8 +13,8 @@ use trail_base::TrailError;
 use trail_logging::{Area, LogValue, Logger};
 
 use crate::foundation_json::{self, Layout, Slashes};
-use trail_host::DaemonSecureFile;
 use crate::text::trimmed;
+use trail_host::DaemonSecureFile;
 
 static LOG: Logger = Logger::new(Area::Daemon, "deep-links");
 
@@ -39,31 +39,41 @@ impl DaemonDeepLinkStoreLimits {
         if maximum_document_byte_count == 0 {
             return Err(invalid("maximumDocumentByteCount"));
         }
-        Ok(Self {
-            maximum_links_per_application,
-            maximum_document_byte_count,
-        })
+        Ok(Self { maximum_links_per_application, maximum_document_byte_count })
     }
 }
 
 impl Default for DaemonDeepLinkStoreLimits {
     fn default() -> Self {
-        Self {
-            maximum_links_per_application: 500,
-            maximum_document_byte_count: 2 * 1_024 * 1_024,
-        }
+        Self { maximum_links_per_application: 500, maximum_document_byte_count: 2 * 1_024 * 1_024 }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DaemonDeepLinkStoreError {
-    InvalidLimits { reason: String },
+    InvalidLimits {
+        reason: String,
+    },
     InvalidIdentifier,
     IdentifierGenerationFailed,
-    CollectionLimitExceeded { application_id: String, maximum: usize },
-    DocumentLimitExceeded { application_id: String, maximum_byte_count: usize },
-    CorruptCollection { application_id: String, path: String, reason: String },
-    Io { operation: String, path: String, description: String },
+    CollectionLimitExceeded {
+        application_id: String,
+        maximum: usize,
+    },
+    DocumentLimitExceeded {
+        application_id: String,
+        maximum_byte_count: usize,
+    },
+    CorruptCollection {
+        application_id: String,
+        path: String,
+        reason: String,
+    },
+    Io {
+        operation: String,
+        path: String,
+        description: String,
+    },
     /// The application id or the link breaks the saved deep link contract.
     Contract(TrailError),
 }
@@ -208,11 +218,7 @@ impl DaemonDeepLinkStore {
         Ok(true)
     }
 
-    fn load_document(
-        &self,
-        documents: &mut HashMap<String, Document>,
-        application_id: &str,
-    ) -> StoreResult<Document> {
+    fn load_document(&self, documents: &mut HashMap<String, Document>, application_id: &str) -> StoreResult<Document> {
         // Validate before deriving a filename or consulting the cache.
         SavedDeepLinkCollection::new(application_id, Vec::new())?;
         if let Some(cached) = documents.get(application_id) {
@@ -270,9 +276,7 @@ impl DaemonDeepLinkStore {
             }
         }
 
-        document
-            .links
-            .sort_by(|left, right| right.sequence.cmp(&left.sequence).then_with(|| left.id.cmp(&right.id)));
+        document.links.sort_by(|left, right| right.sequence.cmp(&left.sequence).then_with(|| left.id.cmp(&right.id)));
         Ok(document)
     }
 

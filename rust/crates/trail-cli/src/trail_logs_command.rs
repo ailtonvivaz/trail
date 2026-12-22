@@ -48,4 +48,3 @@ impl LogsExportCommand {
             .parses::<Self>()
     }
 }
-

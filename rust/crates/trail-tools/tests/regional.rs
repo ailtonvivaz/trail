@@ -19,31 +19,19 @@ fn custom(mode: Mode, seconds: u64) -> RegionalClock {
 }
 
 fn languages(values: &[&str]) -> RegionalChanges {
-    RegionalChanges {
-        languages: Some(values.iter().map(|&v| v.to_owned()).collect()),
-        ..Default::default()
-    }
+    RegionalChanges { languages: Some(values.iter().map(|&v| v.to_owned()).collect()), ..Default::default() }
 }
 
 fn region(value: &str) -> RegionalChanges {
-    RegionalChanges {
-        region: text(value),
-        ..Default::default()
-    }
+    RegionalChanges { region: text(value), ..Default::default() }
 }
 
 fn zone(value: &str) -> RegionalChanges {
-    RegionalChanges {
-        time_zone: Some(RegionalTimeZone::Identifier(value.to_owned())),
-        ..Default::default()
-    }
+    RegionalChanges { time_zone: Some(RegionalTimeZone::Identifier(value.to_owned())), ..Default::default() }
 }
 
 fn clock(value: RegionalClock) -> RegionalChanges {
-    RegionalChanges {
-        clock: Some(value),
-        ..Default::default()
-    }
+    RegionalChanges { clock: Some(value), ..Default::default() }
 }
 
 #[test]
@@ -125,19 +113,13 @@ fn a_physical_android_device_takes_a_manual_time_and_a_zone() {
 fn a_custom_time_is_required_exactly_when_the_mode_is_not_automatic() {
     assert!(RegionalClock::new(Mode::StatusBar, None).is_err());
     assert!(RegionalClock::new(Mode::Automatic, Some(SystemTime::now())).is_err());
-    assert_eq!(
-        RegionalClock::new(Mode::Automatic, None).unwrap(),
-        RegionalClock::AUTOMATIC
-    );
+    assert_eq!(RegionalClock::new(Mode::Automatic, None).unwrap(), RegionalClock::AUTOMATIC);
     assert!(serde_json::from_str::<RegionalClock>(r#"{"mode":"manual"}"#).is_err());
 }
 
 #[test]
 fn a_time_zone_encodes_as_automatic_or_an_identifier() {
-    for zone in [
-        RegionalTimeZone::Automatic,
-        RegionalTimeZone::Identifier("Europe/Lisbon".to_owned()),
-    ] {
+    for zone in [RegionalTimeZone::Automatic, RegionalTimeZone::Identifier("Europe/Lisbon".to_owned())] {
         let data = serde_json::to_string(&zone).unwrap();
         assert_eq!(serde_json::from_str::<RegionalTimeZone>(&data).unwrap(), zone);
     }
@@ -159,14 +141,8 @@ fn settings(capabilities: RegionalCapabilities, current_clock: RegionalClock) ->
 #[test]
 fn ios_restarts_the_home_screen_for_language_region_and_zone() {
     let current = settings(RegionalCapabilities::ios_simulator(), RegionalClock::AUTOMATIC);
-    let restart = RegionalEffect {
-        restarts_home_screen: true,
-        relaunches_application: true,
-    };
-    let reopen = RegionalEffect {
-        restarts_home_screen: false,
-        relaunches_application: true,
-    };
+    let restart = RegionalEffect { restarts_home_screen: true, relaunches_application: true };
+    let reopen = RegionalEffect { restarts_home_screen: false, relaunches_application: true };
     let predict = RegionalEffect::predict;
     assert_eq!(predict(&current, &languages(&["en-US"])), restart);
     assert_eq!(predict(&current, &region("PT")), restart);
@@ -190,10 +166,7 @@ fn android_applies_everything_live() {
     let mut changes = languages(&["en-US"]);
     changes.time_zone = zone("Asia/Tokyo").time_zone;
     changes.clock = Some(custom(Mode::Manual, 0));
-    assert_eq!(
-        RegionalEffect::predict(&current, &changes),
-        RegionalEffect::IMMEDIATE
-    );
+    assert_eq!(RegionalEffect::predict(&current, &changes), RegionalEffect::IMMEDIATE);
     let data = serde_json::to_string(&current).unwrap();
     assert_eq!(serde_json::from_str::<RegionalSettings>(&data).unwrap(), current);
 }

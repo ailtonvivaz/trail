@@ -19,47 +19,29 @@ struct Spec {
 }
 
 fn full(index: usize, parent: Option<usize>, role: PerceptionRole, spec: Spec) -> PlatformPerceptionNode {
-    let frame = rect(
-        spec.x.unwrap_or((index % 20) as f64),
-        spec.y.unwrap_or((index % 40) as f64),
-        100.0,
-        40.0,
-    );
+    let frame = rect(spec.x.unwrap_or((index % 20) as f64), spec.y.unwrap_or((index % 40) as f64), 100.0, 40.0);
     let mut built = node(index, parent, role, role.as_str(), frame);
-    built.accessibility_identifier = spec
-        .identifier
-        .or_else(|| (role == PerceptionRole::Button).then(|| format!("button-{index}")));
+    built.accessibility_identifier =
+        spec.identifier.or_else(|| (role == PerceptionRole::Button).then(|| format!("button-{index}")));
     built.label = spec.label;
     built.scrollable = spec.scrollable;
     built
 }
 
 fn spec(label: impl Into<String>) -> Spec {
-    Spec {
-        label: Some(label.into()),
-        ..Spec::default()
-    }
+    Spec { label: Some(label.into()), ..Spec::default() }
 }
 
 fn at(label: impl Into<String>, y: f64) -> Spec {
-    Spec {
-        y: Some(y),
-        ..spec(label)
-    }
+    Spec { y: Some(y), ..spec(label) }
 }
 
 fn point(label: impl Into<String>, x: f64, y: f64) -> Spec {
-    Spec {
-        x: Some(x),
-        ..at(label, y)
-    }
+    Spec { x: Some(x), ..at(label, y) }
 }
 
 fn bare(y: Option<f64>) -> Spec {
-    Spec {
-        y,
-        ..Spec::default()
-    }
+    Spec { y, ..Spec::default() }
 }
 
 fn root() -> PlatformPerceptionNode {
@@ -79,29 +61,19 @@ fn project(source: &PerceptionSnapshot) -> PerceptionSnapshot {
 }
 
 fn budgeted(elements: usize, bytes: usize, text: usize, source: &PerceptionSnapshot) -> PerceptionSnapshot {
-    AgentPerceptionProjector::new(AgentPerceptionBudget::new(elements, bytes, text), HashSet::new())
-        .project(source)
+    AgentPerceptionProjector::new(AgentPerceptionBudget::new(elements, bytes, text), HashSet::new()).project(source)
 }
 
 fn layered(layer: PerceptionLayer, source: &PerceptionSnapshot) -> PerceptionSnapshot {
-    AgentPerceptionProjector::new(AgentPerceptionBudget::default(), HashSet::from([layer]))
-        .project(source)
+    AgentPerceptionProjector::new(AgentPerceptionBudget::default(), HashSet::from([layer])).project(source)
 }
 
 fn labels(snapshot: &PerceptionSnapshot) -> Vec<&str> {
-    snapshot
-        .elements
-        .iter()
-        .filter_map(|e| e.label.as_deref())
-        .collect()
+    snapshot.elements.iter().filter_map(|e| e.label.as_deref()).collect()
 }
 
 fn element<'a>(snapshot: &'a PerceptionSnapshot, label: &str) -> &'a PerceptionElement {
-    snapshot
-        .elements
-        .iter()
-        .find(|e| e.label.as_deref() == Some(label))
-        .unwrap()
+    snapshot.elements.iter().find(|e| e.label.as_deref() == Some(label)).unwrap()
 }
 
 use PerceptionRole::{Application, Button, Key, Keyboard, Other, ScrollView, Text, TextField, Window};
@@ -149,33 +121,15 @@ fn element_budget_cuts_are_truncation_with_their_reason_and_count() {
 fn over_budget_the_controls_go_in_before_a_long_run_of_cells_and_order_stays() {
     // A large grid: many cells come before the footer's Continue button.
     let control = |index, label: &str, identifier: String, role, y| {
-        full(
-            index,
-            Some(0),
-            role,
-            Spec {
-                identifier: Some(identifier),
-                ..at(label, y)
-            },
-        )
+        full(index, Some(0), role, Spec { identifier: Some(identifier), ..at(label, y) })
     };
     let mut nodes = vec![root(), control(1, "Skip", "skip".into(), Button, 40.0)];
     for index in 2..=41 {
-        nodes.push(control(
-            index,
-            &format!("Seat {index}"),
-            format!("seat-{index}"),
-            Other,
-            (60 + index * 15) as f64,
-        ));
+        nodes.push(control(index, &format!("Seat {index}"), format!("seat-{index}"), Other, (60 + index * 15) as f64));
     }
     nodes.push(control(42, "Continue", "continue".into(), Button, 800.0));
     let result = budgeted(10, 64 * 1_024, 80, &snapshot(nodes));
-    let identifiers: Vec<_> = result
-        .elements
-        .iter()
-        .map(|e| e.accessibility_identifier.clone().unwrap())
-        .collect();
+    let identifiers: Vec<_> = result.elements.iter().map(|e| e.accessibility_identifier.clone().unwrap()).collect();
     assert_eq!(result.elements.len(), 10);
     assert_eq!(identifiers.first().unwrap(), "skip");
     assert_eq!(identifiers.last().unwrap(), "continue");
@@ -227,12 +181,7 @@ fn enforces_element_text_and_encoded_byte_budgets() {
     assert!(encoded.len() <= 8 * 1_024);
     // The budget is spent close to the limit, not on a loose estimate.
     assert!(encoded.len() > 8 * 1_024 - 600, "{}", encoded.len());
-    assert!(
-        result
-            .elements
-            .iter()
-            .all(|e| e.label.as_ref().is_none_or(|l| l.chars().count() <= 40))
-    );
+    assert!(result.elements.iter().all(|e| e.label.as_ref().is_none_or(|l| l.chars().count() <= 40)));
     assert!(result.omitted_element_count > 0);
     assert_eq!(result.truncation_reason.as_deref(), Some("byte_budget"));
 }
@@ -271,15 +220,7 @@ fn long_text_is_cut_to_80_characters_with_a_mark_and_identifiers_stay_whole() {
     let long_identifier = "i".repeat(120);
     let result = project(&snapshot(vec![
         root(),
-        full(
-            1,
-            Some(0),
-            Button,
-            Spec {
-                identifier: Some(long_identifier.clone()),
-                ..spec(long)
-            },
-        ),
+        full(1, Some(0), Button, Spec { identifier: Some(long_identifier.clone()), ..spec(long) }),
         full(2, Some(0), Text, at(exact.clone(), 300.0)),
     ]));
     let clipped = result.elements.iter().find(|e| e.role == Button).unwrap();
@@ -328,11 +269,7 @@ fn off_screen_content_becomes_hints_by_side_never_elements() {
 fn off_screen_labels_are_capped_at_five_and_cut_like_element_text() {
     let mut nodes = vec![root()];
     for index in 1..=8 {
-        let label = if index == 1 {
-            "x".repeat(90)
-        } else {
-            format!("Row {index}")
-        };
+        let label = if index == 1 { "x".repeat(90) } else { format!("Row {index}") };
         nodes.push(full(index, Some(0), Text, at(label, 900.0 + (index * 50) as f64)));
     }
     let result = project(&snapshot(nodes));
@@ -374,11 +311,8 @@ fn a_query_matches_the_whole_text_or_exactly_the_cut_form_the_agent_saw() {
 
 #[test]
 fn system_keyboard_keys_stay_out_of_the_element_budget_and_one_flag_says_it_is_up() {
-    let mut nodes = vec![
-        root(),
-        full(1, Some(0), TextField, at("Name", 100.0)),
-        full(2, Some(0), Keyboard, bare(Some(560.0))),
-    ];
+    let mut nodes =
+        vec![root(), full(1, Some(0), TextField, at("Name", 100.0)), full(2, Some(0), Keyboard, bare(Some(560.0)))];
     for (offset, letter) in ('a'..='z').enumerate() {
         nodes.push(full(3 + offset, Some(2), Key, at(letter.to_string(), 600.0)));
     }
@@ -401,10 +335,7 @@ fn the_control_row_beside_the_keyboard_goes_too_only_in_the_keyboards_window() {
             index,
             Some(parent),
             Button,
-            Spec {
-                identifier: (!identifier.is_empty()).then(|| identifier.to_owned()),
-                ..at(label, y)
-            },
+            Spec { identifier: (!identifier.is_empty()).then(|| identifier.to_owned()), ..at(label, y) },
         )
     };
     let result = project(&snapshot(vec![
@@ -477,15 +408,7 @@ fn a_control_under_the_keyboard_says_so_and_the_keyboard_layer_brings_the_keys_b
         root(),
         full(1, Some(0), TextField, point("Under", 1.0, 600.0)),
         full(2, Some(0), Button, point("Clear", 1.0, 100.0)),
-        full(
-            3,
-            Some(0),
-            Keyboard,
-            Spec {
-                x: Some(0.0),
-                ..bare(Some(560.0))
-            },
-        ),
+        full(3, Some(0), Keyboard, Spec { x: Some(0.0), ..bare(Some(560.0)) }),
         full(4, Some(3), Key, point("q", 0.0, 600.0)),
         full(5, Some(3), Key, point("w", 0.0, 620.0)),
     ]);
@@ -497,28 +420,14 @@ fn a_control_under_the_keyboard_says_so_and_the_keyboard_layer_brings_the_keys_b
     let with_keys = layered(PerceptionLayer::Keyboard, &source);
     assert_eq!(labels(&with_keys), ["Under", "Clear", "q", "w"]);
     // A key is never covered by the keyboard it belongs to.
-    assert!(
-        with_keys
-            .elements
-            .iter()
-            .filter(|e| e.role == Key)
-            .all(|e| e.covered_by.is_none())
-    );
+    assert!(with_keys.elements.iter().filter(|e| e.role == Key).all(|e| e.covered_by.is_none()));
 }
 
 #[test]
 fn unlabeled_scrollable_containers_stay_in_the_agent_snapshot() {
     let result = project(&snapshot(vec![
         root(),
-        full(
-            1,
-            Some(0),
-            ScrollView,
-            Spec {
-                scrollable: Some(true),
-                ..Spec::default()
-            },
-        ),
+        full(1, Some(0), ScrollView, Spec { scrollable: Some(true), ..Spec::default() }),
         full(2, Some(1), Button, at("Continue", 100.0)),
         full(3, Some(0), Other, Spec::default()),
     ]));

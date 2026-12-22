@@ -6,7 +6,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use trail_android::log::INPUT as LOG;
-use trail_android_control::{AndroidEmulatorInputting, AndroidEmulatorKey, AndroidEmulatorTouch, AndroidEmulatorTouchPanel};
+use trail_android_control::{
+    AndroidEmulatorInputting, AndroidEmulatorKey, AndroidEmulatorTouch, AndroidEmulatorTouchPanel,
+};
 use trail_base::{SharedClock, TrailError, TrailErrorCode, TrailResult, run_to_completion};
 use trail_logging::LogValue;
 use trail_runtime::{
@@ -19,9 +21,8 @@ use trail_runtime::{
 pub type AndroidEmulatorInputFactory = Arc<dyn Fn() -> TrailResult<Arc<dyn AndroidEmulatorInputting>> + Send + Sync>;
 
 /// Reads the layout input is placed with.
-pub type AndroidEmulatorInputLayoutReader = Arc<
-    dyn Fn() -> Pin<Box<dyn Future<Output = TrailResult<AndroidEmulatorInputLayout>> + Send>> + Send + Sync,
->;
+pub type AndroidEmulatorInputLayoutReader =
+    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = TrailResult<AndroidEmulatorInputLayout>> + Send>> + Send + Sync>;
 
 /// Where the Emulator's touch injection lands: the native panel buffer (the digitizer), whatever
 /// the interface or the device is turned to (measured on Emulator 37.2: a tap on the native pixel
@@ -157,7 +158,9 @@ impl AndroidEmulatorInputDriver {
                 }
             }
             PhysicalInputAction::Home => (self.input)()?.send_key(AndroidEmulatorKey::Press("GoHome".into())).await,
-            PhysicalInputAction::Back { .. } => (self.input)()?.send_key(AndroidEmulatorKey::Press("GoBack".into())).await,
+            PhysicalInputAction::Back { .. } => {
+                (self.input)()?.send_key(AndroidEmulatorKey::Press("GoBack".into())).await
+            }
             PhysicalInputAction::AppSwitcher => {
                 (self.input)()?.send_key(AndroidEmulatorKey::Press("AppSwitch".into())).await
             }
@@ -204,11 +207,10 @@ impl AndroidEmulatorInputDriver {
             HardwareButton::VolumeDown => Ok("AudioVolumeDown"),
             HardwareButton::Power => Ok("Power"),
             HardwareButton::CameraControl => Ok("Camera"),
-            HardwareButton::Action => Err(TrailError::new(
-                TrailErrorCode::InputUnsupported,
-                "This device has no such hardware button.",
-            )
-            .detail("button", button.as_str())),
+            HardwareButton::Action => {
+                Err(TrailError::new(TrailErrorCode::InputUnsupported, "This device has no such hardware button.")
+                    .detail("button", button.as_str()))
+            }
         }
     }
 
@@ -287,9 +289,16 @@ impl AndroidEmulatorInputDriver {
         self.touch(point, false, &layout).await
     }
 
-    async fn touch(&self, point: NormalizedPoint, pressed: bool, layout: &AndroidEmulatorInputLayout) -> TrailResult<()> {
+    async fn touch(
+        &self,
+        point: NormalizedPoint,
+        pressed: bool,
+        layout: &AndroidEmulatorInputLayout,
+    ) -> TrailResult<()> {
         let (x, y) = layout.touch_coordinate(point);
-        (self.input)()?.send_touch(&[AndroidEmulatorTouch { x, y, identifier: 0, pressure: i64::from(pressed) }], 0).await
+        (self.input)()?
+            .send_touch(&[AndroidEmulatorTouch { x, y, identifier: 0, pressure: i64::from(pressed) }], 0)
+            .await
     }
 
     async fn move_finger(
@@ -380,12 +389,22 @@ impl AndroidEmulatorInputDriver {
 
     /// Two fingers moved together, a finger's width apart: TalkBack scrolls a page with it.
     /// Internal to the reader's `scroll*` commands; no surface sends multi-finger input this way.
-    pub async fn two_finger_swipe(&self, from: NormalizedPoint, to: NormalizedPoint, nanoseconds: u64) -> TrailResult<()> {
+    pub async fn two_finger_swipe(
+        &self,
+        from: NormalizedPoint,
+        to: NormalizedPoint,
+        nanoseconds: u64,
+    ) -> TrailResult<()> {
         let driver = self.clone();
         run_to_completion(async move { driver.two_finger_swipe_steps(from, to, nanoseconds).await }).await
     }
 
-    async fn two_finger_swipe_steps(&self, from: NormalizedPoint, to: NormalizedPoint, nanoseconds: u64) -> TrailResult<()> {
+    async fn two_finger_swipe_steps(
+        &self,
+        from: NormalizedPoint,
+        to: NormalizedPoint,
+        nanoseconds: u64,
+    ) -> TrailResult<()> {
         let layout = self.current_layout().await?;
         const GAP: f64 = 0.08;
         let fingers = |point: NormalizedPoint, pressed: bool| -> TrailResult<Vec<AndroidEmulatorTouch>> {
@@ -433,7 +452,12 @@ impl MultiTouchSink for EmulatorTouchSink {
             .enumerate()
             .map(|(index, point)| {
                 let (x, y) = self.layout.touch_coordinate(*point);
-                AndroidEmulatorTouch { x, y, identifier: index as i64, pressure: i64::from(phase != MultiTouchPhase::Up) }
+                AndroidEmulatorTouch {
+                    x,
+                    y,
+                    identifier: index as i64,
+                    pressure: i64::from(phase != MultiTouchPhase::Up),
+                }
             })
             .collect();
         self.input.send_touch(&touches, 0).await
@@ -483,7 +507,8 @@ mod tests {
 
     #[test]
     fn the_touch_space_is_read_from_the_running_emulators_ini() {
-        let ini = "hw.lcd.density = 390\nhw.lcd.width = 2076\nhw.lcd.height = 2152\nhw.displayRegion.0.1.width = 1080\n";
+        let ini =
+            "hw.lcd.density = 390\nhw.lcd.width = 2076\nhw.lcd.height = 2152\nhw.displayRegion.0.1.width = 1080\n";
         assert_eq!(AndroidEmulatorTouchPanel::parse(ini), AndroidEmulatorTouchPanel::new(2_076, 2_152));
         assert_eq!(
             AndroidEmulatorTouchPanel::parse("hw.lcd.width=1080\nhw.lcd.height=2400"),

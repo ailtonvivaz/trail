@@ -57,4 +57,3 @@ impl IntegrationsConnectCommand {
             .parses::<Self>()
     }
 }
-

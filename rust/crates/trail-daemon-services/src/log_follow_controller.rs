@@ -2,9 +2,9 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use futures_util::future::{BoxFuture, Shared};
 use futures_util::FutureExt;
-use trail_base::{event_stream, Buffering, EventStream, TrailResult};
+use futures_util::future::{BoxFuture, Shared};
+use trail_base::{Buffering, EventStream, TrailResult, event_stream};
 use trail_diagnostics::{LogFollowProviderEvent, LogFollowProviderSubscription, LogFollowRequest};
 use trail_runtime::SessionSnapshot;
 use trail_session::SessionHandle;

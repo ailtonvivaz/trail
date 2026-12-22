@@ -202,7 +202,10 @@ impl AndroidAppDataSqliteReader {
         let names = Self::table_names(database, "ORDER BY name ")?;
         let failure = |code, message: &str| TrailError::new(code, message).detail("table", table);
         if !names.iter().any(|name| name == table) {
-            return Err(failure(TrailErrorCode::TargetNotFound, "The requested Android App Data table does not exist."));
+            return Err(failure(
+                TrailErrorCode::TargetNotFound,
+                "The requested Android App Data table does not exist.",
+            ));
         }
         if !include_internal && Self::is_internal(table) {
             return Err(failure(

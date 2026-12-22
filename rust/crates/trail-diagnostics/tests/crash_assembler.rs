@@ -73,11 +73,12 @@ const SWIFT_MESSAGE: &str = "CrashFixtureView.swift:76: Fatal error: TRAIL-CRASH
 
 fn swift_signal_of(pid: i32, offset: f64) -> CrashEvidence {
     CrashEvidence::LogSignal(
-        CrashLogSignal::new(Some(pid), at(offset), CrashKind::SwiftFatal, source(
-            CrashSourceKind::ProcessLog,
-            Some("raw"),
-            offset,
-        ))
+        CrashLogSignal::new(
+            Some(pid),
+            at(offset),
+            CrashKind::SwiftFatal,
+            source(CrashSourceKind::ProcessLog, Some("raw"), offset),
+        )
         .with_process_name(Some(PROCESS.into()))
         .with_message(Some(SWIFT_MESSAGE.into())),
     )
@@ -98,13 +99,8 @@ fn report_with(id: &str, pid: i32, app: &str, offset: f64, role: CrashProcessRol
         CrashKind::Signal,
         CrashSource::new(CrashSourceKind::SystemReport, Some("/tmp/x.ips".into()), None, None, at(offset + 3.0), None),
     );
-    report.exception = Some(CrashException::new(
-        Some("EXC_BREAKPOINT".into()),
-        Some("SIGTRAP".into()),
-        None,
-        None,
-        None,
-    ));
+    report.exception =
+        Some(CrashException::new(Some("EXC_BREAKPOINT".into()), Some("SIGTRAP".into()), None, None, None));
     report.crashed_thread = Some(CrashThread::new(
         Some(0),
         None,
@@ -239,9 +235,13 @@ fn a_line_read_after_the_exit_time_still_belongs_to_it() {
 
 #[test]
 fn a_fatal_without_package_or_process_is_a_system_crash() {
-    let mut nameless =
-        CrashLogSignal::new(Some(24837), t0(), CrashKind::JavaException, source(CrashSourceKind::ProcessLog, Some("raw"), 0.0))
-            .with_message(Some("java.lang.RuntimeException: could not connect".into()));
+    let mut nameless = CrashLogSignal::new(
+        Some(24837),
+        t0(),
+        CrashKind::JavaException,
+        source(CrashSourceKind::ProcessLog, Some("raw"), 0.0),
+    )
+    .with_message(Some("java.lang.RuntimeException: could not connect".into()));
     nameless.is_fatal = true;
     let changes = assembler().ingest(CrashEvidence::LogSignal(nameless), t0());
     assert_eq!(created(&changes).process_role, CrashProcessRole::System);
@@ -250,9 +250,10 @@ fn a_fatal_without_package_or_process_is_a_system_crash() {
 #[test]
 fn a_late_signal_without_pid_never_attaches_to_an_earlier_exit() {
     let mut assembler = assembler();
-    let pidless = CrashLogSignal::new(None, at(3.0), CrashKind::JsFatal, source(CrashSourceKind::ProcessLog, Some("raw"), 3.0))
-        .with_application_id(Some(APP.into()))
-        .with_message(Some("late".into()));
+    let pidless =
+        CrashLogSignal::new(None, at(3.0), CrashKind::JsFatal, source(CrashSourceKind::ProcessLog, Some("raw"), 3.0))
+            .with_application_id(Some(APP.into()))
+            .with_message(Some("late".into()));
     assembler.ingest(CrashEvidence::LogSignal(pidless), at(3.0));
     assert!(assembler.ingest(exit(0.0), at(3.3)).is_empty());
 }
@@ -284,8 +285,8 @@ fn a_report_of_another_pid_or_app_never_completes_the_crash() {
         assembler.ingest(system_report(report_with("A", 43, APP, 0.0, CrashProcessRole::Application)), t0());
     assert_eq!(created(&other_pid).pid, Some(43));
     assert_eq!(created(&other_pid).completeness, CrashCompleteness::Complete);
-    let other_app =
-        assembler.ingest(system_report(report_with("B", 42, "com.example.other", 0.0, CrashProcessRole::Application)), t0());
+    let other_app = assembler
+        .ingest(system_report(report_with("B", 42, "com.example.other", 0.0, CrashProcessRole::Application)), t0());
     created(&other_app);
 }
 
@@ -356,9 +357,8 @@ fn an_expected_exit_covers_only_a_process_that_already_ran() {
 #[test]
 fn a_relaunched_app_that_crashes_is_a_crash_and_the_old_exit_is_not() {
     let mut assembler = assembler();
-    let started = |pid, offset| {
-        CrashEvidence::ProcessStarted(CrashProcessStart::new(pid, Some(APP.into()), "P", at(offset)))
-    };
+    let started =
+        |pid, offset| CrashEvidence::ProcessStarted(CrashProcessStart::new(pid, Some(APP.into()), "P", at(offset)));
     assembler.ingest(started(42, -60.0), at(-60.0));
     let token = assembler.begin_expected_exit(Some(APP.into()), t0());
     assert!(assembler.ingest(exit_of(42, 0.2), at(0.2)).is_empty());
@@ -486,7 +486,9 @@ fn a_crash_report_round_trips_with_the_wire_keys() {
     let changes = assembler().ingest(history("NEW", CrashProcessRole::System), t0());
     let report = created(&changes);
     let json = serde_json::to_value(report).unwrap();
-    for key in ["deviceId", "applicationId", "processName", "processRole", "occurredAt", "crashedThread", "systemReportId"] {
+    for key in
+        ["deviceId", "applicationId", "processName", "processRole", "occurredAt", "crashedThread", "systemReportId"]
+    {
         assert!(json.get(key).is_some(), "{key}");
     }
     assert!(json.get("pendingReason").is_none());

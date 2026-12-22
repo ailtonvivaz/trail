@@ -100,7 +100,9 @@ impl TrailProgressReporter {
         let elapsed = self.0.elapsed();
         {
             let mut state = self.0.state();
-            state.stages.push(Stage { stage: stage.to_owned(), total_seconds: total_seconds.map(|total| elapsed + total) });
+            state
+                .stages
+                .push(Stage { stage: stage.to_owned(), total_seconds: total_seconds.map(|total| elapsed + total) });
             if state.ticker.is_none() {
                 let shared = Arc::downgrade(&self.0);
                 let heartbeat = self.0.heartbeat;

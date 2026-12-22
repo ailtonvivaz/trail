@@ -40,10 +40,7 @@ fn expo_recently_opened() {
 fn js_location_wins_and_a_host_alone_is_the_default_port() {
     let data = binary(dictionary([
         ("RCT_jsLocation", "192.0.2.4:8082".into()),
-        (
-            "expo.devlauncher.recentlyopenedapps",
-            dictionary([("http://x:8081", server("http://x:8081", 1))]),
-        ),
+        ("expo.devlauncher.recentlyopenedapps", dictionary([("http://x:8081", server("http://x:8081", 1))])),
     ]));
     assert_eq!(ReactNativeAppleDevServer::port(&data), Some(8082));
     let host_alone = binary(dictionary([("RCT_jsLocation", "192.0.2.4".into())]));

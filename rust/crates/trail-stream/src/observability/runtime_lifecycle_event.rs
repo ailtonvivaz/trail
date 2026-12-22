@@ -15,14 +15,8 @@ pub enum RuntimeSessionLifecyclePhase {
 }
 
 impl RuntimeSessionLifecyclePhase {
-    pub const ALL: [Self; 6] = [
-        Self::Vacant,
-        Self::Creating,
-        Self::Ready,
-        Self::Retiring,
-        Self::Quarantined,
-        Self::Closed,
-    ];
+    pub const ALL: [Self; 6] =
+        [Self::Vacant, Self::Creating, Self::Ready, Self::Retiring, Self::Quarantined, Self::Closed];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -43,10 +37,7 @@ impl RuntimeSessionLifecyclePhase {
 /// A lifecycle change with a closed vocabulary. Arbitrary labels never cross the logging boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RuntimeLifecycleTransition {
-    Session {
-        from: RuntimeSessionLifecyclePhase,
-        to: RuntimeSessionLifecyclePhase,
-    },
+    Session { from: RuntimeSessionLifecyclePhase, to: RuntimeSessionLifecyclePhase },
     LeaseAcquired,
     LeaseReleased,
     LeaseReleaseStale,
@@ -149,10 +140,7 @@ impl RuntimeLifecycleTerminalReason {
     /// a video it was recording is worth holding open. Not when somebody is stopping the device or
     /// Trail.
     pub fn leaves_device_to_continue(self) -> bool {
-        matches!(
-            self,
-            Self::RunnerUnavailable | Self::DeviceChanged | Self::Invalidated
-        )
+        matches!(self, Self::RunnerUnavailable | Self::DeviceChanged | Self::Invalidated)
     }
 }
 
@@ -183,12 +171,7 @@ pub struct RuntimeLifecycleTerminal {
 
 impl RuntimeLifecycleTerminal {
     pub fn new(reason: RuntimeLifecycleTerminalReason) -> Self {
-        Self {
-            reason,
-            error_code: None,
-            cause_codes: Vec::new(),
-            resource_absence_proven: None,
-        }
+        Self { reason, error_code: None, cause_codes: Vec::new(), resource_absence_proven: None }
     }
 }
 

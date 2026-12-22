@@ -107,10 +107,7 @@ async fn an_adb_in_a_platform_tools_folder_is_present_so_nothing_downloads_it() 
     assert_eq!(steps(&entry)[0], "download:emulator");
     assert_eq!(
         entry.components,
-        [
-            component("platform-tools", true, Some("37.0.1"), Some(path)),
-            component("emulator", false, None, None),
-        ]
+        [component("platform-tools", true, Some("37.0.1"), Some(path)), component("emulator", false, None, None),]
     );
     assert_eq!(entry.reason, Some(PlatformSetupReason::ToolsMissing));
     assert_eq!(license_ids(&entry), ["android-sdk-license", "android-sdk-arm-dbt-license"]);
@@ -123,10 +120,7 @@ async fn a_loose_adb_that_runs_is_used_as_is() {
     with_adb(&mut detector, loose());
     let entry = detect(&detector).await;
     assert!(!steps(&entry).iter().any(|step| step.ends_with(":platform-tools")));
-    assert_eq!(
-        entry.components[0],
-        component("platform-tools", true, None, Some("/usr/local/bin/adb".to_owned()))
-    );
+    assert_eq!(entry.components[0], component("platform-tools", true, None, Some("/usr/local/bin/adb".to_owned())));
 }
 
 #[tokio::test]
@@ -357,9 +351,11 @@ async fn without_the_manifest_the_plan_stays_with_unknown_sizes_and_known_licens
     let entry = detect(&fixture.detector(false, None)).await;
     assert_eq!(entry.reason, Some(PlatformSetupReason::ToolsMissing));
     assert_eq!(entry.plan.len(), 7);
-    assert!(entry.plan.iter().all(|step| {
-        step.download_bytes.is_none() && step.peak_disk_bytes.is_none() && step.blocked_by.is_none()
-    }));
+    assert!(
+        entry.plan.iter().all(|step| {
+            step.download_bytes.is_none() && step.peak_disk_bytes.is_none() && step.blocked_by.is_none()
+        })
+    );
     assert_eq!(license_ids(&entry), ["android-sdk-license", "android-sdk-arm-dbt-license"]);
 }
 

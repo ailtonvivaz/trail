@@ -18,13 +18,8 @@ pub const CONFIRMED_TOOLS: &[&str] = &[
 
 /// Tools in [`CONFIRMED_TOOLS`] whose effect is disruptive but not irreversible: the refusal says
 /// what happens instead of "cannot be undone".
-pub const REVERSIBLE_CONFIRMED_TOOLS: &[&str] = &[
-    "restart_adb_server",
-    "set_command_link",
-    "release_device",
-    "take_over_device",
-    "release_device_control",
-];
+pub const REVERSIBLE_CONFIRMED_TOOLS: &[&str] =
+    &["restart_adb_server", "set_command_link", "release_device", "take_over_device", "release_device_control"];
 
 /// Tools that confirm only some of their operations: the operation names that need the person's yes.
 /// Disruptive, not irreversible. None today: `release_device` and `take_over_device` are tools of
@@ -50,7 +45,8 @@ pub const DAEMON_CONFIRMED_TOOLS: &[&str] = &[
 /// elicitation, no physical-device guidance text.
 pub const SELF_CONFIRMED_TOOLS: &[&str] = &["start_platform_setup"];
 
-pub const DAEMON_CONFIRMATION_GUIDANCE: &str = " On a physical device a change may need the person's yes: ask the person first, and only then pass confirm: true.";
+pub const DAEMON_CONFIRMATION_GUIDANCE: &str =
+    " On a physical device a change may need the person's yes: ask the person first, and only then pass confirm: true.";
 
 pub const CONFIRM_ARGUMENT: &str = "confirm";
 pub const CONFIRMATION_REQUIRED_CODE: &str = "confirmation_required";
@@ -65,9 +61,7 @@ pub fn takes_confirm_argument(tool_name: &str) -> bool {
     CONFIRMED_TOOLS.contains(&tool_name)
         || DAEMON_CONFIRMED_TOOLS.contains(&tool_name)
         || SELF_CONFIRMED_TOOLS.contains(&tool_name)
-        || CONFIRMED_OPERATIONS
-            .iter()
-            .any(|(name, _)| *name == tool_name)
+        || CONFIRMED_OPERATIONS.iter().any(|(name, _)| *name == tool_name)
 }
 
 /// The schema with `property` added wherever it lists properties, at the root and in each branch.

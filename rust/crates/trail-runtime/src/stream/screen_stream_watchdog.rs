@@ -7,16 +7,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use trail_base::{OwnedTask, SharedClock};
 
 use super::{
-    FrameEvidence, ProbeVerdict, ScreenStreamStallAction, ScreenStreamStallPolicy,
-    ScreenStreamStallReason, ScreenStreamStallTiming,
+    FrameEvidence, ProbeVerdict, ScreenStreamStallAction, ScreenStreamStallPolicy, ScreenStreamStallReason,
+    ScreenStreamStallTiming,
 };
 
 /// The provider's cheap probe. A direct comparison returns its verdict; a probe whose answer
 /// arrives as frames (a keyframe request, a framebuffer re-read) returns `None` and the provider
 /// reports those frames through `note_frame`. A failing probe logs its own cause and returns
 /// `None`: an unanswered probe restarts the stream after the policy's timeout.
-pub type ScreenStreamProbe =
-    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Option<ProbeVerdict>> + Send>> + Send + Sync>;
+pub type ScreenStreamProbe = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Option<ProbeVerdict>> + Send>> + Send + Sync>;
 
 pub type ScreenStreamRestart = Arc<dyn Fn(ScreenStreamStallReason) + Send + Sync>;
 
@@ -65,10 +64,7 @@ impl Inner {
                     let Some(verdict) = probe.await else { return };
                     let Some(inner) = weak.upgrade() else { return };
                     let answered_at = inner.clock.now();
-                    inner
-                        .state()
-                        .policy
-                        .note_probe_verdict(verdict, answered_at);
+                    inner.state().policy.note_probe_verdict(verdict, answered_at);
                     inner.step();
                 });
                 let mut state = self.state();
@@ -117,12 +113,7 @@ impl ScreenStreamWatchdog {
             clock,
             probe,
             restart,
-            state: Mutex::new(State {
-                policy,
-                run: None,
-                probe_task: None,
-                stopped: false,
-            }),
+            state: Mutex::new(State { policy, run: None, probe_task: None, stopped: false }),
         }))
     }
 

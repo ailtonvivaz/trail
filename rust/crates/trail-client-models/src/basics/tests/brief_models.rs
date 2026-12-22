@@ -10,24 +10,13 @@ use trail_base::{DeviceEnvironment, DevicePlatform};
 use crate::*;
 
 fn metadata() -> ResponseMetadata {
-    ResponseMetadata {
-        protocol_version: TrailProtocolVersion::CURRENT,
-        correlation_id: "brief-test".to_owned(),
-    }
+    ResponseMetadata { protocol_version: TrailProtocolVersion::CURRENT, correlation_id: "brief-test".to_owned() }
 }
 
 fn geometry() -> ScreenGeometry {
     ScreenGeometry {
-        viewport_in_screen_points: ScreenRect {
-            x: 0.0,
-            y: 0.0,
-            width: 402.0,
-            height: 874.0,
-        },
-        pixel_size: Some(ScreenPixelSize {
-            width: 1206,
-            height: 2622,
-        }),
+        viewport_in_screen_points: ScreenRect { x: 0.0, y: 0.0, width: 402.0, height: 874.0 },
+        pixel_size: Some(ScreenPixelSize { width: 1206, height: 2622 }),
         scale: 3.0,
         orientation: ScreenOrientation::Portrait,
         device_physical_orientation: None,
@@ -50,12 +39,7 @@ fn element(index: i64, role: PerceptionRole, label: &str, heading: Option<bool>)
         title: None,
         value: None,
         placeholder: None,
-        frame_in_screen_points: ScreenRect {
-            x: 0.0,
-            y: index as f64 * 40.0,
-            width: 300.0,
-            height: 40.0,
-        },
+        frame_in_screen_points: ScreenRect { x: 0.0, y: index as f64 * 40.0, width: 300.0, height: 40.0 },
         enabled: true,
         focused: None,
         selected: None,
@@ -110,13 +94,7 @@ fn screen_json() -> Value {
 }
 
 fn reader(enabled: bool, reader: ScreenReaderKind) -> ScreenReaderState {
-    ScreenReaderState {
-        enabled,
-        reader,
-        variant: None,
-        installed_variants: None,
-        touch_reaches_reader: None,
-    }
+    ScreenReaderState { enabled, reader, variant: None, installed_variants: None, touch_reaches_reader: None }
 }
 
 fn synchronization(
@@ -274,10 +252,7 @@ fn a_reader_that_is_off_and_a_keyboard_that_is_down_leave_no_key() {
     let mut source = snapshot();
     source.screen_reader = Some(reader(false, ScreenReaderKind::TalkBack));
     source.keyboard_visible = Some(false);
-    encodes(
-        &ScreenBrief::new(&source, PerceptionFormat::Compact),
-        screen_json(),
-    );
+    encodes(&ScreenBrief::new(&source, PerceptionFormat::Compact), screen_json());
 }
 
 #[test]
@@ -311,30 +286,14 @@ fn an_action_with_a_wait_is_the_verdict_and_the_screen() {
 #[test]
 fn an_action_without_a_wait_is_only_the_verdict() {
     let verdict = json!({"outcome": "performed"});
-    encodes(
-        &ActionBrief::new(&receipt(None), PerceptionFormat::Compact),
-        verdict.clone(),
-    );
-    let dispatch = synchronization(
-        SynchronizationMode::Dispatch,
-        SynchronizationTerminal::Changed,
-        true,
-        None,
-    );
-    encodes(
-        &ActionBrief::new(&receipt(Some(dispatch)), PerceptionFormat::Compact),
-        verdict,
-    );
+    encodes(&ActionBrief::new(&receipt(None), PerceptionFormat::Compact), verdict.clone());
+    let dispatch = synchronization(SynchronizationMode::Dispatch, SynchronizationTerminal::Changed, true, None);
+    encodes(&ActionBrief::new(&receipt(Some(dispatch)), PerceptionFormat::Compact), verdict);
 }
 
 #[test]
 fn a_failed_wait_names_the_failure_and_does_not_claim_whether_the_screen_changed() {
-    let mut failed = synchronization(
-        SynchronizationMode::Change,
-        SynchronizationTerminal::Failed,
-        false,
-        None,
-    );
+    let mut failed = synchronization(SynchronizationMode::Change, SynchronizationTerminal::Failed, false, None);
     failed.failure_code = Some(TrailClientErrorCode::SessionStale);
     let brief = ActionBrief::new(&receipt(Some(failed)), PerceptionFormat::Compact);
     assert_eq!(brief.terminal, Some(SynchronizationTerminal::Failed));
@@ -344,24 +303,12 @@ fn a_failed_wait_names_the_failure_and_does_not_claim_whether_the_screen_changed
 
 #[test]
 fn match_field_scroll_and_element_state_appear_only_when_they_exist() {
-    let mut wait = synchronization(
-        SynchronizationMode::Change,
-        SynchronizationTerminal::Satisfied,
-        false,
-        None,
-    );
-    wait.element = Some(outcome(
-        ElementWaitUntil::Actionable,
-        true,
-        ElementWaitState::Actionable,
-    ));
+    let mut wait = synchronization(SynchronizationMode::Change, SynchronizationTerminal::Satisfied, false, None);
+    wait.element = Some(outcome(ElementWaitUntil::Actionable, true, ElementWaitState::Actionable));
     let mut source = receipt(Some(wait));
     source.resolution.as_mut().unwrap().matched_by = Some(ElementMatchKind::Tolerant);
-    source.typed_field = Some(TypedFieldReading {
-        value: Some("123.456.789-09".to_owned()),
-        secure: false,
-        clipped: false,
-    });
+    source.typed_field =
+        Some(TypedFieldReading { value: Some("123.456.789-09".to_owned()), secure: false, clipped: false });
     source.scroll = Some(ScrollOutcome {
         swipes: 2,
         direction: ScrollDirection::Down,
@@ -379,20 +326,9 @@ fn match_field_scroll_and_element_state_appear_only_when_they_exist() {
     round_trips(&brief);
 
     for (field, expected) in [
+        (TypedFieldReading { value: None, secure: true, clipped: false }, json!({"secure": true})),
         (
-            TypedFieldReading {
-                value: None,
-                secure: true,
-                clipped: false,
-            },
-            json!({"secure": true}),
-        ),
-        (
-            TypedFieldReading {
-                value: Some("ab…".to_owned()),
-                secure: false,
-                clipped: true,
-            },
+            TypedFieldReading { value: Some("ab…".to_owned()), secure: false, clipped: true },
             json!({"value": "ab…", "clipped": true}),
         ),
     ] {
@@ -407,42 +343,20 @@ fn match_field_scroll_and_element_state_appear_only_when_they_exist() {
 
 #[test]
 fn a_wait_is_the_terminal_whether_it_changed_and_the_screen() {
-    let settled = synchronization(
-        SynchronizationMode::Change,
-        SynchronizationTerminal::Settled,
-        false,
-        Some(snapshot()),
-    );
+    let settled =
+        synchronization(SynchronizationMode::Change, SynchronizationTerminal::Settled, false, Some(snapshot()));
     let brief = SynchronizationBrief::new(&settled, PerceptionFormat::Compact);
-    encodes(
-        &brief,
-        json!({"terminal": "settled", "changed": false, "screen": screen_json()}),
-    );
+    encodes(&brief, json!({"terminal": "settled", "changed": false, "screen": screen_json()}));
     round_trips(&brief);
-    let wait = SynchronizationWaitResult {
-        synchronization: settled,
-        metadata: metadata(),
-    };
-    assert_eq!(
-        SynchronizationBrief::of_wait(&wait, PerceptionFormat::Compact),
-        brief
-    );
+    let wait = SynchronizationWaitResult { synchronization: settled, metadata: metadata() };
+    assert_eq!(SynchronizationBrief::of_wait(&wait, PerceptionFormat::Compact), brief);
 }
 
 #[test]
 fn a_timed_out_element_wait_carries_failure_code_and_element_state() {
-    let mut wait = synchronization(
-        SynchronizationMode::Element,
-        SynchronizationTerminal::TimedOut,
-        false,
-        None,
-    );
+    let mut wait = synchronization(SynchronizationMode::Element, SynchronizationTerminal::TimedOut, false, None);
     wait.failure_code = Some(TrailClientErrorCode::Timeout);
-    wait.element = Some(outcome(
-        ElementWaitUntil::Appears,
-        false,
-        ElementWaitState::NotFound,
-    ));
+    wait.element = Some(outcome(ElementWaitUntil::Appears, false, ElementWaitState::NotFound));
     let brief = SynchronizationBrief::new(&wait, PerceptionFormat::Compact);
     encodes(
         &brief,
@@ -474,10 +388,7 @@ fn a_scroll_is_the_movement_and_the_screen_flat() {
     });
     result.terminal_snapshot = Some(snapshot());
     let brief = ScrollBrief::new(&result, PerceptionFormat::Compact);
-    encodes(
-        &brief,
-        json!({"swipes": 1, "direction": "down", "reachedEnd": false, "screen": screen_json()}),
-    );
+    encodes(&brief, json!({"swipes": 1, "direction": "down", "reachedEnd": false, "screen": screen_json()}));
     round_trips(&brief);
 }
 
@@ -489,11 +400,7 @@ fn a_scroll_with_a_target_adds_its_element_state() {
         container_id: None,
         reached_end: true,
     });
-    result.element = Some(outcome(
-        ElementWaitUntil::Appears,
-        true,
-        ElementWaitState::Present,
-    ));
+    result.element = Some(outcome(ElementWaitUntil::Appears, true, ElementWaitState::Present));
     encodes(
         &ScrollBrief::new(&result, PerceptionFormat::Compact),
         json!({"swipes": 3, "direction": "up", "reachedEnd": true,
@@ -503,10 +410,8 @@ fn a_scroll_with_a_target_adds_its_element_state() {
 
 #[test]
 fn a_device_is_a_reference_a_name_platform_environment_state_and_use() {
-    let brief = DeviceListBrief::new(
-        &list(vec![descriptor("6c72e7cf", DeviceObservedState::Stopped)]),
-        &BTreeMap::new(),
-    );
+    let brief =
+        DeviceListBrief::new(&list(vec![descriptor("6c72e7cf", DeviceObservedState::Stopped)]), &BTreeMap::new());
     encodes(
         &brief,
         json!({"devices": [{"ref": "6c72e7cf", "name": "Example Phone", "platform": "ios",
@@ -531,11 +436,7 @@ fn the_model_follows_the_name_unless_it_is_the_name() {
 fn use_lock_transport_and_reader_show_only_when_present() {
     let mut mine = descriptor("6c72e7cf", DeviceObservedState::Started);
     mine.screen_reader = Some(reader(true, ScreenReaderKind::VoiceOver));
-    mine.usage = Some(DeviceUsage {
-        state: DeviceUsageState::InUse,
-        requested: true,
-        ..DeviceUsage::free()
-    });
+    mine.usage = Some(DeviceUsage { state: DeviceUsageState::InUse, requested: true, ..DeviceUsage::free() });
     let mut theirs = descriptor("abcd1234", DeviceObservedState::Started);
     theirs.holder = Some(TrailDeviceHolder {
         process_id: 1,
@@ -564,10 +465,7 @@ fn use_lock_transport_and_reader_show_only_when_present() {
     let mut third = common("feed0001", "physical", "free");
     third["lock"] = json!("locked");
     third["transport"] = json!("wifi");
-    encodes(
-        &brief,
-        json!({"devices": [first, common("abcd1234", "simulator", "otherTrail"), third]}),
-    );
+    encodes(&brief, json!({"devices": [first, common("abcd1234", "simulator", "otherTrail"), third]}));
     round_trips(&brief);
 }
 
@@ -605,19 +503,13 @@ fn a_power_result_is_the_device_reference_and_its_state() {
         already_started: false,
         metadata: metadata(),
     };
-    encodes(
-        &DevicePowerBrief::from(&started),
-        json!({"device": "6c72e7cf", "state": "on"}),
-    );
+    encodes(&DevicePowerBrief::from(&started), json!({"device": "6c72e7cf", "state": "on"}));
     let stopped = DeviceStopReceipt {
         device: descriptor("6c72e7cf", DeviceObservedState::Stopped),
         already_stopped: false,
         metadata: metadata(),
     };
-    encodes(
-        &DevicePowerBrief::from(&stopped),
-        json!({"device": "6c72e7cf", "state": "off"}),
-    );
+    encodes(&DevicePowerBrief::from(&stopped), json!({"device": "6c72e7cf", "state": "off"}));
 }
 
 fn operation(operation: ApplicationOperation, app: Option<&str>) -> ApplicationOperationReceipt {
@@ -636,10 +528,7 @@ fn operation(operation: ApplicationOperation, app: Option<&str>) -> ApplicationO
 #[test]
 fn an_application_operation_is_the_operation_the_app_and_completed() {
     let brief = ApplicationBrief::from(&operation(ApplicationOperation::Launch, Some("com.x")));
-    encodes(
-        &brief,
-        json!({"operation": "launch", "app": "com.x", "completed": true}),
-    );
+    encodes(&brief, json!({"operation": "launch", "app": "com.x", "completed": true}));
     round_trips(&brief);
     encodes(
         &ApplicationBrief::from(&operation(ApplicationOperation::OpenUrl, None)),
@@ -673,16 +562,10 @@ fn the_front_application_shows_visible_only_on_a_split_screen() {
     };
     let single = json!({"deviceId": "ios-simulator:1", "selectedApplicationId": "com.x",
                         "app": "com.x", "surface": "application"});
-    encodes(
-        &ApplicationFrontBrief::from(&context(&["com.x"])),
-        single.clone(),
-    );
+    encodes(&ApplicationFrontBrief::from(&context(&["com.x"])), single.clone());
     let mut split = single;
     split["visible"] = json!(["com.x", "com.y"]);
-    encodes(
-        &ApplicationFrontBrief::from(&context(&["com.x", "com.y"])),
-        split,
-    );
+    encodes(&ApplicationFrontBrief::from(&context(&["com.x", "com.y"])), split);
 }
 
 #[test]
@@ -742,9 +625,6 @@ fn screen_info_is_the_viewport_the_scale_and_the_orientation() {
     };
     let brief = ScreenInfoBrief::from(&info);
     // Integral numbers print without a fraction.
-    assert_eq!(
-        serde_json::to_string(&brief).unwrap(),
-        r#"{"viewport":[402,874],"scale":3,"orientation":"portrait"}"#
-    );
+    assert_eq!(serde_json::to_string(&brief).unwrap(), r#"{"viewport":[402,874],"scale":3,"orientation":"portrait"}"#);
     round_trips(&brief);
 }

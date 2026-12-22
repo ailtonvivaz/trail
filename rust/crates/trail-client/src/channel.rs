@@ -181,10 +181,9 @@ impl ChannelSocket for SystemChannelSocket {
         };
         match with_runtime_deadline(deadline, self.clock.clone(), closing).await {
             RuntimeDeadlineOutcome::Completed(Ok(())) => {}
-            RuntimeDeadlineOutcome::Completed(Err(error)) => LOG.debug(
-                "The close frame was not sent.",
-                &[("cause", LogValue::private(&error.to_string()))],
-            ),
+            RuntimeDeadlineOutcome::Completed(Err(error)) => {
+                LOG.debug("The close frame was not sent.", &[("cause", LogValue::private(&error.to_string()))])
+            }
             RuntimeDeadlineOutcome::TimedOut => LOG.debug("The close frame timed out.", &[]),
         }
     }

@@ -80,8 +80,12 @@ impl<K: Eq + Hash + Clone + Send + 'static> ChangeSignal<K> {
     }
 
     fn send(&self, wants: impl Fn(&Observer<K>) -> bool) {
-        let targets: Vec<EventSender<()>> =
-            lock(&self.0).observers.values().filter(|observer| wants(observer)).map(|observer| observer.sender.clone()).collect();
+        let targets: Vec<EventSender<()>> = lock(&self.0)
+            .observers
+            .values()
+            .filter(|observer| wants(observer))
+            .map(|observer| observer.sender.clone())
+            .collect();
         for target in targets {
             target.send(());
         }

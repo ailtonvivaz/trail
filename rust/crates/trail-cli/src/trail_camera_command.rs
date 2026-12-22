@@ -34,9 +34,7 @@ arguments! {
 
 impl CameraPreviewCommand {
     pub fn command() -> Command {
-        Command::new("preview")
-            .about("Write the current injected Camera frame to a PNG or JPEG file.")
-            .parses::<Self>()
+        Command::new("preview").about("Write the current injected Camera frame to a PNG or JPEG file.").parses::<Self>()
     }
 }
 
@@ -49,9 +47,7 @@ arguments! {
 
 impl CameraCodesCommand {
     pub fn command() -> Command {
-        Command::new("codes")
-            .about("Read QR codes from the current injected Camera frame.")
-            .parses::<Self>()
+        Command::new("codes").about("Read QR codes from the current injected Camera frame.").parses::<Self>()
     }
 }
 
@@ -85,9 +81,7 @@ arguments! {
 
 impl CameraSetCommand {
     pub fn command() -> Command {
-        Command::new("set")
-            .about("Set an image, video or host webcam as the Camera source.")
-            .parses::<Self>()
+        Command::new("set").about("Set an image, video or host webcam as the Camera source.").parses::<Self>()
     }
 }
 
@@ -146,9 +140,7 @@ arguments! {
 
 impl CameraHealthCommand {
     pub fn command() -> Command {
-        Command::new("health")
-            .about("Check Camera producer and hook health.")
-            .parses::<Self>()
+        Command::new("health").about("Check Camera producer and hook health.").parses::<Self>()
     }
 }
 
@@ -161,9 +153,7 @@ arguments! {
 
 impl CameraRestartCommand {
     pub fn command() -> Command {
-        Command::new("restart")
-            .about("Restart the Camera producer while preserving source and hooks.")
-            .parses::<Self>()
+        Command::new("restart").about("Restart the Camera producer while preserving source and hooks.").parses::<Self>()
     }
 }
 
@@ -181,4 +171,3 @@ impl CameraReleaseCommand {
             .parses::<Self>()
     }
 }
-

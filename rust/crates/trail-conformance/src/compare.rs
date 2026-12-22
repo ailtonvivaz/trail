@@ -22,8 +22,10 @@ pub fn normalized(value: &Value) -> Value {
                 .iter()
                 .map(|(key, value)| {
                     // Opaque to a client, or the identity of one installation.
-                    let own = key.ends_with("MonotonicNanoseconds") || ["revision", "epoch", "fingerprint"].contains(&key.as_str());
-                    let value = if own && !value.is_null() { Value::String(format!("<{key}>")) } else { normalized(value) };
+                    let own = key.ends_with("MonotonicNanoseconds")
+                        || ["revision", "epoch", "fingerprint"].contains(&key.as_str());
+                    let value =
+                        if own && !value.is_null() { Value::String(format!("<{key}>")) } else { normalized(value) };
                     (key.clone(), value)
                 })
                 .collect(),

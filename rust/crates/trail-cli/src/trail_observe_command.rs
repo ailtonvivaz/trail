@@ -90,4 +90,3 @@ impl ObserveCommand {
             .parses::<Self>()
     }
 }
-

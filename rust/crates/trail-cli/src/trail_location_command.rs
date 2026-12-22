@@ -33,9 +33,7 @@ arguments! {
 
 impl LocationCommandSet {
     pub fn command() -> Command {
-        Command::new("set")
-            .about("Set a latitude and longitude on one device; ends a running trip.")
-            .parses::<Self>()
+        Command::new("set").about("Set a latitude and longitude on one device; ends a running trip.").parses::<Self>()
     }
 }
 
@@ -48,9 +46,7 @@ arguments! {
 
 impl LocationCommandClear {
     pub fn command() -> Command {
-        Command::new("clear")
-            .about("Clear the simulated location of one device.")
-            .parses::<Self>()
+        Command::new("clear").about("Clear the simulated location of one device.").parses::<Self>()
     }
 }
 
@@ -80,9 +76,7 @@ arguments! {
 
 impl LocationCommandSearch {
     pub fn command() -> Command {
-        Command::new("search")
-            .about("Find places by text, ranked near the device when one is named.")
-            .parses::<Self>()
+        Command::new("search").about("Find places by text, ranked near the device when one is named.").parses::<Self>()
     }
 }
 
@@ -94,9 +88,7 @@ arguments! {
 
 impl LocationCommandPlaces {
     pub fn command() -> Command {
-        Command::new("places")
-            .about("List the recent and pinned places.")
-            .parses::<Self>()
+        Command::new("places").about("List the recent and pinned places.").parses::<Self>()
     }
 }
 
@@ -127,9 +119,7 @@ arguments! {
 
 impl LocationCommandPlaceSave {
     pub fn command() -> Command {
-        Command::new("save")
-            .about("Save a place; with --id, update that place.")
-            .parses::<Self>()
+        Command::new("save").about("Save a place; with --id, update that place.").parses::<Self>()
     }
 }
 
@@ -157,9 +147,7 @@ arguments! {
 
 impl LocationCommandPlaceUnpin {
     pub fn command() -> Command {
-        Command::new("unpin")
-            .about("Unpin a place: it goes back to the recents and can be pruned.")
-            .parses::<Self>()
+        Command::new("unpin").about("Unpin a place: it goes back to the recents and can be pruned.").parses::<Self>()
     }
 }
 
@@ -172,9 +160,7 @@ arguments! {
 
 impl LocationCommandPlaceDelete {
     pub fn command() -> Command {
-        Command::new("delete")
-            .about("Delete a saved place.")
-            .parses::<Self>()
+        Command::new("delete").about("Delete a saved place.").parses::<Self>()
     }
 }
 
@@ -222,9 +208,7 @@ arguments! {
 
 impl LocationCommandTripStatus {
     pub fn command() -> Command {
-        Command::new("status")
-            .about("Read the trip of one device.")
-            .parses::<Self>()
+        Command::new("status").about("Read the trip of one device.").parses::<Self>()
     }
 }
 
@@ -253,9 +237,7 @@ arguments! {
 
 impl LocationCommandTripPause {
     pub fn command() -> Command {
-        Command::new("pause")
-            .about("Pause the trip of one device.")
-            .parses::<Self>()
+        Command::new("pause").about("Pause the trip of one device.").parses::<Self>()
     }
 }
 
@@ -268,9 +250,7 @@ arguments! {
 
 impl LocationCommandTripResume {
     pub fn command() -> Command {
-        Command::new("resume")
-            .about("Resume the paused trip of one device.")
-            .parses::<Self>()
+        Command::new("resume").about("Resume the paused trip of one device.").parses::<Self>()
     }
 }
 
@@ -283,9 +263,6 @@ arguments! {
 
 impl LocationCommandTripStop {
     pub fn command() -> Command {
-        Command::new("stop")
-            .about("Stop the trip of one device.")
-            .parses::<Self>()
+        Command::new("stop").about("Stop the trip of one device.").parses::<Self>()
     }
 }
-

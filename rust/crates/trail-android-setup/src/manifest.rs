@@ -619,7 +619,10 @@ impl AndroidRepositoryManifestCache {
     }
 
     /// Both XMLs parsed and merged.
-    pub async fn load_manifest(&self, force: bool) -> Result<AndroidRepositoryManifest, AndroidRepositoryManifestError> {
+    pub async fn load_manifest(
+        &self,
+        force: bool,
+    ) -> Result<AndroidRepositoryManifest, AndroidRepositoryManifestError> {
         let mut merged = AndroidRepositoryManifest::default();
         for source in [AndroidRepositorySource::REPOSITORY, AndroidRepositorySource::GOOGLE_APIS_SYSTEM_IMAGES] {
             let data = self.load(source, force).await?;

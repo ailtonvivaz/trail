@@ -73,10 +73,7 @@ pub struct ToolsetSettings {
 
 impl Default for ToolsetSettings {
     fn default() -> Self {
-        Self {
-            enabled: HashSet::from([DaemonToolset::Basic]),
-            unknown: BTreeSet::new(),
-        }
+        Self { enabled: HashSet::from([DaemonToolset::Basic]), unknown: BTreeSet::new() }
     }
 }
 
@@ -106,10 +103,7 @@ impl Serialize for ToolsetSettings {
 
 impl<'de> Deserialize<'de> for ToolsetSettings {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let mut settings = Self {
-            enabled: HashSet::new(),
-            unknown: BTreeSet::new(),
-        };
+        let mut settings = Self { enabled: HashSet::new(), unknown: BTreeSet::new() };
         for id in Document::deserialize(deserializer)?.enabled {
             match DaemonToolset::from_raw(&id) {
                 Some(toolset) => {
@@ -137,11 +131,7 @@ pub struct DaemonToolsetsStore {
 
 impl DaemonToolsetsStore {
     pub fn new(data_directory: &Path) -> Self {
-        Self {
-            file: data_directory.join("toolsets.json"),
-            signal: ChangeSignal::new(),
-            cached: Mutex::new(None),
-        }
+        Self { file: data_directory.join("toolsets.json"), signal: ChangeSignal::new(), cached: Mutex::new(None) }
     }
 
     fn cached(&self) -> MutexGuard<'_, Option<ToolsetSettings>> {
@@ -172,10 +162,7 @@ impl DaemonToolsetsStore {
         let before = self.current(&mut cached);
         // Ids a newer build stored stay as they are: this replacement only speaks for the ids it
         // knows.
-        let updated = ToolsetSettings {
-            enabled,
-            unknown: before.unknown.clone(),
-        };
+        let updated = ToolsetSettings { enabled, unknown: before.unknown.clone() };
         if updated == before {
             return Ok(updated);
         }
@@ -198,9 +185,7 @@ impl DaemonToolsetsStore {
         }
         let loaded = std::fs::read(&self.file)
             .map_err(|error| LogValue::error(&error))
-            .and_then(|data| {
-                serde_json::from_slice::<ToolsetSettings>(&data).map_err(|error| LogValue::error(&error))
-            });
+            .and_then(|data| serde_json::from_slice::<ToolsetSettings>(&data).map_err(|error| LogValue::error(&error)));
         match loaded {
             Ok(mut settings) => {
                 settings.enabled.insert(DaemonToolset::Basic);

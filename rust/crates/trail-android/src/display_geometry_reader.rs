@@ -22,8 +22,7 @@ use crate::single_display;
 
 macro_rules! pattern {
     ($name:ident, $text:literal) => {
-        static $name: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new($text).expect("a constant expression compiles"));
+        static $name: LazyLock<Regex> = LazyLock::new(|| Regex::new($text).expect("a constant expression compiles"));
     };
 }
 
@@ -148,11 +147,7 @@ fn default_display_line(output: &str) -> Option<&str> {
                 && first_match(&DISPLAY_ID, line).and_then(|groups| groups.first().copied()) == Some("0")
         })
         .collect();
-    candidates
-        .iter()
-        .find(|line| line.contains("mOverrideDisplayInfo="))
-        .or_else(|| candidates.first())
-        .copied()
+    candidates.iter().find(|line| line.contains("mOverrideDisplayInfo=")).or_else(|| candidates.first()).copied()
 }
 
 /// The default display's geometry from `dumpsys display`, or `None` when no `DisplayInfo` of
@@ -207,8 +202,7 @@ fn rotation(line: &str) -> Option<i64> {
 /// as it does for the display.
 pub fn geometry_from_window_manager(wm_size: &str, wm_density: &str) -> TrailResult<Option<ScreenGeometry>> {
     let size = first_match(&OVERRIDE_SIZE, wm_size).or_else(|| first_match(&PHYSICAL_SIZE, wm_size));
-    let density =
-        first_match(&OVERRIDE_DENSITY, wm_density).or_else(|| first_match(&PHYSICAL_DENSITY, wm_density));
+    let density = first_match(&OVERRIDE_DENSITY, wm_density).or_else(|| first_match(&PHYSICAL_DENSITY, wm_density));
     let parsed = |groups: &Option<Vec<&str>>, index: usize| {
         groups.as_ref().and_then(|groups| groups.get(index)?.parse::<i64>().ok())
     };

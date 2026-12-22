@@ -24,9 +24,7 @@ arguments! {
 
 impl ScreenInfoCommand {
     pub fn command() -> Command {
-        Command::new("info")
-            .about("Read the current screen geometry and orientation.")
-            .parses::<Self>()
+        Command::new("info").about("Read the current screen geometry and orientation.").parses::<Self>()
     }
 }
 
@@ -40,7 +38,9 @@ arguments! {
 impl ScreenProtectedCommand {
     pub fn command() -> Command {
         Command::new("protected")
-            .about("Say whether the screen is one the device keeps out of capture (black in screenshots and the stream).")
+            .about(
+                "Say whether the screen is one the device keeps out of capture (black in screenshots and the stream).",
+            )
             .parses::<Self>()
     }
 }
@@ -81,4 +81,3 @@ impl SnapshotCommand {
             .parses::<Self>()
     }
 }
-

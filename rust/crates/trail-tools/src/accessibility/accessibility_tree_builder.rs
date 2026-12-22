@@ -7,15 +7,14 @@
 use std::collections::{HashMap, HashSet};
 
 use trail_runtime::{
-    AgentPerceptionProjector, CoverageItem, CoverageRule, CoverageStructure, DeviceNamespace,
-    DevicePlatform, KeyboardCandidate, PerceptionOffscreenSide, Placement, ScreenRect,
+    AgentPerceptionProjector, CoverageItem, CoverageRule, CoverageStructure, DeviceNamespace, DevicePlatform,
+    KeyboardCandidate, PerceptionOffscreenSide, Placement, ScreenRect,
 };
 
 use super::{
-    AccessibilityElementRole, AccessibilityNode, AccessibilityNormalizedFrame,
-    AccessibilityScreenSize, AccessibilityTreeDetail, AccessibilityTreeDocument,
-    AccessibilityTreeElement, AccessibilityTreeFilterSummary, AccessibilityTreeLayer,
-    AccessibilityTreeOptions, AccessibilityTreePayload, IosAccessibilityTraitTable,
+    AccessibilityElementRole, AccessibilityNode, AccessibilityNormalizedFrame, AccessibilityScreenSize,
+    AccessibilityTreeDetail, AccessibilityTreeDocument, AccessibilityTreeElement, AccessibilityTreeFilterSummary,
+    AccessibilityTreeLayer, AccessibilityTreeOptions, AccessibilityTreePayload, IosAccessibilityTraitTable,
 };
 
 /// The processes that draw the system's chrome over an app: the status bar.
@@ -64,9 +63,7 @@ struct Walk<'a> {
 
 impl Walk<'_> {
     fn owner<'n>(&'n self, node: &'n AccessibilityNode) -> Option<&'n str> {
-        node.application_id
-            .as_deref()
-            .or(self.payload.application_id.as_deref())
+        node.application_id.as_deref().or(self.payload.application_id.as_deref())
     }
 
     fn is_excluded(&self, node: &AccessibilityNode) -> bool {
@@ -86,11 +83,8 @@ impl Walk<'_> {
         let payload = self.payload;
         let node = &payload.nodes[position];
         let child_indices = self.children_by_parent.get(&index).cloned();
-        let children: Vec<AccessibilityTreeElement> = child_indices
-            .unwrap_or_default()
-            .into_iter()
-            .flat_map(|child| self.emit(child))
-            .collect();
+        let children: Vec<AccessibilityTreeElement> =
+            child_indices.unwrap_or_default().into_iter().flat_map(|child| self.emit(child)).collect();
         if self.is_excluded(node) {
             self.excluded += 1;
             return children;
@@ -109,20 +103,13 @@ impl Walk<'_> {
         }
         self.emitted += 1;
         let node_owner = self.owner(node);
-        let application_id = if node_owner == payload.application_id.as_deref() {
-            None
-        } else {
-            node_owner.map(str::to_owned)
-        };
+        let application_id =
+            if node_owner == payload.application_id.as_deref() { None } else { node_owner.map(str::to_owned) };
         let traits = self.traits[position].clone();
         let role_description = if self.include_all {
             non_empty(node.role_description.as_deref())
         } else {
-            AccessibilityTreeBuilder::informative_role_description(
-                node.role_description.as_deref(),
-                role,
-                &traits,
-            )
+            AccessibilityTreeBuilder::informative_role_description(node.role_description.as_deref(), role, &traits)
         };
         vec![AccessibilityTreeElement {
             id: format!("e{}", node.index),
@@ -175,10 +162,7 @@ impl AccessibilityTreeBuilder {
         for node in nodes {
             match node.parent_index {
                 Some(parent) if position_by_index.contains_key(&parent) => {
-                    children_by_parent
-                        .entry(parent)
-                        .or_default()
-                        .push(node.index);
+                    children_by_parent.entry(parent).or_default().push(node.index);
                 }
                 _ => roots.push(node.index),
             }
@@ -194,10 +178,7 @@ impl AccessibilityTreeBuilder {
             position_by_index,
             children_by_parent,
             roles: nodes.iter().map(|node| Self::role(node, platform)).collect(),
-            traits: nodes
-                .iter()
-                .map(|node| Self::trait_names(node, include_all))
-                .collect(),
+            traits: nodes.iter().map(|node| Self::trait_names(node, include_all)).collect(),
             hidden: HashSet::new(),
             reading_order: HashMap::new(),
             covered_by: HashMap::new(),
@@ -217,26 +198,20 @@ impl AccessibilityTreeBuilder {
                 let Some(frame) = node.frame_in_screen_points else {
                     continue;
                 };
-                let offscreen = matches!(
-                    AgentPerceptionProjector::placement(&frame, &viewport),
-                    Placement::Offscreen(_)
-                );
+                let offscreen =
+                    matches!(AgentPerceptionProjector::placement(&frame, &viewport), Placement::Offscreen(_));
                 if offscreen
                     && walk
                         .children_by_parent
                         .get(&node.index)
-                        .is_none_or(|children| {
-                            children.iter().all(|child| offscreen_branch.contains(child))
-                        })
+                        .is_none_or(|children| children.iter().all(|child| offscreen_branch.contains(child)))
                 {
                     offscreen_branch.insert(node.index);
                 }
             }
         }
-        let offscreen_count = nodes
-            .iter()
-            .filter(|node| offscreen_branch.contains(&node.index) && !walk.is_excluded(node))
-            .count();
+        let offscreen_count =
+            nodes.iter().filter(|node| offscreen_branch.contains(&node.index) && !walk.is_excluded(node)).count();
 
         // A control drawn under another control at the point that would activate it (a button
         // under the tab bar or a navigation bar, a field under the keyboard) stays, and says what
@@ -246,8 +221,7 @@ impl AccessibilityTreeBuilder {
         // keyboard, never the key or suggestion that happens to sit on its point.
         let controls: Vec<bool> = (0..nodes.len())
             .map(|position| {
-                is_interactive(walk.roles[position])
-                    && !walk.traits[position].iter().any(|name| name == "disabled")
+                is_interactive(walk.roles[position]) && !walk.traits[position].iter().any(|name| name == "disabled")
             })
             .collect();
         let candidates: Vec<KeyboardCandidate> = nodes
@@ -255,19 +229,15 @@ impl AccessibilityTreeBuilder {
             .enumerate()
             .map(|(position, node)| {
                 let mut candidate = KeyboardCandidate::default();
-                candidate.parent = node
-                    .parent_index
-                    .and_then(|parent| walk.position_by_index.get(&parent).copied());
+                candidate.parent = node.parent_index.and_then(|parent| walk.position_by_index.get(&parent).copied());
                 candidate.is_keyboard = walk.roles[position] == AccessibilityElementRole::Keyboard;
                 candidate.is_key = walk.roles[position] == AccessibilityElementRole::Key;
                 candidate.is_window = walk.roles[position] == AccessibilityElementRole::Window;
-                candidate.is_known_control = AgentPerceptionProjector::is_known_keyboard_control(
-                    node.identifier.as_deref(),
-                );
+                candidate.is_known_control =
+                    AgentPerceptionProjector::is_known_keyboard_control(node.identifier.as_deref());
                 candidate.frame = node.frame_in_screen_points;
-                candidate.is_unnamed = [&node.label, &node.value, &node.identifier]
-                    .iter()
-                    .all(|text| is_blank(text.as_deref()));
+                candidate.is_unnamed =
+                    [&node.label, &node.value, &node.identifier].iter().all(|text| is_blank(text.as_deref()));
                 candidate
             })
             .collect();
@@ -287,28 +257,22 @@ impl AccessibilityTreeBuilder {
         let tab_parent: Vec<Option<usize>> = nodes
             .iter()
             .enumerate()
-            .map(|(position, node)| {
-                if walk.roles[position] == AccessibilityElementRole::Tab {
-                    node.parent_index
-                } else {
-                    None
-                }
-            })
+            .map(
+                |(position, node)| {
+                    if walk.roles[position] == AccessibilityElementRole::Tab { node.parent_index } else { None }
+                },
+            )
             .collect();
         let parents: Vec<Option<usize>> = nodes.iter().map(|node| node.parent_index).collect();
         let coverage_items = CoverageRule::joining_keyboard(
-            CoverageRule::marking_bars(
-                CoverageRule::joining_tab_bars(items, &tab_parent, &parents),
-                &viewport,
-            ),
+            CoverageRule::marking_bars(CoverageRule::joining_tab_bars(items, &tab_parent, &parents), &viewport),
             &keyboard,
         );
         let mut cover_positions: Vec<(usize, usize)> = Vec::new();
         let structure = CoverageStructure::new(&coverage_items);
         for (position, node) in nodes.iter().enumerate() {
             if controls[position]
-                && let Some(cover) =
-                    CoverageRule::covering_index(position, &coverage_items, &structure, None)
+                && let Some(cover) = CoverageRule::covering_index(position, &coverage_items, &structure, None)
             {
                 cover_positions.push((node.index, cover));
             }
@@ -332,9 +296,7 @@ impl AccessibilityTreeBuilder {
             let mut chrome_root: HashMap<usize, usize> = HashMap::new();
             let mut roots_with_controls: HashSet<usize> = HashSet::new();
             for (position, node) in nodes.iter().enumerate() {
-                let parent_root = node
-                    .parent_index
-                    .and_then(|parent| chrome_root.get(&parent).copied());
+                let parent_root = node.parent_index.and_then(|parent| chrome_root.get(&parent).copied());
                 let node_owner = walk.owner(node);
                 let is_chrome = node_owner != payload.application_id.as_deref()
                     && node_owner.is_some_and(|owner| SYSTEM_CHROME_OWNERS.contains(&owner));
@@ -369,12 +331,7 @@ impl AccessibilityTreeBuilder {
                     && !walk.is_excluded(node)
             })
             .count();
-        walk.hidden = offscreen_branch
-            .iter()
-            .chain(&keyboard_hidden)
-            .chain(&system_hidden)
-            .copied()
-            .collect();
+        walk.hidden = offscreen_branch.iter().chain(&keyboard_hidden).chain(&system_hidden).copied().collect();
 
         // A bar the lean tree collapses (an unnamed group around a title bar's controls) is named
         // by the first of its own elements the document keeps.
@@ -386,12 +343,7 @@ impl AccessibilityTreeBuilder {
                 let node = &nodes[candidate];
                 let role = walk.roles[candidate];
                 !walk.is_excluded(node)
-                    && !Self::is_empty_wrapper(
-                        node,
-                        role,
-                        Self::is_reading_stop(node, role, platform),
-                        platform,
-                    )
+                    && !Self::is_empty_wrapper(node, role, Self::is_reading_stop(node, role, platform), platform)
             };
             if shown(position) {
                 return position;
@@ -439,17 +391,13 @@ impl AccessibilityTreeBuilder {
         }
         walk.reading_order = reading_order;
 
-        let elements: Vec<AccessibilityTreeElement> =
-            roots.into_iter().flat_map(|root| walk.emit(root)).collect();
+        let elements: Vec<AccessibilityTreeElement> = roots.into_iter().flat_map(|root| walk.emit(root)).collect();
         AccessibilityTreeDocument {
             schema_version: AccessibilityTreeDocument::CURRENT_SCHEMA_VERSION,
             platform: platform.as_str().to_owned(),
             application_id: payload.application_id.clone(),
             detail: options.detail,
-            screen: AccessibilityScreenSize {
-                width: viewport.width,
-                height: viewport.height,
-            },
+            screen: AccessibilityScreenSize { width: viewport.width, height: viewport.height },
             observed_traits: Self::observed_traits(nodes, include_all),
             element_count: walk.emitted,
             collapsed_elements: positive(walk.collapsed),
@@ -457,18 +405,12 @@ impl AccessibilityTreeBuilder {
             keyboard_elements: positive(keyboard_count),
             system_elements: positive(system_count),
             layers: (!options.layers.is_empty()).then(|| {
-                AccessibilityTreeLayer::ALL
-                    .into_iter()
-                    .filter(|layer| options.layers.contains(layer))
-                    .collect()
+                AccessibilityTreeLayer::ALL.into_iter().filter(|layer| options.layers.contains(layer)).collect()
             }),
-            filter: options
-                .application_id
-                .as_ref()
-                .map(|application_id| AccessibilityTreeFilterSummary {
-                    application_id: application_id.clone(),
-                    excluded_elements: walk.excluded,
-                }),
+            filter: options.application_id.as_ref().map(|application_id| AccessibilityTreeFilterSummary {
+                application_id: application_id.clone(),
+                excluded_elements: walk.excluded,
+            }),
             truncation: payload.truncation_reason.clone(),
             geometry: include_all.then(|| payload.geometry.clone()),
             elements,
@@ -478,8 +420,7 @@ impl AccessibilityTreeBuilder {
     /// `left`, `right`, `above` or `below`, when the element's center lies past the viewport.
     pub fn offscreen_side(node: &AccessibilityNode, viewport: &ScreenRect) -> Option<String> {
         let frame = node.frame_in_screen_points?;
-        let Placement::Offscreen(side) = AgentPerceptionProjector::placement(&frame, viewport)
-        else {
+        let Placement::Offscreen(side) = AgentPerceptionProjector::placement(&frame, viewport) else {
             return None;
         };
         Some(
@@ -659,11 +600,7 @@ impl AccessibilityTreeBuilder {
         let Some(name) = name.filter(|name| !name.is_empty()) else {
             return Role::Other;
         };
-        let short = name
-            .split('.')
-            .rfind(|part| !part.is_empty())
-            .unwrap_or(name)
-            .to_lowercase();
+        let short = name.split('.').rfind(|part| !part.is_empty()).unwrap_or(name).to_lowercase();
         let has = |part: &str| short.contains(part);
         if has("radiobutton") {
             Role::RadioButton
@@ -703,14 +640,13 @@ impl AccessibilityTreeBuilder {
     pub fn native_role(node: &AccessibilityNode, platform: DevicePlatform) -> Option<String> {
         match platform {
             DevicePlatform::Ios => {
-                let parts: Vec<String> = [&node.role, &node.subrole]
-                    .into_iter()
-                    .filter_map(|part| non_empty(part.as_deref()))
-                    .collect();
+                let parts: Vec<String> =
+                    [&node.role, &node.subrole].into_iter().filter_map(|part| non_empty(part.as_deref())).collect();
                 (!parts.is_empty()).then(|| parts.join("/"))
             }
-            DevicePlatform::Android => non_empty(node.native_role.as_deref())
-                .or_else(|| non_empty(node.role.as_deref())),
+            DevicePlatform::Android => {
+                non_empty(node.native_role.as_deref()).or_else(|| non_empty(node.role.as_deref()))
+            }
         }
     }
 
@@ -719,11 +655,7 @@ impl AccessibilityTreeBuilder {
     /// Android: the Runner already projects TalkBack's focus tree (vendored focus rules), so every
     /// node is a stop. iOS: AXPTranslator vends containers too; VoiceOver stops at an element with
     /// something to say or an interactive role, never at the application, window or keyboard.
-    pub fn is_reading_stop(
-        node: &AccessibilityNode,
-        role: AccessibilityElementRole,
-        platform: DevicePlatform,
-    ) -> bool {
+    pub fn is_reading_stop(node: &AccessibilityNode, role: AccessibilityElementRole, platform: DevicePlatform) -> bool {
         use AccessibilityElementRole as Role;
         match platform {
             DevicePlatform::Android => true,
@@ -744,31 +676,15 @@ impl AccessibilityTreeBuilder {
         is_stop: bool,
         _platform: DevicePlatform,
     ) -> bool {
-        if !matches!(
-            role,
-            AccessibilityElementRole::Group | AccessibilityElementRole::Other
-        ) || is_stop
-        {
+        if !matches!(role, AccessibilityElementRole::Group | AccessibilityElementRole::Other) || is_stop {
             return false;
         }
         // The role description names the kind ("Grupo" in a localized UIKit list), not content.
-        let texts = [
-            &node.label,
-            &node.value,
-            &node.help,
-            &node.placeholder,
-            &node.identifier,
-        ];
-        texts
-            .iter()
-            .all(|text| non_empty(text.as_deref()).is_none())
-            && Self::trait_names(node, false).is_empty()
+        let texts = [&node.label, &node.value, &node.help, &node.placeholder, &node.identifier];
+        texts.iter().all(|text| non_empty(text.as_deref()).is_none()) && Self::trait_names(node, false).is_empty()
     }
 
-    pub fn normalized(
-        frame: &ScreenRect,
-        viewport: &ScreenRect,
-    ) -> Option<AccessibilityNormalizedFrame> {
+    pub fn normalized(frame: &ScreenRect, viewport: &ScreenRect) -> Option<AccessibilityNormalizedFrame> {
         if !(viewport.width > 0.0 && viewport.height > 0.0) {
             return None;
         }
@@ -795,11 +711,7 @@ impl AccessibilityTreeBuilder {
         traits: &[String],
     ) -> Option<String> {
         let value = non_empty(value)?;
-        let key: String = value
-            .to_lowercase()
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect();
+        let key: String = value.to_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
         let repeats = std::iter::once(role.as_str())
             .chain(traits.iter().map(String::as_str))
             .any(|known| known.to_lowercase() == key);
@@ -832,9 +744,7 @@ fn non_empty(value: Option<&str>) -> Option<String> {
 /// Nothing but horizontal white space.
 fn is_blank(value: Option<&str>) -> bool {
     value.is_none_or(|value| {
-        value
-            .chars()
-            .all(|c| c == '\t' || c == '\u{200B}' || (c.is_whitespace() && !is_line_break(c)))
+        value.chars().all(|c| c == '\t' || c == '\u{200B}' || (c.is_whitespace() && !is_line_break(c)))
     })
 }
 

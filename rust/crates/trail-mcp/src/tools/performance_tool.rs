@@ -9,8 +9,7 @@ pub(crate) fn sample_performance() -> Tool {
     Tool {
         name: "sample_performance".into(),
         title: "Sample Performance".into(),
-        description: "Captures one finite CPU and resident-memory sample for a selected process."
-            .into(),
+        description: "Captures one finite CPU and resident-memory sample for a selected process.".into(),
         input_schema: schema::root_object(
             &[
                 ("applicationId", schema::string()),
@@ -68,10 +67,7 @@ pub(crate) fn sample_performance() -> Tool {
                                     &[
                                         ("observedStallMilliseconds", schema::number()),
                                         ("reasonCode", schema::string()),
-                                        (
-                                            "state",
-                                            schema::enumeration(&["responsive", "stale", "hung"]),
-                                        ),
+                                        ("state", schema::enumeration(&["responsive", "stale", "hung"])),
                                     ],
                                     &["state"],
                                 ),
@@ -84,21 +80,12 @@ pub(crate) fn sample_performance() -> Tool {
                                         ("graphicsBytes", schema::integer_range(Some(0), None)),
                                         ("javaHeapBytes", schema::integer_range(Some(0), None)),
                                         ("nativeHeapBytes", schema::integer_range(Some(0), None)),
-                                        (
-                                            "peakPhysicalFootprintBytes",
-                                            schema::integer_range(Some(0), None),
-                                        ),
-                                        (
-                                            "physicalFootprintBytes",
-                                            schema::integer_range(Some(0), None),
-                                        ),
+                                        ("peakPhysicalFootprintBytes", schema::integer_range(Some(0), None)),
+                                        ("physicalFootprintBytes", schema::integer_range(Some(0), None)),
                                         ("stackBytes", schema::integer_range(Some(0), None)),
                                         ("systemBytes", schema::integer_range(Some(0), None)),
                                         ("totalPSSBytes", schema::integer_range(Some(0), None)),
-                                        (
-                                            "virtualMemoryBytes",
-                                            schema::integer_range(Some(0), None),
-                                        ),
+                                        ("virtualMemoryBytes", schema::integer_range(Some(0), None)),
                                         ("wiredMemoryBytes", schema::integer_range(Some(0), None)),
                                     ],
                                     &[],
@@ -135,15 +122,7 @@ pub(crate) fn sample_performance() -> Tool {
                 ("note", schema::string()),
                 ("selectedProcessId", schema::integer()),
                 ("sessionId", schema::string()),
-                (
-                    "targetSource",
-                    schema::enumeration(&[
-                        "explicit_process",
-                        "application",
-                        "foreground",
-                        "unresolved",
-                    ]),
-                ),
+                ("targetSource", schema::enumeration(&["explicit_process", "application", "foreground", "unresolved"])),
             ],
             &[
                 "deviceId",

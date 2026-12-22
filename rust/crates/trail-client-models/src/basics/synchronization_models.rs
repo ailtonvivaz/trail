@@ -3,10 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::support::{is_blank_scalar, is_control_scalar, trimmed};
-use super::{
-    ElementWaitOutcome, PerceptionSnapshot, ResponseMetadata, TrailClientError,
-    TrailClientErrorCode,
-};
+use super::{ElementWaitOutcome, PerceptionSnapshot, ResponseMetadata, TrailClientError, TrailClientErrorCode};
 
 crate::wire_enum! {
     SynchronizationMode {
@@ -130,8 +127,7 @@ impl CompletionOptions {
             timeout_milliseconds: SynchronizationLimits::DEFAULT_TIMEOUT_MILLISECONDS,
             poll_interval_milliseconds: SynchronizationLimits::DEFAULT_POLL_INTERVAL_MILLISECONDS,
             quiet_window_milliseconds: SynchronizationLimits::DEFAULT_QUIET_WINDOW_MILLISECONDS,
-            visual_difference_threshold_permille:
-                SynchronizationLimits::DEFAULT_VISUAL_DIFFERENCE_THRESHOLD_PERMILLE,
+            visual_difference_threshold_permille: SynchronizationLimits::DEFAULT_VISUAL_DIFFERENCE_THRESHOLD_PERMILLE,
         }
     }
 }
@@ -150,37 +146,26 @@ impl InputCompletionPolicy {
         if let Some(application_id) = &application_id {
             validate_application_id(application_id)?;
         }
-        if timeout_milliseconds == 0
-            || timeout_milliseconds > SynchronizationLimits::MAXIMUM_TIMEOUT_MILLISECONDS
-        {
-            return Err(invalid(
-                "Synchronization timeout must be in 1...60000 milliseconds.",
-            ));
+        if timeout_milliseconds == 0 || timeout_milliseconds > SynchronizationLimits::MAXIMUM_TIMEOUT_MILLISECONDS {
+            return Err(invalid("Synchronization timeout must be in 1...60000 milliseconds."));
         }
         if poll_interval_milliseconds < SynchronizationLimits::MINIMUM_POLL_INTERVAL_MILLISECONDS
-            || poll_interval_milliseconds
-                > SynchronizationLimits::MAXIMUM_POLL_INTERVAL_MILLISECONDS
+            || poll_interval_milliseconds > SynchronizationLimits::MAXIMUM_POLL_INTERVAL_MILLISECONDS
             || poll_interval_milliseconds > timeout_milliseconds
         {
-            return Err(invalid(
-                "Synchronization poll interval is outside its bounded timeout.",
-            ));
+            return Err(invalid("Synchronization poll interval is outside its bounded timeout."));
         }
         if quiet_window_milliseconds == 0
             || quiet_window_milliseconds > SynchronizationLimits::MAXIMUM_QUIET_WINDOW_MILLISECONDS
             || quiet_window_milliseconds > timeout_milliseconds
         {
-            return Err(invalid(
-                "Synchronization quiet window is outside its bounded timeout.",
-            ));
+            return Err(invalid("Synchronization quiet window is outside its bounded timeout."));
         }
         if visual_difference_threshold_permille == 0
             || visual_difference_threshold_permille
                 > SynchronizationLimits::MAXIMUM_VISUAL_DIFFERENCE_THRESHOLD_PERMILLE
         {
-            return Err(invalid(
-                "Visual synchronization threshold must be in 1...1000 permille.",
-            ));
+            return Err(invalid("Visual synchronization threshold must be in 1...1000 permille."));
         }
         Ok(Self {
             mode,
@@ -216,9 +201,7 @@ fn validate_application_id(application_id: &str) -> Result<(), TrailClientError>
     if trimmed(application_id) != application_id
         || application_id.is_empty()
         || application_id.len() > 255
-        || application_id
-            .chars()
-            .any(|c| is_blank_scalar(c) || is_control_scalar(c))
+        || application_id.chars().any(|c| is_blank_scalar(c) || is_control_scalar(c))
     {
         return Err(invalid("The synchronization application ID is invalid."));
     }

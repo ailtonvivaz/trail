@@ -22,11 +22,7 @@ impl TypedFieldReading {
     pub const MAXIMUM_CHARACTERS: usize = 512;
 
     pub fn new(value: Option<String>, secure: bool, clipped: bool) -> Self {
-        Self {
-            value: value.filter(|_| !secure),
-            secure,
-            clipped: !secure && clipped,
-        }
+        Self { value: value.filter(|_| !secure), secure, clipped: !secure && clipped }
     }
 
     pub fn of(element: &PerceptionElement) -> Self {
@@ -45,10 +41,7 @@ impl TypedFieldReading {
     }
 
     /// Echo only the resolved editor from the completion's own post-action observation.
-    pub fn read(
-        field: &DirectedTextField,
-        synchronization: Option<&SynchronizationResult>,
-    ) -> Option<Self> {
+    pub fn read(field: &DirectedTextField, synchronization: Option<&SynchronizationResult>) -> Option<Self> {
         let snapshot = synchronization?.snapshot_after_settling()?;
         field.locate(snapshot).map(Self::of)
     }

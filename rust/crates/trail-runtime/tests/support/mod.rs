@@ -22,25 +22,15 @@ pub fn node(
     PlatformPerceptionNode::new(index, parent, role, platform_role, frame, true)
 }
 
-pub fn build(
-    application_id: &str,
-    geometry: ScreenGeometry,
-    nodes: Vec<PlatformPerceptionNode>,
-) -> PerceptionSnapshot {
-    build_observation(PlatformPerceptionObservation::new(
-        application_id,
-        geometry,
-        nodes,
-    ))
+pub fn build(application_id: &str, geometry: ScreenGeometry, nodes: Vec<PlatformPerceptionNode>) -> PerceptionSnapshot {
+    build_observation(PlatformPerceptionObservation::new(application_id, geometry, nodes))
 }
 
 pub fn build_observation(observation: PlatformPerceptionObservation) -> PerceptionSnapshot {
     try_build(observation).unwrap()
 }
 
-pub fn try_build(
-    observation: PlatformPerceptionObservation,
-) -> Result<PerceptionSnapshot, trail_base::TrailError> {
+pub fn try_build(observation: PlatformPerceptionObservation) -> Result<PerceptionSnapshot, trail_base::TrailError> {
     let request = PerceptionRequest::new(observation.application_id.clone())?;
     PerceptionSnapshotBuilder::build(observation, &request, provenance("snapshot", 1))
 }

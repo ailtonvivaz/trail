@@ -20,9 +20,7 @@ arguments! {
 
 impl NetworkFlowsCommand {
     pub fn command() -> Command {
-        Command::new("flows")
-            .about("List retained flows, read one flow, or report its body schemas.")
-            .parses::<Self>()
+        Command::new("flows").about("List retained flows, read one flow, or report its body schemas.").parses::<Self>()
     }
 }
 
@@ -41,9 +39,7 @@ arguments! {
 
 impl NetworkBodyCommand {
     pub fn command() -> Command {
-        Command::new("body")
-            .about("Read the retained request or response body of one flow.")
-            .parses::<Self>()
+        Command::new("body").about("Read the retained request or response body of one flow.").parses::<Self>()
     }
 }
 
@@ -59,9 +55,7 @@ arguments! {
 
 impl NetworkHARCommand {
     pub fn command() -> Command {
-        Command::new("har")
-            .about("Export the traffic as a HAR file.")
-            .parses::<Self>()
+        Command::new("har").about("Export the traffic as a HAR file.").parses::<Self>()
     }
 }
 
@@ -88,9 +82,7 @@ arguments! {
 
 impl NetworkConditionCommandStatus {
     pub fn command() -> Command {
-        Command::new("status")
-            .about("Read the network condition of a traffic.")
-            .parses::<Self>()
+        Command::new("status").about("Read the network condition of a traffic.").parses::<Self>()
     }
 }
 
@@ -108,9 +100,7 @@ arguments! {
 
 impl NetworkConditionCommandApply {
     pub fn command() -> Command {
-        Command::new("apply")
-            .about("Apply a preset profile or custom shaping to a traffic.")
-            .parses::<Self>()
+        Command::new("apply").about("Apply a preset profile or custom shaping to a traffic.").parses::<Self>()
     }
 }
 
@@ -123,9 +113,7 @@ arguments! {
 
 impl NetworkConditionCommandClear {
     pub fn command() -> Command {
-        Command::new("clear")
-            .about("Remove the network condition of a traffic.")
-            .parses::<Self>()
+        Command::new("clear").about("Remove the network condition of a traffic.").parses::<Self>()
     }
 }
 
@@ -138,9 +126,6 @@ arguments! {
 
 impl NetworkConditionCommandReconcile {
     pub fn command() -> Command {
-        Command::new("reconcile")
-            .about("Reapply the traffic's recorded network condition.")
-            .parses::<Self>()
+        Command::new("reconcile").about("Reapply the traffic's recorded network condition.").parses::<Self>()
     }
 }
-

@@ -2,9 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    ResponseMetadata, Timestamp, TrailClientError, TrailClientErrorCode, TrailErrorDetail,
-};
+use crate::{ResponseMetadata, Timestamp, TrailClientError, TrailClientErrorCode, TrailErrorDetail};
 use crate::{invalid_output, is_canonical_identifier, wire_metadata};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -19,18 +17,12 @@ pub struct LocationCoordinates {
 impl LocationCoordinates {
     pub fn new(latitude: f64, longitude: f64) -> Result<Self, TrailClientError> {
         validate_coordinates(latitude, longitude)?;
-        Ok(Self {
-            latitude,
-            longitude,
-        })
+        Ok(Self { latitude, longitude })
     }
 
     /// A point taken as reported, with no range check.
     pub(crate) fn as_reported(latitude: f64, longitude: f64) -> Self {
-        Self {
-            latitude,
-            longitude,
-        }
+        Self { latitude, longitude }
     }
 }
 
@@ -56,22 +48,14 @@ pub struct LocationMutationResult {
 
 fn validate_coordinates(latitude: f64, longitude: f64) -> Result<(), TrailClientError> {
     let invalid = |message: &str, field: &str| {
-        Err(
-            TrailClientError::new(TrailClientErrorCode::InvalidArgument, message)
-                .with_details(vec![TrailErrorDetail::new("field", field)]),
-        )
+        Err(TrailClientError::new(TrailClientErrorCode::InvalidArgument, message)
+            .with_details(vec![TrailErrorDetail::new("field", field)]))
     };
     if !(latitude.is_finite() && (-90.0..=90.0).contains(&latitude)) {
-        return invalid(
-            "Latitude must be finite and between -90 and 90 degrees.",
-            "latitude",
-        );
+        return invalid("Latitude must be finite and between -90 and 90 degrees.", "latitude");
     }
     if !(longitude.is_finite() && (-180.0..=180.0).contains(&longitude)) {
-        return invalid(
-            "Longitude must be finite and between -180 and 180 degrees.",
-            "longitude",
-        );
+        return invalid("Longitude must be finite and between -180 and 180 degrees.", "longitude");
     }
     Ok(())
 }
@@ -84,10 +68,7 @@ pub(crate) fn wire_timestamp(text: &str, field: &str) -> Result<Timestamp, Trail
 
 /// A request may name its device by a selector; every successful response carries the device's
 /// canonical identity.
-pub(crate) fn validate_resolved_device_id(
-    device_id: &str,
-    context: &str,
-) -> Result<(), TrailClientError> {
+pub(crate) fn validate_resolved_device_id(device_id: &str, context: &str) -> Result<(), TrailClientError> {
     if device_id.len() <= 1_024 && is_canonical_identifier(device_id) {
         return Ok(());
     }
@@ -100,10 +81,7 @@ pub(crate) fn validate_resolved_device_id(
 
 impl From<LocationCoordinates> for trail_api::LocationCoordinates {
     fn from(source: LocationCoordinates) -> Self {
-        Self {
-            latitude: source.latitude,
-            longitude: source.longitude,
-        }
+        Self { latitude: source.latitude, longitude: source.longitude }
     }
 }
 
@@ -111,9 +89,7 @@ impl TryFrom<trail_api::LocationMutationResponse> for LocationMutationResult {
     type Error = TrailClientError;
 
     fn try_from(source: trail_api::LocationMutationResponse) -> Result<Self, TrailClientError> {
-        let generation = u64::try_from(source.generation)
-            .ok()
-            .filter(|&generation| generation > 0);
+        let generation = u64::try_from(source.generation).ok().filter(|&generation| generation > 0);
         let mutation = match source.mutation {
             trail_api::LocationMutation::Set => LocationMutation::Set,
             trail_api::LocationMutation::Clear => LocationMutation::Clear,
@@ -127,9 +103,9 @@ impl TryFrom<trail_api::LocationMutationResponse> for LocationMutationResult {
         };
         let invalid_coordinates = || invalid_output("locationMutation.coordinates");
         let coordinates = match (source.latitude, source.longitude) {
-            (Some(latitude), Some(longitude)) if mutation == LocationMutation::Set => Some(
-                LocationCoordinates::new(latitude, longitude).map_err(|_| invalid_coordinates())?,
-            ),
+            (Some(latitude), Some(longitude)) if mutation == LocationMutation::Set => {
+                Some(LocationCoordinates::new(latitude, longitude).map_err(|_| invalid_coordinates())?)
+            }
             (None, None) if mutation == LocationMutation::Clear => None,
             _ => return Err(invalid_coordinates()),
         };
@@ -157,11 +133,9 @@ mod tests {
 
     #[test]
     fn coordinates_outside_the_globe_are_refused_by_field() {
-        for (latitude, longitude, field) in [
-            (90.1, 0.0, "latitude"),
-            (f64::NAN, 0.0, "latitude"),
-            (0.0, -180.1, "longitude"),
-        ] {
+        for (latitude, longitude, field) in
+            [(90.1, 0.0, "latitude"), (f64::NAN, 0.0, "latitude"), (0.0, -180.1, "longitude")]
+        {
             let error = LocationCoordinates::new(latitude, longitude).unwrap_err();
             assert_eq!(error.code, TrailClientErrorCode::InvalidArgument);
             assert_eq!(error.detail("field"), Some(field));
@@ -187,10 +161,9 @@ mod tests {
         let clear = response(trail_api::LocationMutation::Clear, None);
         let printed = serde_json::to_value(LocationMutationResult::try_from(clear).unwrap());
         assert!(printed.unwrap().get("coordinates").is_none());
-        for wrong in [
-            response(trail_api::LocationMutation::Clear, Some(1.0)),
-            response(trail_api::LocationMutation::Set, None),
-        ] {
+        for wrong in
+            [response(trail_api::LocationMutation::Clear, Some(1.0)), response(trail_api::LocationMutation::Set, None)]
+        {
             let error = LocationMutationResult::try_from(wrong).unwrap_err();
             assert_eq!(error.detail("field"), Some("locationMutation.coordinates"));
         }

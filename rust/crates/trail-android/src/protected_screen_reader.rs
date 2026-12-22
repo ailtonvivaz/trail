@@ -129,9 +129,7 @@ fn keyguard_without_secure_flag(
     if !windows.iter().any(|window| window.name == "NotificationShade" && window.is_visible) {
         return None;
     }
-    let lock_screen = |credential| {
-        Some(ProtectedScreen::new(ProtectedScreenKind::LockScreen, credential, None, false))
-    };
+    let lock_screen = |credential| Some(ProtectedScreen::new(ProtectedScreenKind::LockScreen, credential, None, false));
     if !device_locked(lock)? {
         return lock_screen(Some(ProtectedScreenCredential::Swipe));
     }

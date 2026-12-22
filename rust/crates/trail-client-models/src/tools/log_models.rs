@@ -3,10 +3,7 @@
 use serde::{Deserialize, Serialize};
 use trail_api as api;
 
-use crate::{
-    ResponseMetadata, SafeDiagnostic, Timestamp, TrailClientError, TrailClientErrorCode,
-    TrailErrorDetail,
-};
+use crate::{ResponseMetadata, SafeDiagnostic, Timestamp, TrailClientError, TrailClientErrorCode, TrailErrorDetail};
 use crate::{invalid_output, is_canonical_identifier, trimmed, wire_metadata};
 
 crate::wire_enum! {
@@ -169,13 +166,11 @@ impl LogBackfillContract {
         lookback_seconds: i64,
     ) -> Result<(), TrailClientError> {
         let out_of_range = |message: &str, field: &str, maximum: i64| {
-            TrailClientError::new(TrailClientErrorCode::InvalidArgument, message).with_details(
-                vec![
-                    TrailErrorDetail::new("field", field),
-                    TrailErrorDetail::new("minimum", "1"),
-                    TrailErrorDetail::new("maximum", maximum.to_string()),
-                ],
-            )
+            TrailClientError::new(TrailClientErrorCode::InvalidArgument, message).with_details(vec![
+                TrailErrorDetail::new("field", field),
+                TrailErrorDetail::new("minimum", "1"),
+                TrailErrorDetail::new("maximum", maximum.to_string()),
+            ])
         };
         if !(1..=Self::MAXIMUM_LIMIT).contains(&limit) {
             return Err(out_of_range(
@@ -193,21 +188,15 @@ impl LogBackfillContract {
         }
         if !Self::is_request_canonical(scope, application_id) {
             let message = match scope {
-                LogBackfillScope::Device => {
-                    "Device-scoped log backfill must not include an application identifier."
-                }
+                LogBackfillScope::Device => "Device-scoped log backfill must not include an application identifier.",
                 LogBackfillScope::Application => {
                     "Application-scoped log backfill requires a canonical bundle identifier."
                 }
             };
-            return Err(
-                TrailClientError::new(TrailClientErrorCode::InvalidArgument, message).with_details(
-                    vec![
-                        TrailErrorDetail::new("scope", scope.as_str()),
-                        TrailErrorDetail::new("field", "applicationId"),
-                    ],
-                ),
-            );
+            return Err(TrailClientError::new(TrailClientErrorCode::InvalidArgument, message).with_details(vec![
+                TrailErrorDetail::new("scope", scope.as_str()),
+                TrailErrorDetail::new("field", "applicationId"),
+            ]));
         }
         Ok(())
     }
@@ -232,9 +221,7 @@ impl LogBackfillContract {
         };
         first.is_ascii_alphanumeric()
             && (last.is_ascii_alphanumeric() || *last == b'_')
-            && bytes
-                .iter()
-                .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-' || *byte == b'_')
+            && bytes.iter().all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-' || *byte == b'_')
     }
 }
 
@@ -282,17 +269,12 @@ impl TryFrom<api::LogEntry> for LogEntry {
 
     fn try_from(source: api::LogEntry) -> Result<Self, TrailClientError> {
         type Limits = LogBackfillContract;
-        let bounded = |value: &Option<String>, maximum: usize| {
-            value.as_ref().is_none_or(|v| v.len() <= maximum)
-        };
+        let bounded = |value: &Option<String>, maximum: usize| value.as_ref().is_none_or(|v| v.len() <= maximum);
         let severity = LogSeverity::from_raw(source.severity.as_str()).filter(|_| {
             !source.raw.is_empty()
                 && source.raw.len() <= Limits::MAXIMUM_RAW_LINE_BYTES
                 && source.message.len() <= Limits::MAXIMUM_MESSAGE_BYTES
-                && bounded(
-                    &source.source_timestamp,
-                    Limits::MAXIMUM_SOURCE_TIMESTAMP_BYTES,
-                )
+                && bounded(&source.source_timestamp, Limits::MAXIMUM_SOURCE_TIMESTAMP_BYTES)
                 && bounded(&source.source_level, Limits::MAXIMUM_SOURCE_LEVEL_BYTES)
                 && bounded(&source.tag, Limits::MAXIMUM_TAG_BYTES)
                 && bounded(&source.process, Limits::MAXIMUM_PROCESS_BYTES)
@@ -328,19 +310,13 @@ impl TryFrom<api::LogEntry> for LogEntry {
 
 fn backfill_diagnostic(source: api::SafeDiagnostic) -> Result<SafeDiagnostic, TrailClientError> {
     let fields = source.fields.unwrap_or_default();
-    if source.code.is_empty()
-        || source.message.is_empty()
-        || fields.iter().any(|field| field.key.is_empty())
-    {
+    if source.code.is_empty() || source.message.is_empty() || fields.iter().any(|field| field.key.is_empty()) {
         return Err(invalid_output("logBackfill.diagnostic"));
     }
     Ok(SafeDiagnostic {
         code: source.code,
         message: source.message,
-        fields: fields
-            .into_iter()
-            .map(|field| TrailErrorDetail::new(field.key, field.value))
-            .collect(),
+        fields: fields.into_iter().map(|field| TrailErrorDetail::new(field.key, field.value)).collect(),
     })
 }
 
@@ -348,10 +324,7 @@ fn backfill_diagnostic(source: api::SafeDiagnostic) -> Result<SafeDiagnostic, Tr
 fn aggregate_raw_bytes_are_bounded(entries: &[api::LogEntry]) -> bool {
     entries
         .iter()
-        .try_fold(
-            LogBackfillContract::MAXIMUM_AGGREGATE_RAW_BYTES,
-            |left, entry| left.checked_sub(entry.raw.len()),
-        )
+        .try_fold(LogBackfillContract::MAXIMUM_AGGREGATE_RAW_BYTES, |left, entry| left.checked_sub(entry.raw.len()))
         .is_some()
 }
 
@@ -380,10 +353,8 @@ impl TryFrom<api::LogBackfillResponse> for LogBackfillResult {
         {
             return Err(invalid());
         }
-        let coverage_start = source
-            .coverage_start
-            .map(|text| Timestamp::parse(&text).ok_or_else(invalid))
-            .transpose()?;
+        let coverage_start =
+            source.coverage_start.map(|text| Timestamp::parse(&text).ok_or_else(invalid)).transpose()?;
         Ok(Self {
             device_id: source.device_id,
             session_id: source.session_id,
@@ -393,18 +364,10 @@ impl TryFrom<api::LogBackfillResponse> for LogBackfillResult {
             limit: source.limit,
             lookback_seconds: source.lookback_seconds,
             source: source.source.map(log_source),
-            entries: source
-                .entries
-                .into_iter()
-                .map(LogEntry::try_from)
-                .collect::<Result<_, _>>()?,
+            entries: source.entries.into_iter().map(LogEntry::try_from).collect::<Result<_, _>>()?,
             truncated: source.truncated,
             dropped_line_count: source.dropped_line_count,
-            diagnostics: source
-                .diagnostics
-                .into_iter()
-                .map(backfill_diagnostic)
-                .collect::<Result<_, _>>()?,
+            diagnostics: source.diagnostics.into_iter().map(backfill_diagnostic).collect::<Result<_, _>>()?,
             coverage_start,
             metadata: wire_metadata(source.metadata),
         })
@@ -463,39 +426,27 @@ mod tests {
     }
 
     fn read(value: Value) -> Result<LogBackfillResult, TrailClientError> {
-        LogBackfillResult::try_from(
-            serde_json::from_value::<api::LogBackfillResponse>(value).unwrap(),
-        )
+        LogBackfillResult::try_from(serde_json::from_value::<api::LogBackfillResponse>(value).unwrap())
     }
 
     #[test]
     fn a_backfill_maps_its_bounded_result() {
         let result = read(response()).unwrap();
-        assert_eq!(
-            (result.generation, result.limit, result.lookback_seconds),
-            (7, 17, 45)
-        );
+        assert_eq!((result.generation, result.limit, result.lookback_seconds), (7, 17, 45));
         assert_eq!(result.scope, LogBackfillScope::Application);
         assert_eq!(result.entries[0].severity, LogSeverity::Info);
         assert_eq!(result.entries[0].process_id, Some(103));
         assert_eq!(result.entries[0].source, LogSource::System);
         assert_eq!(result.diagnostics[0].code, "source_limited");
         assert_eq!(result.coverage_start, None);
-        assert!(
-            !serde_json::to_string(&result)
-                .unwrap()
-                .contains("coverageStart")
-        );
+        assert!(!serde_json::to_string(&result).unwrap().contains("coverageStart"));
     }
 
     #[test]
     fn a_backfill_keeps_coverage_start() {
         let mut value = response();
         value["coverageStart"] = json!("2026-08-02T12:00:00Z");
-        assert_eq!(
-            read(value).unwrap().coverage_start,
-            Timestamp::parse("2026-08-02T12:00:00Z")
-        );
+        assert_eq!(read(value).unwrap().coverage_start, Timestamp::parse("2026-08-02T12:00:00Z"));
     }
 
     #[test]
@@ -531,10 +482,7 @@ mod tests {
             with("diagnostics", Value::Array(vec![diagnostic(); 33])),
             with("truncated", json!(true)),
             with("droppedLineCount", json!(1)),
-            with(
-                "diagnostics",
-                json!([{"code": "", "message": "Missing code.", "fields": []}]),
-            ),
+            with("diagnostics", json!([{"code": "", "message": "Missing code.", "fields": []}])),
         ];
         for (index, corrupted) in corruptions.into_iter().enumerate() {
             let error = read(corrupted).expect_err(&format!("corruption {index}"));
@@ -553,19 +501,10 @@ mod tests {
         assert_eq!(check(Application, Some(APPLICATION), 2000, 300), Ok(()));
         assert_eq!(check(Device, None, 0, 1), Err("limit".into()));
         assert_eq!(check(Device, None, 1, 301), Err("lookbackSeconds".into()));
-        for bad in [
-            None,
-            Some("com..app"),
-            Some(" com.app"),
-            Some("com.-app"),
-            Some("com.app-"),
-        ] {
+        for bad in [None, Some("com..app"), Some(" com.app"), Some("com.-app"), Some("com.app-")] {
             assert_eq!(check(Application, bad, 1, 1), Err("applicationId".into()));
         }
-        assert_eq!(
-            check(Device, Some(APPLICATION), 1, 1),
-            Err("applicationId".into())
-        );
+        assert_eq!(check(Device, Some(APPLICATION), 1, 1), Err("applicationId".into()));
     }
 
     #[test]

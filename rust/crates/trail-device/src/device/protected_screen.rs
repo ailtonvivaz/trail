@@ -80,8 +80,7 @@ impl ProtectedScreen {
     /// protected screen the capture shows it (it is not `FLAG_SECURE`), and nothing is typed to leave
     /// it: Trail still never unlocks the device by itself.
     pub fn is_swipe_lock(&self) -> bool {
-        self.kind == ProtectedScreenKind::LockScreen
-            && self.credential == Some(ProtectedScreenCredential::Swipe)
+        self.kind == ProtectedScreenKind::LockScreen && self.credential == Some(ProtectedScreenCredential::Swipe)
     }
 }
 

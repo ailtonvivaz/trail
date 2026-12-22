@@ -162,7 +162,9 @@ impl AdbConnectOutcome {
 pub enum AdbDisconnectOutcome {
     Disconnected,
     /// `error: no such device '<address>'`, or any other text that is not `disconnected …`.
-    NotConnected { reason: String },
+    NotConnected {
+        reason: String,
+    },
 }
 
 impl AdbDisconnectOutcome {

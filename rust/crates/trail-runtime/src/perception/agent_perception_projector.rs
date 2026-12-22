@@ -11,9 +11,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::*;
-use crate::input::{
-    AgentTextClip, CoverageRule, ElementQueryResolver, KeyboardCandidate, positions_by_id,
-};
+use crate::input::{AgentTextClip, CoverageRule, ElementQueryResolver, KeyboardCandidate, positions_by_id};
 use crate::screen::{ScreenPoint, ScreenRect};
 use crate::text::{is_blank_scalar, non_blank, trimmed};
 
@@ -27,19 +25,11 @@ pub struct AgentPerceptionBudget {
 
 impl AgentPerceptionBudget {
     /// Panics when a limit leaves no room for anything: budgets are written in the source.
-    pub fn new(
-        maximum_elements: usize,
-        maximum_encoded_bytes: usize,
-        maximum_text_characters: usize,
-    ) -> Self {
+    pub fn new(maximum_elements: usize, maximum_encoded_bytes: usize, maximum_text_characters: usize) -> Self {
         assert!(maximum_elements > 0, "an element budget holds at least one");
         assert!(maximum_encoded_bytes > 0, "a byte budget is positive");
         assert!(maximum_text_characters > 1, "cut text keeps a character");
-        Self {
-            maximum_elements,
-            maximum_encoded_bytes,
-            maximum_text_characters,
-        }
+        Self { maximum_elements, maximum_encoded_bytes, maximum_text_characters }
     }
 }
 
@@ -87,16 +77,8 @@ pub enum Placement {
 /// `multi-touch.entry` at y 850-902 on an 874 pt screen, center y = 1.002).
 const ON_SCREEN_SLACK_POINTS: f64 = 0.5;
 
-const KEYBOARD_CONTROL_IDENTIFIERS: [&str; 8] = [
-    "shift",
-    "return",
-    "delete",
-    "dictation",
-    "emoji",
-    "space",
-    "more",
-    "globe",
-];
+const KEYBOARD_CONTROL_IDENTIFIERS: [&str; 8] =
+    ["shift", "return", "delete", "dictation", "emoji", "space", "more", "globe"];
 
 fn is_interactive(role: PerceptionRole) -> bool {
     use PerceptionRole::*;
@@ -147,9 +129,7 @@ impl AgentPerceptionProjector {
         let keeps_keyboard = self.layers.contains(&PerceptionLayer::Keyboard);
         let mut sides: HashMap<&str, PerceptionOffscreenSide> = HashMap::new();
         for element in &source.elements {
-            if !(is_useful(element)
-                && (keeps_keyboard || !keyboard.contains(element.element_id.as_str())))
-            {
+            if !(is_useful(element) && (keeps_keyboard || !keyboard.contains(element.element_id.as_str()))) {
                 continue;
             }
             match Self::placement(&element.frame_in_screen_points, &viewport) {
@@ -173,22 +153,14 @@ impl AgentPerceptionProjector {
             let covered_by = (!keyboard.contains(element.element_id.as_str()))
                 .then(|| covers.get(&element.element_id).cloned())
                 .flatten();
-            self.compact(
-                element,
-                index,
-                sides.get(element.element_id.as_str()).copied(),
-                covered_by,
-            )
+            self.compact(element, index, sides.get(element.element_id.as_str()).copied(), covered_by)
         };
         let hints = offscreen.hints();
 
         // One entry per distinct useful element, in document order.
         let mut seen = HashSet::new();
-        let distinct: Vec<&PerceptionElement> = on_screen
-            .iter()
-            .copied()
-            .filter(|e| seen.insert(deduplication_key(e)))
-            .collect();
+        let distinct: Vec<&PerceptionElement> =
+            on_screen.iter().copied().filter(|e| seen.insert(deduplication_key(e))).collect();
         // When everything fits nothing moves. When it does not, controls go in first and the rest
         // fills what is left, so a long run of repeated cells (a grid's 600 cells ahead of its
         // Continue button, measured on a production Android app) cannot push the screen's actions
@@ -220,23 +192,13 @@ impl AgentPerceptionProjector {
                 break;
             }
             spent += cost;
-            let insertion = chosen
-                .iter()
-                .position(|&c| c > position)
-                .unwrap_or(chosen.len());
+            let insertion = chosen.iter().position(|&c| c > position).unwrap_or(chosen.len());
             chosen.insert(insertion, position);
         }
-        let projected: Vec<PerceptionElement> = chosen
-            .iter()
-            .enumerate()
-            .map(|(index, &position)| shaped(distinct[position], index))
-            .collect();
+        let projected: Vec<PerceptionElement> =
+            chosen.iter().enumerate().map(|(index, &position)| shaped(distinct[position], index)).collect();
         // Every distinct useful element the budget left out.
-        let omitted = if causes.is_empty() {
-            0
-        } else {
-            distinct.len() - chosen.len()
-        };
+        let omitted = if causes.is_empty() { 0 } else { distinct.len() - chosen.len() };
         self.snapshot(source, projected, hints, keyboard_visible, omitted, &causes)
     }
 
@@ -262,11 +224,7 @@ impl AgentPerceptionProjector {
             device_id: source.device_id.clone(),
             application_id: source.application_id.clone(),
             geometry: source.geometry,
-            quality: if truncated {
-                PerceptionQuality::Truncated
-            } else {
-                PerceptionQuality::Complete
-            },
+            quality: if truncated { PerceptionQuality::Truncated } else { PerceptionQuality::Complete },
             truncated,
             truncation_reason: truncated.then(|| reasons.join(";")),
             omitted_element_count,
@@ -287,8 +245,7 @@ impl AgentPerceptionProjector {
     /// Spent first when the budget cannot hold everything: what the agent acts on, and the system
     /// surface that says whose controls follow.
     pub fn is_priority(element: &PerceptionElement) -> bool {
-        is_interactive(element.role)
-            || (element.role == PerceptionRole::Window && element.system_owner.is_some())
+        is_interactive(element.role) || (element.role == PerceptionRole::Window && element.system_owner.is_some())
     }
 
     fn compact(
@@ -308,8 +265,8 @@ impl AgentPerceptionProjector {
             }
             Some(text.into_owned())
         };
-        let platform_role = shown(Some(&source.platform_role), Field::PlatformRole)
-            .unwrap_or_else(|| source.platform_role.clone());
+        let platform_role =
+            shown(Some(&source.platform_role), Field::PlatformRole).unwrap_or_else(|| source.platform_role.clone());
         let label = shown(source.label.as_deref(), Field::Label);
         let title = shown(source.title.as_deref(), Field::Title);
         let value = shown(source.value.as_deref(), Field::Value);
@@ -340,10 +297,7 @@ impl AgentPerceptionProjector {
             heading: positive(source.heading),
             checkable: positive(source.checkable),
             checked: source.checked.filter(|_| source.checkable == Some(true)),
-            system_owner: source
-                .system_owner
-                .clone()
-                .filter(|_| source.role == PerceptionRole::Window),
+            system_owner: source.system_owner.clone().filter(|_| source.role == PerceptionRole::Window),
             scrollable: positive(source.scrollable),
             can_scroll_forward: source.can_scroll_forward.filter(|_| scrolls),
             can_scroll_backward: source.can_scroll_backward.filter(|_| scrolls),
@@ -359,16 +313,10 @@ impl AgentPerceptionProjector {
     /// a platform keeps in the tree, parked below the viewport, is not up. With no keyboard in the
     /// tree (Android draws it in its own window) the source's word stands.
     pub fn keyboard_visible(snapshot: &PerceptionSnapshot) -> Option<bool> {
-        Self::keyboard_visible_with(
-            snapshot,
-            &Self::system_keyboard_element_ids(&snapshot.elements),
-        )
+        Self::keyboard_visible_with(snapshot, &Self::system_keyboard_element_ids(&snapshot.elements))
     }
 
-    fn keyboard_visible_with(
-        snapshot: &PerceptionSnapshot,
-        keyboard: &HashSet<&str>,
-    ) -> Option<bool> {
+    fn keyboard_visible_with(snapshot: &PerceptionSnapshot, keyboard: &HashSet<&str>) -> Option<bool> {
         if keyboard.is_empty() {
             return snapshot.keyboard_visible;
         }
@@ -385,12 +333,7 @@ impl AgentPerceptionProjector {
     /// (globe, dictation): a known control identifier or anything from the keyboard's top down.
     pub fn system_keyboard_element_ids(elements: &[PerceptionElement]) -> HashSet<&str> {
         let members = Self::keyboard_members(elements);
-        elements
-            .iter()
-            .zip(members)
-            .filter(|(_, member)| *member)
-            .map(|(e, _)| e.element_id.as_str())
-            .collect()
+        elements.iter().zip(members).filter(|(_, member)| *member).map(|(e, _)| e.element_id.as_str()).collect()
     }
 
     /// `system_keyboard_element_ids` by position in `elements`.
@@ -399,16 +342,11 @@ impl AgentPerceptionProjector {
         let candidates: Vec<KeyboardCandidate> = elements
             .iter()
             .map(|element| KeyboardCandidate {
-                parent: element
-                    .parent_element_id
-                    .as_deref()
-                    .and_then(|id| positions.get(id).copied()),
+                parent: element.parent_element_id.as_deref().and_then(|id| positions.get(id).copied()),
                 is_keyboard: element.role == PerceptionRole::Keyboard,
                 is_key: element.role == PerceptionRole::Key,
                 is_window: element.role == PerceptionRole::Window,
-                is_known_control: Self::is_known_keyboard_control(
-                    element.accessibility_identifier.as_deref(),
-                ),
+                is_known_control: Self::is_known_keyboard_control(element.accessibility_identifier.as_deref()),
                 frame: Some(element.frame_in_screen_points),
                 is_unnamed: false,
             })
@@ -421,9 +359,7 @@ impl AgentPerceptionProjector {
     /// identifier, only a label in the device's language ("Next keyboard", "Próximo teclado"): it
     /// joins the keyboard by geometry instead.
     pub fn is_known_keyboard_control(identifier: Option<&str>) -> bool {
-        identifier.is_some_and(|i| {
-            KEYBOARD_CONTROL_IDENTIFIERS.contains(&trimmed(i).to_lowercase().as_str())
-        })
+        identifier.is_some_and(|i| KEYBOARD_CONTROL_IDENTIFIERS.contains(&trimmed(i).to_lowercase().as_str()))
     }
 
     /// On screen = the element's center inside the viewport (half a point of slack for rounding):
@@ -431,18 +367,10 @@ impl AgentPerceptionProjector {
     /// accessibility tree's `standard` detail and the tap's resolver all use it, so an element
     /// listed on screen is one the tap would touch on the screen.
     pub fn placement(frame: &ScreenRect, viewport: &ScreenRect) -> Placement {
-        if !(frame.width > 0.0
-            && frame.height > 0.0
-            && viewport.width > 0.0
-            && viewport.height > 0.0)
-        {
+        if !(frame.width > 0.0 && frame.height > 0.0 && viewport.width > 0.0 && viewport.height > 0.0) {
             return Placement::Unplaceable;
         }
-        place(
-            frame.x + frame.width / 2.0,
-            frame.y + frame.height / 2.0,
-            viewport,
-        )
+        place(frame.x + frame.width / 2.0, frame.y + frame.height / 2.0, viewport)
     }
 
     /// Where a touch point falls against the viewport, with the same slack.
@@ -453,15 +381,10 @@ impl AgentPerceptionProjector {
     /// The first non-blank text of the element; `including_identifier` lets a bare identifier count
     /// (an element worth listing), while hints only show what a person reads.
     pub fn best_text(element: &PerceptionElement, including_identifier: bool) -> Option<&str> {
-        [
-            &element.label,
-            &element.title,
-            &element.value,
-            &element.placeholder,
-        ]
-        .into_iter()
-        .chain(including_identifier.then_some(&element.accessibility_identifier))
-        .find_map(|v| v.as_deref().and_then(non_blank))
+        [&element.label, &element.title, &element.value, &element.placeholder]
+            .into_iter()
+            .chain(including_identifier.then_some(&element.accessibility_identifier))
+            .find_map(|v| v.as_deref().and_then(non_blank))
     }
 
     /// `stable-<64 hex>` as `stable-<16 hex>`, the canonical identity's prefix.
@@ -469,10 +392,7 @@ impl AgentPerceptionProjector {
         let Some(digest) = stable_id.strip_prefix("stable-") else {
             return stable_id.to_owned();
         };
-        let short: String = digest
-            .chars()
-            .take(Self::AGENT_STABLE_ID_HEX_DIGITS)
-            .collect();
+        let short: String = digest.chars().take(Self::AGENT_STABLE_ID_HEX_DIGITS).collect();
         format!("stable-{short}")
     }
 }
@@ -510,10 +430,8 @@ fn is_useful(element: &PerceptionElement) -> bool {
     if element.role == PerceptionRole::Window && element.system_owner.is_some() {
         return true;
     }
-    !matches!(
-        element.role,
-        PerceptionRole::Application | PerceptionRole::Window
-    ) && AgentPerceptionProjector::best_text(element, true).is_some()
+    !matches!(element.role, PerceptionRole::Application | PerceptionRole::Window)
+        && AgentPerceptionProjector::best_text(element, true).is_some()
 }
 
 fn deduplication_key(element: &PerceptionElement) -> String {
@@ -537,22 +455,14 @@ fn deduplication_key(element: &PerceptionElement) -> String {
 /// snapshot.
 fn rounded(frame: &ScreenRect) -> ScreenRect {
     let tenth = |value: f64| (value * 10.0).round() / 10.0;
-    ScreenRect::new(
-        tenth(frame.x),
-        tenth(frame.y),
-        tenth(frame.width),
-        tenth(frame.height),
-    )
-    .unwrap_or(*frame)
+    ScreenRect::new(tenth(frame.x), tenth(frame.y), tenth(frame.width), tenth(frame.height)).unwrap_or(*frame)
 }
 
 /// The encoded length as the budget counts it: JSON that also escapes `/` as `\/`, so every slash
 /// costs one byte more. An encoding failure would be a programming error (every field is a plain
 /// value); reporting the budget as exceeded keeps the projection bounded either way.
 fn encoded_size<T: Serialize>(value: &T) -> usize {
-    serde_json::to_vec(value).map_or(usize::MAX, |json| {
-        json.len() + json.iter().filter(|&&b| b == b'/').count()
-    })
+    serde_json::to_vec(value).map_or(usize::MAX, |json| json.len() + json.iter().filter(|&&b| b == b'/').count())
 }
 
 /// One element as the agent projection travels: short identity, and no `index`/`depth` (a flat,
@@ -565,8 +475,7 @@ fn wire_size(element: &PerceptionElement) -> usize {
     // Each dropped member takes its `"key":value` and one separator with it.
     let index = format!("\"index\":{},", element.index).len();
     let depth = format!("\"depth\":{},", element.depth).len();
-    let identity = element.stable_id.len()
-        - AgentPerceptionProjector::agent_stable_id(&element.stable_id).len();
+    let identity = element.stable_id.len() - AgentPerceptionProjector::agent_stable_id(&element.stable_id).len();
     full - index - depth - identity
 }
 
@@ -579,28 +488,18 @@ struct OffscreenCollector {
 
 impl OffscreenCollector {
     fn new(maximum_text_characters: usize) -> Self {
-        Self {
-            maximum_text_characters,
-            labels: HashMap::new(),
-            unlabeled: HashMap::new(),
-        }
+        Self { maximum_text_characters, labels: HashMap::new(), unlabeled: HashMap::new() }
     }
 
     fn add(&mut self, element: &PerceptionElement, side: PerceptionOffscreenSide) {
         // Icon fonts draw from the private-use areas: nothing a person reads.
-        let readable = |c: char| {
-            !crate::input::is_private_use(c) && !is_blank_scalar(c)
-        };
-        let Some(text) = AgentPerceptionProjector::best_text(element, false)
-            .filter(|t| t.chars().any(readable))
-        else {
+        let readable = |c: char| !crate::input::is_private_use(c) && !is_blank_scalar(c);
+        let Some(text) = AgentPerceptionProjector::best_text(element, false).filter(|t| t.chars().any(readable)) else {
             // An element with no readable text still counts: something is there to scroll to.
             *self.unlabeled.entry(side).or_default() += 1;
             return;
         };
-        let shown = AgentTextClip::clip(text, self.maximum_text_characters)
-            .0
-            .into_owned();
+        let shown = AgentTextClip::clip(text, self.maximum_text_characters).0.into_owned();
         let labels = self.labels.entry(side).or_default();
         if !labels.contains(&shown) {
             labels.push(shown);
@@ -615,11 +514,7 @@ impl OffscreenCollector {
                 let mut texts = self.labels.remove(&side).unwrap_or_default();
                 let count = texts.len() + self.unlabeled.get(&side).copied().unwrap_or(0);
                 texts.truncate(AgentPerceptionProjector::MAXIMUM_OFFSCREEN_LABELS);
-                (count > 0).then_some(PerceptionOffscreenHint {
-                    side,
-                    count,
-                    labels: texts,
-                })
+                (count > 0).then_some(PerceptionOffscreenHint { side, count, labels: texts })
             })
             .collect()
     }

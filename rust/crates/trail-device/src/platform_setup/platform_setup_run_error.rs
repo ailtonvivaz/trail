@@ -10,18 +10,12 @@ use crate::PlatformSetupFailureClass;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, thiserror::Error)]
 pub enum PlatformSetupRunError {
     #[error("the platform setup step failed ({})", class.as_str())]
-    Failed {
-        class: PlatformSetupFailureClass,
-        detail: String,
-    },
+    Failed { class: PlatformSetupFailureClass, detail: String },
 }
 
 impl PlatformSetupRunError {
     pub fn failed(class: PlatformSetupFailureClass, detail: impl Into<String>) -> Self {
-        Self::Failed {
-            class,
-            detail: detail.into(),
-        }
+        Self::Failed { class, detail: detail.into() }
     }
 
     pub fn failure_class(&self) -> PlatformSetupFailureClass {

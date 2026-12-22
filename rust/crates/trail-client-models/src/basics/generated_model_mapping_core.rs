@@ -5,32 +5,16 @@ use trail_base::{DeviceEnvironment, DevicePlatform};
 use super::*;
 
 /// Reads a wire enum as the model enum with the same value, or reports the field as invalid.
-pub(crate) fn mapped<T>(
-    raw: &str,
-    from_raw: impl Fn(&str) -> Option<T>,
-    field: &str,
-) -> Result<T, TrailClientError> {
+pub(crate) fn mapped<T>(raw: &str, from_raw: impl Fn(&str) -> Option<T>, field: &str) -> Result<T, TrailClientError> {
     from_raw(raw).ok_or_else(|| invalid_output(field))
 }
 
 fn platform(raw: &str, field: &str) -> Result<DevicePlatform, TrailClientError> {
-    mapped(
-        raw,
-        |raw| DevicePlatform::ALL.into_iter().find(|p| p.as_str() == raw),
-        field,
-    )
+    mapped(raw, |raw| DevicePlatform::ALL.into_iter().find(|p| p.as_str() == raw), field)
 }
 
 fn environment(raw: &str, field: &str) -> Result<DeviceEnvironment, TrailClientError> {
-    mapped(
-        raw,
-        |raw| {
-            DeviceEnvironment::ALL
-                .into_iter()
-                .find(|e| e.as_str() == raw)
-        },
-        field,
-    )
+    mapped(raw, |raw| DeviceEnvironment::ALL.into_iter().find(|e| e.as_str() == raw), field)
 }
 
 /// `UInt64(exactly:)`: `None` for a negative value.
@@ -54,8 +38,7 @@ impl TryFrom<trail_api::HealthResponse> for DaemonHealth {
                 .into_iter()
                 .map(|adapter| AdapterHealth {
                     adapter_id: adapter.adapter_id,
-                    status: AdapterStatus::from_raw(adapter.status.as_str())
-                        .unwrap_or(AdapterStatus::Unavailable),
+                    status: AdapterStatus::from_raw(adapter.status.as_str()).unwrap_or(AdapterStatus::Unavailable),
                     diagnostic: adapter.diagnostic.map(safe_diagnostic),
                 })
                 .collect(),
@@ -74,11 +57,7 @@ impl TryFrom<trail_api::HostPlatformSetup> for HostPlatformSetup {
         }
         Ok(Self {
             platform: platform(source.platform.as_str(), field)?,
-            reason: mapped(
-                source.reason.as_str(),
-                HostPlatformSetupReason::from_raw,
-                field,
-            )?,
+            reason: mapped(source.reason.as_str(), HostPlatformSetupReason::from_raw, field)?,
             adapter_id: source.adapter_id,
         })
     }
@@ -89,16 +68,8 @@ impl TryFrom<trail_api::DeviceListResponse> for DeviceList {
 
     fn try_from(source: trail_api::DeviceListResponse) -> Result<Self, Self::Error> {
         Ok(Self {
-            devices: source
-                .devices
-                .into_iter()
-                .map(DeviceDescriptor::try_from)
-                .collect::<Result<_, _>>()?,
-            diagnostics: source
-                .diagnostics
-                .into_iter()
-                .map(safe_diagnostic)
-                .collect(),
+            devices: source.devices.into_iter().map(DeviceDescriptor::try_from).collect::<Result<_, _>>()?,
+            diagnostics: source.diagnostics.into_iter().map(safe_diagnostic).collect(),
             not_configured: source
                 .not_configured
                 .unwrap_or_default()
@@ -193,10 +164,7 @@ impl TryFrom<trail_api::ScreenInfoResponse> for ScreenInfo {
 }
 
 pub(crate) fn is_canonical_fingerprint(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 impl TryFrom<trail_api::PerceptionSnapshotResponse> for PerceptionSnapshot {
@@ -219,15 +187,11 @@ impl TryFrom<trail_api::PerceptionSnapshotResponse> for PerceptionSnapshot {
         {
             return Err(invalid());
         }
-        let quality =
-            PerceptionQuality::from_raw(source.quality.as_str()).ok_or_else(invalid)?;
-        let projection =
-            PerceptionProjection::from_raw(source.projection.as_str()).ok_or_else(invalid)?;
+        let quality = PerceptionQuality::from_raw(source.quality.as_str()).ok_or_else(invalid)?;
+        let projection = PerceptionProjection::from_raw(source.projection.as_str()).ok_or_else(invalid)?;
 
         let quality_holds = match quality {
-            PerceptionQuality::Complete => {
-                !source.truncated && source.truncation_reason.is_none()
-            }
+            PerceptionQuality::Complete => !source.truncated && source.truncation_reason.is_none(),
             PerceptionQuality::Truncated => {
                 source.truncated
                     && source
@@ -260,24 +224,14 @@ impl TryFrom<trail_api::PerceptionSnapshotResponse> for PerceptionSnapshot {
             readiness: source
                 .readiness
                 .map(|readiness| {
-                    mapped(
-                        readiness.as_str(),
-                        PerceptionReadiness::from_raw,
-                        "perceptionSnapshot.readiness",
-                    )
+                    mapped(readiness.as_str(), PerceptionReadiness::from_raw, "perceptionSnapshot.readiness")
                 })
                 .transpose()?,
             elements,
             offscreen: perception_offscreen(source.offscreen, projection)?,
             presence: source
                 .presence
-                .map(|presence| {
-                    mapped(
-                        presence.as_str(),
-                        ApplicationPresence::from_raw,
-                        "perceptionSnapshot.presence",
-                    )
-                })
+                .map(|presence| mapped(presence.as_str(), ApplicationPresence::from_raw, "perceptionSnapshot.presence"))
                 .transpose()?,
             screen_reader: source.screen_reader.map(ScreenReaderState::from),
             session_id: source.session_id,
@@ -306,15 +260,10 @@ fn perception_offscreen(
         if wire.count < 1 || labels > 5 || labels > wire.count {
             return Err(invalid());
         }
-        hints.push(PerceptionOffscreenHint {
-            side,
-            count: wire.count,
-            labels: wire.labels,
-        });
+        hints.push(PerceptionOffscreenHint { side, count: wire.count, labels: wire.labels });
     }
     let sides: std::collections::BTreeSet<_> = hints.iter().map(|hint| hint.side).collect();
-    if projection != PerceptionProjection::Agent || hints.is_empty() || sides.len() != hints.len()
-    {
+    if projection != PerceptionProjection::Agent || hints.is_empty() || sides.len() != hints.len() {
         return Err(invalid());
     }
     Ok(Some(hints))
@@ -327,16 +276,10 @@ fn perception_element(
     preceding: &[PerceptionElement],
 ) -> Result<PerceptionElement, TrailClientError> {
     let expected = expected_index as i64;
-    let invalid = |suffix: &str| {
-        invalid_output(&format!(
-            "perceptionSnapshot.elements[{expected_index}]{suffix}"
-        ))
-    };
+    let invalid = |suffix: &str| invalid_output(&format!("perceptionSnapshot.elements[{expected_index}]{suffix}"));
     // An agent projection leaves out `index` and `depth`: its list is flat and renumbered, so
     // `elementId` says the position and depth is 0. A canonical tree carries both.
-    if projection != PerceptionProjection::Agent
-        && (source.index.is_none() || source.depth.is_none())
-    {
+    if projection != PerceptionProjection::Agent && (source.index.is_none() || source.depth.is_none()) {
         return Err(invalid(""));
     }
     let index = source.index.unwrap_or(expected);
@@ -361,9 +304,7 @@ fn perception_element(
         0
     } else if expected_index == 0 {
         if source.parent_element_id.is_some() {
-            return Err(invalid_output(
-                "perceptionSnapshot.elements[0].parentElementId",
-            ));
+            return Err(invalid_output("perceptionSnapshot.elements[0].parentElementId"));
         }
         0
     } else {
@@ -406,10 +347,8 @@ fn perception_element(
     let clipped_fields = match source.clipped_fields {
         None => None,
         Some(wire) => {
-            let fields: Vec<PerceptionClippedField> = wire
-                .iter()
-                .filter_map(|field| PerceptionClippedField::from_raw(field.as_str()))
-                .collect();
+            let fields: Vec<PerceptionClippedField> =
+                wire.iter().filter_map(|field| PerceptionClippedField::from_raw(field.as_str())).collect();
             let distinct: std::collections::BTreeSet<_> = fields.iter().collect();
             if projection != PerceptionProjection::Agent
                 || fields.is_empty()
@@ -447,21 +386,14 @@ fn perception_element(
         can_scroll_forward: source.can_scroll_forward,
         can_scroll_backward: source.can_scroll_backward,
         clipped_fields,
-        offscreen: source
-            .offscreen
-            .and_then(|side| PerceptionOffscreenSide::from_raw(side.as_str())),
+        offscreen: source.offscreen.and_then(|side| PerceptionOffscreenSide::from_raw(side.as_str())),
         covered_by: source.covered_by,
     })
 }
 
 /// A rectangle with finite, non-negative sides; `requires_area` refuses an empty one.
-pub(crate) fn screen_rect(
-    source: trail_api::ScreenRect,
-    requires_area: bool,
-) -> Result<ScreenRect, TrailClientError> {
-    let finite = [source.x, source.y, source.width, source.height]
-        .iter()
-        .all(|value| value.is_finite());
+pub(crate) fn screen_rect(source: trail_api::ScreenRect, requires_area: bool) -> Result<ScreenRect, TrailClientError> {
+    let finite = [source.x, source.y, source.width, source.height].iter().all(|value| value.is_finite());
     if !finite
         || source.width < 0.0
         || source.height < 0.0
@@ -469,12 +401,7 @@ pub(crate) fn screen_rect(
     {
         return Err(invalid_output("screenRect"));
     }
-    Ok(ScreenRect {
-        x: source.x,
-        y: source.y,
-        width: source.width,
-        height: source.height,
-    })
+    Ok(ScreenRect { x: source.x, y: source.y, width: source.width, height: source.height })
 }
 
 impl From<ScreenReaderExpectation> for trail_api::ScreenReaderExpectation {
@@ -492,21 +419,11 @@ impl TryFrom<trail_api::TypedFieldReading> for TypedFieldReading {
     fn try_from(source: trail_api::TypedFieldReading) -> Result<Self, Self::Error> {
         use unicode_segmentation::UnicodeSegmentation;
         // A secure field is never echoed; an echo never exceeds its bound.
-        let length = source
-            .value
-            .as_ref()
-            .map_or(0, |value| value.graphemes(true).count());
-        if (source.secure && source.value.is_some())
-            || length > 512
-            || (source.clipped && source.value.is_none())
-        {
+        let length = source.value.as_ref().map_or(0, |value| value.graphemes(true).count());
+        if (source.secure && source.value.is_some()) || length > 512 || (source.clipped && source.value.is_none()) {
             return Err(invalid_output("actionReceipt.typedField"));
         }
-        Ok(Self {
-            value: source.value,
-            secure: source.secure,
-            clipped: source.clipped,
-        })
+        Ok(Self { value: source.value, secure: source.secure, clipped: source.clipped })
     }
 }
 
@@ -541,10 +458,7 @@ impl TryFrom<trail_api::ScreenGeometry> for ScreenGeometry {
                 {
                     return Err(invalid_output("screenGeometry.scale"));
                 }
-                Some(ScreenPixelSize {
-                    width: size.width,
-                    height: size.height,
-                })
+                Some(ScreenPixelSize { width: size.width, height: size.height })
             }
         };
 
@@ -562,12 +476,7 @@ impl TryFrom<trail_api::ScreenGeometry> for ScreenGeometry {
         let corner_radii = source
             .corner_radii
             .map(|radii| {
-                let values = [
-                    radii.top_left,
-                    radii.top_right,
-                    radii.bottom_right,
-                    radii.bottom_left,
-                ];
+                let values = [radii.top_left, radii.top_right, radii.bottom_right, radii.bottom_left];
                 if !values.iter().all(|value| value.is_finite() && *value >= 0.0) {
                     return Err(invalid_output("screenGeometry.cornerRadii"));
                 }
@@ -666,9 +575,7 @@ impl TryFrom<trail_api::DeviceFoldState> for DeviceFoldState {
     fn try_from(source: trail_api::DeviceFoldState) -> Result<Self, Self::Error> {
         if source.panel_count <= 1
             || source.display_identifier < 0
-            || source
-                .hinge_angle_degrees
-                .is_some_and(|angle| !angle.is_finite())
+            || source.hinge_angle_degrees.is_some_and(|angle| !angle.is_finite())
         {
             return Err(invalid_output("deviceFold.state"));
         }
@@ -680,19 +587,11 @@ impl TryFrom<trail_api::DeviceFoldState> for DeviceFoldState {
             orientation: source
                 .orientation
                 .map(|orientation| {
-                    mapped(
-                        orientation.as_str(),
-                        DevicePhysicalOrientation::from_raw,
-                        "deviceFold.state.orientation",
-                    )
+                    mapped(orientation.as_str(), DevicePhysicalOrientation::from_raw, "deviceFold.state.orientation")
                 })
                 .transpose()?,
             pose: source.pose.map(DevicePose::from),
-            supported_poses: source
-                .supported_poses
-                .into_iter()
-                .map(DevicePose::from)
-                .collect(),
+            supported_poses: source.supported_poses.into_iter().map(DevicePose::from).collect(),
         })
     }
 }
@@ -713,12 +612,8 @@ impl TryFrom<trail_api::DeviceFoldResponse> for DeviceFoldResult {
     type Error = TrailClientError;
 
     fn try_from(source: trail_api::DeviceFoldResponse) -> Result<Self, Self::Error> {
-        let generation = session_identity(
-            &source.device_id,
-            &source.session_id,
-            source.generation,
-            "deviceFold.identity",
-        )?;
+        let generation =
+            session_identity(&source.device_id, &source.session_id, source.generation, "deviceFold.identity")?;
         Ok(Self {
             device_id: source.device_id,
             session_id: source.session_id,
@@ -733,18 +628,12 @@ impl TryFrom<trail_api::DeviceRotationLockResponse> for DeviceRotationLockResult
     type Error = TrailClientError;
 
     fn try_from(source: trail_api::DeviceRotationLockResponse) -> Result<Self, Self::Error> {
-        let generation = session_identity(
-            &source.device_id,
-            &source.session_id,
-            source.generation,
-            "deviceRotationLock.identity",
-        )?;
+        let generation =
+            session_identity(&source.device_id, &source.session_id, source.generation, "deviceRotationLock.identity")?;
         let state = source.state;
         // Locked turns exist exactly while the rotation is locked.
         if state.locked_turns.is_none() != state.automatic
-            || state
-                .locked_turns
-                .is_some_and(|turns| !(0..=3).contains(&turns))
+            || state.locked_turns.is_some_and(|turns| !(0..=3).contains(&turns))
         {
             return Err(invalid_output("deviceRotationLock.state"));
         }
@@ -767,12 +656,7 @@ impl TryFrom<trail_api::DeviceFoldChangeResponse> for DeviceFoldChangeResult {
 
     fn try_from(source: trail_api::DeviceFoldChangeResponse) -> Result<Self, Self::Error> {
         let field = "deviceFoldChange.identity";
-        let generation = session_identity(
-            &source.device_id,
-            &source.session_id,
-            source.generation,
-            field,
-        )?;
+        let generation = session_identity(&source.device_id, &source.session_id, source.generation, field)?;
         let sequence = positive(source.sequence)
             .filter(|_| source.duration_milliseconds >= 0)
             .ok_or_else(|| invalid_output(field))?;
@@ -802,10 +686,7 @@ impl TryFrom<trail_api::SessionSnapshot> for SessionSnapshot {
         }
         let idle_since = source
             .idle_since_monotonic_nanoseconds
-            .map(|idle| {
-                unsigned(idle)
-                    .ok_or_else(|| invalid_wire_integer("session.idleSinceMonotonicNanoseconds"))
-            })
+            .map(|idle| unsigned(idle).ok_or_else(|| invalid_wire_integer("session.idleSinceMonotonicNanoseconds")))
             .transpose()?;
         Ok(Self {
             device_id: source.device_id,
@@ -813,15 +694,9 @@ impl TryFrom<trail_api::SessionSnapshot> for SessionSnapshot {
             daemon_boot_id: source.daemon_boot_id,
             generation,
             boot_identity: source.boot_identity,
-            state: SessionState::from_raw(source.state.as_str())
-                .unwrap_or(SessionState::Quarantined),
-            readiness: SessionReadiness::from_raw(source.readiness.as_str())
-                .unwrap_or(SessionReadiness::Failed),
-            owners: source
-                .owners
-                .into_iter()
-                .map(SessionOwner::try_from)
-                .collect::<Result<_, _>>()?,
+            state: SessionState::from_raw(source.state.as_str()).unwrap_or(SessionState::Quarantined),
+            readiness: SessionReadiness::from_raw(source.readiness.as_str()).unwrap_or(SessionReadiness::Failed),
+            owners: source.owners.into_iter().map(SessionOwner::try_from).collect::<Result<_, _>>()?,
             claims: source
                 .claims
                 .into_iter()
@@ -832,13 +707,10 @@ impl TryFrom<trail_api::SessionSnapshot> for SessionSnapshot {
                 })
                 .collect(),
             refcount: source.refcount,
-            health: SessionHealth::from_raw(source.health.as_str())
-                .unwrap_or(SessionHealth::Unknown),
+            health: SessionHealth::from_raw(source.health.as_str()).unwrap_or(SessionHealth::Unknown),
             created_monotonic_nanoseconds: created_at,
             idle_since_monotonic_nanoseconds: idle_since,
-            last_failure: source
-                .last_failure
-                .and_then(|code| TrailClientErrorCode::from_raw(code.as_str())),
+            last_failure: source.last_failure.and_then(|code| TrailClientErrorCode::from_raw(code.as_str())),
             stale_release_count,
         })
     }
@@ -851,13 +723,11 @@ impl TryFrom<trail_api::SessionOwner> for SessionOwner {
         let invalid = || invalid_wire_integer("session.owner");
         Ok(Self {
             owner_id: source.owner_id,
-            client_kind: TrailClientKind::from_raw(source.client_kind.as_str())
-                .ok_or_else(invalid)?,
+            client_kind: TrailClientKind::from_raw(source.client_kind.as_str()).ok_or_else(invalid)?,
             client_instance_id: source.client_instance_id,
             operation: source.operation,
             correlation_id: source.correlation_id,
-            acquired_monotonic_nanoseconds: unsigned(source.acquired_monotonic_nanoseconds)
-                .ok_or_else(invalid)?,
+            acquired_monotonic_nanoseconds: unsigned(source.acquired_monotonic_nanoseconds).ok_or_else(invalid)?,
         })
     }
 }
@@ -867,8 +737,8 @@ impl TryFrom<trail_api::DeviceDescriptor> for DeviceDescriptor {
 
     fn try_from(source: trail_api::DeviceDescriptor) -> Result<Self, Self::Error> {
         let invalid = |_| invalid_wire_integer("device");
-        let observed_at = unsigned(source.observed_monotonic_nanoseconds)
-            .ok_or_else(|| invalid_wire_integer("device"))?;
+        let observed_at =
+            unsigned(source.observed_monotonic_nanoseconds).ok_or_else(|| invalid_wire_integer("device"))?;
         Ok(Self {
             platform: platform(source.platform.as_str(), "device").map_err(invalid)?,
             environment: environment(source.environment.as_str(), "device").map_err(invalid)?,
@@ -878,22 +748,15 @@ impl TryFrom<trail_api::DeviceDescriptor> for DeviceDescriptor {
                 .ok_or_else(|| invalid_wire_integer("device"))?,
             presence: source
                 .presence
-                .map(|presence| {
-                    mapped(presence.as_str(), DevicePresence::from_raw, "device").map_err(invalid)
-                })
+                .map(|presence| mapped(presence.as_str(), DevicePresence::from_raw, "device").map_err(invalid))
                 .transpose()?,
             last_transport: source
                 .last_transport
-                .map(|transport| {
-                    mapped(transport.as_str(), DeviceTransport::from_raw, "device")
-                        .map_err(invalid)
-                })
+                .map(|transport| mapped(transport.as_str(), DeviceTransport::from_raw, "device").map_err(invalid))
                 .transpose()?,
             display_state: source
                 .display_state
-                .map(|state| {
-                    mapped(state.as_str(), DeviceDisplayState::from_raw, "device").map_err(invalid)
-                })
+                .map(|state| mapped(state.as_str(), DeviceDisplayState::from_raw, "device").map_err(invalid))
                 .transpose()?,
             device_id: source.device_id,
             reference: source.reference,
@@ -905,10 +768,7 @@ impl TryFrom<trail_api::DeviceDescriptor> for DeviceDescriptor {
             boot_identity: source.boot_identity,
             diagnostic: source.diagnostic.map(safe_diagnostic),
             screen_reader: source.screen_reader.map(ScreenReaderState::from),
-            physical_connection: source
-                .physical_connection
-                .map(PhysicalDeviceConnection::try_from)
-                .transpose()?,
+            physical_connection: source.physical_connection.map(PhysicalDeviceConnection::try_from).transpose()?,
             observed_monotonic_nanoseconds: observed_at,
             holder: source.holder.map(TrailDeviceHolder::from),
             is_known: source.known.unwrap_or(false),
@@ -927,15 +787,9 @@ impl TryFrom<trail_api::PhysicalDeviceConnection> for PhysicalDeviceConnection {
             transports: source
                 .transports
                 .iter()
-                .map(|transport| {
-                    mapped(transport.as_str(), DeviceTransport::from_raw, field)
-                })
+                .map(|transport| mapped(transport.as_str(), DeviceTransport::from_raw, field))
                 .collect::<Result<_, _>>()?,
-            active_transport: mapped(
-                source.active_transport.as_str(),
-                DeviceTransport::from_raw,
-                field,
-            )?,
+            active_transport: mapped(source.active_transport.as_str(), DeviceTransport::from_raw, field)?,
             hardware_model: source.hardware_model,
             wireless_set_up: source.wireless_set_up,
             network_address: source.network_address,
@@ -950,9 +804,6 @@ impl TryFrom<trail_api::PhysicalDeviceConnectionResponse> for PhysicalDeviceConn
         if source.device_id.as_deref() == Some("") {
             return Err(invalid_output("physicalDeviceConnection.deviceId"));
         }
-        Ok(Self {
-            device_id: source.device_id,
-            metadata: wire_metadata(source.metadata),
-        })
+        Ok(Self { device_id: source.device_id, metadata: wire_metadata(source.metadata) })
     }
 }

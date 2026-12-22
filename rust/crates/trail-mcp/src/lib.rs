@@ -28,9 +28,7 @@ pub mod values;
 
 pub use catalog_report::TrailMcpCatalogReport;
 pub use publication::{ToolDefinition, ToolHandler};
-pub use selection::{
-    DEFAULT_MAXIMUM_CONCURRENT_TOOL_CALLS, TrailMcpToolSelection, TrailMcpToolSelectionError,
-};
+pub use selection::{DEFAULT_MAXIMUM_CONCURRENT_TOOL_CALLS, TrailMcpToolSelection, TrailMcpToolSelectionError};
 pub use server::{ServerOptions, TrailMcpServer};
 pub use tool::{Annotations, Tool};
 pub use values::TrailToolset;

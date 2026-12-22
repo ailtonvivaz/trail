@@ -7,9 +7,7 @@ use time::OffsetDateTime;
 use trail_api as api;
 
 use super::log_models::JavaScriptStackFrame;
-use crate::{
-    ResponseMetadata, Timestamp, TrailClientError, TrailClientErrorCode, TrailErrorDetail,
-};
+use crate::{ResponseMetadata, Timestamp, TrailClientError, TrailClientErrorCode, TrailErrorDetail};
 use crate::{invalid_output, wire_metadata};
 
 crate::wire_enum! {
@@ -194,18 +192,14 @@ impl CrashSummary {
     /// The first line to show: the message's first line, else exception and signal, as written.
     /// `None` when the crash carries neither (the caller says so in its own words).
     pub fn headline(&self) -> Option<String> {
-        if let Some(first) = self
-            .message
-            .as_deref()
-            .and_then(|message| message.split('\n').find(|line| !line.is_empty()))
+        if let Some(first) =
+            self.message.as_deref().and_then(|message| message.split('\n').find(|line| !line.is_empty()))
         {
             return Some(first.to_owned());
         }
         let exception = self.exception.as_ref()?;
-        let parts: Vec<&str> = [&exception.kind, &exception.signal]
-            .into_iter()
-            .filter_map(|part| part.as_deref())
-            .collect();
+        let parts: Vec<&str> =
+            [&exception.kind, &exception.signal].into_iter().filter_map(|part| part.as_deref()).collect();
         (!parts.is_empty()).then(|| parts.join(" "))
     }
 }
@@ -283,15 +277,13 @@ impl CrashListQuery {
             let span = Duration::try_from_secs_f64(value * unit).ok()?;
             now.checked_sub(time::Duration::try_from(span).ok()?)
         });
-        back.map(Timestamp)
-            .or_else(|| Timestamp::parse(text))
-            .ok_or_else(|| {
-                TrailClientError::new(
-                    TrailClientErrorCode::InvalidArgument,
-                    "since takes a duration (30s, 10m, 2h, 1d) or an ISO 8601 instant.",
-                )
-                .with_details(vec![TrailErrorDetail::new("since", text)])
-            })
+        back.map(Timestamp).or_else(|| Timestamp::parse(text)).ok_or_else(|| {
+            TrailClientError::new(
+                TrailClientErrorCode::InvalidArgument,
+                "since takes a duration (30s, 10m, 2h, 1d) or an ISO 8601 instant.",
+            )
+            .with_details(vec![TrailErrorDetail::new("since", text)])
+        })
     }
 }
 
@@ -327,11 +319,7 @@ pub struct CrashExportResult {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum CrashDeletion {
     Ids(Vec<String>),
-    Matching {
-        device_id: Option<String>,
-        application_id: Option<String>,
-        include_system: bool,
-    },
+    Matching { device_id: Option<String>, application_id: Option<String>, include_system: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -357,20 +345,13 @@ pub struct CrashChange {
 // --- Wire ---
 
 /// Reads a value of a set shared with the contract; an unknown one is a protocol error.
-fn crash_enum<T>(
-    raw: &str,
-    from_raw: fn(&str) -> Option<T>,
-    field: &str,
-) -> Result<T, TrailClientError> {
+fn crash_enum<T>(raw: &str, from_raw: fn(&str) -> Option<T>, field: &str) -> Result<T, TrailClientError> {
     from_raw(raw).ok_or_else(|| {
         TrailClientError::new(
             TrailClientErrorCode::ProtocolMismatch,
             "The daemon sent a crash value this client does not know.",
         )
-        .with_details(vec![
-            TrailErrorDetail::new("field", field),
-            TrailErrorDetail::new("value", raw),
-        ])
+        .with_details(vec![TrailErrorDetail::new("field", field), TrailErrorDetail::new("value", raw)])
     })
 }
 
@@ -410,10 +391,7 @@ fn frames(source: Vec<api::CrashFrame>) -> Vec<CrashFrame> {
 }
 
 fn application_info(source: api::CrashApplicationInfo) -> CrashApplicationInfo {
-    CrashApplicationInfo {
-        version: source.version,
-        build: source.build,
-    }
+    CrashApplicationInfo { version: source.version, build: source.build }
 }
 
 impl TryFrom<api::CrashSummary> for CrashSummary {
@@ -426,31 +404,13 @@ impl TryFrom<api::CrashSummary> for CrashSummary {
             application_id: source.application_id,
             process_name: source.process_name,
             process_id: source.pid,
-            process_role: crash_enum(
-                source.process_role.as_str(),
-                CrashProcessRole::from_raw,
-                "processRole",
-            )?,
-            discovery: crash_enum(
-                source.discovery.as_str(),
-                CrashDiscovery::from_raw,
-                "discovery",
-            )?,
+            process_role: crash_enum(source.process_role.as_str(), CrashProcessRole::from_raw, "processRole")?,
+            discovery: crash_enum(source.discovery.as_str(), CrashDiscovery::from_raw, "discovery")?,
             kind: crash_enum(source.kind.as_str(), CrashKind::from_raw, "kind")?,
-            completeness: crash_enum(
-                source.completeness.as_str(),
-                CrashCompleteness::from_raw,
-                "completeness",
-            )?,
+            completeness: crash_enum(source.completeness.as_str(), CrashCompleteness::from_raw, "completeness")?,
             pending_reason: source
                 .pending_reason
-                .map(|value| {
-                    crash_enum(
-                        value.as_str(),
-                        CrashPendingReason::from_raw,
-                        "pendingReason",
-                    )
-                })
+                .map(|value| crash_enum(value.as_str(), CrashPendingReason::from_raw, "pendingReason"))
                 .transpose()?,
             occurred_at: date(&source.occurred_at, "crash.occurredAt")?,
             exception: source.exception.map(Into::into),
@@ -463,11 +423,7 @@ impl TryFrom<api::CrashSummary> for CrashSummary {
 
 fn crash_source(source: api::CrashSource) -> Result<CrashSource, TrailClientError> {
     Ok(CrashSource {
-        kind: crash_enum(
-            source.kind.as_str(),
-            CrashSourceKind::from_raw,
-            "sources.kind",
-        )?,
+        kind: crash_enum(source.kind.as_str(), CrashSourceKind::from_raw, "sources.kind")?,
         reference: source.reference,
         file: source.file,
         excerpt: source.excerpt,
@@ -486,31 +442,13 @@ impl TryFrom<api::CrashReport> for CrashReport {
             application_id: source.application_id,
             process_name: source.process_name,
             process_id: source.pid,
-            process_role: crash_enum(
-                source.process_role.as_str(),
-                CrashProcessRole::from_raw,
-                "processRole",
-            )?,
-            discovery: crash_enum(
-                source.discovery.as_str(),
-                CrashDiscovery::from_raw,
-                "discovery",
-            )?,
+            process_role: crash_enum(source.process_role.as_str(), CrashProcessRole::from_raw, "processRole")?,
+            discovery: crash_enum(source.discovery.as_str(), CrashDiscovery::from_raw, "discovery")?,
             kind: crash_enum(source.kind.as_str(), CrashKind::from_raw, "kind")?,
-            completeness: crash_enum(
-                source.completeness.as_str(),
-                CrashCompleteness::from_raw,
-                "completeness",
-            )?,
+            completeness: crash_enum(source.completeness.as_str(), CrashCompleteness::from_raw, "completeness")?,
             pending_reason: source
                 .pending_reason
-                .map(|value| {
-                    crash_enum(
-                        value.as_str(),
-                        CrashPendingReason::from_raw,
-                        "pendingReason",
-                    )
-                })
+                .map(|value| crash_enum(value.as_str(), CrashPendingReason::from_raw, "pendingReason"))
                 .transpose()?,
             occurred_at: date(&source.occurred_at, "crash.occurredAt")?,
             exception: source.exception.map(Into::into),
@@ -522,17 +460,11 @@ impl TryFrom<api::CrashReport> for CrashReport {
                 frames: frames(thread.frames),
             }),
             exception_frames: source.exception_frames.map(frames),
-            javascript_frames: source
-                .javascript_frames
-                .map(|frames| frames.into_iter().map(Into::into).collect()),
+            javascript_frames: source.javascript_frames.map(|frames| frames.into_iter().map(Into::into).collect()),
             application: source.application.map(application_info),
             os_version: source.os_version,
             system_report_id: source.system_report_id,
-            sources: source
-                .sources
-                .into_iter()
-                .map(crash_source)
-                .collect::<Result<_, _>>()?,
+            sources: source.sources.into_iter().map(crash_source).collect::<Result<_, _>>()?,
         })
     }
 }
@@ -542,11 +474,7 @@ impl TryFrom<api::CrashListResponse> for CrashListResult {
 
     fn try_from(source: api::CrashListResponse) -> Result<Self, TrailClientError> {
         Ok(Self {
-            crashes: source
-                .crashes
-                .into_iter()
-                .map(CrashSummary::try_from)
-                .collect::<Result<_, _>>()?,
+            crashes: source.crashes.into_iter().map(CrashSummary::try_from).collect::<Result<_, _>>()?,
             metadata: wire_metadata(source.metadata),
         })
     }
@@ -582,10 +510,7 @@ impl TryFrom<api::CrashDeleteResponse> for CrashDeleteResult {
     type Error = TrailClientError;
 
     fn try_from(source: api::CrashDeleteResponse) -> Result<Self, TrailClientError> {
-        Ok(Self {
-            deleted: source.deleted,
-            metadata: wire_metadata(source.metadata),
-        })
+        Ok(Self { deleted: source.deleted, metadata: wire_metadata(source.metadata) })
     }
 }
 
@@ -613,21 +538,10 @@ impl From<CrashListQuery> for api::CrashListRequest {
 impl From<CrashDeletion> for api::CrashDeleteRequest {
     fn from(source: CrashDeletion) -> Self {
         match source {
-            CrashDeletion::Ids(ids) => Self {
-                crash_ids: Some(ids),
-                filter: None,
-            },
-            CrashDeletion::Matching {
-                device_id,
-                application_id,
-                include_system,
-            } => Self {
+            CrashDeletion::Ids(ids) => Self { crash_ids: Some(ids), filter: None },
+            CrashDeletion::Matching { device_id, application_id, include_system } => Self {
                 crash_ids: None,
-                filter: Some(api::CrashFilter {
-                    device_id,
-                    application_id,
-                    include_system: Some(include_system),
-                }),
+                filter: Some(api::CrashFilter { device_id, application_id, include_system: Some(include_system) }),
             },
         }
     }
@@ -658,16 +572,10 @@ mod tests {
         let summary = CrashSummary::try_from(wire).unwrap();
         assert_eq!(summary.kind, CrashKind::SwiftFatal);
         assert_eq!(summary.process_id, Some(42));
-        assert_eq!(
-            summary.pending_reason,
-            Some(CrashPendingReason::AwaitingSystemReport)
-        );
+        assert_eq!(summary.pending_reason, Some(CrashPendingReason::AwaitingSystemReport));
         assert_eq!(summary.occurred_at, occurred_at());
         assert_eq!(summary.headline().as_deref(), Some("Fatal error: boom"));
-        assert_eq!(
-            summary.frames[0].source_location().as_deref(),
-            Some("App.swift:9")
-        );
+        assert_eq!(summary.frames[0].source_location().as_deref(), Some("App.swift:9"));
         let written = serde_json::to_value(&summary).unwrap();
         assert_eq!(written["pid"], 42);
         assert_eq!(written["exception"]["type"], "EXC_BREAKPOINT");
@@ -696,14 +604,8 @@ mod tests {
     fn since_takes_a_duration_or_an_instant() {
         let now = occurred_at().0;
         let since = |text| CrashListQuery::since_parsing(text, now);
-        assert_eq!(
-            since("2h").unwrap(),
-            Timestamp::from_unix_seconds(1_800_000_000 - 7_200).unwrap()
-        );
-        assert_eq!(
-            since("1.5m").unwrap(),
-            Timestamp::from_unix_seconds(1_800_000_000 - 90).unwrap()
-        );
+        assert_eq!(since("2h").unwrap(), Timestamp::from_unix_seconds(1_800_000_000 - 7_200).unwrap());
+        assert_eq!(since("1.5m").unwrap(), Timestamp::from_unix_seconds(1_800_000_000 - 90).unwrap());
         assert_eq!(since("2027-01-15T08:00:00Z").unwrap(), occurred_at());
         for bad in ["", "h", "-1s", "infs", "5w", "yesterday"] {
             assert_eq!(since(bad).unwrap_err().detail("since"), Some(bad));
@@ -713,10 +615,7 @@ mod tests {
     #[test]
     fn a_deletion_names_ids_or_a_filter() {
         let ids = api::CrashDeleteRequest::from(CrashDeletion::Ids(vec!["a".into()]));
-        assert_eq!(
-            serde_json::to_value(ids).unwrap(),
-            json!({"crashIds": ["a"]})
-        );
+        assert_eq!(serde_json::to_value(ids).unwrap(), json!({"crashIds": ["a"]}));
         let matching = api::CrashDeleteRequest::from(CrashDeletion::Matching {
             device_id: None,
             application_id: Some("com.example.app".into()),

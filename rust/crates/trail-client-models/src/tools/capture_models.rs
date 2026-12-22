@@ -6,9 +6,7 @@ use serde::{Deserialize, Serialize};
 use trail_api as api;
 
 use crate::basics::{invalid_output, is_canonical_identifier, screen_rect, wire_metadata};
-use crate::{
-    ResponseMetadata, ScreenGeometry, ScreenPixelSize, ScreenRect, Timestamp, TrailClientError,
-};
+use crate::{ResponseMetadata, ScreenGeometry, ScreenPixelSize, ScreenRect, Timestamp, TrailClientError};
 
 crate::wire_enum! {
     /// What a Capture holds: one picture of the device or a recording of it.
@@ -55,10 +53,7 @@ pub struct CaptureImage {
     pub width: i64,
     pub height: i64,
     pub geometry: ScreenGeometry,
-    #[serde(
-        serialize_with = "crate::numbers",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(serialize_with = "crate::numbers", skip_serializing_if = "Option::is_none")]
     pub hinge_angle_degrees: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub view: Option<CaptureView>,
@@ -150,11 +145,7 @@ impl CaptureInterruption {
         let start = format!("{:.1} s", self.start_milliseconds as f64 / 1000.0);
         match self.duration_milliseconds {
             None => format!("ended early at {start} ({})", self.code),
-            Some(duration) => format!(
-                "no picture for {:.1} s at {start} ({})",
-                duration as f64 / 1000.0,
-                self.code
-            ),
+            Some(duration) => format!("no picture for {:.1} s at {start} ({})", duration as f64 / 1000.0, self.code),
         }
     }
 }
@@ -194,30 +185,18 @@ impl CaptureVideoSound {
     pub fn summary(&self) -> String {
         match self {
             Self::Recorded { track } => {
-                let recorded = format!(
-                    "recorded ({}, {:.1} s)",
-                    track.codec,
-                    track.duration_milliseconds as f64 / 1000.0
-                );
+                let recorded =
+                    format!("recorded ({}, {:.1} s)", track.codec, track.duration_milliseconds as f64 / 1000.0);
                 let Some(gaps) = track.gaps.as_ref().filter(|gaps| !gaps.is_empty()) else {
                     return recorded;
                 };
                 let intervals: Vec<String> = gaps
                     .iter()
                     .take(3)
-                    .map(|gap| {
-                        format!(
-                            "{} ms at {} ms",
-                            gap.duration_milliseconds, gap.start_milliseconds
-                        )
-                    })
+                    .map(|gap| format!("{} ms at {} ms", gap.duration_milliseconds, gap.start_milliseconds))
                     .collect();
                 let more = gaps.len() > intervals.len() || track.gaps_truncated == Some(true);
-                format!(
-                    "{recorded}, audio missing for {}{}",
-                    intervals.join(", "),
-                    if more { ", …" } else { "" }
-                )
+                format!("{recorded}, audio missing for {}{}", intervals.join(", "), if more { ", …" } else { "" })
             }
             Self::Off => "off".to_owned(),
             Self::Unavailable { reason } => format!("unavailable ({reason})"),
@@ -374,10 +353,7 @@ pub struct CaptureResult {
 
 impl CaptureResult {
     pub fn with_sound_advice(self, sound_advice: Vec<CaptureSoundAdvice>) -> Self {
-        Self {
-            sound_advice: (!sound_advice.is_empty()).then_some(sound_advice),
-            ..self
-        }
+        Self { sound_advice: (!sound_advice.is_empty()).then_some(sound_advice), ..self }
     }
 }
 
@@ -628,11 +604,7 @@ impl From<&CaptureReference> for api::CaptureReadRequest {
 impl CaptureExportOptions {
     /// The export request for `reference`, identified by `export_id` so a lost reply can be found
     /// again among the Capture's receipts.
-    pub fn wire_request(
-        &self,
-        reference: &CaptureReference,
-        export_id: &str,
-    ) -> api::CaptureExportRequest {
+    pub fn wire_request(&self, reference: &CaptureReference, export_id: &str) -> api::CaptureExportRequest {
         let (capture_id, path) = reference.wire();
         api::CaptureExportRequest {
             export_id: Some(export_id.to_owned()),
@@ -654,11 +626,7 @@ impl CaptureExportOptions {
 fn canonical_uuid(text: &str) -> Option<String> {
     let valid = text.len() == 36
         && text.bytes().enumerate().all(|(index, byte)| {
-            if matches!(index, 8 | 13 | 18 | 23) {
-                byte == b'-'
-            } else {
-                byte.is_ascii_hexdigit()
-            }
+            if matches!(index, 8 | 13 | 18 | 23) { byte == b'-' } else { byte.is_ascii_hexdigit() }
         });
     valid.then(|| text.to_ascii_lowercase())
 }
@@ -678,9 +646,7 @@ impl TryFrom<api::CaptureVideoSound> for CaptureVideoSound {
     fn try_from(source: api::CaptureVideoSound) -> Result<Self, Self::Error> {
         match source.state {
             api::CaptureSoundState::Recorded => {
-                let track = source
-                    .track
-                    .ok_or_else(|| invalid_output("captureVideo.sound.track"))?;
+                let track = source.track.ok_or_else(|| invalid_output("captureVideo.sound.track"))?;
                 let gaps = track
                     .gaps
                     .map(|gaps| {
@@ -713,12 +679,8 @@ impl TryFrom<api::CaptureVideoSound> for CaptureVideoSound {
             }
             api::CaptureSoundState::Off => Ok(Self::Off),
             api::CaptureSoundState::Unavailable => {
-                let reason = source
-                    .reason
-                    .ok_or_else(|| invalid_output("captureVideo.sound.reason"))?;
-                Ok(Self::Unavailable {
-                    reason: reason.as_str().to_owned(),
-                })
+                let reason = source.reason.ok_or_else(|| invalid_output("captureVideo.sound.reason"))?;
+                Ok(Self::Unavailable { reason: reason.as_str().to_owned() })
             }
         }
     }
@@ -739,8 +701,7 @@ impl TryFrom<api::CaptureExport> for CaptureExport {
     type Error = TrailClientError;
 
     fn try_from(source: api::CaptureExport) -> Result<Self, Self::Error> {
-        let kind = CaptureKind::from_raw(source.kind.as_str())
-            .ok_or_else(|| invalid_output("captureExport.kind"))?;
+        let kind = CaptureKind::from_raw(source.kind.as_str()).ok_or_else(|| invalid_output("captureExport.kind"))?;
         Ok(Self {
             export_id: source.export_id,
             capture_id: source.capture_id,
@@ -749,9 +710,7 @@ impl TryFrom<api::CaptureExport> for CaptureExport {
             width: source.width,
             height: source.height,
             byte_count: source.byte_count,
-            codec: source
-                .codec
-                .and_then(|codec| CaptureCodec::from_raw(codec.as_str())),
+            codec: source.codec.and_then(|codec| CaptureCodec::from_raw(codec.as_str())),
             duration_milliseconds: source.duration_milliseconds,
             frames: source.frames,
             captions: source.captions,
@@ -761,10 +720,7 @@ impl TryFrom<api::CaptureExport> for CaptureExport {
 
 fn capture_frame(source: api::CaptureFrame) -> Result<CaptureFrame, TrailClientError> {
     Ok(CaptureFrame {
-        size: ScreenPixelSize {
-            width: source.size.width,
-            height: source.size.height,
-        },
+        size: ScreenPixelSize { width: source.size.width, height: source.size.height },
         screen_rect: screen_rect(source.screen_rect, true)?,
         corner_radii: vec![
             source.corner_radii.top_left,
@@ -802,10 +758,7 @@ fn capture_image(source: api::CaptureImage) -> Result<CaptureImage, TrailClientE
 
 fn capture_video(source: api::CaptureVideo) -> Result<CaptureVideo, TrailClientError> {
     Ok(CaptureVideo {
-        ended_at: source
-            .ended_at
-            .map(|text| timestamp(&text, "capture.video.endedAt"))
-            .transpose()?,
+        ended_at: source.ended_at.map(|text| timestamp(&text, "capture.video.endedAt")).transpose()?,
         duration_milliseconds: source.duration_milliseconds,
         timeline: source.timeline,
         segments: source
@@ -867,19 +820,14 @@ fn export_status(
     let phase = CaptureExportStatusPhase::from_raw(source.phase.as_str()).ok_or_else(invalid)?;
     let completed = phase == CaptureExportStatusPhase::Completed;
     if canonical_uuid(&source.export_id).is_none()
-        || !source
-            .progress
-            .is_none_or(|progress| (0..=100).contains(&progress) && (progress != 100 || completed))
+        || !source.progress.is_none_or(|progress| (0..=100).contains(&progress) && (progress != 100 || completed))
         || completed != source.result.is_some()
     {
         return Err(invalid());
     }
     let result = source.result.map(CaptureExport::try_from).transpose()?;
     if let Some(result) = &result {
-        let same_attempt = result
-            .export_id
-            .as_deref()
-            .is_some_and(|id| is_same_capture_export(id, &source.export_id));
+        let same_attempt = result.export_id.as_deref().is_some_and(|id| is_same_capture_export(id, &source.export_id));
         if result.capture_id != capture_id || result.kind != kind || !same_attempt {
             return Err(invalid_output("capture.exports.result"));
         }
@@ -900,12 +848,7 @@ impl TryFrom<api::Capture> for Capture {
         let invalid = || invalid_output("capture.identity");
         let kind = CaptureKind::from_raw(source.kind.as_str()).ok_or_else(invalid)?;
         let phase = CapturePhase::from_raw(source.phase.as_str()).ok_or_else(invalid)?;
-        if !source
-            .device_id
-            .as_deref()
-            .is_none_or(is_canonical_identifier)
-            || source.capture_id.is_empty()
-        {
+        if !source.device_id.as_deref().is_none_or(is_canonical_identifier) || source.capture_id.is_empty() {
             return Err(invalid());
         }
         let exports = source
@@ -950,11 +893,7 @@ impl TryFrom<api::CaptureResponse> for CaptureResult {
     type Error = TrailClientError;
 
     fn try_from(source: api::CaptureResponse) -> Result<Self, Self::Error> {
-        Ok(Self {
-            capture: source.capture.try_into()?,
-            metadata: wire_metadata(source.metadata),
-            sound_advice: None,
-        })
+        Ok(Self { capture: source.capture.try_into()?, metadata: wire_metadata(source.metadata), sound_advice: None })
     }
 }
 
@@ -963,11 +902,7 @@ impl TryFrom<api::CaptureListResponse> for CaptureListResult {
 
     fn try_from(source: api::CaptureListResponse) -> Result<Self, Self::Error> {
         Ok(Self {
-            captures: source
-                .captures
-                .into_iter()
-                .map(Capture::try_from)
-                .collect::<Result<_, _>>()?,
+            captures: source.captures.into_iter().map(Capture::try_from).collect::<Result<_, _>>()?,
             metadata: wire_metadata(source.metadata),
         })
     }
@@ -989,19 +924,13 @@ impl TryFrom<api::CaptureExportResponse> for CaptureExportResult {
     type Error = TrailClientError;
 
     fn try_from(source: api::CaptureExportResponse) -> Result<Self, Self::Error> {
-        Ok(Self {
-            export: source.export.try_into()?,
-            metadata: wire_metadata(source.metadata),
-        })
+        Ok(Self { export: source.export.try_into()?, metadata: wire_metadata(source.metadata) })
     }
 }
 
 impl From<api::CaptureDeleteResponse> for CaptureDeleteResult {
     fn from(source: api::CaptureDeleteResponse) -> Self {
-        Self {
-            deleted: source.deleted,
-            metadata: wire_metadata(source.metadata),
-        }
+        Self { deleted: source.deleted, metadata: wire_metadata(source.metadata) }
     }
 }
 
@@ -1041,8 +970,7 @@ mod tests {
 
     #[test]
     fn a_video_capture_prints_captions_even_when_empty_and_leaves_out_absent_keys() {
-        let capture = Capture::try_from(video_capture(json!({"state": "off"}), Value::Null))
-            .expect("valid capture");
+        let capture = Capture::try_from(video_capture(json!({"state": "off"}), Value::Null)).expect("valid capture");
         assert_eq!(
             serde_json::to_value(capture).expect("json"),
             json!({
@@ -1059,18 +987,15 @@ mod tests {
 
     #[test]
     fn sound_states_round_trip_and_read_as_a_person_would() {
-        let unavailable = CaptureVideoSound::Unavailable {
-            reason: "permission_denied".to_owned(),
-        };
+        let unavailable = CaptureVideoSound::Unavailable { reason: "permission_denied".to_owned() };
         assert_eq!(
             serde_json::to_string(&unavailable).expect("json"),
             r#"{"state":"unavailable","reason":"permission_denied"}"#
         );
         assert_eq!(unavailable.summary(), "unavailable (permission_denied)");
 
-        let gaps: Vec<_> = (0..4)
-            .map(|index| json!({"startMilliseconds": index * 1000, "durationMilliseconds": 20}))
-            .collect();
+        let gaps: Vec<_> =
+            (0..4).map(|index| json!({"startMilliseconds": index * 1000, "durationMilliseconds": 20})).collect();
         let recorded = video_capture(
             json!({"state": "recorded", "track": {
                 "file": "video/audio.m4a", "startMilliseconds": 0, "codec": "aac",
@@ -1079,29 +1004,19 @@ mod tests {
             }}),
             Value::Null,
         );
-        let sound = Capture::try_from(recorded)
-            .expect("valid capture")
-            .video
-            .expect("video")
-            .sound;
+        let sound = Capture::try_from(recorded).expect("valid capture").video.expect("video").sound;
         assert_eq!(
             sound.summary(),
             "recorded (aac, 12.3 s), audio missing for 20 ms at 0 ms, 20 ms at 1000 ms, \
              20 ms at 2000 ms, …"
         );
         let text = serde_json::to_string(&sound).expect("json");
-        assert_eq!(
-            serde_json::from_str::<CaptureVideoSound>(&text).expect("sound"),
-            sound
-        );
+        assert_eq!(serde_json::from_str::<CaptureVideoSound>(&text).expect("sound"), sound);
     }
 
     #[test]
     fn a_sound_missing_its_track_or_reason_is_refused() {
-        for (state, field) in [
-            ("recorded", "captureVideo.sound.track"),
-            ("unavailable", "captureVideo.sound.reason"),
-        ] {
+        for (state, field) in [("recorded", "captureVideo.sound.track"), ("unavailable", "captureVideo.sound.reason")] {
             let capture = video_capture(json!({"state": state}), Value::Null);
             assert_eq!(Capture::try_from(capture), Err(invalid_output(field)));
         }
@@ -1111,14 +1026,8 @@ mod tests {
     fn an_export_receipt_has_a_result_exactly_when_completed_and_for_the_same_attempt() {
         let off = || json!({"state": "off"});
         let done = video_capture(off(), receipt("completed", Some(&EXPORT.to_lowercase())));
-        let exports = Capture::try_from(done)
-            .expect("valid")
-            .exports
-            .expect("exports");
-        assert_eq!(
-            exports[0].summary(),
-            format!("Export {EXPORT}  completed  /Users/dev/clip.mp4")
-        );
+        let exports = Capture::try_from(done).expect("valid").exports.expect("exports");
+        assert_eq!(exports[0].summary(), format!("Export {EXPORT}  completed  /Users/dev/clip.mp4"));
         assert_eq!(
             Capture::try_from(video_capture(off(), receipt("completed", None))),
             Err(invalid_output("capture.exports"))
@@ -1132,10 +1041,7 @@ mod tests {
 
     #[test]
     fn an_export_request_names_the_capture_by_id_or_path_and_keeps_unset_options_out() {
-        let options = CaptureExportOptions {
-            aspect: Some(CaptureAspect::FourByFive),
-            ..Default::default()
-        };
+        let options = CaptureExportOptions { aspect: Some(CaptureAspect::FourByFive), ..Default::default() };
         let request = options.wire_request(&CaptureReference::Id("capture-1".to_owned()), EXPORT);
         assert_eq!(
             serde_json::to_value(request).expect("json"),
@@ -1155,15 +1061,9 @@ mod tests {
             duration_milliseconds: Some(3_200),
             code: "runner_unavailable".to_owned(),
         };
-        assert_eq!(
-            interruption.summary(),
-            "no picture for 3.2 s at 24.2 s (runner_unavailable)"
-        );
+        assert_eq!(interruption.summary(), "no picture for 3.2 s at 24.2 s (runner_unavailable)");
         interruption.duration_milliseconds = None;
-        assert_eq!(
-            interruption.summary(),
-            "ended early at 24.2 s (runner_unavailable)"
-        );
+        assert_eq!(interruption.summary(), "ended early at 24.2 s (runner_unavailable)");
     }
 
     #[test]
@@ -1181,8 +1081,7 @@ mod tests {
             "VoiceOver is on; pass deviceSound: true to keep its speech."
         );
         let result = CaptureResult {
-            capture: Capture::try_from(video_capture(json!({"state": "off"}), Value::Null))
-                .expect("valid capture"),
+            capture: Capture::try_from(video_capture(json!({"state": "off"}), Value::Null)).expect("valid capture"),
             metadata: ResponseMetadata {
                 protocol_version: crate::TrailProtocolVersion::CURRENT,
                 correlation_id: "c".to_owned(),

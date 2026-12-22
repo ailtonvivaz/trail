@@ -138,7 +138,10 @@ impl FileLogSink {
     fn report(&self, action: &str, state: &mut State) {
         if !state.reported_failure {
             state.reported_failure = true;
-            eprintln!("trail: could not {action} the log file at {}; some lines may be missing from it.", self.path.display());
+            eprintln!(
+                "trail: could not {action} the log file at {}; some lines may be missing from it.",
+                self.path.display()
+            );
         }
     }
 }

@@ -9,12 +9,7 @@ fn object_fields(properties: &[(&str, Value)], required: &[&str]) -> Map<String,
     fields.insert("type".into(), "object".into());
     fields.insert(
         "properties".into(),
-        Value::Object(
-            properties
-                .iter()
-                .map(|(name, schema)| ((*name).to_owned(), schema.clone()))
-                .collect(),
-        ),
+        Value::Object(properties.iter().map(|(name, schema)| ((*name).to_owned(), schema.clone())).collect()),
     );
     fields.insert("additionalProperties".into(), false.into());
     if !required.is_empty() {
@@ -81,11 +76,7 @@ pub fn constant_string(value: &str) -> Value {
 
 /// A bound as JSON writes it: a whole number without a fraction.
 fn bound(value: f64) -> Value {
-    if value.fract() == 0.0 && value.abs() < 9.0e15 {
-        Value::from(value as i64)
-    } else {
-        Value::from(value)
-    }
+    if value.fract() == 0.0 && value.abs() < 9.0e15 { Value::from(value as i64) } else { Value::from(value) }
 }
 
 fn typed(kind: &str, minimum: Option<Value>, maximum: Option<Value>) -> Value {
@@ -113,11 +104,7 @@ pub fn integer() -> Value {
 }
 
 pub fn integer_range(minimum: Option<i64>, maximum: Option<i64>) -> Value {
-    typed(
-        "integer",
-        minimum.map(Value::from),
-        maximum.map(Value::from),
-    )
+    typed("integer", minimum.map(Value::from), maximum.map(Value::from))
 }
 
 pub fn boolean() -> Value {

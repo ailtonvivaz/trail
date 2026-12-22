@@ -45,7 +45,8 @@ fn ambiguous(device_id: &DeviceId, matches: &[AdbDeviceRecord]) -> TrailError {
 }
 
 fn transport_unavailable(message: &str, source: &str, serial: Option<&str>) -> TrailError {
-    let error = TrailError::new(TrailErrorCode::HostTransportUnavailable, message).retryable(true).detail("source", source);
+    let error =
+        TrailError::new(TrailErrorCode::HostTransportUnavailable, message).retryable(true).detail("source", source);
     match serial {
         Some(serial) => error.detail("serial", serial),
         None => error,
@@ -197,11 +198,7 @@ impl<R: CommandRunner> EmulatorInstanceResolver<R> {
             Ok(_) => Err(transport_unavailable("An ADB instance-resolution command failed.", source, serial)),
             Err(error) => {
                 LOG.debug("adb instance-resolution command not run", &[error_field(&error)]);
-                Err(transport_unavailable(
-                    "An ADB instance-resolution command could not be executed.",
-                    source,
-                    serial,
-                ))
+                Err(transport_unavailable("An ADB instance-resolution command could not be executed.", source, serial))
             }
         }
     }

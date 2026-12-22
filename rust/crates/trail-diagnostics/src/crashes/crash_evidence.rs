@@ -318,4 +318,3 @@ pub trait CrashEvidenceProvider<S: Send + Sync + 'static>: Send + Sync {
         Ok(Vec::new())
     }
 }
-

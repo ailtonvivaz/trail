@@ -31,9 +31,7 @@ arguments! {
 
 impl MicrophoneGetCommand {
     pub fn command() -> Command {
-        Command::new("get")
-            .about("Show supported sources, microphone activity and recent changes.")
-            .parses::<Self>()
+        Command::new("get").about("Show supported sources, microphone activity and recent changes.").parses::<Self>()
     }
 }
 
@@ -93,9 +91,7 @@ arguments! {
 
 impl MicrophonePresetsCommandList {
     pub fn command() -> Command {
-        Command::new("list")
-            .about("Show the app's presets.")
-            .parses::<Self>()
+        Command::new("list").about("Show the app's presets.").parses::<Self>()
     }
 }
 
@@ -128,9 +124,7 @@ arguments! {
 
 impl MicrophonePresetsCommandDelete {
     pub fn command() -> Command {
-        Command::new("delete")
-            .about("Delete a saved preset from the app's library.")
-            .parses::<Self>()
+        Command::new("delete").about("Delete a saved preset from the app's library.").parses::<Self>()
     }
 }
 
@@ -168,9 +162,7 @@ arguments! {
 
 impl MicrophoneDriverCommandStatus {
     pub fn command() -> Command {
-        Command::new("status")
-            .about("Show whether Trail Microphone is installed. Never prompts.")
-            .parses::<Self>()
+        Command::new("status").about("Show whether Trail Microphone is installed. Never prompts.").parses::<Self>()
     }
 }
 
@@ -206,4 +198,3 @@ impl MicrophoneDriverCommandRemove {
             .parses::<Self>()
     }
 }
-

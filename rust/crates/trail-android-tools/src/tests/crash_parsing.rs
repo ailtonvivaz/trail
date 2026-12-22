@@ -10,8 +10,8 @@ use chrono_tz::Tz;
 use trail_base::{DeviceId, DeviceNamespace};
 use trail_diagnostics::{
     CrashApplicationInfo, CrashAssembler, CrashAssemblerChange, CrashAssemblerConfiguration, CrashAttachment,
-    CrashCompleteness, CrashDiscovery, CrashEvidence, CrashKind, CrashProcessRole, CrashSourceKind,
-    CrashSystemReport, LogEntry, LogSeverity,
+    CrashCompleteness, CrashDiscovery, CrashEvidence, CrashKind, CrashProcessRole, CrashSourceKind, CrashSystemReport,
+    LogEntry, LogSeverity,
 };
 
 use crate::*;
@@ -35,7 +35,12 @@ fn after(start: SystemTime, seconds: f64) -> SystemTime {
 
 fn assembler(id: &'static str) -> CrashAssembler {
     let device = DeviceId::new(DeviceNamespace::AndroidEmulator, "Pixel_8_API_36").unwrap();
-    CrashAssembler::new(device, CrashAssemblerConfiguration::default(), HashSet::new(), Arc::new(move |_| id.to_owned()))
+    CrashAssembler::new(
+        device,
+        CrashAssemblerConfiguration::default(),
+        HashSet::new(),
+        Arc::new(move |_| id.to_owned()),
+    )
 }
 
 fn entry(line: &str) -> Option<LogEntry> {
@@ -84,10 +89,7 @@ fn fatal_exception_becomes_a_signal_with_frames_then_the_death() {
     assert_eq!(signal.exception.as_ref().unwrap().exception_type.as_deref(), Some(exception));
     let frames = signal.frames.as_ref().unwrap();
     assert_eq!(frames.len(), 7);
-    assert_eq!(
-        frames[0].symbol.as_deref(),
-        Some("com.trail.sample.nativeandroid.features.fixtures.CrashTrigger.fire")
-    );
+    assert_eq!(frames[0].symbol.as_deref(), Some("com.trail.sample.nativeandroid.features.fixtures.CrashTrigger.fire"));
     assert_eq!(frames[0].file.as_deref(), Some("CrashScreen.kt"));
     assert_eq!(frames[0].line, Some(50));
     assert_eq!(frames[6].file, None);
@@ -195,7 +197,9 @@ fn every_crash_tag_of_dropbox_is_read_with_stable_ids_and_the_body_kept_raw() {
     assert_eq!(java.process_role, CrashProcessRole::Application);
     assert_eq!(
         java.message.as_deref(),
-        Some("com.trail.sample.nativeandroid.features.fixtures.TrailSampleCrashException: TRAIL-CRASH-V1:java-exception")
+        Some(
+            "com.trail.sample.nativeandroid.features.fixtures.TrailSampleCrashException: TRAIL-CRASH-V1:java-exception"
+        )
     );
     assert_eq!(frames(java).len(), 6);
     assert_eq!(java.application, Some(CrashApplicationInfo::new(Some("1.0".into()), Some("1".into()))));
@@ -289,24 +293,39 @@ fn attributable(entries: &[DropboxEntry]) -> Vec<bool> {
 fn an_uncounted_entry_splits_only_for_a_later_crash_header_and_the_split_is_unattributed() {
     let sep = AndroidDropboxParser::SEPARATOR;
     let earlier = [
-        sep, "2026-11-07 14:00:31 data_app_crash (compressed text, 99 bytes)",
-        "Process: com.real", "PID: 9", "",
-        sep, "2026-11-07 13:00:00 data_app_crash (text, 10 bytes)", "Process: com.spoofed", "PID: 1", "",
-        sep, "2026-11-07 14:00:40 event_data (text, 10 bytes)", "x",
+        sep,
+        "2026-11-07 14:00:31 data_app_crash (compressed text, 99 bytes)",
+        "Process: com.real",
+        "PID: 9",
+        "",
+        sep,
+        "2026-11-07 13:00:00 data_app_crash (text, 10 bytes)",
+        "Process: com.spoofed",
+        "PID: 1",
+        "",
+        sep,
+        "2026-11-07 14:00:40 event_data (text, 10 bytes)",
+        "x",
     ]
     .join("\n");
     assert_eq!(attributable(&AndroidDropboxParser::entries(earlier.as_bytes(), None)), [true]);
 
     let later = [
-        sep, "2026-11-07 14:00:31 data_app_crash (compressed text, 99 bytes)",
-        "Process: com.real", "PID: 9", "",
-        sep, "2026-11-07 14:00:35 data_app_crash (text, 10 bytes)", "Process: com.spoofed", "PID: 1", "",
+        sep,
+        "2026-11-07 14:00:31 data_app_crash (compressed text, 99 bytes)",
+        "Process: com.real",
+        "PID: 9",
+        "",
+        sep,
+        "2026-11-07 14:00:35 data_app_crash (text, 10 bytes)",
+        "Process: com.spoofed",
+        "PID: 1",
+        "",
     ]
     .join("\n");
     assert_eq!(attributable(&AndroidDropboxParser::entries(later.as_bytes(), None)), [true, false]);
     let reports = dropbox(&later, SystemTime::now());
-    let unattributed =
-        reports.iter().find(|report| report.application_id.is_none() && report.pid.is_none()).unwrap();
+    let unattributed = reports.iter().find(|report| report.application_id.is_none() && report.pid.is_none()).unwrap();
     assert_eq!(unattributed.kind, CrashKind::Unknown);
     assert_eq!(unattributed.process_role, CrashProcessRole::System);
     assert!(unattributed.source.excerpt.as_deref().unwrap().contains("com.spoofed"));
@@ -318,11 +337,21 @@ fn a_forged_byte_count_in_an_unproven_entry_does_not_prove_the_next_one() {
     let forged_body = "Process: com.spoofed\nPID: 1\n\n";
     let forged_header = format!("2026-11-07 14:00:35 data_app_crash (text, {} bytes)", forged_body.len());
     let dump = [
-        sep, "2026-11-07 14:00:31 data_app_crash (compressed text, 99 bytes)",
-        "Process: com.real", "PID: 9", "",
-        sep, &forged_header,
-        "Process: com.spoofed", "PID: 1", "",
-        sep, "2026-11-07 14:00:36 data_app_crash (text, 10 bytes)", "Process: com.spoofed2", "PID: 2", "",
+        sep,
+        "2026-11-07 14:00:31 data_app_crash (compressed text, 99 bytes)",
+        "Process: com.real",
+        "PID: 9",
+        "",
+        sep,
+        &forged_header,
+        "Process: com.spoofed",
+        "PID: 1",
+        "",
+        sep,
+        "2026-11-07 14:00:36 data_app_crash (text, 10 bytes)",
+        "Process: com.spoofed2",
+        "PID: 2",
+        "",
     ]
     .join("\n");
     assert_eq!(attributable(&AndroidDropboxParser::entries(dump.as_bytes(), None)), [true, false, false]);
@@ -339,10 +368,14 @@ fn each_tag_dump_is_one_base64_line_and_a_cut_line_is_skipped() {
     );
     let encoded = STANDARD.encode(&java);
     let output = [
-        "TAG data_app_crash", &encoded,
-        "TAG data_app_anr", "",
-        "TAG not_a_crash_tag", &encoded,
-        "TAG SYSTEM_TOMBSTONE", &encoded[..encoded.len() - 3],
+        "TAG data_app_crash",
+        &encoded,
+        "TAG data_app_anr",
+        "",
+        "TAG not_a_crash_tag",
+        &encoded,
+        "TAG SYSTEM_TOMBSTONE",
+        &encoded[..encoded.len() - 3],
     ]
     .join("\n");
     let dumps = AndroidDropboxParser::tag_dumps(&output);
@@ -353,9 +386,13 @@ fn each_tag_dump_is_one_base64_line_and_a_cut_line_is_skipped() {
 fn in_one_tag_dump_another_tag_header_is_body_text() {
     let sep = AndroidDropboxParser::SEPARATOR;
     let dump = [
-        sep, "2026-11-07 14:00:31 SYSTEM_TOMBSTONE (compressed text, 99 bytes)",
-        "*** *** ***", "pid: 9, tid: 9, name: main  >>> com.real <<<",
-        sep, "2026-11-07 14:00:35 data_app_crash (text, 10 bytes)", "Process: com.spoofed",
+        sep,
+        "2026-11-07 14:00:31 SYSTEM_TOMBSTONE (compressed text, 99 bytes)",
+        "*** *** ***",
+        "pid: 9, tid: 9, name: main  >>> com.real <<<",
+        sep,
+        "2026-11-07 14:00:35 data_app_crash (text, 10 bytes)",
+        "Process: com.spoofed",
     ]
     .join("\n");
     let entries = AndroidDropboxParser::entries(dump.as_bytes(), Some("SYSTEM_TOMBSTONE"));
@@ -376,12 +413,10 @@ fn byte_counts_are_checked_on_raw_bytes() {
     // One raw invalid byte, three bytes once replaced by U+FFFD.
     let mut body = b"Process: com.a\nPID: 3\n\nboom ".to_vec();
     body.extend([0xFF, b'\n']);
-    let mut dump =
-        format!("{sep}\n2026-11-07 14:00:31 data_app_crash (text, {} bytes)\n", body.len()).into_bytes();
+    let mut dump = format!("{sep}\n2026-11-07 14:00:31 data_app_crash (text, {} bytes)\n", body.len()).into_bytes();
     dump.extend(body);
     dump.extend(
-        format!("{sep}\n2026-11-07 14:00:32 data_app_crash (text, 25 bytes)\nProcess: com.b\nPID: 4\n\nx\n")
-            .bytes(),
+        format!("{sep}\n2026-11-07 14:00:32 data_app_crash (text, 25 bytes)\nProcess: com.b\nPID: 4\n\nx\n").bytes(),
     );
     assert_eq!(attributable(&AndroidDropboxParser::entries(&dump, None)), [true, true]);
     let applications: Vec<_> = AndroidDropboxParser
@@ -446,8 +481,8 @@ fn compressed_anrs_are_all_attributed_only_when_printed_one_per_dump() {
     let applications: Vec<_> = shared.iter().map(|report| report.application_id.as_deref()).collect();
     assert_eq!(applications, [Some(APP), None]);
 
-    let output = ["TAG data_app_anr", &STANDARD.encode(&first), "TAG data_app_anr", &STANDARD.encode(&second)]
-        .join("\n");
+    let output =
+        ["TAG data_app_anr", &STANDARD.encode(&first), "TAG data_app_anr", &STANDARD.encode(&second)].join("\n");
     let alone: Vec<_> = AndroidDropboxParser::tag_dumps(&output)
         .iter()
         .flat_map(|(tag, dump)| AndroidDropboxParser.parse(dump, Some(tag), ZONE, SystemTime::now()))
@@ -498,9 +533,8 @@ fn native_evidence_and_both_system_reports_are_one_complete_crash() {
     let mut assembler = assembler("CRASH");
     let mut changes = Vec::new();
     // libc and the exit at once; debuggerd's block 3 s later (measured: seconds).
-    let evidence = evidence("logcat-native-signal.txt", |index| {
-        if index < 5 { death_arrives } else { after(death_arrives, 3.0) }
-    });
+    let evidence =
+        evidence("logcat-native-signal.txt", |index| if index < 5 { death_arrives } else { after(death_arrives, 3.0) });
     for item in evidence {
         changes.extend(assembler.ingest(item, death_arrives));
     }

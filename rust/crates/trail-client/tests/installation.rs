@@ -145,10 +145,9 @@ fn installation(layout: &Layout) -> (tempfile::TempDir, PathBuf, PathBuf) {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path().canonicalize().unwrap();
     let (directory, library) = match layout {
-        Layout::App => (
-            "Trail.app/Contents/MacOS",
-            "Trail.app/Contents/Frameworks/TrailKit.framework/Versions/A/TrailKit",
-        ),
+        Layout::App => {
+            ("Trail.app/Contents/MacOS", "Trail.app/Contents/Frameworks/TrailKit.framework/Versions/A/TrailKit")
+        }
         Layout::Build => ("debug", "debug/libTrailKit.dylib"),
         Layout::Bin | Layout::Bare => ("bin", "lib/libTrailKit.dylib"),
     };
@@ -276,7 +275,12 @@ fn coexistence_rules_apply_in_order() {
         (major(2), false, false, Verdict::Replace(Replacement::Orphan)),
         (major(0), false, true, Verdict::Replace(Replacement::Upgrade)),
         (major(2), false, true, Verdict::BlockedByNewer),
-        (Side { product_version: None, executable: None, ..installed() }, false, true, Verdict::Replace(Replacement::Upgrade)),
+        (
+            Side { product_version: None, executable: None, ..installed() },
+            false,
+            true,
+            Verdict::Replace(Replacement::Upgrade),
+        ),
         (Side { protocol_minor: 9, ..version("1.1.0") }, false, true, Verdict::Replace(Replacement::Upgrade)),
         (version("1.3.0"), false, true, Verdict::UseWithNotice(Notice::NewerDaemon)),
         (Side { protocol_minor: 2, ..version("1.3.0") }, false, true, Verdict::BlockedByNewer),
@@ -296,9 +300,7 @@ fn a_daemon_whose_executable_was_replaced_on_disk_is_replaced() {
     let client = Side { build_identity: Some("new".into()), ..installed() };
     let daemon = Side { build_identity: Some("old".into()), ..installed() };
     let verdict = |daemon: &Side, on_disk: Option<&str>| {
-        DaemonCoexistence::verdict(&client, daemon, false, &|_| {
-            ExecutableOnDisk::Present(on_disk.map(str::to_owned))
-        })
+        DaemonCoexistence::verdict(&client, daemon, false, &|_| ExecutableOnDisk::Present(on_disk.map(str::to_owned)))
     };
     assert_eq!(verdict(&daemon, Some("new")), Verdict::Replace(Replacement::ReplacedOnDisk));
     // A newer daemon is replaced too when its own binary is gone from under it.

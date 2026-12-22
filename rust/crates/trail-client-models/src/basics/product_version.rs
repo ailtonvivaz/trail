@@ -22,9 +22,7 @@ impl ProductVersion {
         }
         let mut numbers = [0; 3];
         for (slot, part) in numbers.iter_mut().zip(parts) {
-            if !part.bytes().all(|byte| byte.is_ascii_digit())
-                || (part.starts_with('0') && part.len() > 1)
-            {
+            if !part.bytes().all(|byte| byte.is_ascii_digit()) || (part.starts_with('0') && part.len() > 1) {
                 return None;
             }
             *slot = part.parse().ok()?;

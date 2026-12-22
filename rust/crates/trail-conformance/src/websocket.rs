@@ -26,7 +26,10 @@ fn scripts() -> Vec<(&'static str, Vec<Message>)> {
         ("silence", vec![]),
         ("a hello", after_hello(vec![])),
         ("a hello without a version", vec![text(json!({"type": "observe.hello"}))]),
-        ("a hello of another version", vec![text(json!({"type": "observe.hello", "version": {"major": 9, "minor": 0}}))]),
+        (
+            "a hello of another version",
+            vec![text(json!({"type": "observe.hello", "version": {"major": 9, "minor": 0}}))],
+        ),
         ("a second hello", after_hello(vec![hello()])),
         ("no hello first", vec![text(json!({"type": "observe.ping", "id": "1"}))]),
         ("text that is not JSON", vec![Message::text("nonsense")]),
@@ -40,14 +43,43 @@ fn scripts() -> Vec<(&'static str, Vec<Message>)> {
         ("an unknown field", after_hello(vec![json!({"type": "observe.ping", "id": "1", "surprise": true})])),
         ("an unknown topic", after_hello(vec![json!({"type": "observe.subscribe", "id": "1", "topic": "nonsense"})])),
         ("no topic", after_hello(vec![json!({"type": "observe.subscribe", "id": "1"})])),
-        ("a device on a global topic", after_hello(vec![json!({"type": "observe.subscribe", "id": "1", "topic": "sessions", "deviceId": "x"})])),
-        ("no device on a device topic", after_hello(vec![json!({"type": "observe.subscribe", "id": "1", "topic": "rotationLock"})])),
-        ("a device nobody has", after_hello(vec![json!({"type": "observe.subscribe", "id": "1", "topic": "rotationLock", "deviceId": "no such device"})])),
-        ("an unknown parameter", after_hello(vec![json!({"type": "observe.subscribe", "id": "1", "topic": "sessions", "params": {"nonsense": "1"}})])),
-        ("a resume without an epoch", after_hello(vec![json!({"type": "observe.subscribe", "id": "1", "topic": "sessions", "resume": {"revision": 1}})])),
-        ("a resume of another epoch", after_hello(vec![json!({"type": "observe.subscribe", "id": "1", "topic": "sessions", "resume": {"epoch": "other.1", "revision": 1}})])),
+        (
+            "a device on a global topic",
+            after_hello(vec![json!({"type": "observe.subscribe", "id": "1", "topic": "sessions", "deviceId": "x"})]),
+        ),
+        (
+            "no device on a device topic",
+            after_hello(vec![json!({"type": "observe.subscribe", "id": "1", "topic": "rotationLock"})]),
+        ),
+        (
+            "a device nobody has",
+            after_hello(vec![
+                json!({"type": "observe.subscribe", "id": "1", "topic": "rotationLock", "deviceId": "no such device"}),
+            ]),
+        ),
+        (
+            "an unknown parameter",
+            after_hello(vec![
+                json!({"type": "observe.subscribe", "id": "1", "topic": "sessions", "params": {"nonsense": "1"}}),
+            ]),
+        ),
+        (
+            "a resume without an epoch",
+            after_hello(vec![
+                json!({"type": "observe.subscribe", "id": "1", "topic": "sessions", "resume": {"revision": 1}}),
+            ]),
+        ),
+        (
+            "a resume of another epoch",
+            after_hello(vec![
+                json!({"type": "observe.subscribe", "id": "1", "topic": "sessions", "resume": {"epoch": "other.1", "revision": 1}}),
+            ]),
+        ),
         ("the sessions topic", after_hello(vec![json!({"type": "observe.subscribe", "id": "1", "topic": "sessions"})])),
-        ("the quit settings topic", after_hello(vec![json!({"type": "observe.subscribe", "id": "1", "topic": "quitSettings"})])),
+        (
+            "the quit settings topic",
+            after_hello(vec![json!({"type": "observe.subscribe", "id": "1", "topic": "quitSettings"})]),
+        ),
         (
             "the same id twice, then its end",
             after_hello(vec![
@@ -59,7 +91,11 @@ fn scripts() -> Vec<(&'static str, Vec<Message>)> {
         ),
         (
             "more subscriptions than the limit",
-            after_hello((0..65).map(|id| json!({"type": "observe.subscribe", "id": id.to_string(), "topic": "sessions"})).collect()),
+            after_hello(
+                (0..65)
+                    .map(|id| json!({"type": "observe.subscribe", "id": id.to_string(), "topic": "sessions"}))
+                    .collect(),
+            ),
         ),
     ]
 }
@@ -75,12 +111,15 @@ pub async fn compare(reference: &Endpoint, candidate: &Endpoint, filter: &str) -
             Outcome { case, differences: differences(&left, &right), took: Duration::ZERO }
         });
     let mut outcomes: Vec<Outcome> = futures_util::stream::iter(scripted).buffered(8).collect().await;
-    for (name, protocol, authorized) in
-        [("without a token", PROTOCOL_VERSION, false), ("of another version", "9.9", true), ("without a version", "", true)]
-    {
+    for (name, protocol, authorized) in [
+        ("without a token", PROTOCOL_VERSION, false),
+        ("of another version", "9.9", true),
+        ("without a version", "", true),
+    ] {
         let case = format!("upgrade: {name}");
         if case.contains(filter) {
-            let (left, right) = tokio::join!(refusal(reference, protocol, authorized), refusal(candidate, protocol, authorized));
+            let (left, right) =
+                tokio::join!(refusal(reference, protocol, authorized), refusal(candidate, protocol, authorized));
             outcomes.push(Outcome { case, differences: differences(&left, &right), took: Duration::ZERO });
         }
     }
@@ -98,7 +137,8 @@ async fn transcript(endpoint: &Endpoint, script: &[Message]) -> Value {
         Ok(connected) => connected,
         Err(error) => return json!({ "error": error.to_string() }),
     };
-    let protocol = response.headers().get("x-trail-protocol-version").and_then(|value| value.to_str().ok()).map(str::to_owned);
+    let protocol =
+        response.headers().get("x-trail-protocol-version").and_then(|value| value.to_str().ok()).map(str::to_owned);
     for message in script {
         if socket.send(message.clone()).await.is_err() {
             break;
@@ -118,11 +158,15 @@ async fn transcript(endpoint: &Endpoint, script: &[Message]) -> Value {
                 end = "closed";
                 break;
             }
-            Ok(Some(Ok(Message::Text(text)))) => messages.push(normalized(&serde_json::from_str(&text).unwrap_or(json!(text.as_str())))),
+            Ok(Some(Ok(Message::Text(text)))) => {
+                messages.push(normalized(&serde_json::from_str(&text).unwrap_or(json!(text.as_str()))))
+            }
             Ok(Some(Ok(_))) => {}
         }
     }
-    messages.sort_by_key(|message| message["id"].as_str().map(|id| (1, id.parse::<u32>().unwrap_or(u32::MAX))).unwrap_or((0, 0)));
+    messages.sort_by_key(|message| {
+        message["id"].as_str().map(|id| (1, id.parse::<u32>().unwrap_or(u32::MAX))).unwrap_or((0, 0))
+    });
     json!({ "protocol": protocol, "messages": messages, "end": end })
 }
 
@@ -146,7 +190,8 @@ fn upgrade(
     protocol: &str,
     authorized: bool,
 ) -> Result<tokio_tungstenite::tungstenite::handshake::client::Request, String> {
-    let mut request = format!("ws://{}/v0/observations", endpoint.host()).into_client_request().map_err(|error| error.to_string())?;
+    let mut request =
+        format!("ws://{}/v0/observations", endpoint.host()).into_client_request().map_err(|error| error.to_string())?;
     let mut insert = |name: &'static str, value: String| -> Result<(), String> {
         request.headers_mut().insert(name, value.parse().map_err(|_| format!("{name} is not a header value"))?);
         Ok(())

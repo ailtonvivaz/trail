@@ -239,4 +239,3 @@ fn publish(directory: &Path, destination: &Path, bytes: &[u8]) -> std::io::Resul
     }
     written
 }
-

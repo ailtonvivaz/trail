@@ -5,8 +5,8 @@ use serde::de::Error;
 use serde::{Deserialize, Deserializer};
 
 use super::{
-    DevicePhysicalOrientation, DevicePosture, ScreenCornerRadii, ScreenDisplay, ScreenGeometry,
-    ScreenOrientation, ScreenPixelSize, ScreenPoint, ScreenRect,
+    DevicePhysicalOrientation, DevicePosture, ScreenCornerRadii, ScreenDisplay, ScreenGeometry, ScreenOrientation,
+    ScreenPixelSize, ScreenPoint, ScreenRect,
 };
 
 /// Implements `Deserialize` by reading the raw fields and passing them to `new`.
@@ -33,23 +33,10 @@ validated!(ScreenDisplay {
     native_pixel_size: ScreenPixelSize,
     content_rotation: i64
 });
-validated!(ScreenCornerRadii {
-    top_left: f64,
-    top_right: f64,
-    bottom_right: f64,
-    bottom_left: f64
-});
+validated!(ScreenCornerRadii { top_left: f64, top_right: f64, bottom_right: f64, bottom_left: f64 });
 validated!(ScreenPoint { x: f64, y: f64 });
-validated!(ScreenRect {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64
-});
-validated!(ScreenPixelSize {
-    width: i64,
-    height: i64
-});
+validated!(ScreenRect { x: f64, y: f64, width: f64, height: f64 });
+validated!(ScreenPixelSize { width: i64, height: i64 });
 
 impl<'de> Deserialize<'de> for ScreenGeometry {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -75,9 +62,7 @@ impl<'de> Deserialize<'de> for ScreenGeometry {
         )
         .map_err(D::Error::custom)?;
         if geometry.orientation != fields.orientation {
-            return Err(D::Error::custom(
-                "Screen orientation does not match the declared viewport.",
-            ));
+            return Err(D::Error::custom("Screen orientation does not match the declared viewport."));
         }
         Ok(geometry)
     }

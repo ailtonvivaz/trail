@@ -12,8 +12,8 @@ fn contracts() -> PathBuf {
 }
 
 fn round_trip<T: DeserializeOwned + Serialize>(value: &Value) -> T {
-    let decoded: T = serde_json::from_value(value.clone())
-        .unwrap_or_else(|error| panic!("{}: {error}", std::any::type_name::<T>()));
+    let decoded: T =
+        serde_json::from_value(value.clone()).unwrap_or_else(|error| panic!("{}: {error}", std::any::type_name::<T>()));
     assert_eq!(&serde_json::to_value(&decoded).unwrap(), value);
     decoded
 }
@@ -96,10 +96,7 @@ fn every_fixture_is_accounted_for() {
         let entry = entry.unwrap();
         let name = entry.file_name().into_string().unwrap();
         if entry.file_type().unwrap().is_file() && name.ends_with(".json") {
-            assert!(
-                COVERED.contains(&name.as_str()) || NOT_SCHEMAS.contains(&name.as_str()),
-                "{name} has no test"
-            );
+            assert!(COVERED.contains(&name.as_str()) || NOT_SCHEMAS.contains(&name.as_str()), "{name} has no test");
         }
     }
 }
@@ -111,24 +108,15 @@ fn action(scope: &str, kind: &str) -> Value {
 #[test]
 fn input_action_takes_the_variant_its_constants_name() {
     // Tap and double tap have the same shape, so only `kind` tells them apart.
-    assert!(matches!(
-        round_trip(&action("physical", "tap")),
-        InputAction::PhysicalTapAction(_)
-    ));
-    assert!(matches!(
-        round_trip(&action("physical", "doubleTap")),
-        InputAction::PhysicalDoubleTapAction(_)
-    ));
+    assert!(matches!(round_trip(&action("physical", "tap")), InputAction::PhysicalTapAction(_)));
+    assert!(matches!(round_trip(&action("physical", "doubleTap")), InputAction::PhysicalDoubleTapAction(_)));
     let element = json!({
         "scope": "element",
         "kind": "tap",
         "application": { "kind": "foreground" },
         "query": { "label": "Continue" },
     });
-    assert!(matches!(
-        round_trip(&element),
-        InputAction::ElementTapAction(_)
-    ));
+    assert!(matches!(round_trip(&element), InputAction::ElementTapAction(_)));
 }
 
 #[test]
@@ -152,9 +140,7 @@ fn current_protocol_version_is_the_contract_version() {
 
 #[test]
 fn protocol_version_text_is_two_unsigned_numbers() {
-    for text in [
-        "", "1", "1.", ".1", "1.2.3", "+1.2", "1.-2", "a.b", "65536.0",
-    ] {
+    for text in ["", "1", "1.", ".1", "1.2.3", "+1.2", "1.-2", "a.b", "65536.0"] {
         assert!(text.parse::<ProtocolVersion>().is_err(), "{text:?}");
     }
 }

@@ -25,9 +25,7 @@ arguments! {
 
 impl IntegrationsToolsetsGetCommand {
     pub fn command() -> Command {
-        Command::new("get")
-            .about("List the toolsets and which ones are enabled.")
-            .parses::<Self>()
+        Command::new("get").about("List the toolsets and which ones are enabled.").parses::<Self>()
     }
 }
 
@@ -48,4 +46,3 @@ impl IntegrationsToolsetsSetCommand {
             .parses::<Self>()
     }
 }
-

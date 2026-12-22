@@ -32,10 +32,7 @@ impl VideoTimeMap {
         let mut cursor = 0;
         for source in sections {
             if !(source.start >= cursor && source.end >= source.start && source.end <= duration) {
-                return Self {
-                    duration,
-                    edits: Vec::new(),
-                };
+                return Self { duration, edits: Vec::new() };
             }
             cursor = source.end;
             let length = source.end - source.start;
@@ -43,32 +40,19 @@ impl VideoTimeMap {
             if length < if accelerated { Self::ACCELERATION } else { 1 } * 1_000_000 {
                 continue;
             }
-            let retained = if accelerated {
-                1 + (length - 1) / Self::ACCELERATION
-            } else {
-                0
-            };
+            let retained = if accelerated { 1 + (length - 1) / Self::ACCELERATION } else { 0 };
             let at = source.start - saved;
-            edits.push(VideoTimeEdit {
-                source: source.clone(),
-                output: at..at + retained,
-            });
+            edits.push(VideoTimeEdit { source: source.clone(), output: at..at + retained });
             saved += length - retained;
         }
         Self { duration, edits }
     }
 
     /// The time map that treats the video's still stretches as `handling` says.
-    pub fn for_still_stretches(
-        duration: u64,
-        still_stretches: &[Range<u64>],
-        handling: StillStretchHandling,
-    ) -> Self {
+    pub fn for_still_stretches(duration: u64, still_stretches: &[Range<u64>], handling: StillStretchHandling) -> Self {
         match handling {
             StillStretchHandling::Keep => Self::new(duration, &[], false),
-            StillStretchHandling::Skip => {
-                Self::new(duration, &StillStretches::editable(still_stretches), false)
-            }
+            StillStretchHandling::Skip => Self::new(duration, &StillStretches::editable(still_stretches), false),
         }
     }
 
@@ -110,11 +94,7 @@ impl VideoTimeMap {
         Some(edit.source.end + (output - edit.output.end))
     }
 
-    fn last_edit(
-        &self,
-        time: u64,
-        clock: impl Fn(&VideoTimeEdit) -> &Range<u64>,
-    ) -> Option<&VideoTimeEdit> {
+    fn last_edit(&self, time: u64, clock: impl Fn(&VideoTimeEdit) -> &Range<u64>) -> Option<&VideoTimeEdit> {
         let after = self.edits.partition_point(|e| clock(e).start <= time);
         after.checked_sub(1).map(|i| &self.edits[i])
     }

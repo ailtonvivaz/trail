@@ -64,18 +64,13 @@ impl DiscoveryHost {
 
 /// The directory the Emulator writes its discovery files to. Windows follows the Emulator's own
 /// discovery client (`aemu/discovery/emulator_discovery.py`): `%LOCALAPPDATA%\Temp`.
-pub fn discovery_directory(
-    host: DiscoveryHost,
-    environment: &dyn Fn(&str) -> Option<String>,
-    home: &Path,
-) -> PathBuf {
+pub fn discovery_directory(host: DiscoveryHost, environment: &dyn Fn(&str) -> Option<String>, home: &Path) -> PathBuf {
     let value = |name: &str| environment(name).filter(|value| !value.is_empty());
     let base = match host {
         DiscoveryHost::MacOs => home.join("Library").join("Caches").join("TemporaryItems"),
-        DiscoveryHost::Windows => value("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join("AppData").join("Local"))
-            .join("Temp"),
+        DiscoveryHost::Windows => {
+            value("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| home.join("AppData").join("Local")).join("Temp")
+        }
         DiscoveryHost::Linux => value("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| {
             let user = environment("USER").unwrap_or_else(|| "unknown".to_owned());
             PathBuf::from(format!("/tmp/android-{user}"))

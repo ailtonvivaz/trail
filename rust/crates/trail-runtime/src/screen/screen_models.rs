@@ -43,20 +43,12 @@ impl ScreenDisplay {
         content_rotation: i64,
     ) -> Result<Self, TrailError> {
         if !(identifier >= 0 && panel_count >= 1 && (0..=3).contains(&content_rotation)) {
-            return Err(mismatch(
-                "Screen display identity, panel count or rotation is invalid.",
-            ));
+            return Err(mismatch("Screen display identity, panel count or rotation is invalid."));
         }
         if (panel_count > 1) != posture.is_some() {
             return Err(mismatch("Only a multi-panel display reports a posture."));
         }
-        Ok(Self {
-            identifier,
-            panel_count,
-            posture,
-            native_pixel_size,
-            content_rotation,
-        })
+        Ok(Self { identifier, panel_count, posture, native_pixel_size, content_rotation })
     }
 
     pub fn is_foldable(&self) -> bool {
@@ -94,31 +86,16 @@ pub struct ScreenCornerRadii {
 }
 
 impl ScreenCornerRadii {
-    pub fn new(
-        top_left: f64,
-        top_right: f64,
-        bottom_right: f64,
-        bottom_left: f64,
-    ) -> Result<Self, TrailError> {
+    pub fn new(top_left: f64, top_right: f64, bottom_right: f64, bottom_left: f64) -> Result<Self, TrailError> {
         let values = [top_left, top_right, bottom_right, bottom_left];
         if !values.iter().all(|v| v.is_finite() && *v >= 0.0) {
-            return Err(mismatch(
-                "Screen corner radii must be finite and non-negative.",
-            ));
+            return Err(mismatch("Screen corner radii must be finite and non-negative."));
         }
-        Ok(Self {
-            top_left,
-            top_right,
-            bottom_right,
-            bottom_left,
-        })
+        Ok(Self { top_left, top_right, bottom_right, bottom_left })
     }
 
     pub fn is_zero(&self) -> bool {
-        self.top_left == 0.0
-            && self.top_right == 0.0
-            && self.bottom_right == 0.0
-            && self.bottom_left == 0.0
+        self.top_left == 0.0 && self.top_right == 0.0 && self.bottom_right == 0.0 && self.bottom_left == 0.0
     }
 
     /// The radii after the picture is resampled uniformly by `factor` (an encoded stream).
@@ -134,20 +111,10 @@ impl ScreenCornerRadii {
     /// The radii after the picture turns `quarter_turns` clockwise quarter turns (negative turns go
     /// counter-clockwise): each corner moves to where the turn carries it.
     pub fn turned(&self, quarter_turns: i64) -> Self {
-        let corners = [
-            self.top_left,
-            self.top_right,
-            self.bottom_right,
-            self.bottom_left,
-        ];
+        let corners = [self.top_left, self.top_right, self.bottom_right, self.bottom_left];
         let shift = quarter_turns.rem_euclid(4) as usize;
         let moved = |i: usize| corners[(i + 4 - shift) % 4];
-        Self {
-            top_left: moved(0),
-            top_right: moved(1),
-            bottom_right: moved(2),
-            bottom_left: moved(3),
-        }
+        Self { top_left: moved(0), top_right: moved(1), bottom_right: moved(2), bottom_left: moved(3) }
     }
 }
 
@@ -192,16 +159,9 @@ impl ScreenRect {
     pub fn new(x: f64, y: f64, width: f64, height: f64) -> Result<Self, TrailError> {
         let finite = [x, y, width, height].iter().all(|v| v.is_finite());
         if !(finite && width >= 0.0 && height >= 0.0) {
-            return Err(mismatch(
-                "Screen rectangles must contain finite, non-negative dimensions.",
-            ));
+            return Err(mismatch("Screen rectangles must contain finite, non-negative dimensions."));
         }
-        Ok(Self {
-            x,
-            y,
-            width,
-            height,
-        })
+        Ok(Self { x, y, width, height })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -209,10 +169,7 @@ impl ScreenRect {
     }
 
     pub(crate) fn center(&self) -> ScreenPoint {
-        ScreenPoint {
-            x: self.x + self.width / 2.0,
-            y: self.y + self.height / 2.0,
-        }
+        ScreenPoint { x: self.x + self.width / 2.0, y: self.y + self.height / 2.0 }
     }
 }
 
@@ -264,30 +221,23 @@ impl ScreenGeometry {
     ) -> Result<Self, TrailError> {
         let viewport = viewport_in_screen_points;
         if viewport.is_empty() || !scale.is_finite() || scale <= 0.0 {
-            return Err(mismatch(
-                "Screen geometry must contain a non-empty viewport and positive scale.",
-            ));
+            return Err(mismatch("Screen geometry must contain a non-empty viewport and positive scale."));
         }
         if let Some(size) = pixel_size {
             let coherent = (size.width as f64 - viewport.width * scale).abs() <= 1.0
                 && (size.height as f64 - viewport.height * scale).abs() <= 1.0;
             if !coherent {
-                return Err(mismatch(
-                    "Screen point, pixel and scale dimensions are incoherent.",
-                )
-                .detail("points", format!("{:?}x{:?}", viewport.width, viewport.height))
-                .detail("pixels", format!("{}x{}", size.width, size.height))
-                .detail("scale", format!("{scale:?}")));
+                return Err(mismatch("Screen point, pixel and scale dimensions are incoherent.")
+                    .detail("points", format!("{:?}x{:?}", viewport.width, viewport.height))
+                    .detail("pixels", format!("{}x{}", size.width, size.height))
+                    .detail("scale", format!("{scale:?}")));
             }
         }
         if let (Some(display), Some(size)) = (display, pixel_size) {
             let quarter_turned = display.content_rotation % 2 == 1;
             let native = display.native_pixel_size;
-            let (native_width, native_height) = if quarter_turned {
-                (native.height, native.width)
-            } else {
-                (native.width, native.height)
-            };
+            let (native_width, native_height) =
+                if quarter_turned { (native.height, native.width) } else { (native.width, native.height) };
             // The pixels are the panel's native buffer upright, possibly resampled by a producer
             // (an encoded stream is capped in size): same shape, any uniform scale.
             let resampled = size.width as f64 / native_width as f64;
@@ -295,9 +245,7 @@ impl ScreenGeometry {
                 && resampled.is_finite()
                 && (native_height as f64 * resampled - size.height as f64).abs() <= 2.0;
             if !matches {
-                return Err(mismatch(
-                    "The display's native buffer does not match the upright pixels.",
-                ));
+                return Err(mismatch("The display's native buffer does not match the upright pixels."));
             }
         }
         let orientation = if viewport.width < viewport.height {
@@ -319,10 +267,7 @@ impl ScreenGeometry {
     }
 
     /// The same geometry with `corner_radii` (`None` clears them).
-    pub fn with_corner_radii(
-        &self,
-        corner_radii: Option<ScreenCornerRadii>,
-    ) -> Result<Self, TrailError> {
+    pub fn with_corner_radii(&self, corner_radii: Option<ScreenCornerRadii>) -> Result<Self, TrailError> {
         Self::new(
             self.viewport_in_screen_points,
             self.pixel_size,
@@ -364,13 +309,7 @@ impl ScreenInfo {
                 "Screen provenance must identify a live Session generation.",
             ));
         }
-        Ok(Self {
-            device_id,
-            geometry,
-            session_id,
-            generation,
-            captured_at_monotonic_nanoseconds,
-        })
+        Ok(Self { device_id, geometry, session_id, generation, captured_at_monotonic_nanoseconds })
     }
 }
 
@@ -383,11 +322,7 @@ pub struct PlatformScreenshot {
 }
 
 impl PlatformScreenshot {
-    pub fn new(
-        png: Vec<u8>,
-        geometry: ScreenGeometry,
-        sha256: impl Into<String>,
-    ) -> Result<Self, TrailError> {
+    pub fn new(png: Vec<u8>, geometry: ScreenGeometry, sha256: impl Into<String>) -> Result<Self, TrailError> {
         let sha256 = sha256.into();
         if png.is_empty() || png.len() > screen_output_limits::MAXIMUM_SCREENSHOT_BYTES {
             return Err(mismatch("The screenshot exceeded the bounded PNG payload."));
@@ -398,15 +333,9 @@ impl PlatformScreenshot {
         }
         let parsed = png_pixel_size(&png)?;
         if geometry.pixel_size != Some(parsed) {
-            return Err(mismatch(
-                "The screenshot PNG dimensions do not match its declared geometry.",
-            ));
+            return Err(mismatch("The screenshot PNG dimensions do not match its declared geometry."));
         }
-        Ok(Self {
-            png,
-            geometry,
-            sha256,
-        })
+        Ok(Self { png, geometry, sha256 })
     }
 }
 
@@ -453,14 +382,8 @@ impl ScreenCapture {
 pub fn png_pixel_size(data: &[u8]) -> Result<ScreenPixelSize, TrailError> {
     const SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
     if data.len() < 24 || data[..8] != SIGNATURE || &data[12..16] != b"IHDR" {
-        return Err(mismatch(
-            "The screenshot payload is not a valid PNG header.",
-        ));
+        return Err(mismatch("The screenshot payload is not a valid PNG header."));
     }
-    let read = |at: usize| {
-        data[at..at + 4]
-            .iter()
-            .fold(0u32, |value, &byte| (value << 8) | u32::from(byte))
-    };
+    let read = |at: usize| data[at..at + 4].iter().fold(0u32, |value, &byte| (value << 8) | u32::from(byte));
     ScreenPixelSize::new(i64::from(read(16)), i64::from(read(20)))
 }

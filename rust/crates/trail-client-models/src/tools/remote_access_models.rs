@@ -150,10 +150,7 @@ pub struct TrailRemoteClient {
     pub last_seen_at: Option<Timestamp>,
     /// When the device's current certificate stops working. A device in use
     /// renews it long before; one past this date pairs again.
-    #[serde(
-        rename = "certificateExpiresAt",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "certificateExpiresAt", skip_serializing_if = "Option::is_none")]
     pub certificate_expires_at: Option<Timestamp>,
 }
 
@@ -209,12 +206,7 @@ pub struct TrailRemotePairingOutcome {
     #[serde(rename = "clientID", skip_serializing_if = "Option::is_none")]
     pub client_id: Option<String>,
     /// The issued client certificate, DER.
-    #[serde(
-        rename = "certificateDER",
-        default,
-        skip_serializing_if = "Option::is_none",
-        with = "base64_data"
-    )]
+    #[serde(rename = "certificateDER", default, skip_serializing_if = "Option::is_none", with = "base64_data")]
     pub certificate_der: Option<Vec<u8>>,
     /// The Mac put the request in front of its person. The device shows its
     /// code only once this is true; absent counts as shown.
@@ -226,19 +218,14 @@ mod base64_data {
     use base64::engine::general_purpose::STANDARD;
     use serde::{Deserialize, Deserializer, Serializer};
 
-    pub(super) fn serialize<S: Serializer>(
-        data: &Option<Vec<u8>>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
+    pub(super) fn serialize<S: Serializer>(data: &Option<Vec<u8>>, serializer: S) -> Result<S::Ok, S::Error> {
         match data {
             Some(data) => serializer.serialize_str(&STANDARD.encode(data)),
             None => serializer.serialize_none(),
         }
     }
 
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Option<Vec<u8>>, D::Error> {
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error> {
         Option::<String>::deserialize(deserializer)?
             .map(|text| STANDARD.decode(text).map_err(serde::de::Error::custom))
             .transpose()
@@ -279,9 +266,7 @@ impl From<TrailRemotePairingSecretKind> for trail_api::RemotePairingSecretKind {
 /// The body that opens a pairing window. It is always sent, never left empty.
 impl From<TrailRemotePairingSecretKind> for trail_api::RemotePairingSessionRequest {
     fn from(kind: TrailRemotePairingSecretKind) -> Self {
-        Self {
-            kind: Some(kind.into()),
-        }
+        Self { kind: Some(kind.into()) }
     }
 }
 
@@ -311,12 +296,8 @@ impl TryFrom<trail_api::RemotePairingSession> for TrailRemotePairingSession {
         Ok(Self {
             expires_at: wire_timestamp(&source.expires_at, "expiresAt")?,
             kind: match source.kind {
-                Some(trail_api::RemotePairingSecretKind::Link) => {
-                    TrailRemotePairingSecretKind::Link
-                }
-                Some(trail_api::RemotePairingSecretKind::Qr) | None => {
-                    TrailRemotePairingSecretKind::Qr
-                }
+                Some(trail_api::RemotePairingSecretKind::Link) => TrailRemotePairingSecretKind::Link,
+                Some(trail_api::RemotePairingSecretKind::Qr) | None => TrailRemotePairingSecretKind::Qr,
             },
             session_id: source.session_id,
             pairing_url: source.pairing_url,
@@ -350,9 +331,8 @@ impl TryFrom<trail_api::RemoteAccessStatus> for TrailRemoteAccessStatus {
                 })
             })
             .collect::<Result<_, TrailClientError>>()?;
-        let optional_time = |text: Option<String>, field: &str| {
-            text.map(|text| wire_timestamp(&text, field)).transpose()
-        };
+        let optional_time =
+            |text: Option<String>, field: &str| text.map(|text| wire_timestamp(&text, field)).transpose();
         let clients = source
             .clients
             .into_iter()
@@ -360,10 +340,7 @@ impl TryFrom<trail_api::RemoteAccessStatus> for TrailRemoteAccessStatus {
                 Ok(TrailRemoteClient {
                     paired_at: wire_timestamp(&client.paired_at, "pairedAt")?,
                     last_seen_at: optional_time(client.last_seen_at, "lastSeenAt")?,
-                    certificate_expires_at: optional_time(
-                        client.certificate_expires_at,
-                        "certificateExpiresAt",
-                    )?,
+                    certificate_expires_at: optional_time(client.certificate_expires_at, "certificateExpiresAt")?,
                     client_id: client.client_id,
                     device_name: client.device_name,
                     device_model: client.device_model,
@@ -401,10 +378,7 @@ impl TryFrom<trail_api::RemoteAccessStatus> for TrailRemoteAccessStatus {
             addresses: source.addresses,
             daemon_id: source.daemon_id,
             fingerprint: source.fingerprint,
-            pairing_session: source
-                .pairing_session
-                .map(TrailRemotePairingSession::try_from)
-                .transpose()?,
+            pairing_session: source.pairing_session.map(TrailRemotePairingSession::try_from).transpose()?,
             pending_requests,
             clients,
             recent_direct_pairings,
@@ -430,14 +404,8 @@ mod tests {
         .unwrap();
         assert!(!status.local_network_denied);
         assert!(status.recent_direct_pairings.is_empty());
-        assert_eq!(
-            status.nearby_pairing,
-            TrailRemoteNearbyPairingState::default()
-        );
-        assert_eq!(
-            status.pending_requests[0].kind,
-            TrailRemotePairingKind::Link
-        );
+        assert_eq!(status.nearby_pairing, TrailRemoteNearbyPairingState::default());
+        assert_eq!(status.pending_requests[0].kind, TrailRemotePairingKind::Link);
         assert!(status.pending_requests[0].shown);
     }
 
@@ -453,10 +421,7 @@ mod tests {
         let printed = serde_json::to_value(&outcome).unwrap();
         assert_eq!(printed["certificateDER"], "AQ==");
         assert_eq!(printed["requestID"], "r");
-        assert_eq!(
-            serde_json::from_value::<TrailRemotePairingOutcome>(printed).unwrap(),
-            outcome
-        );
+        assert_eq!(serde_json::from_value::<TrailRemotePairingOutcome>(printed).unwrap(), outcome);
     }
 
     #[test]

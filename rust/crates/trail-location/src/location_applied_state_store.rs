@@ -225,10 +225,7 @@ pub struct LocationStateTrackingLifecycleSink {
 }
 
 impl LocationStateTrackingLifecycleSink {
-    pub fn new(
-        state_store: Arc<LocationAppliedStateStore>,
-        downstream: Arc<dyn RuntimeLifecycleEventSink>,
-    ) -> Self {
+    pub fn new(state_store: Arc<LocationAppliedStateStore>, downstream: Arc<dyn RuntimeLifecycleEventSink>) -> Self {
         Self { state_store, downstream }
     }
 }

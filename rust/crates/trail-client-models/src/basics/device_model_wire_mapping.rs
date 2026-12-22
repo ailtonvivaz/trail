@@ -23,10 +23,8 @@ impl TryFrom<trail_api::DeviceModelDescriptor> for DeviceModelDescriptor {
         if !is_canonical_identifier(&source.device_id) {
             return Err(invalid("descriptor.deviceId"));
         }
-        let kind = DeviceModelKind::from_raw(source.kind.as_str())
-            .ok_or_else(|| invalid("descriptor.kind"))?;
-        let format = DeviceModelFormat::from_raw(source.format.as_str())
-            .ok_or_else(|| invalid("descriptor.format"))?;
+        let kind = DeviceModelKind::from_raw(source.kind.as_str()).ok_or_else(|| invalid("descriptor.kind"))?;
+        let format = DeviceModelFormat::from_raw(source.format.as_str()).ok_or_else(|| invalid("descriptor.format"))?;
         if !is_canonical_fingerprint(&source.sha256) {
             return Err(invalid("descriptor.sha256"));
         }
@@ -42,10 +40,7 @@ impl TryFrom<trail_api::DeviceModelDescriptor> for DeviceModelDescriptor {
         }
         let distinct: std::collections::BTreeSet<_> = source.variants.iter().collect();
         if source.variants.len() > MAXIMUM_VARIANTS
-            || !source
-                .variants
-                .iter()
-                .all(|variant| is_canonical_identifier(variant) && variant.len() <= 64)
+            || !source.variants.iter().all(|variant| is_canonical_identifier(variant) && variant.len() <= 64)
             || distinct.len() != source.variants.len()
         {
             return Err(invalid("descriptor.variants"));
@@ -78,10 +73,7 @@ pub fn check_device_model_chunk(
     if !(is("X-Trail-Device-ID", &descriptor.device_id)
         && is("X-Trail-Asset-SHA256", &descriptor.sha256)
         && is("X-Trail-Asset-Byte-Count", &descriptor.byte_count.to_string())
-        && is(
-            "Content-Range",
-            &format!("bytes {offset}-{last}/{}", descriptor.byte_count),
-        )
+        && is("Content-Range", &format!("bytes {offset}-{last}/{}", descriptor.byte_count))
         && is("Content-Length", &expected.to_string()))
     {
         return Err(invalid_device_model("asset.headers"));

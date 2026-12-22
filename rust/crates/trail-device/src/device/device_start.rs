@@ -69,10 +69,7 @@ pub struct DeviceLifecycleCoordinator {
 }
 
 fn mismatched() -> TrailError {
-    TrailError::new(
-        TrailErrorCode::Internal,
-        "Device lifecycle coordinator returned a mismatched result.",
-    )
+    TrailError::new(TrailErrorCode::Internal, "Device lifecycle coordinator returned a mismatched result.")
 }
 
 macro_rules! operation {
@@ -83,10 +80,7 @@ macro_rules! operation {
             operation: impl Future<Output = TrailResult<$result>> + Send + 'static,
         ) -> TrailResult<$result> {
             let wrapped = async move { operation.await.map(OperationResult::$variant) };
-            match self
-                .perform(device_id, OperationKind::$kind, wrapped)
-                .await?
-            {
+            match self.perform(device_id, OperationKind::$kind, wrapped).await? {
                 OperationResult::$variant(result) => Ok(result),
                 _ => Err(mismatched()),
             }
@@ -122,13 +116,7 @@ impl DeviceLifecycleCoordinator {
                             return Err(mismatched());
                         };
                         let (sender, receiver) = watch::channel(None);
-                        in_flight.insert(
-                            device_id.clone(),
-                            InFlight {
-                                kind,
-                                outcome: receiver.clone(),
-                            },
-                        );
+                        in_flight.insert(device_id.clone(), InFlight { kind, outcome: receiver.clone() });
                         self.run(device_id.clone(), operation, sender);
                         (None, receiver)
                     }
@@ -156,10 +144,7 @@ impl DeviceLifecycleCoordinator {
         let task = tokio::spawn(operation);
         tokio::spawn(async move {
             let result = task.await.unwrap_or_else(|_| {
-                Err(TrailError::new(
-                    TrailErrorCode::Internal,
-                    "The device operation stopped unexpectedly.",
-                ))
+                Err(TrailError::new(TrailErrorCode::Internal, "The device operation stopped unexpectedly."))
             });
             // Removed before the result is published: nobody joins a finished one.
             crate::locked(&table).remove(&device_id);
@@ -172,9 +157,6 @@ async fn finished(mut outcome: Outcome) -> TrailResult<OperationResult> {
     let value = outcome.wait_for(Option::is_some).await;
     match value.ok().and_then(|value| value.clone()) {
         Some(result) => result,
-        None => Err(TrailError::new(
-            TrailErrorCode::Internal,
-            "The device operation stopped unexpectedly.",
-        )),
+        None => Err(TrailError::new(TrailErrorCode::Internal, "The device operation stopped unexpectedly.")),
     }
 }

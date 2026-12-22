@@ -110,12 +110,10 @@ fn path_is_searched_in_order_after_sdk_layouts() {
 // ANDROID_HOME) and reported "Android: not configured" with the SDK in ~/Library/Android/sdk.
 #[test]
 fn the_android_studio_default_sdk_is_found_when_the_environment_names_none() {
-    let resolution = stub(&[
-        "/Users/u/Library/Android/sdk/platform-tools/adb",
-        "/Users/u/Library/Android/sdk/emulator/emulator",
-    ])
-    .resolve(&HostToolOverrides::default(), &posix(&[("HOME", "/Users/u"), ("PATH", "/usr/bin:/bin")]))
-    .unwrap();
+    let resolution =
+        stub(&["/Users/u/Library/Android/sdk/platform-tools/adb", "/Users/u/Library/Android/sdk/emulator/emulator"])
+            .resolve(&HostToolOverrides::default(), &posix(&[("HOME", "/Users/u"), ("PATH", "/usr/bin:/bin")]))
+            .unwrap();
     assert_eq!(text(&resolution.adb), "/Users/u/Library/Android/sdk/platform-tools/adb");
     assert_eq!(resolution.adb.source, HostToolSource::KnownLocation);
     assert_eq!(text(&resolution.emulator), "/Users/u/Library/Android/sdk/emulator/emulator");
@@ -151,8 +149,7 @@ fn linux_and_windows_known_locations_follow_android_studios_defaults() {
     assert_eq!(text(&linux), "/home/u/Android/Sdk/platform-tools/adb");
     assert_eq!(linux.source, HostToolSource::KnownLocation);
 
-    let environment =
-        HostEnvironment::new([("LocalAppData", "C:\\Users\\u\\AppData\\Local")], HostPlatform::Windows);
+    let environment = HostEnvironment::new([("LocalAppData", "C:\\Users\\u\\AppData\\Local")], HostPlatform::Windows);
     let windows = stub(&["C:\\Users\\u\\AppData\\Local\\Android\\Sdk\\platform-tools\\adb.exe"])
         .resolve_tool(HostTool::Adb, None, &environment)
         .unwrap();
@@ -272,9 +269,7 @@ mod on_disk {
         let mut environment = posix(variables);
         // The real package managers of the machine must not take part.
         environment.package_manager_directories.clear();
-        HostToolResolver::<LocalHostToolFileSystem>::default()
-            .resolve_tool(HostTool::Adb, None, &environment)
-            .unwrap()
+        HostToolResolver::<LocalHostToolFileSystem>::default().resolve_tool(HostTool::Adb, None, &environment).unwrap()
     }
 
     fn folder_of(path: &Path) -> &str {

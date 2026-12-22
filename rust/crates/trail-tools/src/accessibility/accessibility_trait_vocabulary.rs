@@ -14,15 +14,8 @@ pub struct AccessibilityTraitVocabulary;
 
 impl AccessibilityTraitVocabulary {
     /// Traits read from the node's own booleans, on both platforms, in output order.
-    pub const OBSERVED_FLAGS: [&'static str; 7] = [
-        "heading",
-        "checkable",
-        "checked",
-        "selected",
-        "disabled",
-        "focused",
-        "secure",
-    ];
+    pub const OBSERVED_FLAGS: [&'static str; 7] =
+        ["heading", "checkable", "checked", "selected", "disabled", "focused", "secure"];
 
     /// Name of an iOS trait bit without a name in the measured runtimes. Only `detail=full` shows
     /// it.
@@ -43,19 +36,11 @@ pub struct IosAccessibilityTraitBit {
 }
 
 const fn named(bit: u32, name: &'static str) -> IosAccessibilityTraitBit {
-    IosAccessibilityTraitBit {
-        bit,
-        name,
-        is_signal: true,
-    }
+    IosAccessibilityTraitBit { bit, name, is_signal: true }
 }
 
 const fn silent(bit: u32, name: &'static str) -> IosAccessibilityTraitBit {
-    IosAccessibilityTraitBit {
-        bit,
-        name,
-        is_signal: false,
-    }
+    IosAccessibilityTraitBit { bit, name, is_signal: false }
 }
 
 /// Every `UIAccessibilityTrait…` bit with a name in the iOS runtime, under its canonical name.
@@ -131,9 +116,7 @@ impl IosAccessibilityTraitTable {
                         names.push(known.name.to_owned());
                     }
                 }
-                None if include_all => {
-                    names.push(AccessibilityTraitVocabulary::unknown_bit_name(bit))
-                }
+                None if include_all => names.push(AccessibilityTraitVocabulary::unknown_bit_name(bit)),
                 None => {}
             }
         }

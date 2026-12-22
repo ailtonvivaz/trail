@@ -26,23 +26,12 @@ struct Provider {
 }
 
 impl Provider {
-    fn listing(
-        adapter_id: &'static str,
-        devices: Vec<DeviceDescriptor>,
-    ) -> Arc<dyn DeviceDiscoveryProvider> {
-        Arc::new(Self {
-            adapter_id,
-            configuration: HostPlatformConfiguration::Configured,
-            answer: Ok(devices),
-        })
+    fn listing(adapter_id: &'static str, devices: Vec<DeviceDescriptor>) -> Arc<dyn DeviceDiscoveryProvider> {
+        Arc::new(Self { adapter_id, configuration: HostPlatformConfiguration::Configured, answer: Ok(devices) })
     }
 
     fn failing(adapter_id: &'static str, error: TrailError) -> Arc<dyn DeviceDiscoveryProvider> {
-        Arc::new(Self {
-            adapter_id,
-            configuration: HostPlatformConfiguration::Configured,
-            answer: Err(error),
-        })
+        Arc::new(Self { adapter_id, configuration: HostPlatformConfiguration::Configured, answer: Err(error) })
     }
 }
 

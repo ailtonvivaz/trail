@@ -161,21 +161,19 @@ impl ScreenStreamSocket for WebSocketScreenStreamSocket {
 fn connect_error(failure: SocketConnectFailure) -> TrailClientError {
     let error = |code, message: &str| TrailClientError::new(code, message);
     match failure {
-        SocketConnectFailure::Status(401) => error(
-            TrailClientErrorCode::Unauthenticated,
-            "The daemon rejected the current screen stream credential.",
-        ),
+        SocketConnectFailure::Status(401) => {
+            error(TrailClientErrorCode::Unauthenticated, "The daemon rejected the current screen stream credential.")
+        }
         SocketConnectFailure::Status(403) => {
             error(TrailClientErrorCode::Forbidden, "The daemon refused the screen stream connection.")
         }
         SocketConnectFailure::Status(400..=499) => {
             error(TrailClientErrorCode::ProtocolMismatch, "The daemon rejected the screen stream handshake.")
         }
-        SocketConnectFailure::Status(500..=599) => error(
-            TrailClientErrorCode::DaemonUnavailable,
-            "The daemon could not accept the screen stream handshake.",
-        )
-        .retryable(true),
+        SocketConnectFailure::Status(500..=599) => {
+            error(TrailClientErrorCode::DaemonUnavailable, "The daemon could not accept the screen stream handshake.")
+                .retryable(true)
+        }
         SocketConnectFailure::Status(_) => failed(),
         SocketConnectFailure::Transport(cause) => {
             LOG.debug("The screen stream did not connect.", &[("cause", LogValue::private(&cause))]);

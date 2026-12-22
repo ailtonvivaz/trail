@@ -22,7 +22,10 @@ impl AndroidAppDataSourceToken {
             && source_id == source_id.trim()
             && source_id.len() <= AppDataLimits::MAXIMUM_SOURCE_ID_BYTES
             && source_id.split('/').all(|segment| {
-                !segment.is_empty() && segment != "." && segment != ".." && segment.chars().all(is_safe_source_character)
+                !segment.is_empty()
+                    && segment != "."
+                    && segment != ".."
+                    && segment.chars().all(is_safe_source_character)
             });
         if valid {
             return Ok(());

@@ -28,11 +28,9 @@ pub enum TrailMcpToolSelectionError {
 impl fmt::Display for TrailMcpToolSelectionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnknownToolset(toolset) => write!(
-                f,
-                "Unknown Trail MCP toolset '{toolset}'. Available toolsets: {}, or all.",
-                toolsets::ids()
-            ),
+            Self::UnknownToolset(toolset) => {
+                write!(f, "Unknown Trail MCP toolset '{toolset}'. Available toolsets: {}, or all.", toolsets::ids())
+            }
             Self::UnknownTool(tool) => write!(f, "Unknown Trail MCP tool '{tool}'."),
         }
     }
@@ -49,18 +47,12 @@ impl TrailMcpToolSelection {
                 set
             }),
             includes_all,
-            tool_names: tool_names
-                .into_iter()
-                .filter(|name| seen.insert(name.clone()))
-                .collect(),
+            tool_names: tool_names.into_iter().filter(|name| seen.insert(name.clone())).collect(),
         }
     }
 
     /// `all` selects every tool; other names are toolset ids. No names follow the daemon's toolsets.
-    pub fn from_names(
-        toolset_names: &[String],
-        tool_names: Vec<String>,
-    ) -> Result<Self, TrailMcpToolSelectionError> {
+    pub fn from_names(toolset_names: &[String], tool_names: Vec<String>) -> Result<Self, TrailMcpToolSelectionError> {
         let mut set = Toolsets::new();
         let mut includes_all = false;
         for name in toolset_names {
@@ -72,11 +64,7 @@ impl TrailMcpToolSelection {
                 return Err(TrailMcpToolSelectionError::UnknownToolset(name.clone()));
             }
         }
-        Ok(Self::new(
-            (!toolset_names.is_empty()).then_some(set),
-            includes_all,
-            tool_names,
-        ))
+        Ok(Self::new((!toolset_names.is_empty()).then_some(set), includes_all, tool_names))
     }
 
     /// Whether the command line fixed the toolsets, so the daemon's are not read.
@@ -90,9 +78,7 @@ impl TrailMcpToolSelection {
         if self.includes_all {
             TrailToolset::ALL.iter().copied().collect()
         } else {
-            self.toolsets
-                .clone()
-                .unwrap_or_else(toolsets::default_toolsets)
+            self.toolsets.clone().unwrap_or_else(toolsets::default_toolsets)
         }
     }
 }

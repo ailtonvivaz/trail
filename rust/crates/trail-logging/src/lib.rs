@@ -210,7 +210,11 @@ impl Logger {
 
     /// `area.topic`.
     pub fn category(&self) -> String {
-        if self.topic.is_empty() { self.area.as_str().to_owned() } else { format!("{}.{}", self.area.as_str(), self.topic) }
+        if self.topic.is_empty() {
+            self.area.as_str().to_owned()
+        } else {
+            format!("{}.{}", self.area.as_str(), self.topic)
+        }
     }
 
     pub fn debug(&self, message: &'static str, fields: &[LogField]) {
@@ -241,8 +245,12 @@ impl Logger {
         if !is_enabled(level) {
             return;
         }
-        let entry =
-            LogEntry { date: SystemTime::now(), level, category: self.category(), message: with_fields(message, fields) };
+        let entry = LogEntry {
+            date: SystemTime::now(),
+            level,
+            category: self.category(),
+            message: with_fields(message, fields),
+        };
         // Cloned out of the lock: a sink may be slow, or log.
         let destinations = DESTINATIONS.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         for destination in destinations.iter().filter(|destination| level >= destination.minimum_level) {

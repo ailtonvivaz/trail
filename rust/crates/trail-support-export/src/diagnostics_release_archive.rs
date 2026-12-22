@@ -80,14 +80,28 @@ impl DiagnosticsReleaseArchive {
 }
 
 const SECTION_NAMES: [&str; 11] = [
-    "logs", "errors", "oslog", "host", "daemon", "daemon-status", "daemon-registry", "daemon-health", "doctor",
-    "devices", "crashes",
+    "logs",
+    "errors",
+    "oslog",
+    "host",
+    "daemon",
+    "daemon-status",
+    "daemon-registry",
+    "daemon-health",
+    "doctor",
+    "devices",
+    "crashes",
 ];
 const ADAPTER_IDS: [&str; 2] = ["ios-simulator", "android-emulator"];
 const SIMULATOR_PLATFORMS: [&str; 5] = ["iOS", "tvOS", "watchOS", "xrOS", "visionOS"];
 const SIMULATOR_STATES: [&str; 5] = ["Booted", "Shutdown", "Booting", "ShuttingDown", "Creating"];
 const EXCEPTION_TYPES: [&str; 7] = [
-    "EXC_CRASH", "EXC_BAD_ACCESS", "EXC_BREAKPOINT", "EXC_BAD_INSTRUCTION", "EXC_ARITHMETIC", "EXC_GUARD",
+    "EXC_CRASH",
+    "EXC_BAD_ACCESS",
+    "EXC_BREAKPOINT",
+    "EXC_BAD_INSTRUCTION",
+    "EXC_ARITHMETIC",
+    "EXC_GUARD",
     "EXC_RESOURCE",
 ];
 const SIGNALS: [&str; 7] = ["SIGABRT", "SIGSEGV", "SIGBUS", "SIGTRAP", "SIGILL", "SIGKILL", "SIGFPE"];
@@ -178,9 +192,8 @@ impl DiagnosticsExporter {
             .map(|plist| BundleInfo::new(&plist));
         let selected_info = selected_info.as_ref();
 
-        let package = commands
-            .run("/usr/sbin/pkgutil", &["--pkg-info", "com.apple.pkg.XcodeSystemResources"], limit)
-            .await;
+        let package =
+            commands.run("/usr/sbin/pkgutil", &["--pkg-info", "com.apple.pkg.XcodeSystemResources"], limit).await;
         let package_version = if package.failure.is_none() {
             package.text.lines().find_map(|line| line.strip_prefix("version: ")).map(str::trim)
         } else {
@@ -373,9 +386,7 @@ impl DiagnosticsExporter {
                     ("process", Fact::one_of(product("process"), &["trail", "traild", "TrailDesktop"])),
                     (
                         "client",
-                        Fact::value(
-                            product("client").and_then(TrailClientKind::from_raw).map(|kind| kind.as_str()),
-                        ),
+                        Fact::value(product("client").and_then(TrailClientKind::from_raw).map(|kind| kind.as_str())),
                     ),
                     ("build", Fact::id(product("build"))),
                     ("traildBuild", Fact::id(product("traildBuild"))),
@@ -452,10 +463,7 @@ fn status_fact(status: &DaemonStatus) -> Fact {
 }
 
 fn protocol_fact(version: TrailProtocolVersion) -> Fact {
-    Fact::Object(vec![
-        ("major", Fact::integer(Some(version.major))),
-        ("minor", Fact::integer(Some(version.minor))),
-    ])
+    Fact::Object(vec![("major", Fact::integer(Some(version.major))), ("minor", Fact::integer(Some(version.minor)))])
 }
 
 fn metadata_fact(metadata: &ResponseMetadata) -> Fact {
@@ -648,9 +656,7 @@ fn crash_fact(file: &Path) -> Option<Fact> {
 fn image_kind(image: Option<&Value>) -> Fact {
     let path = image.and_then(|image| text(image, "path"));
     // An `.ips` path is a Mac's, whatever host reads the report.
-    let name = image
-        .and_then(|image| text(image, "name"))
-        .or_else(|| path.and_then(|path| path.rsplit('/').next()));
+    let name = image.and_then(|image| text(image, "name")).or_else(|| path.and_then(|path| path.rsplit('/').next()));
     if let Some(trail) = CRASH_PROCESSES.into_iter().find(|process| Some(*process) == name) {
         return Fact::literal(trail);
     }

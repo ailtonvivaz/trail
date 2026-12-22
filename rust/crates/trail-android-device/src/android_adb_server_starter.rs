@@ -115,8 +115,8 @@ impl AndroidADBServerRecordStore {
         if !self.file.exists() {
             return None;
         }
-        let read = std::fs::read(&self.file)
-            .and_then(|data| serde_json::from_slice(&data).map_err(std::io::Error::from));
+        let read =
+            std::fs::read(&self.file).and_then(|data| serde_json::from_slice(&data).map_err(std::io::Error::from));
         match read {
             Ok(record) => Some(record),
             Err(error) => {

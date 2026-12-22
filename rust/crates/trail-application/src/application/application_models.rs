@@ -16,11 +16,7 @@ pub struct InstalledApplication {
     pub name: String,
     #[serde(rename = "isSystem")]
     pub is_system: bool,
-    #[serde(
-        rename = "bundlePath",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "bundlePath", default, skip_serializing_if = "Option::is_none")]
     pub bundle_path: Option<String>,
     /// The version people see (iOS `CFBundleShortVersionString`, Android `versionName`), when the
     /// platform says it.
@@ -46,19 +42,12 @@ impl InstalledApplication {
     ) -> TrailResult<Self> {
         let application_id = application_id.into();
         if trimmed(&application_id).is_empty() {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "Application identifier must not be empty.",
-            )
-            .detail("field", "applicationId"));
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Application identifier must not be empty.")
+                .detail("field", "applicationId"));
         }
         let name = name.into();
         Ok(Self {
-            name: if name.is_empty() {
-                application_id.clone()
-            } else {
-                name
-            },
+            name: if name.is_empty() { application_id.clone() } else { name },
             application_id,
             is_system,
             bundle_path,
@@ -71,11 +60,7 @@ impl InstalledApplication {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ApplicationList {
     pub applications: Vec<InstalledApplication>,
-    #[serde(
-        rename = "selectedApplicationID",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "selectedApplicationID", default, skip_serializing_if = "Option::is_none")]
     pub selected_application_id: Option<String>,
 }
 
@@ -144,17 +129,9 @@ pub struct ApplicationOperationReceipt {
     pub operation: ApplicationOperation,
     #[serde(rename = "deviceID")]
     pub device_id: DeviceId,
-    #[serde(
-        rename = "applicationID",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "applicationID", default, skip_serializing_if = "Option::is_none")]
     pub application_id: Option<String>,
-    #[serde(
-        rename = "selectedApplicationID",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "selectedApplicationID", default, skip_serializing_if = "Option::is_none")]
     pub selected_application_id: Option<String>,
     #[serde(rename = "sessionID")]
     pub session_id: String,
@@ -229,14 +206,8 @@ pub enum ApplicationDistribution {
 }
 
 impl ApplicationDistribution {
-    pub const ALL: [Self; 6] = [
-        Self::Development,
-        Self::AdHoc,
-        Self::Enterprise,
-        Self::Store,
-        Self::System,
-        Self::Unknown,
-    ];
+    pub const ALL: [Self; 6] =
+        [Self::Development, Self::AdHoc, Self::Enterprise, Self::Store, Self::System, Self::Unknown];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -262,40 +233,20 @@ impl ApplicationDistribution {
 pub struct ApplicationDetails {
     pub application: InstalledApplication,
     /// When the app was first installed on this device.
-    #[serde(
-        default,
-        with = "dates::optional",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, with = "dates::optional", skip_serializing_if = "Option::is_none")]
     pub installed_at: Option<SystemTime>,
     /// When the installed build last changed (Android `lastUpdateTime`).
-    #[serde(
-        default,
-        with = "dates::optional",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, with = "dates::optional", skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<SystemTime>,
     /// iOS `MinimumOSVersion`, Android `minSdk` as an API level.
-    #[serde(
-        rename = "minimumOSVersion",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "minimumOSVersion", default, skip_serializing_if = "Option::is_none")]
     pub minimum_os_version: Option<String>,
     /// The SDK the build targets: iOS `DTPlatformVersion` (the SDK it was built with), Android
     /// `targetSdk` as an API level.
-    #[serde(
-        rename = "targetSDKVersion",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "targetSDKVersion", default, skip_serializing_if = "Option::is_none")]
     pub target_sdk_version: Option<String>,
     /// Android `compileSdkVersion` from the manifest, as an API level.
-    #[serde(
-        rename = "compileSDKVersion",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "compileSDKVersion", default, skip_serializing_if = "Option::is_none")]
     pub compile_sdk_version: Option<String>,
     /// iOS: the Xcode that built it, from `DTXcode` ("26.2").
     #[serde(default, skip_serializing_if = "Option::is_none")]

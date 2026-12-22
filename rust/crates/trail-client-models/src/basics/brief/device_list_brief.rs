@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use trail_base::{DeviceEnvironment, DevicePlatform};
 
 use crate::basics::{
-    DeviceDescriptor, DeviceDisplayState, DeviceList, DeviceLockState, DeviceObservedState,
-    DeviceRestartReceipt, DeviceStartReceipt, DeviceStopReceipt, DeviceTransport, DeviceUsageState,
-    HostPlatformSetup, SafeDiagnostic, ScreenReaderKind,
+    DeviceDescriptor, DeviceDisplayState, DeviceList, DeviceLockState, DeviceObservedState, DeviceRestartReceipt,
+    DeviceStartReceipt, DeviceStopReceipt, DeviceTransport, DeviceUsageState, HostPlatformSetup, SafeDiagnostic,
+    ScreenReaderKind,
 };
 
 crate::wire_enum! {
@@ -88,15 +88,9 @@ pub struct DeviceBrief {
 impl DeviceBrief {
     /// `lock` is kept only when the device is locked or unlocking; an unlocked device has none.
     pub fn new(device: &DeviceDescriptor, lock: Option<DeviceLockState>) -> Self {
-        let usage = if device.holder.is_some()
-            || device.display_state == Some(DeviceDisplayState::InUseByOtherTrail)
-        {
+        let usage = if device.holder.is_some() || device.display_state == Some(DeviceDisplayState::InUseByOtherTrail) {
             DeviceBriefUse::OtherTrail
-        } else if device
-            .usage
-            .as_ref()
-            .is_some_and(|usage| usage.state != DeviceUsageState::Free)
-        {
+        } else if device.usage.as_ref().is_some_and(|usage| usage.state != DeviceUsageState::Free) {
             DeviceBriefUse::ThisTrail
         } else {
             DeviceBriefUse::Free
@@ -104,24 +98,14 @@ impl DeviceBrief {
         Self {
             reference: device.reference.clone(),
             name: device.name.clone(),
-            model: device
-                .shown_model()
-                .filter(|model| *model != device.name)
-                .map(str::to_owned),
+            model: device.shown_model().filter(|model| *model != device.name).map(str::to_owned),
             platform: device.platform,
             environment: device.environment,
             state: device.observed_state.into(),
             usage,
             lock: lock.filter(|lock| *lock != DeviceLockState::Unlocked),
-            transport: device
-                .physical_connection
-                .as_ref()
-                .map(|connection| connection.active_transport.into()),
-            screen_reader: device
-                .screen_reader
-                .as_ref()
-                .filter(|reader| reader.enabled)
-                .map(|reader| reader.reader),
+            transport: device.physical_connection.as_ref().map(|connection| connection.active_transport.into()),
+            screen_reader: device.screen_reader.as_ref().filter(|reader| reader.enabled).map(|reader| reader.reader),
         }
     }
 }
@@ -162,10 +146,7 @@ pub struct DevicePowerBrief {
 
 impl From<&DeviceDescriptor> for DevicePowerBrief {
     fn from(descriptor: &DeviceDescriptor) -> Self {
-        Self {
-            device: descriptor.reference.clone(),
-            state: descriptor.observed_state.into(),
-        }
+        Self { device: descriptor.reference.clone(), state: descriptor.observed_state.into() }
     }
 }
 

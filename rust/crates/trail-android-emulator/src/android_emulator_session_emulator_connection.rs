@@ -65,9 +65,9 @@ impl AndroidEmulatorSessionEmulatorConnection {
     pub fn for_serial_in(serial: impl Into<String>, discovery_directory: Option<PathBuf>) -> Self {
         let serial = serial.into();
         Self::new(move || {
-            let found = discovery_directory.as_deref().and_then(|directory| {
-                endpoint::endpoint_for_serial(&serial, directory, &endpoint::process_is_alive)
-            });
+            let found = discovery_directory
+                .as_deref()
+                .and_then(|directory| endpoint::endpoint_for_serial(&serial, directory, &endpoint::process_is_alive));
             let Some(endpoint) = found else {
                 return Err(TrailError::new(
                     TrailErrorCode::CapabilityUnavailable,
@@ -137,7 +137,12 @@ impl AndroidEmulatorSessionConnections {
         PROCESS.clone()
     }
 
-    pub fn register(&self, connection: Arc<AndroidEmulatorSessionEmulatorConnection>, device_id: &DeviceId, generation: u64) {
+    pub fn register(
+        &self,
+        connection: Arc<AndroidEmulatorSessionEmulatorConnection>,
+        device_id: &DeviceId,
+        generation: u64,
+    ) {
         locked(&self.connections).insert(Key { device_id: device_id.clone(), generation }, connection);
     }
 
@@ -145,7 +150,11 @@ impl AndroidEmulatorSessionConnections {
         locked(&self.connections).remove(&Key { device_id: device_id.clone(), generation });
     }
 
-    pub fn connection(&self, device_id: &DeviceId, generation: u64) -> Option<Arc<AndroidEmulatorSessionEmulatorConnection>> {
+    pub fn connection(
+        &self,
+        device_id: &DeviceId,
+        generation: u64,
+    ) -> Option<Arc<AndroidEmulatorSessionEmulatorConnection>> {
         locked(&self.connections).get(&Key { device_id: device_id.clone(), generation }).cloned()
     }
 }

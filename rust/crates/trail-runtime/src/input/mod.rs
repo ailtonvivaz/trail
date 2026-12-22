@@ -69,9 +69,6 @@ impl ElementAccessibilityHintExt for ElementAccessibilityHint {
             .filter(named)
             .or_else(|| occupant.value.as_deref().filter(named))
             .is_some_and(|t| same(t, hint))
-            && contains_rect(
-                &element.frame_in_screen_points,
-                &occupant.frame_in_screen_points,
-            )
+            && contains_rect(&element.frame_in_screen_points, &occupant.frame_in_screen_points)
     }
 }

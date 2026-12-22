@@ -169,7 +169,10 @@ impl DaemonLifecycle {
                     self.wait_for_next_attempt(deadline).await?;
                     return Ok(None);
                 }
-                LOG.notice("Removed the registry of a daemon that is gone.", &[("pid", LogValue::public(registry.pid))]);
+                LOG.notice(
+                    "Removed the registry of a daemon that is gone.",
+                    &[("pid", LogValue::public(registry.pid))],
+                );
                 if *launched_process {
                     self.wait_for_next_attempt(deadline).await?;
                 } else {
@@ -215,9 +218,8 @@ impl DaemonLifecycle {
         );
         let remaining = deadline.remaining(&self.clock, "daemon.replace")?;
         if let Some(replacer) = &self.replacer
-            && let Err(error) = replacer
-                .request_shutdown(&state.endpoint, SHUTDOWN_REQUEST_TIMEOUT_NANOSECONDS.min(remaining))
-                .await
+            && let Err(error) =
+                replacer.request_shutdown(&state.endpoint, SHUTDOWN_REQUEST_TIMEOUT_NANOSECONDS.min(remaining)).await
         {
             LOG.debug(
                 "Shutdown request to the daemon being replaced failed; waiting for it anyway.",
@@ -258,10 +260,8 @@ impl DaemonLifecycle {
     /// one. The older side stops instead, for good, and says to restart it.
     fn require_own_build_on_disk(&self) -> TrailClientResult<()> {
         let Some(expected) = self.checked_expected_build_identity()? else { return Ok(()) };
-        let on_disk = self
-            .replacer
-            .as_ref()
-            .and_then(|replacer| replacer.expected_build_identity(self.configured_executable()));
+        let on_disk =
+            self.replacer.as_ref().and_then(|replacer| replacer.expected_build_identity(self.configured_executable()));
         if on_disk.as_deref() == Some(expected) {
             return Ok(());
         }
@@ -326,11 +326,8 @@ impl DaemonLifecycle {
     /// read; only starting or replacing a daemon needs it.
     async fn inspect_once(&self, deadline: Deadline, read_only: bool) -> TrailClientResult<Inspection> {
         deadline.remaining(&self.clock, "daemon.inspect")?;
-        let expected = if read_only {
-            self.current_expected_build_identity()
-        } else {
-            self.checked_expected_build_identity()?
-        };
+        let expected =
+            if read_only { self.current_expected_build_identity() } else { self.checked_expected_build_identity()? };
         let timing = TrailClientTiming::shared();
         let registry_start = std::time::Instant::now();
         let Some(registry) = self.store.load_registry()? else { return Ok(Inspection::Absent) };
@@ -361,9 +358,7 @@ impl DaemonLifecycle {
             };
         }
         let timeout = deadline.remaining(&self.clock, "daemon.health")?;
-        let health = timing
-            .measure(phase_name::HEALTH, self.health_checker.health(&state.endpoint, timeout))
-            .await?;
+        let health = timing.measure(phase_name::HEALTH, self.health_checker.health(&state.endpoint, timeout)).await?;
         deadline.remaining(&self.clock, "daemon.health")?;
         if health.daemon_boot_id != registry.daemon_boot_id {
             return Err(TrailClientError::new(
@@ -493,12 +488,9 @@ enum Inspection {
 }
 
 fn unverified_identity(reason: &str) -> TrailClientError {
-    TrailClientError::new(
-        TrailClientErrorCode::DaemonUnavailable,
-        "The daemon process identity could not be verified.",
-    )
-    .retryable(true)
-    .detail("reason", reason)
+    TrailClientError::new(TrailClientErrorCode::DaemonUnavailable, "The daemon process identity could not be verified.")
+        .retryable(true)
+        .detail("reason", reason)
 }
 
 fn newer_daemon_error(client: &Side, daemon: &Side) -> TrailClientError {
@@ -571,4 +563,3 @@ impl AuthenticationRotationBudget {
         std::mem::take(&mut self.0)
     }
 }
-

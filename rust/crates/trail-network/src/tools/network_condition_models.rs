@@ -179,7 +179,8 @@ pub struct NetworkConditionState {
 impl NetworkConditionState {
     pub fn new(traffic_id: impl Into<String>, condition: NetworkCondition, generation: u64) -> TrailResult<Self> {
         let traffic_id = traffic_id.into();
-        if traffic_id.is_empty() || traffic_id.len() > 255 || !is_trimmed(&traffic_id) || contains_control(&traffic_id) {
+        if traffic_id.is_empty() || traffic_id.len() > 255 || !is_trimmed(&traffic_id) || contains_control(&traffic_id)
+        {
             return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Network traffic ID is invalid."));
         }
         Ok(Self { traffic_id, condition, generation })
@@ -196,7 +197,8 @@ impl<'de> Deserialize<'de> for NetworkConditionState {
             generation: u64,
         }
         let raw = Raw::deserialize(deserializer)?;
-        Self::new(raw.traffic_id, raw.condition, raw.generation).map_err(|error| serde::de::Error::custom(error.message))
+        Self::new(raw.traffic_id, raw.condition, raw.generation)
+            .map_err(|error| serde::de::Error::custom(error.message))
     }
 }
 
@@ -214,7 +216,8 @@ mod tests {
         assert!(NetworkCondition::preset(NetworkConditionProfile::Offline).unwrap().offline);
         assert!(NetworkCondition::preset(NetworkConditionProfile::Custom).is_err());
 
-        let mismatched = NetworkCondition::new(NetworkConditionProfile::Edge, 1_000, 1_000, 10, 0.0, false).unwrap_err();
+        let mismatched =
+            NetworkCondition::new(NetworkConditionProfile::Edge, 1_000, 1_000, 10, 0.0, false).unwrap_err();
         assert_eq!(mismatched.message, "Built-in Network condition values must match their profile.");
         let lossy = NetworkCondition::new(NetworkConditionProfile::Custom, 1_000, 1_000, 10, 1.1, false).unwrap_err();
         assert_eq!(lossy.message, "Network condition is invalid.");
@@ -222,9 +225,12 @@ mod tests {
 
     #[test]
     fn condition_state_wire_names_match_the_node_oracle() {
-        let state =
-            NetworkConditionState::new("traffic-wire", NetworkCondition::preset(NetworkConditionProfile::FourG).unwrap(), 7)
-                .unwrap();
+        let state = NetworkConditionState::new(
+            "traffic-wire",
+            NetworkCondition::preset(NetworkConditionProfile::FourG).unwrap(),
+            7,
+        )
+        .unwrap();
         let object = serde_json::to_value(&state).unwrap();
         assert_eq!(object["trafficId"], "traffic-wire");
         assert_eq!(object["condition"]["profile"], "4g");

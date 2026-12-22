@@ -122,4 +122,3 @@ impl NetworkSharingRemoveDeviceCommand {
             .parses::<Self>()
     }
 }
-

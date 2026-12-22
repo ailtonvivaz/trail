@@ -9,11 +9,7 @@ pub const INSTRUCTIONS: &str = include_str!("instructions.md");
 /// The static instructions plus one line for the toolsets that are off in this session; when the
 /// daemon did not answer at start (`known` false), a line that says so instead of claiming them off.
 pub fn instructions(enabled: &Toolsets, known: bool) -> String {
-    let extra = if known {
-        toolsets::off_line(enabled)
-    } else {
-        Some(toolsets::UNKNOWN_LINE.to_owned())
-    };
+    let extra = if known { toolsets::off_line(enabled) } else { Some(toolsets::UNKNOWN_LINE.to_owned()) };
     match extra {
         Some(line) => format!("{INSTRUCTIONS}\n\n{line}"),
         None => INSTRUCTIONS.to_owned(),

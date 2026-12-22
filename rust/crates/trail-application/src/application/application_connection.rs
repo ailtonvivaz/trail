@@ -7,9 +7,7 @@ use trail_base::TrailResult;
 use trail_runtime::DeviceSessionConnection;
 
 use super::application_icon::ApplicationIcon;
-use super::application_models::{
-    ApplicationDetails, ApplicationLaunchOptions, InstalledApplication,
-};
+use super::application_models::{ApplicationDetails, ApplicationLaunchOptions, InstalledApplication};
 
 #[async_trait]
 pub trait ApplicationConnection: DeviceSessionConnection {
@@ -19,11 +17,7 @@ pub trait ApplicationConnection: DeviceSessionConnection {
     /// artifact; `None` when it cannot.
     async fn install_application(&self, bundle: &Path) -> TrailResult<Option<String>>;
     async fn uninstall_application(&self, application_id: &str) -> TrailResult<()>;
-    async fn launch_application(
-        &self,
-        application_id: &str,
-        options: ApplicationLaunchOptions,
-    ) -> TrailResult<()>;
+    async fn launch_application(&self, application_id: &str, options: ApplicationLaunchOptions) -> TrailResult<()>;
     async fn activate_application(&self, application_id: &str) -> TrailResult<()>;
     async fn terminate_application(&self, application_id: &str) -> TrailResult<()>;
     async fn reset_application(&self, application_id: &str) -> TrailResult<()>;
@@ -36,11 +30,7 @@ pub trait ApplicationConnection: DeviceSessionConnection {
     /// Quits the app and erases its data; it stays installed and is not opened.
     async fn clear_application_data(&self, application_id: &str) -> TrailResult<()>;
     /// Copies the installed app into `directory` on this computer and returns the files written.
-    async fn export_application(
-        &self,
-        application_id: &str,
-        directory: &Path,
-    ) -> TrailResult<Vec<PathBuf>>;
+    async fn export_application(&self, application_id: &str, directory: &Path) -> TrailResult<Vec<PathBuf>>;
     async fn open_application_url(&self, url: &str) -> TrailResult<()>;
     /// Whether the app is installed, listed or not: iOS leaves system apps off the home screen
     /// out of the list, and they stay selectable.

@@ -7,8 +7,7 @@ use trail_api as api;
 
 use crate::basics::{invalid_output, is_canonical_identifier, screen_rect, wire_metadata};
 use crate::{
-    NormalizedPoint, ResponseMetadata, ScreenGeometry, ScreenPoint, ScreenRect, TrailClientError,
-    TrailClientErrorCode,
+    NormalizedPoint, ResponseMetadata, ScreenGeometry, ScreenPoint, ScreenRect, TrailClientError, TrailClientErrorCode,
 };
 
 pub struct AccessibilityLimits;
@@ -274,10 +273,7 @@ pub struct AccessibilityTreeResult {
 impl AccessibilityTreeResult {
     /// Every element in document (pre-)order.
     pub fn flattened_elements(&self) -> Vec<&AccessibilityTreeElement> {
-        self.elements
-            .iter()
-            .flat_map(AccessibilityTreeElement::flattened)
-            .collect()
+        self.elements.iter().flat_map(AccessibilityTreeElement::flattened).collect()
     }
 }
 
@@ -324,17 +320,13 @@ impl AccessibilitySettingKey {
     pub const CATALOG_ORDER: &'static [Self] = Self::ALL;
 
     pub fn is_fast_host_setting(self) -> bool {
-        matches!(
-            self,
-            Self::Appearance | Self::TextSize | Self::IncreaseContrast
-        )
+        matches!(self, Self::Appearance | Self::TextSize | Self::IncreaseContrast)
     }
 
     /// Whether `keys` is a duplicate-free subsequence of the canonical order.
     pub fn is_canonical(keys: &[Self]) -> bool {
         let mut remaining = Self::CATALOG_ORDER.iter();
-        keys.iter()
-            .all(|key| remaining.by_ref().any(|candidate| candidate == key))
+        keys.iter().all(|key| remaining.by_ref().any(|candidate| candidate == key))
     }
 }
 
@@ -409,17 +401,12 @@ fn screen_point(source: &api::ScreenPoint) -> Result<ScreenPoint, TrailClientErr
     if !(source.x.is_finite() && source.y.is_finite()) {
         return Err(invalid_output("screenPoint"));
     }
-    Ok(ScreenPoint {
-        x: source.x,
-        y: source.y,
-    })
+    Ok(ScreenPoint { x: source.x, y: source.y })
 }
 
 /// A Session generation, which starts at one.
 fn session_generation(value: i64) -> Option<u64> {
-    u64::try_from(value)
-        .ok()
-        .filter(|generation| *generation > 0)
+    u64::try_from(value).ok().filter(|generation| *generation > 0)
 }
 
 /// The generation of an answer about a device and its Session.
@@ -430,9 +417,7 @@ fn response_generation(
     field: &str,
 ) -> Result<u64, TrailClientError> {
     match session_generation(generation) {
-        Some(generation) if is_canonical_identifier(device_id) && !session_id.is_empty() => {
-            Ok(generation)
-        }
+        Some(generation) if is_canonical_identifier(device_id) && !session_id.is_empty() => Ok(generation),
         _ => Err(invalid_output(field)),
     }
 }
@@ -443,11 +428,9 @@ fn tree_element(
     count: &mut i64,
 ) -> Result<AccessibilityTreeElement, TrailClientError> {
     let role = AccessibilityElementRole::from_raw(source.role.as_str());
-    let (true, Some(role)) = (
-        depth <= AccessibilityLimits::MAXIMUM_DEPTH
-            && source.reading_order.is_none_or(|order| order >= 1),
-        role,
-    ) else {
+    let (true, Some(role)) =
+        (depth <= AccessibilityLimits::MAXIMUM_DEPTH && source.reading_order.is_none_or(|order| order >= 1), role)
+    else {
         return Err(invalid_output("accessibilityTree.element"));
     };
     *count += 1;
@@ -472,12 +455,7 @@ fn tree_element(
             width: frame.width,
             height: frame.height,
         }),
-        traits: source
-            .traits
-            .unwrap_or_default()
-            .iter()
-            .map(|item| item.as_str().to_owned())
-            .collect(),
+        traits: source.traits.unwrap_or_default().iter().map(|item| item.as_str().to_owned()).collect(),
         reading_order: source.reading_order,
         application_id: source.application_id,
         native_role: source.native_role,
@@ -498,8 +476,7 @@ impl TryFrom<api::AccessibilityTreeResponse> for AccessibilityTreeResult {
             source.generation,
             "accessibilityTree.response",
         )?;
-        let detail =
-            AccessibilityTreeDetail::from_raw(source.detail.as_str()).ok_or_else(invalid)?;
+        let detail = AccessibilityTreeDetail::from_raw(source.detail.as_str()).ok_or_else(invalid)?;
         if !(source.schema_version == 1
             && source.screen.width > 0.0
             && source.screen.height > 0.0
@@ -524,25 +501,15 @@ impl TryFrom<api::AccessibilityTreeResponse> for AccessibilityTreeResult {
             platform: source.platform.as_str().to_owned(),
             application_id: source.application_id,
             detail,
-            screen: AccessibilityScreenSize {
-                width: source.screen.width,
-                height: source.screen.height,
-            },
-            observed_traits: source
-                .observed_traits
-                .iter()
-                .map(|item| item.as_str().to_owned())
-                .collect(),
+            screen: AccessibilityScreenSize { width: source.screen.width, height: source.screen.height },
+            observed_traits: source.observed_traits.iter().map(|item| item.as_str().to_owned()).collect(),
             element_count: source.element_count,
             collapsed_elements: source.collapsed_elements,
             offscreen_elements: source.offscreen_elements,
             keyboard_elements: source.keyboard_elements,
             system_elements: source.system_elements,
             layers: source.layers.map(|layers| {
-                layers
-                    .iter()
-                    .filter_map(|layer| AccessibilityTreeLayer::from_raw(layer.as_str()))
-                    .collect()
+                layers.iter().filter_map(|layer| AccessibilityTreeLayer::from_raw(layer.as_str())).collect()
             }),
             filter: source.filter.map(|filter| AccessibilityTreeFilterSummary {
                 application_id: filter.application_id,
@@ -562,9 +529,7 @@ impl TryFrom<api::AccessibilityNode> for AccessibilityNode {
     fn try_from(source: api::AccessibilityNode) -> Result<Self, Self::Error> {
         let valid = source.index >= 0
             && (0..=AccessibilityLimits::MAXIMUM_DEPTH).contains(&source.depth)
-            && source
-                .parent_index
-                .is_none_or(|parent| parent >= 0 && parent < source.index)
+            && source.parent_index.is_none_or(|parent| parent >= 0 && parent < source.index)
             && !(source.secure && source.value.is_some())
             && (source.checked.is_none() || source.checkable == Some(true));
         if !valid {
@@ -572,9 +537,7 @@ impl TryFrom<api::AccessibilityNode> for AccessibilityNode {
         }
         let traits_raw = source
             .traits_raw
-            .map(|raw| {
-                u64::try_from(raw).map_err(|_| invalid_output("accessibilityNode.traitsRaw"))
-            })
+            .map(|raw| u64::try_from(raw).map_err(|_| invalid_output("accessibilityNode.traitsRaw")))
             .transpose()?;
         Ok(Self {
             index: source.index,
@@ -588,10 +551,7 @@ impl TryFrom<api::AccessibilityNode> for AccessibilityNode {
             help: source.help,
             placeholder: source.placeholder,
             role_description: source.role_description,
-            frame_in_screen_points: source
-                .frame_in_screen_points
-                .map(|rect| screen_rect(rect, false))
-                .transpose()?,
+            frame_in_screen_points: source.frame_in_screen_points.map(|rect| screen_rect(rect, false)).transpose()?,
             activation_point_in_screen_points: source
                 .activation_point_in_screen_points
                 .as_ref()
@@ -636,38 +596,21 @@ fn setting_descriptor(
 ) -> Result<AccessibilitySettingDescriptor, TrailClientError> {
     let key = AccessibilitySettingKey::from_raw(source.key.as_str());
     let kind = AccessibilitySettingKind::from_raw(source.kind.as_str());
-    let unique = source
-        .accepted_values
-        .iter()
-        .collect::<std::collections::BTreeSet<_>>()
-        .len()
-        == source.accepted_values.len();
+    let unique =
+        source.accepted_values.iter().collect::<std::collections::BTreeSet<_>>().len() == source.accepted_values.len();
     let (Some(key), Some(kind), true) = (key, kind, unique) else {
         return Err(invalid_output("accessibilitySettingDescriptor"));
     };
-    Ok(AccessibilitySettingDescriptor {
-        key,
-        kind,
-        accepted_values: source.accepted_values,
-        note: source.note,
-    })
+    Ok(AccessibilitySettingDescriptor { key, kind, accepted_values: source.accepted_values, note: source.note })
 }
 
-fn setting_state(
-    source: api::AccessibilitySettingState,
-) -> Result<AccessibilitySettingState, TrailClientError> {
+fn setting_state(source: api::AccessibilitySettingState) -> Result<AccessibilitySettingState, TrailClientError> {
     let key = AccessibilitySettingKey::from_raw(source.key.as_str());
-    let consistent =
-        source.supported == source.value.is_some() && (source.supported || source.reason.is_some());
+    let consistent = source.supported == source.value.is_some() && (source.supported || source.reason.is_some());
     let (Some(key), true) = (key, consistent) else {
         return Err(invalid_output("accessibilitySettingState"));
     };
-    Ok(AccessibilitySettingState {
-        key,
-        value: source.value,
-        supported: source.supported,
-        reason: source.reason,
-    })
+    Ok(AccessibilitySettingState { key, value: source.value, supported: source.supported, reason: source.reason })
 }
 
 impl TryFrom<api::AccessibilitySettingsResponse> for AccessibilitySettingsResult {
@@ -682,16 +625,8 @@ impl TryFrom<api::AccessibilitySettingsResponse> for AccessibilitySettingsResult
         )?;
         let mode = AccessibilitySettingsReadMode::from_raw(source.mode.as_str())
             .ok_or_else(|| invalid_output("accessibilitySettings.response"))?;
-        let catalog = source
-            .catalog
-            .into_iter()
-            .map(setting_descriptor)
-            .collect::<Result<Vec<_>, _>>()?;
-        let settings = source
-            .settings
-            .into_iter()
-            .map(setting_state)
-            .collect::<Result<Vec<_>, _>>()?;
+        let catalog = source.catalog.into_iter().map(setting_descriptor).collect::<Result<Vec<_>, _>>()?;
+        let settings = source.settings.into_iter().map(setting_state).collect::<Result<Vec<_>, _>>()?;
         // The catalog is the device platform's: its settings only, in canonical order.
         let catalog_keys: Vec<_> = catalog.iter().map(|entry| entry.key).collect();
         let expected_keys: Vec<_> = catalog_keys
@@ -705,16 +640,11 @@ impl TryFrom<api::AccessibilitySettingsResponse> for AccessibilitySettingsResult
         {
             return Err(invalid_output("accessibilitySettings.catalog"));
         }
-        let accepted: BTreeMap<_, _> = catalog
-            .iter()
-            .map(|entry| (entry.key, &entry.accepted_values))
-            .collect();
+        let accepted: BTreeMap<_, _> = catalog.iter().map(|entry| (entry.key, &entry.accepted_values)).collect();
         let states_fit = settings.iter().all(|state| {
             state.supported == state.value.is_some()
                 && state.value.as_ref().map_or(!state.supported, |value| {
-                    accepted
-                        .get(&state.key)
-                        .is_some_and(|values| values.contains(value))
+                    accepted.get(&state.key).is_some_and(|values| values.contains(value))
                 })
                 && (state.supported || state.reason.is_some())
         });
@@ -745,11 +675,7 @@ impl TryFrom<api::AccessibilitySettingMutationResponse> for AccessibilitySetting
         )?;
         let previous = setting_state(source.previous)?;
         let current = setting_state(source.current)?;
-        if !(previous.key == current.key
-            && previous.supported
-            && current.supported
-            && current.value.is_some())
-        {
+        if !(previous.key == current.key && previous.supported && current.supported && current.value.is_some()) {
             return Err(invalid_output("accessibilitySettingMutation.state"));
         }
         Ok(Self {
@@ -808,9 +734,7 @@ impl From<AccessibilityTreeLayer> for api::AccessibilityTreeLayer {
 
 impl AccessibilityTreeDetail {
     /// An application filter, when given, is a non-empty identifier.
-    pub fn validate_application_filter(
-        application_id: Option<&str>,
-    ) -> Result<(), TrailClientError> {
+    pub fn validate_application_filter(application_id: Option<&str>) -> Result<(), TrailClientError> {
         if application_id.is_some_and(|id| id.is_empty() || id.len() > 255) {
             return Err(TrailClientError::new(
                 TrailClientErrorCode::InvalidArgument,
@@ -839,11 +763,8 @@ impl AccessibilityTreeLayer {
     /// The `include` of a tree request: the chosen layers once each in canonical order, absent
     /// when none.
     pub fn wire_include(include: &[Self]) -> Option<Vec<api::AccessibilityTreeLayer>> {
-        let layers: Vec<api::AccessibilityTreeLayer> = Self::ALL
-            .iter()
-            .filter(|layer| include.contains(layer))
-            .map(|layer| (*layer).into())
-            .collect();
+        let layers: Vec<api::AccessibilityTreeLayer> =
+            Self::ALL.iter().filter(|layer| include.contains(layer)).map(|layer| (*layer).into()).collect();
         (!layers.is_empty()).then_some(layers)
     }
 }
@@ -905,11 +826,7 @@ mod tests {
         response.try_into()
     }
 
-    fn settings(
-        mode: &str,
-        catalog: Value,
-        states: Value,
-    ) -> Result<AccessibilitySettingsResult, TrailClientError> {
+    fn settings(mode: &str, catalog: Value, states: Value) -> Result<AccessibilitySettingsResult, TrailClientError> {
         let response: api::AccessibilitySettingsResponse = serde_json::from_value(json!({
             "deviceId": "android:Pixel_API_36", "sessionId": "s", "generation": 1, "mode": mode,
             "catalog": catalog, "settings": states,
@@ -946,10 +863,7 @@ mod tests {
         assert_eq!(ids, ["e0", "e1", "e2"]);
         assert_eq!(flat[1].traits, ["checkable", "checked"]);
         assert!(flat[0].traits.is_empty());
-        assert_eq!(
-            flat[2].application_id.as_deref(),
-            Some("com.android.systemui")
-        );
+        assert_eq!(flat[2].application_id.as_deref(), Some("com.android.systemui"));
         let order: Vec<_> = flat.iter().map(|element| element.reading_order).collect();
         assert_eq!(order, [Some(1), Some(2), Some(3)]);
         assert_eq!(result.geometry, None);
@@ -966,10 +880,7 @@ mod tests {
     fn encoding_leaves_out_empty_traits_and_children() {
         let mut element = AccessibilityTreeElement::new("e0", AccessibilityElementRole::Text);
         element.label = Some("Hi".to_owned());
-        assert_eq!(
-            serde_json::to_string(&element).expect("json"),
-            r#"{"id":"e0","role":"text","label":"Hi"}"#
-        );
+        assert_eq!(serde_json::to_string(&element).expect("json"), r#"{"id":"e0","role":"text","label":"Hi"}"#);
     }
 
     #[test]
@@ -992,21 +903,8 @@ mod tests {
             ]),
         )
         .expect("android catalog");
-        let keys: Vec<_> = result
-            .catalog
-            .iter()
-            .map(|entry| entry.key.as_str())
-            .collect();
-        assert_eq!(
-            keys,
-            [
-                "appearance",
-                "text-size",
-                "display-size",
-                "increase-contrast",
-                "invert-colors"
-            ]
-        );
+        let keys: Vec<_> = result.catalog.iter().map(|entry| entry.key.as_str()).collect();
+        assert_eq!(keys, ["appearance", "text-size", "display-size", "increase-contrast", "invert-colors"]);
         assert_eq!(result.settings[1].value.as_deref(), Some("1.6x"));
     }
 
@@ -1023,13 +921,7 @@ mod tests {
         )
         .expect("fast read");
         let keys: Vec<_> = result.settings.iter().map(|state| state.key).collect();
-        assert_eq!(
-            keys,
-            [
-                AccessibilitySettingKey::Appearance,
-                AccessibilitySettingKey::TextSize
-            ]
-        );
+        assert_eq!(keys, [AccessibilitySettingKey::Appearance, AccessibilitySettingKey::TextSize]);
     }
 
     #[test]
@@ -1042,24 +934,15 @@ mod tests {
             ]),
             json!([state("invert-colors", "on"), state("appearance", "dark")]),
         );
-        assert_eq!(
-            out_of_order,
-            Err(invalid_output("accessibilitySettings.catalog"))
-        );
-        let off_step = settings(
-            "full",
-            json!([entry("text-size", "choice", &["L", "XL"])]),
-            json!([state("text-size", "large")]),
-        );
+        assert_eq!(out_of_order, Err(invalid_output("accessibilitySettings.catalog")));
+        let off_step =
+            settings("full", json!([entry("text-size", "choice", &["L", "XL"])]), json!([state("text-size", "large")]));
         assert_eq!(off_step, Err(invalid_output("accessibilitySettings.state")));
     }
 
     #[test]
     fn an_empty_filter_and_a_restore_without_a_canonical_snapshot_are_refused() {
-        assert_eq!(
-            AccessibilityTreeDetail::validate_application_filter(None),
-            Ok(())
-        );
+        assert_eq!(AccessibilityTreeDetail::validate_application_filter(None), Ok(()));
         assert!(AccessibilityTreeDetail::validate_application_filter(Some("")).is_err());
         assert!(AccessibilitySettingState::validate_restore(&[]).is_err());
     }
@@ -1070,10 +953,7 @@ mod tests {
         assert_eq!(AccessibilityTreeLayer::wire_include(&[]), None);
         assert_eq!(
             AccessibilityTreeLayer::wire_include(&[System, Keyboard, System]),
-            Some(vec![
-                api::AccessibilityTreeLayer::Keyboard,
-                api::AccessibilityTreeLayer::System
-            ])
+            Some(vec![api::AccessibilityTreeLayer::Keyboard, api::AccessibilityTreeLayer::System])
         );
     }
 }

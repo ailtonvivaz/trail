@@ -107,10 +107,7 @@ impl SessionOwnerRequest {
         let operation = operation.into();
         let correlation_id = correlation_id.into();
         if client_instance_id.is_empty() || operation.is_empty() || correlation_id.is_empty() {
-            return Err(TrailError::new(
-                TrailErrorCode::InvalidArgument,
-                "Session owner fields must not be empty.",
-            ));
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Session owner fields must not be empty."));
         }
         Ok(Self {
             client_kind,
@@ -153,11 +150,7 @@ pub enum SessionClaimKind {
 }
 
 impl SessionClaimKind {
-    pub const ALL: [Self; 3] = [
-        Self::RunnerMaintenance,
-        Self::InteractiveInput,
-        Self::ScenarioRun,
-    ];
+    pub const ALL: [Self; 3] = [Self::RunnerMaintenance, Self::InteractiveInput, Self::ScenarioRun];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -278,11 +271,7 @@ pub struct SessionSnapshot {
     pub health: SessionHealth,
     #[serde(rename = "createdMonotonicNanoseconds")]
     pub created_monotonic_nanoseconds: u64,
-    #[serde(
-        rename = "idleSinceMonotonicNanoseconds",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "idleSinceMonotonicNanoseconds", default, skip_serializing_if = "Option::is_none")]
     pub idle_since_monotonic_nanoseconds: Option<u64>,
     #[serde(rename = "lastFailure", default, skip_serializing_if = "Option::is_none")]
     pub last_failure: Option<TrailErrorCode>,
@@ -321,16 +310,8 @@ pub struct CleanupFailure {
 }
 
 impl CleanupFailure {
-    pub fn new(
-        resource: impl Into<String>,
-        code: TrailErrorCode,
-        message: impl Into<String>,
-    ) -> Self {
-        Self {
-            resource: resource.into(),
-            code,
-            message: message.into(),
-        }
+    pub fn new(resource: impl Into<String>, code: TrailErrorCode, message: impl Into<String>) -> Self {
+        Self { resource: resource.into(), code, message: message.into() }
     }
 }
 
@@ -343,10 +324,7 @@ pub struct SessionTeardownReport {
 
 impl SessionTeardownReport {
     pub fn new(resource_absence_proven: bool, failures: Vec<CleanupFailure>) -> Self {
-        Self {
-            resource_absence_proven,
-            failures,
-        }
+        Self { resource_absence_proven, failures }
     }
 
     /// Absence proven with nothing left over.
@@ -383,11 +361,7 @@ pub enum ApplicationSelectionKey {
 
 impl ApplicationSelectionKey {
     pub fn new(kind: SessionClientKind, instance_id: &str) -> Self {
-        if kind.is_agent_control_client() {
-            Self::Agent(kind, instance_id.into())
-        } else {
-            Self::Shared
-        }
+        if kind.is_agent_control_client() { Self::Agent(kind, instance_id.into()) } else { Self::Shared }
     }
 
     pub fn of(owner: &SessionOwnerSnapshot) -> Self {

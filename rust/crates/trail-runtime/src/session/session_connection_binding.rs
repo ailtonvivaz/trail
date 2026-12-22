@@ -20,8 +20,7 @@ pub struct SessionConnectionContext {
     pub selected_application_id: Arc<dyn Fn() -> BoxFuture<Option<String>> + Send + Sync>,
     /// The Session's confirmation: returns when the effect was confirmed earlier in the Session or
     /// on this call, fails with `confirmation_required` otherwise.
-    pub require_confirmation:
-        Arc<dyn Fn(ConfirmationRequest) -> BoxFuture<TrailResult<()>> + Send + Sync>,
+    pub require_confirmation: Arc<dyn Fn(ConfirmationRequest) -> BoxFuture<TrailResult<()>> + Send + Sync>,
     /// Signals each time the selected application changes (a device watcher that ranks the app under
     /// test first re-ranks on it without reading the device).
     pub selection_changes: Arc<dyn Fn() -> EventStream<()> + Send + Sync>,
@@ -31,9 +30,7 @@ impl SessionConnectionContext {
     /// A context whose selection never changes.
     pub fn new(
         selected_application_id: Arc<dyn Fn() -> BoxFuture<Option<String>> + Send + Sync>,
-        require_confirmation: Arc<
-            dyn Fn(ConfirmationRequest) -> BoxFuture<TrailResult<()>> + Send + Sync,
-        >,
+        require_confirmation: Arc<dyn Fn(ConfirmationRequest) -> BoxFuture<TrailResult<()>> + Send + Sync>,
     ) -> Self {
         Self {
             selected_application_id,

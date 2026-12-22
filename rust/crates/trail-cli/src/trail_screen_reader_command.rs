@@ -42,9 +42,7 @@ arguments! {
 
 impl ScreenReaderCommandGroupStatus {
     pub fn command() -> Command {
-        Command::new("status")
-            .about("Is the reader on, and which.")
-            .parses::<Self>()
+        Command::new("status").about("Is the reader on, and which.").parses::<Self>()
     }
 }
 
@@ -57,9 +55,7 @@ arguments! {
 
 impl ScreenReaderCommandGroupOn {
     pub fn command() -> Command {
-        Command::new("on")
-            .about("Turn the reader on.")
-            .parses::<Self>()
+        Command::new("on").about("Turn the reader on.").parses::<Self>()
     }
 }
 
@@ -72,9 +68,7 @@ arguments! {
 
 impl ScreenReaderCommandGroupOff {
     pub fn command() -> Command {
-        Command::new("off")
-            .about("Turn the reader off and restore what Trail changed.")
-            .parses::<Self>()
+        Command::new("off").about("Turn the reader off and restore what Trail changed.").parses::<Self>()
     }
 }
 
@@ -152,9 +146,6 @@ arguments! {
 
 impl ScreenReaderCommandGroupRead {
     pub fn command() -> Command {
-        Command::new("read")
-            .about("Read the reader's cursor, its speech, or the app's announcements.")
-            .parses::<Self>()
+        Command::new("read").about("Read the reader's cursor, its speech, or the app's announcements.").parses::<Self>()
     }
 }
-

@@ -45,10 +45,7 @@ impl ScreenStreamStallTiming {
     };
 
     /// Android Emulator: push-on-change gRPC frames; the probe compares a screenshot.
-    pub const ANDROID_EMULATOR: Self = Self {
-        picture_after_probe_means_stall: false,
-        ..Self::IOS_SIMULATOR
-    };
+    pub const ANDROID_EMULATOR: Self = Self { picture_after_probe_means_stall: false, ..Self::IOS_SIMULATOR };
 
     /// scrcpy: an idle screen sends nothing either, so the read silence is long (12 s) and the
     /// probe is a keyframe request (RESET_VIDEO), answered by any packet.
@@ -139,8 +136,8 @@ impl ScreenStreamStallPolicy {
             self.last_activity_at = now;
             return;
         };
-        let inside_window = now >= outstanding.sent_at
-            && now - outstanding.sent_at <= self.timing.answer_window_nanoseconds;
+        let inside_window =
+            now >= outstanding.sent_at && now - outstanding.sent_at <= self.timing.answer_window_nanoseconds;
         if !(self.timing.picture_after_probe_means_stall && inside_window) {
             self.probe = None;
             self.last_activity_at = now;
@@ -151,10 +148,7 @@ impl ScreenStreamStallPolicy {
                 self.pending_stall = Some(ScreenStreamStallReason::ScreenDiffers);
             }
             FrameEvidence::Liveness => {
-                self.probe = Some(Probe {
-                    answered: true,
-                    ..outstanding
-                });
+                self.probe = Some(Probe { answered: true, ..outstanding });
             }
         }
     }
@@ -213,10 +207,7 @@ impl ScreenStreamStallPolicy {
         if now.saturating_sub(self.last_activity_at) < self.timing.silence_nanoseconds {
             return Action::None;
         }
-        self.probe = Some(Probe {
-            sent_at: now,
-            answered: false,
-        });
+        self.probe = Some(Probe { sent_at: now, answered: false });
         Action::Probe
     }
 
@@ -232,9 +223,7 @@ impl ScreenStreamStallPolicy {
             } else {
                 self.timing.probe_timeout_nanoseconds
             }),
-            None => self
-                .last_activity_at
-                .saturating_add(self.timing.silence_nanoseconds),
+            None => self.last_activity_at.saturating_add(self.timing.silence_nanoseconds),
         }
     }
 }

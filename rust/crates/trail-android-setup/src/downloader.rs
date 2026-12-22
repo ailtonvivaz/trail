@@ -203,7 +203,10 @@ impl Default for AndroidPackageDownloader {
 
 enum AttemptError {
     /// 416 or a useless partial: it is deleted and the download starts over.
-    Restart { reason: &'static str, status_code: u16 },
+    Restart {
+        reason: &'static str,
+        status_code: u16,
+    },
     Failed(AndroidPackageDownloadError),
 }
 
@@ -268,9 +271,7 @@ fn length(bytes: &[u8]) -> i64 {
     i64::try_from(bytes.len()).unwrap_or(i64::MAX)
 }
 
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> std::io::Result<T> + Send + 'static,
-) -> std::io::Result<T> {
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> std::io::Result<T> + Send + 'static) -> std::io::Result<T> {
     tokio::task::spawn_blocking(work).await.map_err(std::io::Error::other)?
 }
 

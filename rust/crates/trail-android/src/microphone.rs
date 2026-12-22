@@ -62,8 +62,7 @@ pub trait AndroidRunnerMicrophone: Send + Sync {
 pub trait AndroidMicrophoneChannel: Send + Sync {
     /// Makes the Runner `package_name`'s microphone and sends `pcm` (headerless mono signed 16-bit
     /// PCM at 48 kHz; empty for silence).
-    async fn set(&self, package_name: &str, pcm: &[u8], repeats: bool)
-    -> TrailResult<AndroidRunnerMicrophoneResult>;
+    async fn set(&self, package_name: &str, pcm: &[u8], repeats: bool) -> TrailResult<AndroidRunnerMicrophoneResult>;
     /// Makes the Runner play what `stream` brings, as it arrives.
     async fn set_live(&self, package_name: &str) -> TrailResult<AndroidRunnerMicrophoneResult>;
     /// Live audio (headerless mono signed 16-bit PCM at 48 kHz) for a live set; false without one.
@@ -94,12 +93,7 @@ impl AndroidRunnerMicrophoneChannel {
 
 #[async_trait]
 impl AndroidMicrophoneChannel for AndroidRunnerMicrophoneChannel {
-    async fn set(
-        &self,
-        package_name: &str,
-        pcm: &[u8],
-        repeats: bool,
-    ) -> TrailResult<AndroidRunnerMicrophoneResult> {
+    async fn set(&self, package_name: &str, pcm: &[u8], repeats: bool) -> TrailResult<AndroidRunnerMicrophoneResult> {
         if !pcm.len().is_multiple_of(2) || pcm.len() > MAXIMUM_MICROPHONE_AUDIO_BYTES {
             return Err(TrailError::new(TrailErrorCode::InvalidArgument, "Choose audio up to 10 minutes long."));
         }

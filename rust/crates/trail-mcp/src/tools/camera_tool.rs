@@ -62,14 +62,7 @@ pub(crate) fn confirm_camera_active() -> Tool {
                 ("runtime", runtime_schema()),
                 ("sessionId", schema::string()),
             ],
-            &[
-                "deviceId",
-                "sessionId",
-                "generation",
-                "confirmed",
-                "runtime",
-                "metadata",
-            ],
+            &["deviceId", "sessionId", "generation", "confirmed", "runtime", "metadata"],
         )),
         meta: None,
     }
@@ -92,17 +85,11 @@ fn runtime_schema() -> Value {
         &[
             ("activeSource", active_source_schema()),
             ("applicationId", schema::string()),
-            (
-                "captureState",
-                schema::enumeration(&values::<CameraAppCaptureState>()),
-            ),
+            ("captureState", schema::enumeration(&values::<CameraAppCaptureState>())),
             ("diagnostic", common::safe_diagnostic()),
             ("pendingSource", active_source_schema()),
             ("processId", schema::integer()),
-            (
-                "state",
-                schema::enumeration(&values::<CameraRuntimeState>()),
-            ),
+            ("state", schema::enumeration(&values::<CameraRuntimeState>())),
         ],
         &["state"],
     )
@@ -129,15 +116,9 @@ fn report_schema() -> Value {
     schema::object(
         &[
             ("current", runtime_schema()),
-            (
-                "disposition",
-                schema::enumeration(&["committed", "unchanged", "rolled_back", "rollback_failed"]),
-            ),
+            ("disposition", schema::enumeration(&["committed", "unchanged", "rolled_back", "rollback_failed"])),
             ("failure", common::safe_diagnostic()),
-            (
-                "operation",
-                schema::enumeration(&["set_source", "clear", "restart_runtime", "release_runtime"]),
-            ),
+            ("operation", schema::enumeration(&["set_source", "clear", "restart_runtime", "release_runtime"])),
             ("previous", runtime_schema()),
             ("rollbackFailure", common::safe_diagnostic()),
         ],

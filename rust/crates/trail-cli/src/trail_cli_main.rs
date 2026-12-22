@@ -76,9 +76,7 @@ pub(crate) fn timing_arguments(arguments: Vec<String>) -> (Option<TimingFormat>,
             timing = Some(TimingFormat::Table);
             continue;
         }
-        if !terminated
-            && let Some(format) = argument.strip_prefix("--timing=").and_then(TimingFormat::named)
-        {
+        if !terminated && let Some(format) = argument.strip_prefix("--timing=").and_then(TimingFormat::named) {
             timing = Some(format);
             continue;
         }

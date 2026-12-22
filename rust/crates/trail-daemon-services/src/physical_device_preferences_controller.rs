@@ -160,10 +160,7 @@ impl Inner {
         updated.local_network_intent = true;
         match self.store.save(updated).await {
             Ok(()) => self.state().preferences.local_network_intent = true,
-            Err(error) => LOG.debug(
-                "Local Network intent could not be saved",
-                &[("error", LogValue::error(&error))],
-            ),
+            Err(error) => LOG.debug("Local Network intent could not be saved", &[("error", LogValue::error(&error))]),
         }
     }
 }

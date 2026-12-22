@@ -2,9 +2,8 @@ use time::OffsetDateTime;
 use trail_base::DevicePlatform;
 
 use crate::{
-    PhysicalDevicePairing, PhysicalDevicePairingDiagnostic, PhysicalDevicePairingMethod,
-    PhysicalDevicePairingRequest, PhysicalDevicePairingSecret, PhysicalDevicePairingState,
-    PhysicalDevicePairingTicket, SafeDiagnostic,
+    PhysicalDevicePairing, PhysicalDevicePairingDiagnostic, PhysicalDevicePairingMethod, PhysicalDevicePairingRequest,
+    PhysicalDevicePairingSecret, PhysicalDevicePairingState, PhysicalDevicePairingTicket, SafeDiagnostic,
 };
 
 #[test]
@@ -38,10 +37,8 @@ fn a_ticket_prints_without_its_qr_payload_and_an_attempt_has_no_field_for_one() 
         started_at: OffsetDateTime::UNIX_EPOCH,
         expires_at: OffsetDateTime::UNIX_EPOCH + time::Duration::seconds(120),
     };
-    let ticket = PhysicalDevicePairingTicket::new(
-        pairing.clone(),
-        Some("WIFI:T:ADB;S:trail-1;P:secret123456;;".into()),
-    );
+    let ticket =
+        PhysicalDevicePairingTicket::new(pairing.clone(), Some("WIFI:T:ADB;S:trail-1;P:secret123456;;".into()));
     assert!(!ticket.to_string().contains("secret123456"));
     assert!(!format!("{ticket:?}").contains("secret123456"));
     let encoded = serde_json::to_string(&pairing).unwrap();
@@ -54,33 +51,14 @@ fn a_ticket_prints_without_its_qr_payload_and_an_attempt_has_no_field_for_one() 
 #[test]
 fn only_the_ends_of_an_attempt_are_terminal() {
     use PhysicalDevicePairingState as S;
-    let terminal: Vec<_> = S::ALL
-        .iter()
-        .copied()
-        .filter(|state| state.is_terminal())
-        .collect();
-    assert_eq!(
-        terminal,
-        [
-            S::Connected,
-            S::PairedNotConnected,
-            S::Failed,
-            S::Cancelled,
-            S::Expired
-        ]
-    );
+    let terminal: Vec<_> = S::ALL.iter().copied().filter(|state| state.is_terminal()).collect();
+    assert_eq!(terminal, [S::Connected, S::PairedNotConnected, S::Failed, S::Cancelled, S::Expired]);
 }
 
 #[test]
 fn the_failure_codes_are_the_stable_wire_strings() {
-    assert_eq!(
-        PhysicalDevicePairingDiagnostic::LocalNetworkDenied.as_str(),
-        "adb_local_network_denied"
-    );
-    assert_eq!(
-        PhysicalDevicePairingDiagnostic::PairingExpired.as_str(),
-        "pairing_expired"
-    );
+    assert_eq!(PhysicalDevicePairingDiagnostic::LocalNetworkDenied.as_str(), "adb_local_network_denied");
+    assert_eq!(PhysicalDevicePairingDiagnostic::PairingExpired.as_str(), "pairing_expired");
     assert_eq!(
         PhysicalDevicePairingDiagnostic::PairingRejected.diagnostic("m", Vec::new()),
         SafeDiagnostic::new("pairing_rejected", "m", Vec::new())

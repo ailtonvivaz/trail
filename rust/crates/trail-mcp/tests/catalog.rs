@@ -42,19 +42,11 @@ fn assert_tools_match(selection: &TrailMcpToolSelection, golden: &Value) {
     let tools = catalog::selected(selection).unwrap();
     let expected = reply(golden, 2)["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
-    let expected_names: Vec<&str> = expected
-        .iter()
-        .map(|tool| tool["name"].as_str().unwrap())
-        .collect();
+    let expected_names: Vec<&str> = expected.iter().map(|tool| tool["name"].as_str().unwrap()).collect();
     assert_eq!(names, expected_names);
     for (tool, expected) in tools.iter().zip(expected) {
         let actual = serde_json::to_value(tool).unwrap();
-        assert!(
-            &actual == expected,
-            "{}: {}",
-            tool.name,
-            first_difference(&actual, expected, "")
-        );
+        assert!(&actual == expected, "{}: {}", tool.name, first_difference(&actual, expected, ""));
     }
     assert_eq!(
         instructions::instructions(&selection.starting_toolsets(), true),
@@ -70,17 +62,11 @@ fn publishes_every_tool_as_recorded() {
 
 #[test]
 fn publishes_the_default_toolsets_as_recorded() {
-    assert_tools_match(
-        &TrailMcpToolSelection::default(),
-        &golden(include_str!("golden/mcp-default.json")),
-    );
+    assert_tools_match(&TrailMcpToolSelection::default(), &golden(include_str!("golden/mcp-default.json")));
 }
 
 #[test]
 fn reports_the_recorded_byte_counts() {
     let report = TrailMcpCatalogReport::make(&TrailMcpToolSelection::default()).unwrap();
-    assert_eq!(
-        serde_json::to_value(report).unwrap(),
-        golden(include_str!("golden/mcp-catalog.json"))["data"]
-    );
+    assert_eq!(serde_json::to_value(report).unwrap(), golden(include_str!("golden/mcp-catalog.json"))["data"]);
 }

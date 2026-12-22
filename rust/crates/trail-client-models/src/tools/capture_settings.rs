@@ -88,9 +88,6 @@ mod tests {
                 "systemAudioPermission": "denied",
             })
         );
-        assert_eq!(
-            TrailCaptureSettings::default().system_audio_permission,
-            TrailSystemAudioPermission::NotDetermined
-        );
+        assert_eq!(TrailCaptureSettings::default().system_audio_permission, TrailSystemAudioPermission::NotDetermined);
     }
 }
