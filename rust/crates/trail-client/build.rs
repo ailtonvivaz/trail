@@ -185,7 +185,7 @@ fn write_operation(
     let (output, decode) = match (json, binary, empty) {
         (Some(ty), false, false) => (ty, "json"),
         (None, true, false) => ("BinaryResponse".to_owned(), "binary"),
-        (None, true, true) => ("::std::option::Option<BinaryResponse>".to_owned(), "optional_binary"),
+        (None, true, true) => ("BinaryResponse".to_owned(), "optional_binary"),
         (None, false, true) => ("()".to_owned(), "empty"),
         other => panic!("{id}: unsupported response shape {other:?}"),
     };

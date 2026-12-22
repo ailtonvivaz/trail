@@ -29,7 +29,7 @@ http-body-util = "0.1"
 percent-encoding.workspace = true
 plist = "1"
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 time = { workspace = true, features = ["serde"] }

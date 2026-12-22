@@ -550,7 +550,7 @@ fn a_pointer_frame_travels_as_one_contact_per_finger_with_its_id_and_phase() {
 
     let single = ScreenPointerEvent::new("g", 1, began, first.clone()).unwrap();
     assert_eq!(single.contacts.len(), 1);
-    assert_eq!(single.points(), [first.clone()]);
+    assert_eq!(single.points(), std::slice::from_ref(&first));
     assert!(ScreenPointerEvent::with_points("g", 1, began, Vec::new()).is_err());
     assert!(ScreenPointerEvent::with_points("g", 1, began, vec![first; 6]).is_err());
     // A frame never repeats a finger id.

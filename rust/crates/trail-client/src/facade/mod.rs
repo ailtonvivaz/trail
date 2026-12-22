@@ -1,15 +1,37 @@
 //! The typed operations of a client: validate, build the request, call the daemon, map the answer.
 //! Generated wire types stop here, except for the few contract enums a caller passes straight through.
 
+mod accessibility;
 mod action_batch;
+mod camera;
+mod capture_settings;
 mod client;
+mod desktop_link;
+mod desktop_parity;
 mod device_drivers;
+mod device_pairing;
 mod device_use;
 mod host_operations;
+mod host_tools;
+mod location_places;
+mod microphone;
+mod microphone_presets;
+mod network_body;
+mod network_sharing;
+mod platform_setup;
 mod progress;
+mod quit_settings;
+mod regional;
+mod remote_access;
+mod scenario;
+mod screen_reader;
+mod simulator_profile;
+mod toolsets;
 
 pub use client::InputOptions;
+pub use desktop_link::TrailDesktopLink;
 pub use host_operations::ShutdownProgress;
+pub use scenario::TrailScenarioEnvironment;
 
 use std::convert::Infallible;
 
@@ -72,6 +94,15 @@ pub(crate) fn protocol_mismatch(message: impl Into<String>) -> TrailClientError 
 }
 
 impl TrailClient {
+    /// The body of the tool operations that only name a device and who asks.
+    pub(crate) fn tool_request(&self, device_id: &str) -> trail_api::ToolOperationRequest {
+        trail_api::ToolOperationRequest {
+            device_id: device_id.to_owned(),
+            client_kind: self.client_kind,
+            client_instance_id: self.client_instance_id.clone(),
+        }
+    }
+
     pub(crate) fn validate_operation_identity(&self, device_id: &str) -> TrailClientResult<()> {
         if device_id.is_empty() {
             return Err(invalid_argument("The device ID must not be empty.").detail("field", "deviceId"));

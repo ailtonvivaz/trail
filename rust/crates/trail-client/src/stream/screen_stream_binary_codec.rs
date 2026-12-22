@@ -197,7 +197,7 @@ impl ScreenStreamBinaryCodec {
             return Err(protocol_mismatch("The TRS1 message uses unsupported flags."));
         }
         let content_rotation =
-            (flags & CONTENT_ROTATION_FLAG != 0).then(|| (flags & CONTENT_ROTATION_MASK) >> CONTENT_ROTATION_SHIFT);
+            (flags & CONTENT_ROTATION_FLAG != 0).then_some((flags & CONTENT_ROTATION_MASK) >> CONTENT_ROTATION_SHIFT);
         if epoch == 0 {
             return Err(protocol_mismatch("The TRS1 epoch must be positive."));
         }

@@ -132,7 +132,7 @@ impl SystemChannelSocket {
     }
 
     fn failed(&self, cause: &dyn std::fmt::Display) -> TrailClientError {
-        LOG.debug("A daemon channel failed.", &[("cause", LogValue::private(&cause.to_string()))]);
+        LOG.debug("A daemon channel failed.", &[("cause", LogValue::private(cause.to_string()))]);
         (self.errors)(ChannelFailure::Transport)
     }
 }
@@ -182,7 +182,7 @@ impl ChannelSocket for SystemChannelSocket {
         match with_runtime_deadline(deadline, self.clock.clone(), closing).await {
             RuntimeDeadlineOutcome::Completed(Ok(())) => {}
             RuntimeDeadlineOutcome::Completed(Err(error)) => {
-                LOG.debug("The close frame was not sent.", &[("cause", LogValue::private(&error.to_string()))])
+                LOG.debug("The close frame was not sent.", &[("cause", LogValue::private(error.to_string()))])
             }
             RuntimeDeadlineOutcome::TimedOut => LOG.debug("The close frame timed out.", &[]),
         }
@@ -249,7 +249,7 @@ pub(crate) fn channel_events<T>(buffering: Buffering) -> (ChannelEventSender<T>,
 /// The JSON of `value`, or the channel's `internal` error with `message`.
 pub(crate) fn encode<T: serde::Serialize>(value: &T, message: &str) -> TrailClientResult<String> {
     serde_json::to_string(value).map_err(|error| {
-        LOG.debug("A channel message was not encoded.", &[("cause", LogValue::private(&error.to_string()))]);
+        LOG.debug("A channel message was not encoded.", &[("cause", LogValue::private(error.to_string()))]);
         TrailClientError::new(TrailClientErrorCode::Internal, message)
     })
 }
@@ -258,7 +258,7 @@ pub(crate) fn encode<T: serde::Serialize>(value: &T, message: &str) -> TrailClie
 pub(crate) fn decode<T: DeserializeOwned>(text: &str) -> Option<T> {
     serde_json::from_str(text)
         .map_err(|error| {
-            LOG.debug("A channel event was not read.", &[("cause", LogValue::private(&error.to_string()))]);
+            LOG.debug("A channel event was not read.", &[("cause", LogValue::private(error.to_string()))]);
         })
         .ok()
 }

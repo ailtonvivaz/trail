@@ -48,6 +48,7 @@ pub(crate) struct WireRequest<'a> {
 pub struct BinaryResponse {
     pub headers: HeaderMap,
     pub body: Vec<u8>,
+    pub no_content: bool,
 }
 
 impl BinaryResponse {
@@ -89,8 +90,10 @@ impl ConnectionPool {
 }
 
 /// Why no answer arrived.
-enum Transport {
+pub(super) enum Transport {
     TimedOut,
+    /// The request never left: nothing of it reached the daemon.
+    Unsent(String),
     Failed(String),
 }
 
@@ -139,7 +142,7 @@ impl DaemonWire {
         self.require_success(&response)?;
         self.require_metadata(&response.body)?;
         serde_json::from_slice(&response.body).map_err(|error| {
-            LOG.debug("The daemon response could not be decoded.", &[("cause", LogValue::private(&error.to_string()))]);
+            LOG.debug("The daemon response could not be decoded.", &[("cause", LogValue::private(error.to_string()))]);
             unreachable_daemon()
         })
     }
@@ -152,21 +155,22 @@ impl DaemonWire {
         let response = self.send(request, body).await?;
         self.require_protocol(&response.headers)?;
         self.require_success(&response)?;
-        Ok(BinaryResponse { headers: response.headers, body: response.body.into() })
+        Ok(BinaryResponse { headers: response.headers, body: response.body.into(), no_content: false })
     }
 
+    /// A binary answer that may have no body: `204` still carries the headers that say whose it is.
     pub(super) async fn optional_binary<B: Serialize>(
         &self,
         request: WireRequest<'_>,
         body: Option<&B>,
-    ) -> TrailClientResult<Option<BinaryResponse>> {
+    ) -> TrailClientResult<BinaryResponse> {
         let response = self.send(request, body).await?;
         if response.status != StatusCode::NO_CONTENT || response.headers.contains_key(PROTOCOL_HEADER) {
             self.require_protocol(&response.headers)?;
         }
         self.require_success(&response)?;
-        Ok((response.status != StatusCode::NO_CONTENT)
-            .then(|| BinaryResponse { headers: response.headers, body: response.body.into() }))
+        let no_content = response.status == StatusCode::NO_CONTENT;
+        Ok(BinaryResponse { headers: response.headers, body: response.body.into(), no_content })
     }
 
     pub(super) async fn empty<B: Serialize>(
@@ -199,7 +203,7 @@ impl DaemonWire {
             () = self.clock.sleep_for(budget) => Err(Transport::TimedOut),
         };
         outcome.map_err(|failure| {
-            if let Transport::Failed(cause) = &failure {
+            if let Transport::Unsent(cause) | Transport::Failed(cause) = &failure {
                 LOG.debug(
                     "The daemon could not be reached.",
                     &[("operation", LogValue::public(request.operation)), ("cause", LogValue::private(cause))],
@@ -223,7 +227,7 @@ impl DaemonWire {
         })
     }
 
-    async fn exchange(&self, request: &WireRequest<'_>, body: Option<Bytes>) -> Result<Answer, Transport> {
+    pub(super) async fn exchange(&self, request: &WireRequest<'_>, body: Option<Bytes>) -> Result<Answer, Transport> {
         let host = self.endpoint.canonical_host.as_str();
         let mut outgoing = self.outgoing(request, body)?;
         // A reused connection the daemon closed meanwhile hands the request back unsent: only then
@@ -237,13 +241,14 @@ impl DaemonWire {
                 if reused {
                     continue;
                 }
-                return Err(Transport::Failed(error.to_string()));
+                return Err(Transport::Unsent(error.to_string()));
             }
             match sender.try_send_request(outgoing).await {
                 Ok(response) => break (sender, response),
                 Err(mut failed) => match failed.take_message() {
                     Some(unsent) if reused => outgoing = unsent,
-                    _ => return Err(Transport::Failed(failed.into_error().to_string())),
+                    Some(_) => return Err(Transport::Unsent(failed.into_error().to_string())),
+                    None => return Err(Transport::Failed(failed.into_error().to_string())),
                 },
             }
         };
@@ -279,7 +284,7 @@ impl DaemonWire {
         if body.is_some() {
             builder = builder.header("Content-Type", "application/json; charset=utf-8");
         }
-        builder.body(Full::new(body.unwrap_or_default())).map_err(|error| Transport::Failed(error.to_string()))
+        builder.body(Full::new(body.unwrap_or_default())).map_err(|error| Transport::Unsent(error.to_string()))
     }
 
     fn require_protocol(&self, headers: &HeaderMap) -> TrailClientResult<()> {
@@ -313,7 +318,7 @@ impl DaemonWire {
                     "The daemon error response could not be decoded.",
                     &[
                         ("status", LogValue::public(answer.status.as_u16())),
-                        ("cause", LogValue::private(&error.to_string())),
+                        ("cause", LogValue::private(error.to_string())),
                     ],
                 );
                 Err(unreachable_daemon())
@@ -356,10 +361,10 @@ impl DaemonWire {
     }
 }
 
-struct Answer {
-    status: StatusCode,
-    headers: HeaderMap,
-    body: Bytes,
+pub(super) struct Answer {
+    pub(super) status: StatusCode,
+    pub(super) headers: HeaderMap,
+    pub(super) body: Bytes,
 }
 
 async fn read(response: Response<Incoming>) -> Result<Answer, Transport> {
@@ -369,16 +374,16 @@ async fn read(response: Response<Incoming>) -> Result<Answer, Transport> {
 }
 
 async fn connect(host: &str) -> Result<Sender, Transport> {
-    let stream = tokio::net::TcpStream::connect(host).await.map_err(|error| Transport::Failed(error.to_string()))?;
+    let stream = tokio::net::TcpStream::connect(host).await.map_err(|error| Transport::Unsent(error.to_string()))?;
     if let Err(error) = stream.set_nodelay(true) {
-        LOG.debug("TCP_NODELAY was not set.", &[("cause", LogValue::private(&error.to_string()))]);
+        LOG.debug("TCP_NODELAY was not set.", &[("cause", LogValue::private(error.to_string()))]);
     }
     let (sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await
-        .map_err(|error| Transport::Failed(error.to_string()))?;
+        .map_err(|error| Transport::Unsent(error.to_string()))?;
     tokio::spawn(async move {
         if let Err(error) = connection.await {
-            LOG.debug("A daemon connection ended with an error.", &[("cause", LogValue::private(&error.to_string()))]);
+            LOG.debug("A daemon connection ended with an error.", &[("cause", LogValue::private(error.to_string()))]);
         }
     });
     Ok(sender)

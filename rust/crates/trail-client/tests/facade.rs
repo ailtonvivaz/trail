@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -358,4 +359,81 @@ async fn a_batch_step_goes_on_the_wire_as_the_same_json_object_and_empty_secrets
     let sent = &daemon.bodies("/v0/action-batches")[0];
     assert_eq!(sent["steps"], json!([{ "tap": { "query": "Continue" } }]));
     assert_eq!(sent.get("secrets"), None);
+}
+
+#[tokio::test]
+async fn arguments_of_the_host_operations_are_refused_before_the_daemon_is_started() {
+    let daemon = FakeDaemon::start(|_, _| (500, failure("internal"))).await;
+    let (client, lifecycle) = daemon.client();
+    let refused = [
+        client.read_crash("", trail_api::CrashDetail::Summary, None).await.unwrap_err(),
+        client.read_crash("crash-1", trail_api::CrashDetail::Summary, Some(Duration::from_secs(31))).await.unwrap_err(),
+        client.export_crash("crash-1", "relative").await.unwrap_err(),
+        client.delete_captures(&[]).await.unwrap_err(),
+        client.export_log_archive(DEVICE, Some(0), "/Users/dev/logs").await.unwrap_err(),
+        client.sample_performance(DEVICE, None, Some(0)).await.unwrap_err(),
+        client.restore_accessibility_settings(DEVICE, &[]).await.unwrap_err(),
+    ];
+    let messages: Vec<&str> = refused.iter().map(|error| error.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            "A crash id is required.",
+            "A crash read waits at most 30 seconds.",
+            "The export folder must be an absolute path.",
+            "At least one Capture id is required.",
+            "The log archive lookback must be at least one second.",
+            "A performance process ID must be positive.",
+            "Accessibility restore requires one full settings snapshot of the device.",
+        ]
+    );
+    assert_eq!(lifecycle.calls(), Vec::<&str>::new());
+}
+
+#[tokio::test]
+async fn a_clipboard_write_that_confirms_another_length_is_refused() {
+    let daemon = FakeDaemon::start(|_, _| {
+        (
+            200,
+            json!({
+                "deviceId": DEVICE,
+                "sessionId": "session-1",
+                "generation": 1,
+                "byteCount": 1,
+                "metadata": metadata(),
+            }),
+        )
+    })
+    .await;
+    let (client, _) = daemon.client();
+    let error = client.write_clipboard(DEVICE, "Ada").await.unwrap_err();
+    assert_eq!(error.code, Code::ProtocolMismatch);
+    assert_eq!(error.message, "The daemon returned a different clipboard byte count.");
+}
+
+#[tokio::test]
+async fn the_scenario_schema_keeps_its_keys_sorted_and_spaced() {
+    let daemon = FakeDaemon::start(|_, _| (200, json!({ "type": "object", "required": [], "$id": "a/b" }))).await;
+    let (client, _) = daemon.client();
+    let schema = String::from_utf8(client.scenario_schema().await.unwrap()).unwrap();
+    assert_eq!(schema, "{\n  \"$id\" : \"a/b\",\n  \"required\" : [\n\n  ],\n  \"type\" : \"object\"\n}");
+}
+
+#[test]
+fn an_env_file_gives_declared_variables_what_the_flags_left_out() {
+    let parsed = trail_client::TrailScenarioEnvironment::parse_env_file("# note\n\nexport USER='Ada'\nCODE=a=b\n");
+    let expected = BTreeMap::from([("USER".to_owned(), "Ada".to_owned()), ("CODE".to_owned(), "a=b".to_owned())]);
+    assert_eq!(parsed.unwrap(), expected);
+    let error = trail_client::TrailScenarioEnvironment::parse_env_file("USER=Ada\nnope").unwrap_err();
+    assert_eq!(error.message, "Env file line 2 is not NAME=value.");
+    let error = trail_client::TrailScenarioEnvironment::parse_assignment("=Ada").unwrap_err();
+    assert_eq!(error.message, "Expected NAME=value, found \"=Ada\".");
+}
+
+#[test]
+fn desktop_links_keep_an_id_whole_and_encode_the_separators() {
+    use trail_client::TrailDesktopLink;
+    assert_eq!(TrailDesktopLink::device(DEVICE), format!("trail://device?id={DEVICE}"));
+    assert_eq!(TrailDesktopLink::pairing("a b&c"), "trail://pairing?id=a%20b%26c");
+    assert_eq!(TrailDesktopLink::update_install("t"), "trail://update?install=1&token=t");
 }

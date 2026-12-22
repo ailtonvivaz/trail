@@ -93,6 +93,13 @@ impl<V: DeserializeOwned + 'static> TrailObservationTopic<V> {
     }
 }
 
+impl TrailObservationTopic<Box<serde_json::value::RawValue>> {
+    /// A topic whose payload is passed on as the daemon wrote it.
+    pub fn raw(name: &'static str, device_id: Option<&str>, parameters: BTreeMap<String, String>) -> Self {
+        Self::mapped(name, device_id, parameters, Ok)
+    }
+}
+
 /// A message or payload that is not what the channel promises, naming where.
 pub(super) fn decoding_error(field: &str) -> TrailClientError {
     TrailClientError::new(TrailClientErrorCode::ProtocolMismatch, "The daemon sent an invalid observation event.")
