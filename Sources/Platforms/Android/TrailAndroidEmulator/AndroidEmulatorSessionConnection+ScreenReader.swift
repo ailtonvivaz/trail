@@ -20,7 +20,12 @@ extension AndroidEmulatorSessionConnection: ScreenReaderStateConnection, Android
     }
 
     package func talkBackSettings() async throws -> AndroidTalkBackSettings {
-        try AndroidTalkBackSettings(shellOutput: await shell(AndroidTalkBackSettings.readScript, operation: "android-talkback-settings"))
+        try AndroidTalkBackSettings(
+            shellOutput: await shell(
+                AndroidTalkBackSettings.readScriptWithSpeechVolume, operation: "android-talkback-settings"
+            ),
+            includesSpeechVolume: true
+        )
     }
 
     package func prepareTalkBack(_ variant: AndroidTalkBackVariant) async throws {
