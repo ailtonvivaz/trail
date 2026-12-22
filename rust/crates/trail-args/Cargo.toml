@@ -1,0 +1,15 @@
+[package]
+name = "trail-args"
+description = "A declarative command line parser: subcommands, options, flags, typed values, help, usage and completion scripts."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json.workspace = true
+# The terminal's width, asked of each host without unsafe code of our own.
+terminal_size = "0.4"

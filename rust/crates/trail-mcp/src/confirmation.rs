@@ -1,0 +1,108 @@
+//! Which tools need the person's yes, and what that adds to their schemas.
+
+use serde_json::{Value, json};
+
+/// The tools whose every operation erases something that does not come back.
+pub const CONFIRMED_TOOLS: &[&str] = &[
+    "erase_app",
+    "delete_capture",
+    "delete_microphone_preset",
+    "forget_device",
+    "delete_device",
+    "restart_adb_server",
+    "set_command_link",
+    "release_device",
+    "take_over_device",
+    "release_device_control",
+];
+
+/// Tools in [`CONFIRMED_TOOLS`] whose effect is disruptive but not irreversible: the refusal says
+/// what happens instead of "cannot be undone".
+pub const REVERSIBLE_CONFIRMED_TOOLS: &[&str] = &[
+    "restart_adb_server",
+    "set_command_link",
+    "release_device",
+    "take_over_device",
+    "release_device_control",
+];
+
+/// Tools that confirm only some of their operations: the operation names that need the person's yes.
+/// Disruptive, not irreversible. None today: `release_device` and `take_over_device` are tools of
+/// their own and confirm as a whole.
+pub const CONFIRMED_OPERATIONS: &[(&str, &[&str])] = &[];
+
+/// The daemon decides which calls need confirmation, per call or per Session. `run_scenario` and
+/// `run_batch` need it only to erase app data on a physical device.
+pub const DAEMON_CONFIRMED_TOOLS: &[&str] = &[
+    "run_scenario",
+    "run_batch",
+    "set_location",
+    "delete_location_place",
+    "control_location_trip",
+    "set_clipboard",
+    "set_accessibility_settings",
+    "restart_accessibility_service",
+    "set_screen_reader",
+    "perform_screen_reader_action",
+];
+
+/// Tools that declare `confirm: true` themselves and refuse without it on their own: no server
+/// elicitation, no physical-device guidance text.
+pub const SELF_CONFIRMED_TOOLS: &[&str] = &["start_platform_setup"];
+
+pub const DAEMON_CONFIRMATION_GUIDANCE: &str = " On a physical device a change may need the person's yes: ask the person first, and only then pass confirm: true.";
+
+pub const CONFIRM_ARGUMENT: &str = "confirm";
+pub const CONFIRMATION_REQUIRED_CODE: &str = "confirmation_required";
+pub const CONFIRMATION_DECLINED_CODE: &str = "confirmation_declined";
+
+/// Where the result says what the user decided: Claude Code shows the model the structured result,
+/// not the text, so the decision rides in an optional `userDecision` field.
+pub const USER_DECISION_KEY: &str = "userDecision";
+
+/// Whether the tool's schema lists `confirm`.
+pub fn takes_confirm_argument(tool_name: &str) -> bool {
+    CONFIRMED_TOOLS.contains(&tool_name)
+        || DAEMON_CONFIRMED_TOOLS.contains(&tool_name)
+        || SELF_CONFIRMED_TOOLS.contains(&tool_name)
+        || CONFIRMED_OPERATIONS
+            .iter()
+            .any(|(name, _)| *name == tool_name)
+}
+
+/// The schema with `property` added wherever it lists properties, at the root and in each branch.
+fn adding_property(mut schema: Value, name: &str, property: &Value) -> Value {
+    if let Value::Object(root) = &mut schema {
+        if let Some(Value::Object(properties)) = root.get_mut("properties") {
+            properties.insert(name.into(), property.clone());
+        }
+        for combinator in ["oneOf", "anyOf"] {
+            if let Some(Value::Array(branches)) = root.get_mut(combinator) {
+                for branch in branches.iter_mut() {
+                    *branch = adding_property(branch.take(), name, property);
+                }
+            }
+        }
+    }
+    schema
+}
+
+/// The schema of a confirmed tool, with `confirm` added wherever it lists properties.
+pub fn adding_confirm(schema: Value) -> Value {
+    adding_property(
+        schema,
+        CONFIRM_ARGUMENT,
+        &json!({
+            "type": "boolean",
+            "description": "true only after the user confirmed this; without it the call asks the user or answers confirmation_required.",
+        }),
+    )
+}
+
+pub fn adding_user_decision(schema: Value) -> Value {
+    adding_property(
+        schema,
+        USER_DECISION_KEY,
+        &json!({ "type": "string", "description": "What the user decided in the client." }),
+    )
+}

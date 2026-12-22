@@ -1,0 +1,132 @@
+//! Definitions of the tools in this group: names, text, schemas and hints.
+
+use crate::schema;
+use crate::support;
+use crate::tool::Tool;
+use serde_json::Value;
+
+pub(crate) fn get_microphone() -> Tool {
+    Tool {
+        name: "get_microphone".into(),
+        title: "Read microphone".into(),
+        description: "Lists simulated sources (file, speech, silence) and recent recordings. Only iOS Simulator needs Trail Microphone. If unsupportedReason is driverRequired, ask the user to run trail microphone driver install. For restartRequired, restore sound with stop_device (operation restart) after the user agrees. Never use the Mac's microphone.".into(),
+        input_schema: schema::root_object(&[("deviceId", support::device_id_schema())], &[]),
+        annotations: support::read_only_annotations("Read microphone"),
+        output_schema: Some(schema::root_object(&[("applicationId", schema::string()),("audioDuration", schema::number()),("deviceId", schema::string()),("history", history_schema()),("injecting", schema::boolean()),("level", schema::number_range(Some(0.0), Some(1.0))),("pending", schema::boolean()),("permission", schema::string()),("source", schema::string()),("supportedSources", schema::array(schema::string())),("unsupportedReason", schema::string())], &["deviceId","supportedSources","source","injecting","pending","permission","history"])),
+        meta: None,
+    }
+}
+
+pub(crate) fn set_microphone() -> Tool {
+    Tool {
+        name: "set_microphone".into(),
+        title: "Set microphone".into(),
+        description: "Simulates the microphone with a file, speech or silence for the entire simulator or emulator. Each recording starts playback from the beginning. applicationId names the app under test. It still needs microphone permission. Use off to restore the previous input. Retry off if the source is releasing.".into(),
+        input_schema: schema::root_object(&[("applicationId", schema::string()),("deviceId", support::device_id_schema()),("language", schema::described_string("Speech language code, such as en-US.")),("loop", schema::boolean()),("path", schema::described_string("Absolute path to the audio file on the host.")),("source", schema::enumeration(&["file","speech","silence","off"])),("text", schema::described_string("Up to 256 characters.")),("voice", schema::described_string("Name or identifier of an installed voice."))], &["source"]),
+        annotations: support::mutating_annotations("Set microphone", false, false),
+        output_schema: Some(schema::root_object(&[("applicationId", schema::string()),("audioDuration", schema::number()),("deviceId", schema::string()),("history", history_schema()),("injecting", schema::boolean()),("level", schema::number_range(Some(0.0), Some(1.0))),("pending", schema::boolean()),("permission", schema::string()),("source", schema::string()),("supportedSources", schema::array(schema::string())),("unsupportedReason", schema::string())], &["deviceId","supportedSources","source","injecting","pending","permission","history"])),
+        meta: None,
+    }
+}
+
+pub(crate) fn list_microphone_presets() -> Tool {
+    Tool {
+        name: "list_microphone_presets".into(),
+        title: "List microphone presets".into(),
+        description: "Lists an app's file and speech presets: pinned ones and the five it heard most recently (pinned false). Check get_microphone for support before using a preset.".into(),
+        input_schema: schema::root_object(&[("applicationId", schema::string())], &["applicationId"]),
+        annotations: support::read_only_annotations("List microphone presets"),
+        output_schema: Some(schema::root_object(&[("applicationId", schema::string()),("presets", presets_schema())], &["applicationId","presets"])),
+        meta: None,
+    }
+}
+
+pub(crate) fn save_microphone_preset() -> Tool {
+    Tool {
+        name: "save_microphone_preset".into(),
+        title: "Save microphone preset".into(),
+        description: "Saves a file or speech source for an app without activating it, pinned unless pinned is false. Pass presetId to rename, change or pin an existing one.".into(),
+        input_schema: schema::root_object(&[("applicationId", schema::string()),("language", schema::described_string("Speech language code, such as en-US.")),("loop", schema::boolean()),("name", schema::string()),("path", schema::described_string("Absolute path to the audio file on the host.")),("pinned", schema::boolean()),("presetId", schema::string()),("source", schema::enumeration(&["file","speech"])),("text", schema::described_string("Up to 256 characters.")),("voice", schema::described_string("Name or identifier of an installed voice."))], &["applicationId","name","source"]),
+        annotations: support::mutating_annotations("Save microphone preset", false, false),
+        output_schema: Some(schema::root_object(&[("applicationId", schema::string()),("presets", presets_schema())], &["applicationId","presets"])),
+        meta: None,
+    }
+}
+
+pub(crate) fn delete_microphone_preset() -> Tool {
+    Tool {
+        name: "delete_microphone_preset".into(),
+        title: "Delete microphone preset".into(),
+        description:
+            "Deletes an app's saved microphone preset. Find its ID with list_microphone_presets."
+                .into(),
+        input_schema: schema::root_object(
+            &[
+                ("applicationId", schema::string()),
+                ("presetId", schema::string()),
+            ],
+            &["applicationId", "presetId"],
+        ),
+        annotations: support::mutating_annotations("Delete microphone preset", true, true),
+        output_schema: Some(schema::root_object(
+            &[
+                ("applicationId", schema::string()),
+                ("presets", presets_schema()),
+            ],
+            &["applicationId", "presets"],
+        )),
+        meta: None,
+    }
+}
+
+fn history_schema() -> Value {
+    schema::array(schema::object(
+        &[
+            ("duration", schema::number()),
+            ("fileName", schema::string()),
+            ("kind", schema::string()),
+            ("source", schema::string()),
+            ("text", schema::string()),
+            ("timestamp", schema::number()),
+        ],
+        &["source", "kind", "timestamp"],
+    ))
+}
+
+fn presets_schema() -> Value {
+    schema::array(schema::object(
+        &[
+            ("id", schema::string()),
+            ("name", schema::string()),
+            ("pinned", schema::boolean()),
+            (
+                "selection",
+                schema::object(
+                    &[
+                        ("applicationId", schema::string()),
+                        (
+                            "language",
+                            schema::described_string("Speech language code, such as en-US."),
+                        ),
+                        ("loop", schema::boolean()),
+                        (
+                            "path",
+                            schema::described_string(
+                                "Absolute path to the audio file on the host.",
+                            ),
+                        ),
+                        ("source", schema::enumeration(&["file", "speech"])),
+                        ("text", schema::described_string("Up to 256 characters.")),
+                        (
+                            "voice",
+                            schema::described_string("Name or identifier of an installed voice."),
+                        ),
+                    ],
+                    &["source", "applicationId"],
+                ),
+            ),
+            ("usedAt", schema::number()),
+        ],
+        &["id", "name", "selection", "pinned"],
+    ))
+}

@@ -1,0 +1,53 @@
+//! Definitions of the tools in this group: names, text, schemas and hints.
+
+use crate::common;
+use crate::schema;
+use crate::support;
+use crate::tool::Tool;
+use crate::values::*;
+use serde_json::Value;
+
+pub(crate) fn get_react_native() -> Tool {
+    Tool {
+        name: "get_react_native".into(),
+        title: "Get React Native status".into(),
+        description: "Whether the app is a React Native app in Debug whose JavaScript Trail can read through a reachable Metro (state `connected`), and why not otherwise (`noMetro`, `targetNotFound`, `ambiguousTarget`; `displaced` when another debugger, e.g. React Native DevTools, took an app that allows one debugger at a time). HTTP only. After `displaced`, connect_react_native lets Trail read the app again.".into(),
+        input_schema: schema::root_object(&[("applicationId", schema::string()),("deviceId", support::device_id_schema()),("operation", schema::constant_string("status"))], &["applicationId"]),
+        annotations: support::read_only_annotations("Get React Native status"),
+        output_schema: Some(schema::root_object(&[("applicationId", schema::string()),("deviceId", schema::string()),("metadata", common::response_metadata()),("metro", schema::string()),("state", schema::enumeration(&values::<ReactNativeInspectionState>())),("target", target_schema())], &["deviceId","applicationId","state","metadata"])),
+        meta: None,
+    }
+}
+
+pub(crate) fn connect_react_native() -> Tool {
+    Tool {
+        name: "connect_react_native".into(),
+        title: "Connect React Native".into(),
+        description: "After get_react_native reports `displaced`, lets Trail read the app again: the next read takes the app back and React Native drops the other debugger (e.g. React Native DevTools), so only do it when the user asks.".into(),
+        input_schema: schema::root_object(&[("applicationId", schema::string()),("deviceId", support::device_id_schema()),("operation", schema::constant_string("connect"))], &["applicationId"]),
+        annotations: support::mutating_annotations("Connect React Native", false, true),
+        output_schema: Some(schema::root_object(&[("applicationId", schema::string()),("deviceId", schema::string()),("metadata", common::response_metadata()),("metro", schema::string()),("state", schema::enumeration(&values::<ReactNativeInspectionState>())),("target", target_schema())], &["deviceId","applicationId","state","metadata"])),
+        meta: None,
+    }
+}
+
+fn target_schema() -> Value {
+    schema::object(
+        &[
+            (
+                "capabilities",
+                schema::object(
+                    &[
+                        ("nativePageReloads", schema::boolean()),
+                        ("supportsMultipleDebuggers", schema::boolean()),
+                    ],
+                    &["supportsMultipleDebuggers", "nativePageReloads"],
+                ),
+            ),
+            ("deviceName", schema::string()),
+            ("id", schema::string()),
+            ("reactNativeVersion", schema::string()),
+        ],
+        &["id", "capabilities"],
+    )
+}
