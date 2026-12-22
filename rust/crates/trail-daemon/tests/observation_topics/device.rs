@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 use trail_base::TrailErrorCode;
 use trail_device::{DeviceFoldChangeRequest, DeviceFoldState, DeviceFoldTarget, DevicePose};
 use trail_runtime::{
-    DevicePhysicalOrientation, DevicePosture, PlatformScreenshot, ScreenGeometry, ScreenPixelSize, ScreenRect,
+    DevicePhysicalOrientation, DevicePosture, PerceptionRole, PlatformPerceptionNode, PlatformPerceptionObservation,
+    PlatformScreenshot, ScreenGeometry, ScreenPixelSize, ScreenRect,
 };
 use trail_session::testing::{FakeFoldFixture, FakeOutputFixture};
 
@@ -28,6 +29,7 @@ fn assert_unavailable(reading: &Value, topic: &str) {
 async fn a_tool_the_device_has_no_provider_for_is_one_unavailable_reading_and_the_topic_goes_on() {
     let daemon = Daemon::new();
     for key in [
+        daemon.of_device_with("accessibilityTree", &[("detail", "full"), ("include", "keyboard,system"), APPLICATION]),
         daemon.of_device_with("performance", &[APPLICATION, ("processId", "42")]),
         daemon.of_device_with("accessibilitySettings", &[("mode", "fast")]),
         daemon.of_device("biometricEnrollment"),
@@ -82,6 +84,17 @@ async fn a_key_the_topic_cannot_read_refuses_the_subscription_and_names_the_fiel
             "The topic does not take this parameter.",
             "params.intervalMs",
         ),
+        ("perception", &[], "The perception topic needs an application.", "params.applicationId"),
+        ("perception", &[APPLICATION, ("detail", "full")], "The topic does not take this parameter.", "params.detail"),
+        (
+            "perception",
+            &[APPLICATION, ("intervalMs", "fast")],
+            "The observation interval must be a whole number of milliseconds.",
+            "params.intervalMs",
+        ),
+        ("accessibilityTree", &[("detail", "most")], "Unknown accessibility tree detail.", "params.detail"),
+        ("accessibilityTree", &[("include", "keyboard,")], "Unknown accessibility tree layer.", "params.include"),
+        ("accessibilityTree", &[("extra", "1")], "The topic does not take this parameter.", "params.extra"),
         ("screenReader", &[("extra", "1")], "The screenReader topic does not take parameters.", "params.extra"),
         (
             "screenReaderCursor",
@@ -113,7 +126,15 @@ async fn a_key_the_topic_cannot_read_refuses_the_subscription_and_names_the_fiel
             "{topic} {parameters:?}"
         );
     }
-    for topic in ["fold", "rotationLock", "regional", "applications", "screenGeometry", "screenReaderSpeech"] {
+    for topic in [
+        "accessibilityTree",
+        "fold",
+        "rotationLock",
+        "regional",
+        "applications",
+        "screenGeometry",
+        "screenReaderSpeech",
+    ] {
         let (code, message, field) = daemon.refusal(daemon.global(topic)).await;
         assert_eq!(code, TrailErrorCode::InvalidArgument, "{topic}");
         assert_eq!(message, format!("The {topic} topic needs a device."));
@@ -157,14 +178,28 @@ fn screen() -> ScreenGeometry {
     .unwrap()
 }
 
-#[tokio::test(start_paused = true)]
-async fn screen_geometry_is_read_again_after_a_turn_and_an_unchanged_screen_is_not_sent_again() {
+fn screenshot() -> PlatformScreenshot {
     let mut png = vec![137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13];
     png.extend(b"IHDR");
     png.extend(1_206_u32.to_be_bytes());
     png.extend(2_622_u32.to_be_bytes());
-    let screenshot = PlatformScreenshot::new(png, screen(), "a".repeat(64)).unwrap();
-    let daemon = Daemon::with(Some(FakeOutputFixture::new(screen(), screenshot, HashMap::new())), None);
+    PlatformScreenshot::new(png, screen(), "a".repeat(64)).unwrap()
+}
+
+/// An application whose only control is a button labelled `label`.
+fn screen_with(label: &str) -> PlatformPerceptionObservation {
+    let geometry = screen();
+    let frame = geometry.viewport_in_screen_points;
+    let root = PlatformPerceptionNode::new(0, None, PerceptionRole::Application, "Application", frame, true);
+    let frame = ScreenRect::new(20.0, 40.0, 80.0, 44.0).unwrap();
+    let mut button = PlatformPerceptionNode::new(1, Some(0), PerceptionRole::Button, "Button", frame, true);
+    button.label = Some(label.to_owned());
+    PlatformPerceptionObservation::new(APPLICATION.1, geometry, vec![root, button])
+}
+
+#[tokio::test(start_paused = true)]
+async fn screen_geometry_is_read_again_after_a_turn_and_an_unchanged_screen_is_not_sent_again() {
+    let daemon = Daemon::with(Some(FakeOutputFixture::new(screen(), screenshot(), HashMap::new())), None);
     let mut readings = daemon.subscribe(daemon.of_device("screenGeometry")).await.unwrap();
     let first = readings.next().await;
     assert_eq!(first["state"], "available", "{first}");
@@ -174,6 +209,37 @@ async fn screen_geometry_is_read_again_after_a_turn_and_an_unchanged_screen_is_n
     // already sent, though it carries another capture time.
     let turned = DevicePhysicalOrientation::LandscapeLeft;
     daemon.application.change_device_orientation(&daemon.device_id, &owner(), turned).await.unwrap_err();
+    readings.assert_quiet(HOUR).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn perception_sends_the_screen_and_again_only_when_something_on_it_changed() {
+    let perceptions = HashMap::from([(APPLICATION.1.to_owned(), screen_with("Continue"))]);
+    let daemon = Daemon::with(Some(FakeOutputFixture::new(screen(), screenshot(), perceptions)), None);
+    let mut readings = daemon.subscribe(daemon.of_device_with("perception", &[APPLICATION])).await.unwrap();
+    let label = |reading: &Value| reading["data"]["elements"][1]["label"].clone();
+    let first = readings.next().await;
+    assert_eq!((&first["state"], label(&first)), (&json!("available"), json!("Continue")), "{first}");
+    // Every read has its own snapshot id and capture time; the screen is the same.
+    readings.assert_quiet(HOUR).await;
+
+    daemon.adapter.set_perception_sequence(vec![screen_with("Done")], APPLICATION.1);
+    let second = readings.next().await;
+    assert_eq!(label(&second), "Done", "{second}");
+    assert_ne!(first["data"]["snapshotId"], second["data"]["snapshotId"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_screen_gate_is_one_value_with_a_reading_of_each_thing_in_the_way() {
+    let daemon = Daemon::new();
+    let mut readings = daemon.subscribe(daemon.of_device("screenGate")).await.unwrap();
+    let first = readings.next().await;
+    let gate = first.as_object().unwrap_or_else(|| panic!("the parts: {first}"));
+    assert_eq!(gate.keys().collect::<Vec<_>>(), ["biometricPrompt", "deviceLock", "protectedScreen"]);
+    assert_unavailable(&gate["biometricPrompt"], "biometricPrompt");
+    assert_eq!(gate["deviceLock"]["state"], "available", "{first}");
+    assert_eq!(gate["deviceLock"]["data"]["released"], true, "{first}");
+    // Each read is a new probe with its own lease; none of that is a change of the gate.
     readings.assert_quiet(HOUR).await;
 }
 

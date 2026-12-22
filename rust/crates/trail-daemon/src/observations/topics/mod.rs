@@ -7,6 +7,7 @@ mod devices;
 mod drivers;
 mod pairings;
 mod posture;
+mod screen;
 mod screen_reader;
 mod settings;
 mod tools;
@@ -35,6 +36,9 @@ pub(super) fn topics(application: &Arc<DaemonApplication>) -> Vec<ObservationTop
     vec![
         devices::devices(application),
         devices::sessions(application),
+        screen::perception(application),
+        screen::accessibility_tree(application),
+        screen::screen_gate(application),
         posture::fold(application),
         tools::performance(application),
         tools::accessibility_settings(application),

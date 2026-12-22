@@ -18,6 +18,7 @@ use trail_session::testing::{FakeFoldFixture, FakeIdGenerator, FakeOutputFixture
 
 pub struct Daemon {
     pub device_id: DeviceId,
+    pub adapter: Arc<FakeSessionAdapter>,
     pub application: Arc<DaemonApplication>,
     pub registry: ObservationTopicRegistry,
     _directory: tempfile::TempDir,
@@ -42,7 +43,7 @@ impl Daemon {
             None,
             fold,
         ));
-        let mut configuration = DaemonRuntimeServiceConfiguration::new("daemon-topic-boot", vec![adapter]);
+        let mut configuration = DaemonRuntimeServiceConfiguration::new("daemon-topic-boot", vec![adapter.clone()]);
         configuration.id_generator = Arc::new(FakeIdGenerator::new());
         let directory = tempfile::tempdir().unwrap();
         let application = DaemonApplication::new(DaemonApplicationConfiguration::new(
@@ -51,7 +52,7 @@ impl Daemon {
             directory.path().join("cache"),
         ));
         let registry = ObservationTopicRegistry::standard(&application);
-        Self { device_id, application, registry, _directory: directory }
+        Self { device_id, adapter, application, registry, _directory: directory }
     }
 
     pub fn global(&self, topic: &str) -> ObservationKey {
