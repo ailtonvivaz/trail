@@ -89,23 +89,22 @@ impl DaemonApplication {
             "A daemon connection is already bound to this identifier.",
         )?;
         let on_close = vacate(&self.occupants);
-        let opening = async {
-            TrailResult::Ok(if watch {
-                let stream = self.watch_screen_stream(device_id).await?;
-                ScreenStreamController::watching(connection_id, stream, on_close)
-            } else {
-                let (session, stream) = self.open_mirrored_session(device_id, owner).await?;
-                ScreenStreamController::new(connection_id, session, stream, on_close)
-            })
-        };
         let stopped = || stopped_admission("The daemon stopped admission while opening the screen stream.");
-        let controller = tokio::select! {
-            biased;
-            () = place.terminated() => {
-                return Err(if watch { cancelled("open screen stream") } else { stopped() });
+        let controller = if watch {
+            tokio::select! {
+                biased;
+                () = place.terminated() => return Err(cancelled("open screen stream")),
+                stream = self.watch_screen_stream(device_id) => {
+                    ScreenStreamController::watching(connection_id, stream?, on_close)
+                }
             }
-            opened = opening => Arc::new(opened?),
+        } else {
+            // The device is opening a stream for it: that runs to its end, and one that arrives
+            // after the connection went away is closed below.
+            let (session, stream) = self.open_mirrored_session(device_id, owner).await?;
+            ScreenStreamController::new(connection_id, session, stream, on_close)
         };
+        let controller = Arc::new(controller);
         if let Err(_place) = place.bind(controller.clone()) {
             controller.close(SessionHoldReleaseReason::DaemonShutdown).await;
             return Err(stopped());
