@@ -15,7 +15,7 @@ use trail_session::testing::{FakeInputFixture, FakeOutputFixture, FakeSessionAda
 use crate::helpers::{center_tap, png_header, rect, request};
 use crate::support::runtime_with;
 
-const APPLICATION_ID: &str = "app.vivaz.trail.sample.android";
+const APPLICATION_ID: &str = "com.example.app";
 
 #[tokio::test]
 async fn android_exercises_the_shared_r1_r3_capabilities_without_a_platform_branch() {

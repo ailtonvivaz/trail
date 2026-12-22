@@ -23,8 +23,8 @@ use trail_runtime::{
     DevicePhysicalOrientation, HardwareButton, HardwareButtonPhase, InputAction, InputActionRequest,
     InteractivePointerEvent, PerceptionRequest, PerceptionSnapshot, ScreenCapture, ScreenInfo, ScreenReaderExpectation,
     ScreenReaderExpectationExt, ScreenReaderState, ScreenReaderTouch, ScreenVideo, ScreenVideoContinuation,
-    ScreenVideoRequest, SessionClaimKind, SessionMutationReceipt,
-    SessionPingReceipt, SessionPingScope, SynchronizationResult, SynchronizationWaitRequest, VisualObservation,
+    ScreenVideoRequest, SessionClaimKind, SessionMutationReceipt, SessionPingReceipt, SessionPingScope,
+    SynchronizationResult, SynchronizationWaitRequest, VisualObservation,
 };
 
 use trail_stream::ScreenStream;

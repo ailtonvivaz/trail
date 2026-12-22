@@ -338,11 +338,13 @@ async fn a_visual_sample_wait_is_deadline_bounded_and_leaves_no_child_operation_
     assert_eq!(result.signal, SynchronizationSignal::Visual);
     assert_eq!(result.terminal, SynchronizationTerminal::TimedOut);
     assert_eq!(result.observation_count, 0);
-    let state = lock(&visual.state);
-    assert_eq!(state.latest_cancellation_count, 1);
-    assert_eq!(state.subscription_cancel_count, 1);
-    assert!(!state.pending_latest);
-    drop(state);
+    let (latest_cancellations, subscription_cancels, pending_latest) = {
+        let state = lock(&visual.state);
+        (state.latest_cancellation_count, state.subscription_cancel_count, state.pending_latest)
+    };
+    assert_eq!(latest_cancellations, 1);
+    assert_eq!(subscription_cancels, 1);
+    assert!(!pending_latest);
     assert_eq!(fixture.clock.pending_sleeps(), 0);
 
     handle.close();
@@ -377,10 +379,8 @@ async fn a_terminal_producer_failure_retires_the_generation_before_reacquire(cod
     let teardown = fixture.adapter.barrier(FakeSessionStage::Shutdown);
     teardown.close();
 
-    subscription.fail(ScreenStreamTerminal::producer_failure(TrailError::new(
-        code,
-        "Injected terminal producer failure.",
-    )));
+    subscription
+        .fail(ScreenStreamTerminal::producer_failure(TrailError::new(code, "Injected terminal producer failure.")));
     let terminal = stream.next().await.expect_err("A terminal producer failure should be surfaced.");
     assert_eq!(terminal.disposition, ScreenStreamTerminalDisposition::ProducerFailure);
     assert_eq!(terminal.error.code, code);

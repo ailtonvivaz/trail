@@ -1529,7 +1529,10 @@ pub(crate) async fn naming_device_lock(error: TrailError, connection: &Arc<dyn D
 }
 
 /// Why `application_id` cannot be read now, `None` when it draws a screen.
-fn unreadable_application_error(application_id: &str, presence: &ApplicationPresenceSnapshot) -> Option<TrailError> {
+pub(super) fn unreadable_application_error(
+    application_id: &str,
+    presence: &ApplicationPresenceSnapshot,
+) -> Option<TrailError> {
     let (code, wire_presence, state) = match presence.presence {
         ApplicationPresence::Background => {
             (TrailErrorCode::ApplicationNotForeground, "background", "is in the background")

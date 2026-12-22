@@ -1,3 +1,6 @@
+//! A Session reports its device's lock and lock changes, and an operation the lock refuses says
+//! how to get past it.
+
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -7,7 +10,7 @@ use trail_base::{
 };
 use trail_device::{
     DeviceDescriptor, DeviceDescriptorInit, DeviceDiscoveryProvider, DeviceLockChangeObserving, DeviceLockConnection,
-    DeviceLockState, DeviceObservedState,
+    DeviceLockErrors, DeviceLockState, DeviceObservedState,
 };
 use trail_runtime::{
     CleanupFailure, DeviceSessionConnection, GenerationToken, SessionClientKind, SessionOperationKind,
@@ -250,4 +253,13 @@ async fn a_connection_without_a_lock_change_signal_refuses_it_as_capability_unav
         .unwrap_err();
     assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
     runtime.shutdown().await;
+}
+
+#[test]
+fn an_operation_refused_by_the_lock_is_retryable_and_says_to_unlock() {
+    let error = TrailError::device_locked("perception");
+    assert_eq!(error.code, TrailErrorCode::DeviceNotReady);
+    assert!(error.retryable);
+    assert_eq!(error.detail_value("reason"), Some("device_locked"));
+    assert!(error.message.contains("unlock"));
 }

@@ -5,6 +5,8 @@
 //! the state, lets go, awaits, takes it again and checks it is still on the same generation
 //! before it goes on, so an operation that waited never acts on a Session that changed under it.
 
+#[cfg(test)]
+mod application_readability_tests;
 mod applications;
 mod device;
 mod lifecycle;
@@ -29,8 +31,8 @@ use trail_device::{DeviceOwnership, DeviceOwnershipRegistry, DeviceRestoreCoordi
 use trail_logging::{Area, Logger};
 use trail_runtime::{
     ApplicationSelectionKey, CleanupFailure, ConfirmableEffect, DeviceSessionConnection, GenerationToken,
-    ScreenReaderPointerShaper, ScreenTouchHub, ScreenVideoTimeline, SessionClaimKind, SessionClaimSnapshot, SessionHealth,
-    SessionLifecycleState, SessionOwnerRequest, SessionOwnerSnapshot, SessionReadiness, SessionSnapshot,
+    ScreenReaderPointerShaper, ScreenTouchHub, ScreenVideoTimeline, SessionClaimKind, SessionClaimSnapshot,
+    SessionHealth, SessionLifecycleState, SessionOwnerRequest, SessionOwnerSnapshot, SessionReadiness, SessionSnapshot,
     SessionUsageFacts, SessionUsagePhase,
 };
 use trail_stream::{

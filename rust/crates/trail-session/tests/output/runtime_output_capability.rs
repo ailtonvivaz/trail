@@ -21,7 +21,7 @@ use trail_session::{DeviceSessionAccess, RuntimeCoordinator};
 use crate::helpers::{geometry, png_header, point, rect};
 use crate::support::{device_id, owner as session_owner, runtime_with, started_device};
 
-const APPLICATION_ID: &str = "app.vivaz.sample";
+const APPLICATION_ID: &str = "com.example.app";
 
 fn png() -> Vec<u8> {
     png_header(200, 400)
@@ -193,7 +193,7 @@ async fn application_not_foreground_is_semantic_and_preserves_the_live_session()
     let fixture = fixture(true);
 
     let error = with_access(&fixture, "background-app", |access| async move {
-        access.capture_perception_snapshot(Some(PerceptionRequest::new("app.vivaz.background")?)).await
+        access.capture_perception_snapshot(Some(PerceptionRequest::new("com.example.background")?)).await
     })
     .await
     .unwrap_err();

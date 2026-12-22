@@ -41,7 +41,7 @@ fn make_fixture(with_input: bool) -> Fixture {
             touches: Vec::new(),
         })
     });
-    let application_id = "app.vivaz.sample";
+    let application_id = "com.example.app";
     let mut field = PlatformPerceptionNode::new(
         1,
         Some(0),
@@ -118,7 +118,7 @@ fn requests() -> Vec<InputActionRequest> {
         request(
             5,
             InputAction::Element(Box::new(ElementInputAction::LongPress {
-                application: ApplicationTarget::identifier("app.vivaz.sample").unwrap(),
+                application: ApplicationTarget::identifier("com.example.app").unwrap(),
                 query,
                 duration,
             })),

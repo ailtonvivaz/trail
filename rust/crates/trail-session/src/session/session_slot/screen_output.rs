@@ -5,7 +5,9 @@
 use std::sync::Arc;
 
 use tokio::task::JoinHandle;
-use trail_base::{Buffering, EventStream, TrailError, TrailErrorCode, TrailResult, Yielded, event_stream, run_to_completion};
+use trail_base::{
+    Buffering, EventStream, TrailError, TrailErrorCode, TrailResult, Yielded, event_stream, run_to_completion,
+};
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
     GenerationToken, PlatformScreenVideoRecording, ScreenTouchEvent, ScreenTouchHub, ScreenVideo,
@@ -13,8 +15,8 @@ use trail_runtime::{
     ScreenVideoStop, ScreenVideoTermination, ScreenVideoTimeline,
 };
 use trail_stream::{
-    RuntimeLifecycleTerminalReason, ScreenStream, ScreenStreamOutputConnection,
-    ScreenStreamTerminal, ScreenStreamTerminalDisposition,
+    RuntimeLifecycleTerminalReason, ScreenStream, ScreenStreamOutputConnection, ScreenStreamTerminal,
+    ScreenStreamTerminalDisposition,
 };
 
 use super::lifecycle::Retire;
@@ -68,7 +70,10 @@ async fn continuation_of(
 }
 
 /// Stops a recording for good: its files closed and readable.
-async fn finish_recording(recording: &dyn PlatformScreenVideoRecording, timeline: &ScreenVideoTimeline) -> ScreenVideoMedia {
+async fn finish_recording(
+    recording: &dyn PlatformScreenVideoRecording,
+    timeline: &ScreenVideoTimeline,
+) -> ScreenVideoMedia {
     let media = recording.stop().await;
     timeline.close();
     media
@@ -215,8 +220,7 @@ impl SessionSlot {
             // with it. The recording is settled even if the caller leaves meanwhile.
             let (recording, timeline) = (recording.clone(), timeline.clone());
             run_to_completion(async move {
-                let continuation =
-                    if continues { continuation_of(recording.clone().suspend()).await } else { None };
+                let continuation = if continues { continuation_of(recording.clone().suspend()).await } else { None };
                 if continuation.is_none() {
                     finish_recording(recording.as_ref(), &timeline).await;
                 }
@@ -363,7 +367,12 @@ impl SessionSlot {
 
     /// A stream or video could not be opened. A device that changed or went away retires the
     /// generation; the decision runs to its end even if the caller leaves.
-    async fn handle_stream_failure(&self, error: TrailError, token: &GenerationToken, owner: &LeaseRecord) -> TrailError {
+    async fn handle_stream_failure(
+        &self,
+        error: TrailError,
+        token: &GenerationToken,
+        owner: &LeaseRecord,
+    ) -> TrailError {
         if !matches!(
             error.code,
             TrailErrorCode::DeviceChanged

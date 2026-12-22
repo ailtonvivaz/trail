@@ -1,5 +1,6 @@
 //! Devices, sessions, applications, the screen, input, waits and errors.
 
+mod action_batch;
 mod agent_screen_references;
 mod applications;
 mod devices;
@@ -19,6 +20,7 @@ mod simulator_profile;
 mod tool_capabilities;
 mod waits;
 
+pub use action_batch::*;
 pub use agent_screen_references::*;
 pub use applications::*;
 pub use devices::*;

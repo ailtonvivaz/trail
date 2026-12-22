@@ -61,7 +61,11 @@ fn touch_kind_name(kind: ScreenTouchKind) -> &'static str {
 /// Who is behind a lease: a person through the desktop, or an agent (CLI, MCP, scripts).
 fn driver(state: &SlotState, lease: &LeaseIdentity) -> Option<ScreenVideoDriver> {
     let owner = &state.ready.as_ref()?.leases.get(&lease.lease_id)?.owner;
-    Some(if owner.client_kind == SessionClientKind::Desktop { ScreenVideoDriver::Human } else { ScreenVideoDriver::Agent })
+    Some(if owner.client_kind == SessionClientKind::Desktop {
+        ScreenVideoDriver::Human
+    } else {
+        ScreenVideoDriver::Agent
+    })
 }
 
 /// A person drives through the desktop's mirror; anything else (CLI, MCP, scripts) is an agent.
@@ -140,7 +144,11 @@ impl SessionSlot {
                     // Its kind, so the video draws a double tap as two taps, as the mirror does.
                     name: touch_kind_name(touch.kind).to_owned(),
                     driver,
-                    points: touch.points.iter().map(|point| ScreenVideoPoint::new(point.x, point.y, point.ms)).collect(),
+                    points: touch
+                        .points
+                        .iter()
+                        .map(|point| ScreenVideoPoint::new(point.x, point.y, point.ms))
+                        .collect(),
                     duration_milliseconds: Some(touch.duration_milliseconds),
                     text: None,
                 };
@@ -204,8 +212,9 @@ mod tests {
 
     #[test]
     fn a_full_trace_keeps_the_whole_path_at_half_the_resolution() {
-        let points: Vec<ScreenVideoPoint> =
-            (0..MAXIMUM_POINTER_TRACE_POINTS as u64).map(|index| ScreenVideoPoint::new(index as f64 / 512.0, 0.5, index * 8)).collect();
+        let points: Vec<ScreenVideoPoint> = (0..MAXIMUM_POINTER_TRACE_POINTS as u64)
+            .map(|index| ScreenVideoPoint::new(index as f64 / 512.0, 0.5, index * 8))
+            .collect();
         let kept = thinned(&points);
         assert_eq!(kept.first(), points.first());
         assert_eq!(kept.last(), points.last());

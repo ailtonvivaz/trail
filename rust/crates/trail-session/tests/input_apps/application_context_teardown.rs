@@ -33,7 +33,7 @@ use trail_session::{
 use crate::common::capture_trail_error;
 use crate::support::{owner, started_device};
 
-const TARGET: &str = "app.vivaz.target";
+const TARGET: &str = "com.example.app";
 const OTHER: &str = "com.example.other";
 
 struct Connection {

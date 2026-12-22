@@ -562,3 +562,47 @@ fn the_device_list_carries_usage_and_each_clients_activity() {
     assert_eq!(clients[0]["name"], "trail");
     assert_eq!(clients[1]["active"], true);
 }
+
+#[test]
+fn a_batch_answers_one_line_per_step_and_details_only_where_a_step_has_one() {
+    use std::time::{Duration, UNIX_EPOCH};
+    use trail_session::{ActionPlanResult, ActionPlanResultVerdict, ActionPlanStepResult, ActionPlanStepResultVerdict};
+    let step = |index, verdict, effect_uncertain| ActionPlanStepResult {
+        index,
+        tool: "tap".to_owned(),
+        title: None,
+        summary: "tap Pay".to_owned(),
+        verdict,
+        code: None,
+        message: None,
+        duration_milliseconds: Some(12),
+        effect_uncertain,
+        note: None,
+        detail: None,
+    };
+    let source = ActionPlanResult {
+        verdict: ActionPlanResultVerdict::Failed,
+        started_at: UNIX_EPOCH + Duration::from_secs(1_800_000_000),
+        finished_at: None,
+        stopped_at: Some(1),
+        steps: vec![
+            step(0, ActionPlanStepResultVerdict::Passed, false),
+            step(1, ActionPlanStepResultVerdict::Failed, true),
+        ],
+        synchronization: None,
+    };
+    let device = id(DeviceNamespace::IosSimulator, "batch");
+    let detail =
+        to_json(&action_batch_detail(&source, "b1", &device, "c", ProtocolVersion::CURRENT).expect("a detail"));
+    assert_eq!(detail["steps"], json!([]));
+    let result = &detail["result"];
+    assert_eq!(result["batchId"], "b1");
+    assert_eq!(result["verdict"], "failed");
+    assert_eq!(result["startedAt"], "2027-01-15T08:00:00Z");
+    assert_eq!(result["stoppedAt"], 1);
+    assert!(result.get("finishedAt").is_none());
+    assert_eq!(result["steps"][0]["durationMilliseconds"], 12);
+    assert!(result["steps"][0].get("effectUncertain").is_none());
+    assert_eq!(result["steps"][1]["verdict"], "failed");
+    assert_eq!(result["steps"][1]["effectUncertain"], true);
+}

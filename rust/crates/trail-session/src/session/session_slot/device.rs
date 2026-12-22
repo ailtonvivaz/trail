@@ -316,7 +316,7 @@ async fn change_fold_allowing_a_late_panel(
         let state = fold.fold_state().await?;
         if state.posture == expected {
             FOLD_LOG.debug(
-                "fold_panel_lit_after_timeout",
+                "Fold panel lit after the change timed out",
                 &[
                     ("device", LogValue::id(device_id)),
                     ("posture", LogValue::public(expected.as_str())),
@@ -327,7 +327,7 @@ async fn change_fold_allowing_a_late_panel(
         }
     }
     FOLD_LOG.debug(
-        "fold_panel_still_unlit",
+        "Fold panel still unlit after the late reads",
         &[("device", LogValue::id(device_id)), ("posture", LogValue::public(expected.as_str()))],
     );
     Err(timed_out)

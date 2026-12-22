@@ -16,10 +16,10 @@ use trail_runtime::{
     CleanupFailure, DevicePhysicalOrientation, DeviceSessionConnection, ElementGrounding, GenerationToken, InputAction,
     InputActionKind, InputConnection, InteractivePointerEvent, PerceptionOutputConnection, PerceptionRequest,
     PlatformActionResult, PlatformElementInputAction, PlatformInputAction, PlatformInputActionRequest,
-    PlatformPerceptionObservation, PlatformScreenshot, PlatformVisualObservationSubscription, PlatformVisualSample,
-    PlatformScreenVideoRecording, RuntimeShutdownPreparingConnection, ScreenGeometry, ScreenOutputConnection,
-    ScreenReaderState, ScreenReaderStateConnection, ScreenVideoConnection, ScreenVideoRequest, SessionReadiness,
-    SessionSetupFailure, SessionTeardownReport, VisualOutputConnection,
+    PlatformPerceptionObservation, PlatformScreenVideoRecording, PlatformScreenshot,
+    PlatformVisualObservationSubscription, PlatformVisualSample, RuntimeShutdownPreparingConnection, ScreenGeometry,
+    ScreenOutputConnection, ScreenReaderState, ScreenReaderStateConnection, ScreenVideoConnection, ScreenVideoRequest,
+    SessionReadiness, SessionSetupFailure, SessionTeardownReport, VisualOutputConnection,
 };
 use trail_stream::{PlatformScreenStreamSubscription, ScreenStreamOutputConnection};
 

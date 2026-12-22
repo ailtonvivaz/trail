@@ -9,6 +9,7 @@
 
 mod plan;
 mod session;
+mod stream;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
