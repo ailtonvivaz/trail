@@ -10,11 +10,18 @@ pub struct ContractOperation {
     pub method: &'static str,
     pub path: &'static str,
     pub operation_id: &'static str,
-    /// The names of its query items.
-    pub query: &'static [&'static str],
+    /// Its query items, in the contract's order.
+    pub query: &'static [ContractQueryItem],
     /// It declares the `Trail-Confirm` header.
     pub confirms: bool,
     pub request_body: Option<ContractRequestBody>,
+}
+
+/// A query item an operation declares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ContractQueryItem {
+    pub name: &'static str,
+    pub required: bool,
 }
 
 /// The body an operation reads.
@@ -119,11 +126,8 @@ impl ContractRouter {
     /// `{parameters}` matched, as they came.
     pub fn route<'p>(&self, method: &str, path: &'p str) -> Option<ContractRoute<'p>> {
         let components: Vec<&'p str> = path.split('/').filter(|part| !part.is_empty()).collect();
-        let (node, parameters) = if components.is_empty() {
-            (&self.root, Vec::new())
-        } else {
-            descend(&self.root.children, &components)?
-        };
+        let (node, parameters) =
+            if components.is_empty() { (&self.root, Vec::new()) } else { descend(&self.root.children, &components)? };
         let operation = node.operations.iter().copied().find(|operation| operation.method == method)?;
         Some(ContractRoute { operation, parameters })
     }
@@ -163,7 +167,13 @@ mod tests {
         assert!(CONTRACT_OPERATIONS.len() > 100);
         for operation in CONTRACT_OPERATIONS {
             let path = operation.path.replace("{id}", "license-1");
-            assert_eq!(router.resolve(operation.method, &path), Some(operation), "{} {}", operation.method, operation.path);
+            assert_eq!(
+                router.resolve(operation.method, &path),
+                Some(operation),
+                "{} {}",
+                operation.method,
+                operation.path
+            );
         }
     }
 
@@ -203,11 +213,11 @@ mod tests {
         let router = ContractRouter::standard();
         let license = router.route("GET", "/v0/platform-setup-licenses/apache%2D2").unwrap();
         assert_eq!(license.operation.operation_id, "getPlatformSetupLicense");
-        assert_eq!(license.operation.query, &["platform"]);
+        assert_eq!(license.operation.query, &[ContractQueryItem { name: "platform", required: true }]);
         assert_eq!(license.parameters, vec![("id", "apache%2D2")]);
         assert_eq!(license.operation.request_body, None);
         let remote = router.resolve("GET", "/v0/remote-access").unwrap();
-        assert_eq!(remote.query, &["approver"]);
+        assert_eq!(remote.query, &[ContractQueryItem { name: "approver", required: false }]);
         let with_body: Vec<_> = CONTRACT_OPERATIONS.iter().filter_map(|operation| operation.request_body).collect();
         assert!(with_body.iter().all(|body| body.content_types == ["application/json"]));
         assert_eq!(with_body.iter().filter(|body| !body.required).count(), 1);

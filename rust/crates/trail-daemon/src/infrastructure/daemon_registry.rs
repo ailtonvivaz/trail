@@ -186,7 +186,8 @@ mod registry_date {
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<OffsetDateTime, D::Error> {
         let text = String::deserialize(deserializer)?;
-        parse(&text).ok_or_else(|| serde::de::Error::custom(format!("Expected date string to be ISO8601-formatted: {text}")))
+        parse(&text)
+            .ok_or_else(|| serde::de::Error::custom(format!("Expected date string to be ISO8601-formatted: {text}")))
     }
 }
 
@@ -309,4 +310,3 @@ fn exact_loopback_port(base_url: &str) -> Option<u16> {
     let port: u16 = digits.parse().ok()?;
     (port >= 1).then_some(port)
 }
-

@@ -13,8 +13,8 @@ use trail_base::{
     throwing_event_stream,
 };
 use trail_daemon::observations::{
-    DaemonObservationChannelContext, ObservationFeed, ObservationHub, ObservationTopicDescriptor, ObservationTopicRegistry,
-    ObservationTopicScope, StateObservationFeed,
+    DaemonObservationChannelContext, ObservationFeed, ObservationHub, ObservationTopicDescriptor,
+    ObservationTopicRegistry, ObservationTopicScope, StateObservationFeed,
 };
 use trail_daemon::wire::{
     DaemonObservationChannelOutbound, DaemonObservationChannelProtocol, DaemonObservationChannelWireSession,
@@ -168,7 +168,8 @@ impl Harness {
     }
 
     async fn plain() -> Self {
-        Self::started(canonical_resolver(), DaemonObservationChannelProtocol::MAXIMUM_SERVER_MESSAGE_BYTES, Vec::new()).await
+        Self::started(canonical_resolver(), DaemonObservationChannelProtocol::MAXIMUM_SERVER_MESSAGE_BYTES, Vec::new())
+            .await
     }
 
     fn send(&self, text: &str) {
@@ -196,7 +197,8 @@ fn counter(value: &Value) -> Option<i64> {
 
 #[tokio::test]
 async fn the_welcome_goes_first_and_lists_every_topic_with_its_class_scope_and_limits() {
-    let harness = Harness::new(canonical_resolver(), DaemonObservationChannelProtocol::MAXIMUM_SERVER_MESSAGE_BYTES, Vec::new());
+    let harness =
+        Harness::new(canonical_resolver(), DaemonObservationChannelProtocol::MAXIMUM_SERVER_MESSAGE_BYTES, Vec::new());
     harness.session.start();
     let welcome = harness.next().await;
     assert_eq!(welcome["type"], "observe.welcome");
@@ -207,7 +209,10 @@ async fn the_welcome_goes_first_and_lists_every_topic_with_its_class_scope_and_l
     assert!(topics.iter().all(|topic| topic.get("since").is_none()));
     assert_eq!(welcome["limits"]["maximumSubscriptions"], 64);
     assert_eq!(welcome["limits"]["maximumMessageBytes"], MAXIMUM_MESSAGE_BYTES);
-    assert_eq!(welcome["limits"]["maximumServerMessageBytes"], DaemonObservationChannelProtocol::MAXIMUM_SERVER_MESSAGE_BYTES);
+    assert_eq!(
+        welcome["limits"]["maximumServerMessageBytes"],
+        DaemonObservationChannelProtocol::MAXIMUM_SERVER_MESSAGE_BYTES
+    );
     harness.close().await;
 }
 

@@ -14,6 +14,8 @@ pub type DaemonWireResponse = hyper::Response<DaemonWireBody>;
 #[derive(Default)]
 pub struct DaemonWireBody {
     data: Option<Bytes>,
+    /// The body does not declare its length, so it goes out chunked.
+    undeclared_length: bool,
     on_finish: Option<Box<dyn FnOnce() + Send + Sync>>,
 }
 
@@ -22,9 +24,14 @@ impl DaemonWireBody {
         Self::default()
     }
 
+    /// No body, written as a chunked body that ends at once rather than a zero length.
+    pub fn empty_of_undeclared_length() -> Self {
+        Self { data: None, undeclared_length: true, on_finish: None }
+    }
+
     pub fn from_bytes(data: impl Into<Bytes>) -> Self {
         let data = data.into();
-        Self { data: (!data.is_empty()).then_some(data), on_finish: None }
+        Self { data: (!data.is_empty()).then_some(data), undeclared_length: false, on_finish: None }
     }
 
     #[must_use]
@@ -54,10 +61,13 @@ impl Body for DaemonWireBody {
     }
 
     fn is_end_stream(&self) -> bool {
-        self.data.is_none()
+        self.data.is_none() && !self.undeclared_length
     }
 
     fn size_hint(&self) -> SizeHint {
+        if self.undeclared_length {
+            return SizeHint::default();
+        }
         SizeHint::with_exact(self.data.as_ref().map_or(0, |data| data.len() as u64))
     }
 }

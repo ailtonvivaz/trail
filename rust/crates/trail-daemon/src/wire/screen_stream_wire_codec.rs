@@ -18,12 +18,16 @@
 use hyper::body::Bytes;
 use trail_base::TrailError;
 use trail_runtime::{ScreenGeometry, ScreenPixelSize, ScreenRect, ScreenStreamEpoch};
-use trail_stream::{EncodedScreenChunk, ScreenStreamChunkKind, ScreenStreamCodec, ScreenStreamFormat, ScreenStreamLimits};
+use trail_stream::{
+    EncodedScreenChunk, ScreenStreamChunkKind, ScreenStreamCodec, ScreenStreamFormat, ScreenStreamLimits,
+};
 
 /// Why a frame could not be written or read.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ScreenStreamWireCodecError {
-    HeaderTooShort { actual_bytes: usize },
+    HeaderTooShort {
+        actual_bytes: usize,
+    },
     InvalidMagic,
     UnknownChunkKind(u8),
     UnknownCodec(u8),
@@ -31,11 +35,23 @@ pub enum ScreenStreamWireCodecError {
     UnsupportedFlags(u8),
     InvalidEpoch,
     InvalidSequence,
-    InvalidGeometry { width: u32, height: u32 },
+    InvalidGeometry {
+        width: u32,
+        height: u32,
+    },
     EmptyPayload,
-    PayloadTooLarge { declared_bytes: usize, maximum_bytes: usize },
-    LengthMismatch { declared_payload_bytes: usize, actual_frame_bytes: usize },
-    GeometryOutOfRange { width: f64, height: f64 },
+    PayloadTooLarge {
+        declared_bytes: usize,
+        maximum_bytes: usize,
+    },
+    LengthMismatch {
+        declared_payload_bytes: usize,
+        actual_frame_bytes: usize,
+    },
+    GeometryOutOfRange {
+        width: f64,
+        height: f64,
+    },
     /// A decoded value the screen models refuse.
     Domain(TrailError),
 }
@@ -111,10 +127,11 @@ impl ScreenStreamWireCodec {
         declares_content_rotation: bool,
     ) -> Result<ScreenStreamWireSegments, ScreenStreamWireCodecError> {
         let (width, height) = Self::pixel_dimensions(&chunk.geometry)?;
-        let payload_length = u32::try_from(chunk.payload.len()).map_err(|_| ScreenStreamWireCodecError::PayloadTooLarge {
-            declared_bytes: chunk.payload.len(),
-            maximum_bytes: ScreenStreamLimits::MAXIMUM_PAYLOAD_BYTES,
-        })?;
+        let payload_length =
+            u32::try_from(chunk.payload.len()).map_err(|_| ScreenStreamWireCodecError::PayloadTooLarge {
+                declared_bytes: chunk.payload.len(),
+                maximum_bytes: ScreenStreamLimits::MAXIMUM_PAYLOAD_BYTES,
+            })?;
 
         let mut header = Vec::with_capacity(Self::HEADER_LENGTH);
         header.extend_from_slice(&Self::MAGIC);
@@ -123,7 +140,8 @@ impl ScreenStreamWireCodec {
         header.push(Self::format_code(chunk.format));
         let mut flags = if companion { Self::COMPANION_FLAG } else { Self::NO_FLAGS };
         if declares_content_rotation && let Some(display) = &chunk.geometry.display {
-            flags |= Self::CONTENT_ROTATION_FLAG | (((display.content_rotation & 0x03) as u8) << Self::CONTENT_ROTATION_SHIFT);
+            flags |= Self::CONTENT_ROTATION_FLAG
+                | (((display.content_rotation & 0x03) as u8) << Self::CONTENT_ROTATION_SHIFT);
         }
         header.push(flags);
         header.extend_from_slice(&chunk.epoch.raw_value().to_be_bytes());

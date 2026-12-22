@@ -129,10 +129,12 @@ impl DaemonRequestGuard {
         DaemonWireProtocol::negotiate(requested_protocol_version)
     }
 
-    /// Checks a request's host, origin, token and protocol version.
+    /// Checks a request's host, origin, token and protocol version. The host is the first `Host`
+    /// field, which names the request's authority; the other fields read all their values joined.
     pub fn authorize(&self, headers: &HeaderMap) -> TrailResult<ProtocolVersion> {
+        let host = headers.get(header::HOST).map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
         self.authorize_values(
-            header_value(headers, header::HOST.as_str()).as_deref(),
+            host.as_deref(),
             header_value(headers, header::ORIGIN.as_str()).as_deref(),
             header_value(headers, header::AUTHORIZATION.as_str()).as_deref(),
             header_value(headers, DaemonWireHeaders::PROTOCOL_VERSION).as_deref(),
@@ -161,7 +163,8 @@ impl DaemonRequestGuard {
                 return self.encoded_error_response(&normalized, &correlation_id, ProtocolVersion::CURRENT);
             }
         };
-        let client_name = DaemonWireHeaders::client_name(header_value(headers, DaemonWireHeaders::CLIENT_NAME).as_deref());
+        let client_name =
+            DaemonWireHeaders::client_name(header_value(headers, DaemonWireHeaders::CLIENT_NAME).as_deref());
         let outcome = DaemonWireRequestContext::scope(correlation_id.clone(), client_name, selected, next).await;
         match outcome {
             Ok(response) => response,
@@ -264,17 +267,50 @@ mod tests {
         assert_eq!(authorize("127.0.0.1:49152", None, &authorization), Ok(ProtocolVersion::CURRENT));
         assert_eq!(authorize("localhost:49152", None, &authorization).unwrap_err().code, TrailErrorCode::Forbidden);
         assert_eq!(authorize("127.0.0.1:49152", Some(""), &authorization).unwrap_err().code, TrailErrorCode::Forbidden);
-        assert_eq!(authorize("127.0.0.1:49152", None, "Bearer wrong").unwrap_err().code, TrailErrorCode::Unauthenticated);
+        assert_eq!(
+            authorize("127.0.0.1:49152", None, "Bearer wrong").unwrap_err().code,
+            TrailErrorCode::Unauthenticated
+        );
+    }
+
+    #[test]
+    fn the_first_host_field_is_the_requests_authority() {
+        let token = DaemonBearerToken::generate().unwrap();
+        let authorization = HeaderValue::from_str(&format!("Bearer {}", token.raw_value())).unwrap();
+        let guard = DaemonRequestGuard::with_policy(
+            DaemonRequestSecurityPolicy::new("127.0.0.1:49152", token),
+            Logger::new(trail_logging::Area::Daemon, "request-guard"),
+            Arc::new(UuidDaemonCorrelationIdGenerator),
+        );
+        let headers = |hosts: &[&'static str]| {
+            let mut headers = HeaderMap::new();
+            for host in hosts {
+                headers.append(header::HOST, HeaderValue::from_static(host));
+            }
+            headers.insert(header::AUTHORIZATION, authorization.clone());
+            headers.insert(DaemonWireHeaders::PROTOCOL_VERSION, protocol_header(ProtocolVersion::CURRENT));
+            headers
+        };
+        assert_eq!(guard.authorize(&headers(&["127.0.0.1:49152", "example.com"])), Ok(ProtocolVersion::CURRENT));
+        let refused = guard.authorize(&headers(&["example.com", "127.0.0.1:49152"])).unwrap_err();
+        assert_eq!(refused.code, TrailErrorCode::Forbidden);
+        assert_eq!(guard.authorize(&headers(&[])).unwrap_err().code, TrailErrorCode::Forbidden);
     }
 
     #[test]
     fn a_guard_without_a_listener_refuses_as_not_ready() {
-        let guard = DaemonRequestGuard::new(DaemonBearerToken::generate().unwrap(), Logger::new(trail_logging::Area::Daemon, "request-guard"));
+        let guard = DaemonRequestGuard::new(
+            DaemonBearerToken::generate().unwrap(),
+            Logger::new(trail_logging::Area::Daemon, "request-guard"),
+        );
         let refused = guard.authorize_values(Some("127.0.0.1:49152"), None, None, None).unwrap_err();
         assert_eq!(refused.code, TrailErrorCode::DaemonUnavailable);
         assert!(refused.retryable);
         assert_eq!(guard.configure(0).unwrap_err().code, TrailErrorCode::HostTransportUnavailable);
         guard.configure(49_152).unwrap();
-        assert_eq!(guard.configure(49_153).unwrap_err().message, "The daemon request guard was configured for a different listener.");
+        assert_eq!(
+            guard.configure(49_153).unwrap_err().message,
+            "The daemon request guard was configured for a different listener."
+        );
     }
 }

@@ -72,11 +72,12 @@ impl DaemonTransportFailure {
         match self {
             Self::Trail(error) => error.clone(),
             Self::Cancelled => TrailError::new(TrailErrorCode::Cancelled, "The daemon host transport was cancelled."),
-            Self::Other { .. } => {
-                TrailError::new(TrailErrorCode::HostTransportUnavailable, "The daemon host transport stopped unexpectedly.")
-                    .retryable(true)
-                    .cause(TrailErrorCode::Internal)
-            }
+            Self::Other { .. } => TrailError::new(
+                TrailErrorCode::HostTransportUnavailable,
+                "The daemon host transport stopped unexpectedly.",
+            )
+            .retryable(true)
+            .cause(TrailErrorCode::Internal),
         }
     }
 }
@@ -88,8 +89,7 @@ impl From<TrailError> for DaemonTransportFailure {
 }
 
 /// Runs once the listener is bound, with its port; a failure stops the daemon.
-pub type DaemonListeningHandler =
-    Box<dyn FnOnce(u16) -> BoxFuture<'static, Result<(), DaemonTransportFailure>> + Send>;
+pub type DaemonListeningHandler = Box<dyn FnOnce(u16) -> BoxFuture<'static, Result<(), DaemonTransportFailure>> + Send>;
 
 /// Runs once, after the listener stopped and the daemon drained.
 pub type DaemonShutdownRequestedHandler = Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>;
@@ -123,8 +123,11 @@ impl DaemonHostTransport {
                 .detail("field", "port"));
         }
         if options.maximum_web_socket_message_bytes <= 0 {
-            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "The WebSocket message limit must be positive.")
-                .detail("field", "maximumWebSocketMessageBytes"));
+            return Err(TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                "The WebSocket message limit must be positive.",
+            )
+            .detail("field", "maximumWebSocketMessageBytes"));
         }
         if !trail_host::daemon_transport_available() {
             return Err(TrailError::new(
@@ -236,6 +239,9 @@ mod tests {
         assert_eq!(public.message, "The daemon host transport stopped unexpectedly.");
         assert!(public.retryable);
         assert_eq!(public.causes, vec![TrailErrorCode::Internal]);
-        assert_eq!(DaemonTransportFailure::Cancelled.public_error().message, "The daemon host transport was cancelled.");
+        assert_eq!(
+            DaemonTransportFailure::Cancelled.public_error().message,
+            "The daemon host transport was cancelled."
+        );
     }
 }

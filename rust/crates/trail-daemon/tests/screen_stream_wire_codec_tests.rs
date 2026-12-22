@@ -3,7 +3,9 @@
 use hyper::body::Bytes;
 use trail_daemon::wire::{ScreenStreamWireCodec, ScreenStreamWireCodecError};
 use trail_runtime::{ScreenDisplay, ScreenGeometry, ScreenPixelSize, ScreenRect, ScreenStreamEpoch};
-use trail_stream::{EncodedScreenChunk, ScreenStreamChunkKind, ScreenStreamCodec, ScreenStreamFormat, ScreenStreamLimits};
+use trail_stream::{
+    EncodedScreenChunk, ScreenStreamChunkKind, ScreenStreamCodec, ScreenStreamFormat, ScreenStreamLimits,
+};
 
 struct ChunkShape {
     kind: ScreenStreamChunkKind,
@@ -239,14 +241,20 @@ fn refuses_empty_oversized_truncated_and_trailing_payloads() {
 
     assert_eq!(
         ScreenStreamWireCodec::decode(&valid[..valid.len() - 1]),
-        Err(ScreenStreamWireCodecError::LengthMismatch { declared_payload_bytes: 3, actual_frame_bytes: valid.len() - 1 })
+        Err(ScreenStreamWireCodecError::LengthMismatch {
+            declared_payload_bytes: 3,
+            actual_frame_bytes: valid.len() - 1
+        })
     );
 
     let mut trailing = valid;
     trailing.push(4);
     assert_eq!(
         ScreenStreamWireCodec::decode(&trailing),
-        Err(ScreenStreamWireCodecError::LengthMismatch { declared_payload_bytes: 3, actual_frame_bytes: trailing.len() })
+        Err(ScreenStreamWireCodecError::LengthMismatch {
+            declared_payload_bytes: 3,
+            actual_frame_bytes: trailing.len()
+        })
     );
 }
 
@@ -267,7 +275,8 @@ fn derived_chunk(width: f64, height: f64, scale: f64) -> EncodedScreenChunk {
 #[test]
 fn derives_missing_pixel_dimensions_and_refuses_values_outside_u32() {
     let decoded =
-        ScreenStreamWireCodec::decode(&ScreenStreamWireCodec::encode(&derived_chunk(160.0, 320.0, 2.0)).unwrap()).unwrap();
+        ScreenStreamWireCodec::decode(&ScreenStreamWireCodec::encode(&derived_chunk(160.0, 320.0, 2.0)).unwrap())
+            .unwrap();
     assert_eq!(decoded.geometry.pixel_size, Some(ScreenPixelSize::new(320, 640).unwrap()));
 
     let huge_width = f64::from(u32::MAX) + 1.0;

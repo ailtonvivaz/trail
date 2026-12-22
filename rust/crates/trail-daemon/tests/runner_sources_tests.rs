@@ -129,7 +129,10 @@ fn a_shipped_app_installs_the_microphone_driver_it_carries() {
         Some(PathBuf::from("/Applications/Trail.app/Contents/Library/Audio/TrailMicrophone.driver"))
     );
     assert_eq!(TrailDaemonConfiguration::microphone_driver_bundle(None, resources, &|_| false), None);
-    assert_eq!(TrailDaemonConfiguration::microphone_driver_bundle(None, Some(Path::new("/usr/local/bin")), &|_| true), None);
+    assert_eq!(
+        TrailDaemonConfiguration::microphone_driver_bundle(None, Some(Path::new("/usr/local/bin")), &|_| true),
+        None
+    );
     assert_eq!(
         TrailDaemonConfiguration::microphone_driver_bundle(Some("/tmp/driver"), resources, &|_| false),
         Some(PathBuf::from("/tmp/driver"))
@@ -182,9 +185,22 @@ fn the_runner_sources_are_found_under_libexec_through_the_link() {
     let prefix = Prefix::new();
     let resources = resources_directory(Some(&prefix.link));
     let root = TrailDaemonConfiguration::development_package_root();
-    let ios = TrailDaemonConfiguration::runner_sources("ios", None, false, resources.as_deref(), &root, &TrailDaemonConfiguration::directory_exists);
-    let android =
-        TrailDaemonConfiguration::runner_sources("android", None, false, resources.as_deref(), &root, &TrailDaemonConfiguration::directory_exists);
+    let ios = TrailDaemonConfiguration::runner_sources(
+        "ios",
+        None,
+        false,
+        resources.as_deref(),
+        &root,
+        &TrailDaemonConfiguration::directory_exists,
+    );
+    let android = TrailDaemonConfiguration::runner_sources(
+        "android",
+        None,
+        false,
+        resources.as_deref(),
+        &root,
+        &TrailDaemonConfiguration::directory_exists,
+    );
     assert_eq!(ios, prefix.libexec.join("runners/ios"));
     assert_eq!(android, prefix.libexec.join("runners/android"));
 }
@@ -195,8 +211,14 @@ fn the_packaged_android_artifacts_come_from_beside_the_sources_in_a_shipped_buil
     let prefix = Prefix::new();
     let resources = resources_directory(Some(&prefix.link));
     let root = TrailDaemonConfiguration::development_package_root();
-    let android =
-        TrailDaemonConfiguration::runner_sources("android", None, false, resources.as_deref(), &root, &TrailDaemonConfiguration::directory_exists);
+    let android = TrailDaemonConfiguration::runner_sources(
+        "android",
+        None,
+        false,
+        resources.as_deref(),
+        &root,
+        &TrailDaemonConfiguration::directory_exists,
+    );
     let artifacts = TrailDaemonConfiguration::android_development_artifacts(
         &android,
         None,

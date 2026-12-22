@@ -238,7 +238,10 @@ async fn a_subscriber_arriving_inside_the_linger_reuses_the_running_source() {
     first.close();
     assert_eq!(hub.inventory().iter().map(|entry| entry.subscribers).collect::<Vec<_>>(), vec![0]);
     let again = subscribe(&hub, "devices", STATE, None, feed.maker(&starts)).await.unwrap().unwrap();
-    assert_eq!(again.opening, ObservationOpening::Value { epoch: "boot.1".to_owned(), revision: first_revision, body: body(1) });
+    assert_eq!(
+        again.opening,
+        ObservationOpening::Value { epoch: "boot.1".to_owned(), revision: first_revision, body: body(1) }
+    );
     assert_eq!(starts.load(Ordering::SeqCst), 1);
     assert_eq!(hub.inventory().iter().map(|entry| entry.subscribers).collect::<Vec<_>>(), vec![1]);
     hub.shutdown().await;
@@ -246,14 +249,16 @@ async fn a_subscriber_arriving_inside_the_linger_reuses_the_running_source() {
 
 #[tokio::test]
 async fn revisions_are_hub_wide_strictly_increasing_across_keys_and_above_an_earlier_daemon_run() {
-    let earlier = ObservationHub::with_limits("earlier", ContinuousRuntimeClock::shared(), Duration::from_secs(60), 256, 256);
+    let earlier =
+        ObservationHub::with_limits("earlier", ContinuousRuntimeClock::shared(), Duration::from_secs(60), 256, 256);
     let earlier_feed = ControlledFeed::new();
     let starts = Arc::new(AtomicUsize::new(0));
     let earlier_opened = subscribe(&earlier, "devices", STATE, None, earlier_feed.maker(&starts));
     earlier_feed.send(body(1)).await;
     let mut earlier_subscription = earlier_opened.await.unwrap().unwrap();
     earlier_feed.send(body(2)).await;
-    let Some(ObservationMessage::State { revision: earlier_last, .. }) = earlier_subscription.messages.next().await else {
+    let Some(ObservationMessage::State { revision: earlier_last, .. }) = earlier_subscription.messages.next().await
+    else {
         panic!("expected a state message");
     };
     earlier.shutdown().await;
@@ -313,12 +318,19 @@ async fn resume_inside_the_ring_replays_the_missed_events_and_outside_it_or_in_a
     first.close();
     let resume = |epoch: &str, position: u64| Some(ObservationResume { epoch: epoch.to_owned(), position });
     let covered = subscribe(&hub, "crashes", FLOW, resume("boot.1", 3), feed.maker(&starts)).await.unwrap().unwrap();
-    assert_eq!(covered.opening, position(3, (4..=6).map(|index| event(index, i32::try_from(index).unwrap())).collect(), false));
+    assert_eq!(
+        covered.opening,
+        position(3, (4..=6).map(|index| event(index, i32::try_from(index).unwrap())).collect(), false)
+    );
     let oldest = subscribe(&hub, "crashes", FLOW, resume("boot.1", 2), feed.maker(&starts)).await.unwrap().unwrap();
-    assert_eq!(oldest.opening, position(2, (3..=6).map(|index| event(index, i32::try_from(index).unwrap())).collect(), false));
+    assert_eq!(
+        oldest.opening,
+        position(2, (3..=6).map(|index| event(index, i32::try_from(index).unwrap())).collect(), false)
+    );
     let gap = subscribe(&hub, "crashes", FLOW, resume("boot.1", 1), feed.maker(&starts)).await.unwrap().unwrap();
     assert_eq!(gap.opening, position(6, Vec::new(), true));
-    let other = subscribe(&hub, "crashes", FLOW, resume("older-boot.1", 5), feed.maker(&starts)).await.unwrap().unwrap();
+    let other =
+        subscribe(&hub, "crashes", FLOW, resume("older-boot.1", 5), feed.maker(&starts)).await.unwrap().unwrap();
     assert_eq!(other.opening, position(6, Vec::new(), true));
     hub.shutdown().await;
 }
@@ -393,7 +405,8 @@ async fn a_state_feed_that_fails_before_its_first_value_fails_the_subscribe() {
     let hub = default_hub();
     let failure = TrailError::new(TrailErrorCode::DeviceNotReady, "not booted");
     let thrown = failure.clone();
-    let make_feed: ObservationFeedMaker = Box::new(move || Box::pin(async move { Err(ObservationFailure::Trail(thrown)) }));
+    let make_feed: ObservationFeedMaker =
+        Box::new(move || Box::pin(async move { Err(ObservationFailure::Trail(thrown)) }));
     let outcome = subscribe(&hub, "devices", STATE, None, make_feed).await.unwrap();
     assert_eq!(outcome.err(), Some(failure));
     assert!(hub.inventory().is_empty());

@@ -4,7 +4,8 @@
 
 use std::fmt;
 
-use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, Visitor};
+use serde::de::{Deserialize, DeserializeOwned, Deserializer, IgnoredAny, MapAccess, Visitor};
+use serde_json::Value;
 use serde_json::value::RawValue;
 
 /// The message does not have the shape it should.
@@ -50,11 +51,15 @@ impl<'a> InboundObject<'a> {
     }
 
     pub fn unsigned(&self, key: &str) -> Shaped<Option<u64>> {
-        self.present(key).map(|raw| exact_integer(raw.get()).and_then(|value| u64::try_from(value).ok()).ok_or(InboundShapeError)).transpose()
+        self.present(key)
+            .map(|raw| exact_integer(raw.get()).and_then(|value| u64::try_from(value).ok()).ok_or(InboundShapeError))
+            .transpose()
     }
 
     pub fn signed(&self, key: &str) -> Shaped<Option<i64>> {
-        self.present(key).map(|raw| exact_integer(raw.get()).and_then(|value| i64::try_from(value).ok()).ok_or(InboundShapeError)).transpose()
+        self.present(key)
+            .map(|raw| exact_integer(raw.get()).and_then(|value| i64::try_from(value).ok()).ok_or(InboundShapeError))
+            .transpose()
     }
 
     pub fn required_signed(&self, key: &str) -> Shaped<i64> {
@@ -74,6 +79,42 @@ impl<'a> InboundObject<'a> {
             entries.push((name.clone(), value));
         }
         Ok(Some(entries))
+    }
+}
+
+/// `text` read as `T` the way [`InboundObject`] reads a message, at every depth: of two fields with
+/// one name the first counts, and a number that is exactly an integer is that integer.
+pub(crate) fn decode_inbound<T: DeserializeOwned>(text: &str) -> Shaped<T> {
+    let raw: &RawValue = serde_json::from_str(text).map_err(|_| InboundShapeError)?;
+    serde_json::from_value(normalized(raw)?).map_err(|_| InboundShapeError)
+}
+
+fn normalized(raw: &RawValue) -> Shaped<Value> {
+    let text = raw.get();
+    match text.trim_start().as_bytes().first() {
+        Some(b'{') => {
+            let object = InboundObject::parse(text)?;
+            let mut fields = serde_json::Map::with_capacity(object.fields.len());
+            for (name, value) in &object.fields {
+                fields.insert(name.clone(), normalized(value)?);
+            }
+            Ok(Value::Object(fields))
+        }
+        Some(b'[') => {
+            let items: Vec<&RawValue> = serde_json::from_str(text).map_err(|_| InboundShapeError)?;
+            items.into_iter().map(normalized).collect::<Shaped<Vec<_>>>().map(Value::Array)
+        }
+        Some(b'-' | b'0'..=b'9') => {
+            let integer = exact_integer(text);
+            if let Some(value) = integer.and_then(|value| i64::try_from(value).ok()) {
+                return Ok(Value::from(value));
+            }
+            if let Some(value) = integer.and_then(|value| u64::try_from(value).ok()) {
+                return Ok(Value::from(value));
+            }
+            serde_json::from_str(text).map_err(|_| InboundShapeError)
+        }
+        _ => serde_json::from_str(text).map_err(|_| InboundShapeError),
     }
 }
 
@@ -133,6 +174,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_whole_message_is_read_with_the_same_rules_at_every_depth() {
+        #[derive(serde::Deserialize, Debug, PartialEq)]
+        #[serde(deny_unknown_fields)]
+        struct Inner {
+            id: i32,
+            x: f64,
+        }
+        #[derive(serde::Deserialize, Debug, PartialEq)]
+        #[serde(deny_unknown_fields)]
+        struct Message {
+            r#type: String,
+            sequence: u64,
+            contacts: Vec<Inner>,
+            watch: Option<bool>,
+        }
+        let message: Message = decode_inbound(
+            r#" {"type":"a","type":"b","sequence":1e2,"contacts":[{"id":2.0,"x":1,"x":"no"},{"id":-0,"x":0.5}],"watch":null} "#,
+        )
+        .unwrap();
+        assert_eq!(
+            message,
+            Message {
+                r#type: "a".into(),
+                sequence: 100,
+                contacts: vec![Inner { id: 2, x: 1.0 }, Inner { id: 0, x: 0.5 }],
+                watch: None,
+            }
+        );
+        assert_eq!(decode_inbound::<u64>("18446744073709551615"), Ok(u64::MAX));
+        assert_eq!(decode_inbound::<u64>("1.5"), Err(InboundShapeError));
+        assert_eq!(
+            decode_inbound::<Message>(r#"{"type":"a","sequence":1,"contacts":[],"extra":1}"#),
+            Err(InboundShapeError)
+        );
+        assert_eq!(decode_inbound::<Message>(r#"{"type":"a"} x"#), Err(InboundShapeError));
+    }
+
+    #[test]
     fn the_first_of_two_fields_counts_and_the_second_is_not_read() {
         let object = InboundObject::parse(r#"{"type":"observe.ping","type":5,"id":"a"}"#).unwrap();
         assert_eq!(object.required_string("type").unwrap(), "observe.ping");
@@ -163,7 +242,10 @@ mod tests {
         assert!(InboundObject::parse("[]").is_err());
         assert!(InboundObject::parse(r#"{"a":1} x"#).is_err());
         let object = InboundObject::parse(r#"{"params":{"a":"1","a":"2","b":"3"},"bad":{"a":1}}"#).unwrap();
-        assert_eq!(object.string_map("params").unwrap(), Some(vec![("a".into(), "1".into()), ("b".into(), "3".into())]));
+        assert_eq!(
+            object.string_map("params").unwrap(),
+            Some(vec![("a".into(), "1".into()), ("b".into(), "3".into())])
+        );
         assert!(object.string_map("bad").is_err());
     }
 }

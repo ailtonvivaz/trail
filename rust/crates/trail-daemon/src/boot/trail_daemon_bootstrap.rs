@@ -59,7 +59,10 @@ impl TrailDaemonBootstrap {
             let public_error = Self::normalize(&failure);
             LOG.error(
                 "Daemon stopped with an error",
-                &[("error.code", LogValue::public(public_error.code)), ("message", LogValue::private(&public_error.message))],
+                &[
+                    ("error.code", LogValue::public(public_error.code)),
+                    ("message", LogValue::private(&public_error.message)),
+                ],
             );
             Self::write_standard_error(&format!("traild: {}: {}\n", public_error.code.as_str(), public_error.message));
             Self::terminate_process(1);
@@ -99,20 +102,27 @@ impl TrailDaemonBootstrap {
                 ("pid", LogValue::public(current_process_id())),
                 (
                     "build",
-                    LogValue::private(trail_host::identity::current_build_identity().unwrap_or_else(|| "unknown".to_owned())),
+                    LogValue::private(
+                        trail_host::identity::current_build_identity().unwrap_or_else(|| "unknown".to_owned()),
+                    ),
                 ),
                 ("home", LogValue::private(configuration.data_directory.display())),
                 ("traild", LogValue::private(invoked.unwrap_or_else(|| "unknown".to_owned()))),
                 ("managed", LogValue::public(configuration.managed_launch)),
                 (
                     "os",
-                    LogValue::private(trail_host::operating_system_version_string().unwrap_or_else(|| "unknown".to_owned())),
+                    LogValue::private(
+                        trail_host::operating_system_version_string().unwrap_or_else(|| "unknown".to_owned()),
+                    ),
                 ),
             ],
         );
         if configuration.bind_host != "127.0.0.1" {
-            return Err(TrailError::new(TrailErrorCode::Forbidden, "The daemon must bind to the IPv4 loopback interface.")
-                .into());
+            return Err(TrailError::new(
+                TrailErrorCode::Forbidden,
+                "The daemon must bind to the IPv4 loopback interface.",
+            )
+            .into());
         }
         DaemonProcessDetachment::detach_if_managed(configuration.managed_launch)?;
         let bind_port = configuration.bind_port;
@@ -228,11 +238,14 @@ impl TrailDaemonBootstrap {
     fn normalize(failure: &TrailDaemonRunFailure) -> TrailError {
         match failure {
             TrailDaemonRunFailure::Trail(error) => error.clone(),
-            TrailDaemonRunFailure::Cancelled => TrailError::new(TrailErrorCode::Cancelled, "The Trail daemon was cancelled."),
-            TrailDaemonRunFailure::Infrastructure(_) => {
-                TrailError::new(TrailErrorCode::DaemonUnavailable, "The Trail daemon could not start or shut down cleanly.")
-                    .cause(TrailErrorCode::Internal)
+            TrailDaemonRunFailure::Cancelled => {
+                TrailError::new(TrailErrorCode::Cancelled, "The Trail daemon was cancelled.")
             }
+            TrailDaemonRunFailure::Infrastructure(_) => TrailError::new(
+                TrailErrorCode::DaemonUnavailable,
+                "The Trail daemon could not start or shut down cleanly.",
+            )
+            .cause(TrailErrorCode::Internal),
         }
     }
 

@@ -52,7 +52,10 @@ fn main() {
                 let parameter = resolve(document, parameter);
                 let name = parameter["name"].as_str().unwrap_or_else(|| panic!("{id}: a parameter has no name"));
                 match parameter["in"].as_str() {
-                    Some("query") => query.push(name.to_owned()),
+                    Some("query") => {
+                        let required = parameter["required"].as_bool().unwrap_or(false);
+                        query.push(format!("ContractQueryItem {{ name: {name:?}, required: {required} }}"));
+                    }
                     Some("header") if name == "Trail-Confirm" => confirms = true,
                     Some("header" | "path") => {}
                     other => panic!("{id}: parameter {name} is in {other:?}"),
@@ -63,12 +66,16 @@ fn main() {
                 body => {
                     let body = resolve(document, body);
                     let required = body["required"].as_bool().unwrap_or(false);
-                    let content = body["content"].as_hash().unwrap_or_else(|| panic!("{id}: a request body has no content"));
-                    let types: Vec<String> = content.keys().map(|key| format!("{:?}", key.as_str().expect("a type is text"))).collect();
-                    format!("Some(ContractRequestBody {{ required: {required}, content_types: &[{}] }})", types.join(", "))
+                    let content =
+                        body["content"].as_hash().unwrap_or_else(|| panic!("{id}: a request body has no content"));
+                    let types: Vec<String> =
+                        content.keys().map(|key| format!("{:?}", key.as_str().expect("a type is text"))).collect();
+                    format!(
+                        "Some(ContractRequestBody {{ required: {required}, content_types: &[{}] }})",
+                        types.join(", ")
+                    )
                 }
             };
-            let query: Vec<String> = query.iter().map(|name| format!("{name:?}")).collect();
             writeln!(
                 out,
                 "    ContractOperation {{ method: {:?}, path: {:?}, operation_id: {:?}, query: &[{}], confirms: {confirms}, request_body: {request_body} }},",

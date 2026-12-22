@@ -96,7 +96,12 @@ fn rejected_request_cases() -> Vec<RejectedRequestCase> {
     ]
 }
 
-fn headers(host: Option<&str>, origin: Option<&str>, authorization: &Authorization, token: &DaemonBearerToken) -> HeaderMap {
+fn headers(
+    host: Option<&str>,
+    origin: Option<&str>,
+    authorization: &Authorization,
+    token: &DaemonBearerToken,
+) -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(
         DaemonWireHeaders::PROTOCOL_VERSION,

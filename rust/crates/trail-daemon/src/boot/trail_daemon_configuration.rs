@@ -140,7 +140,10 @@ impl TrailDaemonConfiguration {
             if has_packaged_artifact(&worktree) {
                 let bundled = Self::android_artifact_directory(source_directory);
                 if standardized(&worktree) != standardized(&bundled) {
-                    LOG.debug("android_runner_artifacts_from_worktree", &[("dir", LogValue::private(worktree.display()))]);
+                    LOG.debug(
+                        "android_runner_artifacts_from_worktree",
+                        &[("dir", LogValue::private(worktree.display()))],
+                    );
                 }
                 return worktree;
             }

@@ -77,7 +77,9 @@ fn per_boot_bearer_tokens_carry_256_random_bits_and_never_describe_themselves() 
     let first = DaemonBearerToken::generate().unwrap();
     let second = DaemonBearerToken::generate().unwrap();
     assert_eq!(first.raw_value().len(), 64);
-    assert!(first.raw_value().chars().all(|character| character.is_ascii_hexdigit() && !character.is_ascii_uppercase()));
+    assert!(
+        first.raw_value().chars().all(|character| character.is_ascii_hexdigit() && !character.is_ascii_uppercase())
+    );
     assert_ne!(first, second);
     assert_eq!(first.to_string(), "<redacted>");
     assert_eq!(format!("{first:?}"), "<redacted>");
@@ -92,7 +94,8 @@ fn per_boot_bearer_tokens_carry_256_random_bits_and_never_describe_themselves() 
 fn registry_json_matches_the_versioned_contract() {
     let root = tempfile::tempdir().unwrap();
     let registry = registry(&DaemonStatePaths::new(root.path()), BASE_URL, false);
-    let object: serde_json::Map<String, Value> = serde_json::from_str(&serde_json::to_string(&registry).unwrap()).unwrap();
+    let object: serde_json::Map<String, Value> =
+        serde_json::from_str(&serde_json::to_string(&registry).unwrap()).unwrap();
     let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
     keys.sort_unstable();
     let mut expected = vec![
@@ -134,8 +137,10 @@ fn token_and_registry_writes_are_atomic_and_user_only() {
     assert_eq!(permissions(&token_path), 0o600);
     assert_eq!(permissions(&paths.registry_path()), 0o600);
     for directory in [paths.runtime_directory(), paths.credentials_directory()] {
-        let names: Vec<String> =
-            std::fs::read_dir(directory).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let names: Vec<String> = std::fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         assert!(names.iter().all(|name| !name.ends_with(".tmp")), "{names:?}");
     }
 }
@@ -167,7 +172,8 @@ fn stale_cleanup_requires_the_startup_lock_and_two_process_identity_proofs() {
     let (paths, token_path, registry) = written_state(root.path());
     let store = DaemonRegistryStore::new(paths.clone());
     let lock = DaemonInterprocessLock::acquire(&paths.startup_lock_path()).unwrap();
-    let matching = StubIdentityReader(Ok(DaemonProcessIdentityLookup::Running(registry.process_start_identity.clone())));
+    let matching =
+        StubIdentityReader(Ok(DaemonProcessIdentityLookup::Running(registry.process_start_identity.clone())));
     assert!(!store.remove_stale_state_if_proven(&lock, &matching).unwrap());
     assert!(paths.registry_path().exists());
     assert!(token_path.exists());

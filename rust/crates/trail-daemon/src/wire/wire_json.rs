@@ -164,7 +164,8 @@ mod tests {
 
     #[test]
     fn keys_are_in_byte_order_and_slashes_are_escaped() {
-        let value = json!({"b": 0, "A": 1, "a": 2, "B": 3, "_x": 4, "a2": 6, "a10": 7, "aB": 8, "ab": 9, "url": "http://a/b"});
+        let value =
+            json!({"b": 0, "A": 1, "a": 2, "B": 3, "_x": 4, "a2": 6, "a10": 7, "aB": 8, "ab": 9, "url": "http://a/b"});
         assert_eq!(
             wire_json(&value).unwrap(),
             r#"{"A":1,"B":3,"_x":4,"a":2,"a10":7,"a2":6,"aB":8,"ab":9,"b":0,"url":"http:\/\/a\/b"}"#
@@ -179,7 +180,19 @@ mod tests {
 
     #[test]
     fn numbers_are_written_like_the_reference_encoder() {
-        let value = json!([0.0001, 0.00001, 1e15, 1e16, 123456789012345680.0, 0.30000000000000004, 1.5e300, -2.5e-10, 3.0, 5e-324, 0.1]);
+        let value = json!([
+            0.0001,
+            0.00001,
+            1e15,
+            1e16,
+            123456789012345680.0,
+            0.30000000000000004,
+            1.5e300,
+            -2.5e-10,
+            3.0,
+            5e-324,
+            0.1
+        ]);
         assert_eq!(
             wire_json(&value).unwrap(),
             "[0.0001,1e-05,1000000000000000,1e+16,1.2345678901234568e+17,0.30000000000000004,1.5e+300,-2.5e-10,3,5e-324,0.1]"

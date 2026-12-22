@@ -99,14 +99,13 @@ impl DaemonWireProtocol {
         let field = || ("field", DaemonWireHeaders::PROTOCOL_VERSION);
         let Some(requested_text) = requested_text else {
             let (key, value) = field();
-            return Err(
-                TrailError::new(TrailErrorCode::InvalidArgument, "The protocol version header is required.")
-                    .detail(key, value),
-            );
+            return Err(TrailError::new(TrailErrorCode::InvalidArgument, "The protocol version header is required.")
+                .detail(key, value));
         };
         let requested: ProtocolVersion = requested_text.parse().map_err(|_| {
             let (key, value) = field();
-            TrailError::new(TrailErrorCode::InvalidArgument, "The protocol version header is invalid.").detail(key, value)
+            TrailError::new(TrailErrorCode::InvalidArgument, "The protocol version header is invalid.")
+                .detail(key, value)
         })?;
         if requested != Self::CURRENT {
             return Err(TrailError::new(
@@ -181,14 +180,15 @@ mod tests {
     #[tokio::test]
     async fn the_context_reaches_the_work_and_nothing_outside_it() {
         assert_eq!(DaemonWireRequestContext::correlation_id(), None);
-        let seen = DaemonWireRequestContext::scope("corr-1".into(), Some("Ada".into()), ProtocolVersion::CURRENT, async {
-            (
-                DaemonWireRequestContext::correlation_id(),
-                DaemonWireRequestContext::client_name(),
-                DaemonWireRequestContext::selected_protocol_version(),
-            )
-        })
-        .await;
+        let seen =
+            DaemonWireRequestContext::scope("corr-1".into(), Some("Ada".into()), ProtocolVersion::CURRENT, async {
+                (
+                    DaemonWireRequestContext::correlation_id(),
+                    DaemonWireRequestContext::client_name(),
+                    DaemonWireRequestContext::selected_protocol_version(),
+                )
+            })
+            .await;
         assert_eq!(seen, (Some("corr-1".into()), Some("Ada".into()), Some(ProtocolVersion::CURRENT)));
     }
 }

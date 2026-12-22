@@ -97,8 +97,8 @@ impl DaemonTokenStore {
 
     pub fn read(&self) -> DaemonInfrastructureResult<DaemonBearerToken> {
         let data = DaemonSecureFile::read_user_only(&self.token_path, DaemonBearerToken::ENCODED_CHARACTER_COUNT)?;
-        let encoded =
-            String::from_utf8(data).map_err(|_| DaemonInfrastructureError::invalid_state("bearer_token_is_not_utf8"))?;
+        let encoded = String::from_utf8(data)
+            .map_err(|_| DaemonInfrastructureError::invalid_state("bearer_token_is_not_utf8"))?;
         DaemonBearerToken::new(encoded)
     }
 }

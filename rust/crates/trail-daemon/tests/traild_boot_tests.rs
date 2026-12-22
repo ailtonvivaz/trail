@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use time::OffsetDateTime;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use trail_daemon::boot::{DaemonComposer, TrailDaemonBootstrap, TrailDaemonRunFailure};
-use time::OffsetDateTime;
 use trail_api::ProtocolVersion;
+use trail_daemon::boot::{DaemonComposer, TrailDaemonBootstrap, TrailDaemonRunFailure};
 use trail_daemon::infrastructure::{DaemonRegistry, DaemonRegistryStore, DaemonStatePaths, DaemonTokenStore};
 use trail_host::{DaemonInfrastructureError, DirectoryWatch, SystemDaemonProcessIdentityReader, current_process_id};
 
@@ -19,7 +19,8 @@ mod support;
 fn bare_composer() -> DaemonComposer {
     Box::new(|resources, clock| {
         Box::pin(async move {
-            Ok(support::bare_composition(&resources.daemon_boot_id, &resources.configuration.data_directory, clock).await)
+            Ok(support::bare_composition(&resources.daemon_boot_id, &resources.configuration.data_directory, clock)
+                .await)
         })
     })
 }
@@ -93,7 +94,9 @@ async fn traild_publishes_its_registry_answers_and_cleans_up_when_asked_to_stop(
     let again = TrailDaemonBootstrap::run_with(&["--port".to_owned()], &HashMap::new(), bare_composer()).await;
     assert_eq!(
         again.unwrap_err(),
-        TrailDaemonRunFailure::Infrastructure(DaemonInfrastructureError::invalid_state("traild_does_not_accept_arguments"))
+        TrailDaemonRunFailure::Infrastructure(DaemonInfrastructureError::invalid_state(
+            "traild_does_not_accept_arguments"
+        ))
     );
 }
 

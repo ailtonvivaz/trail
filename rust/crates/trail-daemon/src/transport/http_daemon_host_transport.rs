@@ -1,48 +1,57 @@
 //! The daemon's HTTP/1.1 server on loopback: REST operations through the request guard, and
 //! WebSocket upgrades for the channels. A request outside the contract answers `404` with an empty
 //! body; an operation the daemon does not serve answers `503 capability_unavailable` after the
-//! guard. Every response names the server `Trail`.
+//! guard. Every routed response names the server `Trail`.
+//!
+//! Only the first request of a connection may become a WebSocket: one the daemon declines answers
+//! `400` and the connection closes. A later request asking for `Upgrade: websocket` is sent back to
+//! open a connection of its own with `307` to the same target.
 
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::Ipv4Addr;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
 use hyper::body::{Body as _, Incoming};
 use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
-use hyper::{Request, Response, StatusCode};
+use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, watch};
-use tokio_tungstenite::WebSocketStream;
-use tokio_tungstenite::tungstenite::Message;
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
-use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
-use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Role, WebSocketConfig};
 use trail_api::ProtocolVersion;
 use trail_base::{DeviceId, OwnedTask, SharedClock, TrailError, TrailErrorCode, TrailResult, run_to_completion};
 use trail_daemon_application::DaemonApplication;
 use trail_daemon_operations::{OperationBody, OperationFailure, OperationReply, OperationRequest};
 use trail_device::DeviceSelectionScope;
 use trail_logging::{Area, LogValue, Logger};
+use trail_stream::ScreenStreamLimits;
 use trail_wire::ResponseHeaders;
 
+use super::daemon_web_socket::{ClosePhase, DaemonWebSocket, NORMAL_CLOSURE, WebSocketError, WebSocketMessage};
+use super::screen_stream_connection::{ScreenStreamEnding, serve_screen_stream};
+use super::session_hold_connection::serve_session_hold;
 use super::{
-    ContractOperation, ContractRouter, DaemonCallConfirmationMiddleware, DaemonCallerCancellationMiddleware,
-    DaemonHostTransportOptions, DaemonOperations, DaemonShutdownResponseBarrier, DaemonShutdownResponseMiddleware,
-    DaemonShutdownTask, DaemonTransportFailure, not_served_error,
+    ContractOperation, ContractQueryItem, ContractRouter, DaemonCallConfirmationMiddleware,
+    DaemonCallerCancellationMiddleware, DaemonHostTransportOptions, DaemonOperations,
+    DaemonScreenStreamOutboundMailbox, DaemonScreenStreamOutboundSequencer, DaemonShutdownResponseBarrier,
+    DaemonShutdownResponseMiddleware, DaemonShutdownTask, DaemonTransportFailure, not_served_error,
 };
 use crate::observations::DaemonObservationChannelContext;
 use crate::wire::{
-    DaemonCorrelationIdGenerating, DaemonHandlerFailure, DaemonObservationChannelProtocol,
-    DaemonObservationChannelWireSession, DaemonObservationChannelWireSessionOptions, DaemonRequestGuard,
+    DaemonCorrelationIdGenerating, DaemonHandlerFailure, DaemonNetworkEventWireProtocol,
+    DaemonObservationChannelProtocol, DaemonObservationChannelWireSession, DaemonObservationChannelWireSessionOptions,
+    DaemonRequestGuard, DaemonScreenStreamOutbound, DaemonScreenStreamWireProtocol, DaemonScreenStreamWireSession,
+    DaemonScreenStreamWireSessionOptions, DaemonSessionHoldWireSession, DaemonSessionHoldWireSessionOptions,
     DaemonWireBody, DaemonWireHeaders, DaemonWireProtocol, DaemonWireRequestContext, DaemonWireResponse,
-    UuidDaemonCorrelationIdGenerator, header_value, protocol_header, wire_json, wire_json_pretty,
+    ScreenStreamWireCodec, UuidDaemonCorrelationIdGenerator, header_value, protocol_header, wire_json,
+    wire_json_pretty,
 };
 
 static LOG: Logger = Logger::new(Area::Daemon, "transport");
@@ -104,9 +113,9 @@ impl DaemonWebSocketChannel {
     /// The channel a raw request path names, empty parts ignored.
     pub fn resolve(path: &str) -> Option<Self> {
         let components: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
-        Self::ALL.into_iter().find(|channel| {
-            channel.path().split('/').filter(|part| !part.is_empty()).eq(components.iter().copied())
-        })
+        Self::ALL
+            .into_iter()
+            .find(|channel| channel.path().split('/').filter(|part| !part.is_empty()).eq(components.iter().copied()))
     }
 
     fn rejection_message(self) -> &'static str {
@@ -118,10 +127,21 @@ impl DaemonWebSocketChannel {
             Self::ScreenStreams => "Screen stream WebSocket upgrade rejected at the daemon request guard",
         }
     }
+
+    /// The channel's own check of the version the guard selected.
+    fn validate(self, selected: ProtocolVersion) -> TrailResult<()> {
+        match self {
+            Self::Observations => DaemonObservationChannelProtocol::validate(selected),
+            Self::NetworkEvents => DaemonNetworkEventWireProtocol::validate(selected),
+            Self::ScreenStreams => DaemonScreenStreamWireProtocol::validate(selected),
+            Self::SessionHolds | Self::LogFollows => Ok(()),
+        }
+    }
 }
 
-/// The WebSocket handshake a request asks for: `Upgrade: websocket`, one `Sec-WebSocket-Key` and
-/// one `Sec-WebSocket-Version: 13`. Anything else is served as plain HTTP.
+/// The WebSocket handshake a request asks for: `websocket` among its `Upgrade` tokens, one
+/// `Sec-WebSocket-Key` and one `Sec-WebSocket-Version: 13`. A request without all three is served
+/// as plain HTTP.
 fn web_socket_key(headers: &HeaderMap) -> Option<String> {
     let tokens = |name: &str| -> Vec<String> {
         headers
@@ -229,13 +249,20 @@ pub(crate) async fn run_available_host_transport(options: DaemonHostTransportOpt
             connections,
         });
         let listening_port = listener.local_addr().ok().map(|address| address.port());
-        let mut server = OwnedTask::spawn(serve(listener, shared.clone()));
+        let (announced, accepting) = oneshot::channel();
+        let mut server = OwnedTask::spawn(serve(listener, shared.clone(), accepting));
         let running = announce_listening(shared, listening_port, on_listening, control.clone(), logger);
         let control_loop = async {
             running.await;
+            let mut announced = Some(announced);
             while let Some(event) = control_events.recv().await {
                 match event {
-                    ControlEvent::Listening => continue,
+                    ControlEvent::Listening => {
+                        if let Some(announced) = announced.take() {
+                            // The listener owns the receiver until it stops.
+                            let _ = announced.send(());
+                        }
+                    }
                     ControlEvent::StartupFailed(error) => return Err(DaemonTransportFailure::Trail(error)),
                     ControlEvent::ShutdownRequested(task) => {
                         task.await;
@@ -284,7 +311,8 @@ pub(crate) async fn run_available_host_transport(options: DaemonHostTransportOpt
             Err(failure.public_error())
         }
     };
-    // Every connection holds a sender; `recv` answers `None` once the last one has closed.
+    // Every connection and every operation running to its end holds a sender; `recv` answers
+    // `None` once the last one is gone.
     stop.send_replace(true);
     while connections_closed.recv().await.is_some() {}
     drop(termination_relay);
@@ -303,8 +331,11 @@ async fn announce_listening(
     let Some(listening_port) = listening_port else {
         // The control loop is the receiver of this event and is running.
         let _ = control.send(ControlEvent::StartupFailed(
-            TrailError::new(TrailErrorCode::HostTransportUnavailable, "The daemon listener did not expose its bound port.")
-                .retryable(true),
+            TrailError::new(
+                TrailErrorCode::HostTransportUnavailable,
+                "The daemon listener did not expose its bound port.",
+            )
+            .retryable(true),
         ));
         return;
     };
@@ -328,7 +359,8 @@ async fn announce_listening(
     let _ = control.send(event);
 }
 
-/// Stops accepting connections and asks every open one to finish what it is writing and close.
+/// Stops accepting connections and ends every open one where it stands: a request in flight gets
+/// no answer and a WebSocket closes without a close frame.
 async fn stop_listener(stop: &watch::Sender<bool>, server: Option<OwnedTask<()>>) {
     stop.send_replace(true);
     if let Some(server) = server {
@@ -337,13 +369,22 @@ async fn stop_listener(stop: &watch::Sender<bool>, server: Option<OwnedTask<()>>
 }
 
 /// Returns once the listener is stopping.
-async fn until_stopping(stopping: &mut watch::Receiver<bool>) {
+pub(super) async fn until_stopping(stopping: &mut watch::Receiver<bool>) {
     // The sender lives in the transport for as long as anything is served.
     let _ = stopping.wait_for(|stopping| *stopping).await;
 }
 
-async fn serve(listener: TcpListener, shared: Arc<ServerShared>) {
+/// Accepts connections once the listener has been announced, until it stops.
+async fn serve(listener: TcpListener, shared: Arc<ServerShared>, announced: oneshot::Receiver<()>) {
     let mut stopping = shared.stopping.clone();
+    tokio::select! {
+        () = until_stopping(&mut stopping) => return,
+        announced = announced => {
+            if announced.is_err() {
+                return;
+            }
+        }
+    }
     loop {
         tokio::select! {
             () = until_stopping(&mut stopping) => return,
@@ -364,48 +405,68 @@ async fn serve_connection(stream: TcpStream, shared: Arc<ServerShared>) {
     let open = shared.connection_guard();
     let mut stopping = shared.stopping.clone();
     let service_shared = shared.clone();
+    let first_request = AtomicBool::new(true);
     let service = service_fn(move |request: Request<Incoming>| {
         let shared = service_shared.clone();
-        async move { Ok::<_, Infallible>(handle(shared, request).await) }
+        let first = first_request.swap(false, Ordering::Relaxed);
+        async move { Ok::<_, Infallible>(handle(shared, request, first).await) }
     });
-    let connection = http1::Builder::new()
-        .title_case_headers(true)
-        .serve_connection(TokioIo::new(stream), service)
-        .with_upgrades();
-    tokio::pin!(connection);
-    let served = tokio::select! {
-        served = connection.as_mut() => served,
-        () = until_stopping(&mut stopping) => {
-            connection.as_mut().graceful_shutdown();
-            connection.await
+    let connection =
+        http1::Builder::new().title_case_headers(true).serve_connection(TokioIo::new(stream), service).with_upgrades();
+    tokio::select! {
+        served = connection => {
+            if let Err(error) = served {
+                LOG.debug("Loopback connection ended with an error", &[("error", LogValue::error(&error))]);
+            }
         }
-    };
-    if let Err(error) = served {
-        LOG.debug("Loopback connection ended with an error", &[("error", LogValue::error(&error))]);
+        () = until_stopping(&mut stopping) => {}
     }
     drop(shared);
     drop(open);
 }
 
-async fn handle(shared: Arc<ServerShared>, request: Request<Incoming>) -> DaemonWireResponse {
+async fn handle(shared: Arc<ServerShared>, request: Request<Incoming>, first_request: bool) -> DaemonWireResponse {
+    if first_request && let Some(key) = web_socket_key(request.headers()) {
+        return upgrade(&shared, &key, request).await;
+    }
+    if header_value(request.headers(), header::UPGRADE.as_str()).as_deref() == Some("websocket") {
+        return redirect_upgrade(&request);
+    }
     let mut response = route(shared, request).await;
     response.headers_mut().insert(header::SERVER, HeaderValue::from_static("Trail"));
+    response
+}
+
+/// A WebSocket upgrade the daemon declines: `400`, and the connection closes.
+fn failed_upgrade() -> DaemonWireResponse {
+    let mut response = empty_response(StatusCode::BAD_REQUEST);
+    let headers = response.headers_mut();
+    headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from_static("0"));
+    response
+}
+
+/// An upgrade asked on a connection that already served a request: the client is sent to the same
+/// target, to ask again on a connection of its own.
+fn redirect_upgrade(request: &Request<Incoming>) -> DaemonWireResponse {
+    let mut location = request.uri().path().to_owned();
+    if let Some(query) = request.uri().query().filter(|query| !query.is_empty()) {
+        location.push('?');
+        location.push_str(query);
+    }
+    let mut response = Response::new(DaemonWireBody::empty_of_undeclared_length());
+    *response.status_mut() = StatusCode::TEMPORARY_REDIRECT;
+    let headers = response.headers_mut();
+    headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
+    if let Ok(location) = HeaderValue::from_str(&location) {
+        headers.insert(header::LOCATION, location);
+    }
     response
 }
 
 async fn route(shared: Arc<ServerShared>, request: Request<Incoming>) -> DaemonWireResponse {
     let method = request.method().as_str().to_owned();
     let path = request.uri().path().to_owned();
-    let mut request = request;
-    if method == "GET"
-        && let Some(channel) = DaemonWebSocketChannel::resolve(&path)
-        && let Some(key) = web_socket_key(request.headers())
-    {
-        match upgrade(&shared, channel, &key, request).await {
-            Ok(response) => return response,
-            Err(declined) => request = declined,
-        }
-    }
     let Some(route) = shared.router.route(&method, &path) else {
         return empty_response(StatusCode::NOT_FOUND);
     };
@@ -421,7 +482,14 @@ async fn route(shared: Arc<ServerShared>, request: Request<Incoming>) -> DaemonW
     let response = if DaemonCallerCancellationMiddleware::is_caller_scoped(&method, &path) {
         work.await
     } else {
-        run_to_completion(work).await
+        // The operation keeps the listener from finishing its stop until it ends.
+        let open = shared.connection_guard();
+        run_to_completion(async move {
+            let response = work.await;
+            drop(open);
+            response
+        })
+        .await
     };
     if !DaemonShutdownResponseMiddleware::applies(&method, &path, response.status().as_u16()) {
         return response;
@@ -467,10 +535,12 @@ impl OperationOutput {
                     OperationBody::Bytes { content_type, data } => (Some(content_type), data),
                 };
                 let mut response = Response::new(DaemonWireBody::from_bytes(bytes));
-                *response.status_mut() = StatusCode::from_u16(status).map_err(|_| DaemonHandlerFailure::ResponseMismatch)?;
+                *response.status_mut() =
+                    StatusCode::from_u16(status).map_err(|_| DaemonHandlerFailure::ResponseMismatch)?;
                 let fields = response.headers_mut();
                 if let Some(content_type) = content_type {
-                    let value = HeaderValue::from_str(&content_type).map_err(|_| DaemonHandlerFailure::ResponseMismatch)?;
+                    let value =
+                        HeaderValue::from_str(&content_type).map_err(|_| DaemonHandlerFailure::ResponseMismatch)?;
                     fields.insert(header::CONTENT_TYPE, value);
                 }
                 for (name, value) in headers {
@@ -480,7 +550,8 @@ impl OperationOutput {
                     {
                         continue;
                     }
-                    let name = HeaderName::from_bytes(name.as_bytes()).map_err(|_| DaemonHandlerFailure::ResponseMismatch)?;
+                    let name =
+                        HeaderName::from_bytes(name.as_bytes()).map_err(|_| DaemonHandlerFailure::ResponseMismatch)?;
                     let value = HeaderValue::from_str(&value).map_err(|_| DaemonHandlerFailure::ResponseMismatch)?;
                     fields.insert(name, value);
                 }
@@ -561,7 +632,8 @@ async fn read_input(
     let body = match operation.request_body {
         None => Vec::new(),
         Some(request_body) => {
-            let received = header_value(headers, header::CONTENT_TYPE.as_str()).and_then(|text| MediaType::parse(&text));
+            let received =
+                header_value(headers, header::CONTENT_TYPE.as_str()).and_then(|text| MediaType::parse(&text));
             if !request_body.content_types.iter().any(|option| content_type_matches(received.as_ref(), option)) {
                 return Err(DaemonHandlerFailure::RequestMismatch);
             }
@@ -571,34 +643,67 @@ async fn read_input(
     Ok(OperationInput { path, query, body })
 }
 
-/// The query items an operation declares, first value of a name: when it declares any and the query
-/// is not empty, every item must be `name=value`.
-fn read_query(names: &[&str], query: Option<&str>) -> Result<HashMap<String, String>, DaemonHandlerFailure> {
+/// The query items an operation declares, each read as the contract's runtime reads it. A required
+/// item is the first `name=value` with its name: an item before it that is not `name=value`, or no
+/// such item at all, is a mismatch. An optional item reads the whole query, where every item must
+/// be `name=value`, and is the first with its name.
+fn read_query(
+    items: &[ContractQueryItem],
+    query: Option<&str>,
+) -> Result<HashMap<String, String>, DaemonHandlerFailure> {
     let mut found = HashMap::new();
-    let Some(query) = query.filter(|query| !query.is_empty() && !names.is_empty()) else { return Ok(found) };
-    let mut rest = query;
-    while !rest.is_empty() {
-        let separator = rest.find(['=', '&']);
-        let Some(index) = separator.filter(|index| rest.as_bytes()[*index] == b'=') else {
-            return Err(DaemonHandlerFailure::RequestMismatch);
+    let query = query.filter(|query| !query.is_empty());
+    for item in items {
+        let value = match query {
+            None => None,
+            Some(query) => {
+                let mut rest = query;
+                let mut first = None;
+                while !rest.is_empty() {
+                    let (name, value) = next_query_item(&mut rest)?;
+                    if name == item.name && first.is_none() {
+                        first = Some(unescape(value));
+                        if item.required {
+                            break;
+                        }
+                    }
+                }
+                first
+            }
         };
-        let key = unescape(&rest[..index]);
-        rest = &rest[index + 1..];
-        let (value, next) = match rest.find('&') {
-            Some(end) => (&rest[..end], &rest[end + 1..]),
-            None => (rest, ""),
-        };
-        rest = next;
-        if names.contains(&key.as_str()) {
-            found.entry(key).or_insert_with(|| unescape(value));
+        match value {
+            Some(value) => {
+                found.insert(item.name.to_owned(), value);
+            }
+            None if item.required => return Err(DaemonHandlerFailure::RequestMismatch),
+            None => {}
         }
     }
     Ok(found)
 }
 
+/// Takes the next `name=value` item off the front of `rest`: its unescaped name and its raw value.
+/// An item with no `=` before the next `&` is a mismatch.
+fn next_query_item<'a>(rest: &mut &'a str) -> Result<(String, &'a str), DaemonHandlerFailure> {
+    let text = *rest;
+    let Some(index) = text.find(['=', '&']).filter(|index| text.as_bytes()[*index] == b'=') else {
+        return Err(DaemonHandlerFailure::RequestMismatch);
+    };
+    let name = unescape(&text[..index]);
+    let after = &text[index + 1..];
+    let (value, next) = match after.find('&') {
+        Some(end) => (&after[..end], &after[end + 1..]),
+        None => (after, ""),
+    };
+    *rest = next;
+    Ok((name, value))
+}
+
 /// Percent-decoded text; text that does not decode reads as empty.
 fn unescape(text: &str) -> String {
-    let hex = |byte: Option<&u8>| byte.and_then(|byte| char::from(*byte).to_digit(16)).and_then(|digit| u8::try_from(digit).ok());
+    let hex = |byte: Option<&u8>| {
+        byte.and_then(|byte| char::from(*byte).to_digit(16)).and_then(|digit| u8::try_from(digit).ok())
+    };
     let bytes = text.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut index = 0;
@@ -796,93 +901,137 @@ impl MediaType {
     /// Whether a response of this type satisfies an accepted type.
     fn satisfies(&self, accepted: &Self) -> bool {
         match (&accepted.kind, &self.kind) {
-            (MediaKind::Concrete(..), MediaKind::Any | MediaKind::AnySubtype(_)) | (MediaKind::AnySubtype(_), MediaKind::Any) => {
-                false
-            }
+            (MediaKind::Concrete(..), MediaKind::Any | MediaKind::AnySubtype(_))
+            | (MediaKind::AnySubtype(_), MediaKind::Any) => false,
             (MediaKind::Any, _) => true,
             (MediaKind::AnySubtype(accepted), MediaKind::AnySubtype(offered) | MediaKind::Concrete(offered, _)) => {
                 accepted.eq_ignore_ascii_case(offered)
             }
-            (MediaKind::Concrete(accepted_type, accepted_subtype), MediaKind::Concrete(offered_type, offered_subtype)) => {
-                accepted_type.eq_ignore_ascii_case(offered_type) && accepted_subtype.eq_ignore_ascii_case(offered_subtype)
+            (
+                MediaKind::Concrete(accepted_type, accepted_subtype),
+                MediaKind::Concrete(offered_type, offered_subtype),
+            ) => {
+                accepted_type.eq_ignore_ascii_case(offered_type)
+                    && accepted_subtype.eq_ignore_ascii_case(offered_subtype)
             }
         }
     }
 }
 
-/// Answers a WebSocket handshake for `channel`: `Err` gives the request back when the guard
-/// refuses it, to be served as plain HTTP.
-async fn upgrade(
-    shared: &Arc<ServerShared>,
-    channel: DaemonWebSocketChannel,
-    key: &str,
-    mut request: Request<Incoming>,
-) -> Result<DaemonWireResponse, Request<Incoming>> {
-    let authorized = shared.request_guard.authorize(request.headers()).and_then(|selected| {
-        if channel == DaemonWebSocketChannel::Observations {
-            DaemonObservationChannelProtocol::validate(selected)?;
-        }
+/// Answers the WebSocket handshake of a connection's first request: `101` for a channel the guard
+/// lets through, `400` for any other target or a refusal.
+async fn upgrade(shared: &Arc<ServerShared>, key: &str, mut request: Request<Incoming>) -> DaemonWireResponse {
+    let channel = DaemonWebSocketChannel::resolve(request.uri().path()).filter(|_| request.method() == Method::GET);
+    let Some(channel) = channel else { return failed_upgrade() };
+    let selected = match shared.request_guard.authorize(request.headers()).and_then(|selected| {
+        channel.validate(selected)?;
         Ok(selected)
-    });
-    let selected = match authorized {
+    }) {
         Ok(selected) => selected,
         Err(_) => {
             WEB_SOCKET_LOG.debug(channel.rejection_message(), &[("error.type", LogValue::public("TrailError"))]);
-            return Err(request);
+            return failed_upgrade();
         }
     };
-    if channel != DaemonWebSocketChannel::Observations {
-        return Ok(web_socket_not_served(channel, selected));
-    }
-    let accept = derive_accept_key(key.as_bytes());
+    let client_name =
+        DaemonWireHeaders::client_name(header_value(request.headers(), DaemonWireHeaders::CLIENT_NAME).as_deref());
     let upgrading = hyper::upgrade::on(&mut request);
     let connection = shared.clone();
     let open = shared.connection_guard();
-    tokio::spawn(async move {
-        let _open = open;
-        match upgrading.await {
-            Ok(upgraded) => run_observation_connection(connection, TokioIo::new(upgraded), selected).await,
-            Err(error) => WEB_SOCKET_LOG.debug(
-                "Observation channel WebSocket transport failed",
-                &[("error.type", LogValue::public("UpgradeError")), ("error", LogValue::error(&error))],
-            ),
+    match channel {
+        DaemonWebSocketChannel::Observations => {
+            tokio::spawn(async move {
+                let _open = open;
+                match upgrading.await {
+                    Ok(upgraded) => run_observation_connection(connection, TokioIo::new(upgraded), selected).await,
+                    Err(error) => WEB_SOCKET_LOG.debug(
+                        "Observation channel WebSocket transport failed",
+                        &[("error.type", LogValue::error_type(&error))],
+                    ),
+                }
+            });
         }
-    });
+        DaemonWebSocketChannel::SessionHolds => {
+            tokio::spawn(async move {
+                let _open = open;
+                match upgrading.await {
+                    Ok(upgraded) => {
+                        run_session_hold_connection(connection, TokioIo::new(upgraded), selected, client_name).await;
+                    }
+                    Err(error) => WEB_SOCKET_LOG.debug(
+                        "WebSocket Session hold transport ended with an error",
+                        &[("error.type", LogValue::error_type(&error))],
+                    ),
+                }
+            });
+        }
+        DaemonWebSocketChannel::ScreenStreams => {
+            tokio::spawn(async move {
+                let _open = open;
+                match upgrading.await {
+                    Ok(upgraded) => {
+                        run_screen_stream_connection(connection, TokioIo::new(upgraded), selected, client_name).await;
+                    }
+                    Err(error) => WEB_SOCKET_LOG.debug(
+                        "Screen stream WebSocket transport ended with an error",
+                        &[("error.type", LogValue::error_type(&error))],
+                    ),
+                }
+            });
+        }
+        DaemonWebSocketChannel::LogFollows | DaemonWebSocketChannel::NetworkEvents => {
+            let mut response = web_socket_not_served(channel, selected);
+            response.headers_mut().insert(header::SERVER, HeaderValue::from_static("Trail"));
+            return response;
+        }
+    }
     let mut response = Response::new(DaemonWireBody::empty());
     *response.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
     let headers = response.headers_mut();
     headers.insert(DaemonWireHeaders::PROTOCOL_VERSION, protocol_header(selected));
     headers.insert(header::UPGRADE, HeaderValue::from_static("websocket"));
-    if let Ok(accept) = HeaderValue::from_str(&accept) {
+    if let Ok(accept) = HeaderValue::from_str(&derive_accept_key(key.as_bytes())) {
         headers.insert(header::SEC_WEBSOCKET_ACCEPT, accept);
     }
     headers.insert(header::CONNECTION, HeaderValue::from_static("upgrade"));
-    Ok(response)
+    response
 }
 
-/// A channel of the contract this daemon does not serve, refused after the guard.
+/// A channel of the contract this daemon does not serve, refused after the guard; like any upgrade
+/// that does not happen, the connection then closes.
 fn web_socket_not_served(channel: DaemonWebSocketChannel, selected: ProtocolVersion) -> DaemonWireResponse {
     let correlation_id = UuidDaemonCorrelationIdGenerator.make_correlation_id();
     let mapped = trail_wire::wire_error(&not_served_error(channel.as_str()), &correlation_id);
     let body = wire_json(&mapped.envelope).unwrap_or_default();
     let mut response = Response::new(DaemonWireBody::from_bytes(body));
     *response.status_mut() = StatusCode::from_u16(mapped.status_code).unwrap_or(StatusCode::SERVICE_UNAVAILABLE);
-    response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    response.headers_mut().insert(DaemonWireHeaders::PROTOCOL_VERSION, protocol_header(selected));
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    headers.insert(DaemonWireHeaders::PROTOCOL_VERSION, protocol_header(selected));
+    headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
     response
 }
 
-/// One `/v0/observations` connection: `observe.welcome` first, then one task reads the client's
-/// messages and one writes the connection's single outbound queue.
-async fn run_observation_connection(
-    shared: Arc<ServerShared>,
-    stream: TokioIo<hyper::upgrade::Upgraded>,
-    selected: ProtocolVersion,
-) {
+/// How an observation connection's handler ended.
+enum ObservationEnding {
+    /// The client closed, or the connection ended between messages.
+    ClientLeft,
+    ReaderFailed(WebSocketError),
+    /// The outbound queue ended, and reading stopped with it.
+    WriterFinished,
+    WriterFailed(WebSocketError),
+    Stopped,
+}
+
+/// One `/v0/observations` connection: `observe.welcome` first, then the client's messages are read
+/// while the connection's single outbound queue is written.
+async fn run_observation_connection<S>(shared: Arc<ServerShared>, stream: S, selected: ProtocolVersion)
+where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+{
     let connection_id = format!("observations-ws-{}", uuid::Uuid::new_v4());
     let limit = shared.maximum_web_socket_message_bytes;
-    let config = WebSocketConfig::default().max_frame_size(Some(limit)).max_message_size(Some(limit));
-    let socket = WebSocketStream::from_raw_socket(stream, Role::Server, Some(config)).await;
+    let mut socket = DaemonWebSocket::new(stream, limit);
     let resolver_application = shared.application.clone();
     let options = DaemonObservationChannelWireSessionOptions::new(
         shared.observation_channel.clone(),
@@ -902,86 +1051,201 @@ async fn run_observation_connection(
     );
     let session = match DaemonObservationChannelWireSession::new(options) {
         Ok(session) => session,
-        Err(error) => {
+        Err(_) => {
             WEB_SOCKET_LOG.debug(
                 "Observation channel WebSocket transport failed",
-                &[("connection", LogValue::id(&connection_id)), ("error.type", LogValue::public(error.code))],
+                &[("connection", LogValue::id(&connection_id)), ("error.type", LogValue::public("TrailError"))],
             );
-            close_web_socket(socket, &shared.clock).await;
+            close_web_socket(socket, &shared, NORMAL_CLOSURE, true).await;
             return;
         }
     };
     session.start();
     let outbox = session.outbox();
-    let (mut sink, mut stream) = socket.split();
     let mut stopping = shared.stopping.clone();
-    // The first of the reader, the writer and the listener's stop to end ends the other two.
-    let failure = {
-        let reader = async {
-            while let Some(message) = stream.next().await {
-                match message? {
-                    Message::Text(text) => session.receive_text(text.as_str()),
-                    Message::Binary(_) => session.receive_binary(),
-                    Message::Close(_) => break,
-                    Message::Ping(_) | Message::Pong(_) | Message::Frame(_) => {}
+    let ending = {
+        let reader = &mut socket.reader;
+        let writer = &socket.writer;
+        let reading = async {
+            while let Some(message) = reader.next_message().await? {
+                match message {
+                    WebSocketMessage::Text(text) => session.receive_text(&text),
+                    WebSocketMessage::Binary(_) => session.receive_binary(),
                 }
             }
             session.disconnect();
-            Ok::<(), tokio_tungstenite::tungstenite::Error>(())
+            Ok::<(), WebSocketError>(())
         };
-        let writer = async {
+        let writing = async {
             while let Some(message) = outbox.next().await {
-                sink.send(Message::text(message.text)).await?;
+                writer.send_text(&message.text).await?;
                 if message.terminal {
                     break;
                 }
             }
-            Ok::<(), tokio_tungstenite::tungstenite::Error>(())
+            Ok::<(), WebSocketError>(())
         };
-        tokio::pin!(reader);
-        tokio::pin!(writer);
         tokio::select! {
-            read = &mut reader => read.err(),
-            written = &mut writer => written.err(),
-            () = until_stopping(&mut stopping) => None,
+            read = reading => read.map_or_else(ObservationEnding::ReaderFailed, |()| ObservationEnding::ClientLeft),
+            written = writing => written.map_or_else(ObservationEnding::WriterFailed, |()| ObservationEnding::WriterFinished),
+            () = until_stopping(&mut stopping) => ObservationEnding::Stopped,
         }
     };
     session.disconnect();
-    if let Some(error) = failure {
-        WEB_SOCKET_LOG.debug(
-            "Observation channel WebSocket transport failed",
-            &[
-                ("connection", LogValue::id(&connection_id)),
-                ("error.type", LogValue::public("WebSocketError")),
-                ("error", LogValue::error(&error)),
-            ],
-        );
-    }
-    match sink.reunite(stream) {
-        Ok(socket) => close_web_socket(socket, &shared.clock).await,
-        Err(error) => WEB_SOCKET_LOG.debug(
-            "Observation channel WebSocket transport failed",
-            &[("connection", LogValue::id(&connection_id)), ("error", LogValue::error(&error))],
-        ),
-    }
-    drop(shared);
+    let connection = ("connection", LogValue::id(&connection_id));
+    let reading_stopped = match ending {
+        ObservationEnding::ClientLeft => false,
+        ObservationEnding::WriterFinished | ObservationEnding::Stopped => {
+            WEB_SOCKET_LOG.debug("Observation channel WebSocket handler was cancelled", &[connection]);
+            true
+        }
+        ObservationEnding::ReaderFailed(error) => {
+            WEB_SOCKET_LOG.debug(
+                "Observation channel WebSocket transport failed",
+                &[connection, ("error.type", LogValue::public(error.type_name()))],
+            );
+            false
+        }
+        ObservationEnding::WriterFailed(error) => {
+            WEB_SOCKET_LOG.debug(
+                "Observation channel WebSocket transport failed",
+                &[connection, ("error.type", LogValue::public(error.type_name()))],
+            );
+            true
+        }
+    };
+    // Once reading has stopped, the client's close is not awaited.
+    close_web_socket(socket, &shared, NORMAL_CLOSURE, !reading_stopped).await;
 }
 
-/// Closes with `1000` and waits for the client's close, up to the close timeout.
-async fn close_web_socket<S>(mut socket: WebSocketStream<S>, clock: &SharedClock)
-where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+/// One `/v0/session-holds` connection: at most one Session, held while the connection lives.
+async fn run_session_hold_connection<S>(
+    shared: Arc<ServerShared>,
+    stream: S,
+    selected: ProtocolVersion,
+    client_name: Option<String>,
+) where
+    S: AsyncRead + AsyncWrite + Send + 'static,
 {
-    let close = CloseFrame { code: CloseCode::Normal, reason: "".into() };
-    if socket.send(Message::Close(Some(close))).await.is_err() {
+    let connection_id = format!("ws-{}", uuid::Uuid::new_v4());
+    let limit = shared.maximum_web_socket_message_bytes;
+    let mut socket = DaemonWebSocket::new(stream, limit);
+    let wire = DaemonSessionHoldWireSession::new(DaemonSessionHoldWireSessionOptions {
+        application: shared.application.clone(),
+        connection_id: connection_id.clone(),
+        selected_version: selected,
+        client_name,
+        through_remote: false,
+        maximum_message_bytes: limit,
+        logger: WEB_SOCKET_LOG,
+    });
+    match wire {
+        Ok(wire) => {
+            let mut stopping = shared.stopping.clone();
+            serve_session_hold(&mut socket, &wire, &connection_id, &mut stopping, WEB_SOCKET_LOG).await;
+        }
+        Err(_) => WEB_SOCKET_LOG.debug(
+            "WebSocket Session hold initialization failed",
+            &[("connection", LogValue::id(&connection_id)), ("error.type", LogValue::public("TrailError"))],
+        ),
+    }
+    close_web_socket(socket, &shared, NORMAL_CLOSURE, true).await;
+}
+
+/// `/v0/screen-streams` on one connection: the stream's controls, media and touches through one
+/// ordered writer, until the stream ends, the client leaves or the listener stops.
+async fn run_screen_stream_connection<S>(
+    shared: Arc<ServerShared>,
+    stream: S,
+    selected: ProtocolVersion,
+    client_name: Option<String>,
+) where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+{
+    let connection_id = format!("stream-ws-{}", uuid::Uuid::new_v4());
+    let limit = shared.maximum_web_socket_message_bytes;
+    let mut socket = DaemonWebSocket::new(stream, limit);
+    let clock = shared.application.stream_clock().clone();
+    let mailbox = Arc::new(DaemonScreenStreamOutboundMailbox::new(
+        1,
+        ScreenStreamLimits::MAXIMUM_MAILBOX_BYTES,
+        Some(2 * (ScreenStreamLimits::MAXIMUM_PAYLOAD_BYTES + ScreenStreamWireCodec::HEADER_LENGTH)),
+        |message: &DaemonScreenStreamOutbound| match message {
+            DaemonScreenStreamOutbound::Text { text, .. } => text.len(),
+            DaemonScreenStreamOutbound::Binary(segments) => segments.byte_count(),
+            DaemonScreenStreamOutbound::BinarySynchronizationPoint { configuration, keyframe } => {
+                configuration.byte_count().saturating_add(keyframe.byte_count())
+            }
+        },
+        |message: &DaemonScreenStreamOutbound| match message {
+            DaemonScreenStreamOutbound::Text { .. } => 0,
+            DaemonScreenStreamOutbound::Binary(_) => 1,
+            DaemonScreenStreamOutbound::BinarySynchronizationPoint { .. } => 2,
+        },
+        DaemonScreenStreamOutboundMailbox::<DaemonScreenStreamOutbound>::DEFAULT_MAXIMUM_WAITING_SENDERS,
+        clock.clone(),
+    ));
+    let statistics = mailbox.clone();
+    let mut options =
+        DaemonScreenStreamWireSessionOptions::new(shared.application.clone(), connection_id.clone(), selected);
+    options.client_name = client_name;
+    options.maximum_message_bytes = limit;
+    options.logger = WEB_SOCKET_LOG;
+    options.clock = clock;
+    options.transport_statistics = Arc::new(move || statistics.statistics_snapshot());
+    let wire = match DaemonScreenStreamWireSession::new(options) {
+        Ok(wire) => Arc::new(wire),
+        Err(_) => {
+            WEB_SOCKET_LOG.debug(
+                "Screen stream WebSocket initialization failed",
+                &[("connection", LogValue::id(&connection_id)), ("error.type", LogValue::public("TrailError"))],
+            );
+            close_web_socket(socket, &shared, NORMAL_CLOSURE, true).await;
+            return;
+        }
+    };
+    let sequencer = DaemonScreenStreamOutboundSequencer::new(mailbox.clone(), |_| {});
+    let mut stopping = shared.stopping.clone();
+    let ending =
+        serve_screen_stream(&mut socket, &wire, &mailbox, &sequencer, &connection_id, &mut stopping, WEB_SOCKET_LOG)
+            .await;
+    match ending {
+        ScreenStreamEnding::Finished { reader_stopped } => {
+            close_web_socket(socket, &shared, NORMAL_CLOSURE, !reader_stopped).await;
+        }
+        ScreenStreamEnding::Failed { failure, reader_stopped } => {
+            WEB_SOCKET_LOG.debug(
+                "Screen stream WebSocket transport ended with an error",
+                &[("connection", LogValue::id(&connection_id)), ("error.type", LogValue::public(failure.type_name()))],
+            );
+            close_web_socket(socket, &shared, failure.close_code(), !reader_stopped).await;
+        }
+        // Once the listener stops, nothing more goes out.
+        ScreenStreamEnding::Stopped => {}
+    }
+}
+
+/// Ends a channel's socket once its handler is done: a close with `code` unless a close already
+/// went out or came in, then, when `await_client` holds, up to the close timeout for the client's
+/// own close. Once the listener is stopping nothing more is written and nothing awaited; the socket
+/// just closes.
+async fn close_web_socket<S>(mut socket: DaemonWebSocket<S>, shared: &ServerShared, code: u16, await_client: bool)
+where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+{
+    let mut stopping = shared.stopping.clone();
+    let closed = tokio::select! {
+        biased;
+        () = until_stopping(&mut stopping) => return,
+        closed = socket.writer.close(code) => closed,
+    };
+    if !await_client || closed.is_err() || socket.writer.phase() != ClosePhase::Closing {
         return;
     }
-    let drain = async {
-        while let Some(Ok(_)) = socket.next().await {}
-    };
     tokio::select! {
-        () = drain => {}
-        () = clock.sleep_for(WEB_SOCKET_CLOSE_TIMEOUT) => {}
+        () = until_stopping(&mut stopping) => {}
+        () = socket.reader.finish_closing() => {}
+        () = shared.clock.sleep_for(WEB_SOCKET_CLOSE_TIMEOUT) => {}
     }
 }
 
@@ -1064,7 +1328,8 @@ mod tests {
     async fn serve_probes(operations: Arc<dyn DaemonOperations>) -> Probed {
         let home = tempfile::tempdir().unwrap();
         let clock = ContinuousRuntimeClock::shared();
-        let runtime = DaemonRuntimeService::new(DaemonRuntimeServiceConfiguration::new("boot-probes", Vec::new())).unwrap();
+        let runtime =
+            DaemonRuntimeService::new(DaemonRuntimeServiceConfiguration::new("boot-probes", Vec::new())).unwrap();
         let mut configuration =
             DaemonApplicationConfiguration::new(runtime, home.path().to_path_buf(), home.path().join("device-frames"));
         configuration.stream_clock = clock.clone();
@@ -1221,15 +1486,29 @@ mod tests {
 
     #[test]
     fn query_items_read_as_the_contract_runtime_reads_them() {
-        let read = |names: &'static [&'static str], query: &str| read_query(names, Some(query)).ok();
-        assert_eq!(read(&["platform"], "platform=ios&platform=android"), Some(HashMap::from([("platform".into(), "ios".into())])));
-        assert_eq!(read(&["platform"], "other=1&platform=a%20b+c"), Some(HashMap::from([("platform".into(), "a b+c".into())])));
-        assert_eq!(read(&["platform"], "platform=ios&flag"), None);
-        assert_eq!(read(&["platform"], "platform=ios&&x=1"), None);
-        assert_eq!(read(&[], "flag"), Some(HashMap::new()));
-        assert_eq!(read(&["approver"], ""), Some(HashMap::new()));
-        assert_eq!(read(&["approver"], "approver=%ZZ"), Some(HashMap::from([("approver".into(), String::new())])));
-        assert_eq!(read(&["approver"], "approver=a=b"), Some(HashMap::from([("approver".into(), "a=b".into())])));
+        const PLATFORM: ContractQueryItem = ContractQueryItem { name: "platform", required: true };
+        const APPROVER: ContractQueryItem = ContractQueryItem { name: "approver", required: false };
+        let read = |items: &[ContractQueryItem], query: Option<&str>| read_query(items, query).ok();
+        let one = |name: &str, value: &str| Some(HashMap::from([(name.to_owned(), value.to_owned())]));
+        // A required item stops at its first `name=value`; what follows it is not read.
+        assert_eq!(read(&[PLATFORM], Some("platform=ios&platform=android")), one("platform", "ios"));
+        assert_eq!(read(&[PLATFORM], Some("other=1&platform=a%20b+c")), one("platform", "a b+c"));
+        assert_eq!(read(&[PLATFORM], Some("platform=ios&flag")), one("platform", "ios"));
+        assert_eq!(read(&[PLATFORM], Some("platform=ios&&x=1")), one("platform", "ios"));
+        assert_eq!(read(&[PLATFORM], Some("flag&platform=ios")), None);
+        assert_eq!(read(&[PLATFORM], Some("other=1")), None);
+        assert_eq!(read(&[PLATFORM], Some("")), None);
+        assert_eq!(read(&[PLATFORM], None), None);
+        // An optional item reads the whole query.
+        assert_eq!(read(&[APPROVER], Some("approver=true&flag")), None);
+        assert_eq!(read(&[APPROVER], Some("approver=true&&x=1")), None);
+        assert_eq!(read(&[APPROVER], Some("x=1&approver=false&approver=true")), one("approver", "false"));
+        assert_eq!(read(&[APPROVER], Some("")), Some(HashMap::new()));
+        assert_eq!(read(&[APPROVER], Some("other=1")), Some(HashMap::new()));
+        assert_eq!(read(&[APPROVER], Some("approver=%ZZ")), one("approver", ""));
+        assert_eq!(read(&[APPROVER], Some("approver=a=b")), one("approver", "a=b"));
+        // An operation that declares no item does not read the query.
+        assert_eq!(read(&[], Some("flag")), Some(HashMap::new()));
     }
 
     #[test]

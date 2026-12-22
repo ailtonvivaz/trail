@@ -15,7 +15,9 @@ use trail_host::{
 use trail_logging::{Area, LogValue, Logger};
 
 use super::TrailDaemonConfiguration;
-use crate::infrastructure::{DaemonBearerToken, DaemonRegistry, DaemonRegistryStore, DaemonStatePaths, DaemonTokenStore};
+use crate::infrastructure::{
+    DaemonBearerToken, DaemonRegistry, DaemonRegistryStore, DaemonStatePaths, DaemonTokenStore,
+};
 use crate::locking::locked;
 
 static LOG: Logger = Logger::new(Area::Daemon, "boot-resources");

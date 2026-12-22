@@ -19,12 +19,12 @@ use super::{
     DaemonObservationVersion, ObservationFailure, observation_protocol_failure, observation_public_error,
     validate_observation_identity, wire_json,
 };
+use crate::locking::locked;
 use crate::observations::{
     DaemonObservationChannelContext, ObservationClientIdentity, ObservationFlowEvent, ObservationKey,
-    ObservationMessage, ObservationOpening, ObservationResume, ObservationSubscriptionCloser, ObservationTopicDescriptor,
-    ObservationTopicScope,
+    ObservationMessage, ObservationOpening, ObservationResume, ObservationSubscriptionCloser,
+    ObservationTopicDescriptor, ObservationTopicScope,
 };
-use crate::locking::locked;
 
 /// The limits of the observation channel.
 pub struct DaemonObservationChannelProtocol;
@@ -657,7 +657,10 @@ impl SessionInner {
     fn log_unreadable(&self) {
         self.logger.debug(
             "Observation channel message could not be read",
-            &[("connection_id", LogValue::private(&self.connection_id)), ("error.type", LogValue::public("DecodingError"))],
+            &[
+                ("connection_id", LogValue::private(&self.connection_id)),
+                ("error.type", LogValue::public("DecodingError")),
+            ],
         );
     }
 
@@ -695,21 +698,19 @@ impl SessionInner {
         };
         let entry_count = {
             let state = locked(&inner.state);
-            if state.entries.contains_key(&id) {
-                None
-            } else {
-                Some(state.entries.len())
-            }
+            if state.entries.contains_key(&id) { None } else { Some(state.entries.len()) }
         };
         let Some(entry_count) = entry_count else {
             inner.refuse(&id, &subscribe_failure("duplicateId", "The subscription id is already in use."));
             return;
         };
         if entry_count >= inner.maximum_subscriptions {
-            inner.reject(&id, &subscribe_failure("subscriptionLimit", "The connection reached its subscription limit."));
+            inner
+                .reject(&id, &subscribe_failure("subscriptionLimit", "The connection reached its subscription limit."));
             return;
         }
-        let Some(descriptor) = message.topic.as_deref().and_then(|topic| inner.context.registry.descriptor(topic)).cloned()
+        let Some(descriptor) =
+            message.topic.as_deref().and_then(|topic| inner.context.registry.descriptor(topic)).cloned()
         else {
             inner.reject(&id, &subscribe_failure("topic", "The observation topic is unknown."));
             return;
@@ -761,10 +762,9 @@ impl SessionInner {
             return;
         }
         let id = request.id.clone();
-        state.entries.insert(
-            id.clone(),
-            Entry { lane, topic: request.descriptor.name.clone(), task: None, subscription: None },
-        );
+        state
+            .entries
+            .insert(id.clone(), Entry { lane, topic: request.descriptor.name.clone(), task: None, subscription: None });
         let client = state.client.clone();
         let running = inner.clone();
         let task = tokio::spawn(async move { Self::run(&running, request, lane, client).await });
@@ -777,7 +777,8 @@ impl SessionInner {
         let Some(entry) = locked(&inner.state).entries.remove(id) else {
             inner.refuse(
                 id,
-                &TrailError::new(TrailErrorCode::InvalidArgument, "No live subscription has this id.").detail("field", "id"),
+                &TrailError::new(TrailErrorCode::InvalidArgument, "No live subscription has this id.")
+                    .detail("field", "id"),
             );
             return;
         };
@@ -802,7 +803,12 @@ impl SessionInner {
         }
     }
 
-    async fn run(inner: &Arc<Self>, request: SubscribeRequest, lane: DaemonObservationChannelLane, client: ObservationClientIdentity) {
+    async fn run(
+        inner: &Arc<Self>,
+        request: SubscribeRequest,
+        lane: DaemonObservationChannelLane,
+        client: ObservationClientIdentity,
+    ) {
         let SubscribeRequest { id, descriptor, device_selector, parameters, resume } = request;
         let opened = async {
             let device_id = match device_selector {
@@ -929,7 +935,12 @@ impl SessionInner {
         Ok(Forwarded::Stopped)
     }
 
-    async fn deliver(&self, text: String, id: &str, lane: DaemonObservationChannelLane) -> Result<bool, ObservationFailure> {
+    async fn deliver(
+        &self,
+        text: String,
+        id: &str,
+        lane: DaemonObservationChannelLane,
+    ) -> Result<bool, ObservationFailure> {
         if text.len() > self.maximum_server_message_bytes {
             return Err(observation_protocol_failure("frameSize").into());
         }
@@ -1022,7 +1033,10 @@ impl SessionInner {
         }
         self.logger.debug(
             "Observation channel ended with a protocol error",
-            &[("connection_id", LogValue::private(&self.connection_id)), ("error.code", LogValue::public(failure.code))],
+            &[
+                ("connection_id", LogValue::private(&self.connection_id)),
+                ("error.code", LogValue::public(failure.code)),
+            ],
         );
         match self.encode(&ErrorMessage {
             message_type: "observe.error",
@@ -1126,7 +1140,10 @@ fn compose_state(id: &str, revision: u64, observed_at: u64, body: &[u8]) -> Stri
 }
 
 fn compose_event(id: &str, event: &ObservationFlowEvent) -> String {
-    compose(format!("{{\"type\":\"observe.event\",\"id\":{},\"offset\":{},\"event\":", json_text(id), event.offset), &event.body)
+    compose(
+        format!("{{\"type\":\"observe.event\",\"id\":{},\"offset\":{},\"event\":", json_text(id), event.offset),
+        &event.body,
+    )
 }
 
 /// `value` as a JSON string: quote, backslash and control characters escaped, nothing else.
