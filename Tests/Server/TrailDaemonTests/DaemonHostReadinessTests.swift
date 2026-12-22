@@ -26,7 +26,7 @@ struct DaemonHostReadinessTests {
         #expect(report.probes.map(\.status) == [.ready, .blocked])
         #expect(report.probes[1].diagnostic?.code == "host_platform_has_no_devices")
         #expect(try await application.sessionSnapshots().isEmpty)
-        #expect(report.pollExceptions.map(\.code) == ["metro_start", "mac_camera_grant", "android_locked_runner", "android_mmkv_mmap", "ios_device_orientation", "ios_device_settings", "ios_device_screen_tree"])
+        #expect(report.pollExceptions.map(\.code) == ["metro_start", "mac_camera_grant", "android_locked_runner", "android_mmkv_mmap", "ios_device_orientation", "ios_device_settings", "ios_device_screen_tree", "ios_simulator_sound_level"])
         _ = await (await application.beginShutdown()).value
     }
 
