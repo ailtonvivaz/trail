@@ -9,6 +9,7 @@ mod input;
 mod pairing;
 mod perception;
 mod sessions;
+mod settings;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -53,6 +54,7 @@ impl OperationTable {
             pairing::OPERATIONS,
             perception::OPERATIONS,
             sessions::OPERATIONS,
+            settings::OPERATIONS,
         ]
         .into_iter()
         .flatten()

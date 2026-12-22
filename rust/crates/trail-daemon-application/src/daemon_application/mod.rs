@@ -23,11 +23,14 @@ use trail_daemon_runtime::{
     DaemonDeviceObservationSubscription, DaemonRuntimeService, DaemonSessionObservationSubscription,
 };
 use trail_daemon_services::{
-    DaemonApplicationIconStore, DaemonDeepLinkStore, DaemonDeviceFrameStore, DaemonDeviceModelSource,
-    DaemonDeviceModelStore, FilePhysicalDevicePreferencesStore, PhysicalDevicePreferencesController,
-    UnavailableDeviceModelSource,
+    DaemonApplicationIconStore, DaemonCaptureSettingsStore, DaemonDeepLinkStore, DaemonDeviceFrameStore,
+    DaemonDeviceModelSource, DaemonDeviceModelStore, DaemonQuitSettingsStore, DaemonToolsetsStore,
+    FilePhysicalDevicePreferencesStore, PhysicalDevicePreferencesController, UnavailableDeviceModelSource,
 };
-use trail_device::{DeviceDiscoverySnapshot, HostReadinessReport, ObservationPollException, WirelessOnPlugPolicy};
+use trail_device::{
+    DeviceDiscoverySnapshot, HostReadinessReport, ObservationPollException, SystemAudioPermission,
+    SystemAudioRecordingIntent, WirelessOnPlugPolicy,
+};
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{ScreenReaderState, SessionSnapshot};
 use trail_wire::DaemonHealthSnapshot;
@@ -69,6 +72,8 @@ pub struct DaemonApplicationConfiguration {
     pub device_model_source: Arc<dyn DaemonDeviceModelSource>,
     /// The daemon-wide settings of physical devices, sharing the adapters' policy.
     pub physical_device_preferences: Arc<PhysicalDevicePreferencesController>,
+    /// Whether the user asked for the device's sound, and what the system answered.
+    pub system_audio: Arc<SystemAudioRecordingIntent>,
     /// The parts of the daemon that keep devices busy.
     pub features: Vec<Arc<dyn DaemonFeature>>,
     /// Signals beyond the device catalog after which the host readiness may read differently.
@@ -89,6 +94,7 @@ impl DaemonApplicationConfiguration {
             runtime,
             stream_clock: ContinuousRuntimeClock::shared(),
             physical_device_preferences,
+            system_audio: Arc::new(SystemAudioRecordingIntent::new(Arc::new(|| SystemAudioPermission::NotDetermined))),
             product_data_directory,
             device_frame_cache_directory: cache_directory,
             device_model_source: Arc::new(UnavailableDeviceModelSource),
@@ -118,6 +124,9 @@ pub struct DaemonApplication {
     device_models: DaemonDeviceModelStore,
     application_icons: DaemonApplicationIconStore,
     deep_links: DaemonDeepLinkStore,
+    quit_settings: DaemonQuitSettingsStore,
+    capture_settings: DaemonCaptureSettingsStore,
+    toolsets: DaemonToolsetsStore,
     /// Saved Deep Links changed through the daemon, per application id, for the `deepLinks` topic.
     deep_links_signal: ChangeSignal<String>,
     /// A device frame repair finished (a frame advisory of the host readiness may be gone), for the
@@ -148,6 +157,7 @@ impl DaemonApplication {
             device_frame_cache_directory,
             device_model_source,
             physical_device_preferences,
+            system_audio,
             features,
             readiness_changes,
             poll_exceptions,
@@ -167,6 +177,9 @@ impl DaemonApplication {
             device_models: DaemonDeviceModelStore::new(device_model_source),
             application_icons: DaemonApplicationIconStore::new(),
             deep_links: DaemonDeepLinkStore::new(&product_data_directory),
+            quit_settings: DaemonQuitSettingsStore::new(&product_data_directory),
+            capture_settings: DaemonCaptureSettingsStore::new(&product_data_directory, system_audio),
+            toolsets: DaemonToolsetsStore::new(&product_data_directory),
             product_data_directory,
             deep_links_signal: ChangeSignal::new(),
             frame_repair_signal: ChangeSignal::new(),
@@ -194,6 +207,21 @@ impl DaemonApplication {
 
     pub fn physical_device_preferences(&self) -> &PhysicalDevicePreferencesController {
         &self.physical_device_preferences
+    }
+
+    /// What quitting Trail Desktop does (`quit-settings.json`).
+    pub fn quit_settings(&self) -> &DaemonQuitSettingsStore {
+        &self.quit_settings
+    }
+
+    /// What the person chose for Captures (`capture-settings.json`).
+    pub fn capture_settings(&self) -> &DaemonCaptureSettingsStore {
+        &self.capture_settings
+    }
+
+    /// Which toolsets are enabled (`toolsets.json`), identically from every surface.
+    pub fn toolsets(&self) -> &DaemonToolsetsStore {
+        &self.toolsets
     }
 
     pub fn product_data_directory(&self) -> &std::path::Path {

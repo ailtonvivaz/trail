@@ -396,3 +396,27 @@ async fn deep_links_are_saved_listed_and_deleted() {
     assert_eq!(daemon.json("deleteSavedDeepLink", &gone).await["deleted"], true);
     assert_eq!(daemon.json("deleteSavedDeepLink", &gone).await["deleted"], false);
 }
+
+#[tokio::test]
+async fn the_daemons_own_settings_change_one_field_at_a_time_and_say_what_is_kept() {
+    let daemon = Daemon::new();
+    let quit = daemon.json("getQuitSettings", &json!({})).await;
+    assert_eq!((&quit["keepInMenuBar"], &quit["devicesOnQuit"]), (&json!(true), &json!("ask")));
+    let quit = daemon.json("changeQuitSettings", &json!({ "devicesOnQuit": "keepRunning" })).await;
+    assert_eq!((&quit["keepInMenuBar"], &quit["devicesOnQuit"]), (&json!(true), &json!("keepRunning")));
+    assert_eq!(daemon.json("getQuitSettings", &json!({})).await["devicesOnQuit"], "keepRunning");
+    let refused = daemon.refusal("changeQuitSettings", &json!({})).await;
+    assert_eq!(refused.message, "A quit settings change needs keepInMenuBar or devicesOnQuit.");
+
+    let capture = daemon.json("changeCaptureSettings", &json!({ "soundReminderSuppressed": true })).await;
+    assert_eq!((&capture["recordsDeviceSound"], &capture["soundReminderSuppressed"]), (&json!(false), &json!(true)));
+    assert_eq!(capture["systemAudioPermission"], "notDetermined");
+    assert_eq!(daemon.json("getCaptureSettings", &json!({})).await["soundReminderSuppressed"], true);
+
+    assert_eq!(daemon.json("getToolsets", &json!({})).await["enabled"], json!(["basic"]));
+    let toolsets = daemon.json("setToolsets", &json!({ "enabled": ["network", "device"] })).await;
+    assert_eq!(toolsets["enabled"], json!(["basic", "device", "network"]));
+    let refused = daemon.refusal("setToolsets", &json!({ "enabled": ["unknown"] })).await;
+    assert_eq!(refused.message, "Unknown toolset 'unknown'.");
+    assert_eq!(daemon.json("getToolsets", &json!({})).await["enabled"], json!(["basic", "device", "network"]));
+}
