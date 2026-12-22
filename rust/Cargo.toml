@@ -17,16 +17,52 @@ unused_must_use = "deny"
 all = { level = "warn", priority = -1 }
 
 [workspace.dependencies]
-trail-api = { path = "crates/trail-api" }
-trail-host = { path = "crates/trail-host" }
-trail-runtime = { path = "crates/trail-runtime" }
 trail-android = { path = "crates/trail-android" }
+trail-android-control = { path = "crates/trail-android-control" }
+trail-android-device = { path = "crates/trail-android-device" }
+trail-android-emulator = { path = "crates/trail-android-emulator" }
+trail-android-runner = { path = "crates/trail-android-runner" }
+trail-android-setup = { path = "crates/trail-android-setup" }
+trail-android-tools = { path = "crates/trail-android-tools" }
+trail-api = { path = "crates/trail-api" }
+trail-application = { path = "crates/trail-application" }
+trail-args = { path = "crates/trail-args" }
+trail-base = { path = "crates/trail-base" }
 trail-client = { path = "crates/trail-client" }
+trail-client-models = { path = "crates/trail-client-models" }
+trail-device = { path = "crates/trail-device" }
+trail-diagnostics = { path = "crates/trail-diagnostics" }
+trail-host = { path = "crates/trail-host" }
+trail-location = { path = "crates/trail-location" }
+trail-logging = { path = "crates/trail-logging" }
+trail-mcp = { path = "crates/trail-mcp" }
+trail-network = { path = "crates/trail-network" }
+trail-react-native = { path = "crates/trail-react-native" }
+trail-remote = { path = "crates/trail-remote" }
+trail-runtime = { path = "crates/trail-runtime" }
+trail-session = { path = "crates/trail-session" }
+trail-stream = { path = "crates/trail-stream" }
+trail-tools = { path = "crates/trail-tools" }
+trail-workspace = { path = "crates/trail-workspace" }
+async-trait = "0.1"
+base64 = "0.22"
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+getrandom = "0.3"
+hmac = "0.12"
+percent-encoding = "2"
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
 thiserror = "2"
+time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync", "process", "fs", "signal"] }
+tokio-util = "0.7"
+# For third-party libraries' lines only; Trail logs through trail-logging.
 tracing = "0.1"
+uuid = { version = "1", features = ["v4"] }
 
 [profile.dev]
 # Line tables only: enough for backtraces, a fraction of the disk of full debug info.
