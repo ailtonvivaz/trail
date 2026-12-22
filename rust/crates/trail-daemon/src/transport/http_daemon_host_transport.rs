@@ -35,6 +35,7 @@ use trail_stream::ScreenStreamLimits;
 use trail_wire::ResponseHeaders;
 
 use super::daemon_web_socket::{ClosePhase, DaemonWebSocket, NORMAL_CLOSURE, WebSocketError, WebSocketMessage};
+use super::foreign_device_channel::{ChannelOwner, serve_foreign_channel};
 use super::log_follow_connection::serve_log_follow;
 use super::network_event_connection::serve_network_events;
 use super::screen_stream_connection::{ScreenStreamEnding, serve_screen_stream};
@@ -1139,7 +1140,9 @@ async fn run_session_hold_connection<S>(
 {
     let connection_id = format!("ws-{}", uuid::Uuid::new_v4());
     let limit = shared.maximum_web_socket_message_bytes;
-    let mut socket = DaemonWebSocket::new(stream, limit);
+    let socket = DaemonWebSocket::new(stream, limit);
+    let channel = DaemonWebSocketChannel::SessionHolds;
+    let Some(mut socket) = own_channel(socket, channel, &shared, client_name.as_deref()).await else { return };
     let wire = DaemonSessionHoldWireSession::new(DaemonSessionHoldWireSessionOptions {
         application: shared.application.clone(),
         connection_id: connection_id.clone(),
@@ -1174,7 +1177,9 @@ async fn run_log_follow_connection<S>(
 {
     let connection_id = format!("logs-ws-{}", uuid::Uuid::new_v4());
     let limit = shared.maximum_web_socket_message_bytes;
-    let mut socket = DaemonWebSocket::new(stream, limit);
+    let socket = DaemonWebSocket::new(stream, limit);
+    let channel = DaemonWebSocketChannel::LogFollows;
+    let Some(mut socket) = own_channel(socket, channel, &shared, client_name.as_deref()).await else { return };
     let wire = DaemonLogFollowWireSession::new(DaemonLogFollowWireSessionOptions {
         application: shared.application.clone(),
         connection_id: connection_id.clone(),
@@ -1217,7 +1222,9 @@ async fn run_network_event_connection<S>(
 {
     let connection_id = format!("network-ws-{}", uuid::Uuid::new_v4());
     let limit = shared.maximum_web_socket_message_bytes;
-    let mut socket = DaemonWebSocket::new(stream, limit);
+    let socket = DaemonWebSocket::new(stream, limit);
+    let channel = DaemonWebSocketChannel::NetworkEvents;
+    let Some(mut socket) = own_channel(socket, channel, &shared, client_name.as_deref()).await else { return };
     let wire = DaemonNetworkEventWireSession::new(DaemonNetworkEventWireSessionOptions {
         application: shared.application.clone(),
         connection_id: connection_id.clone(),
@@ -1254,7 +1261,9 @@ async fn run_screen_stream_connection<S>(
 {
     let connection_id = format!("stream-ws-{}", uuid::Uuid::new_v4());
     let limit = shared.maximum_web_socket_message_bytes;
-    let mut socket = DaemonWebSocket::new(stream, limit);
+    let socket = DaemonWebSocket::new(stream, limit);
+    let channel = DaemonWebSocketChannel::ScreenStreams;
+    let Some(mut socket) = own_channel(socket, channel, &shared, client_name.as_deref()).await else { return };
     let clock = shared.application.stream_clock().clone();
     let mailbox = Arc::new(DaemonScreenStreamOutboundMailbox::new(
         1,
@@ -1312,6 +1321,30 @@ async fn run_screen_stream_connection<S>(
         }
         // Once the listener stops, nothing more goes out.
         ScreenStreamEnding::Stopped => {}
+    }
+}
+
+/// The socket when this process serves the channel. One about a device another process drives is
+/// served to its end here.
+async fn own_channel<S>(
+    mut socket: DaemonWebSocket<S>,
+    channel: DaemonWebSocketChannel,
+    shared: &ServerShared,
+    client_name: Option<&str>,
+) -> Option<DaemonWebSocket<S>>
+where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+{
+    let Some(channels) = shared.operations.foreign_channels() else { return Some(socket) };
+    let mut stopping = shared.stopping.clone();
+    let owner =
+        serve_foreign_channel(&mut socket, channel, &*channels, client_name, &mut stopping, WEB_SOCKET_LOG).await;
+    match owner {
+        ChannelOwner::Own => Some(socket),
+        ChannelOwner::Foreign(code) => {
+            close_web_socket(socket, shared, code, true).await;
+            None
+        }
     }
 }
 

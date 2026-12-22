@@ -112,6 +112,10 @@ impl IosProvider {
                 unavailable("The iOS provider's data folder could not be prepared.")
                     .detail("cause", error.kind().to_string())
             })?;
+            if let Err(error) = share_settings(configuration) {
+                // The provider still drives devices, with the settings it last had.
+                LOG.warning("The iOS provider did not get the settings", &[("error", LogValue::error(&error))]);
+            }
         }
         let state = self.lifecycle.ensure().await.map_err(|error| {
             LOG.warning("The iOS provider did not start", &[("error", LogValue::error(&error))]);
@@ -257,6 +261,43 @@ fn stopped_error() -> TrailError {
     TrailError::new(TrailErrorCode::Cancelled, "The iOS provider stopped with the daemon.")
 }
 
+/// What the daemon keeps for every device, by the place both keep it in.
+const SHARED_SETTINGS: [&str; 2] = ["devices/preferences.json", "capture-settings.json"];
+
+/// Gives the provider about to start the daemon's settings: they are the daemon's to change.
+fn share_settings(configuration: &IosProviderConfiguration) -> io::Result<()> {
+    for file in SHARED_SETTINGS {
+        let contents = match std::fs::read(configuration.settings.join(file)) {
+            Ok(contents) => contents,
+            // Never changed here, so the provider has the same defaults.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        let destination = configuration.data_directory.join(file);
+        if let Some(folder) = destination.parent() {
+            create_private(folder)?;
+        }
+        write_private(&destination, &contents)?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn write_private(file: &Path, contents: &[u8]) -> io::Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let staging = file.with_extension("shared");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true).mode(0o600).open(&staging)?.write_all(contents)?;
+    std::fs::rename(staging, file)
+}
+
+/// The provider exists on a Mac only.
+#[cfg(not(unix))]
+fn write_private(_: &Path, _: &[u8]) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 /// Points the provider's gallery at the daemon's, so a Capture is in one place whoever took it.
 /// A folder already there is left as it is.
 #[cfg(unix)]
@@ -277,6 +318,12 @@ fn share_captures(configuration: &IosProviderConfiguration) -> io::Result<()> {
 fn create_private(folder: &Path) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt as _;
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(folder)
+}
+
+/// The provider exists on a Mac only.
+#[cfg(not(unix))]
+fn create_private(_: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// The provider exists on a Mac only.
@@ -306,5 +353,27 @@ impl DaemonReplacing for ProviderReplacer {
 
     fn terminate(&self, process_id: i32) {
         SystemDaemonReplacer.terminate(process_id);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_provider_starts_with_the_settings_of_the_daemon() {
+        let home = tempfile::tempdir().unwrap();
+        let configuration = IosProviderConfiguration::new("traild-ios".into(), home.path());
+        share_settings(&configuration).unwrap();
+        assert!(!configuration.data_directory.exists(), "without settings there is nothing to give");
+
+        std::fs::create_dir(home.path().join("devices")).unwrap();
+        std::fs::write(home.path().join("devices/preferences.json"), "one").unwrap();
+        share_settings(&configuration).unwrap();
+        std::fs::write(home.path().join("devices/preferences.json"), "two").unwrap();
+        share_settings(&configuration).unwrap();
+        let folder = configuration.data_directory.join("devices");
+        assert_eq!(std::fs::read_to_string(folder.join("preferences.json")).unwrap(), "two");
+        assert_eq!(std::fs::read_dir(folder).unwrap().count(), 1);
     }
 }

@@ -321,6 +321,29 @@ fn a_provider_without_an_answer_leaves_the_daemons_list_and_says_so() {
 }
 
 #[test]
+fn the_crashes_of_both_are_newest_first_up_to_the_limit() {
+    let crash = |id: &str, device: &str, minute: u8| {
+        serde_json::json!({
+            "id": id, "deviceId": device, "processName": "Example", "processRole": "application", "discovery": "live",
+            "kind": "signal", "completeness": "complete", "occurredAt": format!("2026-01-01T10:{minute:02}:00Z"),
+            "frames": [],
+        })
+    };
+    let crashes = |crashes: Vec<serde_json::Value>| -> api::CrashListResponse {
+        let metadata = serde_json::json!({ "protocolVersion": { "major": 0, "minor": 5 }, "correlationId": "corr" });
+        serde_json::from_value(serde_json::json!({ "crashes": crashes, "metadata": metadata })).unwrap()
+    };
+    let merged = |limit| {
+        let own = crashes(vec![crash("C", "android-emulator:Pixel", 3), crash("A", "android-emulator:Pixel", 1)]);
+        // What the provider's process saw of an Android device is this daemon's to say.
+        let ios = crashes(vec![crash("B", "ios-simulator:ONE", 2), crash("X", "android-emulator:Pixel", 4)]);
+        trail_ios::crash_list(own, ios, limit).crashes.into_iter().map(|crash| crash.id).collect::<Vec<_>>()
+    };
+    assert_eq!(merged(None), ["C", "B", "A"]);
+    assert_eq!(merged(Some(2)), ["C", "B"]);
+}
+
+#[test]
 fn the_topics_are_the_contracts() {
     let contract = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Contracts/websocket.yaml");
     let text = std::fs::read_to_string(contract).unwrap();

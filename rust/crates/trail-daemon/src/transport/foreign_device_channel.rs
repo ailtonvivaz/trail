@@ -120,11 +120,8 @@ where
     ChannelOwner::Foreign(code)
 }
 
-async fn to_process<S>(
-    reader: &mut WebSocketReader<S>,
-    outgoing: &mut SplitSink<DaemonSocket, Message>,
-    logger: Logger,
-) where
+async fn to_process<S>(reader: &mut WebSocketReader<S>, outgoing: &mut SplitSink<DaemonSocket, Message>, logger: Logger)
+where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
     loop {
@@ -248,7 +245,11 @@ mod tests {
         (client, DaemonWebSocket::new(server, LIMIT))
     }
 
-    fn serve(mut socket: DaemonWebSocket<DuplexStream>, process: Option<String>, stop: watch::Receiver<bool>) -> Served {
+    fn serve(
+        mut socket: DaemonWebSocket<DuplexStream>,
+        process: Option<String>,
+        stop: watch::Receiver<bool>,
+    ) -> Served {
         tokio::spawn(async move {
             let (channel, mut stop) = (DaemonWebSocketChannel::ScreenStreams, stop);
             let (channels, logger) = (Channels { process }, Logger::new(Area::Daemon, "test"));

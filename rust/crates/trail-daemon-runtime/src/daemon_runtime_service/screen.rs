@@ -4,7 +4,11 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use trail_base::{DeviceId, TrailErrorCode, TrailResult};
-use trail_daemon_services::{DaemonDeviceFrameResolution, DaemonDeviceFrameStore, DeviceFrameSession};
+use trail_daemon_services::{
+    DaemonDeviceFrameResolution, DaemonDeviceFrameStore, DaemonDeviceModelResolution, DaemonDeviceModelStore,
+    DeviceFrameSession, DeviceModelSession,
+};
+use trail_device::DeviceFoldState;
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::{
     ActionReceipt, DeviceFrameSnapshot, InputActionRequest, PerceptionRequest, PerceptionSnapshot, ScreenCapture,
@@ -41,6 +45,20 @@ impl DeviceFrameSession for FrameSession {
 
     async fn resolve_device_frame(&self) -> TrailResult<Option<DeviceFrameSnapshot>> {
         self.0.resolve_device_frame().await
+    }
+}
+
+/// The Session a 3D model is resolved through.
+struct ModelSession(DeviceSessionAccess);
+
+#[async_trait]
+impl DeviceModelSession for ModelSession {
+    fn device_id(&self) -> DeviceId {
+        self.0.device_id().clone()
+    }
+
+    async fn fold_state(&self) -> TrailResult<DeviceFoldState> {
+        Ok(self.0.fold_state().await?.state)
     }
 }
 
@@ -93,6 +111,26 @@ impl DaemonRuntimeService {
             ),
         }
         Err(error)
+    }
+
+    /// The 3D model of a foldable device. It follows the device's hardware (an Android fold's AVD
+    /// device), as the clients pick it.
+    pub async fn resolve_device_model(
+        &self,
+        device_id: &DeviceId,
+        owner: &SessionOwnerRequest,
+        store: &DaemonDeviceModelStore,
+    ) -> TrailResult<DaemonDeviceModelResolution> {
+        let listed = self.runtime.discover_devices().await.devices;
+        let hardware_model =
+            listed.into_iter().find(|device| device.device_id == *device_id).and_then(|device| device.hardware_model);
+        let hardware_model = hardware_model.as_deref();
+        self.change(
+            device_id,
+            owner,
+            |access| async move { store.resolve(&ModelSession(access), hardware_model).await },
+        )
+        .await
     }
 
     async fn published_shell(

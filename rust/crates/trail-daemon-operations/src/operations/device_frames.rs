@@ -14,6 +14,7 @@ operations! {
     "readDeviceFrameAsset" => asset,
     "diagnoseDeviceFrame" => diagnose,
     "repairDeviceFrame" => repair,
+    "resolveDeviceModel" => model,
     "readDeviceModelAsset" => model_asset,
 }
 
@@ -82,6 +83,14 @@ async fn repair(call: Call) -> OperationResult {
         call.correlation_id(),
         call.version(),
     ))
+}
+
+async fn model(call: Call) -> OperationResult {
+    let request: api::OutputRequest = call.body()?;
+    let device_id = call.device(&request.device_id).await?;
+    let owner = call.owner(request.client_kind, &request.client_instance_id, "device-model.resolve")?;
+    let resolution = call.application().resolve_device_model(&device_id, &owner).await?;
+    OperationReply::json(&trail_wire::device_model(&resolution, call.correlation_id(), call.version()))
 }
 
 async fn model_asset(call: Call) -> OperationResult {

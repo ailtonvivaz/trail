@@ -3,22 +3,24 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use async_trait::async_trait;
 use futures_util::future::BoxFuture;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 use trail_api as api;
 use trail_base::{DeviceId, TrailErrorCode, TrailResult};
-use trail_client::wire::{ForwardedAnswer, ForwardedRequest};
+use trail_client::wire::{DaemonSocket, ForwardedAnswer, ForwardedRequest};
 use trail_daemon_application::DaemonApplication;
 use trail_daemon_operations::{OperationBody, OperationFailure, OperationReply, OperationRequest, OperationResult};
+use trail_daemon_services::DeviceCatalog;
 use trail_device::DeviceSelectionScope;
-use trail_ios::{IosInventory, IosProviderCall};
+use trail_ios::{IosInventory, IosProviderCall, is_ios};
 use trail_logging::{Area, LogValue, Logger};
 use trail_runtime::SessionCallConfirmation;
 
-use crate::transport::{CONTRACT_OPERATIONS, ContractOperation, DaemonOperations, not_served_error};
+use crate::transport::{CONTRACT_OPERATIONS, ContractOperation, DaemonOperations, ForeignChannels, not_served_error};
 
 static LOG: Logger = Logger::new(Area::Daemon, "ios-provider");
 
@@ -84,9 +86,14 @@ enum Route {
     HostReadiness,
     /// It names something one of the two made: this process, then a provider that is up.
     Made,
+    Crashes,
+    CrashDeletion,
+    CaptureDeletion,
+    /// It holds for the devices of both: this process keeps it and the provider hears of it.
+    Settings,
     /// The Mac's own frameworks do it where this process cannot.
     AppleFallback,
-    /// It exists for the iOS Simulator alone.
+    /// It exists for iOS devices alone.
     Provider,
 }
 
@@ -98,10 +105,17 @@ fn route(operation_id: &str) -> Route {
         "getHostReadiness" => Route::HostReadiness,
         "readActionBatch" | "cancelActionBatch" | "readScenarioRun" | "cancelScenarioRun" | "stopCapture"
         | "readCrash" | "exportCrash" | "readNetworkBody" | "exportNetworkHAR" => Route::Made,
+        "listCrashes" => Route::Crashes,
+        "deleteCrashes" => Route::CrashDeletion,
+        "deleteCaptures" => Route::CaptureDeletion,
+        "setPhysicalDevicePreferences" | "changeCaptureSettings" => Route::Settings,
         "exportCapture" | "searchLocationPlaces" => Route::AppleFallback,
-        "getSimulatorProfile" | "getSimulatorProfileCatalog" | "changeSimulatorProfile" | "measureSimulatorProfile" => {
-            Route::Provider
-        }
+        "getSimulatorProfile"
+        | "getSimulatorProfileCatalog"
+        | "changeSimulatorProfile"
+        | "measureSimulatorProfile"
+        | "getMicrophoneDriver"
+        | "changeMicrophoneDriver" => Route::Provider,
         "forgetDevice" | "releaseDevice" => Route::Device(Selection::Known),
         "startDevice"
         | "stopDevice"
@@ -116,7 +130,6 @@ fn route(operation_id: &str) -> Route {
         | "repairDeviceFrame"
         | "readDeviceFrameAsset"
         | "diagnoseDeviceFrame"
-        | "resolveDeviceModel"
         | "readDeviceModelAsset"
         | "getDeviceDrivers" => Route::Device(Selection::Discovered),
         _ => Route::Device(Selection::Started),
@@ -137,6 +150,27 @@ impl DaemonOperations for IosOperations {
         let bridge = self.clone();
         Some(Box::pin(async move { bridge.answer(operation, request).await }))
     }
+
+    fn foreign_channels(&self) -> Option<Arc<dyn ForeignChannels>> {
+        Some(Arc::new(self.clone()))
+    }
+}
+
+#[async_trait]
+impl ForeignChannels for IosOperations {
+    async fn device(&self, selector: &str) -> Option<String> {
+        let device = match DeviceId::parse(selector) {
+            Ok(device) => device,
+            // The channel's own handler says why nothing was chosen.
+            Err(_) => self.select(selector, Selection::Started).await.ok()?,
+        };
+        is_ios(device.as_str()).then(|| device.as_str().to_owned())
+    }
+
+    async fn open(&self, path: &str, client_name: Option<&str>) -> TrailResult<DaemonSocket> {
+        let call = IosProviderCall { client_name: client_name.map(str::to_owned), confirmed: false };
+        self.inventory.provider().connect(path, &call).await
+    }
 }
 
 impl IosOperations {
@@ -156,6 +190,10 @@ impl IosOperations {
             Route::Health => self.health(operation, request).await,
             Route::HostReadiness => self.host_readiness(operation, request).await,
             Route::Made => self.made(operation, request).await,
+            Route::Crashes => self.crashes(operation, request).await,
+            Route::CrashDeletion => self.crash_deletion(operation, request).await,
+            Route::CaptureDeletion => self.capture_deletion(operation, request).await,
+            Route::Settings => self.settings(operation, request).await,
             Route::AppleFallback => match self.own(operation, request.clone()).await {
                 Err(OperationFailure::Trail(error)) if error.code == TrailErrorCode::CapabilityUnavailable => {
                     self.forward(operation, &request).await
@@ -236,6 +274,155 @@ impl IosOperations {
             }
             Err(_) => own,
         }
+    }
+
+    /// The crashes of one device are of whoever drives it; the whole collection is out of both.
+    async fn crashes(&self, operation: &'static ContractOperation, request: OperationRequest) -> OperationResult {
+        let Ok(asked) = serde_json::from_slice::<api::CrashListRequest>(&request.body) else {
+            return self.own(operation, request).await;
+        };
+        if let Some(selector) = &asked.device_id {
+            return match self.ios_device(selector).await? {
+                Some(device_id) => {
+                    let asked = api::CrashListRequest { device_id: Some(device_id), ..asked };
+                    self.forward(operation, &with_body(&request, &asked)?).await
+                }
+                None => self.own(operation, request).await,
+            };
+        }
+        let (own, ios) = tokio::join!(self.own(operation, request.clone()), self.asked(operation, &request));
+        let own = own?;
+        let Some(ios) = ios else { return Ok(own) };
+        let (own, reply) = read(own)?;
+        written(&trail_ios::crash_list(own, ios, asked.limit), reply)
+    }
+
+    async fn crash_deletion(
+        &self,
+        operation: &'static ContractOperation,
+        request: OperationRequest,
+    ) -> OperationResult {
+        match serde_json::from_slice::<api::CrashDeleteRequest>(&request.body) {
+            Ok(api::CrashDeleteRequest { crash_ids: Some(crash_ids), filter: None }) => {
+                let mut ios = Vec::new();
+                let mut own = Vec::new();
+                for crash_id in crash_ids {
+                    let part = if self.knows("readCrash", json!({ "crashId": crash_id }), &request).await {
+                        &mut own
+                    } else {
+                        &mut ios
+                    };
+                    part.push(crash_id);
+                }
+                // An id nobody knows refuses the whole deletion, so the provider answers for its
+                // part before anything is deleted here.
+                if ios.is_empty() || !self.inventory.provider().is_running() {
+                    return self.own(operation, request).await;
+                }
+                let part = |crash_ids| api::CrashDeleteRequest { crash_ids: Some(crash_ids), filter: None };
+                let forwarded = self.forward(operation, &with_body(&request, &part(ios))?).await?;
+                if own.is_empty() || forwarded.status != 200 {
+                    return Ok(forwarded);
+                }
+                let own = self.own(operation, with_body(&request, &part(own))?).await?;
+                with_deleted(own, forwarded)
+            }
+            Ok(api::CrashDeleteRequest { crash_ids: None, filter: Some(filter) }) => {
+                if let Some(selector) = &filter.device_id {
+                    let Some(device_id) = self.ios_device(selector).await? else {
+                        return self.own(operation, request).await;
+                    };
+                    let filter = api::CrashFilter { device_id: Some(device_id), ..filter };
+                    let asked = api::CrashDeleteRequest { crash_ids: None, filter: Some(filter) };
+                    return self.forward(operation, &with_body(&request, &asked)?).await;
+                }
+                let own = self.own(operation, request.clone()).await?;
+                let ios: Option<api::CrashDeleteResponse> = self.asked(operation, &request).await;
+                let Some(ios) = ios else { return Ok(own) };
+                let (mut own, reply): (api::CrashDeleteResponse, _) = read(own)?;
+                own.deleted.extend(ios.deleted);
+                written(&own, reply)
+            }
+            _ => self.own(operation, request).await,
+        }
+    }
+
+    /// The gallery is one, but a video still recording is stopped only by the process that records
+    /// it: each deletes the Captures of its own devices.
+    async fn capture_deletion(
+        &self,
+        operation: &'static ContractOperation,
+        request: OperationRequest,
+    ) -> OperationResult {
+        let asked = serde_json::from_slice::<api::CaptureDeleteRequest>(&request.body);
+        let (Ok(asked), true) = (asked, self.inventory.provider().is_running()) else {
+            return self.own(operation, request).await;
+        };
+        let mut ios = Vec::new();
+        let mut own = Vec::new();
+        for capture_id in asked.capture_ids {
+            let part = if self.is_capture_of_ios(&capture_id, &request).await { &mut ios } else { &mut own };
+            part.push(capture_id);
+        }
+        if ios.is_empty() {
+            return self.own(operation, request).await;
+        }
+        let part = |capture_ids| api::CaptureDeleteRequest { capture_ids };
+        let forwarded = self.forward(operation, &with_body(&request, &part(ios))?).await?;
+        if own.is_empty() || forwarded.status != 200 {
+            return Ok(forwarded);
+        }
+        with_deleted(self.own(operation, with_body(&request, &part(own))?).await?, forwarded)
+    }
+
+    async fn is_capture_of_ios(&self, capture_id: &str, request: &OperationRequest) -> bool {
+        let Some(reply) = self.read_own("readCapture", json!({ "captureId": capture_id }), request).await else {
+            return false;
+        };
+        let Ok((answer, _)) = read::<api::CaptureResponse>(reply) else { return false };
+        answer.capture.device_id.is_some_and(|device_id| is_ios(&device_id))
+    }
+
+    /// Whether `operation_id` answers for `body` in this process.
+    async fn knows(&self, operation_id: &'static str, body: Value, request: &OperationRequest) -> bool {
+        self.read_own(operation_id, body, request).await.is_some()
+    }
+
+    async fn read_own(
+        &self,
+        operation_id: &'static str,
+        body: Value,
+        request: &OperationRequest,
+    ) -> Option<OperationReply> {
+        let work = self.own.serve(operation_id, with_body(request, &body).ok()?)?;
+        // Not known here is an answer, not a failure.
+        work.await.ok()
+    }
+
+    /// The change is made here; a provider that did not hear of it reads it when it next starts.
+    async fn settings(&self, operation: &'static ContractOperation, request: OperationRequest) -> OperationResult {
+        let own = self.own(operation, request.clone()).await?;
+        if self.inventory.provider().is_running() {
+            // Whatever went wrong is logged, and the answer is this process's either way.
+            let _: Option<Value> = self.asked(operation, &request).await;
+        }
+        Ok(own)
+    }
+
+    /// The canonical id when `selector` names an iOS device, listed or not: what it left behind
+    /// outlives it.
+    async fn ios_device(&self, selector: &str) -> TrailResult<Option<String>> {
+        let named = DeviceCatalog::session_default(selector)?.unwrap_or(selector);
+        let device_id = match DeviceId::parse(named) {
+            Ok(device_id) => device_id,
+            Err(_) => match self.select(selector, Selection::Started).await {
+                Err(error) if matches!(error.code, TrailErrorCode::DeviceNotFound | TrailErrorCode::DeviceNotReady) => {
+                    self.select(selector, Selection::Discovered).await?
+                }
+                selected => selected?,
+            },
+        };
+        Ok(is_ios(device_id.as_str()).then(|| device_id.as_str().to_owned()))
     }
 
     async fn devices(&self, operation: &'static ContractOperation, request: OperationRequest) -> OperationResult {
@@ -335,6 +522,25 @@ impl IosOperations {
         let answer = self.inventory.provider().forward(forwarded, &provider_call(request)).await?;
         Ok(reply(answer))
     }
+}
+
+fn with_body(request: &OperationRequest, body: &impl Serialize) -> Result<OperationRequest, OperationFailure> {
+    let body = serde_json::to_vec(body).map_err(|_| OperationFailure::RequestMismatch)?;
+    Ok(OperationRequest { body, ..request.clone() })
+}
+
+/// The deletion of this process with what the provider deleted.
+fn with_deleted(own: OperationReply, provider: OperationReply) -> OperationResult {
+    #[derive(serde::Deserialize)]
+    struct Deleted {
+        deleted: Vec<Value>,
+    }
+    let OperationBody::Bytes { data, .. } = &provider.body else { return Err(OperationFailure::ResponseMismatch) };
+    let provider: Deleted = serde_json::from_slice(data).map_err(|_| OperationFailure::ResponseMismatch)?;
+    let (mut own, reply): (Value, _) = read(own)?;
+    let deleted = own.get_mut("deleted").and_then(Value::as_array_mut).ok_or(OperationFailure::ResponseMismatch)?;
+    deleted.extend(provider.deleted);
+    written(&own, reply)
 }
 
 fn provider_call(request: &OperationRequest) -> IosProviderCall {

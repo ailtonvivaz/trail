@@ -13,6 +13,6 @@ mod topics;
 
 pub use configuration::IosProviderConfiguration;
 pub use inventory::IosInventory;
-pub use merge::{health, host_readiness, ios_devices, is_ios, merged_devices, session_list, sessions};
+pub use merge::{crash_list, health, host_readiness, ios_devices, is_ios, merged_devices, session_list, sessions};
 pub use provider::{IosProvider, IosProviderCall};
 pub use topics::{ContractTopic, TOPICS, contract_topic};

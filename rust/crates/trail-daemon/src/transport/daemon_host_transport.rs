@@ -9,7 +9,7 @@ use trail_daemon_application::DaemonApplication;
 use trail_daemon_operations::{OperationRequest, OperationResult, OperationTable};
 use trail_logging::Logger;
 
-use super::run_available_host_transport;
+use super::{ForeignChannels, run_available_host_transport};
 use crate::infrastructure::DaemonBearerToken;
 use crate::observations::DaemonObservationChannelContext;
 
@@ -24,6 +24,11 @@ pub fn not_served_error(operation: &str) -> TrailError {
 pub trait DaemonOperations: Send + Sync {
     /// The work of `operation_id` for `request`; `None` when this daemon does not serve it.
     fn serve(&self, operation_id: &str, request: OperationRequest) -> Option<BoxFuture<'static, OperationResult>>;
+
+    /// Where the channels of devices another process drives open, when there is one.
+    fn foreign_channels(&self) -> Option<Arc<dyn ForeignChannels>> {
+        None
+    }
 }
 
 impl DaemonOperations for OperationTable {

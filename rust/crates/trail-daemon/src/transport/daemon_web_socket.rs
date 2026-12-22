@@ -406,12 +406,37 @@ pub(super) struct WebSocketReader<S> {
     buffer: Vec<u8>,
     maximum_message_bytes: usize,
     writer: Arc<WebSocketWriter>,
+    /// What was read ahead and is still to be handed out.
+    peeked: Option<Result<Option<WebSocketMessage>, WebSocketError>>,
 }
 
 impl<S: AsyncRead + AsyncWrite + Send + 'static> WebSocketReader<S> {
+    /// The next message when it is text, left for [`Self::next_message`] like any other outcome.
+    pub(super) async fn peek_text(&mut self) -> Option<&str> {
+        if self.peeked.is_none() {
+            self.peeked = Some(self.read_message().await);
+        }
+        match &self.peeked {
+            Some(Ok(Some(WebSocketMessage::Text(text)))) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// Hands out `message` in place of the one read ahead.
+    pub(super) fn replace_peeked(&mut self, message: WebSocketMessage) {
+        self.peeked = Some(Ok(Some(message)));
+    }
+
     /// The next whole message; `None` once the client closed or the connection ended between
     /// messages.
     pub(super) async fn next_message(&mut self) -> Result<Option<WebSocketMessage>, WebSocketError> {
+        match self.peeked.take() {
+            Some(read) => read,
+            None => self.read_message().await,
+        }
+    }
+
+    async fn read_message(&mut self) -> Result<Option<WebSocketMessage>, WebSocketError> {
         let Some(first) = self.next_data_frame().await? else { return Ok(None) };
         let text = match first.opcode {
             TEXT => true,
@@ -519,7 +544,13 @@ impl<S: AsyncRead + AsyncWrite + Send + 'static> DaemonWebSocket<S> {
     pub(super) fn new(io: S, maximum_message_bytes: usize) -> Self {
         let (read, write) = tokio::io::split(io);
         let writer = WebSocketWriter::new::<WriteHalf<S>>(write);
-        let reader = WebSocketReader { io: read, buffer: Vec::new(), maximum_message_bytes, writer: writer.clone() };
+        let reader = WebSocketReader {
+            io: read,
+            buffer: Vec::new(),
+            maximum_message_bytes,
+            writer: writer.clone(),
+            peeked: None,
+        };
         Self { reader, writer }
     }
 }

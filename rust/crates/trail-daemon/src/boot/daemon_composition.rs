@@ -7,7 +7,9 @@ use std::sync::Arc;
 use trail_android::adb_device_tracker::AndroidAdbDeviceTracker;
 use trail_android::command::bind_mdns_intent;
 use trail_android::tooling::{HostEnvironment, HostToolOverrides};
-use trail_android_emulator::{AndroidEmulatorAdapter, AndroidEmulatorAdapterHost, AndroidEmulatorConfiguration};
+use trail_android_emulator::{
+    AndroidEmulatorAdapter, AndroidEmulatorAdapterHost, AndroidEmulatorConfiguration, AndroidFoldArtSources,
+};
 use trail_android_tools::AndroidEmulatorPlatform;
 use trail_base::{OwnedTask, SharedClock, TrailResult};
 use trail_daemon_application::{DaemonApplication, DaemonApplicationConfiguration};
@@ -27,6 +29,7 @@ use trail_session::SessionAdapter;
 use trail_tools::ToolProvider;
 use trail_videotoolbox::VideoToolboxH264EncoderFactory;
 
+use super::android_fold_model_source::AndroidFoldModelSource;
 use super::{DaemonBootResources, TrailDaemonConfiguration};
 use crate::ios::IosDevices;
 use crate::observations::{DaemonObservationChannelContext, ObservationHub, ObservationTopicRegistry};
@@ -106,6 +109,10 @@ impl DaemonComposition {
             data_directory.clone(),
             TrailPaths::new(data_directory).cache().join("device-frames"),
         );
+        application.device_model_source = Arc::new(AndroidFoldModelSource {
+            sources: AndroidFoldArtSources::process(data_directory),
+            cache_directory: TrailPaths::new(data_directory).cache().join("device-models"),
+        });
         application.stream_clock = clock;
         application.physical_device_preferences = physical_device_preferences;
         application.watch_stream_relay = Arc::new(ForeignWatchStreamRelay);

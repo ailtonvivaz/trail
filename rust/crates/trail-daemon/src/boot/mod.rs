@@ -1,5 +1,6 @@
 //! `traild` itself: configuration, the boot's files and the run from start to stop.
 
+mod android_fold_model_source;
 mod daemon_boot_resources;
 mod daemon_composition;
 mod trail_daemon_bootstrap;

@@ -3,7 +3,9 @@
 use std::sync::PoisonError;
 
 use trail_base::{DeviceId, EventStream, OnDrop, TrailResult};
-use trail_daemon_services::{DaemonDeviceFrameAsset, DaemonDeviceFrameResolution, DaemonDeviceModelChunk};
+use trail_daemon_services::{
+    DaemonDeviceFrameAsset, DaemonDeviceFrameResolution, DaemonDeviceModelChunk, DaemonDeviceModelResolution,
+};
 use trail_device::{DeviceShellFrameDiagnosis, DeviceShellFrameRepairResult};
 use trail_runtime::{
     ActionReceipt, ApplicationTarget, InputAction, InputActionRequest, PerceptionRequest, PerceptionSnapshot,
@@ -92,6 +94,15 @@ impl DaemonApplication {
     ) -> TrailResult<DaemonDeviceFrameAsset> {
         self.require_admission()?;
         self.device_frames.read_asset(device_id, revision, sha256)
+    }
+
+    pub async fn resolve_device_model(
+        &self,
+        device_id: &DeviceId,
+        owner: &SessionOwnerRequest,
+    ) -> TrailResult<DaemonDeviceModelResolution> {
+        self.require_admission()?;
+        self.runtime.resolve_device_model(device_id, owner, &self.device_models).await
     }
 
     /// Cache-only like the frame assets: reads the file the store resolved, never the Runtime.

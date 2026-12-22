@@ -32,14 +32,33 @@ pub(super) fn with_ios(own: &ObservationTopicRegistry, provider: &Arc<IosProvide
     let descriptors = own
         .all()
         .iter()
+        .filter(|descriptor| !OF_PROVIDER.contains(&descriptor.name.as_str()))
         .map(|descriptor| match (contract_topic(&descriptor.name), merge_of(&descriptor.name)) {
             (Some(topic), _) if topic.is_device => device_topic(topic, Some(descriptor.clone()), provider),
             (Some(topic), Some(merge)) => merged_topic(topic, descriptor.clone(), merge, provider),
             _ => descriptor.clone(),
         })
         .chain(of_provider.map(|topic| device_topic(topic, None, provider)))
+        .chain(OF_PROVIDER.iter().filter_map(|name| contract_topic(name)).map(|topic| provider_topic(topic, provider)))
         .collect();
     ObservationTopicRegistry::new(descriptors)
+}
+
+/// The topics about the whole host that only the provider has: the microphone of the simulators and
+/// the Mac's audio inputs.
+const OF_PROVIDER: [&str; 2] = ["microphoneDriver", "microphoneInputLevel"];
+
+fn provider_topic(topic: &'static ContractTopic, provider: &Arc<IosProvider>) -> ObservationTopicDescriptor {
+    let provider = provider.clone();
+    ObservationTopicDescriptor {
+        name: topic.name.to_owned(),
+        topic_class: ObservationTopicClass::State,
+        scope: ObservationTopicScope::Global,
+        make_feed: Arc::new(move |key, _| {
+            let feed = ProviderFeed { provider: provider.clone(), topic: topic.name, key };
+            Box::pin(async move { Ok(Arc::new(feed) as Arc<dyn ObservationFeed>) })
+        }),
+    }
 }
 
 fn device_topic(
@@ -65,7 +84,7 @@ fn device_topic(
     }
 }
 
-/// A topic of an iOS device, value by value as the provider sends it.
+/// A topic of the provider, value by value as the provider sends it.
 struct ProviderFeed {
     provider: Arc<IosProvider>,
     topic: &'static str,

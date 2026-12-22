@@ -11,6 +11,8 @@ pub struct IosProviderConfiguration {
     pub data_directory: PathBuf,
     /// The one Capture gallery, which the provider shares.
     pub captures: PathBuf,
+    /// Where the daemon keeps the settings that hold for iOS devices too.
+    pub settings: PathBuf,
 }
 
 impl IosProviderConfiguration {
@@ -45,6 +47,7 @@ impl IosProviderConfiguration {
             executable,
             data_directory: data_directory.join("ios-provider"),
             captures: TrailPaths::new(data_directory).captures(),
+            settings: data_directory.to_path_buf(),
         }
     }
 }

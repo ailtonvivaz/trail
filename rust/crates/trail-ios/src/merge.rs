@@ -96,6 +96,19 @@ pub fn session_list(mut own: api::SessionListResponse, provider: api::SessionLis
     own
 }
 
+/// The crashes of both, newest first, at most `limit` of them (50 without one).
+pub fn crash_list(
+    mut own: api::CrashListResponse,
+    provider: api::CrashListResponse,
+    limit: Option<i64>,
+) -> api::CrashListResponse {
+    own.crashes.extend(provider.crashes.into_iter().filter(|crash| is_ios(&crash.device_id)));
+    // Both write their dates in one format, which sorts as text.
+    own.crashes.sort_by(|left, right| right.occurred_at.cmp(&left.occurred_at));
+    own.crashes.truncate(limit.and_then(|limit| usize::try_from(limit).ok()).unwrap_or(50));
+    own
+}
+
 pub fn health(mut own: api::HealthResponse, provider: api::HealthResponse) -> api::HealthResponse {
     own.adapters.extend(provider.adapters.into_iter().filter(|adapter| adapter.adapter_id.starts_with("ios")));
     own.adapters.sort_by(|left, right| left.adapter_id.cmp(&right.adapter_id));

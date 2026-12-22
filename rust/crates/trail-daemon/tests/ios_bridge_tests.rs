@@ -327,6 +327,21 @@ async fn what_only_reads_the_daemon_never_starts_the_provider() {
 }
 
 #[tokio::test]
+async fn a_setting_for_every_device_reaches_a_provider_that_is_up() {
+    let daemon = Daemon::start().await;
+    let file = daemon.provider.home.path().join("capture-settings.json");
+    daemon.call("changeCaptureSettings", json!({ "recordsDeviceSound": true })).await.unwrap();
+    assert!(!file.exists());
+    assert_eq!(daemon.starts(), 0, "a setting alone starts nothing");
+
+    daemon.probe(SIMULATOR).await;
+    let (_, settings) = daemon.call("changeCaptureSettings", json!({ "soundReminderSuppressed": true })).await.unwrap();
+    assert_eq!(settings["recordsDeviceSound"], true, "the answer is this daemon's");
+    let shared: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    assert_eq!(shared["soundReminderSuppressed"], true);
+}
+
+#[tokio::test]
 async fn a_provider_that_does_not_start_leaves_the_emulator_working() {
     let daemon = Daemon::with_provider(true).await;
     let (status, list) = daemon.call("listDevices", Value::Null).await.unwrap();
