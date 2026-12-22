@@ -131,7 +131,8 @@ impl AndroidScreenReaderConnection for AndroidEmulatorSessionConnection {
         }
         if !shortcut.modifiers.contains(&"Meta") {
             let modifiers = shortcut.modifiers.iter().map(|modifier| (*modifier).to_owned()).collect();
-            return self.screen_reader_input_driver()?.chord(modifiers, shortcut.key.to_owned()).await;
+            let (driver, key) = (self.screen_reader_input_driver()?, shortcut.key.to_owned());
+            return self.run_input_to_completion(async move { driver.chord(modifiers, key).await }).await;
         }
         // The emulator's qwerty2 layout omits Meta. Sending that chord through its keyboard can
         // deliver a bare arrow or space to the app. Never retry a failed HID report.
@@ -159,15 +160,21 @@ impl AndroidScreenReaderConnection for AndroidEmulatorSessionConnection {
     async fn talkback_move_cursor(&self, point: NormalizedPoint) -> TrailResult<AndroidTalkBackCursorMove> {
         // The Emulator's own input passes TalkBack's touch exploration: a finger is what a person
         // does.
-        self.screen_reader_input_driver()?.perform(PhysicalInputAction::Tap { point }).await?;
+        let driver = self.screen_reader_input_driver()?;
+        self.run_input_to_completion(async move { driver.perform(PhysicalInputAction::Tap { point }).await }).await?;
         Ok(AndroidTalkBackCursorMove::Finger)
     }
 
     async fn talkback_two_finger_swipe(&self, from: NormalizedPoint, to: NormalizedPoint) -> TrailResult<()> {
-        self.screen_reader_input_driver()?.two_finger_swipe(from, to, 300_000_000).await
+        let driver = self.screen_reader_input_driver()?;
+        self.run_input_to_completion(async move { driver.two_finger_swipe(from, to, 300_000_000).await }).await
     }
 
     async fn send_system_back(&self) -> TrailResult<()> {
-        self.screen_reader_input_driver()?.perform(PhysicalInputAction::Back { best_effort: false }).await
+        let driver = self.screen_reader_input_driver()?;
+        self.run_input_to_completion(
+            async move { driver.perform(PhysicalInputAction::Back { best_effort: false }).await },
+        )
+        .await
     }
 }

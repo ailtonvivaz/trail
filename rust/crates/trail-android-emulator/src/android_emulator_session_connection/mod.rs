@@ -3,6 +3,8 @@
 mod element_observation;
 mod microphone;
 mod screen_reader;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -39,21 +41,26 @@ use trail_base::{
     TrailError, TrailErrorCode, TrailResult, capability_of, event_stream, run_to_completion,
 };
 use trail_device::{
-    DeviceFoldChangeObserving, DeviceFoldChangeRequest, DeviceFoldConnection, DeviceFoldDrive, DeviceFoldState,
-    DeviceLockConnection, DeviceLockErrors, DeviceLockState, DeviceOrientationConnection, DeviceRestartErrors,
-    DeviceRestartInSessionConnection, DeviceRestartResult, HeldOrientation, ProtectedScreen, ProtectedScreenConnection,
+    ApplicationInventoryChangeObserving, DeviceFoldChangeObserving, DeviceFoldChangeRequest, DeviceFoldConnection,
+    DeviceFoldDrive, DeviceFoldState, DeviceLocationChangeObserving, DeviceLockConnection, DeviceLockErrors,
+    DeviceLockState, DeviceOrientationConnection, DeviceRestartErrors, DeviceRestartInSessionConnection,
+    DeviceRestartResult, DeviceScreenReaderSpeechChangeObserving, HeldOrientation, ProtectedScreen,
+    ProtectedScreenConnection, RegionalSettingsChangeObserving, RuntimePermissionChangeObserving,
+    ScreenContentChangeObserving, ScreenGeometryChangeObserving, SystemSettingsChangeObserving,
 };
 use trail_logging::LogValue;
 use trail_runtime::{
-    ApplicationContextObservation, DevicePhysicalOrientation, DeviceSessionConnection, ElementGrounding,
-    HardwareButton, HardwareButtonPhase, InputConnection, InteractivePointerContact, InteractivePointerEvent,
-    InteractivePointerPhase, NormalizedPoint, PerceptionOutputConnection, PerceptionRequest, PerformedTouch,
-    PhysicalInputAction, PlatformActionResult, PlatformInputAction, PlatformInputActionRequest,
-    PlatformPerceptionObservation, PlatformScreenshot, PlatformVisualObservationSubscription, ScreenGeometry,
-    ScreenOutputConnection, SessionTeardownReport, VisualOutputConnection,
+    ApplicationContextObservation, DeviceFrameOutputConnection, DevicePhysicalOrientation, DeviceSessionConnection,
+    ElementGrounding, HardwareButton, HardwareButtonPhase, InputConnection, InteractivePointerContact,
+    InteractivePointerEvent, InteractivePointerPhase, NormalizedPoint, PerceptionOutputConnection, PerceptionRequest,
+    PerformedTouch, PhysicalInputAction, PlatformActionResult, PlatformDeviceFrame, PlatformInputAction,
+    PlatformInputActionRequest, PlatformPerceptionObservation, PlatformScreenshot,
+    PlatformVisualObservationSubscription, ScreenGeometry, ScreenOutputConnection, SessionTeardownReport,
+    VisualOutputConnection,
 };
 use trail_stream::{PlatformScreenStreamSubscription, ScreenStreamOutputConnection};
 
+use crate::android_device_frame_resolver::{AndroidAVDDeviceFrameResolver, AndroidDeviceFrameResolving};
 use crate::android_emulator_input_driver::{
     AndroidEmulatorInputDriver, AndroidEmulatorInputFactory, AndroidEmulatorInputLayout,
     AndroidEmulatorInputLayoutReader,
@@ -110,6 +117,8 @@ pub struct AndroidEmulatorSessionConnectionParts {
     pub adb_path: PathBuf,
     pub serial: String,
     pub screenshot_deadline_nanoseconds: u64,
+    /// Reads the AVD's skin for the device frame, apart from the media pipeline.
+    pub device_frame_resolver: Arc<dyn AndroidDeviceFrameResolving>,
     pub avd_name: String,
     pub stream_hub: Option<Arc<dyn AndroidScreenStreamHubbing>>,
     pub synchronization_gate: AndroidSynchronizationObservationGate,
@@ -165,6 +174,7 @@ impl AndroidEmulatorSessionConnectionParts {
             adb_path,
             serial,
             screenshot_deadline_nanoseconds,
+            device_frame_resolver: Arc::new(AndroidAVDDeviceFrameResolver::default()),
             avd_name: "unknown".to_owned(),
             stream_hub: None,
             synchronization_gate: AndroidSynchronizationObservationGate::new(),
@@ -236,7 +246,7 @@ pub struct AndroidEmulatorSessionConnection {
     adb_path: PathBuf,
     serial: String,
     screenshot_deadline_nanoseconds: u64,
-    #[allow(dead_code, reason = "names the AVD the device frame is resolved for")]
+    device_frame_resolver: Arc<dyn AndroidDeviceFrameResolving>,
     avd_name: String,
     clock: SharedClock,
     stream_hub: Option<Arc<dyn AndroidScreenStreamHubbing>>,
@@ -262,6 +272,20 @@ impl Drop for Admission<'_> {
     }
 }
 
+/// An admission that moves into work which runs on after its caller is gone (a capture the
+/// Runner has started, input that always ends, a sensor put back): the Session's teardown waits
+/// for that work as for any admitted operation.
+struct OwnedAdmission(Weak<AndroidEmulatorSessionConnection>);
+
+impl Drop for OwnedAdmission {
+    fn drop(&mut self) {
+        // A connection already gone has no teardown left waiting.
+        if let Some(connection) = self.0.upgrade() {
+            connection.finish_operation();
+        }
+    }
+}
+
 impl AndroidEmulatorSessionConnection {
     const INPUT_LAYOUT_LIFETIME_NANOSECONDS: u64 = 1_000_000_000;
     const SCREEN_READER_STATE_LIFETIME_NANOSECONDS: u64 = 1_000_000_000;
@@ -275,6 +299,7 @@ impl AndroidEmulatorSessionConnection {
             adb_path: parts.adb_path,
             serial: parts.serial,
             screenshot_deadline_nanoseconds: parts.screenshot_deadline_nanoseconds,
+            device_frame_resolver: parts.device_frame_resolver,
             avd_name: parts.avd_name,
             clock: parts.clock,
             stream_hub: parts.stream_hub,
@@ -319,12 +344,45 @@ impl AndroidEmulatorSessionConnection {
     // Admission
 
     fn admit_operation(&self) -> TrailResult<Admission<'_>> {
+        self.count_admission()?;
+        Ok(Admission(self))
+    }
+
+    /// An admission the operation's detached part takes with it.
+    fn admit_owned_operation(&self) -> TrailResult<OwnedAdmission> {
+        self.count_admission()?;
+        Ok(OwnedAdmission(self.this.clone()))
+    }
+
+    /// One more admission for work an admitted operation hands to a task of its own. The caller's
+    /// admission is still held, so the teardown's drain cannot have finished: no closing check,
+    /// and the operation already admitted is never refused halfway.
+    fn extend_admission(&self) -> OwnedAdmission {
+        self.state().active_operation_count += 1;
+        OwnedAdmission(self.this.clone())
+    }
+
+    fn count_admission(&self) -> TrailResult<()> {
         let mut state = self.state();
         if state.is_closing {
             return Err(Self::shutting_down());
         }
         state.active_operation_count += 1;
-        Ok(Admission(self))
+        Ok(())
+    }
+
+    /// Emulator input that always ends, even when its caller is gone, holding an admission of
+    /// its own until the last step: the teardown never closes the Emulator connection under it.
+    async fn run_input_to_completion<T: Send + 'static>(
+        &self,
+        steps: impl Future<Output = TrailResult<T>> + Send + 'static,
+    ) -> TrailResult<T> {
+        let admission = self.extend_admission();
+        run_to_completion(async move {
+            let _admission = admission;
+            steps.await
+        })
+        .await
     }
 
     fn finish_operation(&self) {
@@ -538,12 +596,17 @@ impl AndroidEmulatorSessionConnection {
         &self,
         request: &PerceptionRequest,
     ) -> TrailResult<PlatformPerceptionObservation> {
-        let _admission = self.admit_operation()?;
+        // The admission goes with the capture: once the Runner has it, a caller that leaves does
+        // not end it, and the teardown waits until the Runner returns.
+        let admission = self.admit_owned_operation()?;
         let connection = self.runner("perception")?;
         let request = request.clone();
         let mut observation = self
             .synchronization_gate
-            .with_observation(async move { connection.capture_perception(request).await })
+            .with_observation(async move {
+                let _admission = admission;
+                connection.capture_perception(request).await
+            })
             .await?;
         if self.fold.is_none() {
             return Ok(observation);
@@ -605,11 +668,14 @@ impl AndroidEmulatorSessionConnection {
         maximum_node_count: i64,
         maximum_depth: i64,
     ) -> TrailResult<AndroidRunnerAccessibilitySnapshot> {
-        let _admission = self.admit_operation()?;
+        let admission = self.admit_owned_operation()?;
         let tools = self.runner_tool::<dyn AndroidRunnerAccessibilityToolsConnection>("accessibility")?;
         let mut snapshot = self
             .synchronization_gate
-            .with_observation(async move { tools.capture_accessibility_tree(maximum_node_count, maximum_depth).await })
+            .with_observation(async move {
+                let _admission = admission;
+                tools.capture_accessibility_tree(maximum_node_count, maximum_depth).await
+            })
             .await?;
         if self.fold.is_none() {
             return Ok(snapshot);
@@ -624,13 +690,14 @@ impl AndroidEmulatorSessionConnection {
         maximum_node_count: i64,
         maximum_depth: i64,
     ) -> TrailResult<AndroidRunnerAccessibilityHitTest> {
-        let _admission = self.admit_operation()?;
+        let admission = self.admit_owned_operation()?;
         let tools = self.runner_tool::<dyn AndroidRunnerAccessibilityToolsConnection>("accessibility")?;
         let mut hit = self
             .synchronization_gate
-            .with_observation(
-                async move { tools.hit_test_accessibility(point, maximum_node_count, maximum_depth).await },
-            )
+            .with_observation(async move {
+                let _admission = admission;
+                tools.hit_test_accessibility(point, maximum_node_count, maximum_depth).await
+            })
             .await?;
         if self.fold.is_none() {
             return Ok(hit);
@@ -711,7 +778,9 @@ impl AndroidEmulatorSessionConnection {
                 return Err(TrailError::device_restarting("input"));
             }
             let started = self.clock.now();
-            let touches = self.locked_input_driver()?.multi_touch(gesture.clone()).await?;
+            let driver = self.locked_input_driver()?;
+            let gesture = gesture.clone();
+            let touches = self.run_input_to_completion(async move { driver.multi_touch(gesture).await }).await?;
             return Ok(PlatformActionResult {
                 resolution: None,
                 resolution_nanoseconds: 0,
@@ -730,9 +799,12 @@ impl AndroidEmulatorSessionConnection {
                             &reader.request.action
                     {
                         let started = self.clock.now();
-                        self.screen_reader_input_driver()?
-                            .two_finger_swipe(*from, *to, duration.milliseconds.wrapping_mul(1_000_000))
-                            .await?;
+                        let driver = self.screen_reader_input_driver()?;
+                        let (from, to, nanoseconds) = (*from, *to, duration.milliseconds.wrapping_mul(1_000_000));
+                        self.run_input_to_completion(
+                            async move { driver.two_finger_swipe(from, to, nanoseconds).await },
+                        )
+                        .await?;
                         return Ok(PlatformActionResult {
                             resolution: None,
                             resolution_nanoseconds: 0,
@@ -935,7 +1007,9 @@ impl AndroidEmulatorSessionConnection {
             return Err(self.locked_error("elementInput"));
         };
         let started = self.clock.now();
-        self.locked_input_driver()?.perform(action.clone()).await?;
+        let driver = self.locked_input_driver()?;
+        let steps = action.clone();
+        self.run_input_to_completion(async move { driver.perform(steps).await }).await?;
         // The touch it made, for an element action routed here (the screen reader's finger): the
         // Runtime shows and records it.
         Ok(PlatformActionResult {
@@ -1108,11 +1182,15 @@ impl AndroidEmulatorSessionConnection {
         // Shake around the way the device is held, and put it back that way: a shake must not
         // turn a device held in landscape upright.
         let held = self.held_gravity().await;
+        // The teardown waits until the sensor is back, however the caller ends.
+        let admission = Arc::new(self.extend_admission());
         let restore = {
             let (control, serial, action_id) = (control.clone(), self.serial.clone(), action_id.to_owned());
             move || {
                 let (control, serial, action_id) = (control.clone(), serial.clone(), action_id.clone());
+                let admission = admission.clone();
                 async move {
+                    let _admission = admission;
                     if let Err(error) =
                         control.set_sensor(AndroidEmulatorSensor::Acceleration, held.acceleration()).await
                     {
@@ -1475,69 +1553,6 @@ impl AndroidEmulatorSessionConnection {
         stream
     }
 
-    /// The Runner's accessibility-event push (`runner.ui.changed`). Long-lived, so it is not an
-    /// admitted operation; it ends with this Runner generation (a reboot, or a lock that replaces
-    /// the Runner), and the observer opens it again.
-    pub async fn screen_content_changes(&self) -> TrailResult<EventStream<()>> {
-        self.runner_pushes(AndroidRunnerPush::UiChanged, "screen changes").await
-    }
-
-    /// The Runner's screen change push (a turn, from Trail, the Emulator's window or the guest's
-    /// auto-rotate, relayouts every window, which raises the accessibility events it forwards)
-    /// and, on a foldable, the fold controller's posture signal (the inner or outer panel). Ends
-    /// with the Runner's push (this Runner generation), so the observer opens it again.
-    pub async fn screen_geometry_changes(&self) -> TrailResult<EventStream<()>> {
-        let screen = self.screen_content_changes().await?;
-        let Some(fold) = &self.fold else { return Ok(screen) };
-        match fold.changes() {
-            Ok(posture) => Ok(AndroidChangeSignals::merged(vec![screen, posture])),
-            Err(error) => {
-                // The Runner push still signals the turn; only a posture change waits for the
-                // safety read.
-                DISPLAY.debug("android_screen_geometry_fold_signal_unavailable", &[("error", LogValue::error(&error))]);
-                Ok(screen)
-            }
-        }
-    }
-
-    /// The Runner's `PackageManager` permission listener push (`runner.permissions.changed`); it
-    /// ends with this Runner generation and the observer opens it again.
-    pub async fn runtime_permission_changes(&self) -> TrailResult<EventStream<()>> {
-        self.runner_pushes(AndroidRunnerPush::PermissionsChanged, "permission changes").await
-    }
-
-    /// The Runner's package broadcast push (`runner.packages.changed`); it ends with this Runner
-    /// generation and the observer opens it again.
-    pub async fn application_inventory_changes(&self) -> TrailResult<EventStream<()>> {
-        self.runner_pushes(AndroidRunnerPush::PackagesChanged, "application changes").await
-    }
-
-    /// The Runner's locale, time zone and time broadcast push (`runner.regional.changed`); it ends
-    /// with this Runner generation and the observer opens it again.
-    pub async fn regional_settings_changes(&self) -> TrailResult<EventStream<()>> {
-        self.runner_pushes(AndroidRunnerPush::RegionalChanged, "regional changes").await
-    }
-
-    /// The Runner's accessibility, display and screen reader settings push
-    /// (`runner.settings.changed`); it ends with this Runner generation and the observer opens it
-    /// again. A Runner without it fails the subscribe: the topics keep their safety read.
-    pub async fn system_settings_changes(&self) -> TrailResult<EventStream<()>> {
-        self.runner_pushes(AndroidRunnerPush::SettingsChanged, "settings changes").await
-    }
-
-    /// The Runner's GPS fix push (`runner.location.changed`): Extended Controls, `adb emu geo fix`
-    /// or a route moved the fix. The Emulator's gRPC has no GPS stream.
-    pub async fn device_location_changes(&self) -> TrailResult<EventStream<()>> {
-        self.runner_pushes_or_ready(AndroidRunnerPush::LocationChanged, "location changes").await
-    }
-
-    /// The Runner's speech journal push (`runner.screen-reader.changed`): TalkBack spoke, an app
-    /// announced, a live region or the reader's focus moved. Ends with the Runner generation;
-    /// while the Runner is down, ends when it is back.
-    pub async fn screen_reader_speech_changes(&self) -> TrailResult<EventStream<()>> {
-        self.runner_pushes_or_ready(AndroidRunnerPush::ScreenReaderChanged, "screen reader speech").await
-    }
-
     /// The fold controller's change signal (Emulator posture notifications and this Session's own
     /// changes). Long-lived, so it is not an admitted operation; it ends when the controller
     /// closes with the Session.
@@ -1685,6 +1700,7 @@ impl Capabilities for AndroidEmulatorSessionConnection {
             .offer::<dyn ApplicationConnection>(|| self.clone())
             .offer::<dyn ApplicationContextConnection>(|| self.clone())
             .offer::<dyn ScreenOutputConnection>(|| self.clone())
+            .offer::<dyn DeviceFrameOutputConnection>(|| self.clone())
             .offer::<dyn PerceptionOutputConnection>(|| self.clone())
             .offer::<dyn InputConnection>(|| self.clone())
             .offer::<dyn ScreenStreamOutputConnection>(|| self.clone())
@@ -1696,10 +1712,31 @@ impl Capabilities for AndroidEmulatorSessionConnection {
             .offer::<dyn DeviceOrientationConnection>(|| self.clone())
             .offer::<dyn DeviceFoldConnection>(|| self.clone())
             .offer::<dyn DeviceFoldChangeObserving>(|| self.clone())
+            .offer::<dyn ScreenContentChangeObserving>(|| self.clone())
+            .offer::<dyn ScreenGeometryChangeObserving>(|| self.clone())
+            .offer::<dyn RuntimePermissionChangeObserving>(|| self.clone())
+            .offer::<dyn ApplicationInventoryChangeObserving>(|| self.clone())
+            .offer::<dyn RegionalSettingsChangeObserving>(|| self.clone())
+            .offer::<dyn SystemSettingsChangeObserving>(|| self.clone())
+            .offer::<dyn DeviceLocationChangeObserving>(|| self.clone())
+            .offer::<dyn DeviceScreenReaderSpeechChangeObserving>(|| self.clone())
             .offer::<dyn DeviceLockConnection>(|| self.clone())
             .offer::<dyn ProtectedScreenConnection>(|| self.clone())
             .offer::<dyn DeviceRestartInSessionConnection>(|| self.clone());
         self.offer_extension_capabilities(request);
+    }
+}
+
+#[async_trait]
+impl DeviceFrameOutputConnection for AndroidEmulatorSessionConnection {
+    /// Resolve frame art from the AVD skin independently of the media pipeline. The geometry is
+    /// read from the same authenticated Runner connection as the stream, so the frame response
+    /// cannot claim a stale orientation/epoch after a device rotation.
+    async fn resolve_device_frame(&self) -> TrailResult<Option<PlatformDeviceFrame>> {
+        let _admission = self.admit_operation()?;
+        // The shell is drawn with the interface unturned; the client turns the picture into it.
+        let geometry = single_display::natural(&self.current_geometry().await?)?;
+        Ok(self.device_frame_resolver.resolve_device_frame(&self.avd_name, &geometry).await)
     }
 }
 
@@ -1912,6 +1949,93 @@ impl DeviceFoldConnection for AndroidEmulatorSessionConnection {
     async fn drive_fold(&self, drive: DeviceFoldDrive) -> TrailResult<()> {
         let _admission = self.admit_operation()?;
         self.require_fold()?.drive(drive).await
+    }
+}
+
+#[async_trait]
+impl ScreenContentChangeObserving for AndroidEmulatorSessionConnection {
+    /// The Runner's accessibility-event push (`runner.ui.changed`). Long-lived, so it is not an
+    /// admitted operation; it ends with this Runner generation (a reboot, or a lock that replaces
+    /// the Runner), and the observer opens it again.
+    async fn screen_content_changes(&self) -> TrailResult<EventStream<()>> {
+        self.runner_pushes(AndroidRunnerPush::UiChanged, "screen changes").await
+    }
+}
+
+#[async_trait]
+impl ScreenGeometryChangeObserving for AndroidEmulatorSessionConnection {
+    /// The Runner's screen change push (a turn, from Trail, the Emulator's window or the guest's
+    /// auto-rotate, relayouts every window, which raises the accessibility events it forwards)
+    /// and, on a foldable, the fold controller's posture signal (the inner or outer panel). Ends
+    /// with the Runner's push (this Runner generation), so the observer opens it again.
+    async fn screen_geometry_changes(&self) -> TrailResult<EventStream<()>> {
+        let screen = self.screen_content_changes().await?;
+        let Some(fold) = &self.fold else { return Ok(screen) };
+        match fold.changes() {
+            Ok(posture) => Ok(AndroidChangeSignals::merged(vec![screen, posture])),
+            Err(error) => {
+                // The Runner push still signals the turn; only a posture change waits for the
+                // safety read.
+                DISPLAY.debug("android_screen_geometry_fold_signal_unavailable", &[("error", LogValue::error(&error))]);
+                Ok(screen)
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl RuntimePermissionChangeObserving for AndroidEmulatorSessionConnection {
+    /// The Runner's `PackageManager` permission listener push (`runner.permissions.changed`); it
+    /// ends with this Runner generation and the observer opens it again.
+    async fn runtime_permission_changes(&self) -> TrailResult<EventStream<()>> {
+        self.runner_pushes(AndroidRunnerPush::PermissionsChanged, "permission changes").await
+    }
+}
+
+#[async_trait]
+impl ApplicationInventoryChangeObserving for AndroidEmulatorSessionConnection {
+    /// The Runner's package broadcast push (`runner.packages.changed`); it ends with this Runner
+    /// generation and the observer opens it again.
+    async fn application_inventory_changes(&self) -> TrailResult<EventStream<()>> {
+        self.runner_pushes(AndroidRunnerPush::PackagesChanged, "application changes").await
+    }
+}
+
+#[async_trait]
+impl RegionalSettingsChangeObserving for AndroidEmulatorSessionConnection {
+    /// The Runner's locale, time zone and time broadcast push (`runner.regional.changed`); it ends
+    /// with this Runner generation and the observer opens it again.
+    async fn regional_settings_changes(&self) -> TrailResult<EventStream<()>> {
+        self.runner_pushes(AndroidRunnerPush::RegionalChanged, "regional changes").await
+    }
+}
+
+#[async_trait]
+impl SystemSettingsChangeObserving for AndroidEmulatorSessionConnection {
+    /// The Runner's accessibility, display and screen reader settings push
+    /// (`runner.settings.changed`); it ends with this Runner generation and the observer opens it
+    /// again. A Runner without it fails the subscribe: the topics keep their safety read.
+    async fn system_settings_changes(&self) -> TrailResult<EventStream<()>> {
+        self.runner_pushes(AndroidRunnerPush::SettingsChanged, "settings changes").await
+    }
+}
+
+#[async_trait]
+impl DeviceLocationChangeObserving for AndroidEmulatorSessionConnection {
+    /// The Runner's GPS fix push (`runner.location.changed`): Extended Controls, `adb emu geo fix`
+    /// or a route moved the fix. The Emulator's gRPC has no GPS stream.
+    async fn device_location_changes(&self) -> TrailResult<EventStream<()>> {
+        self.runner_pushes_or_ready(AndroidRunnerPush::LocationChanged, "location changes").await
+    }
+}
+
+#[async_trait]
+impl DeviceScreenReaderSpeechChangeObserving for AndroidEmulatorSessionConnection {
+    /// The Runner's speech journal push (`runner.screen-reader.changed`): TalkBack spoke, an app
+    /// announced, a live region or the reader's focus moved. Ends with the Runner generation;
+    /// while the Runner is down, ends when it is back.
+    async fn screen_reader_speech_changes(&self) -> TrailResult<EventStream<()>> {
+        self.runner_pushes_or_ready(AndroidRunnerPush::ScreenReaderChanged, "screen reader speech").await
     }
 }
 

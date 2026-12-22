@@ -2,7 +2,7 @@
 //! Session.
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
@@ -13,7 +13,7 @@ use trail_android::command::{
 };
 use trail_android::emulator::discovery::EmulatorDiscovery;
 use trail_android::emulator::resolver::EmulatorInstanceResolver;
-use trail_android::log::{DEVICE as LOG, SCREEN_READER};
+use trail_android::log::{DEVICE as LOG, DEVICE_FRAME, SCREEN_READER};
 use trail_android::tooling::{
     HostEnvironment, HostToolOverrides, HostToolResolution, HostToolResolver, HostToolSource, LocalHostToolFileSystem,
 };
@@ -41,22 +41,27 @@ use trail_android_stream::{
     AndroidScreenStreamHub, AndroidScreenStreamHubbing, H264EncoderFactory, UnavailableH264EncoderFactory,
 };
 use trail_base::{
-    Capabilities, ContinuousRuntimeClock, DeviceId, DeviceNamespace, DevicePlatform, OnDrop, OwnedTask, SharedClock,
-    TrailError, TrailErrorCode, TrailResult, monotonic_deadline,
+    Capabilities, CapabilityRequest, ContinuousRuntimeClock, DeviceId, DeviceNamespace, DevicePlatform, EventStream,
+    OnDrop, OwnedTask, SharedClock, TrailError, TrailErrorCode, TrailResult, monotonic_deadline,
 };
 use trail_device::{
     DeviceDeleteResult, DeviceDescriptor, DeviceDiscoveryProvider, DeviceObservedState, DeviceRestartResult,
+    DeviceShellArtProviding, DeviceShellFrameDiagnosis, DeviceShellFrameRepairResult, DeviceShellFrameRepairing,
     DeviceStartResult, DeviceStopResult, DiagnosticField, HostPlatformConfiguration, HostPlatformSetup,
     HostPlatformSetupReason, HostReadinessEvidence, HostReadinessProbe, HostToolchainEvidence, SafeDiagnostic,
 };
 use trail_logging::LogValue;
 use trail_runtime::{
-    CleanupFailure, DeviceSessionConnection, GenerationToken, SessionReadiness, SessionSetupFailure,
-    SessionTeardownReport,
+    CleanupFailure, DeviceSessionConnection, DeviceShellFrameProvider, GenerationToken, PlatformDeviceFrame,
+    SessionReadiness, SessionSetupFailure, SessionTeardownReport,
 };
 use trail_session::{RuntimePolicy, SessionAdapter};
 
 use crate::AndroidAVDHome;
+use crate::android_avd_skin_inspector::{AndroidAVDSkinInspector, AndroidAVDSkinInspectorOptions};
+use crate::android_device_frame_resolver::{
+    AndroidAVDDeviceFrameResolver, AndroidAVDDeviceFrameResolverOptions, AndroidDeviceFrameResolving,
+};
 use crate::android_emulator_configuration::AndroidEmulatorConfiguration;
 use crate::android_emulator_launcher::{
     AndroidEmulatorBootMode, AndroidEmulatorLaunching, AndroidEmulatorQuickbootSnapshot, LocalAndroidEmulatorLauncher,
@@ -69,6 +74,7 @@ use crate::android_emulator_session_emulator_connection::{
     emulator_control_endpoint,
 };
 use crate::command_failure::{command_failure, display_read_error};
+use crate::device_art::{AndroidDeviceArtManifest, AndroidDeviceArtStore, GitilesDeviceArtFetcher};
 use crate::fold::{AndroidADBFoldGuestReader, AndroidFoldLayoutProbe, AndroidHostFoldController};
 use crate::text::{lines, trim_horizontal};
 
@@ -123,9 +129,17 @@ pub struct AndroidEmulatorAdapterParts {
     pub process_supervisor: Arc<AndroidRunnerProcessSupervisor>,
     pub session_opener: Arc<dyn AndroidRunnerSessionOpening>,
     pub screenshot_capturer: Arc<AndroidScreenshotCapturer>,
+    /// The AVD skin reader; by default one over this host's files and the adapter's art store.
+    pub device_frame_resolver: Option<Arc<dyn AndroidDeviceFrameResolving>>,
+    /// The skin diagnosis and repair; by default one over this host's files and the adapter's art
+    /// store.
+    pub skin_inspector: Option<AndroidAVDSkinInspector>,
     pub emulator_launcher: Option<Arc<dyn AndroidEmulatorLaunching>>,
     pub session_connections: Arc<AndroidEmulatorSessionConnections>,
     pub device_changes: Option<AndroidDeviceListChanges>,
+    /// The AVD home the discovery, the quickboot snapshot and the delete read; by default
+    /// [`AndroidAVDHome::directory`].
+    pub avd_directory: PathBuf,
     pub avd_is_installed: Option<AndroidAVDInstalledCheck>,
     pub encoder_factory: Arc<dyn H264EncoderFactory>,
     pub clock: SharedClock,
@@ -153,9 +167,12 @@ impl AndroidEmulatorAdapterParts {
             )),
             session_opener: Arc::new(AndroidRunnerSessionOpener::new(clock.clone())),
             screenshot_capturer: Arc::new(AndroidScreenshotCapturer::new()),
+            device_frame_resolver: None,
+            skin_inspector: None,
             emulator_launcher: None,
             session_connections: AndroidEmulatorSessionConnections::process(),
             device_changes: None,
+            avd_directory: AndroidAVDHome::directory(),
             avd_is_installed: None,
             encoder_factory: Arc::new(UnavailableH264EncoderFactory),
             command_runner,
@@ -185,12 +202,18 @@ pub struct AndroidEmulatorAdapter {
     returned_devices: Mutex<HashSet<DeviceId>>,
     session_opener: Arc<dyn AndroidRunnerSessionOpening>,
     screenshot_capturer: Arc<AndroidScreenshotCapturer>,
+    /// One art store for the mirror and the repair: Android Studio's art for a hardware profile
+    /// without a local skin, downloaded on demand into Trail's data folder.
+    art_store: Arc<AndroidDeviceArtStore>,
+    device_frame_resolver: Arc<dyn AndroidDeviceFrameResolving>,
+    skin_inspector: AndroidAVDSkinInspector,
     emulator_launcher: Arc<dyn AndroidEmulatorLaunching>,
     encoder_factory: Arc<dyn H264EncoderFactory>,
     clock: SharedClock,
     state: Arc<AndroidRunnerGenerationState>,
     /// adb's device-list change signal; `None` keeps the start/restart waits on the poll interval.
     device_changes: Option<AndroidDeviceListChanges>,
+    avd_directory: PathBuf,
 }
 
 /// Why one device's TalkBack could not be put back at shutdown.
@@ -262,7 +285,7 @@ impl AndroidEmulatorAdapter {
     }
 
     pub fn from_parts(parts: AndroidEmulatorAdapterParts) -> Arc<Self> {
-        let avd_directory = AndroidAVDHome::directory();
+        let avd_directory = parts.avd_directory;
         let discovery = parts.tools.clone().map(|tools| {
             let discovery = EmulatorDiscovery::new(tools, parts.command_runner.clone(), avd_directory.clone());
             match parts.avd_is_installed.clone() {
@@ -274,6 +297,27 @@ impl AndroidEmulatorAdapter {
         });
         let instance_resolver = parts.tools.as_ref().map(|tools| {
             Arc::new(EmulatorInstanceResolver::new(&tools.adb.executable_path, parts.command_runner.clone()))
+        });
+        let art_store = AndroidDeviceArtStore::with(
+            &parts.configuration.data_directory,
+            AndroidDeviceArtManifest::pinned().clone(),
+            Arc::new(GitilesDeviceArtFetcher::default()),
+            AndroidDeviceArtStore::RETRY_DELAY,
+            parts.clock.clone(),
+        );
+        let device_frame_resolver = parts.device_frame_resolver.unwrap_or_else(|| {
+            Arc::new(AndroidAVDDeviceFrameResolver::new(AndroidAVDDeviceFrameResolverOptions {
+                avd_directory: Some(avd_directory.clone()),
+                art_store: Some(art_store.clone()),
+                ..Default::default()
+            }))
+        });
+        let skin_inspector = parts.skin_inspector.unwrap_or_else(|| {
+            AndroidAVDSkinInspector::new(AndroidAVDSkinInspectorOptions {
+                avd_directory: Some(avd_directory.clone()),
+                art_store: Some(art_store.clone()),
+                ..Default::default()
+            })
         });
         Arc::new_cyclic(|this| Self {
             this: this.clone(),
@@ -291,9 +335,13 @@ impl AndroidEmulatorAdapter {
             returned_devices: Mutex::default(),
             session_opener: parts.session_opener,
             screenshot_capturer: parts.screenshot_capturer,
+            art_store,
+            device_frame_resolver,
+            skin_inspector,
             emulator_launcher: parts
                 .emulator_launcher
-                .unwrap_or_else(|| Arc::new(LocalAndroidEmulatorLauncher::default())),
+                .unwrap_or_else(|| Arc::new(LocalAndroidEmulatorLauncher::new(avd_directory.clone()))),
+            avd_directory,
             encoder_factory: parts.encoder_factory,
             clock: parts.clock,
             state: parts.state,
@@ -457,7 +505,7 @@ impl AndroidEmulatorAdapter {
             "Emulator did not restore the quickboot snapshot; dropping it",
             &[("avd", LogValue::private(avd_name))],
         );
-        AndroidEmulatorQuickbootSnapshot::discard(avd_name, &AndroidAVDHome::directory());
+        AndroidEmulatorQuickbootSnapshot::discard(avd_name, &self.avd_directory);
     }
 
     /// `adb emu avd snapshot save`. True when the Emulator confirmed it. Best effort: a failure is
@@ -671,8 +719,8 @@ impl AndroidEmulatorAdapter {
             .detail("deviceId", device_id.as_str()));
         }
         let avd_name = device_id.native_identifier();
-        let avd_home = AndroidAVDHome::directory();
-        let folder = trail_android::emulator::avd::avd_folder(avd_name, &avd_home);
+        let avd_home = &self.avd_directory;
+        let folder = trail_android::emulator::avd::avd_folder(avd_name, avd_home);
         let pointer = avd_home.join(format!("{avd_name}.ini"));
         // The `.ini` declares the folder (`path=`): never remove a recursive tree it merely points
         // at. Only an AVD folder (`*.avd` holding its `config.ini`) goes; anything else is refused.
@@ -1005,7 +1053,7 @@ impl AndroidEmulatorAdapter {
             device_id: device.device_id.clone(),
             token: token.clone(),
             boot_identity: token.boot_identity.clone(),
-            policy: policy.clone(),
+            policy: *policy,
             adb_path: adb_path.clone(),
             initial_serial: serial.clone(),
             cleanup: session_cleanup.clone(),
@@ -1052,6 +1100,7 @@ impl AndroidEmulatorAdapter {
             self.clock.clone(),
         );
         parts.screenshot_capturer = self.screenshot_capturer.clone();
+        parts.device_frame_resolver = self.device_frame_resolver.clone();
         parts.avd_name = device.device_id.native_identifier().to_owned();
         parts.stream_hub = Some(stream_hub);
         parts.application_provider = Arc::new(
@@ -1517,7 +1566,122 @@ impl AndroidHostFrameCapturing for SessionHostFrame {
     }
 }
 
-impl Capabilities for AndroidEmulatorAdapter {}
+impl Capabilities for AndroidEmulatorAdapter {
+    fn offer_capabilities(self: Arc<Self>, request: &mut CapabilityRequest) {
+        request
+            .offer::<dyn DeviceShellFrameProvider>(|| self.clone())
+            .offer::<dyn DeviceShellArtProviding>(|| self.clone())
+            .offer::<dyn DeviceShellFrameRepairing>(|| self.clone());
+    }
+}
+
+impl AndroidEmulatorAdapter {
+    /// One diagnosis per AVD without its skin; reads only each `config.ini`. A diagnosis that fails
+    /// is logged and left out: the Doctor's verdict never depends on it.
+    fn shell_frame_advisories(&self, devices: &[DeviceDescriptor]) -> Vec<DeviceShellFrameDiagnosis> {
+        devices
+            .iter()
+            .filter(|device| device.device_id.namespace() == DeviceNamespace::AndroidEmulator)
+            .filter_map(|device| match self.skin_inspector.diagnose(&device.device_id) {
+                Ok(diagnosis) => diagnosis.needs_attention().then_some(diagnosis),
+                Err(error) => {
+                    DEVICE_FRAME.debug(
+                        "Shell frame advisory skipped",
+                        &[
+                            ("avd", LogValue::private(device.device_id.native_identifier())),
+                            ("error", LogValue::error(&error)),
+                        ],
+                    );
+                    None
+                }
+            })
+            .collect()
+    }
+
+    fn require_own_namespace(device_id: &DeviceId) -> TrailResult<()> {
+        if device_id.namespace() != DeviceNamespace::AndroidEmulator {
+            return Err(TrailError::new(
+                TrailErrorCode::DeviceNotFound,
+                "The device does not belong to the Android Emulator adapter.",
+            )
+            .detail("deviceId", device_id.as_str()));
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl DeviceShellFrameProvider for AndroidEmulatorAdapter {
+    /// The AVD skin at its configured panel, for a device without a Session (stopped, booting, not
+    /// ready). A foldable's shell takes the posture its AVD boots in (`hw.sensor.hinge.defaults`)
+    /// while stopped or booting: Trail boots without saving a snapshot, so a booting fold is in
+    /// that posture. A running one gets none: its posture is unknown without a Session.
+    async fn resolve_shell_frame(&self, device_id: &DeviceId) -> TrailResult<Option<PlatformDeviceFrame>> {
+        Self::require_own_namespace(device_id)?;
+        let avd_name = device_id.native_identifier();
+        let Some(geometry) = self.device_frame_resolver.natural_screen_geometry(avd_name).await else {
+            return Ok(None);
+        };
+        if geometry.display.is_some_and(|display| display.is_foldable()) {
+            // A running fold may be folded either way: a guessed shell would lie to the CLI, MCP
+            // and the 2D mirror. Stopped and booting are in the boot posture.
+            let state = match self.discover().await {
+                Ok(devices) => devices
+                    .into_iter()
+                    .find(|device| device.device_id == *device_id)
+                    .map(|device| device.observed_state),
+                Err(error) => {
+                    DEVICE_FRAME
+                        .debug("Foldable shell: device state unreadable", &[("error", LogValue::error(&error))]);
+                    None
+                }
+            };
+            if !matches!(state, Some(DeviceObservedState::Stopped | DeviceObservedState::Transitioning)) {
+                DEVICE_FRAME.debug(
+                    "Foldable shell left out: the device runs in an unknown posture",
+                    &[("state", LogValue::private(state.map_or("unknown", |state| state.as_str())))],
+                );
+                return Ok(None);
+            }
+        }
+        Ok(self.device_frame_resolver.resolve_device_frame(avd_name, &geometry).await)
+    }
+}
+
+#[async_trait]
+impl DeviceShellArtProviding for AndroidEmulatorAdapter {
+    async fn downloaded_shell_art(&self) -> Vec<String> {
+        self.art_store.downloaded_models()
+    }
+
+    fn shell_art_changes(&self) -> EventStream<()> {
+        self.art_store.changes()
+    }
+}
+
+#[async_trait]
+impl DeviceShellFrameRepairing for AndroidEmulatorAdapter {
+    /// Why the AVD has, or lacks, its skin; reads only its `config.ini` and the SDK's skins.
+    async fn diagnose_shell_frame(&self, device_id: &DeviceId) -> TrailResult<DeviceShellFrameDiagnosis> {
+        Self::require_own_namespace(device_id)?;
+        self.skin_inspector.diagnose(device_id)
+    }
+
+    /// Writes the AVD's `skin.*` lines when confirmed, then drops the resolved frame so the next
+    /// read shows the skin right away. The Emulator's own window picks it up on its next boot.
+    async fn repair_shell_frame(
+        &self,
+        device_id: &DeviceId,
+        confirmed: bool,
+    ) -> TrailResult<DeviceShellFrameRepairResult> {
+        Self::require_own_namespace(device_id)?;
+        let result = self.skin_inspector.repair(device_id, confirmed).await?;
+        if result.applied {
+            self.device_frame_resolver.invalidate_device_frame(device_id.native_identifier()).await;
+        }
+        Ok(result)
+    }
+}
 
 #[async_trait]
 impl DeviceDiscoveryProvider for AndroidEmulatorAdapter {
@@ -1565,7 +1729,11 @@ impl SessionAdapter for AndroidEmulatorAdapter {
             Self::ADAPTER_ID,
             DeviceNamespace::AndroidEmulator,
             &devices,
-            HostReadinessEvidence { toolchain: self.resolved_toolchain_evidence(), ..HostReadinessEvidence::default() },
+            HostReadinessEvidence {
+                toolchain: self.resolved_toolchain_evidence(),
+                shell_frame_advisories: self.shell_frame_advisories(&devices),
+                ..HostReadinessEvidence::default()
+            },
         )
     }
 
@@ -1622,3 +1790,6 @@ impl SessionAdapter for AndroidEmulatorAdapter {
         self.shut_down().await
     }
 }
+
+#[cfg(test)]
+mod tests;

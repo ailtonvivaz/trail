@@ -2,6 +2,8 @@
 
 #![forbid(unsafe_code)]
 
+mod android_avd_skin_inspector;
+mod android_device_frame_resolver;
 mod android_emulator_camera_scene;
 mod android_emulator_configuration;
 mod android_emulator_device_provider;
@@ -17,6 +19,8 @@ mod fold;
 mod test_support;
 mod text;
 
+pub use android_avd_skin_inspector::*;
+pub use android_device_frame_resolver::*;
 pub use android_emulator_camera_scene::*;
 pub use android_emulator_configuration::*;
 pub use android_emulator_device_provider::*;

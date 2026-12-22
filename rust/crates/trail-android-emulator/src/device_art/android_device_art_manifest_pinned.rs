@@ -5,8 +5,11 @@
 
 pub(super) const COMMIT: &str = "30f686a037f486d5feb8388ed5a74b896b962e50";
 
-/// `(device, [(path, byte count, sha256)])`.
-pub(super) const DEVICES: &[(&str, &[(&str, usize, &str)])] = &[
+/// One file of a device: `(path, byte count, sha256)`.
+pub(super) type PinnedFile = (&'static str, usize, &'static str);
+
+/// `(device, [file])`.
+pub(super) const DEVICES: &[(&str, &[PinnedFile])] = &[
     (
         "automotive_1024",
         &[

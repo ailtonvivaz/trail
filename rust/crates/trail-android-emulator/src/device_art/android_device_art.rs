@@ -108,8 +108,12 @@ fn valid_url(text: String) -> Option<String> {
 pub enum AndroidDeviceArtError {
     HttpStatus(u16),
     MalformedBody,
-    SizeMismatch { path: String },
-    HashMismatch { path: String },
+    SizeMismatch {
+        path: String,
+    },
+    HashMismatch {
+        path: String,
+    },
     UnsafePath(String),
     /// The request did not complete (no network, a timeout, TLS).
     Transport(String),
@@ -137,34 +141,32 @@ pub trait AndroidDeviceArtFetching: Send + Sync {
 }
 
 /// Gitiles over HTTPS: `?format=TEXT` answers the file base64-encoded. A request idle for 15
-/// seconds times out.
+/// seconds times out. The HTTP client is made on the first fetch.
+#[derive(Default)]
 pub struct GitilesDeviceArtFetcher {
-    client: Result<reqwest::Client, String>,
-}
-
-impl Default for GitilesDeviceArtFetcher {
-    fn default() -> Self {
-        let client = reqwest::Client::builder()
-            .user_agent("Trail")
-            .connect_timeout(Duration::from_secs(15))
-            .read_timeout(Duration::from_secs(15))
-            .build()
-            .map_err(|error| error.to_string());
-        Self { client }
-    }
+    client: std::sync::OnceLock<Result<reqwest::Client, String>>,
 }
 
 #[async_trait]
 impl AndroidDeviceArtFetching for GitilesDeviceArtFetcher {
     async fn fetch(&self, url: &str) -> Result<Vec<u8>, AndroidDeviceArtError> {
-        let client = self.client.as_ref().map_err(|cause| AndroidDeviceArtError::Transport(cause.clone()))?;
+        let client = self.client.get_or_init(|| {
+            reqwest::Client::builder()
+                .user_agent("Trail")
+                .connect_timeout(Duration::from_secs(15))
+                .read_timeout(Duration::from_secs(15))
+                .build()
+                .map_err(|error| error.to_string())
+        });
+        let client = client.as_ref().map_err(|cause| AndroidDeviceArtError::Transport(cause.clone()))?;
         let transport = |error: reqwest::Error| AndroidDeviceArtError::Transport(error.to_string());
         let response = client.get(url).send().await.map_err(transport)?;
         if response.status() != reqwest::StatusCode::OK {
             return Err(AndroidDeviceArtError::HttpStatus(response.status().as_u16()));
         }
         let body = response.bytes().await.map_err(transport)?;
-        let text: String = String::from_utf8_lossy(&body).chars().filter(|character| !character.is_whitespace()).collect();
+        let text: String =
+            String::from_utf8_lossy(&body).chars().filter(|character| !character.is_whitespace()).collect();
         STANDARD.decode(text).map_err(|_| AndroidDeviceArtError::MalformedBody)
     }
 }
@@ -226,13 +228,16 @@ pub struct AndroidDeviceArtStore {
 }
 
 impl AndroidDeviceArtStore {
+    /// How long a failed download holds further tries off.
+    pub const RETRY_DELAY: Duration = Duration::from_secs(300);
+
     /// The pinned manifest over Gitiles, with a five-minute hold after a failed download.
     pub fn new(data_directory: &Path) -> Arc<Self> {
         Self::with(
             data_directory,
             AndroidDeviceArtManifest::pinned().clone(),
             Arc::new(GitilesDeviceArtFetcher::default()),
-            Duration::from_secs(300),
+            Self::RETRY_DELAY,
             ContinuousRuntimeClock::shared(),
         )
     }
@@ -578,7 +583,8 @@ mod tests {
         let requested = fetcher.requested();
         assert_eq!(requested.len(), 2);
         assert!(requested.iter().all(|url| {
-            url.contains("/+/abc123/artwork/resources/device-art-resources/pixel_fold/") && url.ends_with("?format=TEXT")
+            url.contains("/+/abc123/artwork/resources/device-art-resources/pixel_fold/")
+                && url.ends_with("?format=TEXT")
         }));
 
         assert_eq!(store.ensure("pixel_fold", false).await, Some(directory));

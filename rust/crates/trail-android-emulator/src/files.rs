@@ -36,11 +36,6 @@ pub(crate) fn is_directory(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|metadata| metadata.is_dir())
 }
 
-/// Whether `path` is a regular file now, following links.
-pub(crate) fn is_regular_file(path: &Path) -> bool {
-    std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file())
-}
-
 /// `path` made absolute, with `.` and `..` resolved by name. Links are not followed.
 pub(crate) fn standardized(path: &Path) -> PathBuf {
     // Only an empty path, or a missing working directory, cannot be made absolute.
@@ -60,7 +55,13 @@ pub(crate) fn standardized(path: &Path) -> PathBuf {
 
 /// `path` with every link resolved, or as it is when it does not exist.
 pub(crate) fn resolving_links(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    std::fs::canonicalize(path).unwrap_or_else(|error| {
+        trail_android::log::DEVICE.debug(
+            "Path links not resolved, using the path as it is",
+            &[("error", trail_logging::LogValue::error(&error))],
+        );
+        path.to_path_buf()
+    })
 }
 
 /// The folder of an AVD as its pointer declares it: the `path=` of `<avd_home>/<avd_name>.ini`,
