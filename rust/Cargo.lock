@@ -4082,6 +4082,18 @@ dependencies = [
 [[package]]
 name = "trail-ios"
 version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "trail-api",
+ "trail-base",
+ "trail-client",
+ "trail-device",
+ "trail-host",
+ "trail-logging",
+]
 
 [[package]]
 name = "trail-location"
