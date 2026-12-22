@@ -11,6 +11,7 @@
 pub mod adb;
 pub mod adb_device_tracker;
 mod apk_package_identifier;
+mod application_context_provider;
 mod application_provider;
 mod binary_manifest;
 pub mod command;
@@ -57,3 +58,4 @@ pub use dev_server_reverse::{ApplicationDevServer, ApplicationDevServerSetting, 
 pub use log_follower::*;
 pub use application_provider::*;
 pub use screenshot_capture::*;
+pub use application_context_provider::*;
