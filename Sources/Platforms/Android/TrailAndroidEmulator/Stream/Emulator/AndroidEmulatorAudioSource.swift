@@ -13,7 +13,8 @@ import TrailScreenRecording
 ///
 /// Timestamps: `AudioPacket.timestamp` is microseconds on the Emulator's clock. The first packet is anchored to
 /// the host clock once and later packets are placed by the stamp's distance from the first
-/// (`ScreenAudioDeviceClockAnchor`, the scheme the scrcpy source uses).
+/// (`ScreenAudioDeviceClockAnchor`, the scheme the scrcpy source uses), after `AndroidEmulatorAudioStamps`
+/// takes their jitter out.
 ///
 /// Lifecycle: `begin()` opens the stream at once so it overlaps the video's wait for its first keyframe; packets
 /// that arrive before `attach(_:)` are dropped. The Emulator can stay quiet until the guest starts playing, so
@@ -76,6 +77,7 @@ final class AndroidEmulatorAudioSource: Sendable {
 
     private func run() async {
         var clockAnchor = ScreenAudioDeviceClockAnchor()
+        var stamps = AndroidEmulatorAudioStamps(sampleRate: Self.sampleRate)
         do {
             for try await packet in try packets() {
                 try Task.checkCancellation()
@@ -86,9 +88,10 @@ final class AndroidEmulatorAudioSource: Sendable {
                     guard !state.failed, !state.stopped else { return nil }
                     return state.sink
                 }
-                let blockNanoseconds = UInt64(usable / Self.bytesPerFrame) * 1_000_000_000 / UInt64(Self.sampleRate)
+                let frames = usable / Self.bytesPerFrame
+                let blockNanoseconds = UInt64(frames) * 1_000_000_000 / UInt64(Self.sampleRate)
                 let host = clockAnchor.hostNanoseconds(
-                    deviceMicroseconds: packet.timestampMicroseconds,
+                    deviceMicroseconds: stamps.steady(packet.timestampMicroseconds, frames: frames),
                     arrivedHostNanoseconds: arrived,
                     blockNanoseconds: blockNanoseconds
                 )
@@ -135,6 +138,34 @@ final class AndroidEmulatorAudioSource: Sendable {
             )
         }
         sink?.markInterrupted()
+    }
+}
+
+/// The Emulator stamps a packet when it hands it over, so stamps of continuous sound swing by about 12 ms either
+/// way (measured over 14 recordings). Taken as they come, each late one opens a few milliseconds of silence in
+/// the middle of a word. A packet that is late by no more than the tolerance continues the sound before it; a
+/// later one follows a real pause and keeps its own stamp.
+struct AndroidEmulatorAudioStamps {
+    static let toleranceMicroseconds: UInt64 = 30_000
+
+    private let sampleRate: Int
+    /// The stamp the current stretch of continuous sound starts at, and its frames so far.
+    private var stretch: (start: UInt64, frames: Int)?
+
+    init(sampleRate: Int) {
+        self.sampleRate = sampleRate
+    }
+
+    mutating func steady(_ stamp: UInt64, frames: Int) -> UInt64 {
+        if let current = stretch {
+            let expected = current.start + UInt64(current.frames) * 1_000_000 / UInt64(sampleRate)
+            if stamp <= expected + Self.toleranceMicroseconds {
+                stretch = (current.start, current.frames + frames)
+                return expected
+            }
+        }
+        stretch = (stamp, frames)
+        return stamp
     }
 }
 #endif

@@ -70,6 +70,16 @@ struct AndroidEmulatorAudioSourceTests {
         }
     }
 
+    // Regression test for https://github.com/ailtonvivaz/trail/issues/87
+    @Test("Packets that swing around their time continue the sound; only a real pause moves it")
+    func jitterOpensNoSilence() {
+        var stamps = AndroidEmulatorAudioStamps(sampleRate: 48_000)
+        // 10 ms packets handed over up to 12 ms late or early, then 100 ms of nothing.
+        let handedOver: [UInt64] = [1_000_000, 1_022_000, 1_013_000, 1_042_000, 1_028_000, 1_150_000, 1_172_000]
+        #expect(handedOver.map { stamps.steady($0, frames: 480) }
+            == [1_000_000, 1_010_000, 1_020_000, 1_030_000, 1_040_000, 1_150_000, 1_160_000])
+    }
+
     @Test("The running Emulator's audio output is read from its ini, hardware-qemu.ini first")
     func audioOutputParsing() throws {
         #expect(AndroidEmulatorAudioOutput.parse(ini: "hw.audioInput=no\nhw.audioOutput=no\n") == false)
