@@ -43,9 +43,8 @@ impl ConsoleTarget {
 
     fn log(&self, message: &str, at: SystemTime) {
         let milliseconds = at.duration_since(UNIX_EPOCH).unwrap().as_secs_f64() * 1_000.0;
-        let params = format!(
-            r#"{{"type":"log","timestamp":{milliseconds},"args":[{{"type":"string","value":"{message}"}}]}}"#
-        );
+        let params =
+            format!(r#"{{"type":"log","timestamp":{milliseconds},"args":[{{"type":"string","value":"{message}"}}]}}"#);
         self.push(format!(r#"{{"method":"Runtime.consoleAPICalled","params":{params}}}"#));
     }
 
@@ -168,8 +167,7 @@ async fn without_metro_the_system_log_stands_and_a_javascript_read_says_why_ther
     let (no_metro, now) = (located(ReactNativeInspectionState::NoMetro), SystemTime::now());
     let both = request(None);
     let system = LogEntry::new("s", LogSeverity::Info, "s");
-    let result =
-        logs.backfill(&both, system_backfill(&both, vec![system.clone()]), &no_metro, now).await.unwrap();
+    let result = logs.backfill(&both, system_backfill(&both, vec![system.clone()]), &no_metro, now).await.unwrap();
     assert_eq!(result.entries, [system]);
 
     let javascript = request(Some(LogSource::Javascript));

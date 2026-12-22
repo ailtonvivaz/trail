@@ -16,8 +16,7 @@ use trail_session::DeviceSessionAccess;
 use trail_tools::TrailToolbox;
 
 /// Finds an application's React Native inspector on one Session's device.
-pub type LocateReactNative =
-    Arc<dyn Fn(String) -> BoxFuture<'static, TrailResult<ReactNativeLocated>> + Send + Sync>;
+pub type LocateReactNative = Arc<dyn Fn(String) -> BoxFuture<'static, TrailResult<ReactNativeLocated>> + Send + Sync>;
 
 /// Opens a debugger session on a target.
 pub type ConnectReactNative = Arc<
@@ -137,8 +136,6 @@ pub async fn connected_react_native(
     }
     match (status.state, target, &status.metro) {
         (ReactNativeInspectionState::Connected, Some(target), Some(metro)) => Ok((target, metro.clone())),
-        _ => Err(unavailable(
-            "The app's JavaScript cannot be read: no React Native inspector is reachable for it.",
-        )),
+        _ => Err(unavailable("The app's JavaScript cannot be read: no React Native inspector is reachable for it.")),
     }
 }

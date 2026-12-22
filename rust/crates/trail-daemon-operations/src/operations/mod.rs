@@ -1,15 +1,22 @@
 //! The operations, by area of the contract.
 
+mod accessibility;
+mod app_data;
 mod applications;
+mod camera;
 mod deep_links;
 mod device_control;
 mod device_frames;
 mod devices;
 mod input;
+mod network;
 mod pairing;
 mod perception;
+mod posture;
 mod sessions;
 mod settings;
+mod simulation;
+mod tools;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -45,16 +52,23 @@ impl fmt::Debug for OperationTable {
 impl OperationTable {
     pub fn new(services: OperationServices) -> Self {
         let handlers = [
+            accessibility::OPERATIONS,
+            app_data::OPERATIONS,
             applications::OPERATIONS,
+            camera::OPERATIONS,
             deep_links::OPERATIONS,
             device_control::OPERATIONS,
             device_frames::OPERATIONS,
             devices::OPERATIONS,
             input::OPERATIONS,
+            network::OPERATIONS,
             pairing::OPERATIONS,
             perception::OPERATIONS,
+            posture::OPERATIONS,
             sessions::OPERATIONS,
             settings::OPERATIONS,
+            simulation::OPERATIONS,
+            tools::OPERATIONS,
         ]
         .into_iter()
         .flatten()

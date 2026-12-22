@@ -151,9 +151,9 @@ impl DaemonRuntimeService {
             Ok(match read {
                 "cursor" => ScreenReaderReadResult::Cursor(self.toolbox.screen_reader_cursor(&access).await?),
                 "speech" => ScreenReaderReadResult::Speech(self.toolbox.screen_reader_speech(since, &access).await?),
-                _ => ScreenReaderReadResult::Announcements(
-                    self.toolbox.application_announcements(since, &access).await?,
-                ),
+                _ => {
+                    ScreenReaderReadResult::Announcements(self.toolbox.application_announcements(since, &access).await?)
+                }
             })
         })
         .await

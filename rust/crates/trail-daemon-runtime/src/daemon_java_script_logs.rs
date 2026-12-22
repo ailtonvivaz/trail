@@ -157,10 +157,7 @@ impl DaemonJavaScriptLogs {
                 match logs.attach(&application_id, &locate, true).await {
                     Ok(next) => {
                         *locked(&live) = Some(next.close.clone());
-                        LOG.debug(
-                            "JavaScript log session reattached",
-                            &[("target", LogValue::id(&next.target_id))],
-                        );
+                        LOG.debug("JavaScript log session reattached", &[("target", LogValue::id(&next.target_id))]);
                         active = Some(next);
                     }
                     Err(error) => LOG.debug(

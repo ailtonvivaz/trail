@@ -2,7 +2,7 @@
 
 use std::time::SystemTime;
 
-use trail_base::{DeviceId, TrailError, TrailErrorCode, TrailResult};
+use trail_base::{DeviceId, EventStream, TrailError, TrailErrorCode, TrailResult};
 use trail_daemon_services::OpenedLogFollow;
 use trail_diagnostics::{
     LogArchiveExportRequest, LogArchiveExportResult, LogBackfillRequest, LogBackfillResult, LogBackfillScope,
@@ -88,8 +88,7 @@ impl DaemonRuntimeService {
             Ok(javascript) => Ok(LogSourceMerge::follow(system, vec![javascript])),
             Err(error) => {
                 let cause = public_error(error, "open log follow");
-                JAVASCRIPT_LOG
-                    .debug("JavaScript logs unavailable for follow", &[("error", LogValue::error(&cause))]);
+                JAVASCRIPT_LOG.debug("JavaScript logs unavailable for follow", &[("error", LogValue::error(&cause))]);
                 Ok(system)
             }
         }
@@ -108,6 +107,11 @@ impl DaemonRuntimeService {
         .await
     }
 
+    /// Signals when an app is displaced by another debugger or taken back by a reconnect.
+    pub fn react_native_displacement_changes(&self) -> EventStream<()> {
+        self.react_native.sessions().displacement_changes()
+    }
+
     /// The user asks Trail to read the app again after another debugger took it.
     pub async fn reconnect_react_native(
         &self,
@@ -115,8 +119,12 @@ impl DaemonRuntimeService {
         application_id: &str,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<ReactNativeStatus> {
-        self.change(device_id, owner, |access| async move { self.react_native.reconnect(application_id, &access).await })
-            .await
+        self.change(
+            device_id,
+            owner,
+            |access| async move { self.react_native.reconnect(application_id, &access).await },
+        )
+        .await
     }
 }
 

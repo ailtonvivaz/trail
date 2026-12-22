@@ -7,6 +7,7 @@ mod devices;
 mod logs;
 mod observe;
 mod pairing;
+mod posture;
 mod screen;
 mod sessions;
 mod signals;

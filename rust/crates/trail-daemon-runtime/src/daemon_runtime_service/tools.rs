@@ -144,9 +144,11 @@ impl DaemonRuntimeService {
         enrolled: bool,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<BiometricEnrollmentResult> {
-        self.change(device_id, owner, |access| async move {
-            self.toolbox.set_biometric_enrollment(enrolled, &access).await
-        })
+        self.change(
+            device_id,
+            owner,
+            |access| async move { self.toolbox.set_biometric_enrollment(enrolled, &access).await },
+        )
         .await
     }
 
@@ -176,9 +178,11 @@ impl DaemonRuntimeService {
         changes: &RegionalChanges,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<RegionalPreviewResult> {
-        self.read(device_id, owner, |access| async move {
-            self.toolbox.preview_regional_changes(changes, &access).await
-        })
+        self.read(
+            device_id,
+            owner,
+            |access| async move { self.toolbox.preview_regional_changes(changes, &access).await },
+        )
         .await
     }
 
@@ -203,9 +207,7 @@ impl DaemonRuntimeService {
         owner: &SessionOwnerRequest,
     ) -> TrailResult<LocationMutationResult> {
         self.change(device_id, owner, |access| async move {
-            self.toolbox
-                .set_location(coordinates, place.cloned(), LocationAppliedProvenance::Direct, &access)
-                .await
+            self.toolbox.set_location(coordinates, place.cloned(), LocationAppliedProvenance::Direct, &access).await
         })
         .await
     }
@@ -293,9 +295,11 @@ impl DaemonRuntimeService {
         request: &NetworkProxyConfiguration,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<NetworkProxyConfigurationResult> {
-        self.change(device_id, owner, |access| async move {
-            self.toolbox.configure_network_proxy(request, &access).await
-        })
+        self.change(
+            device_id,
+            owner,
+            |access| async move { self.toolbox.configure_network_proxy(request, &access).await },
+        )
         .await
     }
 

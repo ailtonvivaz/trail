@@ -70,6 +70,19 @@ impl Call {
         )
     }
 
+    /// The started device a request names and who asks for it, checked in that order.
+    pub(crate) async fn device_and_owner(
+        &self,
+        device_id: &str,
+        kind: api::ClientKind,
+        instance_id: &str,
+        operation: impl Into<String>,
+    ) -> TrailResult<(DeviceId, SessionOwnerRequest)> {
+        let device_id = self.device(device_id).await?;
+        let owner = self.owner(kind, instance_id, operation)?;
+        Ok((device_id, owner))
+    }
+
     /// Who reads the screen, so the `@eN` it names later mean what it was shown.
     pub(crate) fn reader(
         &self,

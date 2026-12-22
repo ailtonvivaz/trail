@@ -3685,9 +3685,13 @@ dependencies = [
  "trail-daemon-runtime",
  "trail-daemon-services",
  "trail-device",
+ "trail-diagnostics",
  "trail-logging",
+ "trail-network",
+ "trail-react-native",
  "trail-runtime",
  "trail-session",
+ "trail-tools",
  "trail-wire",
 ]
 
@@ -3695,6 +3699,7 @@ dependencies = [
 name = "trail-daemon-operations"
 version = "0.4.0"
 dependencies = [
+ "async-trait",
  "futures-util",
  "serde",
  "serde_json",
@@ -3707,9 +3712,12 @@ dependencies = [
  "trail-daemon-runtime",
  "trail-daemon-services",
  "trail-device",
+ "trail-diagnostics",
  "trail-logging",
+ "trail-network",
  "trail-runtime",
  "trail-session",
+ "trail-tools",
  "trail-wire",
 ]
 

@@ -1,12 +1,18 @@
 //! Transport-neutral daemon admission and life cycle authority.
 
+mod accessibility;
 mod applications;
+mod camera;
 mod connections;
 mod deep_links;
 mod devices;
 mod pairing;
+mod posture;
+mod react_native;
 mod screen;
 mod shutdown;
+mod signals;
+mod tools;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -36,9 +42,13 @@ use trail_runtime::{ScreenReaderState, SessionSnapshot};
 use trail_wire::DaemonHealthSnapshot;
 
 pub use shutdown::DaemonShutdownResult;
+pub use signals::OBSERVER_CLIENT_INSTANCE_ID;
 
 use crate::{DaemonFeature, DeviceDriverDirectory, DeviceOccupants};
+use camera::HostCameraGrants;
+use react_native::MetroProcessExits;
 use shutdown::Shutdown;
+use signals::DeviceSignals;
 
 static LOG: Logger = Logger::new(Area::Daemon, "application");
 
@@ -127,6 +137,9 @@ pub struct DaemonApplication {
     quit_settings: DaemonQuitSettingsStore,
     capture_settings: DaemonCaptureSettingsStore,
     toolsets: DaemonToolsetsStore,
+    signals: DeviceSignals,
+    metro_exits: MetroProcessExits,
+    host_camera_grants: HostCameraGrants,
     /// Saved Deep Links changed through the daemon, per application id, for the `deepLinks` topic.
     deep_links_signal: ChangeSignal<String>,
     /// A device frame repair finished (a frame advisory of the host readiness may be gone), for the
@@ -167,6 +180,7 @@ impl DaemonApplication {
             me: me.clone(),
             device_drivers: DeviceDriverDirectory::new(stream_clock.clone(), runtime.clone()),
             runtime,
+            metro_exits: MetroProcessExits::new(stream_clock.clone()),
             stream_clock,
             physical_device_preferences,
             features,
@@ -181,11 +195,20 @@ impl DaemonApplication {
             capture_settings: DaemonCaptureSettingsStore::new(&product_data_directory, system_audio),
             toolsets: DaemonToolsetsStore::new(&product_data_directory),
             product_data_directory,
+            signals: DeviceSignals::default(),
+            host_camera_grants: HostCameraGrants::default(),
             deep_links_signal: ChangeSignal::new(),
             frame_repair_signal: ChangeSignal::new(),
             frame_repairs: Mutex::default(),
             device_follow: Mutex::default(),
             shutdown: Shutdown::new(shutdown_stage_timeout),
+        })
+    }
+
+    /// The application a background source works for, while the daemon has it.
+    fn alive(me: &Weak<Self>) -> TrailResult<Arc<Self>> {
+        me.upgrade().ok_or_else(|| {
+            TrailError::new(TrailErrorCode::DaemonUnavailable, "The daemon is draining or stopped.").retryable(true)
         })
     }
 

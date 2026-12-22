@@ -13,9 +13,11 @@ impl DaemonRuntimeService {
         device_id: &DeviceId,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<EventStream<()>> {
-        self.observe_session_signal(device_id, owner, |access| async move {
-            access.observe_rotation_lock_changes().await
-        })
+        self.observe_session_signal(
+            device_id,
+            owner,
+            |access| async move { access.observe_rotation_lock_changes().await },
+        )
         .await
     }
 
@@ -25,9 +27,11 @@ impl DaemonRuntimeService {
         device_id: &DeviceId,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<EventStream<()>> {
-        self.observe_session_signal(device_id, owner, |access| async move {
-            access.observe_device_location_changes().await
-        })
+        self.observe_session_signal(
+            device_id,
+            owner,
+            |access| async move { access.observe_device_location_changes().await },
+        )
         .await
     }
 
@@ -48,9 +52,11 @@ impl DaemonRuntimeService {
         device_id: &DeviceId,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<EventStream<()>> {
-        self.observe_session_signal(device_id, owner, |access| async move {
-            access.observe_screen_content_changes().await
-        })
+        self.observe_session_signal(
+            device_id,
+            owner,
+            |access| async move { access.observe_screen_content_changes().await },
+        )
         .await
     }
 
@@ -75,9 +81,11 @@ impl DaemonRuntimeService {
         device_id: &DeviceId,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<EventStream<()>> {
-        self.observe_session_signal(device_id, owner, |access| async move {
-            access.observe_screen_geometry_changes().await
-        })
+        self.observe_session_signal(
+            device_id,
+            owner,
+            |access| async move { access.observe_screen_geometry_changes().await },
+        )
         .await
     }
 
@@ -112,9 +120,11 @@ impl DaemonRuntimeService {
         device_id: &DeviceId,
         owner: &SessionOwnerRequest,
     ) -> TrailResult<EventStream<()>> {
-        self.observe_session_signal(device_id, owner, |access| async move {
-            access.observe_system_settings_changes().await
-        })
+        self.observe_session_signal(
+            device_id,
+            owner,
+            |access| async move { access.observe_system_settings_changes().await },
+        )
         .await
     }
 }

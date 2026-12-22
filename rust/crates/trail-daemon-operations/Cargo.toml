@@ -14,14 +14,18 @@ trail-daemon-application.workspace = true
 trail-daemon-runtime.workspace = true
 trail-daemon-services.workspace = true
 trail-device.workspace = true
+trail-diagnostics.workspace = true
 trail-logging.workspace = true
+trail-network.workspace = true
 trail-runtime.workspace = true
+trail-tools.workspace = true
 trail-wire.workspace = true
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+async-trait.workspace = true
 trail-session = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio.workspace = true

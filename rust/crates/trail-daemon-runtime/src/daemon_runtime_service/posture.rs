@@ -4,10 +4,10 @@ use std::time::Instant;
 
 use trail_base::{DeviceId, TrailResult};
 use trail_device::{
-    DeviceFoldChangeRequest, DeviceFoldObservation, DeviceFoldReceipt, DevicePhysicalOrientation,
-    DeviceRotationLockObservation, ProtectedScreenObservation,
+    DeviceFoldChangeRequest, DeviceFoldObservation, DeviceFoldReceipt, DeviceRotationLockObservation,
+    ProtectedScreenObservation,
 };
-use trail_runtime::SessionOwnerRequest;
+use trail_runtime::{DevicePhysicalOrientation, SessionOwnerRequest};
 use trail_wire::DeviceOrientationChange;
 
 use super::DaemonRuntimeService;
@@ -27,11 +27,7 @@ impl DaemonRuntimeService {
         owner: &SessionOwnerRequest,
         request: DeviceFoldChangeRequest,
     ) -> TrailResult<DeviceFoldReceipt> {
-        self.change(device_id, owner, |access| {
-            let request = request.clone();
-            async move { access.change_fold(request).await }
-        })
-        .await
+        self.change(device_id, owner, |access| async move { access.change_fold(request).await }).await
     }
 
     /// The device's own rotation lock ("rotate automatically"); `capability_unavailable` on a
@@ -67,9 +63,9 @@ impl DaemonRuntimeService {
         orientation: DevicePhysicalOrientation,
     ) -> TrailResult<DeviceOrientationChange> {
         let started = Instant::now();
-        let receipt =
-            self.change(device_id, owner, |access| async move { access.set_device_orientation(orientation).await })
-                .await?;
+        let receipt = self
+            .change(device_id, owner, |access| async move { access.set_device_orientation(orientation).await })
+            .await?;
         Ok(DeviceOrientationChange {
             device_id: device_id.clone(),
             receipt,

@@ -63,7 +63,7 @@ async fn health_exposes_one_boot_identity_and_ordered_adapters() {
     assert_eq!(adapters, ["fake-ios-simulator"]);
 
     let discovery = fixture.application.discover_devices().await.unwrap();
-    assert_eq!(discovery.devices, [fixture.device.clone()]);
+    assert_eq!(discovery.devices, std::slice::from_ref(&fixture.device));
     assert_eq!(discovery.diagnostics, []);
     fixture.application.begin_shutdown().await;
 }
