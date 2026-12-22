@@ -4405,6 +4405,25 @@ dependencies = [
 [[package]]
 name = "trail-workspace"
 version = "0.4.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "time",
+ "tokio",
+ "tokio-util",
+ "trail-application",
+ "trail-base",
+ "trail-device",
+ "trail-logging",
+ "trail-runtime",
+ "trail-session",
+ "trail-tool-calls",
+ "uuid",
+ "yaml-rust2",
+]
 
 [[package]]
 name = "try-lock"
