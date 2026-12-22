@@ -262,17 +262,14 @@ async fn a_major_mismatch_and_a_malformed_protocol_version_use_the_stable_error_
 }
 
 #[tokio::test]
-async fn an_operation_the_daemon_does_not_serve_answers_capability_unavailable() {
+async fn the_simulator_profile_is_unavailable_on_a_daemon_that_drives_no_simulator() {
     let daemon = start().await;
     let response = send(daemon.port, request(&daemon, "POST", "/v0/simulator-profile-catalogs", &[])).await;
     assert_eq!(response.status_line, "HTTP/1.1 503 Service Unavailable");
     assert_eq!(response.header("Content-Type"), Some("application/json; charset=utf-8"));
     let body = response.json();
     assert_eq!(body["error"]["code"], "capability_unavailable");
-    assert_eq!(
-        body["error"]["details"],
-        serde_json::json!([{"key": "reason", "value": "not_ported"}, {"key": "operation", "value": "getSimulatorProfileCatalog"}])
-    );
+    assert_eq!(body["error"]["message"], "Simulator profiles are an iOS Simulator capability of this host.");
     assert_eq!(body["error"]["retryable"], false);
     shut_down(daemon).await;
 }

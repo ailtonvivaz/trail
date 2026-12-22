@@ -392,14 +392,13 @@ async fn a_device_topic_comes_from_whoever_drives_the_device() {
     assert_eq!(daemon.starts(), 1);
 }
 
-/// `simulatorServices` exists for an iOS device alone, and this process has no source for it.
+/// Only a simulator has services to switch, and the daemon says so without asking the provider.
 #[tokio::test]
-async fn a_topic_this_process_has_no_source_for_is_refused_for_the_emulator() {
+async fn an_emulator_has_no_simulator_services() {
     let daemon = Daemon::start().await;
-    let observed = daemon.observe("simulatorServices", Some(EMULATOR)).await;
-    let ended = tokio::time::timeout(Duration::from_secs(10), observed.end).await.unwrap().unwrap();
-    let Err(ObservationFailure::Trail(error)) = ended else { panic!("{ended:?}") };
-    assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
+    let mut observed = daemon.observe("simulatorServices", Some(EMULATOR)).await;
+    let value = observed.next().await;
+    assert_eq!(value["error"]["code"], "capability_unavailable", "{value}");
     assert_eq!(daemon.starts(), 0);
 }
 

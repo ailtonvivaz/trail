@@ -17,6 +17,7 @@ pub struct IdeviceLockdownReader;
 
 impl IdeviceLockdownReader {
     /// One lockdown read over `transport` (the device's active transport: USB wins when both are present).
+    /// It blocks and runs its own runtime: never call it on an async worker, which would end the process.
     pub fn call_library(udid: &str, transport: DeviceTransport) -> Option<Vec<u8>> {
         native::lockdown_values_json(udid, TrailIdeviceLibrary::transport_code(transport))
     }

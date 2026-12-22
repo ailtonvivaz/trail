@@ -7,7 +7,8 @@ use crate::IdeviceLockdownReader;
 #[tokio::test]
 async fn an_unknown_udid_comes_back_as_a_well_formed_failure() {
     let udid = "00000000-0000000000000000";
-    let json = IdeviceLockdownReader::call_library(udid, DeviceTransport::Usb).expect("an answer");
+    let answer = || IdeviceLockdownReader::call_library(udid, DeviceTransport::Usb);
+    let json = tokio::task::spawn_blocking(answer).await.unwrap().expect("an answer");
     assert!(IosLockdownJson::decode(&json).is_err());
 
     // `NotFound` with usbmuxd running; `Other` when usbmuxd is unreachable (CI).
