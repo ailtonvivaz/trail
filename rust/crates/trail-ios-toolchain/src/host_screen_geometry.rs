@@ -59,8 +59,12 @@ impl IosSimulatorDeviceCapabilities {
     }
 
     fn read(device_type: &PlatformObject) -> TrailResult<Self> {
-        let inner = device_type
-            .value("capabilities")
+        Self::from_property_list(device_type.value("capabilities").as_ref())
+    }
+
+    /// `capabilities` is the whole `capabilities.plist` of the device type.
+    fn from_property_list(capabilities: Option<&PlatformObject>) -> TrailResult<Self> {
+        let inner = capabilities
             .and_then(|root| root.entry("capabilities"))
             .filter(PlatformObject::is_dictionary)
             .ok_or_else(|| unavailable("CoreSimulator does not expose the Simulator device capabilities."))?;
@@ -165,4 +169,72 @@ pub fn host_screen_geometry(pixel_width: f64, pixel_height: f64, scale: f64) -> 
 
 fn unavailable(message: &str) -> TrailError {
     TrailError::new(TrailErrorCode::CapabilityUnavailable, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use objc2::rc::Retained;
+    use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSObject, NSString};
+
+    use super::*;
+
+    fn text(value: &str) -> Retained<NSObject> {
+        Retained::into_super(NSString::from_str(value))
+    }
+
+    fn flag(value: bool) -> Retained<NSObject> {
+        Retained::into_super(Retained::into_super(NSNumber::new_bool(value)))
+    }
+
+    fn list(values: &[Retained<NSObject>]) -> Retained<NSObject> {
+        Retained::into_super(NSArray::from_retained_slice(values))
+    }
+
+    fn dictionary(entries: &[(&str, Retained<NSObject>)]) -> Retained<NSObject> {
+        let keys: Vec<_> = entries.iter().map(|(key, _)| NSString::from_str(key)).collect();
+        let keys: Vec<&NSString> = keys.iter().map(|key| &**key).collect();
+        let values: Vec<&NSObject> = entries.iter().map(|(_, value)| &**value).collect();
+        Retained::into_super(NSDictionary::from_slices(&keys, &values))
+    }
+
+    fn read(root: Retained<NSObject>) -> TrailResult<IosSimulatorDeviceCapabilities> {
+        IosSimulatorDeviceCapabilities::from_property_list(Some(&PlatformObject::new(root)))
+    }
+
+    fn with_displays(types: &[&str]) -> Retained<NSObject> {
+        let displays: Vec<_> = types.iter().map(|kind| dictionary(&[("displayType", text(kind))])).collect();
+        dictionary(&[("capabilities", dictionary(&[("displays", list(&displays))]))])
+    }
+
+    fn panels(root: Retained<NSObject>) -> TrailResult<usize> {
+        read(root)?.integrated_panel_count()
+    }
+
+    #[test]
+    fn the_integrated_panels_of_the_device_type_are_counted() {
+        // Measured capabilities.plist display lists (iPhone 17 Pro, iPhone Duo).
+        assert_eq!(panels(with_displays(&["integrated", "tvOut", "carPlay", "scene"])), Ok(1));
+        assert_eq!(panels(with_displays(&["integrated", "integrated", "tvOut", "carPlay", "scene"])), Ok(2));
+        assert!(panels(dictionary(&[("iconState", dictionary(&[]))])).is_err());
+        assert!(panels(with_displays(&["tvOut"])).is_err());
+    }
+
+    #[test]
+    fn a_profile_without_a_display_list_has_one_integrated_panel() {
+        let inner = dictionary(&[("pearl-id", flag(true)), ("idiom", text("phone"))]);
+        assert_eq!(panels(dictionary(&[("capabilities", inner)])), Ok(1));
+    }
+
+    #[test]
+    fn the_sensor_of_the_device_type_decides_face_id_or_touch_id() {
+        let sensor = |pearl, touch| {
+            let inner = dictionary(&[("pearl-id", flag(pearl)), ("touch-id", flag(touch))]);
+            read(dictionary(&[("capabilities", inner)])).map(|capabilities| capabilities.biometric_hardware())
+        };
+        // Measured capabilities.plist: iPhone 17 Pro, iPhone Duo, an iPad without a sensor.
+        assert_eq!(sensor(true, false), Ok(IosSimulatorBiometricHardware::FaceId));
+        assert_eq!(sensor(false, true), Ok(IosSimulatorBiometricHardware::TouchId));
+        assert_eq!(sensor(false, false), Ok(IosSimulatorBiometricHardware::None));
+        assert!(IosSimulatorDeviceCapabilities::from_property_list(None).is_err());
+    }
 }

@@ -5,7 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin};
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_logging::LogValue;
 use trail_stream::SpawnLedger;
@@ -30,7 +30,7 @@ pub struct SubprocessCommandExecutor;
 #[async_trait]
 impl SimulatorCommandExecuting for SubprocessCommandExecutor {
     async fn run(&self, command: SimulatorCommand, timeout: Duration) -> TrailResult<SimulatorCommandResult> {
-        with_trail_timeout(timeout, "subprocess", command.diagnostic_details(), execute(&command)).await
+        with_trail_timeout(timeout, "subprocess", command.diagnostic_details(), execute(&command, None)).await
     }
 
     async fn run_tail_lines(
@@ -53,11 +53,19 @@ impl SimulatorCommandExecuting for SubprocessCommandExecutor {
         let (finished, result) = watch::channel(None);
         let (cancel, mut cancelled) = watch::channel(false);
         tokio::spawn(async move {
-            let outcome = tokio::select! {
+            let (gone, torn_down) = oneshot::channel();
+            let ended = tokio::select! {
                 biased;
-                outcome = execute(&command) => outcome,
+                outcome = execute(&command, Some(gone)) => Some(outcome),
                 // An error means the handle is gone; the command then runs to its end by itself.
-                Ok(_) = cancelled.wait_for(|cancelled| *cancelled) => {
+                Ok(_) = cancelled.wait_for(|cancelled| *cancelled) => None,
+            };
+            let outcome = match ended {
+                Some(outcome) => outcome,
+                None => {
+                    // Nothing is ever sent: the sender is dropped once the process is gone, or
+                    // with the command when there was no process yet.
+                    let _ = torn_down.await;
                     Err(TrailError {
                         details: command.diagnostic_details(),
                         ..TrailError::new(TrailErrorCode::Cancelled, "The subprocess was cancelled.")
@@ -100,14 +108,18 @@ impl SimulatorRunningCommand for RunningCommand {
 }
 
 /// A child that is asked to end when it is dropped before it was waited for.
-struct OwnedChild(Option<Child>);
+struct OwnedChild {
+    child: Option<Child>,
+    /// Dropped once the process is gone.
+    gone: Option<oneshot::Sender<()>>,
+}
 
 impl OwnedChild {
     async fn wait(mut self) -> std::io::Result<SimulatorCommandTermination> {
         use std::os::unix::process::ExitStatusExt as _;
-        let Some(child) = self.0.as_mut() else { return Err(std::io::Error::other("the child is gone")) };
+        let Some(child) = self.child.as_mut() else { return Err(std::io::Error::other("the child is gone")) };
         let status = child.wait().await?;
-        self.0 = None;
+        self.child = None;
         Ok(match status.code() {
             Some(code) => SimulatorCommandTermination::Exited(code),
             None => SimulatorCommandTermination::Signaled(status.signal().unwrap_or(-1)),
@@ -117,10 +129,14 @@ impl OwnedChild {
 
 impl Drop for OwnedChild {
     fn drop(&mut self) {
-        let Some(child) = self.0.take() else { return };
+        let Some(child) = self.child.take() else { return };
+        let gone = self.gone.take();
         // Without a runtime there is nobody to wait, and dropping the child kills it.
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(tear_down(child));
+            runtime.spawn(async move {
+                tear_down(child).await;
+                drop(gone);
+            });
         }
     }
 }
@@ -169,12 +185,15 @@ fn spawn(command: &SimulatorCommand) -> TrailResult<Child> {
         .map_err(|error| failed(command, &error))
 }
 
-async fn execute(command: &SimulatorCommand) -> TrailResult<SimulatorCommandResult> {
+async fn execute(
+    command: &SimulatorCommand,
+    gone: Option<oneshot::Sender<()>>,
+) -> TrailResult<SimulatorCommandResult> {
     SpawnLedger::shared()
         .measure(&command.executable, &command.arguments, async {
             let mut child = spawn(command)?;
             let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
-            let child = OwnedChild(Some(child));
+            let child = OwnedChild { child: Some(child), gone };
             let limit = command.output_limit_bytes;
             // A command that is fed input keeps a prefix of what it writes; any other one fails
             // when it writes more than its limit.
@@ -241,7 +260,7 @@ async fn execute_tail_lines(
             // waiting.
             drop(child.stdin.take());
             let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
-            let child = OwnedChild(Some(child));
+            let child = OwnedChild { child: Some(child), gone: None };
             let mut tail =
                 BoundedTailLineCollector::new(bounds.max_lines, bounds.max_line_bytes, command.output_limit_bytes);
             let (_, standard_error) = tokio::try_join!(
